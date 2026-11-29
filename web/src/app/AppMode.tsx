@@ -29,6 +29,7 @@ import { Checklist, startOnboarding, type ChecklistStep } from "@/app/Onboard";
 import { ProjectSpace, isLoose, looseRowsOf, type SpaceRef } from "@/app/ProjectSpace";
 import { dragAgent } from "@/app/Panes";
 import { AddAgentDialog, AddWorkspaceDialog, NewProjectDialog } from "@/app/AddToProject";
+import { DraftConversation } from "@/app/DraftConversation";
 import { MemberSheet, MembersPage } from "@/app/Members";
 import { HubSwitcher } from "@/app/HubSwitcher";
 import { useSimpleMode } from "@/app/simpleMode";
@@ -275,6 +276,10 @@ export default function AppMode({ initialHubs, initialInfo }: {
   const [serverWs, setServerWs] = useState<WorkspaceState | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [addAgent, setAddAgent] = useState<SpaceRef | null>(null);
+  // A new conversation before it exists (DraftConversation): where it
+  // starts, a computer asked for, and the agent made once its first
+  // message went, until its chat can open.
+  const [draft, setDraft] = useState<{ space: SpaceRef; machine?: string; n: number; opening?: string } | null>(null);
   // Where adding an agent begins (the computers page: a computer, or connecting one).
   const [addAgentStart, setAddAgentStart] = useState<string | undefined>();
   // A computer to open a terminal on (the computers page).
@@ -663,6 +668,11 @@ export default function AppMode({ initialHubs, initialInfo }: {
       setAddAgent(at);
     });
   };
+  // 新建会话: a draft in the project (or among the loose), no dialog.
+  const startDraft = (ref: SpaceRef, machine?: string) => {
+    openSpace(ref);
+    setDraft({ space: ref, machine, n: Date.now() });
+  };
   // A member's chat opens in a project it is in (else among the loose).
   const chatWithMember = (r: AgentRow, where?: SpaceRef, reveal?: boolean) => {
     const p = liveProjects.find((x) => x.hubId === r.hub.id && x.p.members.some((m) => m.name === r.st.agent.name));
@@ -672,6 +682,30 @@ export default function AppMode({ initialHubs, initialInfo }: {
     setPage("space");
     setChatWith({ space: s, agent: r.st.agent.name, n: Date.now(), reveal });
   };
+  // The draft goes when anything else is opened. Once it is made, its chat
+  // opens as soon as the new agent is in the list (asked again every
+  // second or two; after 20 s the draft just closes).
+  useEffect(() => {
+    if (!draft) return;
+    if (page !== "space" || (shown && spaceKey(shown) !== spaceKey(draft.space)) || (chatWith && chatWith.n > draft.n)) setDraft(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, shown ? spaceKey(shown) : "", chatWith?.n]);
+  useEffect(() => {
+    if (!draft?.opening) return;
+    const r = rows.find((x) => x.hub.id === draft.space.hubId && x.st.agent.name === draft.opening);
+    if (r) chatWithMember(r, draft.space);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, draft?.opening]);
+  useEffect(() => {
+    if (!draft?.opening) return;
+    const started = Date.now();
+    const t = setInterval(() => {
+      if (Date.now() - started > 20_000) { clearInterval(t); setDraft(null); return; }
+      void refresh();
+    }, 1500);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft?.opening]);
   // ← → (nav.ts): where you are, recorded on each move; going back or
   // forward puts it back. The chat is the one opened from the sidebar, or
   // else the one asked for (a search, a workflow's step) in what is shown.
@@ -1198,6 +1232,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
   ];
 
   const profileRow = profile ? rows.find((r) => r.hub.id === profile.hubId && r.st.agent.name === profile.name) || null : null;
+  const draftSpace = draft?.space;
+  const draftProject = draftSpace && !isLoose(draftSpace) ? liveProjects.find((x) => x.hubId === draftSpace.hubId && x.p.name === draftSpace.name)?.p : undefined;
   const addAgentProject = addAgent && !isLoose(addAgent) ? liveProjects.find((x) => x.hubId === addAgent.hubId && x.p.name === addAgent.name)?.p : undefined;
   const addWsProject = addWorkspace && !isLoose(addWorkspace) ? liveProjects.find((x) => x.hubId === addWorkspace.hubId && x.p.name === addWorkspace.name)?.p : undefined;
   const title = page === "members" ? L("所有会话", "All conversations")
@@ -1320,7 +1356,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
                     className={cn("app-nav-item sp-nav", active && "active", projectSort.dragging === x.p.name && "is-dragging")}
                     aria-current={active ? "page" : undefined} onClick={() => openSpace(ref)} data-nav-key={`p:${x.hubId}/${x.p.name}`}
                     onContextMenu={(e) => navMenu.open(e, [
-                      { label: L("新建会话", "New conversation"), onSelect: () => { openSpace(ref); setAddAgent(ref); } },
+                      { label: L("新建会话", "New conversation"), onSelect: () => startDraft(ref) },
                       { label: L("加一个终端", "Add a terminal"), onSelect: () => { openSpace(ref); setAddWorkspace(ref); } },
                       { label: L("项目资料", "Project notes"), onSelect: () => { setSpace(ref); setPage("about"); } },
                     ])}
@@ -1360,7 +1396,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
                         { label: L("所有会话", "All conversations"), onSelect: () => { setNavChat(null); setPage("members"); } },
                       ])}><ArrowUpDown /></button>
                     <button type="button" className="app-nav-add sp-nav-chat-add" aria-label={L("新建会话", "New conversation")} title={L("新建会话：多一个能聊的", "New conversation: one more to talk to")}
-                      onClick={() => hub && setAddAgent({ hubId: hub.id, loose: true })}><Plus /></button>
+                      onClick={() => hub && startDraft({ hubId: hub.id, loose: true })}><Plus /></button>
                   </NavHead>
                 );
               })}
@@ -1392,7 +1428,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
                   );
                 })}
                 {rows.length > 0 && chatRows.length === 0 && (
-                  <button type="button" className="app-nav-item sp-nav muted" onClick={() => hub && setAddAgent({ hubId: hub.id, loose: true })}>
+                  <button type="button" className={cn("app-nav-item sp-nav muted", draft && "active")} onClick={() => hub && startDraft({ hubId: hub.id, loose: true })}>
                     <Plus /><span className="app-nav-label">{L("新建会话", "New conversation")}</span>
                   </button>
                 )}
@@ -1495,7 +1531,20 @@ export default function AppMode({ initialHubs, initialInfo }: {
           </div>
         )}
 
-        {page === "space" && (shown ? (
+        {page === "space" && draft && shown && spaceKey(draft.space) === spaceKey(shown) ? (
+          <DraftConversation
+            key={draft.n}
+            hubId={draft.space.hubId}
+            hub={namedOv?.hubs.find((h) => h.id === draft.space.hubId)}
+            project={draftProject}
+            rows={rows}
+            machineId={draft.machine}
+            opening={!!draft.opening}
+            onClose={() => setDraft(null)}
+            onCreated={(agent) => { setDraft((d) => (d ? { ...d, opening: agent } : d)); setProjectReload((n) => n + 1); void refresh(); }}
+            onImport={(start) => { setAddAgentStart(start); setAddAgent(draft.space); }}
+          />
+        ) : page === "space" && (shown ? (
           <ProjectSpace
             focus={focusMode}
             key={spaceKey(shown)}
@@ -1508,7 +1557,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
             me={meOn(shown.hubId)}
             openChat={chatWith && spaceKey(chatWith.space) === spaceKey(shown) ? { agent: chatWith.agent, n: chatWith.n, focus: chatWith.focus, reveal: chatWith.reveal } : undefined}
             home={spaceTap[spaceKey(shown)] || 0}
-            onAddAgent={() => setAddAgent(shown)}
+            onAddAgent={() => startDraft(shown)}
             onAddWorkspace={() => setAddWorkspace(shown)}
             onOpenMember={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
             onAbout={shownProject ? () => setPage("about") : undefined}
@@ -1596,7 +1645,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
               rows={rows}
               now={now}
               onOpenNode={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
-              onNewNode={() => { setPage("space"); setAddAgent(shown); }}
+              onNewNode={() => startDraft(shown)}
               onChanged={() => void loadProjects(hubs.map((h) => h.id))}
               onOpenConversation={() => setPage("space")}
               onAllConversations={() => setPage("space")}
@@ -1653,7 +1702,9 @@ export default function AppMode({ initialHubs, initialInfo }: {
 
       <NewProjectDialog open={newProjectOpen} hubs={hub ? [hub] : []} onClose={() => setNewProjectOpen(false)} onCreated={projectCreated} />
       <AddAgentDialog open={!!addAgent} hub={namedHubs.find((h) => h.id === addAgent?.hubId)} project={addAgentProject} projects={hubProjects.map((x) => x.p)} rows={rows}
-        start={addAgentStart} onClose={() => { setAddAgent(null); setAddAgentStart(undefined); }} onAdded={() => { setProjectReload((n) => n + 1); void refresh(); }} />
+        start={addAgentStart} onClose={() => { setAddAgent(null); setAddAgentStart(undefined); }}
+        // (one brought in from a draft's 导入已有会话: the draft is done)
+        onAdded={() => { setDraft(null); setProjectReload((n) => n + 1); void refresh(); }} />
       <AddWorkspaceDialog open={!!addWorkspace} hub={namedHubs.find((h) => h.id === addWorkspace?.hubId)} project={addWsProject} rows={rows}
         workspace={namedOv?.hubs.find((h) => h.id === addWorkspace?.hubId)} pick={addWorkspacePick}
         onClose={() => { setAddWorkspace(null); setAddWorkspacePick(undefined); }} onAdded={() => void refresh()} />

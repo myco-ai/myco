@@ -2366,12 +2366,60 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".pg-pane.sp-pane-right").first().waitFor({ state: "detached", timeout: 5_000 });
     });
 
+    // 新建会话 is a draft, no dialog (as t3code and Claude Code): its
+    // computer, AI and folder under the box, picked already; the session
+    // starts with the first message, named after it, and its chat opens.
+    // Bringing in a session that exists is a step aside (the computer's
+    // menu, the header).
+    await step("新建会话 · 草稿", async () => {
+      await clickVisible(page, page.locator(".sp-nav-chat-add"));
+      const draft = page.locator("[data-testid=draft-conversation]");
+      await draft.waitFor({ timeout: 5_000 });
+      if (await page.locator(".app-modal").count()) throw new Error("新建会话不该先弹框");
+      const input = draft.locator(".conv-compose-input");
+      if (!(await input.evaluate((el) => el === document.activeElement))) throw new Error("草稿打开后光标应在输入框里");
+      const machine = compactText(await draft.locator("[data-testid=draft-machine]").innerText());
+      const dir = compactText(await draft.locator("[data-testid=draft-dir]").innerText());
+      if (machine !== "这台电脑" || dir !== "新文件夹") throw new Error(`默认应是这台电脑、新文件夹，实际「${machine}」「${dir}」`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "draft-new");
+      // The computer's menu: computers, then bringing one in.
+      await clickVisible(page, draft.locator("[data-testid=draft-machine]"));
+      const menu = draft.locator(".run-pill-menu");
+      await menu.getByRole("menuitem", { name: /导入已有会话/ }).waitFor({ timeout: 5_000 });
+      await settle(page, 150);
+      await shot(page, size, scheme, "draft-machine-menu");
+      await page.keyboard.press("Escape");
+      await draft.locator(".run-pill-scrim").click({ force: true }).catch(() => {});
+      // Codex, a message, Enter: made, named after it, its chat open.
+      await clickVisible(page, draft.locator("[data-testid=draft-cli]"));
+      await clickVisible(page, draft.locator(".run-pill-menu").getByRole("menuitemradio", { name: /^Codex/ }));
+      if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("选了 Codex 应显示 Codex");
+      await input.fill("检查一下首页在手机上的样式");
+      await input.press("Enter");
+      await draft.waitFor({ state: "detached", timeout: 30_000 });
+      const head = page.locator(".conv-detail .conv-head-name").last();
+      await head.waitFor({ timeout: 10_000 });
+      if (!compactText(await head.innerText()).includes("检查一下首页在手机上的样式")) throw new Error(`新会话应以第一条消息起名，实际「${compactText(await head.innerText())}」`);
+      await page.locator(".conv-detail", { hasText: "检查一下首页在手机上的样式" }).locator(".conv-msg").first().waitFor({ timeout: 10_000 });
+      // The next draft starts where this one did (Codex).
+      await clickVisible(page, page.locator(".sp-nav-chat-add"));
+      await draft.waitFor({ timeout: 5_000 });
+      if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("下一个草稿应记得上次选的 Codex");
+      await input.press("Escape");
+      await draft.waitFor({ state: "detached", timeout: 5_000 });
+      // (back where the next steps begin)
+      await go(page, "官网改版", narrow);
+    });
+
     // First where the agent is: one already in the workspace, this computer,
     // another computer (a VPS), one to connect, or an AI elsewhere; on a
     // computer, a session already there or a new one. Each shows up at once.
     await step("项目 · 添加 agent", async () => {
       if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
       else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+      // (+ opens a draft; the dialog is its 导入已有会话)
+      await clickVisible(page, page.locator("[data-testid=draft-import]"));
       const dialog = page.locator(".app-modal-add");
       await dialog.waitFor();
       // Members of the workspace not in the project come first.
@@ -2604,6 +2652,8 @@ async function runMatrix(browser, size, scheme) {
       try {
         if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
         else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+        // (+ opens a draft; the dialog is its 导入已有会话)
+        await clickVisible(page, page.locator("[data-testid=draft-import]"));
         const dialog = page.locator(".app-modal-add");
         await dialog.waitFor();
         await clickVisible(page, dialog.getByRole("tab", { name: "这台电脑" }));
@@ -3046,10 +3096,12 @@ async function runMatrix(browser, size, scheme) {
       await menuPick(page, last, "置顶");
       await page.waitForFunction((n) => (document.querySelector(".sp-nav-chat-list .sp-nav-person")?.textContent || "").includes(n), lastName, { timeout: 5_000 });
       await menuPick(page, page.locator(".sp-nav-chat-list .sp-nav-person").first(), "取消置顶");
-      // + adds an agent to talk to.
+      // + starts a new conversation: a draft, no dialog; Esc leaves it.
       await clickVisible(page, page.locator(".sp-nav-chat-add"));
-      await page.locator(".app-modal", { hasText: "新建会话" }).waitFor({ timeout: 5_000 });
-      await closeDialog(page);
+      await page.locator("[data-testid=draft-conversation]").waitFor({ timeout: 5_000 });
+      if (await page.locator(".app-modal").count()) throw new Error("新建会话不该先弹框");
+      await page.locator("[data-testid=draft-conversation] .conv-compose-input").press("Escape");
+      await page.locator("[data-testid=draft-conversation]").waitFor({ state: "detached", timeout: 5_000 });
       // One click into a chat with one of them (a coordinator's is its
       // project's home).
       const who = "Release (Claude 云端)";
@@ -6113,6 +6165,8 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "官网改版", narrow);
       if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
       else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+      // (+ opens a draft; the dialog is its 导入已有会话)
+      await clickVisible(page, page.locator("[data-testid=draft-import]"));
       const dialog = page.locator(".app-modal-add");
       await dialog.waitFor();
       await clickVisible(page, dialog.getByRole("tab", { name: "VPS 东京" }));

@@ -83,7 +83,7 @@ export function joinSentence(link: JoinLink, project?: string): string {
   );
 }
 
-const NEW_CLIS: { value: SpawnCli; label: string }[] = [
+export const NEW_CLIS: { value: SpawnCli; label: string }[] = [
   { value: "claude", label: "Claude Code" },
   { value: "codex", label: "Codex" },
   { value: "gemini", label: "Gemini CLI" },
@@ -107,7 +107,7 @@ const NEW_CLIS: { value: SpawnCli; label: string }[] = [
 
 /** The AIs shown at once in a new agent's "用哪个 AI"; the rest wait
  *  behind "更多" unless the computer has them installed (or one is picked). */
-const COMMON_CLIS: SpawnCli[] = ["claude", "codex", "gemini", "cursor"];
+export const COMMON_CLIS: SpawnCli[] = ["claude", "codex", "gemini", "cursor"];
 
 /** What a computer told about itself, as the dialog keeps it. */
 type InfoState = { info?: MachineInfo; error?: unknown; loading?: boolean };
@@ -186,7 +186,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
     adding.current = new Set();
     touched.current = false;
     // Someone already here who is not in the project: that is the easy way.
-    setWhere(start === "connect" || start?.startsWith("m:") ? start as Where : project && others().length > 0 ? "members" : "here");
+    setWhere(start === "connect" || start === "elsewhere" || start?.startsWith("m:") ? start as Where : project && others().length > 0 ? "members" : "here");
     setHow("existing");
     setJoined([]);
     setLink(null);

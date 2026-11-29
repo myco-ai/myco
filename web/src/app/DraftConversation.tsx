@@ -1,0 +1,375 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, Bot, Check, ChevronDown, Cloud, Folder, FolderPlus, Laptop, Plus, Download, X } from "lucide-react";
+import { appApi, type LocalSession, type LocalState, type MachineInfo, type SpawnCli } from "@/appapi";
+import type { Machine, Project, RuntimeAccess } from "@/api";
+import type { AgentRow } from "@/app/types";
+import type { HubOverview } from "@/appapi";
+import { machinesOfHub, thisComputerId } from "@/app/nodes";
+import { COMMON_CLIS, NEW_CLIS, addToProject, autoFolder, insideDirs, shortDir, usedFolders } from "@/app/AddToProject";
+import { LocalAgentLines } from "@/app/LocalAgents";
+import { askable, cachedMachineInfo, fetchMachineInfo } from "@/app/machineInfoCache";
+import { machineMakesFolders } from "@/app/hubVersion";
+import { AttachButton, AttachList, dropFiles, pastedFiles, useAttachments } from "@/app/attach";
+import { useAutoGrow } from "@/app/autogrow";
+import { fitMenu } from "@/app/fitMenu";
+import { ErrorText } from "@/app/dialogs";
+import { ClaudeAuthFix, isClaudeAuthError } from "@/app/ClaudeAuthFix";
+import { localPreferences } from "@/lib/localPreferences";
+import { L, E } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+/** What a draft picked last time, per workspace: the next one starts there. */
+interface Last { machine?: string; cli?: SpawnCli; dirs?: Record<string, string> }
+const LAST_KEY = "myco-draft-last";
+function readLast(hubId: string): Last {
+  try { return (JSON.parse(localPreferences.getItem(LAST_KEY) || "{}") as Record<string, Last>)[hubId] || {}; } catch { return {}; }
+}
+function keepLast(hubId: string, next: Last) {
+  try {
+    const all = JSON.parse(localPreferences.getItem(LAST_KEY) || "{}") as Record<string, Last>;
+    all[hubId] = next;
+    localPreferences.setItem(LAST_KEY, JSON.stringify(all));
+  } catch { /* not kept */ }
+}
+
+/** A conversation's name from its first message: the first line, short. */
+export function nameFromMessage(text: string): string | undefined {
+  const line = text.split("\n").map((l) => l.trim()).find(Boolean) || "";
+  const chars = Array.from(line.replace(/\s+/g, " "));
+  if (!chars.length) return undefined;
+  return chars.length > 18 ? chars.slice(0, 18).join("").trim() + "…" : chars.join("");
+}
+
+const RANK: Record<string, number> = { readonly: 1, workspace: 2, full: 3 };
+
+/**
+ * A new conversation before it exists (as t3code and Claude Code start
+ * one): no dialog, the caret in the box. Where it runs (computer, AI,
+ * folder) sits under the box, picked already from what was used last
+ * (else this computer, Claude Code and a new folder), a click to change.
+ * The session starts when the first message is sent, named after it, and
+ * that message is its first task. Bringing in a session that already
+ * exists, another computer or an AI elsewhere is a step aside: the
+ * computer's menu, the header, or a quiet line when this computer has
+ * recent sessions not brought in (the 新建会话 dialog, as before).
+ */
+export function DraftConversation({ hubId, hub, project, rows, machineId, opening = false, onClose, onCreated, onImport }: {
+  hubId: string;
+  /** the workspace (its computers), also before it has any agent */
+  hub?: HubOverview;
+  /** the project it starts in (else among the loose ones) */
+  project?: Project;
+  rows: AgentRow[];
+  /** a computer to start on (from its page) */
+  machineId?: string;
+  /** made: its chat opens as soon as the App has it */
+  opening?: boolean;
+  onClose: () => void;
+  /** made and its first message sent (or not: then it is said) */
+  onCreated: (agent: string) => void;
+  /** the dialog: "connect", "elsewhere", "m:<id>", or the sessions here */
+  onImport: (start?: string) => void;
+}) {
+  const ov = hub || rows.find((r) => r.hub.id === hubId)?.hub;
+  const machines = ov ? machinesOfHub(ov) : [];
+  const [local, setLocal] = useState<LocalState | null>(null);
+  useEffect(() => { appApi.local().then(setLocal).catch(() => setLocal(null)); }, []);
+  const hereId = ov ? thisComputerId(ov, local) : undefined;
+  const last = useRef(readLast(hubId)).current;
+  const usable = (m?: Machine) => !!m && m.online && m.can_spawn;
+  // Its computer: the one asked for, the last one, this one, any that can.
+  const [pickedId, setPickedId] = useState<string | undefined>(machineId);
+  const fallback = [machineId, last.machine, hereId].map((id) => machines.find((m) => m.id === id)).find(usable)
+    || machines.find((m) => m.id === hereId) || machines.find(usable) || machines[0];
+  const machine = machines.find((m) => m.id === pickedId) || fallback;
+  const here = !!machine && machine.id === hereId;
+  const [cli, setCli] = useState<SpawnCli>(last.cli || "claude");
+  const [dir, setDir] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [made, setMade] = useState<string>("");
+  const [menu, setMenu] = useState<"" | "machine" | "cli" | "dir">("");
+  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState("");
+  const att = useAttachments(hubId);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(inputRef, text, 240);
+  useEffect(() => { inputRef.current?.focus(); }, []);
+
+  // What the computer allows and has (folders, AIs, access).
+  const [info, setInfo] = useState<MachineInfo | undefined>(undefined);
+  useEffect(() => {
+    setInfo(undefined);
+    if (!machine || !askable(machine)) return;
+    const known = cachedMachineInfo(hubId, machine.id);
+    if (known?.info) setInfo(known.info);
+    let live = true;
+    fetchMachineInfo(hubId, machine.id).then((i) => { if (live) setInfo(i); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [hubId, machine?.id, machine?.online]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Its folder: picked here, else the last one on that computer (still
+  // allowed), else a new one made when it starts.
+  const lastDir = machine ? last.dirs?.[machine.id] : undefined;
+  const chosenDir = dir ?? (lastDir && (!info || insideDirs(lastDir, info)) ? lastDir : "");
+  const autoDir = machineMakesFolders(machine?.myco_version);
+  const base = info?.new_dir || "~/myco";
+  const folders = machine ? usedFolders(rows, hubId, machine.id).filter((d) => !info || insideDirs(d, info)) : [];
+  const ai = info?.ais.find((a) => a.cli === cli);
+  const clis = NEW_CLIS.filter((c) => COMMON_CLIS.includes(c.value) || c.value === cli || (info?.ais.find((a) => a.cli === c.value)?.state ?? "missing") !== "missing");
+  const access: RuntimeAccess = info && RANK[info.max_access] < RANK.workspace ? info.max_access : "workspace";
+  const outside = !!info && !!chosenDir && !insideDirs(chosenDir, info);
+
+  // A computer the AI is missing on: the first one it has.
+  useEffect(() => {
+    if (!info || last.cli) return;
+    if (ai && ai.state === "missing") {
+      const has = COMMON_CLIS.find((c) => info.ais.find((a) => a.cli === c && a.state !== "missing"));
+      if (has) setCli(has);
+    }
+  }, [info]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // This computer's recent sessions not brought in yet: said once, quietly.
+  const [recent, setRecent] = useState<LocalSession[] | null>(null);
+  useEffect(() => {
+    if (!here) return;
+    appApi.localSessions().then((r) => setRecent(r.sessions.filter((s) => !s.joined))).catch(() => setRecent(null));
+  }, [here]);
+
+  const blocked = !machine ? L("这个工作区还没有能开会话的电脑。", "This workspace has no computer to start a session on yet.")
+    : !machine.online ? L(E`「${machine.name}」现在不在线。`, E`“${machine.name}” is away.`)
+      : !machine.can_spawn ? L(E`「${machine.name}」还不能开新会话。`, E`“${machine.name}” cannot start sessions yet.`)
+        : outside ? L(E`「${machine.name}」不允许在 ${chosenDir} 开工。`, E`“${machine.name}” does not allow ${chosenDir}.`)
+          : !chosenDir && !autoDir ? L("选一个文件夹再发。", "Pick a folder to send.")
+            : "";
+  const canSend = !blocked && !busy && !opening && !att.busy && (!!text.trim() || att.any);
+
+  const send = async () => {
+    if (!canSend || !machine) return;
+    const body = text.trim();
+    setBusy(true);
+    setError(null);
+    try {
+      let agent = made;
+      if (!agent) {
+        const where = chosenDir || autoFolder("", cli, base);
+        const display = nameFromMessage(body);
+        const r = await appApi.spawn(hubId, machine.id, { cli, dir: where, access, ...(display ? { display_name: display } : {}) });
+        agent = r.agent;
+        setMade(agent);
+        keepLast(hubId, { machine: machine.id, cli, dirs: { ...(last.dirs || {}), ...(chosenDir ? { [machine.id]: chosenDir } : {}) } });
+        await addToProject(hubId, project, rows, agent).catch(() => undefined);
+      }
+      const attachments = att.ids.length ? att.ids : undefined;
+      await appApi.sendMessage(hubId, { to: agent, body, attachments, ...(project ? { project: project.name } : {}) });
+      att.take();
+      onCreated(agent);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(/above this machine's limit/.test(msg)
+        ? new Error(L("那台电脑不允许这么高的权限。", "That computer does not allow this much access."))
+        : e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
+    if (e.key === "Escape" && !text) onClose();
+  };
+  const close = () => setMenu("");
+  const cliLabel = NEW_CLIS.find((c) => c.value === cli)?.label || cli;
+  const dirLabel = chosenDir ? shortDir(chosenDir) : L("新文件夹", "New folder");
+  const recentCount = recent?.length || 0;
+
+  return (
+    <div className="conv-detail draft-conv" data-testid="draft-conversation">
+      <header className="conv-head">
+        <span className="draft-face" aria-hidden><Plus /></span>
+        <div className="conv-head-titles">
+          <h2>{L("新会话", "New conversation")}</h2>
+          <p><span className="conv-head-what">{project
+            ? L(E`在「${project.title || project.name}」里 · 发出第一条消息时开始`, E`In “${project.title || project.name}” · starts with your first message`)
+            : L("发出第一条消息时开始", "Starts with your first message")}</span></p>
+        </div>
+        <span className="conv-head-actions">
+          <button type="button" className="app-btn app-btn-plain draft-import" onClick={() => onImport()} data-testid="draft-import">
+            <Download />{L("导入已有会话", "Bring in a session")}
+          </button>
+          <button type="button" className="app-btn app-btn-plain" onClick={onClose} title={L("不开了", "Discard")} aria-label={L("不开了", "Discard")}><X /></button>
+        </span>
+      </header>
+      <div className="conv-scroll draft-body">
+        <div className="conv-empty">
+          <h3>{L("想让它做什么？", "What should it do?")}</h3>
+          <p>{L("一句话就行。电脑、AI 和文件夹已经选好，在下面点一下能改。", "A sentence is enough. Its computer, AI and folder are picked below; click one to change it.")}</p>
+          {here && recentCount > 0 && (
+            <button type="button" className="draft-recent" onClick={() => onImport()} data-testid="draft-recent">
+              {L(E`这台电脑上有 ${recentCount} 个最近的会话还没接进来，要接一个吗？`, E`${recentCount} recent sessions on this computer aren't in yet. Bring one in?`)}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="conv-compose">
+        {(blocked && machine && (!machine.can_spawn || !machine.online)) && (
+          <div className="draft-note" role="status">
+            {blocked}
+            {machine.online && !machine.can_spawn && <button type="button" className="app-btn app-btn-small" onClick={() => onImport(`m:${machine.id}`)}>{L("去看看", "See why")}</button>}
+          </div>
+        )}
+        {here && <LocalAgentLines only={[cli]} hideReady />}
+        {!here && ai && (ai.state === "missing" || ai.state === "signed_out") && (
+          <div className="draft-note" role="status">{ai.state === "missing"
+            ? L(E`「${machine?.name}」上还没装 ${ai.name}`, E`${ai.name} is not installed on “${machine?.name}”`)
+            : L(E`「${machine?.name}」上的 ${ai.name} 还没登录`, E`${ai.name} is not signed in on “${machine?.name}”`)}
+            {(ai.state === "missing" ? ai.install : ai.login) && <code>{ai.state === "missing" ? ai.install : ai.login}</code>}
+          </div>
+        )}
+        {/* Claude could not sign in here: the ways this computer has, then again. */}
+        {error && cli === "claude" && here && !made && isClaudeAuthError(error) ? (
+          <div className="draft-fix"><ClaudeAuthFix onRetry={() => { setError(null); void send(); }} /></div>
+        ) : error ? (
+          <div className="draft-note is-bad"><ErrorText error={error} />{made && <button type="button" className="app-btn app-btn-small" onClick={() => onCreated(made)}>{L("打开会话", "Open it")}</button>}</div>
+        ) : null}
+        <div className="conv-compose-box" onClick={() => inputRef.current?.focus()} {...dropFiles(att.add)}>
+          <AttachList items={att.items} onRemove={att.remove} />
+          <textarea
+            ref={inputRef}
+            className="conv-compose-input"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onPaste={(e) => {
+              const files = pastedFiles(e);
+              if (!files.length) return;
+              if (!e.clipboardData.getData("text/plain")) e.preventDefault();
+              att.add(files);
+            }}
+            onKeyDown={onKeyDown}
+            disabled={busy || opening}
+            placeholder={busy || opening ? L("正在开会话…", "Starting the conversation…") : L("说说要做什么…", "Say what to do…")}
+            rows={1}
+            aria-label={L("消息", "Message")}
+          />
+          <div className="conv-compose-bar">
+            <div className="conv-compose-tools">
+              <AttachButton onFiles={att.add} disabled={busy} />
+              {/* Its computer: the ones that can start sessions; bringing
+                  one in, another computer, or an AI elsewhere at the end. */}
+              <span className="run-pill-wrap">
+                <button type="button" className="run-pill draft-chip" aria-expanded={menu === "machine"} disabled={busy}
+                  onClick={(e) => { e.stopPropagation(); setMenu(menu === "machine" ? "" : "machine"); }} data-testid="draft-machine"
+                  title={L("在哪台电脑上跑", "Which computer it runs on")}>
+                  <Laptop className="run-pill-icon" aria-hidden />
+                  <span className="run-pill-text">{machine ? (here ? L("这台电脑", "This computer") : machine.name) : L("没有电脑", "No computer")}</span>
+                  <ChevronDown className="run-pill-chev" aria-hidden />
+                </button>
+                {menu === "machine" && (
+                  <>
+                    <span className="run-pill-scrim" onClick={close} />
+                    <div ref={fitMenu} className="run-pill-menu" role="menu" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+                      <div className="run-pill-group">{L("电脑", "Computer")}</div>
+                      {machines.map((m) => (
+                        <button key={m.id} type="button" role="menuitemradio" aria-checked={m.id === machine?.id} className={cn("run-pill-item", m.id === machine?.id && "is-on")}
+                          disabled={!m.online} onClick={() => { setPickedId(m.id); setDir(null); close(); }}>
+                          <span>{m.id === hereId ? L(E`这台电脑（${m.name}）`, E`This computer (${m.name})`) : m.name}</span>
+                          {!m.online && <span className="run-pill-sub">{L("不在线", "Away")}</span>}
+                        </button>
+                      ))}
+                      <div className="run-pill-group">{L("也可以", "Or")}</div>
+                      <button type="button" role="menuitem" className="run-pill-item" onClick={() => { close(); onImport(machine && !here ? `m:${machine.id}` : undefined); }} data-testid="draft-import-menu">
+                        <Download className="draft-menu-icon" aria-hidden /><span>{L("导入已有会话…", "Bring in a session…")}</span>
+                      </button>
+                      <button type="button" role="menuitem" className="run-pill-item" onClick={() => { close(); onImport("connect"); }}>
+                        <Plus className="draft-menu-icon" aria-hidden /><span>{L("连一台电脑…", "Connect a computer…")}</span>
+                      </button>
+                      <button type="button" role="menuitem" className="run-pill-item" onClick={() => { close(); onImport("elsewhere"); }}>
+                        <Cloud className="draft-menu-icon" aria-hidden /><span>{L("云端或别处的 AI…", "An AI in the cloud or elsewhere…")}</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </span>
+              {/* Which AI. */}
+              <span className="run-pill-wrap">
+                <button type="button" className="run-pill draft-chip" aria-expanded={menu === "cli"} disabled={busy}
+                  onClick={(e) => { e.stopPropagation(); setMenu(menu === "cli" ? "" : "cli"); }} data-testid="draft-cli"
+                  title={L("用哪个 AI", "Which AI")}>
+                  <Bot className="run-pill-icon" aria-hidden />
+                  <span className="run-pill-text">{cliLabel}</span>
+                  <ChevronDown className="run-pill-chev" aria-hidden />
+                </button>
+                {menu === "cli" && (
+                  <>
+                    <span className="run-pill-scrim" onClick={close} />
+                    <div ref={fitMenu} className="run-pill-menu" role="menu" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+                      <div className="run-pill-group">{L("用哪个 AI", "Which AI")}</div>
+                      {clis.map((c) => {
+                        const st = info?.ais.find((a) => a.cli === c.value)?.state;
+                        return (
+                          <button key={c.value} type="button" role="menuitemradio" aria-checked={cli === c.value} className={cn("run-pill-item", cli === c.value && "is-on")}
+                            onClick={() => { setCli(c.value); close(); }}>
+                            <span>{c.label}</span>
+                            {st === "missing" && <span className="run-pill-sub">{L("没装", "Not installed")}</span>}
+                            {st === "signed_out" && <span className="run-pill-sub">{L("没登录", "Signed out")}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </span>
+              {/* Its folder: used before, typed, or a new one. */}
+              <span className="run-pill-wrap">
+                <button type="button" className={cn("run-pill draft-chip", (outside || (!chosenDir && !autoDir)) && "is-bad")} aria-expanded={menu === "dir"} disabled={busy}
+                  onClick={(e) => { e.stopPropagation(); setTyped(chosenDir); setTyping(false); setMenu(menu === "dir" ? "" : "dir"); }} data-testid="draft-dir"
+                  title={chosenDir || L(E`新建 ${autoFolder("", cli, base)}`, E`A new ${autoFolder("", cli, base)}`)}>
+                  {chosenDir ? <Folder className="run-pill-icon" aria-hidden /> : <FolderPlus className="run-pill-icon" aria-hidden />}
+                  <span className="run-pill-text">{!chosenDir && !autoDir ? L("选文件夹", "Pick a folder") : dirLabel}</span>
+                  <ChevronDown className="run-pill-chev" aria-hidden />
+                </button>
+                {menu === "dir" && (
+                  <>
+                    <span className="run-pill-scrim" onClick={close} />
+                    <div ref={fitMenu} className="run-pill-menu draft-dir-menu" role="menu" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+                      <div className="run-pill-group">{L("在哪个文件夹干活", "Which folder it works in")}</div>
+                      {autoDir && (
+                        <button type="button" role="menuitemradio" aria-checked={!chosenDir} className={cn("run-pill-item", !chosenDir && "is-on")} onClick={() => { setDir(""); close(); }}>
+                          <span>{L("新建一个文件夹", "A new folder")}</span><span className="run-pill-sub">{autoFolder("", cli, base)}</span>
+                        </button>
+                      )}
+                      {folders.slice(0, 8).map((d) => (
+                        <button key={d} type="button" role="menuitemradio" aria-checked={d === chosenDir} className={cn("run-pill-item", d === chosenDir && "is-on")} onClick={() => { setDir(d); close(); }} title={d}>
+                          <span className="mono">{shortDir(d)}</span>
+                        </button>
+                      ))}
+                      {typing ? (
+                        <form className="draft-dir-form" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) { setDir(typed.trim()); close(); } }}>
+                          <input className="app-input mono" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={L("比如 ~/code/我的项目", "e.g. ~/code/my-project")} aria-label={L("文件夹", "Folder")} />
+                          <button type="submit" className="app-btn app-btn-small" disabled={!typed.trim()}><Check /></button>
+                        </form>
+                      ) : (
+                        <button type="button" role="menuitem" className="run-pill-item" onClick={() => setTyping(true)} data-testid="draft-dir-type">
+                          <span>{L("填一个文件夹…", "Type a folder…")}</span>
+                        </button>
+                      )}
+                      {info && !(info.dirs.length === 1 && info.dirs[0] === "~") && (
+                        <p className="run-pill-note">{L(E`只允许在这里开工：${info.dirs.join("、")}`, E`Only in: ${info.dirs.join(", ")}`)}</p>
+                      )}
+                    </div>
+                  </>
+                )}
+              </span>
+            </div>
+            <span className="conv-compose-hint" />
+            <button type="button" className="conv-send" onClick={(e) => { e.stopPropagation(); void send(); }} disabled={!canSend}
+              title={blocked || L("发送并开始", "Send and start")} aria-label={L("发送并开始", "Send and start")} data-testid="draft-send">
+              {busy || opening ? <span className="app-spinner" /> : <ArrowUp size={16} strokeWidth={2.4} />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
