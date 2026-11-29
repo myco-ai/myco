@@ -48,7 +48,8 @@ func TestProjectAutomationsApprovalAndScope(t *testing.T) {
 		t.Fatal("permission must default off")
 	}
 	str := func(v string) *string { return &v }
-	in := api.AutomationRequest{Name: str("Daily check"), To: str("worker"), Body: str("Check the project"), Schedule: &api.AutomationSchedule{Cron: "0 9 * * *"}, StartsAt: str("2026-11-26T00:00:00Z"), EndsAt: str("2026-11-29T00:00:00Z"), Once: ptr(true)}
+	now := time.Now().UTC()
+	in := api.AutomationRequest{Name: str("Daily check"), To: str("worker"), Body: str("Check the project"), Schedule: &api.AutomationSchedule{Cron: "0 9 * * *"}, StartsAt: str(now.Add(-24 * time.Hour).Format(time.RFC3339)), EndsAt: str(now.Add(48 * time.Hour).Format(time.RFC3339)), Once: ptr(true)}
 	for _, cl := range []*client.Client{coord, member} {
 		if _, e = cl.SetProjectCoordinatorAutomations(ctx, p.Name, true); e == nil {
 			t.Fatal("agent changed project permission")
