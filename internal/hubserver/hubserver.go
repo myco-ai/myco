@@ -262,6 +262,7 @@ func Build(o Options) (*Hub, error) {
 	// owns everything already there.
 	audit := app.NewAuditService(sqlite.NewAuditRepo(db), ids, clock, o.Log)
 	members := app.NewMemberService(sqlite.NewMemberRepo(db), consoleSvc, audit, ids, clock)
+	sqlite.WarnIdentityNameCollisions(context.Background(), db, o.Log)
 	if _, err := members.Bootstrap(context.Background(), o.Log); err != nil {
 		db.Close()
 		return nil, err

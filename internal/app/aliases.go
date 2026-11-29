@@ -61,6 +61,9 @@ func (s *AgentService) SetAlias(ctx context.Context, alias, target string, dryRu
 	if err != nil {
 		return nil, err
 	}
+	if err := s.agents.CheckName(ctx, an); err != nil {
+		return nil, err
+	}
 	if _, err := s.agents.Get(ctx, an); err == nil {
 		return nil, domain.Errf(domain.CodeConflict, "%s is an agent name; aliases and names share one namespace", an).
 			WithSuggestion("pick another alias")

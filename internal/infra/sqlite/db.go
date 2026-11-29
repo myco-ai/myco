@@ -616,6 +616,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate task monitor: %w", err)
 	}
+	if _, err := db.Exec(identityNamesSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate identity names: %w", err)
+	}
 	if t != nil {
 		t.live.Store(true) // (from here on: the migrations are not timed)
 	}
@@ -706,6 +710,9 @@ func isUniqueViolation(err error) bool {
 func internal(err error) error {
 	if err == nil {
 		return nil
+	}
+	if strings.Contains(err.Error(), identityNameConflictMarker) {
+		return domain.IdentityNameConflict()
 	}
 	return domain.Errf(domain.CodeInternal, "storage: %v", err)
 }

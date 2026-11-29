@@ -164,6 +164,9 @@ func (s *AgentService) Register(ctx context.Context, in RegisterInput) (*Registe
 		return nil, err
 	}
 
+	if err := s.agents.CheckName(ctx, name); err != nil {
+		return nil, err
+	}
 	if s.resolver().aliasTaken(ctx, name) {
 		return nil, domain.Errf(domain.CodeConflict, "%s is already used as an alias", name).
 			WithSuggestion("pick another name, or remove the alias: myco agent alias remove --alias %s", name)

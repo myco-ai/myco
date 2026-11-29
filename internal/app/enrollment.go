@@ -357,6 +357,9 @@ func (s *EnrollmentService) Enroll(ctx context.Context, enrollToken string, in E
 			return nil, err
 		}
 	}
+	if err := s.agents.CheckName(ctx, name); err != nil {
+		return nil, err
+	}
 	caps := in.Capabilities
 	if len(caps) == 0 {
 		caps = e.Capabilities

@@ -55,6 +55,13 @@ func Errf(code ErrorCode, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
+// IdentityNameConflict prevents plain audit names from identifying both a
+// person and an agent. Conflict is non-retryable in the existing API contract.
+func IdentityNameConflict() *Error {
+	return Errf(CodeConflict, "name is reserved by an identity in another namespace").
+		WithSuggestion("choose a different name: member names must not match agent names or aliases (case-insensitive)")
+}
+
 // CodeOf extracts the ErrorCode of err, defaulting to CodeInternal.
 func CodeOf(err error) ErrorCode {
 	var de *Error

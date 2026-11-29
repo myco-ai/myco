@@ -68,6 +68,9 @@ func ParseMemberName(s string) (string, error) {
 
 // MemberRepository persists members.
 type MemberRepository interface {
+	// CheckName rejects agent names and aliases, ignoring case. Create and
+	// name-changing Save must also enforce the rule atomically.
+	CheckName(ctx context.Context, name string) error
 	Create(ctx context.Context, m *Member) error
 	Get(ctx context.Context, id string) (*Member, error)
 	GetByName(ctx context.Context, name string) (*Member, error)
