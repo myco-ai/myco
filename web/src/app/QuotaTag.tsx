@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Gauge, TriangleAlert } from "lucide-react";
 import type { AgentRow } from "@/app/types";
 import { machinesOfHub } from "@/app/nodes";
-import { quotaSharedNote, quotaRemainingText, quotaEffectiveStatus, quotaHasNumbers, quotaLiveWindows, quotaObservedAt, quotaPillLevel, quotaSourceText, quotaSpent, quotaStaleNote, quotaStatusText, quotaSummary, quotaUnreadable, quotaWindowLabel, quotaWindowShort, quotaWindowText, quotaWorst } from "@/app/quota";
+import { quotaCompactText, quotaRingLeft, quotaSharedNote, quotaRemainingText, quotaEffectiveStatus, quotaHasNumbers, quotaLiveWindows, quotaPillLevel, quotaSourceText, quotaSpent, quotaStaleNote, quotaStatusText, quotaSummary, quotaUnreadable, quotaWindowLabel, quotaWindowText, quotaWorst } from "@/app/quota";
 import { fitMenu } from "@/app/fitMenu";
 import { L, E } from "@/lib/i18n";
 import { timeAgo } from "@/lib/utils";
@@ -30,14 +30,16 @@ export function QuotaTag({ row, now, className }: { row: AgentRow; now: number; 
   );
 }
 
-/** The composer's quota pill, beside the model and access: the tightest
- *  window of the agent's account ("5h 剩 38%"), grey, amber under 20% left,
- *  red under 5%. Numbers nobody refreshed for an hour stay, greyed, with
- *  their age ("5h 剩 38% · 3 小时前"), never as today's use; an account with
- *  no window left says quietly "额度未知". A click shows every window, when
- *  each resets, whose usage it is and when it was read. Nothing for a
- *  connection with nothing readable, or for anyone but the account's owner
- *  (the hub then sends no quota). */
+/** The composer's quota pill, beside the model and access: a small ring
+ *  filled with what is left of the account's tightest window and its
+ *  number ("38%", "$17.50"); grey, amber under 20% left, red under 5% or
+ *  spent. Which window, the reset and the data's age are in its title, not
+ *  in the bar. Numbers nobody refreshed for an hour stay, greyed, never as
+ *  today's use; a login to fix says so in words; nothing readable yet is
+ *  an empty ring. A click shows every window, when each resets, whose
+ *  usage it is and when it was read. Nothing for a connection with nothing
+ *  readable, or for anyone but the account's owner (the hub then sends no
+ *  quota). */
 export function QuotaPill({ row, now }: { row: AgentRow; now: number }) {
   const [open, setOpen] = useState(false);
   const quota = row.st.agent.runtime?.quota;
@@ -64,13 +66,12 @@ export function QuotaPill({ row, now }: { row: AgentRow; now: number }) {
     title = L(E`${summary.line}（点开看全部）`, E`${summary.line} (click for all)`);
   } else if (worst) {
     const text = worst.balance ? quotaRemainingText(worst) : quotaSpent(worst) ? L("已用完", "out") : quotaRemainingText(worst);
-    label = [quotaWindowShort(worst), text].filter(Boolean).join(" ");
-    if (old) label += ` · ${timeAgo(quotaObservedAt(quota), now)}`;
+    label = quotaCompactText(worst);
     title = old
       ? L(E`${summary.line}（点开看全部）`, E`${summary.line} (click for all)`)
       : L(E`额度：${quotaWindowLabel(worst)}${text}（点开看全部）`, E`Quota: ${quotaWindowLabel(worst)} ${text} (click for all)`);
   } else {
-    label = summary.short;
+    label = "";
     title = L(E`${summary.line}（点开看全部）`, E`${summary.line} (click for all)`);
   }
   const tooltip = shared && !title.includes(shared) ? `${title} · ${shared}` : title;
@@ -78,8 +79,8 @@ export function QuotaPill({ row, now }: { row: AgentRow; now: number }) {
     <span className="quota-pill-wrap">
       <button type="button" className={cn("quota-pill", `is-${level}`, (status || stale) && "is-stale")} title={tooltip} aria-label={tooltip}
         aria-expanded={open} onClick={() => setOpen((o) => !o)} onMouseDown={(e) => e.preventDefault()} data-testid="quota-pill">
-        <Gauge className="quota-pill-icon" aria-hidden />
-        <span className="quota-pill-text">{label}</span>
+        {action ? <TriangleAlert className="quota-pill-icon" aria-hidden /> : <QuotaRing left={worst ? quotaRingLeft(worst) : undefined} />}
+        {label && <span className="quota-pill-text">{label}</span>}
       </button>
       {open && (
         <>
@@ -106,3 +107,17 @@ export function QuotaPill({ row, now }: { row: AgentRow; now: number }) {
   );
 }
 
+/** A 12px ring filled clockwise from the top with what is left; only its
+ *  track when nothing is known. */
+function QuotaRing({ left }: { left?: number }) {
+  const r = 4.5;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg className="quota-pill-icon quota-ring" viewBox="0 0 12 12" aria-hidden>
+      <circle className="quota-ring-track" cx="6" cy="6" r={r} />
+      {left !== undefined && left > 0 && (
+        <circle className="quota-ring-fill" cx="6" cy="6" r={r} strokeDasharray={`${(c * left) / 100} ${c}`} transform="rotate(-90 6 6)" />
+      )}
+    </svg>
+  );
+}

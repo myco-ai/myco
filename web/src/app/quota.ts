@@ -278,16 +278,6 @@ export function agentQuotaHint(a: Agent, now = Date.now()): { level: "tight" | "
   return { level: s.level === "tight" ? "tight" : "spent", text: s.short, title: s.line };
 }
 
-/** A window's name in a few characters for the composer: "5h", "7d", "月". */
-export function quotaWindowShort(w: QuotaWindow): string {
-  if (w.balance) return "";
-  const sec = w.duration_sec || (w.name === "five_hour" ? 5 * HOUR : w.name.startsWith("seven_day") || w.name === "weekly" ? 7 * DAY : w.name === "daily" ? DAY : 0);
-  if (w.name === "monthly" || w.name === "monthly_mcp" || (sec >= 28 * DAY && sec <= 31 * DAY)) return L("月", "mo");
-  if (!sec) return w.label || "";
-  if (sec < 2 * DAY) return `${Math.round(sec / HOUR)}h`;
-  return `${Math.round(sec / DAY)}d`;
-}
-
 /** The composer's colour for a window: grey, amber under 20% left, red
  *  under 5% or spent. */
 export function quotaPillLevel(w: QuotaWindow): "ok" | "low" | "out" {
@@ -317,6 +307,22 @@ export function quotaRemainingText(w: QuotaWindow): string {
   if (w.balance?.unlimited) return L("不限额", "Unlimited");
   if (w.balance) return L(E`剩 ${usd(w.balance.remaining)}`, E`${usd(w.balance.remaining)} left`);
   return L(E`剩 ${quotaLeft(w)}%`, E`${quotaLeft(w)}% left`);
+}
+
+/** The composer's few characters for a window: "38%", "$17.50", "用完";
+ *  which window, the reset and the age are in its title. */
+export function quotaCompactText(w: QuotaWindow): string {
+  if (w.balance?.unlimited) return L("不限额", "Unlimited");
+  if (quotaSpent(w)) return L("用完", "Out");
+  if (w.balance) return usd(w.balance.remaining);
+  return `${quotaLeft(w)}%`;
+}
+
+/** How full the composer's ring is (0–100): what is left of the window. */
+export function quotaRingLeft(w: QuotaWindow): number {
+  if (w.balance?.unlimited) return 100;
+  if (quotaSpent(w)) return 0;
+  return Math.max(0, Math.min(100, quotaLeft(w)));
 }
 
 export function quotaSharedNote(q: Quota, now = Date.now()): string | undefined {

@@ -4809,20 +4809,16 @@ html.fp-docked .app-main .sp-side {
 .conv-compose-tools { flex: 0 1 auto; min-width: 0; }
 .conv-compose-tools > * { flex-shrink: 0; }
 .conv-compose-tools > :is(.run-pill-wrap, .quota-pill-wrap) { display: inline-flex; flex: 0 1 auto; min-width: 0; }
-/* (the quota's number and the access shield stay whole: the model's name
-   is what gets cut) */
+/* (the access shield and the quota's ring and number are small and stay
+   whole, so the model's name has the room; it is cut only when nothing
+   else is left, after its effort has gone) */
 .conv-compose-tools > .quota-pill-wrap,
 .conv-compose-tools > .run-pill-wrap:has(.run-pill-icon) { flex-shrink: 0; }
 .conv-compose-tools :is(.run-pill, .quota-pill) { min-width: 0; max-width: 100%; }
+.conv-compose-tools .run-pill:not(.is-icon) { max-width: 300px; }
 .conv-compose-bar > :not(.conv-compose-tools):not(.conv-compose-hint) { flex-shrink: 0; }
-/* (narrower still: the access pill is its shield, its words in its title;
-   the quota keeps its number) */
-@container compose (max-width: 520px) {
-  .conv-compose-tools .run-pill:has(.run-pill-icon) .run-pill-text { display: none; }
-  .conv-compose-tools .run-pill:has(.run-pill-icon) .run-pill-icon { margin-right: 0; }
-}
-@container compose (max-width: 420px) {
-  .conv-compose-tools .quota-pill-icon { display: none; }
+@container compose (max-width: 400px) {
+  .conv-compose-tools .run-pill-effort { display: none; }
 }
 /* How to send, shown only while the box has the caret. */
 .conv-compose-hint {
@@ -8320,6 +8316,37 @@ body.is-resizing {
   height: 12px;
   margin-right: 3px;
 }
+/* The model's effort after its name: the first to go when room is short. */
+.run-pill-effort {
+  flex: none;
+  white-space: nowrap;
+}
+/* The access pill is its icon alone (shield, eye for read-only), the
+   words in its title. */
+.run-pill.is-icon {
+  position: relative;
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+}
+.run-pill.is-icon .run-pill-icon {
+  width: 14px;
+  height: 14px;
+  margin-right: 0;
+}
+.run-pill.is-icon.is-default:not([aria-expanded="true"]):not(:hover) {
+  opacity: 0.7;
+}
+.run-pill.is-icon.is-pending::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--amber);
+}
 /* Full access (no sandbox): said in amber. */
 .run-pill.is-full {
   color: var(--amber);
@@ -8362,6 +8389,11 @@ body.is-resizing {
    amber under 20% left, red under 5% or spent; old data a little faded. */
 .quota-pill { gap: 4px; font-variant-numeric: tabular-nums; }
 .quota-pill-icon { width: 12px; height: 12px; flex: none; }
+/* (the ring: a faint track, filled with what is left) */
+.quota-ring { overflow: visible; }
+.quota-ring circle { fill: none; stroke: currentColor; stroke-width: 2; }
+.quota-ring-track { opacity: .25; }
+.quota-ring-fill { stroke-linecap: round; }
 .quota-pill.is-low { color: var(--amber); }
 .quota-pill.is-out { color: var(--red); }
 /* Last known numbers (with their age) or none to show: quiet, never amber. */

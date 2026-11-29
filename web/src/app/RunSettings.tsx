@@ -4,7 +4,7 @@ import { appApi, isOldHub } from "@/appapi";
 import type { RunSettings, Runtime, RuntimeAccess, RuntimeModel } from "@/api";
 import type { AgentRow } from "@/app/types";
 import { accessLabel, agentKind, canManage, isCloud, isInbox, machineOfRow, machinesOfHub, modelSourceLabel, nodeName } from "@/app/nodes";
-import { ChevronDown, ChevronRight, Shield, ShieldOff, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, Shield, ShieldCheck, ShieldOff, TriangleAlert } from "lucide-react";
 import { hubAfter0194 } from "@/app/hubVersion";
 import { ConfirmDialog, ErrorText } from "@/app/dialogs";
 import { LocalShellAccess } from "@/app/LocalShellAccess";
@@ -446,8 +446,9 @@ export function RunPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Pr
   // In its own session and not said yet: shown as unknown, and how it comes to be known.
   const unknown = !model && !editable && (isInbox(ag) || isCloud(ag));
   if (agentKind(ag) !== "agent" || (!model && !editable && !unknown)) return null;
-  const label = unknown ? L("模型未知", "Model unknown")
-    : [modelName(model, rt) || L("默认模型", "Default model"), effort ? effortLabel(effort) : ""].filter(Boolean).join(" · ");
+  const name = unknown ? L("模型未知", "Model unknown") : modelName(model, rt) || L("默认模型", "Default model");
+  const effortText = !unknown && effort ? effortLabel(effort) : "";
+  const label = [name, effortText].filter(Boolean).join(" · ");
   const save = async (next: { model: string; effort: string }) => {
     setBusy(true); setError(null);
     setOpen(false);
@@ -468,7 +469,9 @@ export function RunPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Pr
     <span className="run-pill-wrap">
       <button type="button" className={cn("run-pill", editable && "is-editable", pending && "is-pending", unknown && "is-unknown")} title={title} aria-label={title}
         aria-expanded={open} onClick={() => setOpen((o) => !o)} onMouseDown={(e) => e.preventDefault()}>
-        <span className="run-pill-text">{label}</span>
+        {/* (the model's name whole; its effort beside it gives way first) */}
+        <span className="run-pill-text">{name}</span>
+        {effortText && <span className="run-pill-effort">{`\u00a0· ${effortText}`}</span>}
         {editable && <ChevronDown className="run-pill-chev" aria-hidden />}
       </button>
       {open && (
@@ -591,11 +594,12 @@ export function AccessPill({ row, onRefresh }: { row: AgentRow; onRefresh: () =>
   };
   return (
     <span className="run-pill-wrap">
-      <button type="button" className={cn("run-pill", editable && "is-editable", pending && "is-pending", shown === "full" && "is-full")} title={title} aria-label={title}
+      {/* Just its shield: read-only an eye, full access amber; the words
+          in its title (and for screen readers). */}
+      <button type="button" className={cn("run-pill is-icon", editable && "is-editable", pending && "is-pending", shown === "full" && "is-full", !shown && "is-default")} title={title} aria-label={title}
         aria-expanded={open} onClick={() => setOpen((o) => !o)} onMouseDown={(e) => e.preventDefault()} data-testid="access-pill">
-        {shown === "full" ? <ShieldOff className="run-pill-icon" aria-hidden /> : <Shield className="run-pill-icon" aria-hidden />}
-        <span className="run-pill-text">{label}</span>
-        {editable && <ChevronDown className="run-pill-chev" aria-hidden />}
+        {shown === "full" ? <ShieldOff className="run-pill-icon" aria-hidden /> : shown === "readonly" ? <Eye className="run-pill-icon" aria-hidden /> : shown === "workspace" ? <ShieldCheck className="run-pill-icon" aria-hidden /> : <Shield className="run-pill-icon" aria-hidden />}
+        <span className="app-sr-only">{label}</span>
       </button>
       {open && (
         <>

@@ -3542,5 +3542,6 @@
   "Write what every conversation in the project should know: repository, branch and release rules, how to test, what to watch out for. Agents read it with myco project show / pull.": "プロジェクトのすべての会話が知っておくべきことを書きます：リポジトリ、ブランチとリリースのルール、テスト方法、注意点。エージェントは myco project show / pull で読みます。",
   "You can add more any time with New conversation.": "「新しい会話」からいつでも追加できます。",
   "Show the conversations column": "会話の列を表示",
-  "Fold the conversations column": "会話の列をたたむ"
+  "Fold the conversations column": "会話の列をたたむ",
+  "Out": "使い切り"
 }

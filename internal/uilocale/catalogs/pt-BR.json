@@ -3542,5 +3542,6 @@
   "Write what every conversation in the project should know: repository, branch and release rules, how to test, what to watch out for. Agents read it with myco project show / pull.": "Escreva o que toda conversa do projeto deve saber: repositório, regras de branch e versão, como testar, o que observar. Os agentes leem com myco project show / pull.",
   "You can add more any time with New conversation.": "Você pode adicionar mais a qualquer momento com Nova conversa.",
   "Show the conversations column": "Mostrar a coluna de conversas",
-  "Fold the conversations column": "Recolher a coluna de conversas"
+  "Fold the conversations column": "Recolher a coluna de conversas",
+  "Out": "Esgotada"
 }

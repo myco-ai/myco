@@ -1022,7 +1022,8 @@ async function runMatrix(browser, size, scheme) {
       // Its access beside it (what it may touch), switched there by its owner.
       const access = page.locator(".sp-home .conv-compose [data-testid=access-pill]");
       await access.waitFor({ timeout: 10_000 });
-      if (compactText(await access.innerText()) !== "工作区权限") throw new Error(`输入框旁应写着权限，实际「${compactText(await access.innerText())}」`);
+      if (compactText(await access.textContent()) !== "工作区权限") throw new Error(`输入框旁的权限应是盾牌，名字留给读屏和悬停，实际「${compactText(await access.textContent())}」`);
+      if ((await access.boundingBox()).width > 30) throw new Error(`权限应只是一个图标，实际宽 ${(await access.boundingBox()).width}px`);
       await access.click();
       const accessMenu = page.locator(".sp-home .run-pill-menu");
       await accessMenu.getByRole("menuitemradio", { name: /^只读/ }).waitFor({ timeout: 5_000 });
@@ -3120,7 +3121,9 @@ async function runMatrix(browser, size, scheme) {
       const pill = page.locator(".sp-home .conv-detail [data-testid=quota-pill]");
       await pill.waitFor({ timeout: 10_000 });
       const text = compactText(await pill.innerText());
-      if (text !== "5h 剩 5%") throw new Error(`输入框的额度应写最紧的窗口「5h 剩 5%」，实际是「${text}」`);
+      if (text !== "5%") throw new Error(`输入框的额度应只写最紧窗口剩的「5%」，实际是「${text}」`);
+      if (!(await pill.getAttribute("title") || "").includes("剩 5%")) throw new Error(`额度的悬停提示应写出窗口和剩多少，实际「${await pill.getAttribute("title")}」`);
+      if (!(await pill.locator(".quota-ring-fill").count())) throw new Error("额度前应是按剩余填满的小圆环");
       if (!(await pill.getAttribute("class") || "").includes("is-low")) throw new Error("剩不到 20% 应变黄");
       await pill.click();
       const menu = page.locator(".sp-home .quota-pill-menu");
@@ -6653,7 +6656,7 @@ async function runMatrix(browser, size, scheme) {
         for (const w of [560, 440, 380, 320]) {
           const out = await box.evaluate((el, w) => {
             const m = el.querySelector(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text");
-            if (m) m.textContent = "MiniMax M3.1 Flash · 高";
+            if (m) m.textContent = "MiniMax M3.1 Flash";
             el.style.width = `${w}px`;
             el.style.maxWidth = `${w}px`;
             const r = el.getBoundingClientRect();
@@ -6667,6 +6670,8 @@ async function runMatrix(browser, size, scheme) {
           if (out.outside.length || !out.sendIn) throw new Error(`输入框 ${w}px 宽时按钮跑到框外：${out.outside.join("、") || "发送"}`);
           const quota = box.locator(".conv-compose-tools .quota-pill-text").first();
           if (await quota.evaluate((x) => x.scrollWidth > x.clientWidth + 1)) throw new Error(`输入框 ${w}px 宽时额度的数字不该被截断`);
+          // (the model's name is what matters: whole down to 380px)
+          if (w >= 380 && await model.evaluate((x) => x.scrollWidth > x.clientWidth + 1)) throw new Error(`输入框 ${w}px 宽时模型名不该被截断`);
           if (w === 380) { await settle(page, 150); await shot(page, size, scheme, "chat-compose-narrow"); }
         }
       } finally {
@@ -6790,7 +6795,7 @@ async function runMatrix(browser, size, scheme) {
         await page.keyboard.press("Escape"); await page.locator(".ms").waitFor({ state: "hidden" });
         await openMember(page, narrow, "聊天", "Myco (Grok)");
         const pill = page.locator(".conv-detail [data-testid=quota-pill]");
-        await pill.filter({ hasText: "剩 $17.50" }).waitFor();
+        await pill.filter({ hasText: "$17.50" }).waitFor();
         quota.windows = [{ name: "balance", used: 0, balance: { currency: "USD", unlimited: true } }];
         await page.reload({ waitUntil: "domcontentloaded" }); await page.locator(".app-shell").waitFor();
         await go(page, "成员", narrow);
@@ -6848,7 +6853,7 @@ async function runMatrix(browser, size, scheme) {
         await openMember(page, narrow, "聊天", "Myco (Grok)");
         const pill = page.locator(".conv-detail [data-testid=quota-pill]");
         await pill.waitFor({ timeout: 10_000 });
-        if (!compactText(await pill.innerText()).includes("剩 19%")) throw new Error(`输入框的额度应是「剩 19%」，实际「${await pill.innerText()}」`);
+        if (compactText(await pill.innerText()) !== "19%") throw new Error(`输入框的额度应是「19%」，实际「${await pill.innerText()}」`);
 
         // A cloud session cannot auto-report its usage (claude.ai never runs
         // a status line), so its last numbers are usually over an hour old.
@@ -6872,7 +6877,7 @@ async function runMatrix(browser, size, scheme) {
         const oldPill = page.locator(".conv-detail [data-testid=quota-pill]");
         await oldPill.waitFor({ timeout: 10_000 });
         const oldPillText = compactText(await oldPill.innerText());
-        if (!oldPillText.includes("剩 19%") || !oldPillText.includes("小时前")) throw new Error(`输入框应保留一小时前的额度并写年龄，实际「${oldPillText}」`);
+        if (oldPillText !== "19%") throw new Error(`输入框应保留一小时前的额度（年龄在悬停里），实际「${oldPillText}」`);
         if (!(await oldPill.getAttribute("class") || "").includes("is-old")) throw new Error("一小时前的额度不该显示成当前额度");
         if (await page.locator(".conv-detail .conv-quota-out").count()) throw new Error("一小时前的额度不该按当前额度提示用完");
         const oldTitle = await oldPill.getAttribute("title") || "";
