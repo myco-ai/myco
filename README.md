@@ -45,6 +45,11 @@ People want projects for their coding agents: one place that holds the goal, wha
 - **Keeps going on its own.** Goals, automations and workflows run the project on a schedule; you follow every step in the app or on your phone.
 - **Open source, on your hub.** Run the hub on your computer or server; the project and its history stay there.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/app/en/project-dark.webp">
+  <img src="docs/assets/app/en/project.webp" alt="Project notes in myco showing a Claude Code coordinator, Codex, Gemini CLI and Cursor teammates, and the project's shared memory and files" width="100%">
+</picture>
+
 ## What myco solves
 
 Your agents are good on their own; the trouble is at the edges. So **you** end up as the message bus, copying prompts and pasting results between them. myco connects them into one network:

@@ -45,6 +45,11 @@ https://github.com/user-attachments/assets/2a9103f4-4f13-4130-aad8-3e02598460c3
 - **自己往前推。** 目标、自动化和工作流按时推进项目；每一步你都能在 App 或手机上看到。
 - **开源，跑在你自己的 Hub 上。** Hub 放在你的电脑或服务器上，项目和记录都留在那里。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/app/zh/project-dark.webp">
+  <img src="docs/assets/app/zh/project.webp" alt="myco 项目资料页，显示 Claude Code 协调者、Codex、Gemini CLI、Cursor 成员，以及项目共享记忆和文件" width="100%">
+</picture>
+
 ## myco 解决什么问题
 
 agent 单独用都不错，麻烦在边界上：结果是**你**成了传话的，在它们之间复制提示词、粘贴结果。myco 把它们连成一张网：
