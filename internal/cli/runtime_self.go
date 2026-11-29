@@ -169,24 +169,29 @@ func reportSessionRuntime(ctx context.Context, c *client.Client, getenv func(str
 	if me.Runtime != nil {
 		rt = *me.Runtime
 	}
-	if rt.ModelSource != "" && rt.ModelSource != "self" {
+	keepObserved := rt.ModelSource != "" && rt.ModelSource != "self"
+	if keepObserved {
 		if me.Binding.Harness != "claude-cloud" {
 			return
 		}
-		model, effort = "", rt.Effort
 	}
 	previous := rt
 	rt.Account = runtimeAccount(me.Binding.Harness, accountHome(getenv), getenv)
 	if rt.Account == "" {
 		rt.Account = account // an older binding may not identify the session CLI
 	}
+	if rt.Account == "" {
+		rt.Account = previous.Account // unreadable identity is not an account switch
+	}
 	rt.AccountIDHash = runtimeAccountIDHash(me.Binding.Harness, accountHome(getenv), getenv, rt.Account)
-	if model != "" {
+	if !keepObserved && model != "" {
 		rt.Model, rt.ModelSource = model, "self"
 	}
-	rt.Effort, rt.EffortSource = effort, ""
-	if effort != "" {
-		rt.EffortSource = "self"
+	if !keepObserved && (model != "" || effort != "") {
+		rt.Effort, rt.EffortSource = effort, ""
+		if effort != "" {
+			rt.EffortSource = "self"
+		}
 	}
 	if h := me.Binding.Harness; h == "claude-cloud" || h == cli {
 		rt.CLI = h
