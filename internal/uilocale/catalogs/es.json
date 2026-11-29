@@ -3586,5 +3586,6 @@
   "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… send it one sentence and it joins by itself": "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… envíale una frase y se une por sí sola",
   "Bring in a session on this computer": "Traer una conversación de este equipo",
   "{0} recent Claude Code and Codex sessions aren't in yet": "{0} conversaciones recientes de Claude Code y Codex aún no están aquí",
-  "Claude Code and Codex sessions you already have, brought in as they are": "Las conversaciones de Claude Code y Codex que ya tienes, tal como están"
+  "Claude Code and Codex sessions you already have, brought in as they are": "Las conversaciones de Claude Code y Codex que ya tienes, tal como están",
+  "This workspace was removed from the App": "Este espacio de trabajo se quitó de la App"
 }

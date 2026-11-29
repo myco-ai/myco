@@ -11,7 +11,7 @@ import {
   AlertTriangle, ArrowUpRight, AudioLines, BookOpen, Bot, Check, Cloud, Globe, Info, Keyboard, Languages, Palette, Pencil, Plus, RotateCcw, ScrollText, Search, Server, ShieldCheck, Terminal, Users, KeyRound, HardDrive,
 } from "lucide-react";
 import {
-  appApi, ApiError, type AppInfo, type CacheStats, type AppUpdate, type Hub, type HubOverview, type LocalState,
+  appApi, ApiError, markHubRemoved, type AppInfo, type CacheStats, type AppUpdate, type Hub, type HubOverview, type LocalState,
   type LocalTunnel, type StartLocalHubResult, type VoiceInfo, type VoiceTTSProvider, type TTSVoice, type ProxySetting, type ProxyInput, type OsGrantRow,
 } from "@/appapi";
 import { ver } from "@/app/nodes";
@@ -519,6 +519,8 @@ export function SettingsPage({ hubs, hubsOv, info, theme, onTheme, textSize, onT
       if ((e as { status?: number })?.status !== 404) { setActionError(e); setRemoving(false); return; }
     }
     forgetHub(id);
+    // (anything still about to ask it stops here, before it goes out)
+    markHubRemoved(id);
     setRemoveTarget(null);
     setRemoving(false);
     if (onRemoved) onRemoved(id); else void onRefresh();

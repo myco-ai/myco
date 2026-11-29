@@ -653,7 +653,24 @@ function newRequestId(): string {
   return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/** Workspaces removed from this App, and when. Nothing asks one again
+ *  afterwards (a poll already scheduled, a view on its way out): the
+ *  request fails here, as the hub would answer it (404), without going
+ *  out. An overview asked for after the removal that lists it again (it
+ *  was added back) lifts this. */
+const removedHubs = new Map<string, number>();
+export function markHubRemoved(hubId: string) {
+  removedHubs.set(hubId, Date.now());
+}
+function removedHubOf(path: string): string | undefined {
+  const m = /^app\/hubs\/([^/?#]+)/.exec(path);
+  const id = m ? decodeURIComponent(m[1]) : "";
+  return id && removedHubs.has(id) ? id : undefined;
+}
+
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, timeoutMs?: number, extraHeaders?: Record<string, string>): Promise<T> {
+  const gone = removedHubOf(path);
+  if (gone) throw new ApiError(L("这个工作区已经从 App 里移除了", "This workspace was removed from the App"), 404, "not_found");
   const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders };
   const raw = body instanceof Blob;
   if (body !== undefined) headers["Content-Type"] = raw ? (body.type || "application/octet-stream") : "application/json";
@@ -801,7 +818,13 @@ export const appApi = {
   /** A console link the App was opened with, consumed once. */
   pendingLink: () => request<PendingLink>("GET", "app/pending-link"),
   removeHub: (id: string) => request<void>("DELETE", `app/hubs/${enc(id)}`),
-  overview: () => request<AppOverview>("GET", "app/overview"),
+  overview: async () => {
+    const asked = Date.now();
+    const ov = await request<AppOverview>("GET", "app/overview");
+    // (listed by an overview asked for after its removal: added back)
+    for (const h of ov.hubs || []) if ((removedHubs.get(h.id) ?? Infinity) < asked) removedHubs.delete(h.id);
+    return ov;
+  },
   /** A thread; with since (unix ms), only what changed after it. since in
    *  the answer says the hub did that (hubs from v0.18.35); without it the
    *  messages are the whole thread. */
