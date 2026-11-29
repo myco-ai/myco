@@ -4,29 +4,40 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.18
+## v0.23.19
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: nothing asks a workspace once it is removed ` (2c95f7c0)
-- App: ` App: quota tags in the conversation list end at one edge ` (59230373)
-- App: ` App: steadier draft and dialog; a project's draft takes the whole right side ` (31868f91)
-- Android: ` Add Android speech input and safe USB installation helper ` (431839fe)
-- App: ` Give composer model names priority over shortcut hints ` (66baa066)
-- App: ` App: a project's draft is a pane beside the coordinator; all AIs and cloud AIs in the draft ` (a2cec2d2)
-- App: ` App: 新建会话 opens a draft; the session starts with the first message ` (a784c6d0)
+- App: ` App: the draft's middle is centred in the room above the box ` (2f4ee849)
+- App: ` App: the dialog names the cloud AIs that join with the sentence ` (366a8a01)
+- App: ` App: draft cards reordered and one line each; the dialog centred again ` (5fc90bd2)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: nothing asks a workspace once it is removed ` (2c95f7c0)
-- 桌面应用：` App: quota tags in the conversation list end at one edge ` (59230373)
-- 桌面应用：` App: steadier draft and dialog; a project's draft takes the whole right side ` (31868f91)
-- 安卓客户端：` Add Android speech input and safe USB installation helper ` (431839fe)
-- 桌面应用：` Give composer model names priority over shortcut hints ` (66baa066)
-- 桌面应用：` App: a project's draft is a pane beside the coordinator; all AIs and cloud AIs in the draft ` (a2cec2d2)
-- 桌面应用：` App: 新建会话 opens a draft; the session starts with the first message ` (a784c6d0)
+- 桌面应用：` App: the draft's middle is centred in the room above the box ` (2f4ee849)
+- 桌面应用：` App: the dialog names the cloud AIs that join with the sentence ` (366a8a01)
+- 桌面应用：` App: draft cards reordered and one line each; the dialog centred again ` (5fc90bd2)
 
-https://github.com/myco-ai/myco/compare/a851b1b32b41ca3eba4aabcd8d24b333bc871f9e...2c95f7c03dc4c855b3d3b937c1fa6fc955ccbca3
+https://github.com/myco-ai/myco/compare/2c95f7c03dc4c855b3d3b937c1fa6fc955ccbca3...2f4ee849956f7950828d914fc9963b43e36ba6bd
+
+## v0.23.18
+
+
+- App: after a workspace is removed, pending workspace requests return a local removed notice. If a later overview lists that workspace again, requests can resume.
+- App: visible quota tags in a project's conversation list align at the same right edge, regardless of name length.
+- App: a new conversation draft uses the project's right pane, restoring its previous panes if discarded. Recent sessions on this computer appear from the last loaded list while it refreshes.
+- Android: the chat composer can use the phone's speech recognizer. Recognized words are added to the draft for review before sending.
+- App: the chat composer gives the model name space before shortcut hints; hints use the room left in the bar.
+- App: the new-conversation draft offers entries to bring in cloud AIs or existing local sessions. Its AI menu shows common and installed choices first, with more choices behind “More”.
+
+**中文**
+
+- 桌面应用：移除工作区后，尚未发出的工作区请求会在本地返回已移除提示；若之后的总览再次列出该工作区，请求可恢复。
+- 桌面应用：项目会话列表中显示的额度标签会对齐到同一右边缘，不受会话名称长短影响。
+- 桌面应用：新会话草稿占用项目右侧窗格；放弃草稿后会恢复原有窗格。这台电脑上的近期会话会先显示上次载入的列表，再更新内容。
+- 安卓客户端：聊天输入框可调用手机的语音识别；识别出的文字会加入草稿，供发送前检查和修改。
+- 桌面应用：聊天输入框优先为模型名称留出空间；快捷键提示使用工具栏剩余的宽度。
+- 桌面应用：新会话草稿提供接入云端 AI 或本机已有会话的入口；AI 菜单先显示常用和已安装选项，其余选项可从“更多”展开。
 
 ## v0.23.17
 
