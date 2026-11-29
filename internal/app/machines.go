@@ -292,7 +292,7 @@ func (s *MachineService) SetRuntime(ctx context.Context, a *domain.Agent, rt dom
 		rt.Quota.At.Equal(old.Quota.At) && rt.Quota.CheckedAt.Equal(old.Quota.CheckedAt) {
 		rt.Quota = nil // an older client echoed the previous identity's observation
 	}
-	if rt.Quota == nil && !identityChanged && rt.CLI == old.CLI && rt.Provider == old.Provider && rt.ProviderHost == old.ProviderHost {
+	if rt.Quota == nil && !identityChanged && quotaCLI(rt.CLI, current.Binding.Harness) == quotaCLI(old.CLI, current.Binding.Harness) && rt.Provider == old.Provider && rt.ProviderHost == old.ProviderHost {
 		rt.Quota = old.Quota
 	}
 	if rt.Quota != nil && (rt.Quota.At.After(now.Add(5*time.Minute)) || rt.Quota.ProfileRef != "" && (rt.Quota.CheckedAt.After(now.Add(5*time.Minute)) || rt.Quota.At.After(rt.Quota.CheckedAt.Add(time.Minute)))) {
@@ -325,6 +325,21 @@ func (s *MachineService) SetRuntime(ctx context.Context, a *domain.Agent, rt dom
 	}
 	s.notifyHealth(ctx, a, old, rt)
 	return nil
+}
+
+// Old cloud sessions reported "inbox"; correcting that label is not a change
+// of paid account/provider. Keep different CLI provider families separate.
+func quotaCLI(cli, binding string) string {
+	if cli == "" || cli == "inbox" {
+		cli = binding
+	}
+	switch cli {
+	case "claude", "claude-cloud":
+		return "claude"
+	case "codex", "codex-cloud":
+		return "codex"
+	}
+	return cli
 }
 
 // MachineView is a machine with its agents, for lists and the overview.

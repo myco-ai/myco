@@ -13,7 +13,7 @@ import (
 )
 
 func TestRuntimeMetadataPreservesQuotaUntilIdentityChanges(t *testing.T) {
-	for _, change := range []string{"email", "stable-id", "echoed-old-quota", "fresh-new-quota"} {
+	for _, change := range []string{"email", "stable-id", "echoed-old-quota", "fresh-new-quota", "legacy-cloud-cli"} {
 		t.Run(change, func(t *testing.T) {
 			c := context.Background()
 			db, err := sqlite.Open(":memory:")
@@ -29,6 +29,9 @@ func TestRuntimeMetadataPreservesQuotaUntilIdentityChanges(t *testing.T) {
 			}
 			svc := app.NewMachineService(sqlite.NewMachineRepo(db), repo, nil, security.IDs{}, clock, time.Minute)
 			rt := domain.Runtime{CLI: "claude-cloud", Account: "first@example.com", AccountIDHash: "qa_" + strings.Repeat("a", 64), Quota: &domain.Quota{Source: "claude", At: clock.t, CheckedAt: clock.t, Windows: []domain.QuotaWindow{{Name: "five_hour", Used: .42}}}}
+			if change == "legacy-cloud-cli" {
+				rt.CLI = "inbox"
+			}
 			put := func(rt domain.Runtime) domain.Runtime {
 				t.Helper()
 				if err := svc.SetRuntime(c, agent, rt); err != nil {
@@ -42,12 +45,12 @@ func TestRuntimeMetadataPreservesQuotaUntilIdentityChanges(t *testing.T) {
 			}
 			original := put(rt)
 			// An old reporter has no identity fields; omission is not an account switch.
-			got := put(domain.Runtime{CLI: rt.CLI, Model: "new-model"})
+			got := put(domain.Runtime{CLI: "claude-cloud", Model: "new-model"})
 			if got.Quota == nil || got.Account != rt.Account || got.AccountIDHash != rt.AccountIDHash {
 				t.Fatal("metadata erased private identity or quota")
 			}
 			// Case/space normalization must not invalidate the observation.
-			got = put(domain.Runtime{CLI: rt.CLI, Account: " FIRST@EXAMPLE.COM "})
+			got = put(domain.Runtime{CLI: "claude-cloud", Account: " FIRST@EXAMPLE.COM "})
 			if got.Quota == nil {
 				t.Fatal("equivalent identity invalidated quota")
 			}
