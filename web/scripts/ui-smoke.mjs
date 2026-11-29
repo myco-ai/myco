@@ -9822,8 +9822,42 @@ async function runMatrix(browser, size, scheme) {
       const panel = page.getByTestId("connect-access");
       const toggle = panel.getByRole("switch", {name:"myco Connect",exact:true});
       await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b && !b.disabled;});
-      await press(toggle);
-      await page.waitForFunction(() => document.querySelector('[data-testid="connect-access"] [role="switch"]')?.getAttribute("aria-checked") === "true",null,{timeout:20000});
+      const pattern = /\/app\/local\/connect(?:\?.*)?$/;
+      let release, entered, completed;
+      const gate = new Promise((resolve) => { release = resolve; });
+      const ready = new Promise((resolve) => { entered = resolve; });
+      const drained = new Promise((resolve) => { completed = resolve; });
+      const hold = async (route) => {
+        if (route.request().method() !== "POST") { await route.continue(); return; }
+        entered();
+        try { await gate; await route.continue(); } finally { completed(); }
+      };
+      const bounded = async (promise, label) => {
+        let timer;
+        try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 15000); })]); }
+        finally { clearTimeout(timer); }
+      };
+      let primary;
+      try {
+        await page.route(pattern, hold);
+        await press(toggle);
+        await bounded(ready, "Connect registration did not reach route");
+        await page.keyboard.press("Escape");
+        await panel.waitFor({state:"hidden"});
+        await clickVisible(page, page.getByRole("button", { name: "开放到公网" }).first());
+        await panel.waitFor();
+        if (!(await toggle.isDisabled())) throw new Error("Reopened dialog lost pending Connect operation");
+        release();
+        await bounded(drained, "Connect registration handler did not drain");
+        await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked") === "true" && !b.disabled;},null,{timeout:20000});
+      } catch (error) { primary = error; throw error; }
+      finally {
+        release();
+        let cleanup;
+        try { await bounded(drained, "Connect registration cleanup did not drain"); } catch (error) { cleanup = error; }
+        try { await bounded(page.unroute(pattern, hold), "Connect route cleanup timed out"); } catch (error) { cleanup ||= error; }
+        if (cleanup && !primary) throw cleanup;
+      }
       await panel.locator(".pub-link code", {hasText:"https://c-demo-mac.example.com"}).waitFor();
       await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
       await panel.locator("img").waitFor();

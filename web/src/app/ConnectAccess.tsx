@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, QrCode } from "lucide-react";
 import { appApi, errorMessage } from "@/appapi";
 import { L } from "@/lib/i18n";
@@ -14,12 +14,27 @@ export function ConnectAccess({ name = "", onChanged, onBusyChange, onStateChang
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [qr, setQR] = useState("");
+  const active = useRef(true), currentName = useRef(name), epoch = useRef(0), previousBusy = useRef(externalBusy);
+  if (currentName.current !== name) { currentName.current = name; epoch.current++; }
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+
   const load = useCallback(async () => {
+    const readEpoch = epoch.current;
     const s = await appApi.localConnect(name);
-    setState(s); onStateChange?.(s.enabled);
+    if (active.current && currentName.current === name && epoch.current === readEpoch) {
+      setState(s); onStateChange?.(s.enabled);
+    }
   }, [name, onStateChange]);
   useEffect(() => {
+    const ended = previousBusy.current && !externalBusy;
+    previousBusy.current = externalBusy;
+    if (!ended) return;
+    const readEpoch = epoch.current;
+    void load().catch((e) => { if (active.current && epoch.current === readEpoch && currentName.current === name) setError(errorMessage(e)); });
+  }, [externalBusy, name, load]);
+  useEffect(() => {
     let live = true;
+    setBusy(false); setState({ enabled: false });
     setLoading(true); setError(""); setQR("");
     Promise.all([appApi.connectAccounts(), appApi.localConnect(name)]).then(([a, s]) => {
       if (!live) return;
@@ -28,6 +43,8 @@ export function ConnectAccess({ name = "", onChanged, onBusyChange, onStateChang
     return () => { live = false; };
   }, [name]);
   const toggle = async () => {
+    const actionEpoch = ++epoch.current;
+    const current = () => active.current && currentName.current === name && epoch.current === actionEpoch;
     setBusy(true); onBusyChange?.(true); setError(""); setQR("");
     try {
       // Reuse the ordinary Hub lifecycle; cancellation never silently discards
@@ -39,9 +56,9 @@ export function ConnectAccess({ name = "", onChanged, onBusyChange, onStateChang
         await appApi.enableConnect(account, name);
         await appApi.startLocalHub({ tunnel: "connect", ...(name ? { name } : {}) });
       }
-      await load(); onChanged();
-    } catch (e) { setError(errorMessage(e)); await load().catch(() => {}); }
-    finally { setBusy(false); onBusyChange?.(false); }
+      if (current()) { await load(); if (current()) onChanged(); }
+    } catch (e) { if (current()) { setError(errorMessage(e)); await load().catch(() => {}); } }
+    finally { if (current()) setBusy(false); onBusyChange?.(false); }
   };
   return <section data-testid="connect-access" className="app-field">
     <div className="app-kv">
