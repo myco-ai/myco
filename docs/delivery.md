@@ -205,8 +205,19 @@ check result and time in the existing watch bar.
 A person or project coordinator may set a bounded goal for an agent. The Hub
 creates the first task as soon as the agent is idle, then waits for each round
 task to finish before scheduling another. Ordinary queued work gets priority;
-delivered or acknowledged tasks defer a wake. The runner handles an ordinary task
+only delivered or acknowledged `task` messages defer a wake. Held tasks and
+notifications (notes, replies, progress, steers) do not make the agent busy. The runner handles an ordinary task
 in the existing session and thread, so older runners remain compatible.
+
+`goal get` / `goal list` and the App goal card show managers why a due goal is
+waiting and when that reason began (`waiting_reason`, `waiting_since`). Ordinary
+queued tasks go first. A single goal's scheduling error is logged with its ID and
+does not stop other goals. Error diagnostics expose a category, never raw backend
+errors or task content. After the same reason lasts one current interval, the
+creator receives one note; unchanged waits do not send repeated notes. Dispatch,
+pause/resume, and recovery clear or replace the wait; expiry retains its last
+reason so a goal that never ran can still be diagnosed. These optional fields live
+in the existing JSON record; older records need no table migration.
 
 ```bash
 myco goal start --agent worker --objective "Prepare the reviewed patch" \

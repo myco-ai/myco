@@ -5634,6 +5634,18 @@ async function runMatrix(browser, size, scheme) {
       if (!(await bar.locator(".goal-round.is-stuck", { hasText: "没进展" }).count())) throw new Error("没进展的那轮应标出来");
       await settle(page, 300);
       await shot(page, size, scheme, "chat-goal");
+      const waiting = async (reason) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/goals-waiting`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) });
+        if (!r.ok) throw new Error(`目标等待状态更新失败：HTTP ${r.status}`);
+      };
+      await waiting("agent busy: 2 open tasks");
+      await bar.getByTestId("goal-waiting").filter({ hasText: "正忙于 2 项任务" }).waitFor({ timeout: 15_000 });
+      if (!(await bar.getByTestId("goal-waiting").innerText()).includes("已等待 40 分钟")) throw new Error("目标等待原因应显示持续时长");
+      await shot(page, size, scheme, "chat-goal-waiting");
+      await waiting("scheduling error: internal");
+      await bar.getByTestId("goal-waiting").filter({ hasText: "调度出错（internal）" }).waitFor({ timeout: 15_000 });
+      await waiting("");
+      await bar.getByTestId("goal-waiting").waitFor({ state: "detached", timeout: 15_000 });
       // An earlier goal, achieved: a grey line that opens to how it ended.
       const done = page.locator(".conv-detail .goal-ended", { hasText: "目标达成：把 runner 的启动脚本改成能重入" });
       await done.waitFor({ timeout: 5_000 });

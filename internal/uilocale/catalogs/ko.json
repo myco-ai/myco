@@ -3544,5 +3544,10 @@
   "Show the conversations column": "대화 열 펼치기",
   "Fold the conversations column": "대화 열 접기",
   "Out": "소진",
-  "{0} (follows this computer)": "{0} (이 컴퓨터 설정을 따름)"
+  "{0} (follows this computer)": "{0} (이 컴퓨터 설정을 따름)",
+  "Busy with {0} tasks": "작업 {0}개 처리 중",
+  "{0} queued tasks go first": "대기 중인 작업 {0}개를 먼저 처리",
+  "The previous turn is still open": "이전 차례의 작업이 아직 끝나지 않았습니다",
+  "Scheduling error ({0})": "예약 오류 ({0})",
+  "waiting for {0}": "{0} 동안 대기 중"
 }

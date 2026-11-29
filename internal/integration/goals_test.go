@@ -77,8 +77,8 @@ func TestGoalSchedulingReportsAndSummary(t *testing.T) {
 	}
 	tick()
 	d, _ := admin.Goal(c, g.ID)
-	if d.Goal.Round != 0 {
-		t.Fatal("woke busy agent")
+	if d.Goal.Round != 0 || d.Goal.WaitingReason != "agent busy: 1 open tasks" || d.Goal.WaitingSince == nil {
+		t.Fatal("busy goal lacks waiting diagnostic", d.Goal)
 	}
 	if _, e = agent.Reply(c, b.Message.ID, "done", false); e != nil {
 		t.Fatal(e)
@@ -331,5 +331,35 @@ func TestGoalCoordinatorAndCLI(t *testing.T) {
 	}
 	if _, e = coord.CreateGoal(c, api.GoalCreateRequest{Agent: "worker", Project: "demo", Objective: "Another", DoneWhen: "Reviewed"}, false); e == nil {
 		t.Fatal("created for removed project member")
+	}
+}
+
+// Real Hub/HTTP inbox flow: an informational delivery must not defer the first turn.
+func TestGoalFirstTurnAfterDeliveredNote(t *testing.T) {
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), policy(time.Minute, 5))
+	worker := h.client(h.register(api.RegisterRequest{Name: "worker"}))
+	sender := h.client(h.register(api.RegisterRequest{Name: "requester"}))
+	if _, err := sender.Send(c, api.SendRequest{To: "worker", Type: "note", Body: "Informational update"}, false); err != nil {
+		t.Fatal(err)
+	}
+	notes, err := worker.Pull(c, 1, 0)
+	if err != nil || len(notes) != 1 || notes[0].Type != "note" {
+		t.Fatal(notes, err)
+	}
+	g, err := h.admin().CreateGoal(c, api.GoalCreateRequest{Agent: "worker", Objective: "Prepare patch", DoneWhen: "Checks pass"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.h.Goals.Tick(c); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := h.admin().Goal(c, g.ID)
+	if err != nil || detail.Goal.Round != 1 || detail.Goal.WaitingReason != "" {
+		t.Fatal(detail, err)
+	}
+	turns, err := worker.Pull(c, 5, 0)
+	if err != nil || len(turns) != 1 || turns[0].Type != "task" {
+		t.Fatal(turns, err)
 	}
 }

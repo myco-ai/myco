@@ -2468,6 +2468,16 @@ const server = http.createServer(async (req, res) => {
     return send(res, 201, m);
   }
 
+  // Simulate scheduler diagnostics for the real goal-card UI regression.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "goals-waiting" && method === "POST") {
+    const input = await readBody(req);
+    const h = state.hubs.find((h) => h.id === "hub_studio");
+    const goal = goalsOf(h).find((g) => g.id === "gol_tests");
+    if (input.reason) { goal.waiting_reason = input.reason; goal.waiting_since = iso(40 * 60); }
+    else { delete goal.waiting_reason; delete goal.waiting_since; }
+    return send(res, 200, { ok: true });
+  }
+
   // /app/mock/goals-reset — seeds the goals again from now (as watches-reset).
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "goals-reset" && parts.length === 3 && method === "POST") {
     goalStore.clear();

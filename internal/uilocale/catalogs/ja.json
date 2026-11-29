@@ -3544,5 +3544,10 @@
   "Show the conversations column": "会話の列を表示",
   "Fold the conversations column": "会話の列をたたむ",
   "Out": "使い切り",
-  "{0} (follows this computer)": "{0}（このコンピュータの設定に従う）"
+  "{0} (follows this computer)": "{0}（このコンピュータの設定に従う）",
+  "Busy with {0} tasks": "{0} 件のタスクを処理中",
+  "{0} queued tasks go first": "先に {0} 件の待機中タスクを処理",
+  "The previous turn is still open": "前のターンはまだ終了していません",
+  "Scheduling error ({0})": "スケジュールエラー（{0}）",
+  "waiting for {0}": "{0} 待機中"
 }

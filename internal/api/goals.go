@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+// Goal includes optional waiting_reason and waiting_since diagnostics for managers.
+// Older Hubs omit them; target-only reads omit private scheduling diagnostics.
 type Goal = domain.Goal
 type GoalRound = domain.GoalRound
 type GoalDetail struct {

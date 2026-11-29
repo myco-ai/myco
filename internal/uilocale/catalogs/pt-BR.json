@@ -3544,5 +3544,10 @@
   "Show the conversations column": "Mostrar a coluna de conversas",
   "Fold the conversations column": "Recolher a coluna de conversas",
   "Out": "Esgotada",
-  "{0} (follows this computer)": "{0} (segue este computador)"
+  "{0} (follows this computer)": "{0} (segue este computador)",
+  "Busy with {0} tasks": "Ocupado com {0} tarefas",
+  "{0} queued tasks go first": "As {0} tarefas na fila têm prioridade",
+  "The previous turn is still open": "O turno anterior ainda está aberto",
+  "Scheduling error ({0})": "Erro de agendamento ({0})",
+  "waiting for {0}": "aguardando há {0}"
 }

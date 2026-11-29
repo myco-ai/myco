@@ -1616,7 +1616,11 @@ in state `stopped`. Other states are `active`, `paused`, `achieved`, `abandoned`
 Goal fields are `id` (`gol_...`), `agent`, `project?`, `thread`, `objective`,
 `done_when`, `every_sec`, `base_every_sec`, `max_rounds`, `deadline`, `round`,
 `no_progress`, `last_summary?`, `next_step?`, `next_wake_at?`, `state`, `started_at`,
-`ended_at?`, `ended_by?`, `outcome?`, and `created_by`. A round contains `goal`,
+`ended_at?`, `ended_by?`, `outcome?`, `created_by`, and optional
+`waiting_reason` / `waiting_since`. Waiting diagnostics are visible only to the
+creator, owner/admin, and project coordinator; they contain counts, task IDs, or
+error categories, never task content or raw backend errors. Older records/Hubs
+omit them. A round contains `goal`,
 `round`, `started_at`, `ended_at?`, `summary`, `next_step`, `progressed`, `blocked`,
 and its wake-task `message`. Dispatch increments `round`. A report's `ended_at`
 marks report completion; scheduling additionally waits for its task to finish.
