@@ -134,7 +134,7 @@ For use by this server only: `--local`. Every method accepts `--port` (the Hub's
 In the desktop App, sign in to an account workspace whose operator has enabled
 Connect, then open **Settings › Workspaces › Public access › myco Connect**.
 Turn it on to get a stable HTTPS address and its QR code without creating a
-Cloudflare account. The App installs `cloudflared` if needed. Traffic travels
+Cloudflare account. The App installs `cloudflared` if needed (2025.4.0 or later is required for private token files). Traffic travels
 through Cloudflare directly to your local Hub; visitors still need the normal
 pairing or device approval. Each account can connect two hosts. Turning the
 switch off removes the tunnel and DNS record; an incomplete cleanup stays

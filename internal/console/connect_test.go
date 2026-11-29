@@ -64,6 +64,21 @@ func TestConnectDesktopUsesSavedAccountAndLocalPort(t *testing.T) {
 		t.Fatal(code, raw)
 	}
 	input, _ := json.Marshal(map[string]string{"account": account.ID})
+	cf.SetFailure("configure")
+	if code, _ := call("POST", "/app/local/connect", string(input)); code == 200 {
+		t.Fatal("partial provider failure reported success")
+	}
+	if code, raw := call("GET", "/app/local/connect", ""); code != 200 || !strings.Contains(raw, `"cleanup_pending":true`) {
+		t.Fatal("partial reservation cannot be cleaned from App", code, raw)
+	}
+	cf.SetFailure("")
+	if code, raw := call("DELETE", "/app/local/connect", ""); code != 200 {
+		t.Fatal(code, raw)
+	}
+	if a, b := cf.Counts(); a != 0 || b != 0 {
+		t.Fatal("partial reservation leak", a, b)
+	}
+
 	if code, raw := call("POST", "/app/local/connect", string(input)); code != 200 || !strings.Contains(raw, "https://c-") || strings.Contains(raw, tok.Token) || strings.Contains(raw, cf.Server.URL) {
 		t.Fatal(code, raw)
 	}

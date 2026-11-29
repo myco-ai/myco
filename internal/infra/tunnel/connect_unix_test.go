@@ -20,6 +20,7 @@ import (
 
 func TestConnectRunUsesPrivateTokenFileAndCleansIt(t *testing.T) {
 	dir := t.TempDir()
+	var hostID string
 	started := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
@@ -34,7 +35,7 @@ func TestConnectRunUsesPrivateTokenFileAndCleansIt(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 			return
 		}
-		json.NewEncoder(w).Encode(api.ConnectHost{ID: "demo", State: "ready", URL: "https://c-demo.example.com", Port: 7777})
+		json.NewEncoder(w).Encode(api.ConnectHost{ID: hostID, State: "ready", URL: "https://c-demo.example.com", Port: 7777})
 	}))
 	defer server.Close()
 	s, err := connecthost.NewState(server.URL, "demo", 7777)
@@ -42,10 +43,16 @@ func TestConnectRunUsesPrivateTokenFileAndCleansIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Owner = "demo"
+	hostID = s.ID
+	s.Enabled = true
+	if err = s.Save(dir); err != nil {
+		t.Fatal(err)
+	}
 	script := filepath.Join(dir, "cloudflared")
 	code := `#!/bin/sh
+if [ "$1 $2 $3" = "tunnel run --help" ]; then echo --token-file; exit 0; fi
 [ "$1 $2 $3 $4" = 'tunnel --no-autoupdate run --token-file' ] || exit 12
-[ -z "$MYCO_CONNECT_CF_TOKEN" ] || exit 13
+[ -z "$MYCO_CONNECT_CF_TOKEN$TUNNEL_TOKEN" ] || exit 13
 [ "$(cat "$5")" = 'fixture-run-token' ] || exit 14
 printf '%s' "$5" > "${5}.observed"
 exec sleep 30
@@ -54,7 +61,18 @@ exec sleep 30
 		t.Fatal(err)
 	}
 	t.Setenv("MYCO_CONNECT_CF_TOKEN", "fixture-account-do-not-inherit")
+	t.Setenv("TUNNEL_TOKEN", "fixture-other-tunnel-do-not-inherit")
 	c := &Connect{o: Options{StateDir: dir, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, state: s, bin: script}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err = c.Prepare(context.Background(), "http://127.0.0.1:7777"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Prepare(context.Background(), "http://192.0.2.1:7777"); err == nil {
+		t.Fatal("accepted remote origin")
+	}
+	if _, err = c.Prepare(context.Background(), "http://127.0.0.1:8888"); err == nil {
+		t.Fatal("accepted another port")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -95,4 +113,11 @@ exec sleep 30
 	if _, err = os.Stat(observed); !os.IsNotExist(err) {
 		t.Fatal("run token file survived", err)
 	}
+	if err = os.WriteFile(script, []byte("#!/bin/sh\necho unsupported\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Prepare(context.Background(), "http://127.0.0.1:7777"); err == nil {
+		t.Fatal("old cloudflared accepted")
+	}
+
 }

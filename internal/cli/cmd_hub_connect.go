@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
+	"github.com/myco-ai/myco/internal/config"
 	"github.com/myco-ai/myco/internal/connecthost"
 	"github.com/myco-ai/myco/internal/hubserver"
 	"github.com/myco-ai/myco/internal/infra/connectcf"
@@ -91,7 +92,7 @@ func (e *env) connectRestart(kind string, port int) error {
 }
 func hubConnectCommand() *Command {
 	flags := []Flag{{Name: "name", Kind: String, Help: "Local Hub name (omit for the default Hub)"}, {Name: "state-dir", Kind: String, Help: "Advanced: explicit host state directory (requires --no-start)"}, {Name: "no-start", Kind: Bool, Help: "Only change Connect registration/state; do not restart the local Hub"}}
-	enable := &Command{Name: "enable", Mutating: true, Summary: "Authorize this Hub for a stable myco Connect address", Long: "Uses a personal console login on an already trusted account Hub. The console token is read from a private file and is never saved in Connect state. Starts the local Hub with Connect unless --no-start is set.", Examples: []string{"myco hub connect enable --account-url https://hub.example.com --account-token-file ./console-token --label demo-mac"}, Flags: append(append([]Flag{}, flags...), Flag{Name: "account-url", Kind: String, Required: true, Help: "The account Hub you already signed in to (HTTPS)"}, Flag{Name: "account-token-file", Kind: String, Required: true, Help: "Private file containing your personal console token"}, Flag{Name: "label", Kind: String, Default: "computer", Help: "Readable computer label"}, Flag{Name: "port", Kind: Int, Help: "Local Hub port (defaults to its existing port, or 7777)"}), Run: handler(func(e *env) error {
+	enable := &Command{Name: "enable", Mutating: true, Summary: "Authorize this Hub for a stable myco Connect address", Long: "Uses a personal console login on an already trusted account Hub. The console token is read from a private file and is never saved in Connect state. Starts the local Hub with Connect unless --no-start is set.", Examples: []string{"myco hub connect enable --account-url https://hub.example.com --account-token-file ./console-token --label demo-mac"}, Flags: append(append([]Flag{}, flags...), Flag{Name: "account-url", Kind: String, Required: true, Help: "The account Hub you already signed in to (HTTPS)"}, Flag{Name: "account-token-file", Kind: String, Required: true, Help: "Private file containing your personal console token"}, Flag{Name: "label", Kind: String, Default: "computer", Help: "Readable computer label"}, Flag{Name: "port", Kind: Int, Help: "Local Hub port (existing port, otherwise 7777; a named Hub uses the first free port from 7778)"}), Run: handler(func(e *env) error {
 		dir, err := e.connectDir()
 		if err != nil {
 			return err
@@ -101,8 +102,17 @@ func hubConnectCommand() *Command {
 			return errorf("invalid_argument", ExitUsage, "use the trusted account Hub root HTTPS address", "invalid Connect account address")
 		}
 		port := e.in.Int("port")
-		if port == 0 {
+		if !e.in.IsSet("port") {
 			port = hubPort(dir)
+			if state, loadErr := connecthost.Load(dir); loadErr == nil {
+				port = state.Port
+			}
+			if port == 0 && e.in.String("name") != "" && e.in.String("state-dir") == "" {
+				port, err = firstHubPort(config.Dir(e.defaultPath))
+				if err != nil {
+					return err
+				}
+			}
 			if port == 0 {
 				port = 7777
 			}
