@@ -1268,6 +1268,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		viewer, v = a, api.Viewer{Kind: "agent", Name: string(a.Name)}
+		// This route authenticates directly rather than through withAgent;
+		// DTO privacy must receive the same caller identity as detail/list.
+		r = r.WithContext(context.WithValue(r.Context(), callerAgentKey{}, a))
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("recent"))
 	if limit <= 0 || limit > 500 {

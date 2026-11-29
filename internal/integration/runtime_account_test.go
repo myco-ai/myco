@@ -52,14 +52,15 @@ func TestRuntimeAccountPrivacyAndPersistence(t *testing.T) {
 	if err != nil || res.StatusCode != 200 {
 		t.Fatalf("runtime report status=%d err=%v", res.StatusCode, err)
 	}
-	if echo.Account != "" {
-		t.Fatal("report response exposed account to agent token")
+	if echo.Account != "alice@example.com" {
+		t.Fatal("report response did not echo the reporting agent's own account")
 	}
+	otherToken := h.register(api.RegisterRequest{Name: "other-account-agent", Binding: api.Binding{Harness: "claude-cloud"}})
 	for _, tc := range []struct {
 		name    string
 		cl      *client.Client
 		visible bool
-	}{{"owner", owner, true}, {"admin", admin, true}, {"workspace-admin", manager, true}, {"other-member", viewer, false}, {"agent", h.client(token), false}} {
+	}{{"owner", owner, true}, {"admin", admin, true}, {"workspace-admin", manager, true}, {"other-member", viewer, false}, {"self-agent", h.client(token), true}, {"other-agent", h.client(otherToken), false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, err := tc.cl.GetAgent(c, "account-agent")
 			if err != nil {

@@ -356,10 +356,13 @@ func modelsAt(at *time.Time, models []api.RuntimeModel) time.Time {
 	return at.UTC()
 }
 
-// Account identity is visible only to its owner and workspace administrators.
-// Ordinary agent credentials cannot read it, even in a runtime-report reply.
+// Account identity is visible to the reporting agent itself, its owner and
+// workspace administrators. Other ordinary agents cannot read it.
 func (s *Server) visibleAccount(r *http.Request, a *domain.Agent) string {
-	if _, agent := r.Context().Value(callerAgentKey{}).(*domain.Agent); agent && superOf(r) == nil {
+	if caller, agent := r.Context().Value(callerAgentKey{}).(*domain.Agent); agent && superOf(r) == nil {
+		if caller.ID != "" && caller.ID == a.ID {
+			return a.Runtime.Account
+		}
 		return ""
 	}
 	actor := s.actorOf(r)

@@ -1946,12 +1946,21 @@ and `myco join` / session reporting. Claude cloud sessions use
 authority. Tokens are neither transmitted nor logged. Missing/unreadable files,
 malformed data and API-key-only configurations report no account.
 
-The transport returns `account` only to the agent's owner and workspace
-administrators, including the owner's authorized superagent. Ordinary members
-and ordinary agent credentials cannot read it, including in runtime-report
-responses. This rule applies to details, lists and overview. Older runners omit
+The transport returns `account` to the reporting agent itself, its owner and
+workspace administrators, including the owner's authorized superagent. Other
+ordinary members and agents cannot read it. This rule applies to `/v1/me`,
+runtime-report responses, details, lists and overview. Older runners omit
 the field; older Hubs ignore it. Existing databases store it in runtime JSON and
-need no schema migration. The App shows it alongside the cloud/machine location
+need no schema migration. Metadata-only runtime reports omit `quota`: the Hub
+retains the stored observation when the account and provider are unchanged.
+Omitted identity hints preserve existing hints for older reporters. A changed
+nonempty account or stable-ID hint invalidates the previous observation and
+does not inherit the old stable-ID hint; a genuinely new quota observation may
+be reported with the new identity. Session metadata reporting never treats a
+filtered read as evidence of an account switch. Unchanged session metadata
+causes no runtime write on Hubs that echo the self account. Older Hubs still
+accept session reports with their existing quota preserved.
+The App shows it alongside the cloud/machine location
 when present; provider names continue to describe the model provider separately.
 
 

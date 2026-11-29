@@ -146,7 +146,8 @@ type RunnerQueuedTask struct {
 }
 
 type Runtime struct {
-	// Account is a private, locally reported email identity hint (not authentication).
+	// Account is a private email identity hint (not authentication), readable by
+	// the reporting agent itself, its owner and workspace administrators.
 	Account string `json:"account,omitempty"`
 	// AccountIDHash is a private SHA256 stable-ID hint; input only in the API.
 	AccountIDHash string `json:"account_id_hash,omitempty"`
@@ -181,6 +182,7 @@ type Runtime struct {
 	// from the app (run settings); a runner that predates it leaves it empty.
 	MaxAccess string `json:"max_access,omitempty"`
 	// Quota is the account's usage limits as the CLI last reported them.
+	// Omitted in metadata reports, it is retained unless identity/provider changes.
 	Quota *Quota `json:"quota,omitempty"`
 	// Features are what the runner supports beyond the basics (e.g.
 	// "changes", "ask_access"); apps show a feature's controls only when it

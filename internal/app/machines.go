@@ -276,6 +276,25 @@ func (s *MachineService) SetRuntime(ctx context.Context, a *domain.Agent, rt dom
 		a.Runtime = old
 		return nil // a late goodbye from a process the new runner replaced
 	}
+	// Older reporters omit identity fields, and metadata-only session reports
+	// omit quota. Compare against storage, never the caller's filtered DTO.
+	accountChanged := rt.Account != "" && old.Account != "" &&
+		!strings.EqualFold(strings.TrimSpace(rt.Account), strings.TrimSpace(old.Account))
+	idChanged := rt.AccountIDHash != "" && old.AccountIDHash != "" && rt.AccountIDHash != old.AccountIDHash
+	identityChanged := accountChanged || idChanged
+	if rt.Account == "" {
+		rt.Account = old.Account
+	}
+	if rt.AccountIDHash == "" && !identityChanged {
+		rt.AccountIDHash = old.AccountIDHash
+	}
+	if identityChanged && rt.Quota != nil && old.Quota != nil &&
+		rt.Quota.At.Equal(old.Quota.At) && rt.Quota.CheckedAt.Equal(old.Quota.CheckedAt) {
+		rt.Quota = nil // an older client echoed the previous identity's observation
+	}
+	if rt.Quota == nil && !identityChanged && rt.CLI == old.CLI && rt.Provider == old.Provider && rt.ProviderHost == old.ProviderHost {
+		rt.Quota = old.Quota
+	}
 	if rt.Quota != nil && (rt.Quota.At.After(now.Add(5*time.Minute)) || rt.Quota.ProfileRef != "" && (rt.Quota.CheckedAt.After(now.Add(5*time.Minute)) || rt.Quota.At.After(rt.Quota.CheckedAt.Add(time.Minute)))) {
 		return domain.Errf(domain.CodeInvalidArgument, "quota observation time is in the future; check the computer clock")
 	}
