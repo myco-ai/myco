@@ -2398,6 +2398,19 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "draft-machine-menu");
       await page.keyboard.press("Escape");
       await draft.locator(".run-pill-scrim").click({ force: true }).catch(() => {});
+      // Cloud AIs, myco's own, said in the middle (one click to join one).
+      if (!(await draft.locator("[data-testid=draft-cloud]").innerText()).includes("claude.ai")) throw new Error("草稿中间应提示可以拉云端的 AI");
+      // Which AI: the common ones, the rest behind 更多.
+      await clickVisible(page, draft.locator("[data-testid=draft-cli]"));
+      const aiMenu = draft.locator(".run-pill-menu");
+      const few = await aiMenu.getByRole("menuitemradio").count();
+      await clickVisible(page, aiMenu.locator("[data-testid=draft-cli-more]"));
+      if ((await aiMenu.getByRole("menuitemradio").count()) <= few) throw new Error("「更多」应列出全部 AI");
+      await aiMenu.getByRole("menuitemradio", { name: /^Kimi Code/ }).waitFor({ timeout: 5_000 });
+      await settle(page, 150);
+      await shot(page, size, scheme, "draft-ai-menu");
+      await page.keyboard.press("Escape");
+      await draft.locator(".run-pill-scrim").click({ force: true }).catch(() => {});
       // Codex, a message, Enter: made, named after it, its chat open.
       await clickVisible(page, draft.locator("[data-testid=draft-cli]"));
       await clickVisible(page, draft.locator(".run-pill-menu").getByRole("menuitemradio", { name: /^Codex/ }));
@@ -2417,8 +2430,17 @@ async function runMatrix(browser, size, scheme) {
       if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("下一个草稿应记得上次选的 Codex");
       await input.press("Escape");
       await draft.waitFor({ state: "detached", timeout: 5_000 });
-      // (back where the next steps begin)
+      // In a project: a pane beside, the coordinator still on the left.
       await go(page, "官网改版", narrow);
+      if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
+      else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+      const pane = page.locator(".sp-pane-right [data-testid=draft-conversation], .pg-pane:not(.is-hidden) [data-testid=draft-conversation]").first();
+      await pane.waitFor({ timeout: 5_000 });
+      if (!narrow && !(await page.locator(".sp-home").first().isVisible())) throw new Error("项目里新建会话应在右边一栏，左边仍是协调者");
+      await settle(page, 200);
+      await shot(page, size, scheme, "draft-in-project");
+      await pane.locator(".conv-compose-input").press("Escape");
+      await pane.waitFor({ state: "detached", timeout: 5_000 });
     });
 
     // First where the agent is: one already in the workspace, this computer,
@@ -2678,6 +2700,9 @@ async function runMatrix(browser, size, scheme) {
         await dialog.locator(".app-field-label", { hasText: "文件夹干活" }).waitFor({ timeout: 30_000 });
         await clickVisible(page, dialog.getByRole("button", { name: "取消" }));
         await page.locator(".app-modal").waitFor({ state: "hidden" });
+        // (nothing brought in: the draft it was opened from is still there)
+        await page.locator("[data-testid=draft-conversation] .conv-compose-input").press("Escape");
+        await page.locator("[data-testid=draft-conversation]").waitFor({ state: "detached", timeout: 5_000 });
       } finally {
         await page.evaluate(async () => { await fetch("/app/mock/no-spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: false }) }); });
       }

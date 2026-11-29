@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Bot, Check, ChevronDown, Cloud, Folder, FolderPlus, Laptop, Plus, Download, X } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Cloud, Folder, FolderPlus, Laptop, Plus, Download, X } from "lucide-react";
 import { appApi, type LocalSession, type LocalState, type MachineInfo, type SpawnCli } from "@/appapi";
 import type { Machine, Project, RuntimeAccess } from "@/api";
 import type { AgentRow } from "@/app/types";
@@ -53,7 +53,7 @@ const RANK: Record<string, number> = { readonly: 1, workspace: 2, full: 3 };
  * computer's menu, the header, or a quiet line when this computer has
  * recent sessions not brought in (the 新建会话 dialog, as before).
  */
-export function DraftConversation({ hubId, hub, project, rows, machineId, opening = false, onClose, onCreated, onImport }: {
+export function DraftConversation({ hubId, hub, project, rows, machineId, opening = false, headActions, onClose, onCreated, onImport }: {
   hubId: string;
   /** the workspace (its computers), also before it has any agent */
   hub?: HubOverview;
@@ -64,6 +64,9 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
   machineId?: string;
   /** made: its chat opens as soon as the App has it */
   opening?: boolean;
+  /** a pane's own buttons (in a project, beside the coordinator): they
+   *  close it, so no ✕ of its own */
+  headActions?: React.ReactNode;
   onClose: () => void;
   /** made and its first message sent (or not: then it is said) */
   onCreated: (agent: string) => void;
@@ -117,7 +120,12 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
   const base = info?.new_dir || "~/myco";
   const folders = machine ? usedFolders(rows, hubId, machine.id).filter((d) => !info || insideDirs(d, info)) : [];
   const ai = info?.ais.find((a) => a.cli === cli);
-  const clis = NEW_CLIS.filter((c) => COMMON_CLIS.includes(c.value) || c.value === cli || (info?.ais.find((a) => a.cli === c.value)?.state ?? "missing") !== "missing");
+  // The common ones, the one picked and any that computer has; the rest a
+  // click away (更多).
+  const [allClis, setAllClis] = useState(false);
+  const shortList = NEW_CLIS.filter((c) => COMMON_CLIS.includes(c.value) || c.value === cli || (info?.ais.find((a) => a.cli === c.value)?.state ?? "missing") !== "missing");
+  const clis = allClis ? NEW_CLIS : shortList;
+  const moreClis = NEW_CLIS.length - shortList.length;
   const access: RuntimeAccess = info && RANK[info.max_access] < RANK.workspace ? info.max_access : "workspace";
   const outside = !!info && !!chosenDir && !insideDirs(chosenDir, info);
 
@@ -177,7 +185,11 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
-    if (e.key === "Escape" && !text) onClose();
+    // Esc: an open menu first, then an empty draft goes.
+    if (e.key === "Escape") {
+      if (menu) { e.preventDefault(); setMenu(""); return; }
+      if (!text) onClose();
+    }
   };
   const close = () => setMenu("");
   const cliLabel = NEW_CLIS.find((c) => c.value === cli)?.label || cli;
@@ -198,18 +210,35 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
           <button type="button" className="app-btn app-btn-plain draft-import" onClick={() => onImport()} data-testid="draft-import">
             <Download />{L("导入已有会话", "Bring in a session")}
           </button>
-          <button type="button" className="app-btn app-btn-plain" onClick={onClose} title={L("不开了", "Discard")} aria-label={L("不开了", "Discard")}><X /></button>
+          {headActions ?? <button type="button" className="app-btn app-btn-plain" onClick={onClose} title={L("不开了", "Discard")} aria-label={L("不开了", "Discard")}><X /></button>}
         </span>
       </header>
       <div className="conv-scroll draft-body">
         <div className="conv-empty">
           <h3>{L("想让它做什么？", "What should it do?")}</h3>
           <p>{L("一句话就行。电脑、AI 和文件夹已经选好，在下面点一下能改。", "A sentence is enough. Its computer, AI and folder are picked below; click one to change it.")}</p>
-          {here && recentCount > 0 && (
-            <button type="button" className="draft-recent" onClick={() => onImport()} data-testid="draft-recent">
-              {L(E`这台电脑上有 ${recentCount} 个最近的会话还没接进来，要接一个吗？`, E`${recentCount} recent sessions on this computer aren't in yet. Bring one in?`)}
+          {/* Other ways in, as quiet cards: AIs in the cloud (myco's own:
+              one sentence and they join), and sessions on this computer. */}
+          <div className="draft-tips">
+            <button type="button" className="draft-tip" onClick={() => onImport("elsewhere")} data-testid="draft-cloud">
+              <Cloud className="draft-tip-icon" aria-hidden />
+              <span className="draft-tip-text">
+                <b>{L("把云端的 AI 也拉进来", "Bring in AIs from the cloud")}</b>
+                <span>{L("claude.ai、Grok、Muse、OpenAI Dots、Claude Duet…发一句话给它，它自己就加入", "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… send it one sentence and it joins by itself")}</span>
+              </span>
+              <ChevronRight className="draft-tip-go" aria-hidden />
             </button>
-          )}
+            {here && recentCount > 0 && (
+              <button type="button" className="draft-tip" onClick={() => onImport()} data-testid="draft-recent">
+                <Laptop className="draft-tip-icon" aria-hidden />
+                <span className="draft-tip-text">
+                  <b>{L("接入这台电脑上已有的会话", "Bring in a session on this computer")}</b>
+                  <span>{L(E`最近有 ${recentCount > 99 ? "99+" : String(recentCount)} 个 Claude Code、Codex 会话还没接进来`, E`${recentCount > 99 ? "99+" : String(recentCount)} recent Claude Code and Codex sessions aren't in yet`)}</span>
+                </span>
+                <ChevronRight className="draft-tip-go" aria-hidden />
+              </button>
+            )}
+          </div>
         </div>
       </div>
       <div className="conv-compose">
@@ -316,6 +345,11 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
                           </button>
                         );
                       })}
+                      {!allClis && moreClis > 0 && (
+                        <button type="button" role="menuitem" className="run-pill-item draft-more" onClick={() => setAllClis(true)} data-testid="draft-cli-more">
+                          <span>{L(E`更多 · ${moreClis}`, E`More · ${moreClis}`)}</span><ChevronDown className="run-pill-chev" aria-hidden />
+                        </button>
+                      )}
                     </div>
                   </>
                 )}

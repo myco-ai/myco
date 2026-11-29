@@ -280,6 +280,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // starts, a computer asked for, and the agent made once its first
   // message went, until its chat can open.
   const [draft, setDraft] = useState<{ space: SpaceRef; machine?: string; n: number; opening?: string } | null>(null);
+  // (one brought in from the dialog: a project's draft panes close)
+  const [draftsDone, setDraftsDone] = useState(0);
   // Where adding an agent begins (the computers page: a computer, or connecting one).
   const [addAgentStart, setAddAgentStart] = useState<string | undefined>();
   // A computer to open a terminal on (the computers page).
@@ -670,7 +672,11 @@ export default function AppMode({ initialHubs, initialInfo }: {
   };
   // 新建会话: a draft in the project (or among the loose), no dialog.
   const startDraft = (ref: SpaceRef, machine?: string) => {
-    openSpace(ref);
+    // (not openSpace: picking a space again sends it home, closing the
+    // panes beside, where a project's draft goes)
+    setSpace(ref);
+    setPage("space");
+    setChatWith(null);
     setDraft({ space: ref, machine, n: Date.now() });
   };
   // A member's chat opens in a project it is in (else among the loose).
@@ -1531,7 +1537,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
           </div>
         )}
 
-        {page === "space" && draft && shown && spaceKey(draft.space) === spaceKey(shown) ? (
+        {page === "space" && draft && shown && isLoose(draft.space) && spaceKey(draft.space) === spaceKey(shown) ? (
           <DraftConversation
             key={draft.n}
             hubId={draft.space.hubId}
@@ -1558,6 +1564,11 @@ export default function AppMode({ initialHubs, initialInfo }: {
             openChat={chatWith && spaceKey(chatWith.space) === spaceKey(shown) ? { agent: chatWith.agent, n: chatWith.n, focus: chatWith.focus, reveal: chatWith.reveal } : undefined}
             home={spaceTap[spaceKey(shown)] || 0}
             onAddAgent={() => startDraft(shown)}
+            // (in a project the draft is a pane beside the coordinator)
+            draft={draft && !isLoose(draft.space) && spaceKey(draft.space) === spaceKey(shown) ? draft : undefined}
+            onDraftTaken={() => setDraft(null)}
+            draftsDone={draftsDone}
+            onImport={(start) => { setAddAgentStart(start); setAddAgent(shown); }}
             onAddWorkspace={() => setAddWorkspace(shown)}
             onOpenMember={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
             onAbout={shownProject ? () => setPage("about") : undefined}
@@ -1704,7 +1715,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
       <AddAgentDialog open={!!addAgent} hub={namedHubs.find((h) => h.id === addAgent?.hubId)} project={addAgentProject} projects={hubProjects.map((x) => x.p)} rows={rows}
         start={addAgentStart} onClose={() => { setAddAgent(null); setAddAgentStart(undefined); }}
         // (one brought in from a draft's 导入已有会话: the draft is done)
-        onAdded={() => { setDraft(null); setProjectReload((n) => n + 1); void refresh(); }} />
+        onAdded={() => { setDraft(null); setDraftsDone((n) => n + 1); setProjectReload((n) => n + 1); void refresh(); }} />
       <AddWorkspaceDialog open={!!addWorkspace} hub={namedHubs.find((h) => h.id === addWorkspace?.hubId)} project={addWsProject} rows={rows}
         workspace={namedOv?.hubs.find((h) => h.id === addWorkspace?.hubId)} pick={addWorkspacePick}
         onClose={() => { setAddWorkspace(null); setAddWorkspacePick(undefined); }} onAdded={() => void refresh()} />

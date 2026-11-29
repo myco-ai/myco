@@ -3581,5 +3581,9 @@
   "This workspace has no computer to start a session on yet.": "Este espacio de trabajo aún no tiene un equipo donde iniciar conversaciones.",
   "Type a folder…": "Escribir una carpeta…",
   "What should it do?": "¿Qué debe hacer?",
-  "Which computer it runs on": "En qué equipo se ejecuta"
+  "Which computer it runs on": "En qué equipo se ejecuta",
+  "Bring in AIs from the cloud": "Trae también IA de la nube",
+  "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… send it one sentence and it joins by itself": "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… envíale una frase y se une por sí sola",
+  "Bring in a session on this computer": "Traer una conversación de este equipo",
+  "{0} recent Claude Code and Codex sessions aren't in yet": "{0} conversaciones recientes de Claude Code y Codex aún no están aquí"
 }

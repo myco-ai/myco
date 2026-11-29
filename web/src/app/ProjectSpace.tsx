@@ -18,6 +18,7 @@ import { Avatar, AvatarStack, isWorkspace, stateWords, whereOf } from "@/app/per
 import { ConversationDetail, type ConversationTarget } from "@/app/ConversationDetail";
 import { AttachButton, AttachList, dropFiles, pastedFiles, useAttachments } from "@/app/attach";
 import { addToProject } from "@/app/AddToProject";
+import { DraftConversation } from "@/app/DraftConversation";
 import { useAutoGrow } from "@/app/autogrow";
 import { draftOf, groupDraftKey, keepDraft } from "@/app/drafts";
 import { Mushroom, useVerb } from "@/app/Working";
@@ -41,6 +42,8 @@ export function isLoose(s: SpaceRef): s is { hubId: string; loose: true } {
 
 /** What the right pane shows: a member's work, or a computer's terminal. */
 type Side = { agent: string; peer?: string; focus?: string; also?: string[]; back?: Side };
+/** A pane holding a new conversation before it exists (DraftConversation). */
+const DRAFT_AGENT = "\u0000draft";
 
 /** The last request to open a chat (AppMode's openChat.n) that was done. */
 let openedChatN = 0;
@@ -96,7 +99,7 @@ const POLL_MS = 4000;
  * for looking back. The agents in no project yet have the group view: a
  * feed of their tasks and a box to give one a task.
  */
-export function ProjectSpace({ space, project, looseRows = [], hubName, rows, now, me, openChat, home, onAddAgent, onAddWorkspace, onOpenMember, onAbout, onRefresh, projects = [], onNewProject, focus = false }: {
+export function ProjectSpace({ space, project, looseRows = [], hubName, rows, now, me, openChat, home, onAddAgent, onAddWorkspace, onOpenMember, onAbout, onRefresh, projects = [], onNewProject, focus = false, draft, onDraftTaken, onImport, draftsDone }: {
   space: SpaceRef;
   /** the project (none for the agents not in a project) */
   project?: Project;
@@ -124,6 +127,14 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   onNewProject?: () => void;
   /** 专注模式 (AppMode): the chat you were in takes the whole space. */
   focus?: boolean;
+  /** 新建会话 in a project: a draft in a pane beside (the coordinator stays
+   *  on the left); n: each request anew. Taken: AppMode forgets it. */
+  draft?: { n: number };
+  onDraftTaken?: () => void;
+  /** the 新建会话 dialog (导入已有会话 and the like), where it begins */
+  onImport?: (start?: string) => void;
+  /** bumped when one was brought in from that dialog: drafts close */
+  draftsDone?: number;
 }) {
   const hubId = space.hubId;
   const loose = isLoose(space);
@@ -309,6 +320,20 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   });
   const closeSide = (id: string) => setGrid((g) => ({ sides: g.sides.filter((x) => x.id !== id), layout: removePane(g.layout, id), zoom: g.zoom === id ? "" : g.zoom }));
   const updateSide = (id: string, f: (s: PaneSide) => PaneSide) => setGrid((g) => ({ ...g, sides: g.sides.map((x) => (x.id === id ? f(x) : x)) }));
+  // A draft asked for: a pane of its own beside the others (one open
+  // already is pointed out instead).
+  useEffect(() => {
+    if (!draft) return;
+    const there = gridRef.current.sides.find((x) => x.agent === DRAFT_AGENT);
+    if (there) { setLastSide(there.id); flashPane(there.id); } else addSide({ agent: DRAFT_AGENT });
+    onDraftTaken?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft?.n]);
+  useEffect(() => {
+    if (!draftsDone) return;
+    for (const x of gridRef.current.sides) if (x.agent === DRAFT_AGENT) closeSide(x.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftsDone]);
   const flashPane = (id: string) => {
     window.setTimeout(() => {
       const el = spRef.current?.querySelector<HTMLElement>(`[data-pane="${id}"]`);
@@ -692,8 +717,14 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     },
     ...sides.map((side): PaneSlot => ({
       key: side.id,
-      title: side.peer && !youPeer(side.peer) ? `${nameOf(side.agent)} · ${nameOf(side.peer)}` : nameOf(side.agent),
-      node: (actions) => (
+      title: side.agent === DRAFT_AGENT ? L("新会话", "New conversation") : side.peer && !youPeer(side.peer) ? `${nameOf(side.agent)} · ${nameOf(side.peer)}` : nameOf(side.agent),
+      node: (actions) => side.agent === DRAFT_AGENT ? (
+          // Made: this pane becomes its chat.
+          <DraftConversation key={side.id} hubId={hubId} project={project} rows={rows} headActions={actions}
+            onClose={() => closeSide(side.id)}
+            onImport={(start) => onImport?.(start)}
+            onCreated={(agent) => { updateSide(side.id, (x) => ({ id: x.id, agent, peer: me })); onRefresh(); }} />
+      ) : (
           <ConversationDetail
             key={`${side.id}\u0000${JSON.stringify({ ...side, id: undefined })}`}
             target={{ hubId, hubName, threadId: "", agent: side.agent, peer: side.peer, project: project?.name, focus: side.focus, also: side.also }}
