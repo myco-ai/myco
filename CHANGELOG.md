@@ -4,27 +4,50 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.15
+## v0.23.16
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Hub: ` Use fresh shared windows in quota availability checks ` (3d72ba58)
-- App: ` Keep sign-in issues visible beside shared quota usage ` (05c3c642)
-- Hub: ` Share usage with legacy Claude cloud collector records ` (890319e7)
-- Hub: ` Preserve authentication errors over quota collector placeholders ` (6c99acd2)
-- App, CLI, Hub: ` Share subscription quota across agents on the same account ` (1b5f2b9c)
-- Hub: ` Run scripted coordination baselines on cooperative scenario time ` (f5532418)
+- App, Hub: ` Keep goal scheduling moving and expose why a due goal waits ` (7721669a)
+- App: ` Keep chat loading tied to execution and expire stale captions ` (2e7f4db5)
+- App: ` App: hide the access icon while an agent follows its computer ` (621724f1)
+- App: ` App: the composer keeps the model's name; access and quota go compact ` (dfecacde)
+- App: ` Verify configured server consent and preserve network response encoding ` (526434bc)
+- App: ` App: agents are conversations (会话), not members or AI colleagues ` (1e7c4ca7)
+- App, Hub: ` Limit authenticated request audit to approved destination metadata ` (0a8df0df)
+- App: ` Serialize credential prompts and verify trusted CLI sources ` (07ade2a1)
+- App: ` Harden credential grants and verify the desktop HTTP lifecycle ` (962d33a1)
+- App, Hub: ` Extract page-scoped credential transport and remove host forge queries ` (3533573b)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- Hub：` Use fresh shared windows in quota availability checks ` (3d72ba58)
-- 桌面应用：` Keep sign-in issues visible beside shared quota usage ` (05c3c642)
-- Hub：` Share usage with legacy Claude cloud collector records ` (890319e7)
-- Hub：` Preserve authentication errors over quota collector placeholders ` (6c99acd2)
-- 桌面应用、命令行、Hub：` Share subscription quota across agents on the same account ` (1b5f2b9c)
-- Hub：` Run scripted coordination baselines on cooperative scenario time ` (f5532418)
+- 桌面应用、Hub：` Keep goal scheduling moving and expose why a due goal waits ` (7721669a)
+- 桌面应用：` Keep chat loading tied to execution and expire stale captions ` (2e7f4db5)
+- 桌面应用：` App: hide the access icon while an agent follows its computer ` (621724f1)
+- 桌面应用：` App: the composer keeps the model's name; access and quota go compact ` (dfecacde)
+- 桌面应用：` Verify configured server consent and preserve network response encoding ` (526434bc)
+- 桌面应用：` App: agents are conversations (会话), not members or AI colleagues ` (1e7c4ca7)
+- 桌面应用、Hub：` Limit authenticated request audit to approved destination metadata ` (0a8df0df)
+- 桌面应用：` Serialize credential prompts and verify trusted CLI sources ` (07ade2a1)
+- 桌面应用：` Harden credential grants and verify the desktop HTTP lifecycle ` (962d33a1)
+- 桌面应用、Hub：` Extract page-scoped credential transport and remove host forge queries ` (3533573b)
 
-https://github.com/myco-ai/myco/compare/0b1123a47706db7410188c3cfb093e69630f073c...3d72ba58ad46b81a47ecf882e64cb414a8a272b8
+https://github.com/myco-ai/myco/compare/3d72ba58ad46b81a47ecf882e64cb414a8a272b8...f8ee7c99a520f50e9de42c618047326554f95b43
+
+## v0.23.15
+
+
+- Hub: availability checks use a readable shared quota window observed within the last hour even if the agent's local check is older; blocked statuses and windows still apply.
+- App: when shared quota numbers are readable, sign-in and missing-key prompts still take priority in quota badges and the composer pill; live windows remain in expanded details.
+- Hub: legacy Claude cloud records marked unsupported can use fresh usage from a matching subscription account; a receiving connection's sign-in or missing-credential status remains visible.
+- Hub and App: agents owned by the same member can share a matching Claude or Codex subscription quota across computers when it has a live window observed within an hour. The owner can see when another agent reported it; API-key allowances are excluded.
+
+**中文**
+
+- Hub：可读取的共享配额窗口在一小时内有观测时，即使 Agent 的本机查询更早，可用性检查仍会使用该窗口；阻止状态和窗口仍会生效。
+- 桌面应用：共享配额数字可读取时，配额标签和输入框提示仍优先显示重新登录或缺少密钥的提醒；展开明细仍列出有效窗口。
+- Hub：标为不支持读取额度的旧版 Claude 云端记录可使用匹配订阅账户的新鲜用量；接收端需要重新登录或缺少凭证的状态仍会保留。
+- Hub 与桌面应用：同一成员拥有的 Agent，若 Claude 或 Codex 订阅账户匹配，且配额包含一小时内观测的有效窗口，就可跨电脑共享该配额。账户所有者可看到其他 Agent 的上报时间；API 密钥限额不参与共享。
 
 ## v0.23.14
 
