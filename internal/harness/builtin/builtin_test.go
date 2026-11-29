@@ -63,10 +63,10 @@ func TestEveryHarnessBuildsWithItsMinimalOptions(t *testing.T) {
 }
 
 func TestPresetSpecsAreSane(t *testing.T) {
-	if len(Presets) != 2 {
-		t.Fatalf("presets = %d, want pi kiro", len(Presets))
+	if len(Presets) != 1 {
+		t.Fatalf("presets = %d, want pi", len(Presets))
 	}
-	for _, name := range []string{"gemini", "cursor", "opencode"} {
+	for _, name := range []string{"gemini", "cursor", "opencode", "kiro"} {
 		if _, ok := ACPPresets[name]; !ok {
 			t.Errorf("%s runs over ACP", name)
 		}
@@ -101,7 +101,7 @@ func TestPresetSpecsAreSane(t *testing.T) {
 			t.Errorf("experimental %q is not a preset", name)
 		}
 	}
-	for _, name := range []string{"pi", "kiro"} {
+	for _, name := range []string{"pi"} {
 		if Experimental[name] {
 			t.Errorf("%s is verified, not experimental", name)
 		}
@@ -220,19 +220,43 @@ func TestPresetUserOverride(t *testing.T) {
 	}
 }
 
-// The Antigravity adapter cannot pass approvals on: only full access lets
-// agy approve everything; below it agy keeps its own approvals on.
+// Native ACP asks myco for permissions. Only full access may bypass them.
 func TestAntigravityAutoApprovesOnlyAtFullAccess(t *testing.T) {
 	p := ACPPresets["antigravity"]
-	if p.Binary != "google-antigravity-acp" || slices.Contains(p.Args, "--no-skip-permissions") {
-		t.Fatalf("preset: %+v", p)
+	if p.Binary != "agy" || !slices.Equal(p.Args, []string{"acp"}) || len(p.Sub) != 0 {
+		t.Fatalf("native invocation: %+v", p)
 	}
-	if len(p.AccessArgs[harness.AccessFull]) != 0 {
-		t.Fatalf("full access should auto-approve: %v", p.AccessArgs[harness.AccessFull])
+	if len(p.ModelArgs) != 0 || p.ModelConfig != "model" {
+		t.Fatalf("model must use ACP session config, not unsupported CLI flags: %+v", p)
+	}
+	if !slices.Equal(p.DirArgs, []string{"--add-dir", "{dir}"}) {
+		t.Fatalf("directories: %v", p.DirArgs)
+	}
+	if !slices.Equal(p.AccessArgs[harness.AccessFull], []string{"--dangerously-skip-permissions"}) {
+		t.Fatalf("full access: %v", p.AccessArgs[harness.AccessFull])
 	}
 	for _, a := range []harness.Access{harness.AccessDefault, harness.AccessReadonly, harness.AccessWorkspace} {
-		if !slices.Equal(p.AccessArgs[a], []string{"--no-skip-permissions"}) {
-			t.Fatalf("access %q: %v", a, p.AccessArgs[a])
+		if len(p.AccessArgs[a]) != 0 {
+			t.Fatalf("access %q must preserve ACP approvals: %v", a, p.AccessArgs[a])
 		}
+	}
+}
+
+func TestKiroNativeACP(t *testing.T) {
+	p := ACPPresets["kiro"]
+	if p.Binary != "kiro-cli" || !slices.Equal(p.Args, []string{"acp", "--agent-engine", "v2"}) ||
+		!slices.Equal(p.ModelArgs, []string{"--model", "{model}"}) {
+		t.Fatalf("native CLI invocation: %+v", p)
+	}
+	if !slices.Equal(p.AccessArgs[harness.AccessFull], []string{"--trust-all-tools"}) {
+		t.Fatalf("full access: %v", p.AccessArgs[harness.AccessFull])
+	}
+	for _, access := range []harness.Access{harness.AccessDefault, harness.AccessReadonly, harness.AccessWorkspace} {
+		if len(p.AccessArgs[access]) != 0 {
+			t.Fatalf("access %q must preserve ACP approvals", access)
+		}
+	}
+	if legacyTemplates["kiro"].Binary != "kiro-acp" {
+		t.Fatal("explicit legacy runner.template configurations must retain their gateway")
 	}
 }

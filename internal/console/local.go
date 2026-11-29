@@ -225,10 +225,12 @@ func LoginShellPath() string {
 func (l *Local) agentDirs() []string {
 	h := l.Home
 	dirs := []string{
+		filepath.Join(h, ".opencode", "bin"), filepath.Join(h, ".cursor", "bin"),
 		filepath.Join(h, ".claude", "local"), filepath.Join(h, ".npm-global", "bin"),
 		filepath.Join(h, ".volta", "bin"), filepath.Join(h, ".bun", "bin"),
 		filepath.Join(h, ".asdf", "shims"), filepath.Join(h, ".local", "share", "mise", "shims"),
 		filepath.Join(h, "Library", "pnpm"),
+		filepath.Join(h, "AppData", "Local", "agy", "bin"),
 	}
 	if nodes, _ := filepath.Glob(filepath.Join(h, ".nvm", "versions", "node", "*", "bin")); len(nodes) > 0 {
 		sort.Strings(nodes)

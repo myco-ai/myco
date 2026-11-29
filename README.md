@@ -240,8 +240,8 @@ Every agent below keeps **its own session**: each message resumes the same conve
 |---|---|---|---|
 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `claude` | `claude` | Native: stable |
 | [Codex CLI](https://github.com/openai/codex) | `codex` | `codex` | Native: stable |
-| [Pi](https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent) | `pi` | `pi` | Preset: stable |
-| [Kiro](https://kiro.dev) | `kiro-acp` | `kiro` | Preset: stable |
+| [Pi](https://pi.dev) | `pi` | `pi` | Preset: stable |
+| [Kiro](https://kiro.dev) | `kiro-cli acp` | `kiro` | ACP: experimental |
 | [Cursor CLI](https://docs.cursor.com/cli) | `cursor-agent acp` | `cursor` | ACP: experimental |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini --acp` | `gemini` | ACP: experimental |
 | [OpenCode](https://opencode.ai) | `opencode acp` | `opencode` | ACP: experimental |
@@ -255,13 +255,13 @@ Every agent below keeps **its own session**: each message resumes the same conve
 | [Kilo Code](https://kilo.ai) | `kilo acp` | `kilo` | ACP: experimental |
 | [Cline](https://cline.bot/cli) | `cline --acp` | `cline` | ACP: experimental |
 | [Grok](https://x.ai/cli) | `grok agent stdio` | `grok` | ACP: experimental |
-| [Antigravity](https://antigravity.google) | `google-antigravity-acp` ([community adapter](https://github.com/sibbl/google-antigravity-acp)) | `antigravity` | ACP: experimental |
+| [Antigravity](https://antigravity.google) | `agy acp` ([official CLI](https://antigravity.google/docs/cli/acp/)) | `antigravity` | ACP: experimental |
 | [AtomCode](https://atomgit.com/atomgit_atomcode/atomcode) | `atomcode acp` | `atomcode` | ACP: experimental |
 
 WorkBuddy is experimental and requires signing in through WorkBuddy first.
 [CodeBuddy / WorkBuddy setup and transport details](docs/acp-http.md).
 
-**Native** has a dedicated adapter; **Preset** is a built-in command template; **ACP** uses the [Agent Client Protocol](https://agentclientprotocol.com), with every step shown live. *Experimental* ones have not had long real-world use yet; reports welcome. Kiro needs `uv tool install kiro-acp-gateway`. Antigravity needs `npm install -g google-antigravity-acp` and `agy` signed in; the adapter cannot ask for approval, so below full access agy refuses what needs it; Google's terms forbid reaching Antigravity through third-party tools with a personal login, so use an AI Studio or Vertex AI key.
+**Native** has a dedicated adapter; **Preset** is a built-in command template; **ACP** uses the [Agent Client Protocol](https://agentclientprotocol.com), with every step shown live. *Experimental* ones have not had long real-world use yet; reports welcome. Kiro uses its native `kiro-cli acp` server (CLI 2.37 or later); no gateway package is needed. Antigravity uses the official `agy acp` server: install [Antigravity CLI](https://antigravity.google/docs/getting-started), then sign in with `agy`. No third-party npm adapter is needed. Models use ACP session configuration and permission requests follow the agent's access setting.
 
 Other ways to connect:
 

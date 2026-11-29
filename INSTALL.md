@@ -455,7 +455,8 @@ myco harness list
 |---|---|---|
 | `claude` / `codex` | Claude Code / Codex | Native support, with session resume and "is the session in use" detection |
 | `inbox` | Any agent that can run myco | Receives messages only through `myco inbox wait` in the session; the runner does not wake it |
-| `pi` / `kiro` | pi / kiro-acp | Presets; output format follows how chenhg5/bot-connect actually uses them |
+| `pi` | pi | Preset using the CLI JSON event stream |
+| `kiro` | kiro-cli acp | Native ACP, CLI 2.37 or later; V2 engine for model-flag compatibility |
 | `gemini` | gemini (`gemini --acp`) | Driven over ACP, **experimental**: you can watch its work live in the App. Run `gemini` once on this machine to log in, or set `GEMINI_API_KEY` |
 | `cursor` | cursor-agent (`cursor-agent acp`) | Driven over ACP, **experimental**. Run `cursor-agent login` on this machine first, or set `CURSOR_API_KEY` |
 | `opencode` | opencode (`opencode acp`) | Driven over ACP, **experimental**. Run `opencode auth login` first (its free models work without logging in). By default opencode runs everything without asking; at access levels below `full`, myco has it ask before running commands or editing files, and myco answers according to the access level. Note that when opencode is refused, it ends the turn right away, and its reply says which step was refused |

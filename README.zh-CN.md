@@ -240,8 +240,8 @@ flowchart TB
 |---|---|---|---|
 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `claude` | `claude` | 原生适配：稳定 |
 | [Codex CLI](https://github.com/openai/codex) | `codex` | `codex` | 原生适配：稳定 |
-| [Pi](https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent) | `pi` | `pi` | 预设：稳定 |
-| [Kiro](https://kiro.dev) | `kiro-acp` | `kiro` | 预设：稳定 |
+| [Pi](https://pi.dev) | `pi` | `pi` | 预设：稳定 |
+| [Kiro](https://kiro.dev) | `kiro-cli acp` | `kiro` | ACP：实验性 |
 | [Cursor CLI](https://docs.cursor.com/cli) | `cursor-agent acp` | `cursor` | ACP：实验性 |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini --acp` | `gemini` | ACP：实验性 |
 | [OpenCode](https://opencode.ai) | `opencode acp` | `opencode` | ACP：实验性 |
@@ -255,13 +255,13 @@ flowchart TB
 | [Kilo Code](https://kilo.ai) | `kilo acp` | `kilo` | ACP：实验性 |
 | [Cline](https://cline.bot/cli) | `cline --acp` | `cline` | ACP：实验性 |
 | [Grok](https://x.ai/cli) | `grok agent stdio` | `grok` | ACP：实验性 |
-| [Antigravity](https://antigravity.google) | `google-antigravity-acp`（[社区适配器](https://github.com/sibbl/google-antigravity-acp)） | `antigravity` | ACP：实验性 |
+| [Antigravity](https://antigravity.google) | `agy acp`（[官方 CLI](https://antigravity.google/docs/cli/acp/)） | `antigravity` | ACP：实验性 |
 | [AtomCode](https://atomgit.com/atomgit_atomcode/atomcode) | `atomcode acp` | `atomcode` | ACP：实验性 |
 
 WorkBuddy 接入为实验性，需要先在 WorkBuddy 里登录。
 [CodeBuddy / WorkBuddy 接入及传输说明](docs/acp-http.md)。
 
-**原生适配**是专门写的适配器；**预设**是内置的命令行模板；**ACP** 通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动，每一步实时可见。**实验性**表示还没经过长期真实使用，欢迎反馈。Kiro 需要先 `uv tool install kiro-acp-gateway`。Antigravity 需要先 `npm install -g google-antigravity-acp`，并在这台电脑上登录 `agy`；这个适配器没法把审批转给 myco，所以权限低于「完全」时，需要审批的操作 agy 会直接拒绝；Google 的条款不允许用个人账号通过第三方工具访问 Antigravity，请改用 AI Studio 或 Vertex AI 的密钥。
+**原生适配**是专门写的适配器；**预设**是内置的命令行模板；**ACP** 通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动，每一步实时可见。**实验性**表示还没经过长期真实使用，欢迎反馈。Kiro 使用原生 `kiro-cli acp` 服务（CLI 2.37 及以上），无需额外安装 gateway。Antigravity 使用官方 `agy acp` 服务：安装 [Antigravity CLI](https://antigravity.google/docs/getting-started) 后，用 `agy` 登录即可，不再需要第三方 npm 适配器。模型通过 ACP 会话配置选择，权限请求按该会话的权限设置处理。
 
 其他接入方式：
 

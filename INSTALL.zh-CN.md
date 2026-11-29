@@ -450,7 +450,8 @@ myco harness list
 |---|---|---|
 | `claude` / `codex` | Claude Code / Codex | 原生适配，支持会话续接和"会话是否在用"检测 |
 | `inbox` | 任意能运行 myco 的 agent | 只靠 `myco inbox wait` 在会话里收消息；runner 不唤醒 |
-| `pi` / `kiro` | pi / kiro-acp | 预设，输出格式参照 chenhg5/bot-connect 的实际用法 |
+| `pi` | pi | 使用 CLI JSON 事件流的预设 |
+| `kiro` | kiro-cli acp | 原生 ACP，需要 CLI 2.37 及以上；使用 V2 引擎兼容模型参数 |
 | `gemini` | gemini（`gemini --acp`） | 通过 ACP 驱动，**实验性**：App 里能实时看到过程；需要先在这台机器上运行一次 `gemini` 登录，或设置 `GEMINI_API_KEY` |
 | `cursor` | cursor-agent（`cursor-agent acp`） | 通过 ACP 驱动，**实验性**；先在这台机器上 `cursor-agent login`，或设置 `CURSOR_API_KEY` |
 | `opencode` | opencode（`opencode acp`） | 通过 ACP 驱动，**实验性**；先 `opencode auth login`（不登录也能用它的免费模型）。opencode 默认什么都不问就执行；`full` 以下的权限级别，myco 让它执行命令和改文件前先问，由 myco 按权限级别回答。注意 opencode 被拒绝后会直接结束这一轮，回复里会写明被拒绝的是哪一步 |
