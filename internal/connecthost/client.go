@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ func Load(dir string) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+	if !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0077 != 0 {
 		return nil, fmt.Errorf("Connect host state must be a private regular file (0600)")
 	}
 	b, err := os.ReadFile(path)
@@ -131,6 +132,51 @@ func NewState(source, label string, port int) (*State, error) {
 func newHTTP() *http.Client {
 	return &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
+
+func Available(ctx context.Context, source string) bool {
+	source, err := ValidateSource(source)
+	if err != nil {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", source+"/v1/health", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := newHTTP().Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var h api.Health
+	return resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 32<<10)).Decode(&h) == nil && h.Connect
+}
+
+// Account reads the personal login without following redirects or downgrades.
+func Account(ctx context.Context, source, token string) (*api.Whoami, error) {
+	source, err := ValidateSource(source)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", source+"/v1/console/me", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := newHTTP().Do(req)
+	if err != nil {
+		return nil, &client.Error{Code: "connect_unavailable", Message: "account login could not be verified", Retryable: true}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, &client.Error{Code: "unauthenticated", Message: "sign in to the account Hub with a personal console token"}
+	}
+	var who api.Whoami
+	if json.NewDecoder(io.LimitReader(resp.Body, 32<<10)).Decode(&who) != nil {
+		return nil, &client.Error{Code: "connect_unavailable", Message: "invalid account response"}
+	}
+	return &who, nil
+}
+
 func (s *State) call(ctx context.Context, method, path string, body any, accountToken string, out any) error {
 	source, err := ValidateSource(s.Source)
 	if err != nil {
@@ -196,16 +242,22 @@ func Register(ctx context.Context, dir, source, token, label string, port int, d
 	if err != nil {
 		return api.ConnectHost{}, err
 	}
-	c, err := client.New(source, token)
-	if err != nil {
-		return api.ConnectHost{}, err
-	}
-	who, err := c.Whoami(ctx)
+	who, err := Account(ctx, source, token)
 	if err != nil {
 		return api.ConnectHost{}, err
 	}
 	if who.Member == nil {
 		return api.ConnectHost{}, &client.Error{Code: "permission_denied", Message: "sign in with a personal console token to use Connect"}
+	}
+	if !dry {
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			return api.ConnectHost{}, err
+		}
+		unlock, e := lockState(File(dir) + ".lock")
+		if e != nil {
+			return api.ConnectHost{}, &client.Error{Code: "conflict", Message: "Connect state is being changed by another process", Suggestion: "retry after the other operation finishes"}
+		}
+		defer unlock()
 	}
 	var s *State
 	s, err = Load(dir)
@@ -213,7 +265,11 @@ func Register(ctx context.Context, dir, source, token, label string, port int, d
 		return api.ConnectHost{}, err
 	}
 	if s != nil && (s.Source != source || s.Owner != "" && s.Owner != who.Member.ID) {
-		return api.ConnectHost{}, &client.Error{Code: "conflict", Message: "this Hub's Connect key is bound to another account", Suggestion: "disable and unlink it before selecting a different account"}
+		if !s.Enabled && s.Host.State == "inactive" {
+			s = nil
+		} else {
+			return api.ConnectHost{}, &client.Error{Code: "conflict", Message: "disable and unlink the current Connect host before selecting another account"}
+		}
 	}
 	if s == nil {
 		s, err = NewState(source, label, port)
@@ -242,7 +298,8 @@ func Register(ctx context.Context, dir, source, token, label string, port int, d
 	if err = s.call(ctx, "POST", path, in, token, &host); err != nil {
 		return api.ConnectHost{}, err
 	}
-	if host.ID != s.ID || host.Owner != s.Owner || host.Port != port {
+	u, urlErr := url.Parse(host.URL)
+	if host.ID != s.ID || host.Owner != s.Owner || host.Port != port || !dry && (host.State != "ready" || urlErr != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "") {
 		return api.ConnectHost{}, fmt.Errorf("Connect response identity mismatch")
 	}
 	if !dry {
@@ -269,6 +326,13 @@ func (s *State) Heartbeat(ctx context.Context) error {
 	return s.call(ctx, "POST", "/v1/connect/hosts/"+s.ID+"/heartbeat", nil, "", &h)
 }
 func Disable(ctx context.Context, dir string, dry bool) (api.ConnectHost, error) {
+	if !dry {
+		unlock, e := lockState(File(dir) + ".lock")
+		if e != nil {
+			return api.ConnectHost{}, &client.Error{Code: "conflict", Message: "Connect state is being changed by another process", Suggestion: "retry after the other operation finishes"}
+		}
+		defer unlock()
+	}
 	s, err := Load(dir)
 	if err != nil {
 		return api.ConnectHost{}, err
@@ -278,6 +342,13 @@ func Disable(ctx context.Context, dir string, dry bool) (api.ConnectHost, error)
 		path += "?dry_run=true"
 	}
 	var h api.ConnectHost
+	if !dry {
+		s.Enabled = false
+		s.Host.State = "cleanup_pending"
+		if err = s.Save(dir); err != nil {
+			return api.ConnectHost{}, err
+		}
+	}
 	if err = s.call(ctx, "DELETE", path, nil, "", &h); err != nil {
 		return api.ConnectHost{}, err
 	}

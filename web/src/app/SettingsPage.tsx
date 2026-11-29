@@ -1,3 +1,4 @@
+import { ConnectAccess } from "@/app/ConnectAccess";
 import { LanguageSelect } from "@/app/LanguageSelect";
 import { localPreferences, saveWorkspaceAppearance } from "@/lib/localPreferences";
 import { clearAll, forgetHub, recall, remember } from "@/lib/memo";
@@ -954,6 +955,8 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
   const [choice, setChoice] = useState<TunnelChoice>(0);
   const [hostname, setHostname] = useState("");
   const [busy, setBusy] = useState(false);
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [connectEnabled, setConnectEnabled] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<StartLocalHubResult | null>(null);
 
@@ -1037,6 +1040,9 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
       description={L("让不在同一局域网的电脑也能连上这台电脑上的工作区。", "Let machines outside your local network reach the Hub on this computer.")}
       className="pub-modal"
     >
+      <ConnectAccess name={name} onChanged={onDone} onBusyChange={setConnectBusy} externalBusy={connectBusy || busy} onStateChange={setConnectEnabled} />
+      {connectEnabled && <div className="app-modal-actions"><button className="app-btn" onClick={close}>{L("关闭", "Close")}</button></div>}
+      {!connectEnabled && <fieldset disabled={connectBusy} className="contents">
       {result ? (
         <>
           <div className="pub-done" data-testid="opened">
@@ -1093,7 +1099,7 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
                     <input type="radio" name="tunnel" className="app-sr-only" checked={on} disabled={off}
                       onChange={() => setChoice(i as TunnelChoice)} />
                     <span className="pub-option-text">
-                      <span className="t">{t.title}<em className="pub-badge">{i === 0 ? L("推荐", "Recommended") : L("地址固定", "Fixed address")}</em></span>
+                      <span className="t">{t.title}<em className="pub-badge">{i === 0 ? L("临时地址", "Temporary address") : L("地址固定", "Fixed address")}</em></span>
                       <span className="d">{off || (i === 0 && !cf) || (i === 2 && !ts) ? t.missing : t.desc}</span>
                       {i === 1 && on && (
                         <input className="app-input mono pub-domain" value={hostname} onChange={(e) => setHostname(e.target.value)}
@@ -1130,6 +1136,7 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
           </div>
         </>
       )}
+      </fieldset>}
     </Modal>
   );
 }

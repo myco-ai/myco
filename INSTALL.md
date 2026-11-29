@@ -129,6 +129,33 @@ For use by this server only: `--local`. Every method accepts `--port` (the Hub's
 - `--behind panel` (BaoTa, aaPanel, 1Panel), `--behind caddy`, `--behind other`: the script changes nothing and prints the reverse proxy settings to enter: target `http://127.0.0.1:7777`, timeout 360 seconds, caching off, upload limit 64 MB, keep the original Host. It also prints nginx (Caddy, Apache) config snippets you can paste. Turn on HTTPS for this site in the panel (one-click Let's Encrypt certificate). When run in a terminal, press Enter after filling them in and it checks the setup; you can also run `sudo bash install-hub.sh --check` later.
 - The site file for a named Hub is `myco-named-<name>.conf`.
 
+### myco Connect: a stable address from your signed-in account
+
+In the desktop App, sign in to an account workspace whose operator has enabled
+Connect, then open **Settings › Workspaces › Public access › myco Connect**.
+Turn it on to get a stable HTTPS address and its QR code without creating a
+Cloudflare account. The App installs `cloudflared` if needed. Traffic travels
+through Cloudflare directly to your local Hub; visitors still need the normal
+pairing or device approval. Each account can connect two hosts. Turning the
+switch off removes the tunnel and DNS record; an incomplete cleanup stays
+visible so you can retry. Hosts offline for 30 days are reclaimed.
+
+For a managed CLI Hub, authorize it once with your personal account-Hub console
+token in a private file (never paste the token into command arguments):
+
+```bash
+myco hub connect enable --account-url https://hub.example.com --account-token-file ./console-token --label demo-mac
+myco hub connect status
+myco hub connect disable
+```
+
+`enable`/`disable` support `--dry-run`; `--name` selects a named local Hub.
+Use `--no-start` only when managing the Hub process yourself; then start it with
+`myco hub serve --tunnel connect --db <the-host-state-directory>/hub.db`.
+The account workspace must advertise Connect support. Operators can enable it
+with the environment variables documented in [the API guide](docs/api.md#myco-connect).
+Other tunnel methods remain available below.
+
 **C Tunnel**: the Hub listens only on a local port. No ports are opened and no Caddy or nginx is installed; a tunnel publishes it at a public HTTPS address.
 - `--tunnel cloudflare --hostname hub.example.com`: a fixed address. You need a free Cloudflare account with the domain hosted on Cloudflare. Install `cloudflared` on the server and run `cloudflared tunnel login` once (choose the zone the domain is in). The script creates a tunnel named `myco` (`myco-<name>` for a named Hub; change it with `--tunnel-name`), adds a DNS record pointing to it in the zone, and installs a `myco-cloudflared` service to run it. The tunnel credentials are in `/etc/myco/cloudflared/` (mode 600).
 - `--tunnel cloudflare` without `--hostname`: no account needed; you get a temporary `https://<random>.trycloudflare.com` address. **The address changes every time the tunnel restarts (including server reboots)**, and earlier links and joined computers stop working. Only good for trying it out.

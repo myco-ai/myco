@@ -3587,5 +3587,17 @@
   "Bring in a session on this computer": "이 컴퓨터의 기존 대화 가져오기",
   "{0} recent Claude Code and Codex sessions aren't in yet": "최근 Claude Code·Codex 대화 {0}개를 아직 가져오지 않았습니다",
   "Claude Code and Codex sessions you already have, brought in as they are": "이미 있는 Claude Code·Codex 대화를 그대로 가져옵니다",
-  "This workspace was removed from the App": "이 워크스페이스는 App에서 제거되었습니다"
+  "This workspace was removed from the App": "이 워크스페이스는 App에서 제거되었습니다",
+  "myco Connect (recommended)": "myco Connect(권장)",
+  "A stable public address without a Cloudflare account.": "Cloudflare 계정 없이 고정 공개 주소를 사용하세요.",
+  "Checking signed-in workspaces…": "로그인한 워크스페이스 확인 중…",
+  "First connect to an account workspace that supports Connect.": "먼저 Connect를 지원하는 계정 워크스페이스에 연결하세요.",
+  "Account workspace": "계정 워크스페이스",
+  "Updating public access…": "공개 접근 업데이트 중…",
+  "Copy public address": "공개 주소 복사",
+  "Show QR code": "QR 코드 표시",
+  "Public address QR code": "공개 주소 QR 코드",
+  "New devices still need pairing or approval.": "새 기기는 여전히 페어링 또는 승인이 필요합니다.",
+  "Cloud cleanup is pending. Retry turning Connect off.": "클라우드 정리가 완료되지 않았습니다. Connect 끄기를 다시 시도하세요.",
+  "Temporary address": "임시 주소"
 }

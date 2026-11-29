@@ -40,12 +40,38 @@ func New(account, zone, token string) (*Provider, error) {
 	}
 	return &Provider{account: account, zone: zone, token: strings.TrimSpace(token), base: "https://api.cloudflare.com/client/v4", client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
+
+// NewWithClient supports an explicitly supplied transport (for offline API
+// contract tests); the production endpoint and redirect policy stay fixed.
+func NewWithClient(account, zone, token string, c *http.Client) (*Provider, error) {
+	p, err := New(account, zone, token)
+	if err != nil {
+		return nil, err
+	}
+	if c != nil {
+		copy := *c
+		if copy.Timeout == 0 {
+			copy.Timeout = 12 * time.Second
+		}
+		copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		p.client = &copy
+	}
+	return p, nil
+}
+
 func (p *Provider) accountPath(s string) string { return "/accounts/" + p.account + "/cfd_tunnel" + s }
 func (p *Provider) zonePath(s string) string    { return "/zones/" + p.zone + s }
 
 // Error bodies and transport errors are intentionally not returned: providers
 // may echo a credential, request body, or an origin address in those strings.
+type pageInfo struct {
+	TotalCount int `json:"total_count"`
+}
+
 func (p *Provider) call(ctx context.Context, method, path string, in, out any, missingOK bool) error {
+	return p.callPage(ctx, method, path, in, out, missingOK, nil)
+}
+func (p *Provider) callPage(ctx context.Context, method, path string, in, out any, missingOK bool, page *pageInfo) error {
 	var b []byte
 	var err error
 	if in != nil {
@@ -74,6 +100,7 @@ func (p *Provider) call(ctx context.Context, method, path string, in, out any, m
 	var env struct {
 		Success bool            `json:"success"`
 		Result  json.RawMessage `json:"result"`
+		Info    pageInfo        `json:"result_info"`
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&env)
 	if err != nil || !env.Success {
@@ -82,17 +109,32 @@ func (p *Provider) call(ctx context.Context, method, path string, in, out any, m
 	if out != nil && json.Unmarshal(env.Result, out) != nil {
 		return domain.Errf(domain.CodeInternal, "Cloudflare Connect response was invalid")
 	}
+	if page != nil {
+		*page = env.Info
+	}
 	return nil
 }
 func (p *Provider) Capacity(ctx context.Context) (domain.ConnectCapacity, error) {
 	var cap domain.ConnectCapacity
-	var ts []struct {
-		ID string `json:"id"`
+	// Count bounded pages; never assume an oversized per_page is honored.
+	for page := 1; page <= 10; page++ {
+		var rows []struct {
+			ID string `json:"id"`
+		}
+		var info pageInfo
+		path := p.accountPath("?is_deleted=false&per_page=100&page=" + strconv.Itoa(page))
+		if err := p.callPage(ctx, "GET", path, nil, &rows, false, &info); err != nil {
+			return cap, err
+		}
+		cap.Tunnels += len(rows)
+		if info.TotalCount > 0 {
+			cap.Tunnels = info.TotalCount
+			break
+		}
+		if len(rows) < 100 {
+			break
+		}
 	}
-	if err := p.call(ctx, "GET", p.accountPath("?is_deleted=false&per_page=1000"), nil, &ts, false); err != nil {
-		return cap, err
-	}
-	cap.Tunnels = len(ts)
 	var q struct {
 		Quota *int `json:"record_quota"`
 		Used  int  `json:"record_usage"`

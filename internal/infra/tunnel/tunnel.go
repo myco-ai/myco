@@ -30,7 +30,7 @@ type Tunnel interface {
 
 // Options selects and configures a tunnel.
 type Options struct {
-	// Kind is "cloudflare" or "tailscale".
+	// Kind is "connect", "cloudflare", or "tailscale".
 	Kind string
 	// Hostname (Cloudflare): a hostname in a zone on your Cloudflare
 	// account, e.g. hub.example.com. Empty = a quick tunnel with a random

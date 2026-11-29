@@ -3587,5 +3587,17 @@
   "Bring in a session on this computer": "Trazer uma conversa deste computador",
   "{0} recent Claude Code and Codex sessions aren't in yet": "{0} conversas recentes do Claude Code e do Codex ainda não estão aqui",
   "Claude Code and Codex sessions you already have, brought in as they are": "As conversas do Claude Code e do Codex que você já tem, do jeito que estão",
-  "This workspace was removed from the App": "Este espaço de trabalho foi removido do App"
+  "This workspace was removed from the App": "Este espaço de trabalho foi removido do App",
+  "myco Connect (recommended)": "myco Connect (recomendado)",
+  "A stable public address without a Cloudflare account.": "Um endereço público estável sem uma conta Cloudflare.",
+  "Checking signed-in workspaces…": "Verificando os espaços com sessão iniciada…",
+  "First connect to an account workspace that supports Connect.": "Primeiro conecte-se a um espaço de conta compatível com Connect.",
+  "Account workspace": "Espaço da conta",
+  "Updating public access…": "Atualizando o acesso público…",
+  "Copy public address": "Copiar endereço público",
+  "Show QR code": "Mostrar código QR",
+  "Public address QR code": "Código QR do endereço público",
+  "New devices still need pairing or approval.": "Novos dispositivos ainda precisam de pareamento ou aprovação.",
+  "Cloud cleanup is pending. Retry turning Connect off.": "A limpeza na nuvem está pendente. Tente desativar o Connect novamente.",
+  "Temporary address": "Endereço temporário"
 }

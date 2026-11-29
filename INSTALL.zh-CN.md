@@ -129,6 +129,30 @@ sudo bash install-hub.sh                 # 会问你用哪种方式
 - `--behind panel`（宝塔、aaPanel、1Panel）、`--behind caddy`、`--behind other`：脚本不改任何东西，打印要填的反向代理设置：目标 `http://127.0.0.1:7777`、超时 360 秒、关闭缓存、上传上限 64 MB、保留原来的 Host；附带可以直接粘贴的 nginx（Caddy、Apache）配置片段。在面板里给这个站点开启 HTTPS（一键申请 Let's Encrypt 证书）。在终端里运行时，填好后按回车就会自检；也可以之后运行 `sudo bash install-hub.sh --check`。
 - 命名 Hub 的站点文件是 `myco-named-<名字>.conf`。
 
+### myco Connect：登录后获得稳定公网地址
+
+在桌面 App 中登录一个已由管理员启用 Connect 的账号工作区，然后打开
+**设置 › 工作区 › 公网访问 › myco Connect**。开启后即可获得稳定的 HTTPS
+地址和二维码，无需注册 Cloudflare；缺少 `cloudflared` 时 App 会帮助安装。
+流量经 Cloudflare 直接到达本机 Hub，访客仍需正常配对或设备批准。每个账号
+可连接两台主机。关闭开关会删除隧道和 DNS 记录；清理失败会保留提示，可重试。
+连续离线 30 天的主机会被回收。
+
+CLI 管理的本机 Hub 可用个人账号工作区的控制台令牌完成一次授权。令牌放在
+私密文件中，不要直接写进命令参数：
+
+```bash
+myco hub connect enable --account-url https://hub.example.com --account-token-file ./console-token --label demo-mac
+myco hub connect status
+myco hub connect disable
+```
+
+`enable`、`disable` 支持 `--dry-run`，`--name` 选择具名本机 Hub。
+仅在自行管理 Hub 进程时使用 `--no-start`，然后以
+`myco hub serve --tunnel connect --db <主机状态目录>/hub.db` 启动。
+账号工作区必须支持 Connect。管理员所需环境变量见[API 文档](docs/api.md#myco-connect)。
+下方其他隧道方式仍可使用。
+
 **C 隧道**：Hub 只听本机端口，不开任何端口、不装 Caddy 或 nginx，由隧道把它发布到公网 HTTPS 地址。
 - `--tunnel cloudflare --hostname hub.example.com`：地址固定。要先有免费的 Cloudflare 账号，域名托管在 Cloudflare 上；在服务器上装好 `cloudflared`，运行一次 `cloudflared tunnel login`（选这个域名所在的 zone）。脚本会建一个叫 `myco` 的隧道（命名 Hub 是 `myco-<名字>`，可以用 `--tunnel-name` 改），在 zone 里加一条指向它的 DNS 记录，再装一个 `myco-cloudflared` 服务运行它。隧道凭据放在 `/etc/myco/cloudflared/`（权限 600）。
 - `--tunnel cloudflare` 不带 `--hostname`：不需要账号，得到一个临时的 `https://<随机>.trycloudflare.com` 地址。**每次隧道重启（包括服务器重启）地址都会变**，之前的链接和已加入的电脑都会失效，只适合试一试。

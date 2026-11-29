@@ -3587,5 +3587,17 @@
   "Bring in a session on this computer": "このコンピュータの既存の会話を取り込む",
   "{0} recent Claude Code and Codex sessions aren't in yet": "最近の Claude Code・Codex の会話が {0} 件、まだ取り込まれていません",
   "Claude Code and Codex sessions you already have, brought in as they are": "すでにある Claude Code・Codex の会話を、そのまま取り込みます",
-  "This workspace was removed from the App": "このワークスペースは App から削除されました"
+  "This workspace was removed from the App": "このワークスペースは App から削除されました",
+  "myco Connect (recommended)": "myco Connect（推奨）",
+  "A stable public address without a Cloudflare account.": "Cloudflare アカウントなしで固定の公開アドレスを利用できます。",
+  "Checking signed-in workspaces…": "ログイン済みのワークスペースを確認中…",
+  "First connect to an account workspace that supports Connect.": "まず Connect 対応のアカウント用ワークスペースに接続してください。",
+  "Account workspace": "アカウント用ワークスペース",
+  "Updating public access…": "公開アクセスを更新中…",
+  "Copy public address": "公開アドレスをコピー",
+  "Show QR code": "QR コードを表示",
+  "Public address QR code": "公開アドレスの QR コード",
+  "New devices still need pairing or approval.": "新しいデバイスには引き続きペアリングまたは承認が必要です。",
+  "Cloud cleanup is pending. Retry turning Connect off.": "クラウドの削除処理が未完了です。Connect の無効化を再試行してください。",
+  "Temporary address": "一時アドレス"
 }

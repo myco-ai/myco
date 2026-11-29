@@ -3338,6 +3338,22 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (parts[0] === "app" && parts[1] === "local") {
+    if (parts[2] === "connect") {
+      if (parts[3] === "accounts") return send(res, 200, { accounts: [{id:"hub_studio", name:"Demo account"}] });
+      const name = url.searchParams.get("name") || "";
+      local.connect ||= {};
+      const host = {id:"cnh_demo",owner:"demo",label:"demo-mac",url:"https://c-demo-mac.example.com",state:"ready",port:7777,created_at:new Date().toISOString(),last_seen_at:new Date().toISOString()};
+      if (parts[3] === "qr") return send(res,200,{image:MOCK_QR});
+      if (method === "POST") {
+        const body = await readBody(req);
+        if (Object.keys(body).join() !== "account" || body.account !== "hub_studio") return fail(res,400,"invalid_argument","invalid account");
+        local.connect[name] = {enabled:true,host};
+        return send(res,200,host);
+      }
+      if (method === "DELETE") { local.connect[name] = {enabled:false,host:{...host,state:"inactive"}}; return send(res,200,{...host,state:"inactive"}); }
+      return send(res,200,local.connect[name] || {enabled:false});
+    }
+
     if (parts.length === 2 && method === "GET") return send(res, 200, local);
     if (parts.length === 3 && parts[2] === "concurrency") {
       if (method === "POST") {
@@ -3474,7 +3490,7 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 3 && parts[2] === "hub" && method === "POST") {
       const body = await readBody(req);
       const tunnel = body?.tunnel;
-      if (!["cloudflare", "tailscale", "none"].includes(tunnel)) {
+      if (!["cloudflare", "tailscale", "none", "connect"].includes(tunnel)) {
         return fail(res, 400, "invalid_request", "tunnel 必须是 cloudflare、tailscale 或 none。");
       }
       if (!local.myco) {
@@ -3501,7 +3517,7 @@ const server = http.createServer(async (req, res) => {
 
       await sleep(tunnel === "none" ? 2000 : 4000);
 
-      const publicUrl = tunnel === "none"
+      const publicUrl = tunnel === "connect" ? "https://c-demo-mac.example.com" : tunnel === "none"
         ? null
         : tunnel === "tailscale"
           ? "https://alice-mac.tail1a2b.ts.net"

@@ -51,7 +51,7 @@ func hubCommands() *Command {
 			{Name: "disk-min-free-percent", Kind: Int, Default: "5", Env: "MYCO_DISK_MIN_FREE_PERCENT", Help: "Disk percentage reserved after project uploads (0..99)"},
 			{Name: "max-file-size", Kind: Int, Default: "50", Help: "Max attachment size in MB"},
 			{Name: "file-ttl", Kind: Duration, Default: "168h", Help: "Delete attachments after this long (0 = keep)"},
-			{Name: "tunnel", Kind: Enum, Values: tunnel.Kinds, Help: "Publish the hub through cloudflare (cloudflared) or tailscale (Funnel); its URL becomes --public-url"},
+			{Name: "tunnel", Kind: Enum, Values: tunnel.Kinds, Help: "Publish the hub through connect, cloudflare (cloudflared), or tailscale (Funnel); its URL becomes --public-url"},
 			{Name: "tunnel-hostname", Kind: String, Help: "cloudflare: your hostname, e.g. hub.example.com (empty = temporary trycloudflare.com URL)"},
 			{Name: "tunnel-name", Kind: String, Default: "myco", Help: "cloudflare: named tunnel to create or reuse"},
 			{Name: "backups", Kind: Int, Default: "7", Help: "Backups of its data to keep in <db dir>/backups, one made a day (0 = none)"},
@@ -117,7 +117,12 @@ func hubCommands() *Command {
 			if err != nil {
 				return err
 			}
+			co, err := connectControlOptions(in)
+			if err != nil {
+				return err
+			}
 			return hubserver.Run(ctx, hubserver.Options{
+				ConnectProvider: co.ConnectProvider, ConnectDomain: co.ConnectDomain, ConnectProxies: co.ConnectProxies,
 				PageAttachments: &pagePolicy,
 				ProjectStorage:  &storage,
 				Upgrade:         hubUpgrader(in.Getenv, in.String("db"), stop),
@@ -133,7 +138,7 @@ func hubCommands() *Command {
 			})
 		},
 	}
-	return (&Command{Name: "hub", Summary: "Operate a hub server"}).Add(serve, hubUpCommand(), hubDownCommand(), hubListCommand(), hubSettingsCommand(), hubBackupCommand(), hubRestoreCommand(), hubPerfCommand())
+	return (&Command{Name: "hub", Summary: "Operate a hub server"}).Add(serve, hubUpCommand(), hubDownCommand(), hubListCommand(), hubSettingsCommand(), hubBackupCommand(), hubRestoreCommand(), hubPerfCommand(), hubConnectCommand())
 }
 
 // backupsKeep maps --backups to hubserver.Options.Backups (0 there means
