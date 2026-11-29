@@ -217,17 +217,9 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
         <div className="conv-empty">
           <h3>{L("想让它做什么？", "What should it do?")}</h3>
           <p>{L("一句话就行。电脑、AI 和文件夹已经选好，在下面点一下能改。", "A sentence is enough. Its computer, AI and folder are picked below; click one to change it.")}</p>
-          {/* Other ways in, as quiet cards: AIs in the cloud (myco's own:
-              one sentence and they join), and sessions on this computer. */}
+          {/* Other ways in, as quiet cards: sessions on this computer, and
+              AIs in the cloud (myco's own: one sentence and they join). */}
           <div className="draft-tips">
-            <button type="button" className="draft-tip" onClick={() => onImport("elsewhere")} data-testid="draft-cloud">
-              <Cloud className="draft-tip-icon" aria-hidden />
-              <span className="draft-tip-text">
-                <b>{L("把云端的 AI 也拉进来", "Bring in AIs from the cloud")}</b>
-                <span>{L("claude.ai、Grok、Muse、OpenAI Dots、Claude Duet…发一句话给它，它自己就加入", "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… send it one sentence and it joins by itself")}</span>
-              </span>
-              <ChevronRight className="draft-tip-go" aria-hidden />
-            </button>
             {/* (always there, so nothing moves when the count comes) */}
             <button type="button" className="draft-tip" onClick={() => onImport()} data-testid="draft-recent">
               <Laptop className="draft-tip-icon" aria-hidden />
@@ -236,6 +228,15 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
                 <span>{recentCount > 0
                   ? L(E`最近有 ${recentCount > 99 ? "99+" : String(recentCount)} 个 Claude Code、Codex 会话还没接进来`, E`${recentCount > 99 ? "99+" : String(recentCount)} recent Claude Code and Codex sessions aren't in yet`)
                   : L("Claude Code、Codex 里已经在聊的，接进来接着用", "Claude Code and Codex sessions you already have, brought in as they are")}</span>
+              </span>
+              <ChevronRight className="draft-tip-go" aria-hidden />
+            </button>
+            <button type="button" className="draft-tip" onClick={() => onImport("elsewhere")} data-testid="draft-cloud"
+              title={L("claude.ai、Grok、Muse、OpenAI Dots、Claude Duet…发一句话给它，它自己就加入", "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… send it one sentence and it joins by itself")}>
+              <Cloud className="draft-tip-icon" aria-hidden />
+              <span className="draft-tip-text">
+                <b>{L("把云端的 AI 也拉进来", "Bring in AIs from the cloud")}</b>
+                <span>{L("claude.ai、Grok、Muse…发一句话就自己加入", "claude.ai, Grok, Muse… one sentence and they join")}</span>
               </span>
               <ChevronRight className="draft-tip-go" aria-hidden />
             </button>

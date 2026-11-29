@@ -3645,5 +3645,6 @@
   "接入这台电脑上已有的会话": "接入這台電腦上已有的會話",
   "最近有 {0} 个 Claude Code、Codex 会话还没接进来": "最近有 {0} 個 Claude Code、Codex 會話還沒接進來",
   "Claude Code、Codex 里已经在聊的，接进来接着用": "Claude Code、Codex 裡已經在聊的，接進來接著用",
-  "这个工作区已经从 App 里移除了": "這個工作區已經從 App 裡移除了"
+  "这个工作区已经从 App 里移除了": "這個工作區已經從 App 裡移除了",
+  "claude.ai、Grok、Muse…发一句话就自己加入": "claude.ai、Grok、Muse…傳一句話就自己加入"
 }

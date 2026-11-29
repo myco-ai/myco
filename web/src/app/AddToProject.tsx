@@ -335,7 +335,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
   return (
     <Modal open={open} onOpenChange={(o) => !o && !joining && onClose()} title={L("新建会话", "New conversation")}
       description={L(E`在${place}新建一个会话。先选它在哪台电脑上。`, E`Start a conversation in ${place}. First, which computer is it on?`)}
-      className="app-modal-add">
+      className="app-modal-add app-modal-steady">
       <div className="app-field">
         <span className="app-field-label">{L("它在哪", "Where it is")}</span>
         <div className="ws-computers" role="tablist" aria-label={L("它在哪", "Where it is")} data-testid="add-where">

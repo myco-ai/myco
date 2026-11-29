@@ -3587,5 +3587,6 @@
   "Bring in a session on this computer": "Trazer uma conversa deste computador",
   "{0} recent Claude Code and Codex sessions aren't in yet": "{0} conversas recentes do Claude Code e do Codex ainda não estão aqui",
   "Claude Code and Codex sessions you already have, brought in as they are": "As conversas do Claude Code e do Codex que você já tem, do jeito que estão",
-  "This workspace was removed from the App": "Este espaço de trabalho foi removido do App"
+  "This workspace was removed from the App": "Este espaço de trabalho foi removido do App",
+  "claude.ai, Grok, Muse… one sentence and they join": "claude.ai, Grok, Muse… uma frase e elas entram"
 }

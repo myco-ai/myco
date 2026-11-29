@@ -895,17 +895,19 @@
 /* ---------- adding agents and workspaces ---------- */
 .app-modal.app-modal-add {
   max-width: 520px;
-  /* Held at the top, not centred: what loads inside (sessions, the
-     sentence, a computer's folders) grows it downward, and the dialog
-     does not jump up and down as it does. */
-  top: min(12vh, 96px);
-  transform: translateX(-50%);
-  max-height: calc(100% - min(12vh, 96px) - 24px);
-  animation: app-pop-top 0.16s ease-out;
 }
-@keyframes app-pop-top {
-  from { opacity: 0; transform: translate(-50%, 6px) scale(0.98); }
-  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+/* 新建会话 (AddAgentDialog): centred, with a steady height. What loads in
+   it (sessions, the sentence, a computer's folders) fills room already
+   there instead of growing it, so it does not jump; the buttons stay at
+   its foot. */
+.app-modal.app-modal-steady {
+  display: flex;
+  flex-direction: column;
+  min-height: min(520px, calc(100% - 60px));
+}
+.app-modal.app-modal-steady > .app-modal-actions {
+  margin-top: auto;
+  padding-top: 16px;
 }
 .add-sentence {
   margin-top: 14px;
@@ -3983,7 +3985,7 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .draft-tip-icon { flex: none; width: 18px; height: 18px; color: var(--muted); }
 .draft-tip-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .draft-tip-text b { font-weight: 500; font-size: 13px; color: var(--fg); }
-.draft-tip-text span { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.draft-tip-text span { font-size: 12px; color: var(--muted); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .draft-tip-go { flex: none; width: 14px; height: 14px; color: var(--faint, var(--muted)); }
 .run-pill-item.draft-more { align-items: center; color: var(--muted); }
 .draft-note {

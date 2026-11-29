@@ -3587,5 +3587,6 @@
   "Bring in a session on this computer": "이 컴퓨터의 기존 대화 가져오기",
   "{0} recent Claude Code and Codex sessions aren't in yet": "최근 Claude Code·Codex 대화 {0}개를 아직 가져오지 않았습니다",
   "Claude Code and Codex sessions you already have, brought in as they are": "이미 있는 Claude Code·Codex 대화를 그대로 가져옵니다",
-  "This workspace was removed from the App": "이 워크스페이스는 App에서 제거되었습니다"
+  "This workspace was removed from the App": "이 워크스페이스는 App에서 제거되었습니다",
+  "claude.ai, Grok, Muse… one sentence and they join": "claude.ai, Grok, Muse… 한 문장이면 스스로 참여"
 }

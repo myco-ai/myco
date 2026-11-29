@@ -3587,5 +3587,6 @@
   "Bring in a session on this computer": "このコンピュータの既存の会話を取り込む",
   "{0} recent Claude Code and Codex sessions aren't in yet": "最近の Claude Code・Codex の会話が {0} 件、まだ取り込まれていません",
   "Claude Code and Codex sessions you already have, brought in as they are": "すでにある Claude Code・Codex の会話を、そのまま取り込みます",
-  "This workspace was removed from the App": "このワークスペースは App から削除されました"
+  "This workspace was removed from the App": "このワークスペースは App から削除されました",
+  "claude.ai, Grok, Muse… one sentence and they join": "claude.ai、Grok、Muse…一文で自分から参加"
 }
