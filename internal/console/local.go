@@ -630,7 +630,7 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 	switch in.Tunnel {
 	case "cloudflare", "tailscale", "none", "connect":
 	default:
-		writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "tunnel must be cloudflare, tailscale or none"})
+		writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "tunnel must be connect, cloudflare, tailscale or none"})
 		return
 	}
 	in.Hostname = strings.TrimSpace(in.Hostname)

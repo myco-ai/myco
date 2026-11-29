@@ -296,6 +296,20 @@ func Register(ctx context.Context, dir, source, token, label string, port int, d
 	}
 	var host api.ConnectHost
 	if err = s.call(ctx, "POST", path, in, token, &host); err != nil {
+		if !dry {
+			// A provider failure may follow a persisted reservation. Reconcile
+			// metadata using this same host key so the App can offer cleanup;
+			// an unavailable read never proves that registration was absent.
+			readCtx, stop := context.WithTimeout(ctx, 2*time.Second)
+			observed, readErr := s.Status(readCtx)
+			stop()
+			if readErr == nil && observed.ID == s.ID && observed.Owner == s.Owner && observed.Port == s.Port {
+				s.Host = observed
+				if saveErr := s.Save(dir); saveErr != nil {
+					return api.ConnectHost{}, saveErr
+				}
+			}
+		}
 		return api.ConnectHost{}, err
 	}
 	u, urlErr := url.Parse(host.URL)

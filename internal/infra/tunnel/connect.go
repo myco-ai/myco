@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -45,6 +46,15 @@ func (c *Connect) Prepare(ctx context.Context, local string) (string, error) {
 	if err != nil {
 		return "", &Error{Msg: "cloudflared is not installed", Fix: "install cloudflared or enable Connect in the App to install it"}
 	}
+	probeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	probe := exec.CommandContext(probeCtx, bin, "tunnel", "run", "--help")
+	probe.Env = connectEnv()
+	probe.WaitDelay = 2 * time.Second
+	help, probeErr := probe.Output()
+	stop()
+	if probeErr != nil || !bytes.Contains(help, []byte("--token-file")) {
+		return "", &Error{Msg: "cloudflared does not support private token files", Fix: "upgrade cloudflared to 2025.4.0 or later, then retry Connect"}
+	}
 	h, err := s.Status(ctx)
 	if err != nil {
 		return "", err
@@ -82,11 +92,7 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 				return fmt.Errorf("cannot write private Connect run file")
 			}
 			cmd := exec.CommandContext(ctx, c.bin, "tunnel", "--no-autoupdate", "run", "--token-file", name)
-			for _, env := range os.Environ() {
-				if !strings.HasPrefix(env, "MYCO_CONNECT_CF_") {
-					cmd.Env = append(cmd.Env, env)
-				}
-			}
+			cmd.Env = connectEnv()
 			cmd.Stdout = io.Discard
 			cmd.Stderr = io.Discard
 			cmd.WaitDelay = 2 * time.Second
@@ -123,4 +129,14 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 		backoff = min(backoff*2, time.Minute)
 	}
 	return nil
+}
+
+func connectEnv() []string {
+	envs := []string{}
+	for _, env := range os.Environ() {
+		if !strings.HasPrefix(env, "MYCO_CONNECT_CF_") && !strings.HasPrefix(env, "TUNNEL_") && !strings.HasPrefix(env, "CLOUDFLARE_") && !strings.HasPrefix(env, "CF_API_") {
+			envs = append(envs, env)
+		}
+	}
+	return envs
 }

@@ -133,7 +133,7 @@ sudo bash install-hub.sh                 # 会问你用哪种方式
 
 在桌面 App 中登录一个已由管理员启用 Connect 的账号工作区，然后打开
 **设置 › 工作区 › 公网访问 › myco Connect**。开启后即可获得稳定的 HTTPS
-地址和二维码，无需注册 Cloudflare；缺少 `cloudflared` 时 App 会帮助安装。
+地址和二维码，无需注册 Cloudflare；缺少 `cloudflared` 时 App 会帮助安装（私密令牌文件需要 2025.4.0 或更新版本）。
 流量经 Cloudflare 直接到达本机 Hub，访客仍需正常配对或设备批准。每个账号
 可连接两台主机。关闭开关会删除隧道和 DNS 记录；清理失败会保留提示，可重试。
 连续离线 30 天的主机会被回收。

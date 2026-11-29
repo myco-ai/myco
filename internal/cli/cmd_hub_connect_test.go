@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"github.com/myco-ai/myco/internal/connecthost"
 	"github.com/myco-ai/myco/internal/testutil"
 	"os"
@@ -38,5 +39,19 @@ func TestHubConnectDryRunDoesNotReadCredentialsOrCreateState(t *testing.T) {
 	code, out, e = h.run("schema", "hub", "connect", "enable")
 	if code != 0 || !strings.Contains(out, "no-start") {
 		t.Fatal(code, out, e)
+	}
+}
+
+func TestHubConnectNamedPortPlan(t *testing.T) {
+	testutil.SetHome(t, t.TempDir())
+	h := &harnessT{t, map[string]string{}}
+	code, out, e := h.run("hub", "connect", "enable", "--name", "work", "--account-url", "https://account.example.com", "--account-token-file", "absent", "--dry-run")
+	var plan struct{ Port int }
+	if code != ExitDryRun || json.Unmarshal([]byte(out), &plan) != nil || plan.Port < 7778 {
+		t.Fatal(code, out, e)
+	}
+	code, _, e = h.run("hub", "connect", "enable", "--account-url", "https://account.example.com", "--account-token-file", "absent", "--port", "0", "--dry-run")
+	if code != ExitUsage {
+		t.Fatal(code, e)
 	}
 }
