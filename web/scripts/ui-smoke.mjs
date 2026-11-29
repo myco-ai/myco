@@ -6841,13 +6841,26 @@ async function runMatrix(browser, size, scheme) {
       await box.locator(".conv-compose-tools .quota-pill").first().waitFor({ timeout: 10_000 });
       const model = box.locator(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text").first();
       const modelWas = await model.innerText();
+      const input = box.locator(".conv-compose-input");
+      const disabledWas = await input.evaluate((el) => el.disabled);
+      // This layout fixture can be reached while the mock session is busy.
+      // Exercise actual focus in both states rather than focusing a disabled field.
+      await input.evaluate((el) => { el.disabled = false; });
+      const hint = box.locator(".conv-compose-hint");
+      const hintWas = await hint.textContent();
       try {
-        for (const w of [560, 440, 380, 320]) {
-          const out = await box.evaluate((el, w) => {
-            const m = el.querySelector(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text");
-            if (m) m.textContent = "MiniMax M3.1 Flash";
-            el.style.width = `${w}px`;
-            el.style.maxWidth = `${w}px`;
+        // A running task keeps the supplement shortcut here even while the
+        // box is blurred. Invisible hint text must not steal model space.
+        for (const name of ["Opus 4.6", "MiniMax M3.1 Flash"]) for (const focused of [false, true]) for (const w of [560, 440, 380, 320]) {
+          await box.evaluate((el, { name, w }) => {
+            el.querySelector(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text").textContent = name;
+            el.querySelector(".conv-compose-hint").textContent = "Enter 补充 · ⌘↩ 排到下一条";
+            el.style.width = `${w}px`; el.style.maxWidth = `${w}px`;
+          }, { name, w });
+          if (focused) await input.focus();
+          else await input.evaluate((el) => el.blur());
+          if (await input.evaluate((el) => document.activeElement === el) !== focused) throw Error("输入框聚焦前置条件不成立");
+          const out = await box.evaluate((el) => {
             const r = el.getBoundingClientRect();
             const bar = el.querySelector(".conv-compose-bar");
             const items = [...bar.querySelectorAll(":scope > *, :scope > .conv-compose-tools > *")].filter((x) => x.getClientRects().length);
@@ -6855,20 +6868,23 @@ async function runMatrix(browser, size, scheme) {
               .map((x) => x.className || x.tagName);
             const send = bar.querySelector(":scope > .conv-send, :scope > button:last-child");
             return { outside, sendIn: !!send && send.getBoundingClientRect().right <= r.right + 0.5 };
-          }, w);
+          });
           if (out.outside.length || !out.sendIn) throw new Error(`输入框 ${w}px 宽时按钮跑到框外：${out.outside.join("、") || "发送"}`);
           const quota = box.locator(".conv-compose-tools .quota-pill-text").first();
           if (await quota.evaluate((x) => x.scrollWidth > x.clientWidth + 1)) throw new Error(`输入框 ${w}px 宽时额度的数字不该被截断`);
-          // (the model's name is what matters: whole down to 380px)
-          if (w >= 380 && await model.evaluate((x) => x.scrollWidth > x.clientWidth + 1)) throw new Error(`输入框 ${w}px 宽时模型名不该被截断`);
-          if (w === 380) { await settle(page, 150); await shot(page, size, scheme, "chat-compose-narrow"); }
+          if (w >= 380 && await model.evaluate((x) => x.scrollWidth > x.clientWidth + 1)) throw new Error(`输入框 ${w}px 宽、${focused ? "聚焦" : "未聚焦"}时模型 ${name} 不该被提示文字挤掉`);
+          if (w === 440 && !focused && name === "Opus 4.6") { await settle(page, 150); await shot(page, size, scheme, "chat-compose-model-space"); }
+          if (w === 380 && focused && name === "MiniMax M3.1 Flash") { await settle(page, 150); await shot(page, size, scheme, "chat-compose-narrow"); }
         }
       } finally {
         await box.evaluate((el, was) => {
           el.style.width = ""; el.style.maxWidth = "";
+          el.querySelector(".conv-compose-hint").textContent = "";
           const m = el.querySelector(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text");
           if (m) m.textContent = was;
         }, modelWas);
+        await hint.evaluate((el, text) => { el.textContent = text; }, hintWas);
+        await input.evaluate((el, disabled) => { el.blur(); el.disabled = disabled; }, disabledWas);
       }
     });
 

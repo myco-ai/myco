@@ -4822,6 +4822,9 @@ html.fp-docked .app-main .sp-side {
 @container compose (max-width: 400px) {
   .conv-compose-tools .run-pill-effort { display: none; }
 }
+/* The shortcut uses only spare room. Its hidden text still participates in
+   flex layout, so an intrinsic basis would shrink the model unnecessarily. */
+.conv-compose-bar > .conv-compose-hint { flex: 1 1 0; }
 /* How to send, shown only while the box has the caret. */
 .conv-compose-hint {
   visibility: hidden;

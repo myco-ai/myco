@@ -740,3 +740,8 @@ written since this task/continuation began, and expire after two minutes. With
 no fresh caption, keep the ordinary animated working verb. Smoke: “单聊 ·
 运行提示持续且状态不过期”, both widths and themes, covers quiet output,
 expired captions, updates, split history and explicit turn end.
+
+The chat composer's shortcut hint uses only the space left after the model
+and action controls. Hidden text must not reserve its intrinsic width. The
+narrow-composer smoke scene checks both focused and blurred running-task
+hints, short and long model names, and 320–560px boxes in both appearances.
