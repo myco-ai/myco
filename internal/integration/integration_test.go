@@ -54,6 +54,11 @@ type hub struct {
 
 func startHub(t *testing.T, db string, p app.MessagePolicy) *hub {
 	t.Helper()
+	return startHubWithClock(t, db, p, nil)
+}
+
+func startHubWithClock(t *testing.T, db string, p app.MessagePolicy, clock app.Clock) *hub {
+	t.Helper()
 	// Service tests use small fixtures; explicit cross-repository acceptance
 	// uses the pinned real app bundles in the separate checkout.
 	official := testutil.OfficialDir(t)
@@ -61,7 +66,7 @@ func startHub(t *testing.T, db string, p app.MessagePolicy) *hub {
 		official = filepath.Join(testutil.AppsRoot(t), "dist", "official")
 	}
 	h, err := hubserver.Build(hubserver.Options{DBPath: db, AdminToken: adminToken, Policy: p, OfficialDir: official,
-		OnlineWindow: time.Minute, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		OnlineWindow: time.Minute, Clock: clock, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

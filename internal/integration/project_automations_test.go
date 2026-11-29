@@ -14,9 +14,34 @@ import (
 	"github.com/myco-ai/myco/internal/infra/sqlite"
 )
 
+// Keep approval and schedule validity independent of the machine's date.
+// Immutable because the concurrent approval requests share this service clock.
+type projectAutomationClock struct{ at time.Time }
+
+func (c projectAutomationClock) Now() time.Time { return c.at }
+
 func TestProjectAutomationsApprovalAndScope(t *testing.T) {
+	testProjectAutomationsApprovalAndScope(t, time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC), "")
+}
+
+func TestProjectAutomationsApprovalAndScopeDateBoundary(t *testing.T) {
+	for _, at := range []time.Time{
+		time.Date(2026, time.November, 28, 23, 59, 0, 0, time.UTC),
+		time.Date(2026, time.November, 29, 0, 1, 0, 0, time.UTC),
+	} {
+		for _, zone := range []string{"UTC", "Asia/Shanghai", "America/Los_Angeles"} {
+			t.Run(at.Format("2006-01-02T15:04Z")+"/"+zone, func(t *testing.T) {
+				testProjectAutomationsApprovalAndScope(t, at, zone)
+			})
+		}
+	}
+}
+
+func testProjectAutomationsApprovalAndScope(t *testing.T, at time.Time, zone string) {
+	t.Helper()
 	ctx := ctx(t)
-	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	clock := projectAutomationClock{at: at}
+	h := startHubWithClock(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy(), clock)
 	admin := h.admin()
 	console, e := admin.CreateConsoleToken(ctx, "owner-app")
 	if e != nil {
@@ -48,7 +73,7 @@ func TestProjectAutomationsApprovalAndScope(t *testing.T) {
 		t.Fatal("permission must default off")
 	}
 	str := func(v string) *string { return &v }
-	in := api.AutomationRequest{Name: str("Daily check"), To: str("worker"), Body: str("Check the project"), Schedule: &api.AutomationSchedule{Cron: "0 9 * * *"}, StartsAt: str("2026-11-26T00:00:00Z"), EndsAt: str("2026-11-29T00:00:00Z"), Once: ptr(true)}
+	in := api.AutomationRequest{Name: str("Daily check"), To: str("worker"), Body: str("Check the project"), Schedule: &api.AutomationSchedule{Cron: "0 9 * * *", TZ: zone}, StartsAt: str(clock.Now().Add(-24 * time.Hour).Format(time.RFC3339)), EndsAt: str(clock.Now().Add(24 * time.Hour).Format(time.RFC3339)), Once: ptr(true)}
 	for _, cl := range []*client.Client{coord, member} {
 		if _, e = cl.SetProjectCoordinatorAutomations(ctx, p.Name, true); e == nil {
 			t.Fatal("agent changed project permission")
@@ -151,7 +176,7 @@ func TestProjectAutomationsApprovalAndScope(t *testing.T) {
 		t.Fatal(e)
 	}
 	fresh, e := coord.ChangeProjectAutomation(ctx, p.Name, "create", "", in)
-	if e != nil || fresh.Status != "applied" {
+	if e != nil || fresh.Status != "applied" || fresh.Automation == nil || !fresh.Automation.Enabled {
 		t.Fatal("direct creation", fresh, e)
 	}
 	// Workflows are scoped by both their owner and project, not just a visible name.
@@ -183,7 +208,7 @@ func TestProjectAutomationsApprovalAndScope(t *testing.T) {
 		t.Fatal(e)
 	}
 	adopted, e := coord.ChangeProjectAutomation(ctx, p.Name, "update", human.Automation.ID, api.AutomationRequest{Name: str("Updated owner task")})
-	if e != nil || adopted.Automation.CreatedBy != "" {
+	if e != nil || adopted.Automation.CreatedBy != "" || !adopted.Automation.Enabled {
 		t.Fatal("human task creator was overwritten", adopted, e)
 	}
 	// No schedule runs outside the window; loss of target membership disables it.
@@ -195,10 +220,10 @@ func TestProjectAutomationsApprovalAndScope(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer db.Close()
-	if _, e = db.Exec(`UPDATE automations SET next_run_at=1,starts_at=0,ends_at=? WHERE id=?`, time.Now().Add(time.Hour).UnixMilli(), fresh.Automation.ID); e != nil {
+	if _, e = db.Exec(`UPDATE automations SET next_run_at=1,starts_at=0,ends_at=? WHERE id=?`, clock.Now().Add(time.Hour).UnixMilli(), fresh.Automation.ID); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = db.Exec(`UPDATE automations SET next_run_at=1,starts_at=0,ends_at=? WHERE id=?`, time.Now().Add(time.Hour).UnixMilli(), human.Automation.ID); e != nil {
+	if _, e = db.Exec(`UPDATE automations SET next_run_at=1,starts_at=0,ends_at=? WHERE id=?`, clock.Now().Add(time.Hour).UnixMilli(), human.Automation.ID); e != nil {
 		t.Fatal(e)
 	}
 	h.h.Automations.RunDue(ctx)
