@@ -2388,6 +2388,13 @@ async function runMatrix(browser, size, scheme) {
       const machine = compactText(await draft.locator("[data-testid=draft-machine]").innerText());
       const dir = compactText(await draft.locator("[data-testid=draft-dir]").innerText());
       if (machine !== "这台电脑" || dir !== "新文件夹") throw new Error(`默认应是这台电脑、新文件夹，实际「${machine}」「${dir}」`);
+      // What to ask sits in the middle of the room above the box.
+      const mid = await draft.evaluate((el) => {
+        const room = el.querySelector(".draft-body").getBoundingClientRect();
+        const block = el.querySelector(".draft-body > .conv-empty").getBoundingClientRect();
+        return { above: Math.round(block.top - room.top), below: Math.round(room.bottom - block.bottom) };
+      });
+      if (Math.abs(mid.above - mid.below) > 2) throw new Error(`草稿中间的内容应上下居中，上面 ${mid.above}px，下面 ${mid.below}px`);
       await settle(page, 200);
       await shot(page, size, scheme, "draft-new");
       // The computer's menu: computers, then bringing one in.
@@ -2443,6 +2450,12 @@ async function runMatrix(browser, size, scheme) {
       const pane = page.locator(".sp-pane-right [data-testid=draft-conversation], .pg-pane:not(.is-hidden) [data-testid=draft-conversation]").first();
       await pane.waitFor({ timeout: 5_000 });
       if (!narrow && !(await page.locator(".sp-home").first().isVisible())) throw new Error("项目里新建会话应在右边一栏，左边仍是协调者");
+      const midP = await pane.evaluate((el) => {
+        const room = el.querySelector(".draft-body").getBoundingClientRect();
+        const block = el.querySelector(".draft-body > .conv-empty").getBoundingClientRect();
+        return { above: Math.round(block.top - room.top), below: Math.round(room.bottom - block.bottom) };
+      });
+      if (midP.above >= 0 && midP.below >= 0 && Math.abs(midP.above - midP.below) > 2) throw new Error(`项目里的草稿也应上下居中，上面 ${midP.above}px，下面 ${midP.below}px`);
       await settle(page, 200);
       await shot(page, size, scheme, "draft-in-project");
       if (!narrow && (await page.locator(".pg-pane.sp-pane-right").count()) !== 1) throw new Error("项目里新建会话应占整个右边，原来的分屏先让开");
