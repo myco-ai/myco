@@ -4,6 +4,18 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.23.21
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` App: read a goal's note when it ends with an empty value ` (c3d98d14)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` App: read a goal's note when it ends with an empty value ` (c3d98d14)
+
+https://github.com/myco-ai/myco/compare/0d0cadfdef33d66a5d65bbba0c46b0f8ea34c7ff...d556e8fdcf66d874574de530e205e46da4ab0c3e
+
 ## v0.23.20
 
 Brief release notes, generated from commit titles. Formal notes will follow.
