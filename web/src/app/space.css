@@ -742,6 +742,9 @@
 .sp-member-text {
   display: flex;
   flex-direction: column;
+  /* (the whole row's width, so every quota tag ends at the same edge,
+     whatever the name and status above it) */
+  flex: 1;
   min-width: 0;
 }
 .sp-member-name {

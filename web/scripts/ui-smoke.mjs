@@ -3226,6 +3226,12 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".sp-home .conv-detail").waitFor({ timeout: 20_000 });
       const pill = page.locator(".sp-home .conv-detail [data-testid=quota-pill]");
       await pill.waitFor({ timeout: 10_000 });
+      // The conversation list's quota tags end at one edge, whatever the
+      // name and status above them.
+      if (!narrow) {
+        const edges = await page.evaluate(() => [...document.querySelectorAll(".sp-side .sp-member-quota")].filter((x) => x.getClientRects().length).map((x) => Math.round(x.getBoundingClientRect().right)));
+        if (edges.length > 1 && Math.max(...edges) - Math.min(...edges) > 1) throw new Error(`会话列表里的额度应右对齐，实际右边在 ${edges.join("、")}`);
+      }
       const text = compactText(await pill.innerText());
       if (text !== "5%") throw new Error(`输入框的额度应只写最紧窗口剩的「5%」，实际是「${text}」`);
       if (!(await pill.getAttribute("title") || "").includes("剩 5%")) throw new Error(`额度的悬停提示应写出窗口和剩多少，实际「${await pill.getAttribute("title")}」`);
