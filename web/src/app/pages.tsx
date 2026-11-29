@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppWindow, Check, Copy, Download, ExternalLink, Link2, Lock, Monitor, MoreHorizontal, PanelRight, PanelRightClose, Pin as PinIcon, PinOff, Radio, RotateCw, Trash2, Users, X } from "lucide-react";
 import { canInstall, installApp, installed, isInstalled, uninstallApp } from "@/app/install";
 import type { Page, PageOpen } from "@/api";
@@ -18,6 +18,7 @@ import { CredentialPrompt, type CredentialAnswer } from "./credential-prompt";
 import type { CredentialConfirmation, CredentialDescriptor } from "@/appapi";
 import { usePagePreferences, localizedPageURL } from "./page-preferences";
 import { parsePageLink, pageFragmentURL, type PageLink } from "@/lib/page-links";
+import { messagePageLinks, pageRouteHint, type PageReference } from "@/lib/page-link-references";
 import { cn, timeAgo } from "@/lib/utils";
 
 /*
@@ -83,18 +84,9 @@ setInAppLinks((href) => {
   return !!t;
 });
 
-const URLS = /https?:\/\/[^\s<>()"'`，。；、]+/g;
-
 /** The page links in a message's text, once each. */
-export function pageLinksIn(body: string): { hubId: string; id: string; url: string }[] {
-  const seen = new Set<string>();
-  const out: { hubId: string; id: string; url: string }[] = [];
-  for (const m of body.matchAll(URLS)) {
-    const url = m[0].replace(/[.,;:!?)\]]+$/, "");
-    const p = pageLinkOf(url);
-    if (p && !seen.has(`${p.hubId}/${p.id}${p.fragment || ""}`)) { seen.add(`${p.hubId}/${p.id}${p.fragment || ""}`); out.push({ ...p, url }); }
-  }
-  return out;
+export function pageLinksIn(body: string): PageReference[] {
+  return messagePageLinks(body, hubs);
 }
 
 /** Pinning a page's card above the conversation it is in (pins.tsx): the
@@ -168,16 +160,16 @@ function pageOf(hubId: string, id: string, fresh = false): Promise<Page> {
 
 /** Cards for the pages a message links to. */
 export function PageCards({ body }: { body: string }) {
-  const links = pageLinksIn(body);
+  const links = useMemo(() => pageLinksIn(body), [body, hubs]);
   if (!links.length) return null;
   return (
     <div className="pg-cards">
-      {links.map((l) => <PageCard key={l.url} hubId={l.hubId} id={l.id} url={l.url} />)}
+      {links.map((l) => <PageCard key={l.url} hubId={l.hubId} id={l.id} url={l.url} label={l.label} />)}
     </div>
   );
 }
 
-export function PageCard({ hubId, id, url }: { hubId: string; id: string; url: string }) {
+export function PageCard({ hubId, id, url, label }: { hubId: string; id: string; url: string; label?: string }) {
   const [page, setPage] = useState<Page | null>(null);
   const [gone, setGone] = useState(false);
   const [inst, setInst] = useState(false);
@@ -191,6 +183,9 @@ export function PageCard({ hubId, id, url }: { hubId: string; id: string; url: s
   }, [hubId, id]);
   // Not there (deleted, not yours, an older hub): the link in the text stays.
   if (gone) return null;
+  const name = page?.name || L("网页", "Page");
+  const route = pageRouteHint(url);
+  const heading = label || name;
   const who = page ? nameOf(hubId, page.publisher) : "";
   const about = !page ? ""
     : page.live ? L(E`${who} 电脑上的 ${page.port} 端口`, E`Port ${page.port} on ${who}'s computer`)
@@ -208,7 +203,7 @@ export function PageCard({ hubId, id, url }: { hubId: string; id: string; url: s
     ...(canInstall() && page && !page.live ? [inst
       ? { label: L("从「应用程序」里移除", "Remove from Applications"), icon: Trash2, onSelect: () => { uninstallApp(hubId, id).then(() => setInst(false), (e) => console.error(e)); } }
       : { label: L("装成应用", "Install as app"), icon: Download, onSelect: () => { installApp(hubId, id, page.name, page.template?.id).then(() => { setInst(true); openPageWindow(hubId, id, page.name); }, (e) => console.error(e)); } }] : []),
-    ...(pins ? [{ label: pinned ? L("取消置顶", "Unpin") : L("置顶到对话上方", "Pin above the chat"), icon: pinned ? PinOff : PinIcon, onSelect: () => pins.toggle({ id, url, name: page?.name || L("网页", "Page") }) }] : []),
+    ...(pins ? [{ label: pinned ? L("取消置顶", "Unpin") : L("置顶到对话上方", "Pin above the chat"), icon: pinned ? PinOff : PinIcon, onSelect: () => pins.toggle({ id, url, name: heading }) }] : []),
     ...(page?.can_manage && !page.live ? [managersOnly
       ? { label: L("让能看到的人都能改", "Let everyone who sees it edit"), icon: Users, onSelect: () => setEditors("everyone") }
       : { label: L("只让管理者改", "Only managers may edit"), icon: Lock, onSelect: () => setEditors("managers") }] : []),
@@ -222,10 +217,11 @@ export function PageCard({ hubId, id, url }: { hubId: string; id: string; url: s
       title={L("在旁边打开这个网页（右键：置顶、复制链接）", "Open this page beside the chat (right-click: pin, copy the link)")}>
       <span className={cn("pg-card-icon", page?.live && "is-live")}>{page?.live ? <Radio /> : <AppWindow />}</span>
       <span className="pg-card-text">
-        <span className="pg-card-name">
-          {page?.name || L("网页", "Page")}
+        <span className="pg-card-name" title={heading}>
+          {heading}
           {page?.live && <span className={cn("pg-live", page.online && "is-on")}>{page.online ? L("实时 · 在线", "Live") : L("实时 · 离线", "Live · offline")}</span>}
         </span>
+        {(label || route) && <span className="pg-card-source" title={[name, route].filter(Boolean).join(" · ")}>{label ? name : route}</span>}
         <span className="pg-card-about">{page ? about : L("正在读取…", "Loading…")}</span>
       </span>
       {pinned && <PinIcon className="pg-card-pinned" aria-label={L("已置顶", "Pinned")} />}

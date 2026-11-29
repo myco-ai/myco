@@ -260,6 +260,13 @@ Put everything the page needs in the folder (HTML, JS, CSS, pictures, data): it 
 sandbox without internet, so CDN links do not load. Publish the built output (e.g. `dist/`),
 not sources. Then write the printed address in your reply. Do not put secrets in a page.
 
+Give page links descriptive Markdown wording, especially when several destinations
+share one page: `[DEMO-12 · Review the new homepage](https://workspace.example/pages/pg_demo#i12)`.
+The desktop uses that wording as this message's card title and keeps the page's real
+name as its source. This works with any application's own fragment; the host does
+not interpret task IDs, PR numbers or other app data. Bare links keep the page name
+and show the fragment as a fallback hint. Link wording never renames the shared page.
+
 While you build a front end with a dev server, forward it instead, so people watch it as you
 change it (hot reload included): run in the background
 `myco page serve --port 5173 --name "前端预览"` and write the address it prints in your reply.

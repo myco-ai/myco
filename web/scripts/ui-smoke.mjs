@@ -43,6 +43,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -1138,6 +1139,11 @@ async function runMatrix(browser, size, scheme) {
       const chat = page.locator(".sp-pane-right"), panel = page.locator(".pg-panel");
       const first = chat.locator(".conv-msg", {hasText:"直达链接一"}).first();
       const second = chat.locator(".conv-msg", {hasText:"直达链接二"}).first();
+      await first.locator('.pg-card-name').getByText('示例影片 · 第 01 集',{exact:true}).waitFor();
+      await second.locator('.pg-card-name').getByText('示例影片 · 第 02 集 & extras',{exact:true}).waitFor();
+      await first.locator('.pg-card-source').getByText('应用内路由测试',{exact:true}).waitFor();
+      await chat.locator('.conv-msg',{hasText:'直达链接三'}).first().locator('.pg-card-source').getByText('#i12',{exact:true}).waitFor();
+      await shot(page,size,scheme,"page-link-titles");
       // A route card must retain the link, rather than opening only the page ID.
       const navigation = fragment => page.waitForEvent("framenavigated",{predicate:f=>f.url().includes("#watch") && f.url().includes(fragment),timeout:15000});
       const firstNavigation = navigation("%E7%AC%AC01%E9%9B%86");
