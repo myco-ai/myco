@@ -4,33 +4,38 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.20
+## v0.23.21
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Hub: ` Prevent member names from colliding with agent identities ` (0d0cadfd)
-- App: ` App: the hub's reasons for pausing or ending a goal in the App's language ` (7636d1ec)
-- App: ` App: a goal's messages in its chat are cards in the App's language ` (3b7243b9)
-- App: ` Ignore stale Connect QR responses after disabling access ` (cb91eea0)
-- App: ` Refresh Connect settings after a background operation finishes ` (cbfcbe86)
-- App, CLI, Hub: ` Handle Connect partial authorization and local tunnel prerequisites ` (508574bc)
-- App, CLI, Hub: ` Add Connect desktop controls, CLI, and offline lifecycle coverage ` (bf86a28f)
-- Hub: ` Add Connect host identity and control-plane primitives ` (6865588a)
-- App: ` Show descriptive titles on page link cards ` (3ac9d999)
+- App: ` App: read a goal's note when it ends with an empty value ` (c3d98d14)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- Hub：` Prevent member names from colliding with agent identities ` (0d0cadfd)
-- 桌面应用：` App: the hub's reasons for pausing or ending a goal in the App's language ` (7636d1ec)
-- 桌面应用：` App: a goal's messages in its chat are cards in the App's language ` (3b7243b9)
-- 桌面应用：` Ignore stale Connect QR responses after disabling access ` (cb91eea0)
-- 桌面应用：` Refresh Connect settings after a background operation finishes ` (cbfcbe86)
-- 桌面应用、命令行、Hub：` Handle Connect partial authorization and local tunnel prerequisites ` (508574bc)
-- 桌面应用、命令行、Hub：` Add Connect desktop controls, CLI, and offline lifecycle coverage ` (bf86a28f)
-- Hub：` Add Connect host identity and control-plane primitives ` (6865588a)
-- 桌面应用：` Show descriptive titles on page link cards ` (3ac9d999)
+- 桌面应用：` App: read a goal's note when it ends with an empty value ` (c3d98d14)
 
-https://github.com/myco-ai/myco/compare/2f4ee849956f7950828d914fc9963b43e36ba6bd...0d0cadfdef33d66a5d65bbba0c46b0f8ea34c7ff
+https://github.com/myco-ai/myco/compare/0d0cadfdef33d66a5d65bbba0c46b0f8ea34c7ff...d556e8fdcf66d874574de530e205e46da4ab0c3e
+
+## v0.23.20
+
+
+- Hub: new member names cannot collide with agent names or aliases, ignoring case. Removed members keep their names reserved; existing collisions are reported at startup.
+- App: Hub-generated goal turn tasks and outcome notes appear as cards in chat, showing the objective, progress and next step. Agent instructions remain folded.
+- App: turning off Connect while its QR code loads prevents a late response from showing the QR code again.
+- App: Connect settings refresh their enabled state after a background public-access operation finishes.
+- CLI: before starting a Connect tunnel, myco reports a missing or incompatible cloudflared installation with installation or upgrade guidance.
+- App and CLI: manage Connect for a local Hub from public-access settings or `myco hub connect` commands. When enabled, the App shows its public address; the QR code opens on request.
+- App: page cards in chat and Files and apps use a Markdown link's descriptive text as the title and show the page's own name beneath it.
+
+**中文**
+
+- Hub：新成员名称不能与 Agent 名称或别名重名，且不区分大小写。已移除成员的名称仍会保留；已有的重名会在启动时提示。
+- 桌面应用：Hub 生成的目标轮次任务和结果通知会在聊天中显示为卡片，列出目标、进展和下一步；给 Agent 的说明默认折叠。
+- 桌面应用：Connect 二维码加载期间关闭访问后，迟到的响应不会让二维码重新出现。
+- 桌面应用：后台公网访问操作结束后，Connect 设置会重新读取启用状态。
+- 命令行：启动 Connect 隧道前，若 cloudflared 缺失或版本不兼容，myco 会给出安装或升级提示。
+- 桌面应用与命令行：可通过公网访问设置或 `myco hub connect` 命令管理本机 Hub 的 Connect。启用后，App 显示公网地址；点击按钮后可打开二维码。
+- 桌面应用：聊天及“文件和应用”中的页面卡片会以 Markdown 链接文字作标题，并在下方显示页面原名。
 
 ## v0.23.19
 
