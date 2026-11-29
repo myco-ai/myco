@@ -293,6 +293,10 @@ function watchPage(page, size, scheme) {
     // On purpose: Bench Linux's myco is too old to say how many agents it
     // runs at once (单聊 · 等待电脑名额: the App says to upgrade it).
     if (msg.text().includes("409") && where.includes("/machines/m_bench/concurrency")) return;
+    // On purpose: 这台电脑 · 一键修复 turns off starting sessions here; a
+    // draft opened before the App hears of it asks what this computer has
+    // and is told it cannot say (409), and the dialog says how to fix it.
+    if (msg.text().includes("409") && where.includes("/machines/m_studio/info")) return;
     // On purpose: 设置 · 模型供应商 tests a wrong key (the vendor says 401).
     if (msg.text().includes("502") && /\/providers\/test$/.test(where.replace(/:\d+:\d+$/, ""))) return;
     // On purpose: 单聊 · 网络不好 cuts the chat's polls off.
@@ -2372,12 +2376,15 @@ async function runMatrix(browser, size, scheme) {
     // Bringing in a session that exists is a step aside (the computer's
     // menu, the header).
     await step("新建会话 · 草稿", async () => {
+      await sidebar(page, true);
       await clickVisible(page, page.locator(".sp-nav-chat-add"));
+      if (narrow) await sidebar(page, false);
       const draft = page.locator("[data-testid=draft-conversation]");
       await draft.waitFor({ timeout: 5_000 });
       if (await page.locator(".app-modal").count()) throw new Error("新建会话不该先弹框");
       const input = draft.locator(".conv-compose-input");
-      if (!(await input.evaluate((el) => el === document.activeElement))) throw new Error("草稿打开后光标应在输入框里");
+      // (narrow: closing the sidebar moves focus to its button)
+      if (!narrow && !(await input.evaluate((el) => el === document.activeElement))) throw new Error("草稿打开后光标应在输入框里");
       const machine = compactText(await draft.locator("[data-testid=draft-machine]").innerText());
       const dir = compactText(await draft.locator("[data-testid=draft-dir]").innerText());
       if (machine !== "这台电脑" || dir !== "新文件夹") throw new Error(`默认应是这台电脑、新文件夹，实际「${machine}」「${dir}」`);
@@ -2403,7 +2410,9 @@ async function runMatrix(browser, size, scheme) {
       if (!compactText(await head.innerText()).includes("检查一下首页在手机上的样式")) throw new Error(`新会话应以第一条消息起名，实际「${compactText(await head.innerText())}」`);
       await page.locator(".conv-detail", { hasText: "检查一下首页在手机上的样式" }).locator(".conv-msg").first().waitFor({ timeout: 10_000 });
       // The next draft starts where this one did (Codex).
+      await sidebar(page, true);
       await clickVisible(page, page.locator(".sp-nav-chat-add"));
+      if (narrow) await sidebar(page, false);
       await draft.waitFor({ timeout: 5_000 });
       if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("下一个草稿应记得上次选的 Codex");
       await input.press("Escape");
