@@ -103,7 +103,7 @@ Backgrounding or closing revokes remote sessions and cancels page requests.
 | Automations and workflows | Initial list/actions/editor; workflow inputs, runs and decisions still to follow |
 | Apps and pages | App library, page creation, scoped bridge and native document saving; pins and additional lifecycle tests still to follow |
 | Remote Desktop | Signaling/consent/revocation implemented; real-host video/input acceptance pending |
-| Speech input and voice calls | Pending |
+| Speech input and voice calls | System speech-to-text into the chat draft; voice calls and inline continuous dictation still to follow |
 | Notifications, quiet hours and off-screen workspace refresh | Pending |
 | Appearance/language controls | System, light/dark and Chinese/English choices persist on this device and apply to embedded pages |
 | Proxy settings and chat backgrounds | Pending; system proxy settings are used |
@@ -118,6 +118,31 @@ and no signing key belongs in this repository. Keep an APK's signing identity
 stable before distributing it, so later builds can update it in place.
 
 Do not change the repository `VERSION` to publish Android previews.
+
+For USB installation from a Mac, device authorization and safe updates, see
+[testing on an Android phone](../docs/android-device.md).
+
+## Voice input
+
+Tap the microphone beside the attachment button in a conversation. Android opens
+the installed speech provider's recording screen. Its result is appended to the
+draft; review or edit it and tap Send yourself. Cancelling leaves the draft alone.
+If the draft changed while recognition was open, the late result is discarded
+with a message. Leaving the conversation discards its pending result as well.
+
+The recognition request follows the app's Chinese/English choice and includes no
+workspace credential, conversation or draft. The installed provider controls
+microphone permissions, language support, network use and its privacy policy;
+speech may be processed by its servers. Phones without a compatible speech
+provider show an explanation and can continue with the keyboard. myco does not
+record microphone audio itself for this feature. See the
+[Android speech recognition contract](https://developer.android.com/reference/android/speech/RecognizerIntent#ACTION_RECOGNIZE_SPEECH)
+for provider and network behavior.
+
+Provider-result handling and composer behavior are covered by native tests with
+a scripted provider. Actual audio quality, permissions and the provider's UI need
+a physical phone; this is not yet the iOS app's inline continuous dictation or a
+voice call.
 
 ## Public media
 

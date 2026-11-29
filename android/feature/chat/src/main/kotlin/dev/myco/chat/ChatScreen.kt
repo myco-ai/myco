@@ -435,6 +435,12 @@ fun ChatScreen(
                         IconButton(onClick = { picker.launch(arrayOf("*/*")) }) {
                             Icon(Icons.Outlined.Add, words("添加照片或文件", "Add photos or files"))
                         }
+                        VoiceInputButton(
+                            draft = { controller.state.value.draft },
+                            write = controller::setDraft,
+                            report = { scope.launch { snackbar.showSnackbar(it) } },
+                            enabled = !state.sending,
+                        )
                         Spacer(Modifier.weight(1f))
                         if (action == ComposerAction.Steer && state.draft.isNotBlank())
                             TextButton(
