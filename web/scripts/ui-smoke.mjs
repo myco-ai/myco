@@ -2841,6 +2841,25 @@ async function runMatrix(browser, size, scheme) {
     await step("项目资料", async () => {
       await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
       await page.locator(".app-page").first().waitFor({ timeout: 20_000 });
+      const tabs = page.getByTestId("project-tabs");
+      await tabs.getByRole("tab", { name: /^会话/ }).waitFor();
+      await tabs.getByRole("tab", { name: /^对话记录/ }).click();
+      await page.locator(".app-project-progress").waitFor();
+      await tabs.getByRole("tab", { name: "资料", exact: true }).click();
+
+      // English must distinguish the agent roster from the recent chat list too.
+      const english = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "en-US" });
+      try {
+        await english.addInitScript(() => localStorage.setItem("myco-lang", "en"));
+        const englishPage = await english.newPage();
+        await englishPage.goto(`${r.base}/?lang=en`);
+        await clickVisible(englishPage, englishPage.locator(".sp-head").getByRole("button", { name: "Project notes", exact: true }));
+        const englishTabs = englishPage.getByTestId("project-tabs");
+        await englishTabs.getByRole("tab", { name: /^Conversations(?: \d+)?$/ }).waitFor();
+        await englishTabs.getByRole("tab", { name: /^Chat history(?: \d+)?$/ }).click();
+        await englishPage.locator(".app-project-progress").waitFor();
+      } finally { await english.close(); }
+
       // The project's memory: its own section (not a row among the files),
       // and you add to it here.
       const memory = page.locator("[data-testid=project-memory]");

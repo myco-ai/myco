@@ -239,7 +239,7 @@ export function ProjectPage({ target, reloadKey, hubName, rows, now, onOpenNode,
   const tabs: { key: ProjectTab; label: string; n?: number }[] = [
     { key: "notes", label: L("资料", "Notes") },
     { key: "members", label: L("会话", "Conversations"), n: p.members.length },
-    { key: "chats", label: L("对话", "Conversations"), n: threads.length },
+    { key: "chats", label: L("对话记录", "Chat history"), n: threads.length },
   ];
   return (
     <div className="app-page app-project aud">
