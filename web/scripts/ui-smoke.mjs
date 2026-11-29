@@ -9888,9 +9888,45 @@ async function runMatrix(browser, size, scheme) {
       if(width>size.width) throw new Error(`Connect overflow: ${width} > ${size.width}`);
       await shot(page,size,scheme,"connect-public-access");
       await page.waitForFunction(() => !document.querySelector('[data-testid="connect-access"] [role="switch"]').disabled);
-      await press(toggle);
-      await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
-      if(await panel.locator(".pub-link").count()) throw new Error("disabled Connect retained URL");
+      await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
+      await panel.locator("img").waitFor({state:"hidden"});
+      const qrPattern = /\/app\/local\/connect\/qr(?:\?.*)?$/;
+      let releaseQR, capturedQR, drainedQR;
+      const qrGate = new Promise((resolve) => { releaseQR = resolve; });
+      const qrReady = new Promise((resolve) => { capturedQR = resolve; });
+      const qrDone = new Promise((resolve) => { drainedQR = resolve; });
+      let qrHandlerError;
+      const oldQR = async (route) => {
+        try {
+          const response = await route.fetch({timeout:10000});
+          if (!response.ok()) throw new Error("QR snapshot HTTP failure");
+          capturedQR(); await qrGate; await route.fulfill({response});
+        } catch (error) { qrHandlerError=error; capturedQR(); await route.abort().catch(() => {}); }
+        finally { drainedQR(); }
+      };
+      let qrFailure;
+      try {
+        await page.route(qrPattern,oldQR);
+        await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
+        await bounded(qrReady,"QR snapshot was not captured");
+        if (qrHandlerError) throw qrHandlerError;
+        await press(toggle);
+        await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
+        const delivered = page.waitForResponse((response) => qrPattern.test(response.url()));
+        releaseQR();
+        const lateResponse = await bounded(delivered,"Old QR response did not reach the page");
+        await bounded(lateResponse.finished(),"Old QR response body did not finish");
+        await bounded(qrDone,"Old QR response was not released");
+        if (qrHandlerError) throw qrHandlerError;
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        if(await panel.locator(".pub-link, img").count()) throw new Error("Late QR restored a disabled Connect address");
+      } catch (error) { qrFailure=error;throw error; }
+      finally {
+        releaseQR();let cleanup;
+        try {await bounded(qrDone,"QR cleanup did not drain");}catch(error){cleanup=error;}
+        try {await bounded(page.unroute(qrPattern,oldQR),"QR route cleanup timed out");}catch(error){cleanup ||= error;}
+        if(cleanup&&!qrFailure)throw cleanup;
+      }
       await page.keyboard.press("Escape");
     });
 

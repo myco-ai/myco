@@ -42,6 +42,13 @@ export function ConnectAccess({ name = "", onChanged, onBusyChange, onStateChang
     }).catch((e) => { if (live) setError(errorMessage(e)); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [name]);
+  const toggleQR = async () => {
+    if (qr) { setQR(""); return; }
+    const readEpoch = epoch.current;
+    const current = () => active.current && currentName.current === name && epoch.current === readEpoch;
+    try { const r = await appApi.connectQR(name); if (current()) setQR(r.image); }
+    catch (e) { if (current()) setError(errorMessage(e)); }
+  };
   const toggle = async () => {
     const actionEpoch = ++epoch.current;
     const current = () => active.current && currentName.current === name && epoch.current === actionEpoch;
@@ -78,9 +85,9 @@ export function ConnectAccess({ name = "", onChanged, onBusyChange, onStateChang
     {state.enabled && state.host?.url && <div className="pub-link">
       <code title={state.host.url}>{state.host.url}</code>
       <button type="button" className="app-icon-btn" aria-label={L("复制公网地址", "Copy public address")} onClick={() => void navigator.clipboard.writeText(state.host!.url)}><Copy /></button>
-      <button type="button" className="app-icon-btn" aria-label={L("显示二维码", "Show QR code")} onClick={() => void appApi.connectQR(name).then((r) => setQR(qr ? "" : r.image)).catch((e) => setError(errorMessage(e)))}><QrCode /></button>
+      <button type="button" className="app-icon-btn" aria-label={L("显示二维码", "Show QR code")} onClick={() => void toggleQR()}><QrCode /></button>
     </div>}
-    {qr && <div><img src={qr} width={224} height={224} alt={L("公网地址二维码", "Public address QR code")} /><p className="app-small-note">{L("新设备仍需配对或批准。", "New devices still need pairing or approval.")}</p></div>}
+    {state.enabled && qr && <div><img src={qr} width={224} height={224} alt={L("公网地址二维码", "Public address QR code")} /><p className="app-small-note">{L("新设备仍需配对或批准。", "New devices still need pairing or approval.")}</p></div>}
     {state.cleanup_pending && <p className="app-small-note">{L("云端清理尚未完成，请重试关闭。", "Cloud cleanup is pending. Retry turning Connect off.")}</p>}
     {error && <p className="app-error-text">{error}</p>}
   </section>;
