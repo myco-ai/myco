@@ -2430,17 +2430,30 @@ async function runMatrix(browser, size, scheme) {
       if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("下一个草稿应记得上次选的 Codex");
       await input.press("Escape");
       await draft.waitFor({ state: "detached", timeout: 5_000 });
-      // In a project: a pane beside, the coordinator still on the left.
+      // In a project: the whole right side, the coordinator still on the
+      // left; a member open there makes way, and is back when the draft
+      // is left.
       await go(page, "官网改版", narrow);
-      if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
-      else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+      if (!narrow) {
+        await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
+        await page.locator(".pg-pane.sp-pane-right .conv-detail").first().waitFor({ timeout: 10_000 });
+      }
+      // (with a pane open beside, the members column may fold into faces)
+      await clickVisible(page, page.locator(".sp-side .sp-side-add:visible, .sp-strip-face.is-add:visible"));
       const pane = page.locator(".sp-pane-right [data-testid=draft-conversation], .pg-pane:not(.is-hidden) [data-testid=draft-conversation]").first();
       await pane.waitFor({ timeout: 5_000 });
       if (!narrow && !(await page.locator(".sp-home").first().isVisible())) throw new Error("项目里新建会话应在右边一栏，左边仍是协调者");
       await settle(page, 200);
       await shot(page, size, scheme, "draft-in-project");
+      if (!narrow && (await page.locator(".pg-pane.sp-pane-right").count()) !== 1) throw new Error("项目里新建会话应占整个右边，原来的分屏先让开");
       await pane.locator(".conv-compose-input").press("Escape");
       await pane.waitFor({ state: "detached", timeout: 5_000 });
+      if (!narrow) {
+        await page.locator(".pg-pane.sp-pane-right .conv-head", { hasText: "Release (Claude 云端)" }).first().waitFor({ timeout: 5_000 });
+        // (closed again: the next steps start with the coordinator alone)
+        await clickVisible(page, page.locator(".pg-pane.sp-pane-right").getByRole("button", { name: "关掉这一栏" }));
+        await page.locator(".pg-pane.sp-pane-right").first().waitFor({ state: "detached", timeout: 5_000 });
+      }
     });
 
     // First where the agent is: one already in the workspace, this computer,

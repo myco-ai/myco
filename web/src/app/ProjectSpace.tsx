@@ -320,18 +320,31 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   });
   const closeSide = (id: string) => setGrid((g) => ({ sides: g.sides.filter((x) => x.id !== id), layout: removePane(g.layout, id), zoom: g.zoom === id ? "" : g.zoom }));
   const updateSide = (id: string, f: (s: PaneSide) => PaneSide) => setGrid((g) => ({ ...g, sides: g.sides.map((x) => (x.id === id ? f(x) : x)) }));
-  // A draft asked for: a pane of its own beside the others (one open
-  // already is pointed out instead).
+  // A draft asked for: the whole right side (the panes there make way, so
+  // it is not squeezed among them; one open already is pointed out). Left
+  // without sending, what was there comes back.
+  const draftBack = useRef<typeof grid | null>(null);
   useEffect(() => {
     if (!draft) return;
     const there = gridRef.current.sides.find((x) => x.agent === DRAFT_AGENT);
-    if (there) { setLastSide(there.id); flashPane(there.id); } else addSide({ agent: DRAFT_AGENT });
+    if (there) { setLastSide(there.id); flashPane(there.id); } else {
+      draftBack.current = gridRef.current.sides.length ? gridRef.current : null;
+      const id = paneId();
+      setLastSide(id);
+      setGrid(() => ({ sides: [{ agent: DRAFT_AGENT, id }], layout: placePane(oneLayout(), id) || oneLayout(), zoom: "" }));
+    }
     onDraftTaken?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.n]);
+  const leaveDraft = (id: string) => {
+    const back = draftBack.current;
+    draftBack.current = null;
+    if (back && gridRef.current.sides.length === 1) setGrid(() => back);
+    else closeSide(id);
+  };
   useEffect(() => {
     if (!draftsDone) return;
-    for (const x of gridRef.current.sides) if (x.agent === DRAFT_AGENT) closeSide(x.id);
+    for (const x of gridRef.current.sides) if (x.agent === DRAFT_AGENT) leaveDraft(x.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftsDone]);
   const flashPane = (id: string) => {
@@ -721,9 +734,9 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
       node: (actions) => side.agent === DRAFT_AGENT ? (
           // Made: this pane becomes its chat.
           <DraftConversation key={side.id} hubId={hubId} project={project} rows={rows} headActions={actions}
-            onClose={() => closeSide(side.id)}
+            onClose={() => leaveDraft(side.id)}
             onImport={(start) => onImport?.(start)}
-            onCreated={(agent) => { updateSide(side.id, (x) => ({ id: x.id, agent, peer: me })); onRefresh(); }} />
+            onCreated={(agent) => { draftBack.current = null; updateSide(side.id, (x) => ({ id: x.id, agent, peer: me })); onRefresh(); }} />
       ) : (
           <ConversationDetail
             key={`${side.id}\u0000${JSON.stringify({ ...side, id: undefined })}`}

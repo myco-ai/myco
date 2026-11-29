@@ -892,6 +892,17 @@
 /* ---------- adding agents and workspaces ---------- */
 .app-modal.app-modal-add {
   max-width: 520px;
+  /* Held at the top, not centred: what loads inside (sessions, the
+     sentence, a computer's folders) grows it downward, and the dialog
+     does not jump up and down as it does. */
+  top: min(12vh, 96px);
+  transform: translateX(-50%);
+  max-height: calc(100% - min(12vh, 96px) - 24px);
+  animation: app-pop-top 0.16s ease-out;
+}
+@keyframes app-pop-top {
+  from { opacity: 0; transform: translate(-50%, 6px) scale(0.98); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 .add-sentence {
   margin-top: 14px;

@@ -19,6 +19,7 @@ import { EFFORTS, MODELS, effortChoices, effortLabel, modelChoices, modelName } 
 import { machineMakesFolders, machineTellsInfo } from "@/app/hubVersion";
 import { ComputerFix } from "@/app/ComputerFix";
 import { askable, cachedMachineInfo, fetchMachineInfo, forgetMachineInfo } from "@/app/machineInfoCache";
+import { knownLocalSessions, loadLocalSessions } from "@/app/localSessions";
 import { PublicAccessDialog } from "@/app/SettingsPage";
 import { localWorkspaceOf } from "@/app/localHubs";
 import type { RuntimeAccess } from "@/api";
@@ -199,10 +200,16 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
     appApi.local().then(setLocal).catch(() => setLocal(null));
     if (!hubId) return;
     makeLink();
-    appApi.localSessions().then((r) => {
-      setSessions(r.sessions);
+    // (the last list at once, if read before; the fresh one replaces it)
+    const known = knownLocalSessions();
+    if (known) {
+      setSessions(known);
+      if (!touched.current && !known.some((s) => !s.joined)) setHow("new");
+    }
+    loadLocalSessions().then((list) => {
+      setSessions(list);
       // Nothing on this computer to add: starting one is the way.
-      if (!touched.current && !r.sessions.some((s) => !s.joined)) setHow("new");
+      if (!touched.current && !list.some((s) => !s.joined)) setHow("new");
     }).catch((e) => {
       setSessionsError(e);
       if (!touched.current) setHow("new");
