@@ -4,17 +4,28 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.22
+## v0.23.23
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Runner: ` Detect official agent CLIs and use native Antigravity and Kiro ACP ` (fbd45bbc)
+- App: ` App: a project's conversation list can group by state and sort ` (b4890a30)
+- App: ` App: the draft's notices line up with its box ` (0c8af7a5)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、任务执行器：` Detect official agent CLIs and use native Antigravity and Kiro ACP ` (fbd45bbc)
+- 桌面应用：` App: a project's conversation list can group by state and sort ` (b4890a30)
+- 桌面应用：` App: the draft's notices line up with its box ` (0c8af7a5)
 
-https://github.com/myco-ai/myco/compare/d556e8fdcf66d874574de530e205e46da4ab0c3e...fbd45bbc2068c8710a2dd42d4535cdf1b629ae63
+https://github.com/myco-ai/myco/compare/fbd45bbc2068c8710a2dd42d4535cdf1b629ae63...b4890a30fb856da020861c25911cdb4ff6de96c7
+
+## v0.23.22
+
+
+- App and runner: local CLI detection recognizes Kiro (`kiro-cli`) and Antigravity (`agy`). Without a custom runner template, they start through their native ACP commands; configured templates still take precedence.
+
+**中文**
+
+- 桌面应用与任务执行器：本机 CLI 检测可识别 Kiro（`kiro-cli`）和 Antigravity（`agy`）。未配置自定义执行模板时，两者通过各自的原生 ACP 命令启动；已配置的模板仍优先使用。
 
 ## v0.23.21
 
