@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/2a9103f4-4f13-4130-aad8-3e02598460c3
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/app/zh/project-dark.webp">
-  <img src="docs/assets/app/zh/project.webp" alt="myco 项目资料页，显示 Claude Code 协调者、Codex、Gemini CLI、Cursor 成员，以及项目共享记忆和文件" width="100%">
+  <img src="docs/assets/app/zh/project.webp" alt="myco 官网改版项目的分屏，左侧是 Claude Code 协调者派发任务的对话，右侧是 Codex、Gemini CLI 和 Cursor 的会话" width="100%">
 </picture>
 
 ## myco 解决什么问题

@@ -47,7 +47,7 @@ People want projects for their coding agents: one place that holds the goal, wha
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/app/en/project-dark.webp">
-  <img src="docs/assets/app/en/project.webp" alt="Project notes in myco showing a Claude Code coordinator, Codex, Gemini CLI and Cursor teammates, and the project's shared memory and files" width="100%">
+  <img src="docs/assets/app/en/project.webp" alt="Website redesign project in myco with the Claude Code coordinator delegating on the left and Codex, Gemini CLI, and Cursor conversations on the right" width="100%">
 </picture>
 
 ## What myco solves
