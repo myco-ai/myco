@@ -1,3 +1,4 @@
+import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
 import type { PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
@@ -487,7 +488,7 @@ export interface LocalState {
   /** this computer's own IP addresses (LAN, Tailscale…), loopback left out */
   addrs?: string[];
 }
-export type LocalTunnel = "cloudflare" | "tailscale" | "none";
+export type LocalTunnel = "cloudflare" | "tailscale" | "none" | "connect";
 export interface StartLocalHubInput { tunnel: LocalTunnel; hostname?: string; /** Another hub on this computer (`myco hub up --name`); omit for the default one. */ name?: string;
   /** what to call it in the App, in the App's language (newer consoles; older ones name the first "我的工作区") */
   display?: string }
@@ -1427,6 +1428,11 @@ export const appApi = {
   addMachineFrom: (hubId: string, fromHub: string, machineId: string) =>
     request<{ joined: string; machine_node?: string }>("POST", `app/hubs/${enc(hubId)}/machines/add-from`, { from_hub: fromHub, machine_id: machineId }),
   /** signal: cancelling stops it on this computer too (the request ends). */
+  connectAccounts: () => request<{ accounts: { id: string; name: string }[] }>("GET", "app/local/connect/accounts"),
+  localConnect: (name = "") => request<LocalConnectStatus>("GET", `app/local/connect?${new URLSearchParams({ name })}`),
+  enableConnect: (account: string, name = "", signal?: AbortSignal) => request("POST", `app/local/connect?${new URLSearchParams({ name })}`, { account }, signal),
+  disableConnect: (name = "") => request("DELETE", `app/local/connect?${new URLSearchParams({ name })}`),
+  connectQR: (name = "") => request<{ image: string }>("GET", `app/local/connect/qr?${new URLSearchParams({ name })}`),
   startLocalHub: (input: StartLocalHubInput, signal?: AbortSignal) =>
     request<StartLocalHubResult>("POST", "app/local/hub", input, signal),
   stopLocalHub: (name?: string) =>

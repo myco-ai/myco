@@ -9830,6 +9830,30 @@ async function runMatrix(browser, size, scheme) {
       if (await usage.locator(".usage-day").count() !== 30) throw new Error("返回用量页应记住时间范围");
     });
 
+    await step("设置 · myco Connect", async () => {
+      await go(page, "设置", narrow);
+      await page.locator(".app-settings").waitFor();
+      await clickVisible(page, page.locator(".app-settings-tab", { hasText: "工作区" }).first());
+      await clickVisible(page, page.getByRole("button", { name: "开放到公网" }).first());
+      const panel = page.getByTestId("connect-access");
+      const toggle = panel.getByRole("switch", {name:"myco Connect",exact:true});
+      await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b && !b.disabled;});
+      await clickVisible(page,toggle);
+      await page.waitForFunction(() => document.querySelector('[data-testid="connect-access"] [role="switch"]')?.getAttribute("aria-checked") === "true",null,{timeout:20000});
+      await panel.locator(".pub-link code", {hasText:"https://c-demo-mac.example.com"}).waitFor();
+      await clickVisible(page,panel.getByRole("button",{name:"显示二维码",exact:true}));
+      await panel.locator("img").waitFor();
+      if(await panel.locator(".app-error-text").count()) throw new Error("Connect enable failed");
+      const width=await page.evaluate(() => document.documentElement.scrollWidth);
+      if(width>size.width) throw new Error(`Connect overflow: ${width} > ${size.width}`);
+      await shot(page,size,scheme,"connect-public-access");
+      await page.waitForFunction(() => !document.querySelector('[data-testid="connect-access"] [role="switch"]').disabled);
+      await clickVisible(page,toggle);
+      await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
+      if(await panel.locator(".pub-link").count()) throw new Error("disabled Connect retained URL");
+      await page.keyboard.press("Escape");
+    });
+
     await step("设置", async () => {
       await go(page, "设置", narrow);
       await page.locator(".app-settings").waitFor({ timeout: 20_000 });

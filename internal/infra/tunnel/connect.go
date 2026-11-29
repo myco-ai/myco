@@ -9,12 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/myco-ai/myco/internal/connecthost"
 )
 
-// Connect uses only this host's signature key and a short-lived in-memory run
+// Connect uses only this host's signature key and an in-memory run
 // token. The Cloudflare account credential never reaches this machine.
 type Connect struct {
 	o     Options
@@ -81,6 +82,11 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 				return fmt.Errorf("cannot write private Connect run file")
 			}
 			cmd := exec.CommandContext(ctx, c.bin, "tunnel", "--no-autoupdate", "run", "--token-file", name)
+			for _, env := range os.Environ() {
+				if !strings.HasPrefix(env, "MYCO_CONNECT_CF_") {
+					cmd.Env = append(cmd.Env, env)
+				}
+			}
 			cmd.Stdout = io.Discard
 			cmd.Stderr = io.Discard
 			cmd.WaitDelay = 2 * time.Second

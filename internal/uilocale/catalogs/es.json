@@ -3591,5 +3591,17 @@
   "claude.ai, Grok, Muse… one sentence and they join": "claude.ai, Grok, Muse… una frase y se unen",
   "Send the sentence below to an AI in the cloud: it installs myco, joins this workspace, and from then on you talk to it and hand it work like any other conversation. Send it to as many as you like.": "Envía la frase de abajo a una IA en la nube: instala myco, se une a este espacio de trabajo y desde entonces hablas con ella y le das trabajo como a cualquier otra conversación. Envíala a todas las que quieras.",
   "AIs that can join this way": "IA que pueden unirse así",
-  "Any AI that runs commands": "Cualquier IA que ejecute comandos"
+  "Any AI that runs commands": "Cualquier IA que ejecute comandos",
+  "myco Connect (recommended)": "myco Connect (recomendado)",
+  "A stable public address without a Cloudflare account.": "Una dirección pública estable sin una cuenta de Cloudflare.",
+  "Checking signed-in workspaces…": "Comprobando los espacios con sesión iniciada…",
+  "First connect to an account workspace that supports Connect.": "Primero conéctate a un espacio de cuenta compatible con Connect.",
+  "Account workspace": "Espacio de cuenta",
+  "Updating public access…": "Actualizando el acceso público…",
+  "Copy public address": "Copiar dirección pública",
+  "Show QR code": "Mostrar código QR",
+  "Public address QR code": "Código QR de la dirección pública",
+  "New devices still need pairing or approval.": "Los dispositivos nuevos aún necesitan vinculación o aprobación.",
+  "Cloud cleanup is pending. Retry turning Connect off.": "La limpieza en la nube está pendiente. Intenta desactivar Connect de nuevo.",
+  "Temporary address": "Dirección temporal"
 }

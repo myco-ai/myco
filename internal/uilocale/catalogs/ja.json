@@ -3591,5 +3591,17 @@
   "claude.ai, Grok, Muse… one sentence and they join": "claude.ai、Grok、Muse…一文で自分から参加",
   "Send the sentence below to an AI in the cloud: it installs myco, joins this workspace, and from then on you talk to it and hand it work like any other conversation. Send it to as many as you like.": "下の一文をクラウドの AI に送ると、myco を自分でインストールしてこのワークスペースに参加します。以降はほかの会話と同じように話したり仕事を任せたりできます。何体に送ってもかまいません。",
   "AIs that can join this way": "この方法で参加できる AI",
-  "Any AI that runs commands": "コマンドを実行できる任意の AI"
+  "Any AI that runs commands": "コマンドを実行できる任意の AI",
+  "myco Connect (recommended)": "myco Connect（推奨）",
+  "A stable public address without a Cloudflare account.": "Cloudflare アカウントなしで固定の公開アドレスを利用できます。",
+  "Checking signed-in workspaces…": "ログイン済みのワークスペースを確認中…",
+  "First connect to an account workspace that supports Connect.": "まず Connect 対応のアカウント用ワークスペースに接続してください。",
+  "Account workspace": "アカウント用ワークスペース",
+  "Updating public access…": "公開アクセスを更新中…",
+  "Copy public address": "公開アドレスをコピー",
+  "Show QR code": "QR コードを表示",
+  "Public address QR code": "公開アドレスの QR コード",
+  "New devices still need pairing or approval.": "新しいデバイスには引き続きペアリングまたは承認が必要です。",
+  "Cloud cleanup is pending. Retry turning Connect off.": "クラウドの削除処理が未完了です。Connect の無効化を再試行してください。",
+  "Temporary address": "一時アドレス"
 }

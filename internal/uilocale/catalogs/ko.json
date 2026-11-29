@@ -3591,5 +3591,17 @@
   "claude.ai, Grok, Muse… one sentence and they join": "claude.ai, Grok, Muse… 한 문장이면 스스로 참여",
   "Send the sentence below to an AI in the cloud: it installs myco, joins this workspace, and from then on you talk to it and hand it work like any other conversation. Send it to as many as you like.": "아래 문장을 클라우드의 AI에게 보내면 스스로 myco를 설치하고 이 워크스페이스에 참여합니다. 그 뒤로는 다른 대화처럼 이야기하고 일을 맡길 수 있습니다. 여러 AI에게 보내도 됩니다.",
   "AIs that can join this way": "이 방법으로 참여할 수 있는 AI",
-  "Any AI that runs commands": "명령을 실행할 수 있는 모든 AI"
+  "Any AI that runs commands": "명령을 실행할 수 있는 모든 AI",
+  "myco Connect (recommended)": "myco Connect(권장)",
+  "A stable public address without a Cloudflare account.": "Cloudflare 계정 없이 고정 공개 주소를 사용하세요.",
+  "Checking signed-in workspaces…": "로그인한 워크스페이스 확인 중…",
+  "First connect to an account workspace that supports Connect.": "먼저 Connect를 지원하는 계정 워크스페이스에 연결하세요.",
+  "Account workspace": "계정 워크스페이스",
+  "Updating public access…": "공개 접근 업데이트 중…",
+  "Copy public address": "공개 주소 복사",
+  "Show QR code": "QR 코드 표시",
+  "Public address QR code": "공개 주소 QR 코드",
+  "New devices still need pairing or approval.": "새 기기는 여전히 페어링 또는 승인이 필요합니다.",
+  "Cloud cleanup is pending. Retry turning Connect off.": "클라우드 정리가 완료되지 않았습니다. Connect 끄기를 다시 시도하세요.",
+  "Temporary address": "임시 주소"
 }

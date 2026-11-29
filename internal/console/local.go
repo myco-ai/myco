@@ -628,7 +628,7 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch in.Tunnel {
-	case "cloudflare", "tailscale", "none":
+	case "cloudflare", "tailscale", "none", "connect":
 	default:
 		writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "tunnel must be cloudflare, tailscale or none"})
 		return
@@ -655,7 +655,7 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 	}
 	// The temporary Cloudflare address needs only cloudflared: get it now
 	// rather than send the person off to install it.
-	if in.Tunnel == "cloudflare" && l.cloudflaredPath() == "" {
+	if (in.Tunnel == "cloudflare" || in.Tunnel == "connect") && l.cloudflaredPath() == "" {
 		ensure := l.EnsureTool
 		if ensure == nil {
 			ensure = l.EnsureCloudflared

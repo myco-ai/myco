@@ -2236,3 +2236,75 @@ remain local; only pending collector placeholders can become healthy using share
 numbers. Both display and pick/fork checks use the resolved quota. See
 [quota sources](quota-sources.md#shared-subscription-usage-across-agents) for
 identity precedence, conservative email collision handling, migration and limits.
+
+## myco Connect
+
+Connect is optional on the account Hub (`GET /v1/health` reports `connect: true`).
+An older or unconfigured Hub returns `unsupported`; ordinary Hub authentication
+and first-device pairing/approval are unchanged. Only the root Hub hosts this
+control plane; workspace children cannot create separate free quotas.
+
+| Method and route | Authentication | Result |
+| --- | --- | --- |
+| `GET /v1/connect/hosts` | Personal member console | `{hosts: ConnectHost[]}` belonging to that member |
+| `POST /v1/connect/hosts[?dry_run=true]` | Personal member console **and** host signature | Authorize/create this host; body `{public_key,label,port}` |
+| `GET /v1/connect/hosts/{id}` | Bound host signature | `ConnectHost` metadata |
+| `POST /v1/connect/hosts/{id}/token` | Bound host signature | `{token}`: only this tunnel's runtime token |
+| `POST /v1/connect/hosts/{id}/heartbeat` | Bound host signature | Updated `ConnectHost` |
+| `DELETE /v1/connect/hosts/{id}[?dry_run=true]` | Bound host signature | Inactive `ConnectHost`; cleanup failures remain retryable |
+
+`ConnectHost` contains `id,owner,label,url,state,port,created_at,last_seen_at`.
+States are `provisioning`, `ready`, `deleting`, and `inactive` (`planned` for
+registration preview). Metadata never contains account credentials, host private
+keys, tunnel IDs, or runtime tokens. Sensitive responses use `Cache-Control:
+no-store`. Registration accepts a canonical base64 Ed25519 public key and a port
+from 1 through 65535; it never accepts a hostname or arbitrary origin URL.
+
+Host requests carry `X-Myco-Connect-Owner`, `X-Myco-Connect-Time` (Unix seconds),
+`X-Myco-Connect-Nonce` (18 random bytes, raw URL base64), and
+`X-Myco-Connect-Signature` (Ed25519, raw URL base64). Sign the newline-separated
+strings `myco-connect-v1`, HTTP method, request URI **including query**, member
+ID, timestamp, nonce, and lowercase hex SHA256 of the exact request body.
+The host ID is `cnh_` plus the first 16 bytes of SHA256(public key), in hex.
+Signatures expire after two minutes (one minute of future clock skew allowed);
+nonces are consumed persistently. Preview verifies signatures but neither
+consumes nonces nor changes resources. Ordinary requests use an empty body or
+`{}`; registration signs its JSON body. Console authentication alone cannot
+retrieve a tunnel token, and admin/agent credentials cannot authorize a host on
+another person's behalf.
+
+Each member has two active hosts. Creation is limited to 12 attempts/member/hour
+and 60/IP/hour. The server refuses unknown DNS capacity, reserves ten DNS slots,
+and refuses new tunnels at 980 existing tunnels. Actual DNS quota comes from
+Cloudflare's [zone/account usage API](https://developers.cloudflare.com/api/resources/dns/subresources/usage/),
+including account-wide limits when the zone quota is null. Capacity warnings go
+to the operator log with numeric counts. Provisioning/deletion progress and
+immutable host/name bindings survive restarts. Cleanup retries hourly, reclaims
+ready hosts after 30 days without a heartbeat, and cleans abandoned provisioning
+after one hour. Disabled names remain bound to their original identity.
+
+Account Hub operators configure `MYCO_CONNECT_CF_ACCOUNT_ID`,
+`MYCO_CONNECT_CF_ZONE_ID`, `MYCO_CONNECT_DOMAIN`, and either
+`MYCO_CONNECT_CF_TOKEN_FILE` (private regular file, mode 0600 on Unix) or
+`MYCO_CONNECT_CF_TOKEN`. Use a narrowly scoped Cloudflare API token with Tunnel
+edit on the selected account and DNS edit on the selected zone. The token is
+never accepted in public API input, returned to a host, or placed in logs or
+child arguments. `MYCO_CONNECT_TRUSTED_PROXIES` optionally contains explicit
+proxy CIDRs; only those peers may supply a single `X-Real-IP`. Otherwise the
+socket peer is used for rate limiting. Configure the proxy to replace that
+header; do not trust arbitrary forwarded headers.
+
+The desktop backend exposes `GET /app/local/connect/accounts` (IDs/names of
+already signed-in compatible account Hubs), `GET /app/local/connect`,
+`POST /app/local/connect` with `{account: savedHubID}`, `DELETE
+/app/local/connect`, and `GET /app/local/connect/qr`. The optional `name` query
+selects a managed local Hub; POST/DELETE accept `dry_run=true`. Account URLs and
+console credentials come exclusively from the native connection store. The
+local listener supplies the port. GET returns `{enabled,host?,cleanup_pending?}`;
+QR returns a PNG data URI encoding **only the public URL**, not an invitation or
+authentication credential. The App first starts local-only access before
+registration or cleanup. Local host keys are saved privately in `connect.json`;
+runtime tokens exist only in memory and a private temporary `--token-file`,
+removed after the tunnel process stops. Removing the file without disabling
+Connect loses the identity needed for immediate cleanup; the server will still
+reclaim the offline host later.

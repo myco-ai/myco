@@ -294,6 +294,7 @@ func (b *Backend) Handler() http.Handler {
 		m.HandleFunc("POST /app/local/upgrade", b.postLocalUpgrade)
 		m.HandleFunc("POST /app/local/upgrade/restart", b.postIdleRestart)
 		m.HandleFunc("POST /app/local/hub", b.startLocal)
+		b.connectRoutes(m)
 		m.HandleFunc("POST /app/local/hub/stop", b.stopLocal)
 		m.HandleFunc("POST /app/local/runner", b.postLocalRunner)
 		m.HandleFunc("POST /app/local/shell-access", b.postShellAccess)

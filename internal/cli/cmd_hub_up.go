@@ -23,6 +23,7 @@ import (
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/connecthost"
 	"github.com/myco-ai/myco/internal/infra/tunnel"
 	"github.com/myco-ai/myco/internal/osutil"
 	"github.com/myco-ai/myco/internal/service"
@@ -85,7 +86,7 @@ func firstHubPort(base string) (int, error) {
 func hubUpCommand() *Command {
 	return &Command{
 		Name:     "up",
-		Summary:  "Run a hub on this computer (no VPS needed), published through Cloudflare or Tailscale",
+		Summary:  "Run a hub on this computer (no VPS needed), published through Connect, Cloudflare or Tailscale",
 		Mutating: true,
 		Long: `Installs the hub as a background service on this machine (launchd on macOS, systemd --user on
 Linux) and publishes it at a public HTTPS URL through a tunnel, then prints a join link. Re-running
@@ -93,6 +94,7 @@ is safe (it updates the service and keeps its admin token and data). Without --n
 hub stays in ~/.myco/hub on port 7777. With --name it lives in ~/.myco/hubs/<name> and gets its
 own service; if --port is omitted, the first available port from 7778 is used.
 
+  --tunnel connect                                  stable address authorized with "myco hub connect enable"
   --tunnel cloudflare --hostname hub.example.com   stable URL on your domain (free Cloudflare account,
                                                    domain on Cloudflare; run "cloudflared tunnel login" once)
   --tunnel cloudflare                              temporary https://<random>.trycloudflare.com URL, no
@@ -111,7 +113,7 @@ URL (add its host to the environment's allowed network hosts if it uses an allow
 		},
 		Flags: []Flag{
 			{Name: "name", Kind: String, Help: "Named hub (1–32 lowercase letters, digits or hyphens); omitted for the original default hub"},
-			{Name: "tunnel", Kind: Enum, Values: append([]string{"none"}, tunnel.Kinds...), Required: true, Help: "cloudflare, tailscale, or none (reachable on this machine and its local network only)"},
+			{Name: "tunnel", Kind: Enum, Values: append([]string{"none"}, tunnel.Kinds...), Required: true, Help: "connect, cloudflare, tailscale, or none (reachable on this machine and its local network only)"},
 			{Name: "hostname", Kind: String, Help: "cloudflare: your hostname on Cloudflare, e.g. hub.example.com (empty = temporary URL)"},
 			{Name: "tunnel-name", Kind: String, Default: "myco", Help: "cloudflare: named tunnel to create or reuse"},
 			{Name: "port", Kind: Int, Default: "7777", Help: "Port (default hub: 7777; new named hub: first free from 7778). With a tunnel listen on 127.0.0.1; with none on every interface"},
@@ -140,6 +142,11 @@ URL (add its host to the environment's allowed network hosts if it uses an allow
 					if err != nil {
 						return err
 					}
+				}
+			}
+			if kind == "connect" && !e.in.IsSet("port") {
+				if state, err := connecthost.Load(dir); err == nil {
+					port = state.Port
 				}
 			}
 			if port < 1 || port > 65535 {

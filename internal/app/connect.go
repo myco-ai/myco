@@ -120,7 +120,7 @@ func (s *ConnectService) Register(ctx context.Context, by Actor, in api.ConnectR
 		return api.ConnectHost{}, err
 	}
 	pub, err := base64.StdEncoding.DecodeString(in.PublicKey)
-	if err != nil || len(pub) != ed25519.PublicKeySize || in.Port < 1 || in.Port > 65535 || strings.TrimSpace(in.Label) == "" || utf8.RuneCountInString(in.Label) > 48 {
+	if err != nil || len(pub) != ed25519.PublicKeySize || in.PublicKey != base64.StdEncoding.EncodeToString(pub) || in.Port < 1 || in.Port > 65535 || strings.TrimSpace(in.Label) == "" || utf8.RuneCountInString(in.Label) > 48 {
 		return api.ConnectHost{}, domain.Errf(domain.CodeInvalidArgument, "Connect requires a host key, a short computer label, and a valid Hub port")
 	}
 	if dry {
@@ -219,7 +219,10 @@ func (s *ConnectService) Register(ctx context.Context, by Actor, in api.ConnectR
 }
 func (s *ConnectService) memberActive(ctx context.Context, h *domain.ConnectHost) error {
 	m, err := s.members.Get(ctx, h.Owner)
-	if err != nil || !m.Active() {
+	if err != nil && domain.CodeOf(err) != domain.CodeNotFound {
+		return err
+	}
+	if err != nil || m == nil || !m.Active() {
 		return domain.Errf(domain.CodePermissionDenied, "Connect account is not active")
 	}
 	return nil
@@ -287,7 +290,7 @@ func (s *ConnectService) remove(ctx context.Context, h *domain.ConnectHost) erro
 		}
 		if h.DNSID == "" && h.TunnelID != "" {
 			id, err := s.provider.FindDNS(ctx, h.Hostname, h.TunnelID)
-			if err != nil {
+			if err != nil && !domain.IsCode(err, domain.CodeConflict) {
 				return err
 			}
 			h.DNSID = id
@@ -334,7 +337,14 @@ func (s *ConnectService) Sweep(ctx context.Context) error {
 		if h.State == "inactive" {
 			continue
 		}
-		dead := s.memberActive(ctx, h) != nil
+		memberErr := s.memberActive(ctx, h)
+		if memberErr != nil && domain.CodeOf(memberErr) != domain.CodePermissionDenied {
+			if first == nil {
+				first = memberErr
+			}
+			continue
+		}
+		dead := memberErr != nil
 		stale := s.clock.Now().Sub(h.LastSeenAt) > 30*24*time.Hour
 		abandoned := h.State == "provisioning" && s.clock.Now().Sub(h.LastSeenAt) > time.Hour
 		if h.State == "deleting" || dead || stale || abandoned {
