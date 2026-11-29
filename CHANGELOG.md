@@ -4,35 +4,42 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.16
+## v0.23.17
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Keep goal scheduling moving and expose why a due goal waits ` (7721669a)
-- App: ` Keep chat loading tied to execution and expire stale captions ` (2e7f4db5)
-- App: ` App: hide the access icon while an agent follows its computer ` (621724f1)
-- App: ` App: the composer keeps the model's name; access and quota go compact ` (dfecacde)
-- App: ` Verify configured server consent and preserve network response encoding ` (526434bc)
-- App: ` App: agents are conversations (会话), not members or AI colleagues ` (1e7c4ca7)
-- App, Hub: ` Limit authenticated request audit to approved destination metadata ` (0a8df0df)
-- App: ` Serialize credential prompts and verify trusted CLI sources ` (07ade2a1)
-- App: ` Harden credential grants and verify the desktop HTTP lifecycle ` (962d33a1)
-- App, Hub: ` Extract page-scoped credential transport and remove host forge queries ` (3533573b)
+- Hub: ` Retain quotas when correcting legacy cloud CLI labels ` (a851b1b3)
+- CLI: ` Avoid redundant session reports with partial metadata ` (d396b8f2)
+- CLI, Hub: ` Preserve cloud session quotas across inbox waits ` (456bf171)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Keep goal scheduling moving and expose why a due goal waits ` (7721669a)
-- 桌面应用：` Keep chat loading tied to execution and expire stale captions ` (2e7f4db5)
-- 桌面应用：` App: hide the access icon while an agent follows its computer ` (621724f1)
-- 桌面应用：` App: the composer keeps the model's name; access and quota go compact ` (dfecacde)
-- 桌面应用：` Verify configured server consent and preserve network response encoding ` (526434bc)
-- 桌面应用：` App: agents are conversations (会话), not members or AI colleagues ` (1e7c4ca7)
-- 桌面应用、Hub：` Limit authenticated request audit to approved destination metadata ` (0a8df0df)
-- 桌面应用：` Serialize credential prompts and verify trusted CLI sources ` (07ade2a1)
-- 桌面应用：` Harden credential grants and verify the desktop HTTP lifecycle ` (962d33a1)
-- 桌面应用、Hub：` Extract page-scoped credential transport and remove host forge queries ` (3533573b)
+- Hub：` Retain quotas when correcting legacy cloud CLI labels ` (a851b1b3)
+- 命令行：` Avoid redundant session reports with partial metadata ` (d396b8f2)
+- 命令行、Hub：` Preserve cloud session quotas across inbox waits ` (456bf171)
 
-https://github.com/myco-ai/myco/compare/3d72ba58ad46b81a47ecf882e64cb414a8a272b8...f8ee7c99a520f50e9de42c618047326554f95b43
+https://github.com/myco-ai/myco/compare/f8ee7c99a520f50e9de42c618047326554f95b43...a851b1b32b41ca3eba4aabcd8d24b333bc871f9e
+
+## v0.23.16
+
+
+- Hub and App: when a due goal waits for an earlier turn or queued work, its view shows the reason and waiting time. A scheduling error on one goal does not stop checks for others.
+- App: chat loading follows run and hold signals rather than output silence; activity captions from earlier work or more than two minutes old expire.
+- App: the composer hides the access icon while an agent follows its computer’s access setting. The model menu still opens access settings; an agent using its CLI default keeps the icon.
+- App: account setup shows the server and allowed paths for confirmation, with an additional choice for private-network servers. Credential-backed responses identify whether their body is text or base64.
+- App: local audit entries for credential-backed requests record the destination origin, method, allowed path pattern and response status.
+- App: only one account-connection confirmation opens at a time; a concurrent request is asked to finish the current one. A selected CLI credential source is checked against the confirmed destination before use.
+- App: page-scoped account connections support authenticated GET and HEAD requests on allowed paths. These requests pass both credential and network permission checks; old code-host bridge calls return an upgrade message.
+
+**中文**
+
+- Hub 与桌面应用：到期目标因上一轮或排队任务而等待时，目标页面会显示原因和等待时长。单个目标的调度错误不会中止其他目标的检查。
+- 桌面应用：聊天加载状态依据运行和挂起信号判断，不再仅凭输出静默判断；属于较早任务或超过两分钟的活动提示会过期。
+- 桌面应用：Agent 跟随电脑权限设置时，输入框会隐藏权限图标；仍可从模型菜单打开权限设置。使用 CLI 默认权限的 Agent 仍显示图标。
+- 桌面应用：连接账户时会展示服务器和允许访问的路径供确认；内网服务器还需单独选择。带凭证请求的响应会标明正文是文本还是 Base64。
+- 桌面应用：带凭证请求的本地审计记录会写入目标来源、请求方法、获准的路径模式和响应状态。
+- 桌面应用：同一时间只打开一个账户连接确认框；并发请求会提示先完成当前确认。选中的 CLI 凭证来源在使用前会与已确认的目标地址核对。
+- 桌面应用：页面专属账户连接支持对获准路径发起带凭证的 GET 和 HEAD 请求。请求须通过凭证与网络权限检查；旧代码托管桥接调用会返回升级提示。
 
 ## v0.23.15
 
