@@ -3588,5 +3588,8 @@
   "{0} recent Claude Code and Codex sessions aren't in yet": "最近の Claude Code・Codex の会話が {0} 件、まだ取り込まれていません",
   "Claude Code and Codex sessions you already have, brought in as they are": "すでにある Claude Code・Codex の会話を、そのまま取り込みます",
   "This workspace was removed from the App": "このワークスペースは App から削除されました",
-  "claude.ai, Grok, Muse… one sentence and they join": "claude.ai、Grok、Muse…一文で自分から参加"
+  "claude.ai, Grok, Muse… one sentence and they join": "claude.ai、Grok、Muse…一文で自分から参加",
+  "Send the sentence below to an AI in the cloud: it installs myco, joins this workspace, and from then on you talk to it and hand it work like any other conversation. Send it to as many as you like.": "下の一文をクラウドの AI に送ると、myco を自分でインストールしてこのワークスペースに参加します。以降はほかの会話と同じように話したり仕事を任せたりできます。何体に送ってもかまいません。",
+  "AIs that can join this way": "この方法で参加できる AI",
+  "Any AI that runs commands": "コマンドを実行できる任意の AI"
 }

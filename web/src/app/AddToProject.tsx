@@ -108,6 +108,9 @@ export const NEW_CLIS: { value: SpawnCli; label: string }[] = [
 
 /** The AIs shown at once in a new agent's "用哪个 AI"; the rest wait
  *  behind "更多" unless the computer has them installed (or one is picked). */
+/** AIs in the cloud that join with the sentence (named in the dialog). */
+const CLOUD_AIS = ["claude.ai agent", "Grok bot", "Muse", "OpenAI Dots", "Claude Duet"];
+
 export const COMMON_CLIS: SpawnCli[] = ["claude", "codex", "gemini", "cursor"];
 
 /** What a computer told about itself, as the dialog keeps it. */
@@ -465,7 +468,14 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
 
       {where === "elsewhere" && (
         <div className="add-pane">
-          <div className="add-note">{L("把这句话发给你的 agent，它会自己装好 myco 加入。claude.ai、云端的会话，或任何会跑命令的 AI 都行，可以发给好几个。", "Send this to your agent; it installs myco and joins by itself. claude.ai, a cloud session, or any AI that runs commands; send it to as many as you like.")}</div>
+          <div className="add-note">{L("把下面这句话发给云端的 AI，它会自己装好 myco、加入这个工作区，之后就和别的会话一样能聊、能派活。可以发给好几个。", "Send the sentence below to an AI in the cloud: it installs myco, joins this workspace, and from then on you talk to it and hand it work like any other conversation. Send it to as many as you like.")}</div>
+          {/* Which ones (myco's own: one sentence and they are in). */}
+          <div className="add-cloud" aria-label={L("可以这样加入的 AI", "AIs that can join this way")}>
+            {CLOUD_AIS.map((name) => (
+              <span key={name} className="add-cloud-tile"><Cloud aria-hidden />{name}</span>
+            ))}
+            <span className="add-cloud-tile is-more">{L("任何会跑命令的 AI", "Any AI that runs commands")}</span>
+          </div>
           {link && <ReachNote url={link.join_url} hubUrl={hub?.url || ""} local={local} onOpened={() => setLink(null)} onRelink={makeLink} />}
           <div className="add-sentence">
             {link ? (

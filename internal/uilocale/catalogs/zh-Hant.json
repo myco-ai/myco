@@ -3646,5 +3646,8 @@
   "最近有 {0} 个 Claude Code、Codex 会话还没接进来": "最近有 {0} 個 Claude Code、Codex 會話還沒接進來",
   "Claude Code、Codex 里已经在聊的，接进来接着用": "Claude Code、Codex 裡已經在聊的，接進來接著用",
   "这个工作区已经从 App 里移除了": "這個工作區已經從 App 裡移除了",
-  "claude.ai、Grok、Muse…发一句话就自己加入": "claude.ai、Grok、Muse…傳一句話就自己加入"
+  "claude.ai、Grok、Muse…发一句话就自己加入": "claude.ai、Grok、Muse…傳一句話就自己加入",
+  "把下面这句话发给云端的 AI，它会自己装好 myco、加入这个工作区，之后就和别的会话一样能聊、能派活。可以发给好几个。": "把下面這句話傳給雲端的 AI，它會自己裝好 myco、加入這個工作區，之後就和別的會話一樣能聊、能派工作。可以傳給好幾個。",
+  "可以这样加入的 AI": "可以這樣加入的 AI",
+  "任何会跑命令的 AI": "任何會執行命令的 AI"
 }

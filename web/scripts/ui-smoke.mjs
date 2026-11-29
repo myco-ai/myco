@@ -2622,6 +2622,9 @@ async function runMatrix(browser, size, scheme) {
         const t = document.querySelector(".add-sentence-text")?.textContent || "";
         return /\/j\/\S+\/\S+ \| bash/.test(t) && t.includes("最后的输出") && !t.includes("inbox wait");
       }, null, { timeout: 10_000 });
+      // The cloud AIs that join this way, named.
+      const tiles = compactText(await dialog.locator(".add-cloud").innerText());
+      for (const n of ["claude.ai agent", "Grok bot", "Muse", "OpenAI Dots", "Claude Duet"]) if (!tiles.includes(compactText(n))) throw new Error(`云端 AI 里应提到 ${n}，实际「${tiles}」`);
       await settle(page, 300);
       await shot(page, size, scheme, "add-agent-link");
 

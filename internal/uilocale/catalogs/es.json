@@ -3588,5 +3588,8 @@
   "{0} recent Claude Code and Codex sessions aren't in yet": "{0} conversaciones recientes de Claude Code y Codex aún no están aquí",
   "Claude Code and Codex sessions you already have, brought in as they are": "Las conversaciones de Claude Code y Codex que ya tienes, tal como están",
   "This workspace was removed from the App": "Este espacio de trabajo se quitó de la App",
-  "claude.ai, Grok, Muse… one sentence and they join": "claude.ai, Grok, Muse… una frase y se unen"
+  "claude.ai, Grok, Muse… one sentence and they join": "claude.ai, Grok, Muse… una frase y se unen",
+  "Send the sentence below to an AI in the cloud: it installs myco, joins this workspace, and from then on you talk to it and hand it work like any other conversation. Send it to as many as you like.": "Envía la frase de abajo a una IA en la nube: instala myco, se une a este espacio de trabajo y desde entonces hablas con ella y le das trabajo como a cualquier otra conversación. Envíala a todas las que quieras.",
+  "AIs that can join this way": "IA que pueden unirse así",
+  "Any AI that runs commands": "Cualquier IA que ejecute comandos"
 }
