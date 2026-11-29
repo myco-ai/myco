@@ -148,8 +148,9 @@ myco hub connect disable
 ```
 
 `enable`、`disable` 支持 `--dry-run`，`--name` 选择具名本机 Hub。
-仅在自行管理 Hub 进程时使用 `--no-start`，然后以
-`myco hub serve --tunnel connect --db <主机状态目录>/hub.db` 启动。
+仅在自行管理 Hub 进程时使用 `--no-start`。在原有 `myco hub serve` 命令中加入
+`--tunnel connect`，保留已授权的本机回环 `--addr` 和管理员认证参数；`--db`
+所在目录必须是含有 `connect.json` 的主机状态目录。
 账号工作区必须支持 Connect。管理员所需环境变量见[API 文档](docs/api.md#myco-connect)。
 下方其他隧道方式仍可使用。
 

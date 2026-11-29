@@ -2277,8 +2277,13 @@ Each member has two active hosts. Creation is limited to 12 attempts/member/hour
 and 60/IP/hour. The server refuses unknown DNS capacity, reserves ten DNS slots,
 and refuses new tunnels at 980 existing tunnels. Actual DNS quota comes from
 Cloudflare's [zone/account usage API](https://developers.cloudflare.com/api/resources/dns/subresources/usage/),
-including account-wide limits when the zone quota is null. Capacity warnings go
-to the operator log with numeric counts. Provisioning/deletion progress and
+including account-wide limits when the zone quota is null. Cloudflare's
+[account-level usage endpoint](https://developers.cloudflare.com/api/resources/dns/subresources/usage/subresources/account/methods/get/)
+requires `Account DNS Settings Read` (or its write equivalent), which is separate
+from the default zone-scoped DNS permission. If that read scope has not been
+explicitly approved, keep the narrower token: an account-quota lookup refusal
+blocks new registrations. Never infer a quota or broaden credentials
+automatically. Capacity warnings go to the operator log with numeric counts. Provisioning/deletion progress and
 immutable host/name bindings survive restarts. Cleanup retries hourly, reclaims
 ready hosts after 30 days without a heartbeat, and cleans abandoned provisioning
 after one hour. Disabled names remain bound to their original identity.

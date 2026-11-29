@@ -150,8 +150,10 @@ myco hub connect disable
 ```
 
 `enable`/`disable` support `--dry-run`; `--name` selects a named local Hub.
-Use `--no-start` only when managing the Hub process yourself; then start it with
-`myco hub serve --tunnel connect --db <the-host-state-directory>/hub.db`.
+Use `--no-start` only when managing the Hub process yourself. Restart your
+existing `myco hub serve` command with `--tunnel connect`, keeping the authorized
+loopback `--addr` and your admin authentication options. Its `--db` directory
+must be the host state directory containing `connect.json`.
 The account workspace must advertise Connect support. Operators can enable it
 with the environment variables documented in [the API guide](docs/api.md#myco-connect).
 Other tunnel methods remain available below.
