@@ -860,6 +860,8 @@ type Error struct {
 
 // Health is returned by GET /v1/health.
 type Health struct {
+	// Connect advertises a configured account control plane, not an active tunnel.
+	Connect bool   `json:"connect,omitempty"`
 	OK      bool   `json:"ok"`
 	Version string `json:"version"`
 	// PublicURL is the hub's URL as clients see it (e.g. its tunnel), when known.

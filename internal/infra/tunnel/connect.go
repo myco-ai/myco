@@ -1,0 +1,120 @@
+package tunnel
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"os/exec"
+	"strconv"
+	"time"
+
+	"github.com/myco-ai/myco/internal/connecthost"
+)
+
+// Connect uses only this host's signature key and a short-lived in-memory run
+// token. The Cloudflare account credential never reaches this machine.
+type Connect struct {
+	o     Options
+	state *connecthost.State
+	bin   string
+}
+
+func (c *Connect) Name() string { return "connect" }
+func (c *Connect) Prepare(ctx context.Context, local string) (string, error) {
+	s, err := connecthost.Load(c.o.StateDir)
+	if err != nil {
+		return "", &Error{Msg: "Connect is not authorized for this Hub", Fix: "sign in and enable myco Connect in the App, or run myco hub connect enable"}
+	}
+	if !s.Enabled {
+		return "", &Error{Msg: "Connect is disabled", Fix: "enable myco Connect first"}
+	}
+	u, err := url.Parse(local)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Path != "" {
+		return "", fmt.Errorf("Connect requires the Hub's loopback HTTP listener")
+	}
+	ip := net.ParseIP(u.Hostname())
+	port, e := strconv.Atoi(u.Port())
+	if ip == nil || !ip.IsLoopback() || e != nil || port != s.Port {
+		return "", fmt.Errorf("Connect requires the authorized loopback Hub port")
+	}
+	bin, err := lookPath("cloudflared", "/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared")
+	if err != nil {
+		return "", &Error{Msg: "cloudflared is not installed", Fix: "install cloudflared or enable Connect in the App to install it"}
+	}
+	h, err := s.Status(ctx)
+	if err != nil {
+		return "", err
+	}
+	if h.State != "ready" || h.Port != s.Port || h.ID != s.ID {
+		return "", fmt.Errorf("Connect host is not ready")
+	}
+	c.state = s
+	c.bin = bin
+	return h.URL, nil
+}
+func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) error {
+	if c.state == nil {
+		return fmt.Errorf("Connect has not been prepared")
+	}
+	backoff := time.Second
+	for ctx.Err() == nil {
+		token, err := c.state.Token(ctx)
+		if err == nil {
+			// --token-file avoids process-list disclosure. Do not pass child output to
+			// the logger: it is not a trusted redaction boundary for a bearer secret.
+			f, e := os.CreateTemp(c.o.StateDir, ".connect-run-*")
+			if e != nil {
+				return fmt.Errorf("cannot create private Connect run file")
+			}
+			name := f.Name()
+			e = f.Chmod(0600)
+			if e == nil {
+				_, e = f.WriteString(token)
+			}
+			f.Close()
+			token = ""
+			if e != nil {
+				os.Remove(name)
+				return fmt.Errorf("cannot write private Connect run file")
+			}
+			cmd := exec.CommandContext(ctx, c.bin, "tunnel", "--no-autoupdate", "run", "--token-file", name)
+			cmd.Stdout = io.Discard
+			cmd.Stderr = io.Discard
+			cmd.WaitDelay = 2 * time.Second
+			if e = cmd.Start(); e == nil {
+				done := make(chan error, 1)
+				go func() { done <- cmd.Wait() }()
+				tick := time.NewTicker(time.Minute)
+				_ = c.state.Heartbeat(ctx)
+			wait:
+				for {
+					select {
+					case <-done:
+						break wait
+					case <-tick.C:
+						_ = c.state.Heartbeat(ctx)
+					case <-ctx.Done():
+						<-done
+						break wait
+					}
+				}
+				tick.Stop()
+			}
+			os.Remove(name)
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		c.o.Log.Warn("Connect client retry", "retry_in", backoff)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, time.Minute)
+	}
+	return nil
+}
