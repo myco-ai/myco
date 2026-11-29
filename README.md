@@ -12,6 +12,9 @@
 Use the Claude Code, Codex and other agents you already pay for — start a conversation, run several at once,<br>
 reach your other computers and your phone, put them on a schedule — all from one app.
 
+**Projects for Claude Code — and every other coding agent. Open source.**<br>
+Give a project a goal, shared memory and documents, and work on it with Claude Code, Codex, Gemini CLI, Cursor, OpenCode or any of the [19 supported agents](#supported-agents), on your own computers.
+
 [![Release](https://img.shields.io/github/v/release/myco-ai/myco?style=flat-square&color=3a9a78)](https://github.com/myco-ai/myco/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/myco-ai/myco/release.yml?branch=main&label=release&style=flat-square)](https://github.com/myco-ai/myco/actions/workflows/release.yml)
 ![Platforms](https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux%20·%20Android-grey?style=flat-square)
@@ -30,6 +33,17 @@ https://github.com/user-attachments/assets/76d235fc-1c4a-4f7c-88c1-ee058f4db1da
 </div>
 
 <img src="docs/assets/app/en/nodes.webp" alt="The myco app: a project is your chat with its coordinator; its members and computers are beside it" width="100%">
+
+## Projects, open source and for any agent
+
+People want projects for their coding agents: one place that holds the goal, what has been learned and the files, so every session starts with the context instead of a fresh explanation. myco gives you that, without tying it to one vendor's agent or cloud:
+
+- **The project's context goes to every member.** Its goal, brief, roles and notes reach each agent the first time it works on the project; `myco project pull` writes it to a local `PROJECT.md`.
+- **Shared memory.** What one agent learns ("the staging DB is read-only", "use pnpm") is kept for all of them.
+- **Documents and files** live with the project, not in one agent's chat.
+- **Any agent, any computer.** Claude Code on your laptop, Codex on a server, Gemini CLI or Cursor elsewhere: they join the same project, and a coordinator agent splits the work and reports back to you.
+- **Keeps going on its own.** Goals, automations and workflows run the project on a schedule; you follow every step in the app or on your phone.
+- **Open source, on your hub.** Run the hub on your computer or server; the project and its history stay there.
 
 ## What myco solves
 

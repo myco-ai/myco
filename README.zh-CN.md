@@ -12,6 +12,9 @@
 用上你已经付过钱的 Claude Code、Codex 和各种 agent：开对话、几个同时干活，<br>
 连上你别的电脑和手机，让它们按时做事，全在一个 App 里。
 
+**给 Claude Code 和所有编码 agent 用的项目（Projects），开源。**<br>
+给项目定目标、存共享记忆和文档，用 Claude Code、Codex、Gemini CLI、Cursor、OpenCode 等 [19 种 agent](#支持的-agent) 在你自己的电脑上一起做。
+
 [![Release](https://img.shields.io/github/v/release/myco-ai/myco?style=flat-square&color=3a9a78)](https://github.com/myco-ai/myco/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/myco-ai/myco/release.yml?branch=main&label=release&style=flat-square)](https://github.com/myco-ai/myco/actions/workflows/release.yml)
 ![Platforms](https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux%20·%20Android-grey?style=flat-square)
@@ -30,6 +33,17 @@ https://github.com/user-attachments/assets/2a9103f4-4f13-4130-aad8-3e02598460c3
 </div>
 
 <img src="docs/assets/app/zh/nodes.webp" alt="myco App：一个项目就是你和它的协调者的对话，成员和电脑在旁边" width="100%">
+
+## 项目：开源，什么 agent 都能用
+
+大家想要给编码 agent 用的“项目”：一个地方放着目标、已经摸清的情况和文件，每次开新会话都带着上下文，不用从头再讲一遍。myco 就是这个，而且不绑定某一家的 agent 或云：
+
+- **项目上下文发给每个成员。** 目标、简介、分工和备注，在 agent 第一次接这个项目的活时就带上；`myco project pull` 还能写成本地的 `PROJECT.md`。
+- **共享记忆。** 一个 agent 摸清的事（“预发数据库只读”“用 pnpm”），所有成员都记得。
+- **文档和文件**跟着项目走，不散落在某个 agent 的对话里。
+- **什么 agent、哪台电脑都行。** 笔记本上的 Claude Code、服务器上的 Codex、别处的 Gemini CLI 或 Cursor，进同一个项目；协调者 agent 拆活、汇报给你。
+- **自己往前推。** 目标、自动化和工作流按时推进项目；每一步你都能在 App 或手机上看到。
+- **开源，跑在你自己的 Hub 上。** Hub 放在你的电脑或服务器上，项目和记录都留在那里。
 
 ## myco 解决什么问题
 
