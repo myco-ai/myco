@@ -428,7 +428,7 @@ export function modelShort(model?: string): string {
  * receives there, or runs in the cloud) decides itself: shown, and where it
  * is switched said. Nothing known, nothing shown.
  */
-export function RunPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Promise<void> }) {
+export function RunPill({ row, onRefresh, onAccess }: { row: AgentRow; onRefresh: () => Promise<void>; onAccess?: () => void }) {
   const ag = row.st.agent;
   const rt = ag.runtime;
   const cli = rt?.cli || ag.binding.harness || "";
@@ -518,12 +518,30 @@ export function RunPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Pr
                   : L("只有管理它的人能在这里切换。", "Only those who manage it can switch it here.")}
               </p>
             )}
+            {onAccess && runner && rt && (
+              <>
+                <div className="run-pill-group">{L("权限", "Access")}</div>
+                <button type="button" role="menuitem" className="run-pill-item run-pill-more" data-testid="run-pill-access"
+                  onClick={() => { setOpen(false); onAccess(); }}>
+                  <span>{accessText(rs?.access || "", rt.access)}</span>
+                  <ChevronRight className="run-pill-chev" aria-hidden />
+                </button>
+              </>
+            )}
             <ErrorText error={error} />
           </div>
         </>
       )}
     </span>
   );
+}
+
+/** "工作区权限（跟随电脑设置）": the access an agent runs with, and whether it
+ *  is its own choice or its computer's. */
+function accessText(chosen: RuntimeAccess | "", inUse?: string): string {
+  if (chosen) return accessLabel(chosen);
+  const used = inUse ? accessLabel(inUse as RuntimeAccess) : L("CLI 默认", "CLI default");
+  return L(E`${used}（跟随电脑设置）`, E`${used} (follows this computer)`);
 }
 
 const ACCESS_SAYS: Record<RuntimeAccess, [string, string]> = {
@@ -541,11 +559,21 @@ const ACCESS_SAYS: Record<RuntimeAccess, [string, string]> = {
  * with its CLI's own default, shown as such, and can be switched too: for
  * Codex that default is a sandbox without network, where myco itself fails.
  */
-export function AccessPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Promise<void> }) {
+export function AccessPill({ row, onRefresh, open: openProp, onOpenChange }: {
+  row: AgentRow; onRefresh: () => Promise<void>;
+  /** (opened from elsewhere too: the model menu's 权限 entry) */
+  open?: boolean; onOpenChange?: (open: boolean) => void;
+}) {
   const ag = row.st.agent;
   const rt = ag.runtime;
   const cli = rt?.cli || ag.binding.harness || "";
-  const [open, setOpen] = useState(false);
+  const [openOwn, setOpenOwn] = useState(false);
+  const open = openProp ?? openOwn;
+  const setOpen = (next: boolean | ((o: boolean) => boolean)) => {
+    const v = typeof next === "function" ? next(open) : next;
+    setOpenOwn(v);
+    onOpenChange?.(v);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [old, setOld] = useState(false);
@@ -594,13 +622,16 @@ export function AccessPill({ row, onRefresh }: { row: AgentRow; onRefresh: () =>
   };
   return (
     <span className="run-pill-wrap">
-      {/* Just its shield: read-only an eye, full access amber; the words
-          in its title (and for screen readers). */}
-      <button type="button" className={cn("run-pill is-icon", editable && "is-editable", pending && "is-pending", shown === "full" && "is-full", !shown && "is-default")} title={title} aria-label={title}
+      {/* Nothing while it follows its computer (as t3code hides the default
+          mode; the model menu's 权限 entry opens this menu). Otherwise just
+          its icon: read-only an eye, full access amber; the words in its
+          title (and for screen readers). A computer that sets no level
+          (its CLI's default) still shows: for Codex that has no network. */}
+      {(chosen || !rt.access) && <button type="button" className={cn("run-pill is-icon", editable && "is-editable", pending && "is-pending", shown === "full" && "is-full", !shown && "is-default")} title={title} aria-label={title}
         aria-expanded={open} onClick={() => setOpen((o) => !o)} onMouseDown={(e) => e.preventDefault()} data-testid="access-pill">
         {shown === "full" ? <ShieldOff className="run-pill-icon" aria-hidden /> : shown === "readonly" ? <Eye className="run-pill-icon" aria-hidden /> : shown === "workspace" ? <ShieldCheck className="run-pill-icon" aria-hidden /> : <Shield className="run-pill-icon" aria-hidden />}
         <span className="app-sr-only">{label}</span>
-      </button>
+      </button>}
       {open && (
         <>
           <span className="run-pill-scrim" onClick={() => setOpen(false)} />

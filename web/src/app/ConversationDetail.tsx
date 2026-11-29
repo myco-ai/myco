@@ -453,6 +453,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const queuedLanded = useRef<Message | null>(null);
   // Files going with the next message (pasted, dropped or picked).
   const att = useAttachments(target.hubId, draftKey);
+  // (the access menu opens from its own icon, or from the model menu while
+  // the icon is hidden: it follows its computer)
+  const [accessOpen, setAccessOpen] = useState(false);
   // Messages put after the running one, while the workspace cannot hold
   // them (older hubs): kept here, like drafts, and sent when the round ends.
   const queueKey = chatQueueKey(target.hubId, target.agent);
@@ -3134,8 +3137,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             <div className="conv-compose-tools">
               <AttachButton onFiles={att.add} disabled={busy} />
               {/* its model and effort, small (RunSettings) */}
-              {!shellMode && !observed && row && <RunPill row={row} onRefresh={async () => { await onRefresh?.(); }} />}
-              {!shellMode && !observed && row && <AccessPill row={row} onRefresh={async () => { await onRefresh?.(); }} />}
+              {!shellMode && !observed && row && <RunPill row={row} onRefresh={async () => { await onRefresh?.(); }} onAccess={() => setAccessOpen(true)} />}
+              {!shellMode && !observed && row && <AccessPill row={row} onRefresh={async () => { await onRefresh?.(); }} open={accessOpen} onOpenChange={setAccessOpen} />}
               {/* its account's tightest quota window (owner only) */}
               {!shellMode && !observed && row && <QuotaPill row={row} now={now} />}
             </div>

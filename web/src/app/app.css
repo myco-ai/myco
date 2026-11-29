@@ -4816,6 +4816,8 @@ html.fp-docked .app-main .sp-side {
 .conv-compose-tools > .run-pill-wrap:has(.run-pill-icon) { flex-shrink: 0; }
 .conv-compose-tools :is(.run-pill, .quota-pill) { min-width: 0; max-width: 100%; }
 .conv-compose-tools .run-pill:not(.is-icon) { max-width: 300px; }
+/* (the access icon hidden while it follows its computer: no gap for it) */
+.conv-compose-tools > .run-pill-wrap:empty { display: none; }
 .conv-compose-bar > :not(.conv-compose-tools):not(.conv-compose-hint) { flex-shrink: 0; }
 @container compose (max-width: 400px) {
   .conv-compose-tools .run-pill-effort { display: none; }
@@ -8467,6 +8469,17 @@ body.is-resizing {
 }
 .run-pill-item.is-on::before {
   content: "✓";
+}
+/* (an entry that opens another menu: the access one from the model's) */
+.run-pill-item.run-pill-more {
+  align-items: center;
+}
+.run-pill-item.run-pill-more > span {
+  flex: 1;
+  min-width: 0;
+}
+.run-pill-item.run-pill-more .run-pill-chev {
+  color: var(--muted);
 }
 .run-pill-efforts {
   display: flex;

@@ -3543,5 +3543,6 @@
   "You can add more any time with New conversation.": "Você pode adicionar mais a qualquer momento com Nova conversa.",
   "Show the conversations column": "Mostrar a coluna de conversas",
   "Fold the conversations column": "Recolher a coluna de conversas",
-  "Out": "Esgotada"
+  "Out": "Esgotada",
+  "{0} (follows this computer)": "{0} (segue este computador)"
 }

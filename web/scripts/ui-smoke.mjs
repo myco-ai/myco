@@ -1019,21 +1019,27 @@ async function runMatrix(browser, size, scheme) {
       await pill.click();
       await page.locator(".sp-home .run-pill-menu").getByRole("menuitemradio", { name: "高", exact: true }).click();
       await page.waitForFunction(() => /高/.test(document.querySelector(".sp-home .conv-compose .run-pill:not([data-testid=access-pill])")?.textContent || ""), null, { timeout: 10_000 });
-      // Its access beside it (what it may touch), switched there by its owner.
+      // Its access: no icon while it follows its computer (as t3code hides
+      // the default mode); the model menu's 权限 entry opens its menu, and a
+      // level of its own shows as an icon beside the model.
       const access = page.locator(".sp-home .conv-compose [data-testid=access-pill]");
-      await access.waitFor({ timeout: 10_000 });
-      if (compactText(await access.textContent()) !== "工作区权限") throw new Error(`输入框旁的权限应是盾牌，名字留给读屏和悬停，实际「${compactText(await access.textContent())}」`);
-      if ((await access.boundingBox()).width > 30) throw new Error(`权限应只是一个图标，实际宽 ${(await access.boundingBox()).width}px`);
-      await access.click();
+      if (await access.count()) throw new Error(`权限跟随电脑设置时不该显示图标，实际有「${compactText(await access.textContent())}」`);
+      await pill.click();
+      const entry = page.locator(".sp-home .run-pill-menu [data-testid=run-pill-access]");
+      await entry.waitFor({ timeout: 5_000 });
+      if (!compactText(await entry.innerText()).includes("工作区（跟随电脑设置）")) throw new Error(`模型菜单里应写着现在的权限，实际「${compactText(await entry.innerText())}」`);
+      await entry.click();
       const accessMenu = page.locator(".sp-home .run-pill-menu");
       await accessMenu.getByRole("menuitemradio", { name: /^只读/ }).waitFor({ timeout: 5_000 });
       await settle(page, 150);
       await shot(page, size, scheme, "composer-access");
       await accessMenu.getByRole("menuitemradio", { name: /^只读/ }).click();
+      await access.waitFor({ timeout: 10_000 });
       await page.waitForFunction(() => /只读/.test(document.querySelector(".sp-home [data-testid=access-pill]")?.textContent || ""), null, { timeout: 10_000 });
+      if ((await access.boundingBox()).width > 30) throw new Error(`权限应只是一个图标，实际宽 ${(await access.boundingBox()).width}px`);
       await access.click();
       await page.locator(".sp-home .run-pill-menu").getByRole("menuitemradio", { name: /^跟随电脑设置/ }).click();
-      await page.waitForFunction(() => /工作区权限/.test(document.querySelector(".sp-home [data-testid=access-pill]")?.textContent || ""), null, { timeout: 10_000 });
+      await access.waitFor({ state: "detached", timeout: 10_000 });
       // In its own session and not said yet: 模型未知, and how it comes to be known.
       if (narrow) await clickVisible(page, page.locator('.sp-strip-face[title="Release (Claude 云端)"]'));
       else await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
@@ -6643,12 +6649,13 @@ async function runMatrix(browser, size, scheme) {
     // A narrow box you write in (a side pane, a small window): the model,
     // access and quota pills give way; the mic and Send never leave the box.
     await step("单聊 · 窄的输入框", async () => {
-      // (the coordinator's box has all three: model, access, quota; with a
-      // long model name, as a provider's can be)
+      // (the coordinator's box: its model and quota, its access hidden while
+      // it follows its computer; with a long model name, as a provider's
+      // can be)
       await go(page, "官网改版", narrow);
       const box = page.locator(".sp-home .conv-compose-box").first();
       await box.waitFor({ timeout: 10_000 });
-      await box.locator(".conv-compose-tools .run-pill .run-pill-icon").first().waitFor({ timeout: 10_000 });
+      await box.locator(".conv-compose-tools .run-pill").first().waitFor({ timeout: 10_000 });
       await box.locator(".conv-compose-tools .quota-pill").first().waitFor({ timeout: 10_000 });
       const model = box.locator(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text").first();
       const modelWas = await model.innerText();
