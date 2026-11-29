@@ -2473,8 +2473,8 @@ const server = http.createServer(async (req, res) => {
     const input = await readBody(req);
     const h = state.hubs.find((h) => h.id === "hub_studio");
     const goal = goalsOf(h).find((g) => g.id === "gol_tests");
-    if (input.reason) { goal.waiting_reason = input.reason; goal.waiting_since = iso(40 * 60); }
-    else { delete goal.waiting_reason; delete goal.waiting_since; }
+    if (input.reason) { goal.waiting_reason = input.reason; goal.waiting_since = iso(40 * 60); goal.next_wake_at = iso(40 * 60); }
+    else { delete goal.waiting_reason; delete goal.waiting_since; goal.next_wake_at = new Date(Date.now() + 12 * 60_000).toISOString(); }
     return send(res, 200, { ok: true });
   }
 
