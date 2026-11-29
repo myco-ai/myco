@@ -250,7 +250,8 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
             {machine.online && !machine.can_spawn && <button type="button" className="app-btn app-btn-small" onClick={() => onImport(`m:${machine.id}`)}>{L("去看看", "See why")}</button>}
           </div>
         )}
-        {here && <LocalAgentLines only={[cli]} hideReady />}
+        {/* (in the box's column, as every notice above it) */}
+        {here && <div className="draft-agents"><LocalAgentLines only={[cli]} hideReady /></div>}
         {!here && ai && (ai.state === "missing" || ai.state === "signed_out") && (
           <div className="draft-note" role="status">{ai.state === "missing"
             ? L(E`「${machine?.name}」上还没装 ${ai.name}`, E`${ai.name} is not installed on “${machine?.name}”`)

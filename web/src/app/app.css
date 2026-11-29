@@ -4491,6 +4491,9 @@ html.fp-docked .app-main .sp-side {
 .vc-bar,
 .conv-compose > .sa-approvals,
 .conv-compose > .app-error-text,
+.conv-compose > .draft-agents,
+.conv-compose > .draft-note,
+.conv-compose > .draft-fix,
 .conv-compose-box {
   max-width: calc(var(--conv-col) - var(--conv-pad) - var(--conv-pad-l));
   margin-left: auto;

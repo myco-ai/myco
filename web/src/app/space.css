@@ -4019,8 +4019,7 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0 auto 8px;
-  max-width: var(--conv-col, 760px);
+  margin-bottom: 8px;
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -4031,4 +4030,6 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .draft-dir-menu .mono { font-size: 12px; }
 .draft-dir-form { display: flex; gap: 6px; padding: 4px 8px; }
 .draft-dir-form .app-input { flex: 1; min-width: 0; height: 28px; font-size: 12px; }
-.draft-fix { margin: 0 auto 10px; max-width: var(--conv-col, 760px); }
+.draft-fix { margin-bottom: 10px; }
+.draft-agents { margin-bottom: 8px; }
+.draft-agents:empty { display: none; }

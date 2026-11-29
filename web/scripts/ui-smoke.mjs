@@ -2430,6 +2430,18 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, draft.locator("[data-testid=draft-cli]"));
       await clickVisible(page, draft.locator(".run-pill-menu").getByRole("menuitemradio", { name: /^Codex/ }));
       if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("选了 Codex 应显示 Codex");
+      // What this computer says about it (not signed in here) sits in the
+      // box's column, its edges on the box's.
+      const agents = draft.locator(".draft-agents");
+      await agents.waitFor({ timeout: 10_000 });
+      const edges = await draft.evaluate((el) => {
+        const a = el.querySelector(".draft-agents").getBoundingClientRect();
+        const b = el.querySelector(".conv-compose-box").getBoundingClientRect();
+        return { al: Math.round(a.left), ar: Math.round(a.right), bl: Math.round(b.left), br: Math.round(b.right) };
+      });
+      if (Math.abs(edges.al - edges.bl) > 1 || Math.abs(edges.ar - edges.br) > 1) throw new Error(`草稿里电脑上 AI 的提示应和输入框对齐，提示 ${edges.al}–${edges.ar}，输入框 ${edges.bl}–${edges.br}`);
+      await settle(page, 150);
+      await shot(page, size, scheme, "draft-agent-note");
       await input.fill("检查一下首页在手机上的样式");
       await input.press("Enter");
       await draft.waitFor({ state: "detached", timeout: 30_000 });
