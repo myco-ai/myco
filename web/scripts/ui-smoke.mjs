@@ -46,6 +46,8 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",impo
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
+// (the hub's goal messages read as the App's cards: their parser, on its own)
+execFileSync(process.execPath,[fileURLToPath(new URL("./goal-text.test.mjs",import.meta.url))],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 const pageRouteScript = ts.transpileModule(await readFile(appsPath("templates", "src", "_lib", "page-route.ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^export /gm,"") + "\nwindow.__routeModule={subscribeAppRoute};";

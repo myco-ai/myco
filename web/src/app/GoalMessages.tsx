@@ -3,6 +3,7 @@ import { ChevronDown, Target } from "lucide-react";
 import { goalOutcomeWords, goalWaitingWords } from "@/app/Goals";
 import { L, E, locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import type { GoalNote, GoalTurn } from "@/app/goalText";
 
 /*
  * What a goal says in its chat (internal/app/goals.go), read as itself
@@ -31,31 +32,6 @@ import { cn } from "@/lib/utils";
  * (the workflow cards' look), a grey head line with the round, then what
  * matters in the App's language; the agent's instructions folded.
  */
-export type GoalTurn = {
-  id: string; round: number; max: number;
-  objective: string; doneWhen: string; deadline: string;
-  previous: string; next: string; rest: string;
-};
-export type GoalNote = {
-  id: string; state: string; objective: string; round: number; max: number;
-  progress: string; next: string; reason: string; waiting: string;
-};
-
-const TURN = /^Goal turn (\d+)\/(\d+) · (\S+)\nREAD-ONLY OBJECTIVE: ([\s\S]*?)\nDONE WHEN: ([\s\S]*?)\nDeadline: (\S*)\nPrevious summary: ([\s\S]*?)\nNext step: ([\s\S]*?)\n(Advance this goal[\s\S]*)$/;
-const NOTE = /^Goal (\S+): (\w+)\nObjective: ([\s\S]*?)\nRounds: (\d+)\/(\d+)\nProgress: ([\s\S]*?)\nNext step: ([\s\S]*?)\nReason: ([\s\S]*?)(?:\nWaiting: ([\s\S]*?))?(?:\n请决定下一步怎么做[\s\S]*)?$/;
-
-export function parseGoalTurn(body: string): GoalTurn | null {
-  const m = TURN.exec(body.trim());
-  if (!m) return null;
-  return { round: +m[1], max: +m[2], id: m[3], objective: m[4].trim(), doneWhen: m[5].trim(), deadline: m[6], previous: m[7].trim(), next: m[8].trim(), rest: m[9].trim() };
-}
-
-export function parseGoalNote(body: string): GoalNote | null {
-  const m = NOTE.exec(body.trim());
-  if (!m) return null;
-  return { id: m[1], state: m[2], objective: m[3].trim(), round: +m[4], max: +m[5], progress: m[6].trim(), next: m[7].trim(), reason: m[8].trim(), waiting: (m[9] || "").trim() };
-}
-
 const at = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });

@@ -53,7 +53,8 @@ import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pi
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
-import { GoalNoteCard, GoalTurnCard, parseGoalNote, parseGoalTurn } from "@/app/GoalMessages";
+import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
+import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
 import { useContextMenu, type MenuItem } from "@/app/ContextMenu";
 import { isPicture } from "@/app/attachments";
 
