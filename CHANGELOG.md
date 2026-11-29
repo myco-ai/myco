@@ -4,21 +4,42 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.17
+## v0.23.18
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Hub: ` Retain quotas when correcting legacy cloud CLI labels ` (a851b1b3)
-- CLI: ` Avoid redundant session reports with partial metadata ` (d396b8f2)
-- CLI, Hub: ` Preserve cloud session quotas across inbox waits ` (456bf171)
+- App: ` App: nothing asks a workspace once it is removed ` (2c95f7c0)
+- App: ` App: quota tags in the conversation list end at one edge ` (59230373)
+- App: ` App: steadier draft and dialog; a project's draft takes the whole right side ` (31868f91)
+- Android: ` Add Android speech input and safe USB installation helper ` (431839fe)
+- App: ` Give composer model names priority over shortcut hints ` (66baa066)
+- App: ` App: a project's draft is a pane beside the coordinator; all AIs and cloud AIs in the draft ` (a2cec2d2)
+- App: ` App: 新建会话 opens a draft; the session starts with the first message ` (a784c6d0)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- Hub：` Retain quotas when correcting legacy cloud CLI labels ` (a851b1b3)
-- 命令行：` Avoid redundant session reports with partial metadata ` (d396b8f2)
-- 命令行、Hub：` Preserve cloud session quotas across inbox waits ` (456bf171)
+- 桌面应用：` App: nothing asks a workspace once it is removed ` (2c95f7c0)
+- 桌面应用：` App: quota tags in the conversation list end at one edge ` (59230373)
+- 桌面应用：` App: steadier draft and dialog; a project's draft takes the whole right side ` (31868f91)
+- 安卓客户端：` Add Android speech input and safe USB installation helper ` (431839fe)
+- 桌面应用：` Give composer model names priority over shortcut hints ` (66baa066)
+- 桌面应用：` App: a project's draft is a pane beside the coordinator; all AIs and cloud AIs in the draft ` (a2cec2d2)
+- 桌面应用：` App: 新建会话 opens a draft; the session starts with the first message ` (a784c6d0)
 
-https://github.com/myco-ai/myco/compare/f8ee7c99a520f50e9de42c618047326554f95b43...a851b1b32b41ca3eba4aabcd8d24b333bc871f9e
+https://github.com/myco-ai/myco/compare/a851b1b32b41ca3eba4aabcd8d24b333bc871f9e...2c95f7c03dc4c855b3d3b937c1fa6fc955ccbca3
+
+## v0.23.17
+
+
+- Hub: correcting a legacy cloud session’s CLI label keeps its stored quota when the account, provider, host and underlying CLI family remain the same.
+- CLI: inbox wait skips a session runtime report when its visible account, CLI, model, effort and their sources match the previous values.
+- Hub: metadata-only runtime reports during inbox waits retain stored quota when account identity, provider, host and CLI family have not changed; valid windows remain available to the account owner.
+
+**中文**
+
+- Hub：旧版云端会话修正 CLI 标记时，只要账户、提供方、主机和实际 CLI 类别未变，已存储的额度数据就会保留。
+- 命令行：收件箱等待时，若会话可见的账户、CLI、模型、推理强度及其来源都与先前一致，就会跳过重复的运行信息上报。
+- Hub：收件箱等待期间仅更新运行信息时，若账户身份、提供方、主机和 CLI 类别未变，已存储的额度会保留；账户所有者仍可查看有效的额度窗口。
 
 ## v0.23.16
 
