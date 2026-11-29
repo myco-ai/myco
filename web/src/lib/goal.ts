@@ -23,6 +23,8 @@ export interface Goal {
   last_summary?: string;
   next_step?: string;
   next_wake_at?: string;
+  waiting_reason?: string;
+  waiting_since?: string;
   state: "active" | "paused" | "achieved" | "abandoned" | "expired" | "stopped";
   started_at: string;
   ended_at?: string;

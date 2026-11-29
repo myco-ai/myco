@@ -82,13 +82,13 @@ func (r *GoalRepo) Mutate(ctx context.Context, id string, fn domain.GoalMutation
 			return nil, nil, e
 		}
 	}
-	var n int
-	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE to_agent=? AND status IN ('delivered','acked')`, g.Goal.Agent).Scan(&n)
+	var work domain.GoalWork
+	e = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(status IN ('delivered','acked')),0), COALESCE(SUM(status='queued'),0) FROM messages WHERE to_agent=? AND type='task' AND status IN ('queued','delivered','acked')`, g.Goal.Agent).Scan(&work.OpenTasks, &work.QueuedTasks)
 	if e != nil {
 		return nil, nil, internal(e)
 	}
 	before := goalJSON(g)
-	created, e := fn(g, m, n > 0)
+	created, e := fn(g, m, work)
 	if e != nil {
 		return nil, nil, e
 	}
