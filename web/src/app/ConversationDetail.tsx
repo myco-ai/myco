@@ -16,6 +16,7 @@ import { runnerQueueText, waitsOnLimit } from "@/app/RunnerQueue";
 import { RaiseLimit, ownsMachine } from "@/app/Concurrency";
 import { TraceView, type PlanItem } from "@/app/TraceView";
 import { AskCard } from "@/app/AskCard";
+import { currentWorkStatus } from "@/app/run-state";
 import { WorkingLine } from "@/app/Working";
 import { AccessPill, RunPill } from "@/app/RunSettings";
 import { QuotaPill } from "@/app/QuotaTag";
@@ -791,7 +792,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     void setHidden(target.hubId, [m.id], true).catch((e) => { setUndo(null); setSendError(e); });
   };
   // What each run's trace says (TraceView's pausedRun): stopped (turn over,
-  // set aside, silent) or at work. Not known until its trace is read.
+  // set aside) or at work. Not known until its trace is read.
   // Kept while the App is open (knownActivity): back in a chat, a task that
   // was at work a moment ago is not shown as quiet (可能卡住) for the second
   // its trace takes to be read again.
@@ -1417,7 +1418,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       queued: task.status !== "acked",
       behind: open.filter((m) => m !== task && m.to === task.to).length,
       // what it last said about this task, else what it says it is doing
-      status: said?.length ? said[said.length - 1].body.split("\n")[0] : rowOf(task.to)?.st.agent.status_text,
+      status: currentWorkStatus(task, said || [], rowOf(task.to)?.st.agent, now),
     };
   })();
 
@@ -2565,7 +2566,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             <TraceView hubId={target.hubId} task={t} cli={rowOf(t.to)?.st.agent.runtime?.cli} onStatus={live ? onTraceStatus : undefined} onGrow={followBottom} onPlan={onPlan}
               answered={answerOf.has(t.id)} quiet={!live || (t.id !== liveId && also?.id !== liveId)} footed={live && (t.id === liveId || also?.id === liveId) && liveFoot}
               onPaused={live ? onPaused : undefined} onActivity={live ? onActivity : undefined}
-              from={w.from} until={w.until} said={said.length ? said : undefined}
+              from={w.from} until={w.until} said={said.length ? said : undefined} activityReports={progressOf.get(t.id)}
               borrow={also ? { ids: [also.id], since: w.from } : undefined}
               answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={also ? [also] : undefined} />
           );
@@ -2574,7 +2575,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           <>
             {/* (its run stays: what it did and said; the line about being
                 stuck goes under it) */}
-            <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
+            <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
           answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={othersIn(m.id)} />
             {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
             <span className="dot pending" aria-hidden />
@@ -2940,14 +2941,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               // it is doing, or a word); the clock from the latest thing in
               // the chat.
               const by = liveRun.to;
-              const newest = (pred: (m: Message) => boolean) => (shown || []).filter(pred).reduce<Message | null>((x, m) => (!x || m.created_at > x.created_at ? m : x), null);
-              const said = newest((m) => m.type === "progress" && m.from === by);
-              const answered = newest((m) => (m.type === "reply" || m.type === "event") && m.from === by);
-              const status = said && (!answered || said.created_at > answered.created_at) ? said.body.split("\n")[0]
-                : rowOf(by)?.st.agent.status_text || undefined;
               const since = [liveRun.created_at, ...(runSteers.get(liveRun.id) || []).map((x) => x.created_at),
                 ...(visible || []).filter((m) => m.type !== "progress").map((m) => m.created_at)]
                 .reduce((a, c) => (new Date(c).getTime() > new Date(a).getTime() ? c : a));
+              const reports = [liveRun.id, ...(borrowOf.get(liveRun.id)?.ids || [])].flatMap((id) => progressOf.get(id) || []);
+              const status = currentWorkStatus(liveRun, reports, rowOf(by)?.st.agent, now, since);
               return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} side="left" />;
             })()}
             {working && footLive && (

@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+
+const built = await build({ entryPoints: [new URL("../src/app/run-state.ts", import.meta.url).pathname], bundle: true, write: false, format: "esm" });
+const { pausedRun, currentWorkStatus } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+const now = Date.UTC(2026, 10, 29);
+const iso = (age) => new Date(now - age).toISOString();
+const task = { id: "task", status: "acked", created_at: iso(300_000), updated_at: iso(300_000) };
+const event = (kind, age, input) => ({ seq: 1, at: iso(age), data: { kind, input } });
+const report = (age, body = "Current work") => ({ created_at: iso(age), body });
+
+// No new output is not an execution-state signal, including a slow model or
+// a progress-only agent. These failed under the old two-minute heuristic.
+for (const kind of ["text", "thinking", "delta", "tool", "tool_result"]) {
+  assert.equal(pausedRun([event(kind, 180_000, "make test")], task, [], now), false, kind);
+}
+assert.equal(pausedRun([], task, [report(180_000)], now), false, "quiet progress does not stop execution");
+assert.equal(pausedRun([], task, [], now), false, "accepted task without trace");
+for (const kind of ["usage", "turn_end"]) {
+  assert.equal(pausedRun([event(kind, 5_000)], task, [], now), false, "answer handover grace");
+  assert.equal(pausedRun([event(kind, 20_000)], task, [], now), true, "explicit end still stops");
+  assert.equal(pausedRun([event(kind, 20_000)], task, [report(1_000)], now), false, "new progress resumes");
+}
+assert.equal(pausedRun([event("turn_end", 30_000), event("tool", 20_000, "make test")], task, [], now), false, "new execution after prior turn");
+assert.equal(pausedRun([event("turn_end", 30_000), event("tool", 20_000, "myco inbox wait")], task, [], now), true, "inbox upkeep stays paused");
+const held = { ...task, status: "held", updated_at: iso(10_000) };
+assert.equal(pausedRun([], held, [report(1_000)], now), true, "held progress alone does not resume");
+assert.equal(pausedRun([event("tool", 1_000, "myco message progress --body waiting")], held, [], now), true);
+assert.equal(pausedRun([event("tool", 1_000, "make test")], held, [], now), false);
+
+const agent = (age, text = "Session work") => ({ status_at: iso(age), status_text: text });
+assert.equal(currentWorkStatus(task, [], agent(3600_000), now), undefined, "hour-old session status");
+assert.equal(currentWorkStatus(task, [], agent(301_000), now), undefined, "status from an earlier task");
+assert.equal(currentWorkStatus({ ...task, created_at: iso(30_000) }, [], agent(40_000), now), undefined, "recent status still belongs to an earlier task");
+assert.equal(currentWorkStatus(task, [], { status_text: "undated" }, now), undefined);
+assert.equal(currentWorkStatus(task, [report(180_000)], agent(3600_000), now), undefined, "expired progress becomes generic work");
+assert.equal(currentWorkStatus(task, [report(30_000, "Latest\nDetails"), report(50_000, "Earlier")], agent(40_000), now), "Latest");
+assert.equal(currentWorkStatus(task, [report(30_000)], agent(1_000), now), "Session work", "newer session observation supersedes older progress");
+assert.equal(currentWorkStatus(task, [report(30_000)], agent(40_000), now, iso(10_000)), undefined, "a later supplement starts a new caption window");
+assert.equal(currentWorkStatus(task, [report(1_000)], agent(3600_000), now, iso(10_000)), "Current work");
+assert.equal(currentWorkStatus(task, [], agent(-60_000), now), undefined, "invalid future timestamps");
+console.log("Run lifecycle and caption freshness regressions passed");

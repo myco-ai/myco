@@ -42,6 +42,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
 
+execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -3743,6 +3744,87 @@ async function runMatrix(browser, size, scheme) {
       await page.waitForTimeout(2500);
       if (await page.locator(".conv-detail [data-testid=plan-bar]").count()) throw new Error("关掉的计划不该再置顶回来");
       await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
+    // Execution survives quiet output and presentation cuts. Captions must
+    // come from this task and remain fresh, never from a previous release.
+    await step("单聊 · 运行提示持续且状态不过期", async () => {
+      const base = Date.now();
+      const stamp = (age) => new Date(base - age).toISOString();
+      const tid = `loading-${size.width}-${scheme}`;
+      let phase = "inline", freshStatus = false, endedAt = "";
+      const task = { id: tid, thread_id: tid, from: "@console:alice-mac", to: "review-cloud", type: "task", status: "acked",
+        body: "核对最新下载链接", created_at: stamp(300_000), updated_at: stamp(1_000), active_at: stamp(1_000) };
+      const note = { ...task, id: `${tid}-note`, from: "review-cloud", to: task.from, type: "note", status: "done", body: "后台检查仍在继续", created_at: stamp(150_000) };
+      const progress = { ...note, id: `${tid}-progress`, type: "progress", reply_to: tid, body: "正在核对最新的校验和", created_at: stamp(1_000) };
+      const old = { ...progress, id: `${tid}-old`, body: "旧任务的过时状态", created_at: stamp(180_000) };
+      const newer = { ...task, id: `${tid}-newer`, status: "done", body: "另一件已完成的小事", created_at: stamp(120_000) };
+      const answer = { ...note, id: `${tid}-answer`, reply_to: newer.id, type: "reply", body: "另一件已完成", created_at: stamp(90_000) };
+      const polls = /\/app\/hubs\/hub_studio\/exchanges(\?|$)/;
+      const trace = `**/app/hubs/hub_studio/messages/${tid}*/trace*`;
+      const overview = /\/app\/overview(\?|$)/;
+      const messages = async (route) => {
+        const q = new URL(route.request().url()).searchParams;
+        const pair = [q.get("a"), q.get("b")];
+        const owner = pair.find((x) => x?.startsWith("@console:"));
+        if (!pair.includes("review-cloud") || !owner) return route.continue();
+        task.from = newer.from = owner;
+        note.to = progress.to = old.to = answer.to = owner;
+        const list = [task];
+        if (phase === "split") list.push(newer, answer);
+        else if (phase !== "inline") list.push(old, note);
+        if (phase === "fresh") list.push(progress);
+        return route.fulfill({ json: { messages: list.sort((a, b) => b.created_at.localeCompare(a.created_at)), more: false } });
+      };
+      const traces = async (route) => {
+        if (!new URL(route.request().url()).pathname.endsWith(`/messages/${tid}/trace`)) return route.fulfill({ json: { message: newer.id, status: "done", events: [] } });
+        const events = [{ seq: 1, kind: "step", at: stamp(180_000), data: { kind: "text", text: "检查请求已发出" } }];
+        if (phase === "split") events.push(
+          { seq: 2, kind: "step", at: stamp(170_000), data: { kind: "turn_end" } },
+          { seq: 3, kind: "step", at: stamp(60_000), data: { kind: "tool", tool: "Bash", id: "resumed", input: "make test" } });
+        if (phase === "ended") events.push({ seq: 4, kind: "step", at: endedAt, data: { kind: "turn_end" } });
+        return route.fulfill({ json: { message: tid, status: "acked", events } });
+      };
+      const status = async (route) => {
+        const response = await route.fetch(); const json = await response.json();
+        for (const hub of json.hubs || []) for (const st of hub.overview?.agents || []) if (st.agent.name === "review-cloud") {
+          st.agent.status_text = freshStatus ? "刚刚报告的当前工作" : "旧版本很久之前已发布";
+          st.agent.status_at = freshStatus ? stamp(1_000) : stamp(3600_000);
+        }
+        await route.fulfill({ response, json });
+      };
+      await page.route(polls, messages); await page.route(trace, traces); await page.route(overview, status);
+      try {
+        await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+        await page.locator(`[data-msg="${tid}"]`).waitFor({ timeout: 15_000 });
+        // Let trace lifecycle feedback propagate: the old heuristic removes it.
+        await page.waitForTimeout(2500);
+        if (await page.locator(".conv-detail .work-sprite").count() !== 1) throw Error("静默三分钟但仍执行时应有且仅有一个 loading");
+        phase = "foot";
+        await page.locator(`[data-msg="${note.id}"]`).waitFor({ timeout: 15_000 });
+        const line = page.locator(".conv-detail .work-line");
+        await line.waitFor({ timeout: 10_000 });
+        if (/旧版本|过时状态/.test(await line.innerText())) throw Error("不能把过时进展或长期状态当作当前工作");
+        await shot(page, size, scheme, "chat-working-no-stale-caption");
+        freshStatus = true;
+        await page.waitForFunction(() => document.querySelector(".conv-detail .work-line")?.textContent.includes("刚刚报告的当前工作"), null, { timeout: 15_000 });
+        phase = "fresh";
+        await page.waitForFunction(() => document.querySelector(".conv-detail .work-line")?.textContent.includes("正在核对最新的校验和"), null, { timeout: 15_000 });
+        await shot(page, size, scheme, "chat-working-current-caption");
+        // Close and reopen so all independently numbered trace windows start
+        // from sequence zero, as when returning to a long conversation.
+        await clickVisible(page, page.locator(".conv-head button").first());
+        phase = "split";
+        await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+        await page.locator(`[data-msg="${answer.id}"]`).waitFor({ timeout: 15_000 });
+        await page.waitForTimeout(2500);
+        if (await page.locator(".conv-detail .work-sprite").count() !== 1) throw Error("旧任务在较新回复后继续执行时，不能用被裁切的历史过程判定暂停");
+        phase = "ended"; endedAt = new Date().toISOString();
+        await page.waitForFunction(() => !document.querySelector(".conv-detail .work-sprite"), null, { timeout: 20_000 });
+      } finally {
+        await page.unroute(polls, messages); await page.unroute(trace, traces); await page.unroute(overview, status);
+        await clickVisible(page, page.locator(".conv-head button").first());
+      }
     });
 
     // A poor network: the chat's polls get no answer. After a few polls

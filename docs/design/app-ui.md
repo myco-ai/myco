@@ -727,3 +727,15 @@ isolated Chinese/English 2x captures with the shared note scrolled into view.
 A shared usage observation must not hide this agent's sign-in problem: the
 composer pill, like the member tag, prioritizes “Sign in again” / “需重新登录”
 while keeping the shared windows available in its details.
+
+### Chat running indicator and current captions
+
+An accepted task does not stop working merely because its output is quiet.
+Stop its loading only on an explicit end, hold, question or task completion;
+retain the existing offline/stale-task and runner-queue explanations. Determine
+execution from the complete trace, even when history is split at a supplement
+or a later task. Captions use only current-task progress or a session status
+written since this task/continuation began, and expire after two minutes. With
+no fresh caption, keep the ordinary animated working verb. Smoke: “单聊 ·
+运行提示持续且状态不过期”, both widths and themes, covers quiet output,
+expired captions, updates, split history and explicit turn end.

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { recall, remember } from "@/lib/memo";
 import { L, locale, E } from "@/lib/i18n";
 import { Elapsed, Mushroom, useVerb } from "@/app/Working";
+import { pausedRun, isChore } from "@/app/run-state";
 import { useReportsOnly } from "@/app/quietRuns";
 import { TranslatableBody } from "@/app/translate";
 import { MessageContent, filesBelow, filesFor } from "@/app/Markdown";
@@ -93,76 +94,6 @@ function rowsOf(events: TraceEvent[]): { rows: Row[]; usage?: TraceStep } {
     }
   }
   return { rows, usage };
-}
-
-/** How long a run may be silent after it said something before it counts
- *  as stopped (a session with no turn_end: an older myco following it). */
-const QUIET_AFTER_SAY_MS = 120_000;
-/** A run that just ended (usage, turn_end) on a task still open: its
- *  answer is usually a second or two behind (the runner sends it after the
- *  run). It stays at work this long, so the loading hands over to the
- *  answer instead of vanishing first. */
-const ANSWER_ON_ITS_WAY_MS = 10_000;
-
-/** Whether a run still open has stopped, not at work: its session ended
- *  its turn (turn_end is its latest step) or its run (usage), it was put
- *  aside (held) and
- *  nothing came after, or what it did last was say something and it has
- *  been silent since. A command still running is at work however long. */
-export function pausedRun(events: TraceEvent[], task: Message, reports: Message[], now: number): boolean {
-  const lastAt = (iso?: string) => (iso ? new Date(iso).getTime() || 0 : 0);
-  const ev = events[events.length - 1];
-  const report = reports[reports.length - 1];
-  const activeAt = Math.max(lastAt(ev?.at), lastAt(report?.created_at));
-  // Its run over (usage ends a runner's run: the answer is on its way),
-  // a while ago: just now, it is still on it (see ANSWER_ON_ITS_WAY_MS).
-  if (ev?.data.kind === "usage" && lastAt(report?.created_at) <= lastAt(ev.at)) return now - lastAt(ev.at) > ANSWER_ON_ITS_WAY_MS;
-  // Its turn over, and not at work since: after a turn ends, only a step
-  // that does something (not a chore, not only words) or a new report says
-  // it is at it again.
-  let end = -1;
-  for (let k = events.length - 1; k >= 0; k--) if (events[k].data.kind === "turn_end") { end = k; break; }
-  if (end >= 0 && lastAt(report?.created_at) <= lastAt(events[end].at)
-    && !events.slice(end + 1).some((e) => e.data.kind === "tool" && !isChore(e.data.input))) return now - lastAt(events[end].at) > ANSWER_ON_ITS_WAY_MS;
-  // Set aside (held): waiting, until a step after it was held does some
-  // work. What it says it waits for (a progress), the work it hands out,
-  // the hold itself: none of these (an agent holds, then says so).
-  if (task.status === "held") {
-    const heldAt = lastAt(task.updated_at);
-    return !events.some((e) => lastAt(e.at) > heldAt && e.data.kind === "tool" && !isWaitStep(e.data.input));
-  }
-  if (!activeAt) return false;
-  const said = !ev || ev.data.kind === "text" || ev.data.kind === "thinking" || lastAt(report?.created_at) > lastAt(ev.at);
-  return said && now - activeAt > QUIET_AFTER_SAY_MS;
-}
-
-/** A command that only keeps a session listening (myco inbox wait/pull,
- *  myco message ack/done/release, a cd before them): not work on a task.
- *  (The same as the CLI's isChore, trace_chores.go.) */
-export function isChore(input = ""): boolean {
-  return onlyMyco(input, /^myco\s+(?:inbox\s+(?:wait|pull)|message\s+(?:ack|done|release))(?:\s|$)/);
-}
-
-/** A command that only says where things stand or hands work out (myco
- *  message hold/progress/send/ask/answer, or a chore): not work on the task
- *  itself. After a task was set aside (held), such steps do not make it at
- *  work again: the skill has an agent hold and then say what it waits for. */
-export function isWaitStep(input = ""): boolean {
-  return isChore(input) || onlyMyco(input, /^myco\s+(?:message\s+(?:hold|progress|send|ask|answer|ack|done|release)|inbox\s+(?:wait|pull))(?:\s|$)/);
-}
-
-// Every part of the command (a cd before it aside) is one the pattern takes.
-function onlyMyco(input: string, pattern: RegExp): boolean {
-  const cmd = input.trim().replace(/^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+/, "").trim().replace(/^["']+|["']+$/g, "");
-  if (!cmd) return false;
-  let seen = false;
-  for (const part of cmd.split(/&&|\|\||;|\n/)) {
-    const p = part.split("|")[0].trim();
-    if (!p || /^cd(?:\s|$)/.test(p)) continue;
-    if (pattern.test(p)) { seen = true; continue; }
-    return false;
-  }
-  return seen;
 }
 
 /** Leaves out the turns a session that receives in its conversation woke
@@ -324,7 +255,7 @@ function useNear(): [(el: Element | null) => void, boolean] {
   return [ref, near];
 }
 
-export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaused, onActivity, from, until, borrow, said, steers, onUsage, answers, canAnswer, onAnswer, others, cli, onStatus, queueText, queueAction, onPlan }: {
+export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaused, onActivity, from, until, borrow, said, steers, onUsage, answers, canAnswer, onAnswer, others, cli, onStatus, queueText, queueAction, onPlan, activityReports }: {
   hubId: string; task: Message; onGrow?: () => void;
   /** told the plan this run is working through (and when it was written),
    *  for the bar at the top of the chat (PlanBar); null when it has none */
@@ -334,6 +265,8 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
   /** beside queueText: e.g. raise the computer's limit (its owner) */
   queueAction?: React.ReactNode;
   onStatus?: (taskId: string, status: string) => void;
+  /** Uncut progress, used for lifecycle even when this trace shows an older part. */
+  activityReports?: Message[];
   /** where the finished run's time, tokens and cost go (next to the
    *  answer's time and copy); without it they end the run */
   onUsage?: (taskId: string, line: string) => void;
@@ -549,7 +482,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
   }, [hubId, task.id, running, gone, onStatus, wanted]);
   // While nothing says what it is doing: a playful verb (the pixel mushroom
   // is at work).
-  // Stopped (its turn over, set aside, or silent after it spoke): no
+  // Stopped (its turn over or set aside): no
   // loading, a still line saying what it waits for. Checked as time passes.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -558,7 +491,10 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
     const t = window.setInterval(() => setNow(Date.now()), 5_000);
     return () => window.clearInterval(t);
   }, [running]);
-  const paused = running && !asking && !gone && pausedRun(events || [], task, said || [], now);
+  // Display windows end at a supplement or a later task; execution does not.
+  const activityEvents = useMemo(() => extra.length
+    ? [...(ownEvents || []), ...extra].sort((a, b) => msOf(a.at) - msOf(b.at)) : ownEvents || [], [ownEvents, extra]);
+  const paused = running && !asking && !gone && pausedRun(activityEvents, task, activityReports || said || [], now);
   useEffect(() => { onPaused?.(task.id, paused); }, [onPaused, task.id, paused]);
   useEffect(() => {
     if (!onActivity || !running || !ownEvents) return;
