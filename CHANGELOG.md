@@ -4,6 +4,18 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.23.22
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App, Runner: ` Detect official agent CLIs and use native Antigravity and Kiro ACP ` (fbd45bbc)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用、任务执行器：` Detect official agent CLIs and use native Antigravity and Kiro ACP ` (fbd45bbc)
+
+https://github.com/myco-ai/myco/compare/d556e8fdcf66d874574de530e205e46da4ab0c3e...fbd45bbc2068c8710a2dd42d4535cdf1b629ae63
+
 ## v0.23.21
 
 Brief release notes, generated from commit titles. Formal notes will follow.
