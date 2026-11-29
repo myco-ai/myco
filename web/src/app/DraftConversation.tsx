@@ -8,6 +8,7 @@ import { machinesOfHub, thisComputerId } from "@/app/nodes";
 import { COMMON_CLIS, NEW_CLIS, addToProject, autoFolder, insideDirs, shortDir, usedFolders } from "@/app/AddToProject";
 import { LocalAgentLines } from "@/app/LocalAgents";
 import { askable, cachedMachineInfo, fetchMachineInfo } from "@/app/machineInfoCache";
+import { knownLocalSessions, loadLocalSessions } from "@/app/localSessions";
 import { machineMakesFolders } from "@/app/hubVersion";
 import { AttachButton, AttachList, dropFiles, pastedFiles, useAttachments } from "@/app/attach";
 import { useAutoGrow } from "@/app/autogrow";
@@ -139,11 +140,10 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
   }, [info]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // This computer's recent sessions not brought in yet: said once, quietly.
-  const [recent, setRecent] = useState<LocalSession[] | null>(null);
+  const [recent, setRecent] = useState<LocalSession[] | null>(() => knownLocalSessions()?.filter((s) => !s.joined) || null);
   useEffect(() => {
-    if (!here) return;
-    appApi.localSessions().then((r) => setRecent(r.sessions.filter((s) => !s.joined))).catch(() => setRecent(null));
-  }, [here]);
+    loadLocalSessions().then((list) => setRecent(list.filter((s) => !s.joined))).catch(() => undefined);
+  }, []);
 
   const blocked = !machine ? L("这个工作区还没有能开会话的电脑。", "This workspace has no computer to start a session on yet.")
     : !machine.online ? L(E`「${machine.name}」现在不在线。`, E`“${machine.name}” is away.`)
@@ -228,16 +228,17 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
               </span>
               <ChevronRight className="draft-tip-go" aria-hidden />
             </button>
-            {here && recentCount > 0 && (
-              <button type="button" className="draft-tip" onClick={() => onImport()} data-testid="draft-recent">
-                <Laptop className="draft-tip-icon" aria-hidden />
-                <span className="draft-tip-text">
-                  <b>{L("接入这台电脑上已有的会话", "Bring in a session on this computer")}</b>
-                  <span>{L(E`最近有 ${recentCount > 99 ? "99+" : String(recentCount)} 个 Claude Code、Codex 会话还没接进来`, E`${recentCount > 99 ? "99+" : String(recentCount)} recent Claude Code and Codex sessions aren't in yet`)}</span>
-                </span>
-                <ChevronRight className="draft-tip-go" aria-hidden />
-              </button>
-            )}
+            {/* (always there, so nothing moves when the count comes) */}
+            <button type="button" className="draft-tip" onClick={() => onImport()} data-testid="draft-recent">
+              <Laptop className="draft-tip-icon" aria-hidden />
+              <span className="draft-tip-text">
+                <b>{L("接入这台电脑上已有的会话", "Bring in a session on this computer")}</b>
+                <span>{recentCount > 0
+                  ? L(E`最近有 ${recentCount > 99 ? "99+" : String(recentCount)} 个 Claude Code、Codex 会话还没接进来`, E`${recentCount > 99 ? "99+" : String(recentCount)} recent Claude Code and Codex sessions aren't in yet`)
+                  : L("Claude Code、Codex 里已经在聊的，接进来接着用", "Claude Code and Codex sessions you already have, brought in as they are")}</span>
+              </span>
+              <ChevronRight className="draft-tip-go" aria-hidden />
+            </button>
           </div>
         </div>
       </div>

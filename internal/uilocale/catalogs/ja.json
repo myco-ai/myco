@@ -3585,5 +3585,6 @@
   "Bring in AIs from the cloud": "クラウドの AI も取り込む",
   "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… send it one sentence and it joins by itself": "claude.ai、Grok、Muse、OpenAI Dots、Claude Duet…一文を送るだけで自分で参加します",
   "Bring in a session on this computer": "このコンピュータの既存の会話を取り込む",
-  "{0} recent Claude Code and Codex sessions aren't in yet": "最近の Claude Code・Codex の会話が {0} 件、まだ取り込まれていません"
+  "{0} recent Claude Code and Codex sessions aren't in yet": "最近の Claude Code・Codex の会話が {0} 件、まだ取り込まれていません",
+  "Claude Code and Codex sessions you already have, brought in as they are": "すでにある Claude Code・Codex の会話を、そのまま取り込みます"
 }

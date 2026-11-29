@@ -3585,5 +3585,6 @@
   "Bring in AIs from the cloud": "클라우드의 AI도 가져오기",
   "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… send it one sentence and it joins by itself": "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… 한 문장만 보내면 스스로 참여합니다",
   "Bring in a session on this computer": "이 컴퓨터의 기존 대화 가져오기",
-  "{0} recent Claude Code and Codex sessions aren't in yet": "최근 Claude Code·Codex 대화 {0}개를 아직 가져오지 않았습니다"
+  "{0} recent Claude Code and Codex sessions aren't in yet": "최근 Claude Code·Codex 대화 {0}개를 아직 가져오지 않았습니다",
+  "Claude Code and Codex sessions you already have, brought in as they are": "이미 있는 Claude Code·Codex 대화를 그대로 가져옵니다"
 }

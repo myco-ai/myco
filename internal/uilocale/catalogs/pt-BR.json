@@ -3585,5 +3585,6 @@
   "Bring in AIs from the cloud": "Traga também IAs da nuvem",
   "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… send it one sentence and it joins by itself": "claude.ai, Grok, Muse, OpenAI Dots, Claude Duet… envie uma frase e ela entra sozinha",
   "Bring in a session on this computer": "Trazer uma conversa deste computador",
-  "{0} recent Claude Code and Codex sessions aren't in yet": "{0} conversas recentes do Claude Code e do Codex ainda não estão aqui"
+  "{0} recent Claude Code and Codex sessions aren't in yet": "{0} conversas recentes do Claude Code e do Codex ainda não estão aqui",
+  "Claude Code and Codex sessions you already have, brought in as they are": "As conversas do Claude Code e do Codex que você já tem, do jeito que estão"
 }
