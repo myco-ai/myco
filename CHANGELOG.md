@@ -4,21 +4,44 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.19
+## v0.23.20
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: the draft's middle is centred in the room above the box ` (2f4ee849)
-- App: ` App: the dialog names the cloud AIs that join with the sentence ` (366a8a01)
-- App: ` App: draft cards reordered and one line each; the dialog centred again ` (5fc90bd2)
+- Hub: ` Prevent member names from colliding with agent identities ` (0d0cadfd)
+- App: ` App: the hub's reasons for pausing or ending a goal in the App's language ` (7636d1ec)
+- App: ` App: a goal's messages in its chat are cards in the App's language ` (3b7243b9)
+- App: ` Ignore stale Connect QR responses after disabling access ` (cb91eea0)
+- App: ` Refresh Connect settings after a background operation finishes ` (cbfcbe86)
+- App, CLI, Hub: ` Handle Connect partial authorization and local tunnel prerequisites ` (508574bc)
+- App, CLI, Hub: ` Add Connect desktop controls, CLI, and offline lifecycle coverage ` (bf86a28f)
+- Hub: ` Add Connect host identity and control-plane primitives ` (6865588a)
+- App: ` Show descriptive titles on page link cards ` (3ac9d999)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: the draft's middle is centred in the room above the box ` (2f4ee849)
-- 桌面应用：` App: the dialog names the cloud AIs that join with the sentence ` (366a8a01)
-- 桌面应用：` App: draft cards reordered and one line each; the dialog centred again ` (5fc90bd2)
+- Hub：` Prevent member names from colliding with agent identities ` (0d0cadfd)
+- 桌面应用：` App: the hub's reasons for pausing or ending a goal in the App's language ` (7636d1ec)
+- 桌面应用：` App: a goal's messages in its chat are cards in the App's language ` (3b7243b9)
+- 桌面应用：` Ignore stale Connect QR responses after disabling access ` (cb91eea0)
+- 桌面应用：` Refresh Connect settings after a background operation finishes ` (cbfcbe86)
+- 桌面应用、命令行、Hub：` Handle Connect partial authorization and local tunnel prerequisites ` (508574bc)
+- 桌面应用、命令行、Hub：` Add Connect desktop controls, CLI, and offline lifecycle coverage ` (bf86a28f)
+- Hub：` Add Connect host identity and control-plane primitives ` (6865588a)
+- 桌面应用：` Show descriptive titles on page link cards ` (3ac9d999)
 
-https://github.com/myco-ai/myco/compare/2c95f7c03dc4c855b3d3b937c1fa6fc955ccbca3...2f4ee849956f7950828d914fc9963b43e36ba6bd
+https://github.com/myco-ai/myco/compare/2f4ee849956f7950828d914fc9963b43e36ba6bd...0d0cadfdef33d66a5d65bbba0c46b0f8ea34c7ff
+
+## v0.23.19
+
+
+- App: the new-conversation draft is centred in the space above the message box.
+- App: the draft puts local sessions before cloud AIs and keeps each card's description to one line. The conversation dialog reserves space for loading content and keeps its buttons at the bottom.
+
+**中文**
+
+- 桌面应用：新会话草稿在消息框上方的区域居中显示。
+- 桌面应用：草稿先显示本机会话，再显示云端 AI；卡片说明各占一行。会话弹窗为加载中的内容预留空间，操作按钮保持在底部。
 
 ## v0.23.18
 
