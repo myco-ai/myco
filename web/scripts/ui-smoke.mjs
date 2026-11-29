@@ -5773,6 +5773,29 @@ async function runMatrix(browser, size, scheme) {
       await bar.getByTestId("goal-waiting").filter({ hasText: "调度出错（internal）" }).waitFor({ timeout: 15_000 });
       await waiting("");
       await bar.getByTestId("goal-waiting").waitFor({ state: "detached", timeout: 15_000 });
+      // A goal's round and how it ended, in the chat: cards in the App's
+      // language, not the hub's English text; the agent's instructions folded.
+      const turn = page.locator(".conv-detail [data-testid=goal-turn]").first();
+      await turn.waitFor({ timeout: 10_000 });
+      const turnText = (await turn.innerText()).replace(/\s+/g, "");
+      for (const t of ["目标·第4/16轮", "把runner的启动脚本改成能重入", "完成标准", "重复启动不会起两个进程", "上一轮", "下一步"]) if (!turnText.includes(t)) throw new Error(`目标那一轮应写着「${t}」，实际「${turnText}」`);
+      if (/READ-ONLY|DONEWHEN|Advancethisgoal/.test(turnText)) throw new Error(`目标那一轮不该露出给 agent 的英文说明，实际「${turnText}」`);
+      await turn.getByTestId("goal-turn-more").click();
+      await turn.locator(".wfn-rest", { hasText: "myco goal report" }).waitFor({ timeout: 5_000 });
+      const ended = page.locator(".conv-detail [data-testid=goal-note]").first();
+      const endedText = (await ended.innerText()).replace(/\s+/g, "");
+      if (!endedText.includes("目标达成") || !endedText.includes("重复启动只会留一个进程") || /Goalgol_|Objective:/.test(endedText)) throw new Error(`目标结束的消息应写成卡片，实际「${endedText}」`);
+      if (!(await turn.locator(".wfn-rest").innerText()).includes("--summary <summary>")) throw new Error("给 agent 的说明应原样显示");
+      // (the goal bar folded for the picture, then open again)
+      await bar.locator(".watch-toggle").click();
+      await turn.scrollIntoViewIfNeeded();
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-goal-messages");
+      await turn.getByTestId("goal-turn-more").click();
+      await ended.scrollIntoViewIfNeeded();
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-goal-ended-note");
+      await bar.locator(".watch-toggle").click();
       // An earlier goal, achieved: a grey line that opens to how it ended.
       const done = page.locator(".conv-detail .goal-ended", { hasText: "目标达成：把 runner 的启动脚本改成能重入" });
       await done.waitFor({ timeout: 5_000 });

@@ -95,16 +95,20 @@ const short = (s: string, n = 28) => ([...s.trim()].length > n ? `${[...s.trim()
 const EVERY: [number, string, string][] = [[15 * 60, "15 分钟", "15 minutes"], [30 * 60, "30 分钟", "30 minutes"], [60 * 60, "1 小时", "1 hour"]];
 
 /** Only diagnostic categories/counts/ids come from the Hub, never task bodies. */
-function GoalWaiting({ goal, now }: { goal: Goal; now: number }) {
-  const reason = goal.waiting_reason;
-  if (!reason) return null;
+/** A goal's waiting reason (the hub's words) in the App's language. */
+export function goalWaitingWords(reason: string): string {
   const busy = /^agent busy: (\d+) open tasks$/.exec(reason);
   const queued = /^ordinary tasks queued: (\d+)$/.exec(reason);
   const error = /^scheduling error: (.+)$/.exec(reason);
-  const label = busy ? L(E`正忙于 ${busy[1]} 项任务`, E`Busy with ${busy[1]} tasks`)
+  return busy ? L(E`正忙于 ${busy[1]} 项任务`, E`Busy with ${busy[1]} tasks`)
     : queued ? L(E`先处理 ${queued[1]} 项排队任务`, E`${queued[1]} queued tasks go first`)
     : reason.startsWith("goal turn still open: ") ? L("上一轮任务仍未结束", "The previous turn is still open")
     : error ? L(E`调度出错（${error[1]}）`, E`Scheduling error (${error[1]})`) : reason;
+}
+function GoalWaiting({ goal, now }: { goal: Goal; now: number }) {
+  const reason = goal.waiting_reason;
+  if (!reason) return null;
+  const label = goalWaitingWords(reason);
   const since = goal.waiting_since ? Date.parse(goal.waiting_since) : NaN;
   return <div className="goal-note is-backoff" data-testid="goal-waiting">
     {label}{!Number.isNaN(since) && <> · {L(E`已等待 ${span(now - since)}`, E`waiting for ${span(now - since)}`)}</>}

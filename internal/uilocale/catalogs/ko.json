@@ -3603,5 +3603,17 @@
   "Public address QR code": "공개 주소 QR 코드",
   "New devices still need pairing or approval.": "새 기기는 여전히 페어링 또는 승인이 필요합니다.",
   "Cloud cleanup is pending. Retry turning Connect off.": "클라우드 정리가 완료되지 않았습니다. Connect 끄기를 다시 시도하세요.",
-  "Temporary address": "임시 주소"
+  "Temporary address": "임시 주소",
+  "Decide how to go on, then resume the goal.": "다음에 어떻게 할지 정한 뒤 목표를 다시 시작하세요.",
+  "due {0}": "마감 {0}",
+  "Goal achieved": "목표 달성",
+  "Goal blocked": "목표가 막혔습니다",
+  "Goal given up": "목표를 포기했습니다",
+  "Goal out of rounds": "목표의 라운드를 모두 썼습니다",
+  "Goal out of time": "목표 기한이 지났습니다",
+  "Goal paused, waiting for you": "목표가 일시 중지되어 결정을 기다립니다",
+  "Goal stopped": "목표가 중지되었습니다",
+  "Instructions for the agent": "에이전트에게 주는 지시",
+  "Next step": "다음 단계",
+  "Why": "이유"
 }

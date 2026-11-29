@@ -11160,3 +11160,24 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .app-setting-line-text { flex: 1 1 200px; }
 .nav-show-chips { flex: 1 1 320px; }
 .app-setting-line .seg { max-width: 100%; flex-wrap: wrap; }
+
+/* 目标 in a chat (GoalMessages.tsx): a round's task and how a goal ended,
+   as cards in the workflow cards' look: a grey head with the round, the
+   goal in the text's colour, the facts in two columns, the agent's
+   instructions folded. A paused goal asks you in amber. */
+.goalm-head { gap: 6px; }
+.goalm-icon { flex: none; width: 13px; height: 13px; color: var(--accent); }
+.goalm-objective { color: var(--fg); font-weight: 500; overflow-wrap: anywhere; }
+.goalm-outcome { color: var(--fg); overflow-wrap: anywhere; }
+.goalm-note.is-achieved .goalm-outcome b { color: var(--green); font-weight: 600; }
+.goalm-note.is-paused .goalm-outcome b { color: var(--amber); font-weight: 600; }
+.goalm-note:not(.is-achieved):not(.is-paused) .goalm-outcome b { font-weight: 600; }
+.goalm-facts { margin: 0; font-size: 12.5px; }
+.goalm-fact { display: contents; }
+.goalm-ask { margin: 2px 0 0; }
+.goalm-rest { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* (how a goal ended is the workspace's word too, though sent in the
+   agent's name: framed and centred as the round's card, not the agent's
+   own words) */
+.conv-msg.is-agent:has(> .conv-bubble .goalm-note) { align-self: center; align-items: center; width: 100%; max-width: min(640px, 100%); }
+.conv-msg.is-agent > .conv-bubble:has(.goalm-note) { align-self: stretch; max-width: 100%; padding: 10px 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); border-radius: 12px; }

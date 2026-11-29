@@ -53,6 +53,7 @@ import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pi
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
+import { GoalNoteCard, GoalTurnCard, parseGoalNote, parseGoalTurn } from "@/app/GoalMessages";
 import { useContextMenu, type MenuItem } from "@/app/ContextMenu";
 import { isPicture } from "@/app/attachments";
 
@@ -2440,8 +2441,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       const wfNote = m.workflow && m.type === "note" && !m.unreadable ? parseWorkflowNote(m.body) : null;
       // A step it gave an agent: what to do, the rest folded.
       const wfStep = m.workflow && m.type === "task" && !m.unreadable ? parseWorkflowStep(m.body) : null;
-      // Sent by a workflow in your name: the workspace's, shown as such.
-      const bySystem = !!(wfNote || wfStep) && isMe(m.from, row?.hub);
+      // A goal's round (the hub's task in your name) and how it ended (its
+      // note to you): cards in the App's language.
+      const goalTurn = !m.workflow && m.type === "task" && !m.unreadable ? parseGoalTurn(m.body) : null;
+      const goalNote = !m.workflow && m.type === "note" && !m.unreadable ? parseGoalNote(m.body) : null;
+      // Sent by a workflow or a goal in your name: the workspace's, shown as such.
+      const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub);
       return (
         <Fragment key={m.id}>
         <div className={cn("conv-msg", mine ? "is-me" : "is-agent", bySystem && "is-system", (fromOther || toOther || (alsoSet.size > 0 && showName && isMe(m.from, row?.hub))) && "is-other")} data-msg={m.id} data-turn={turnIds.has(m.id) ? m.id : undefined}>
@@ -2462,9 +2467,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             ) : (
               <span className="conv-quote is-gone">{L("回复更早的一条消息", "Replying to an earlier message")}</span>
             ))}
-            {m.type === "note" && !wfNote && <span className="conv-tag neutral">{L("备注", "Note")}</span>}
+            {m.type === "note" && !wfNote && !goalNote && <span className="conv-tag neutral">{L("备注", "Note")}</span>}
             {mine && voiced && <VoiceMark heard={voiced.heard} />}
-            {wfNote ? <WorkflowNoteCard hubId={target.hubId} note={wfNote} />
+            {goalTurn ? <GoalTurnCard turn={goalTurn} />
+              : goalNote ? <GoalNoteCard note={goalNote} />
+              : wfNote ? <WorkflowNoteCard hubId={target.hubId} note={wfNote} />
               : wfStep && m.workflow ? <WorkflowStepCard hubId={target.hubId} runId={m.workflow} step={wfStep}
                 failed={m.status === "failed" && m.error && m.error !== STOPPED ? m.error : ""} />
               : m.unreadable

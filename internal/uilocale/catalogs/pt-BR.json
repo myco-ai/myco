@@ -3603,5 +3603,17 @@
   "Public address QR code": "Código QR do endereço público",
   "New devices still need pairing or approval.": "Novos dispositivos ainda precisam de pareamento ou aprovação.",
   "Cloud cleanup is pending. Retry turning Connect off.": "A limpeza na nuvem está pendente. Tente desativar o Connect novamente.",
-  "Temporary address": "Endereço temporário"
+  "Temporary address": "Endereço temporário",
+  "Decide how to go on, then resume the goal.": "Decida como seguir e depois retome a meta.",
+  "due {0}": "prazo {0}",
+  "Goal achieved": "Meta alcançada",
+  "Goal blocked": "Meta bloqueada",
+  "Goal given up": "Meta abandonada",
+  "Goal out of rounds": "Meta sem rodadas",
+  "Goal out of time": "Meta sem tempo",
+  "Goal paused, waiting for you": "Meta pausada, esperando você",
+  "Goal stopped": "Meta interrompida",
+  "Instructions for the agent": "Instruções para o agente",
+  "Next step": "Próximo passo",
+  "Why": "Motivo"
 }

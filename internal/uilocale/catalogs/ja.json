@@ -3603,5 +3603,17 @@
   "Public address QR code": "公開アドレスの QR コード",
   "New devices still need pairing or approval.": "新しいデバイスには引き続きペアリングまたは承認が必要です。",
   "Cloud cleanup is pending. Retry turning Connect off.": "クラウドの削除処理が未完了です。Connect の無効化を再試行してください。",
-  "Temporary address": "一時アドレス"
+  "Temporary address": "一時アドレス",
+  "Decide how to go on, then resume the goal.": "次にどうするか決めてから、目標を再開してください。",
+  "due {0}": "期限 {0}",
+  "Goal achieved": "目標達成",
+  "Goal blocked": "目標が行き詰まりました",
+  "Goal given up": "目標を断念しました",
+  "Goal out of rounds": "目標のラウンドを使い切りました",
+  "Goal out of time": "目標の期限が切れました",
+  "Goal paused, waiting for you": "目標は一時停止中。あなたの判断待ちです",
+  "Goal stopped": "目標を停止しました",
+  "Instructions for the agent": "エージェントへの指示",
+  "Next step": "次の一手",
+  "Why": "理由"
 }

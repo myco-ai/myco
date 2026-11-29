@@ -445,6 +445,20 @@ const stoppedAfterTask = makeMessage({
   updated_at: iso(2 * 60 * 60),
 });
 
+// An earlier goal of legacy-codex's (gol_old, achieved): its last round, the
+// task the hub sends in your name, and the note it sent you when it ended,
+// in the hub's own words (internal/app/goals.go).
+const goalOldTurn = makeMessage({
+  id: "msg_goal_old_turn", thread_id: "th_goal_old", from: CONSOLE, to: "legacy-codex", type: "task", status: "done",
+  body: "Goal turn 4/16 · gol_old\nREAD-ONLY OBJECTIVE: 把 runner 的启动脚本改成能重入\nDONE WHEN: 重复启动不会起两个进程\nDeadline: 2026-11-29T13:38:14Z\nPrevious summary: 加了锁文件，还没写测试\nNext step: 补一个重复启动的测试\nAdvance this goal while respecting the owner's permissions. Important actions still require human approval. Before finishing this turn, run myco goal report --id gol_old --summary <summary> --progressed (or --no-progress). For success use --achieved --reason <reason>; if impossible use --abandoned --reason <reason>; if blocked use --blocked. Do not wait for another user message. Report is bound to MYCO_MESSAGE_ID; do not report on behalf of another turn.",
+  created_at: iso(9 * 60 * 60), updated_at: iso(8 * 60 * 60 + 40 * 60),
+});
+const goalOldNote = makeMessage({
+  id: "msg_goal_old_note", thread_id: "th_goal_old", from: "legacy-codex", to: CONSOLE, type: "note", status: "done",
+  body: "Goal gol_old: achieved\nObjective: 把 runner 的启动脚本改成能重入\nRounds: 4/16\nProgress: 加了锁文件和测试\nNext step: \nReason: 第 4 轮：重复启动只会留一个进程",
+  created_at: iso(8 * 60 * 60), updated_at: iso(8 * 60 * 60),
+});
+
 // Pulled by the inbox node but not acknowledged: it has the task, it has not
 // started it. Working means acknowledged only.
 const grokPulledTask = makeMessage({
@@ -734,6 +748,8 @@ const consoleThreads = {
   // An older task stuck behind a newer one the sender stopped: it still has
   // its own stop and resend in the chat.
   th_console_stuck_stopped: [stuckOlderTask, stoppedAfterTask],
+  // An earlier goal's last round and how it ended: cards in the chat.
+  th_goal_old: [goalOldTurn, goalOldNote],
   // An inbox node pulled this task but never acknowledged it: still queued.
   th_grok_pull: [grokPulledTask],
   // An earlier one it took several times and never started on: given up on.
@@ -2317,10 +2333,11 @@ const server = http.createServer(async (req, res) => {
     hub.threads.th_console_stuck_stopped = keep("th_console_stuck_stopped", [stuckOlderTask, stoppedAfterTask]);
     // The task it never started on, without what was sent again since.
     hub.threads.th_grok_exhausted = [grokExhaustedTask];
+    hub.threads.th_goal_old = [goalOldTurn, goalOldNote];
     // What the previous pass sent legacy-codex (resends, the text-only and
     // tool-call tasks) goes too, so each window size starts the same.
     for (const [id, msgs] of Object.entries(hub.threads || {})) {
-      if (id === "th_console_stuck" || id === "th_console_stuck_stopped") continue;
+      if (id === "th_console_stuck" || id === "th_console_stuck_stopped" || id === "th_goal_old") continue;
       if (msgs.some((m) => m.from === "legacy-codex" || m.to === "legacy-codex")) delete hub.threads[id];
       // Your chats with review-cloud: the empty-chat step needs it empty.
       else if (msgs.some((m) => (m.from === "review-cloud" && m.to.startsWith("@console:")) || (m.to === "review-cloud" && m.from.startsWith("@console:")))) delete hub.threads[id];
