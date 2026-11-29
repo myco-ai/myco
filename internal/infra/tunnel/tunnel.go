@@ -44,7 +44,7 @@ type Options struct {
 }
 
 // Kinds lists the supported tunnels.
-var Kinds = []string{"cloudflare", "tailscale"}
+var Kinds = []string{"cloudflare", "tailscale", "connect"}
 
 // New builds the tunnel named by o.Kind.
 func New(o Options) (Tunnel, error) {
@@ -57,6 +57,8 @@ func New(o Options) (Tunnel, error) {
 			o.Name = "myco"
 		}
 		return &Cloudflare{o: o}, nil
+	case "connect":
+		return &Connect{o: o}, nil
 	case "tailscale":
 		return &Tailscale{o: o}, nil
 	}

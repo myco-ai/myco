@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -30,7 +31,9 @@ import (
 
 // Server is the hub's HTTP adapter.
 type Server struct {
-	taskMonitor *app.TaskMonitorService
+	connect        *app.ConnectService
+	connectProxies []netip.Prefix
+	taskMonitor    *app.TaskMonitorService
 
 	forks         *app.ForkService
 	databaseStats func() api.DatabasePoolStats
@@ -201,7 +204,7 @@ func (s *Server) routes() {
 	s.usageRoutes(m)
 	s.taskMonitorRoutes(m)
 	m.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		h := api.Health{OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
+		h := api.Health{Connect: s.connect != nil, OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
 		if h.PublicURL != "" {
 			h.PublicURL += s.prefix
 		}
@@ -281,6 +284,7 @@ func (s *Server) routes() {
 	s.workflowRoutes(m)
 	s.watchRoutes(m)
 	s.goalRoutes(m)
+	s.connectRoutes(m)
 	s.superagentRoutes(m)
 	s.actionRoutes(m)
 	s.pageRoutes(m)
