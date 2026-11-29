@@ -5833,7 +5833,8 @@ async function runMatrix(browser, size, scheme) {
       await bar.locator(".watch-what", { hasText: "目标：把第三种日志格式也整理进去" }).waitFor({ timeout: 10_000 });
       // Paused to ask you, and waiting longer after rounds without progress.
       await openMember(page, narrow, "聊天", "Myco (Grok)");
-      await page.locator(".conv-detail [data-testid=goal-bar] .goal-note.is-paused", { hasText: "等你决定" }).waitFor({ timeout: 10_000 });
+      // (the hub's reason, in its own English, said in the App's language)
+      await page.locator(".conv-detail [data-testid=goal-bar] .goal-note.is-paused", { hasText: "等你决定：卡住了，或连续 4 轮没有进展" }).waitFor({ timeout: 10_000 });
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await page.locator(".conv-detail [data-testid=goal-bar] .goal-note.is-backoff", { hasText: "间隔放宽到 1 小时" }).waitFor({ timeout: 10_000 });
       if (!narrow) {

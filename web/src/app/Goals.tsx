@@ -95,6 +95,20 @@ const short = (s: string, n = 28) => ([...s.trim()].length > n ? `${[...s.trim()
 const EVERY: [number, string, string][] = [[15 * 60, "15 分钟", "15 minutes"], [30 * 60, "30 分钟", "30 minutes"], [60 * 60, "1 小时", "1 hour"]];
 
 /** Only diagnostic categories/counts/ids come from the Hub, never task bodies. */
+/** Why a goal paused or ended, when the hub says it (its fixed English,
+ *  internal/domain/goal.go and internal/app/goals.go) in the App's
+ *  language; a reason the agent or a person wrote stays as written. */
+export function goalOutcomeWords(outcome: string): string {
+  switch (outcome) {
+    case "blocked or four rounds without progress": return L("卡住了，或连续 4 轮没有进展", "Blocked, or four rounds without progress");
+    case "round_limit": return L("轮次用完了", "Out of rounds");
+    case "deadline reached": return L("到了截止时间", "The deadline passed");
+    case "target agent removed": return L("这个会话被移除了", "The conversation was removed");
+    case "target left the project": return L("这个会话离开了项目", "The conversation left the project");
+    default: return outcome;
+  }
+}
+
 /** A goal's waiting reason (the hub's words) in the App's language. */
 export function goalWaitingWords(reason: string): string {
   const busy = /^agent busy: (\d+) open tasks$/.exec(reason);
@@ -172,7 +186,7 @@ export function GoalBar({ hubId, goal, onChanged }: { hubId: string; goal: Goal 
       {(paused || backedOff) && (
         <div className={cn("goal-note", paused ? "is-paused" : "is-backoff")}>
           {paused
-            ? L(E`暂停了，等你决定：${goal.outcome || L("连续几轮没有进展", "several rounds without progress")}`, E`Paused, waiting for you: ${goal.outcome || L("连续几轮没有进展", "several rounds without progress")}`)
+            ? L(E`暂停了，等你决定：${goal.outcome ? goalOutcomeWords(goal.outcome) : L("连续几轮没有进展", "several rounds without progress")}`, E`Paused, waiting for you: ${goal.outcome ? goalOutcomeWords(goal.outcome) : L("连续几轮没有进展", "several rounds without progress")}`)
             : L(E`连续 ${goal.no_progress} 轮没有进展，间隔放宽到 ${span(goal.every_sec * 1000)}`, E`${goal.no_progress} rounds without progress: now every ${span(goal.every_sec * 1000)}`)}
         </div>
       )}
@@ -297,7 +311,7 @@ export function GoalEnded({ g, nameOf }: { g: Goal; nameOf: (n: string) => strin
       {open && (
         <div className="goal-ended-detail">
           <GoalWaiting goal={g} now={Date.parse(g.ended_at || g.started_at)} />
-          {g.outcome && g.outcome !== "round_limit" && <p>{g.outcome}</p>}
+          {g.outcome && g.outcome !== "round_limit" && <p>{goalOutcomeWords(g.outcome)}</p>}
           {g.last_summary && <p className="goal-ended-summary">{L("最后一轮：", "Last round: ")}{g.last_summary}</p>}
         </div>
       )}

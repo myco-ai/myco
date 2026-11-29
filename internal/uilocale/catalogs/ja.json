@@ -3615,5 +3615,10 @@
   "Goal stopped": "目標を停止しました",
   "Instructions for the agent": "エージェントへの指示",
   "Next step": "次の一手",
-  "Why": "理由"
+  "Why": "理由",
+  "Blocked, or four rounds without progress": "行き詰まったか、4 ラウンド続けて進展がありません",
+  "Out of rounds": "ラウンドを使い切りました",
+  "The deadline passed": "期限を過ぎました",
+  "The conversation was removed": "この会話は削除されました",
+  "The conversation left the project": "この会話はプロジェクトから外れました"
 }

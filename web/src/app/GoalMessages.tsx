@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, Target } from "lucide-react";
-import { goalWaitingWords } from "@/app/Goals";
+import { goalOutcomeWords, goalWaitingWords } from "@/app/Goals";
 import { L, E, locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -124,7 +124,7 @@ export function GoalNoteCard({ note }: { note: GoalNote }) {
       <Facts rows={[
         [L("进展", "Progress"), note.progress],
         [L("下一步", "Next step"), note.next],
-        [L("原因", "Why"), why && why !== note.progress ? why : ""],
+        [L("原因", "Why"), why && why !== note.progress ? goalOutcomeWords(why) : ""],
         [L("在等", "Waiting"), note.waiting ? goalWaitingWords(note.waiting) : ""],
       ]} />
       {note.state === "paused" && <div className="goal-note is-paused goalm-ask">{L("请决定下一步怎么做，确认后再恢复目标。", "Decide how to go on, then resume the goal.")}</div>}

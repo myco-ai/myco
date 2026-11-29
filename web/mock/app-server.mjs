@@ -1933,7 +1933,7 @@ function goalsOf(h) {
           last_summary: "整理了前两种格式和示例", next_step: "补第三种（带时间戳前缀的）",
           rounds: [round("gol_tests", 1, 80, "列出了 3 种日志格式"), round("gol_tests", 2, 50, "没找到第三种的样本，先跳过", false), round("gol_tests", 3, 20, "整理了前两种格式和示例")] }),
         base({ id: "gol_old", agent: "legacy-codex", objective: "把 runner 的启动脚本改成能重入", done_when: "重复启动不会起两个进程", round: 4, state: "achieved", started_at: iso(min(600)), ended_at: iso(min(480)), outcome: "第 4 轮：重复启动只会留一个进程", last_summary: "加了锁文件和测试" }),
-        base({ id: "gol_ios", agent: "grok-agent-7c2e", objective: "让 iOS 端的 UI 测试在 CI 里跑通", done_when: "CI 的 iOS 任务连续两次通过", round: 4, no_progress: 4, state: "paused", started_at: iso(min(150)), outcome: "连续 4 轮没有进展：CI 里没有可用的 macOS 构建机", last_summary: "还是排不到 macOS 构建机",
+        base({ id: "gol_ios", agent: "grok-agent-7c2e", objective: "让 iOS 端的 UI 测试在 CI 里跑通", done_when: "CI 的 iOS 任务连续两次通过", round: 4, no_progress: 4, state: "paused", started_at: iso(min(150)), outcome: "blocked or four rounds without progress", last_summary: "还是排不到 macOS 构建机",
           rounds: [round("gol_ios", 1, 150, "找出了失败的 3 个用例"), round("gol_ios", 2, 120, "排不到 macOS 构建机", false), round("gol_ios", 3, 90, "排不到 macOS 构建机", false, { blocked: true })] }),
         base({ id: "gol_review", agent: "review-cloud", objective: "把积压的审查意见处理完", done_when: "没有超过一天没回复的审查意见", round: 5, no_progress: 2, every_sec: 3600, state: "active", started_at: iso(min(240)), next_wake_at: soon(41), last_summary: "剩下的两条都在等作者改" }),
       ];

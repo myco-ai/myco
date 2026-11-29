@@ -3615,5 +3615,10 @@
   "Goal stopped": "Objetivo detenido",
   "Instructions for the agent": "Instrucciones para el agente",
   "Next step": "Siguiente paso",
-  "Why": "Motivo"
+  "Why": "Motivo",
+  "Blocked, or four rounds without progress": "Bloqueado, o cuatro rondas sin avances",
+  "Out of rounds": "Sin rondas",
+  "The deadline passed": "Pasó la fecha límite",
+  "The conversation was removed": "La conversación se eliminó",
+  "The conversation left the project": "La conversación salió del proyecto"
 }
