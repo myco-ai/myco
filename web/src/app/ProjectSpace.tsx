@@ -2,7 +2,7 @@ import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { activePaneId } from "@/app/ChatSearch";
 import { IntroCard, introOf } from "@/app/Onboard";
-import { Activity, ArrowLeft, ArrowUp, ChevronDown, AudioLines, Eye, Target, Columns2, FileText, MoreHorizontal, PanelRightClose, PanelRightOpen, Plus, Users } from "lucide-react";
+import { Activity, ArrowLeft, ArrowUp, ArrowUpDown, ChevronDown, AudioLines, Eye, Target, Columns2, FileText, MoreHorizontal, PanelRightClose, PanelRightOpen, Plus, Users } from "lucide-react";
 import { appApi, errorMessage, type RecentItem } from "@/appapi";
 import { GroupNameDialog, GroupedMembers, inGroupOrder, moveItems, useGroupStyle, type GroupStyle, type GroupsCtl } from "@/app/MemberGroups";
 import type { Message, Project } from "@/api";
@@ -18,6 +18,7 @@ import { Avatar, AvatarStack, isWorkspace, stateWords, whereOf } from "@/app/per
 import { ConversationDetail, type ConversationTarget } from "@/app/ConversationDetail";
 import { AttachButton, AttachList, dropFiles, pastedFiles, useAttachments } from "@/app/attach";
 import { addToProject } from "@/app/AddToProject";
+import { StateGroups, byState, sortRows, useArrange, type ArrangeGroup, type ArrangeSort } from "@/app/memberArrange";
 import { DraftConversation } from "@/app/DraftConversation";
 import { useAutoGrow } from "@/app/autogrow";
 import { draftOf, groupDraftKey, keepDraft } from "@/app/drafts";
@@ -1457,6 +1458,19 @@ function liveLine(r: AgentRow, nameOf: (n: string) => string, now: number): { te
  *  (what it last reported, its tasks, the space's conversations it took
  *  part in, when an away one was last seen). The members column and the
  *  narrow window's row of faces alike. */
+/** When a member last did or said something (its work, its status, a chat
+ *  you had with it here; an away one: when last seen). */
+export function memberActiveAt(r: AgentRow, lastIn?: ReadonlyMap<string, number>): number {
+  const ms = (t?: string) => (t ? new Date(t).getTime() || 0 : 0);
+  const started = (r.st.current || []).filter((m) => m.to === r.st.agent.name && m.type === "task" && m.status === "acked")
+    .reduce((x, m) => Math.max(x, ms(m.updated_at || m.created_at)), 0);
+  return Math.max(
+    started, ms(r.st.agent.status_at), lastIn?.get(r.st.agent.name) || 0,
+    ...(r.st.current || []).filter((m) => m.to === r.st.agent.name || m.from === r.st.agent.name).map((m) => ms(m.updated_at || m.created_at)),
+    r.st.state === "offline" ? ms(r.st.agent.last_seen_at) : 0,
+  );
+}
+
 export function orderMembers(agents: AgentRow[], coordinator?: string, lastIn?: ReadonlyMap<string, number>): AgentRow[] {
   const startedAt = (r: AgentRow) => {
     const t = (r.st.current || []).filter((m) => m.to === r.st.agent.name && m.type === "task" && m.status === "acked")
@@ -1511,12 +1525,28 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
 }) {
   const menu = useContextMenu();
   const ordered = orderMembers(agents, coordinator, lastIn);
+  // Grouped how (none, by state, the project's own groups) and in which
+  // order within; kept on this computer.
+  const [arrange, setArrange] = useArrange();
   const [groupStyle, setGroupStyle] = useGroupStyle();
   // (a group asked a name for: a new one, maybe with a member to put in it, or one renamed)
   const [naming, setNaming] = useState<{ old?: string; with?: string } | null>(null);
   const coordRow = ordered.find((r) => r.st.agent.name === coordinator);
   const others = ordered.filter((r) => r !== coordRow);
-  const showGroups = !!groups && groups.list.length > 0;
+  const hasGroups = !!groups && groups.list.length > 0;
+  const groupBy: ArrangeGroup = arrange.group === "state" ? "state" : arrange.group === "none" ? "none" : hasGroups ? "custom" : "none";
+  const showGroups = groupBy === "custom";
+  const arranged = sortRows(others, arrange.sort, (r) => memberActiveAt(r, lastIn));
+  const arrangeMenu = (el: Element) => menu.openUnder(el, [
+    { header: L("分组", "Group") },
+    { label: L("不分组", "No groups"), checked: groupBy === "none", onSelect: () => setArrange({ ...arrange, group: "none" }) },
+    { label: L("按状态", "By state"), checked: groupBy === "state", onSelect: () => setArrange({ ...arrange, group: "state" }) },
+    ...(hasGroups ? [{ label: L("我的分组", "My groups"), checked: groupBy === "custom", onSelect: () => setArrange({ ...arrange, group: "custom" }) }] : []),
+    "sep" as const,
+    { header: L("排序", "Sort") },
+    ...([["busy", L("在忙的在前", "Busy first")], ["recent", L("最近活跃的在前", "Recently active first")], ["name", L("按名字", "By name")]] as [ArrangeSort, string][])
+      .map(([v, label]) => ({ label, checked: arrange.sort === v, onSelect: () => setArrange({ ...arrange, sort: v }) })),
+  ]);
   const nameGroup = async (name: string) => {
     if (!groups || !naming) return;
     if (naming.old) {
@@ -1583,14 +1613,14 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
           <PanelRightOpen />
         </button>
         {/* (folded too: groups, and how they show) */}
-        {groups && (groups.canEdit || showGroups) && (
+        {groups && (groups.canEdit || hasGroups) && (
           <button type="button" className="sp-side-fold" data-testid="member-groups-menu-folded" onClick={(e) => styleMenu(e.currentTarget)}
             title={L("会话分组", "Conversation groups")} aria-label={L("会话分组", "Conversation groups")}><MoreHorizontal /></button>
         )}
         {coordRow && face(coordRow)}
-        {inGroupOrder(others, groups).map((g, i) => (
+        {(groupBy === "state" ? byState(arranged) : inGroupOrder(arranged, showGroups ? groups : undefined)).map((g, i) => (
           <Fragment key={g.name || i}>
-            {showGroups && <span className="sp-face-sep" title={g.name} aria-hidden />}
+            {groupBy !== "none" && <span className="sp-face-sep" title={g.name} aria-hidden />}
             {g.rows.map(face)}
           </Fragment>
         ))}
@@ -1657,6 +1687,8 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
           <span><Users />{L(E`会话 ${agents.length}`, E`Conversations ${agents.length}`)}</span>
           <span className="sp-side-tools">
             <button type="button" className="sp-side-add" onClick={onAddAgent} title={L("新建会话", "New conversation")} aria-label={L("新建会话", "New conversation")}><Plus /></button>
+            <button type="button" className="sp-side-add" data-testid="member-arrange" onClick={(e) => arrangeMenu(e.currentTarget)}
+              title={L("分组和排序", "Group and sort")} aria-label={L("分组和排序", "Group and sort")}><ArrowUpDown /></button>
             {groupsNeedUpgrade && !groups && (
               <button type="button" className="sp-side-add" data-testid="member-groups-menu" title={L("分组", "Groups")} aria-label={L("会话分组", "Conversation groups")}
                 onClick={(e) => menu.openUnder(e.currentTarget, [
@@ -1664,20 +1696,22 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
                   { label: L("要先把工作区升级到 v0.21.34 或更新", "Upgrade the workspace to v0.21.34 or later first"), disabled: true, onSelect: () => undefined },
                 ])}><MoreHorizontal /></button>
             )}
-            {groups && (groups.canEdit || showGroups) && (
+            {groups && (groups.canEdit || hasGroups) && (
               <button type="button" className="sp-side-add" data-testid="member-groups-menu" onClick={(e) => styleMenu(e.currentTarget)}
                 title={L("分组", "Groups")} aria-label={L("会话分组", "Conversation groups")}><MoreHorizontal /></button>
             )}
             <button type="button" className="sp-side-add" onClick={() => onFold(true)} title={L("收起会话栏，只留头像", "Fold to faces")} aria-label={L("收起会话栏", "Fold the conversations column")}><PanelRightClose /></button>
           </span>
         </div>
-        {showGroups ? (
+        {groupBy === "state" ? (
+          <StateGroups rows={arranged} row={row} lead={coordRow ? row(coordRow) : null} />
+        ) : showGroups ? (
           <>
-            <GroupedMembers rows={others} ctl={groups!} style={groupStyle} row={row} foldKey={groupsKey} lead={coordRow ? row(coordRow) : null}
+            <GroupedMembers rows={arranged} ctl={groups!} style={groupStyle} row={row} foldKey={groupsKey} lead={coordRow ? row(coordRow) : null}
               onNewGroup={() => setNaming({})} onRename={(g) => setNaming({ old: g })}
               onDelete={(g) => void groups!.save(groups!.list.filter((x) => x !== g)).catch(() => undefined)} />
           </>
-        ) : ordered.map(row)}
+        ) : [...(coordRow ? [coordRow] : []), ...arranged].map(row)}
         {agents.length === 0 && (
           <button type="button" className="sp-member is-add" onClick={onAddAgent}>
             <span className="sp-add-icon"><Plus /></span>

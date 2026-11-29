@@ -4033,3 +4033,13 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .draft-fix { margin-bottom: 10px; }
 .draft-agents { margin-bottom: 8px; }
 .draft-agents:empty { display: none; }
+
+/* The conversation list by state (memberArrange.tsx): each heading leads
+   with a dot in its state's colour. */
+.mg-state-dot { flex: none; width: 6px; height: 6px; margin: 0 4px 0 2px; border-radius: 999px; background: var(--faint, var(--muted)); }
+.mg-state-dot.is-asking { background: var(--amber); }
+.mg-state-dot.is-working { background: var(--green); }
+.mg-state-dot.is-stuck { background: var(--red); }
+.mg-state-dot.is-queued { background: var(--accent); }
+.mg-state-dot.is-idle { background: var(--muted); }
+.mg-state-dot.is-offline { background: transparent; box-shadow: inset 0 0 0 1px var(--muted); }

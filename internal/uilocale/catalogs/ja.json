@@ -3620,5 +3620,13 @@
   "Out of rounds": "ラウンドを使い切りました",
   "The deadline passed": "期限を過ぎました",
   "The conversation was removed": "この会話は削除されました",
-  "The conversation left the project": "この会話はプロジェクトから外れました"
+  "The conversation left the project": "この会話はプロジェクトから外れました",
+  "By state": "状態別",
+  "Group and sort": "グループと並べ替え",
+  "My groups": "マイグループ",
+  "Needs your input": "あなたの返答待ち",
+  "No groups": "グループなし",
+  "Recently active first": "最近アクティブな順",
+  "Sort": "並べ替え",
+  "Work queued": "作業待ち"
 }

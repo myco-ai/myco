@@ -9116,6 +9116,44 @@ async function runMatrix(browser, size, scheme) {
     // a new group, a member moved in from its menu and one dragged in;
     // folded, its faces and who is at work stay on its heading; the other
     // two ways to show them; renamed, then deleted (all back in one list).
+    // The project's conversation list, by state (as Claude Code's project
+    // list): a heading for each state that has anyone, the coordinator on
+    // top; or by name. Kept on this computer; back as it was after.
+    if (!narrow) await step("项目 · 会话按状态分组", async () => {
+      await go(page, "官网改版", narrow);
+      const side = page.locator(".sp-side").first();
+      await side.locator(".sp-member").first().waitFor({ timeout: 10_000 });
+      const pick = async (name) => {
+        await clickVisible(page, side.locator("[data-testid=member-arrange]"));
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitemcheckbox", { name }).or(page.locator(".conv-menu").getByRole("menuitem", { name })).first());
+      };
+      try {
+        await pick("按状态");
+        const states = side.locator("[data-testid=member-states]");
+        await states.waitFor({ timeout: 5_000 });
+        const heads = (await states.locator(".mg-head .mg-name").allInnerTexts()).map((t) => t.trim());
+        if (!heads.includes("在干活") || !heads.includes("不在线")) throw new Error(`按状态分组应有「在干活」「不在线」，实际 ${heads.join("、")}`);
+        if (!compactText(await states.locator(".sp-member").first().innerText()).includes("协调者")) throw new Error("按状态分组时协调者仍在最上面");
+        const working = states.locator(".mg-group[data-state=working]");
+        if (!compactText(await working.innerText()).includes("Release")) throw new Error("在干活的 Release 应在「在干活」下");
+        await settle(page, 200);
+        await shot(page, size, scheme, "project-members-by-state");
+        // Folded: the heading stays, its rows go.
+        await working.locator(".mg-head").click();
+        if (await working.locator(".sp-member").count()) throw new Error("收起的状态分组不该再列出会话");
+        await working.locator(".mg-head").click();
+        // By name, no groups.
+        await pick("不分组");
+        await pick("按名字");
+        const names = (await side.locator(".sp-member .sp-member-name-text").allInnerTexts()).map((t) => t.trim()).slice(1, 3);
+        if (names.length === 2 && names[0].localeCompare(names[1]) > 0) throw new Error(`按名字排序应按名字排，实际 ${names.join("、")}`);
+      } finally {
+        await page.evaluate(() => localStorage.removeItem("myco-members-arrange"));
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      }
+    });
+
     if (!narrow) await step("项目 · 成员分组", async () => {
       await go(page, "官网改版", narrow);
       // (from wherever the steps before left it: one pane, the members column open)

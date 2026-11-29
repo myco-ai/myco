@@ -460,3 +460,13 @@ export function sessionDisplayName(title?: string): string | undefined {
   const chars = Array.from(t);
   return chars.length > 24 ? chars.slice(0, 24).join("").trim() + "…" : t;
 }
+
+/** Waiting on your answer: a task of yours held on a question back to you
+ *  (one to another agent only leaves something open). Not told which
+ *  task (a member who cannot see its messages): any question counts. */
+export function asksYou(r: AgentRow): boolean {
+  if (!(r.st.asking || 0)) return false;
+  const held = (r.st.current || []).filter((m) => m.status === "held" && !!m.asking);
+  if (held.length === 0) return true;
+  return held.some((m) => isMe(m.from, r.hub));
+}

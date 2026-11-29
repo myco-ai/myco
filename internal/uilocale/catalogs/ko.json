@@ -3620,5 +3620,13 @@
   "Out of rounds": "라운드를 모두 썼습니다",
   "The deadline passed": "마감이 지났습니다",
   "The conversation was removed": "이 대화가 제거되었습니다",
-  "The conversation left the project": "이 대화가 프로젝트에서 나갔습니다"
+  "The conversation left the project": "이 대화가 프로젝트에서 나갔습니다",
+  "By state": "상태별",
+  "Group and sort": "그룹 및 정렬",
+  "My groups": "내 그룹",
+  "Needs your input": "답변 필요",
+  "No groups": "그룹 없음",
+  "Recently active first": "최근 활동 순",
+  "Sort": "정렬",
+  "Work queued": "대기 중인 작업"
 }

@@ -129,7 +129,7 @@ export function GroupNameDialog({ open, onClose, initial, taken, onDone, title }
 }
 
 /** Folded groups (fold) and opened ones (faces), per project, on this computer. */
-function useSet(key: string, initial: string[] = []): [Set<string>, (name: string) => void] {
+export function useSet(key: string, initial: string[] = []): [Set<string>, (name: string) => void] {
   const read = () => { try { const v = JSON.parse(localStorage.getItem(key) || "null"); return new Set<string>(Array.isArray(v) ? v : initial); } catch { return new Set(initial); } };
   const [s, setS] = useState<Set<string>>(read);
   useEffect(() => { setS(read()); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [key]);

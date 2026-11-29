@@ -37,7 +37,7 @@ import { isLocalUrl, localWorkspaces } from "@/app/localHubs";
 import { NewWorkspaceDialog } from "@/app/NewWorkspaceDialog";
 import { ComputersPage } from "@/app/Computers";
 import { Avatar, isWorkspace, rememberAgentHubs, rememberWorkspaceFaces, rememberMachines, whereOf } from "@/app/persona";
-import { agentKind, isMe, machinesOfHub, nodeName, stuckCounts } from "@/app/nodes";
+import { agentKind, asksYou, machinesOfHub, nodeName, stuckCounts } from "@/app/nodes";
 import { setAgentNames } from "@/lib/agentNames";
 import { prefetchMachineInfos } from "@/app/machineInfoCache";
 import { LogoWordmark } from "@/components/brand";
@@ -1260,13 +1260,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // Tasks left open with no life in them (the hub says so: stale) only get a
   // quiet ring: nothing is running; their chat says which and offers to
   // close them.
-  const askingYou = (r: AgentRow): boolean => {
-    if (!(r.st.asking || 0)) return false;
-    const held = (r.st.current || []).filter((m) => m.status === "held" && !!m.asking);
-    // Not told which (a member who cannot see its messages): as before.
-    if (held.length === 0) return true;
-    return held.some((m) => isMe(m.from, r.hub));
-  };
+  const askingYou = asksYou;
   const workDot = (rs: AgentRow[]): "asking" | "busy" | "stuck" | "open" | null => {
     // Amber "needs your decision" only for a question to you: a task you
     // gave it, held on a question back to you. One to another agent (it

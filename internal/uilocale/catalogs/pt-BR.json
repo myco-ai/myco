@@ -3620,5 +3620,13 @@
   "Out of rounds": "Sem rodadas",
   "The deadline passed": "O prazo passou",
   "The conversation was removed": "A conversa foi removida",
-  "The conversation left the project": "A conversa saiu do projeto"
+  "The conversation left the project": "A conversa saiu do projeto",
+  "By state": "Por estado",
+  "Group and sort": "Agrupar e ordenar",
+  "My groups": "Meus grupos",
+  "Needs your input": "Precisa da sua resposta",
+  "No groups": "Sem grupos",
+  "Recently active first": "Ativas recentemente primeiro",
+  "Sort": "Ordenar",
+  "Work queued": "Trabalho na fila"
 }
