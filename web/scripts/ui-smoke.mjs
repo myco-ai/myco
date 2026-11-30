@@ -278,6 +278,7 @@ function reportProblems() {
 const intentionalPublicNotReady = new WeakSet();
 const intentionalPageOriginBusy = new WeakSet();
 const intentionalUpgradeAckLoss = new WeakSet();
+const intentionalImportUnsupported = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
 const intentionalTemplatesFail = new WeakSet();
 
@@ -315,6 +316,8 @@ function watchPage(page, size, scheme) {
     if (intentionalPageOriginBusy.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/pages\/pg_release\/open:/.test(where)) return;
     // The receipt test records success before deliberately losing the POST acknowledgement.
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
+    // Only the Orca unsupported-source fixture deliberately returns this 400.
+    if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
   page.on("pageerror", (err) => {
@@ -2528,8 +2531,11 @@ async function runMatrix(browser, size, scheme) {
         await pane.getByText("已导入",{exact:true}).nth(1).waitFor();
         if(sent.length!==2 || sent.some(x=>x.import_source!=="t3code" || !x.import_id || x.fork!==true))throw Error("Batch import must use verified source IDs and fork each selected session");
       } finally {page.off("request",observe);}
-      await clickVisible(page,dialog.getByRole("tab",{name:"orca",exact:true}));
-      await pane.getByText(/Orca.*not supported/).waitFor();
+      intentionalImportUnsupported.add(page);
+      try {
+        await clickVisible(page,dialog.getByRole("tab",{name:"orca",exact:true}));
+        await pane.getByText(/Orca.*not supported/).waitFor();
+      } finally { intentionalImportUnsupported.delete(page); }
       if(!await pane.getByRole("button",{name:"导入会话",exact:true}).isDisabled())throw Error("Orca import must remain unavailable");
       await page.route("**/app/local/import-sessions?from=t3code",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({conversations:[]})}));
       await clickVisible(page,dialog.getByRole("tab",{name:"t3code",exact:true}));
@@ -2542,7 +2548,11 @@ async function runMatrix(browser, size, scheme) {
         const ep=await preview.newPage();watchPage(ep,size,scheme);
         try {
           await ep.goto(`${r.base}/?lang=${language}`);await ep.locator(".app-shell").waitFor();
-          await go(ep,"官网改版",narrow);await openImport(ep,language==="en");
+          await go(ep,"官网改版",narrow);const previewDialog=await openImport(ep,language==="en");
+          await previewDialog.locator(".import-row").first().click();
+          const importButton=previewDialog.getByRole("button",{name:language==="en"?"Import conversations":"导入会话",exact:true});
+          const box=await importButton.boundingBox();
+          if(!box || box.y<0 || box.y+box.height>size.height)throw Error("Import action must stay inside the viewport");
           await shot(ep,size,scheme,`import-t3code-${language}`);
         } finally {await preview.close();}
       }
