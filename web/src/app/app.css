@@ -11225,11 +11225,15 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .app-modal-import .import-conversations { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .import-conversations > * { flex-shrink: 0; }
 .import-conversations .add-sessions { flex: 1 1 auto; min-height: 60px; }
-.wl-import { margin-top: 30px; }
-.wl-import .wl-ws-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wl-import-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
-@media (max-width: 980px) {
-  .wl-import { flex-wrap: wrap; }
-  .wl-import .wl-ws-text { flex-basis: 100%; }
-  .wl-import-actions { margin-left: 0; }
-}
+/* 准备这台电脑's t3code / Orca offer: one line under the sessions, in the
+   section's small type, two text buttons at its end; no card. */
+.wl-import { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 10px 2px 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.wl-import-text { flex: 1 1 auto; min-width: 0; }
+.wl-import-text b { font-weight: 500; color: var(--fg-2); }
+.wl-import-actions { display: inline-flex; align-items: baseline; gap: 6px; flex: none; }
+.wl-import-dot { color: var(--faint); }
+.wl-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--fg); cursor: default; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 30%, transparent); text-underline-offset: 3px; }
+.wl-link:hover { text-decoration-color: currentColor; }
+.wl-link.is-quiet { font-weight: 400; color: var(--muted); text-decoration: none; }
+.wl-link.is-quiet:hover { color: var(--fg-2); }
+.wl-link:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }

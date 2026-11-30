@@ -3708,5 +3708,10 @@
   "Coming from {0}?": "{0} から移行しますか？",
   "Import conversations from {0}": "{0} から会話をインポート",
   "Import existing conversations": "既存の会話をインポート",
-  "Skip importing": "インポートをスキップ"
+  "Skip importing": "インポートをスキップ",
+  "No thanks": "今はしない",
+  "Bring those conversations over and continue in myco.": "そちらの会話も取り込んで、myco で続けられます。",
+  "From {0}?": "{0} から？",
+  "Bring those conversations too.": "そちらの会話も取り込めます。",
+  "Import": "取り込む"
 }

@@ -3708,5 +3708,10 @@
   "Coming from {0}?": "¿Vienes de {0}?",
   "Import conversations from {0}": "Importar conversaciones de {0}",
   "Import existing conversations": "Importar conversaciones existentes",
-  "Skip importing": "Omitir importación"
+  "Skip importing": "Omitir importación",
+  "No thanks": "No, gracias",
+  "Bring those conversations over and continue in myco.": "Trae esas conversaciones y sigue en myco.",
+  "From {0}?": "¿Vienes de {0}?",
+  "Bring those conversations too.": "Trae también esas conversaciones.",
+  "Import": "Importar"
 }

@@ -2498,7 +2498,7 @@ async function runMatrix(browser, size, scheme) {
       await page.evaluate(() => { localStorage.removeItem("myco-conversation-import-done"); localStorage.setItem("myco-prepare","hub_studio"); });
       await page.reload();
       const offer=page.getByTestId("prepare-conversation-import"); await offer.waitFor();
-      await offer.getByRole("button",{name:"跳过导入",exact:true}).click();
+      await offer.getByRole("button",{name:"不用了",exact:true}).click();
       await page.reload(); await page.getByTestId("prepare").waitFor();
       if(await offer.count())throw Error("Skipped import offer must stay dismissed after reload");
       await page.getByRole("button",{name:"先跳过",exact:true}).click();
@@ -2560,25 +2560,28 @@ async function runMatrix(browser, size, scheme) {
           await ep.reload();
           const card=ep.getByTestId("prepare-conversation-import");await card.waitFor();
           await card.scrollIntoViewIfNeeded();
+          // One quiet line right under the sessions it is another way to
+          // (no card of its own), on the page's left edge, and what the
+          // page's button acts on (the sessions) before the workspace.
           const layout=await card.evaluate(el=>{
-            const ws=document.querySelector('[data-testid=prepare-workspace]');
+            const list=document.querySelector('[data-testid=prepare-sessions]')?.closest('.wl-card');
             const intro=document.querySelector('.wl-prep .wl-lead');
-            const section=document.querySelector('.wl-prep .wl-body > .wl-sec');
-            const text=el.querySelector('.wl-ws-text'),actions=el.querySelector('.wl-import-actions');
-            const box=el.getBoundingClientRect(),w=ws.getBoundingClientRect(),t=text.getBoundingClientRect(),a=actions.getBoundingClientRect();
-            const own=getComputedStyle(el),other=getComputedStyle(ws);
-            // Settings can scale the App; CSS lengths and viewport rects use different units.
+            const ws=document.querySelector('[data-testid=prepare-workspace]');
+            const box=el.getBoundingClientRect(),own=getComputedStyle(el);
             const scale=box.width/el.offsetWidth;
-            const matched=['paddingTop','paddingRight','paddingBottom','paddingLeft','borderRadius','boxShadow','backgroundColor'].every(k=>own[k]===other[k]);
-            return {matched,left:box.left-w.left,introLeft:box.left-intro.getBoundingClientRect().left,
-              gap:(box.top-intro.getBoundingClientRect().bottom)/scale,sectionGap:parseFloat(getComputedStyle(section).marginTop),
-              actionsBelow:(a.top-t.bottom)/scale>=6,actionsLeft:(a.left-t.left)/scale,actionsRight:(box.right-a.right)/scale-parseFloat(own.paddingRight),
-              centred:Math.abs((a.top+a.bottom)/2-(box.top+box.bottom)/2)/scale,overflow:el.scrollWidth-el.clientWidth};
+            const actions=el.querySelector('.wl-import-actions').getBoundingClientRect();
+            return {card:own.boxShadow!=="none"||own.backgroundColor!=="rgba(0, 0, 0, 0)"||own.borderTopWidth!=="0px",
+              afterList:list?(box.top-list.getBoundingClientRect().bottom)/scale:-1,
+              left:(box.left-intro.getBoundingClientRect().left)/scale,
+              sessionsFirst:!!list&&!!ws&&list.getBoundingClientRect().top<ws.getBoundingClientRect().top,
+              lines:Math.round(box.height/scale/(parseFloat(own.lineHeight)||20)),
+              inside:actions.right<=box.right+1,overflow:el.scrollWidth-el.clientWidth};
           });
-          if(!layout.matched || Math.abs(layout.left)>1 || Math.abs(layout.introLeft)>1 || Math.abs(layout.gap-layout.sectionGap)>1 || layout.overflow>1)throw Error(`Import card must match the workspace card and section edges: ${JSON.stringify(layout)}`);
-          if(narrow ? !layout.actionsBelow || Math.abs(layout.actionsLeft)>1 : layout.centred>1 || Math.abs(layout.actionsRight)>1)throw Error(`Import actions must align at this width: ${JSON.stringify(layout)}`);
+          if(layout.card || layout.afterList<6 || layout.afterList>16 || Math.abs(layout.left)>3 || !layout.sessionsFirst || !layout.inside || layout.overflow>1)throw Error(`Import offer must be one quiet line under the sessions, before the workspace: ${JSON.stringify(layout)}`);
+          if(!narrow && layout.lines>1)throw Error(`Import offer must fit one line at this width: ${JSON.stringify(layout)}`);
+          await ep.getByTestId("prepare").evaluate((el)=>el.querySelector(".wl-left")?.scrollTo(0,0));
           await shot(ep,size,scheme,`import-onboarding-${language}`);
-          await card.getByRole("button",{name:language==="en"?"Choose conversations":"选择会话",exact:true}).click();
+          await card.getByRole("button",{name:language==="en"?"Import":"选择会话",exact:true}).click();
           const previewDialog=ep.locator(".app-modal-import");await previewDialog.locator(".import-row").nth(2).waitFor();
           await previewDialog.locator(".import-row").first().click();
           const importButton=previewDialog.getByRole("button",{name:language==="en"?"Import conversations":"导入会话",exact:true});

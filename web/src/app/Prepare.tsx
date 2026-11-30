@@ -192,6 +192,22 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
           )}
     </>
   );
+  // Conversations in t3code or Orca (only when this computer has them):
+  // one quiet line under the sessions, as another way to the same thing,
+  // not a card of its own competing with them and the button below.
+  const importLine = offerImport && importSources.length > 0 ? (
+    <div className="wl-import" data-testid="prepare-conversation-import">
+      <span className="wl-import-text">
+        <b role="heading" aria-level={3}>{L(E`来自 ${importSourceName(importSources)}？`, E`From ${importSourceName(importSources)}?`)}</b>
+        {" "}{L("把那边的会话也带过来。", "Bring those conversations too.")}
+      </span>
+      <span className="wl-import-actions">
+        <button type="button" className="wl-link" onClick={() => setImporting(true)}>{L("选择会话", "Import")}</button>
+        <span className="wl-import-dot" aria-hidden>·</span>
+        <button type="button" className="wl-link is-quiet" onClick={dismissImport}>{L("不用了", "No thanks")}</button>
+      </span>
+    </div>
+  ) : null;
   return (
     <div className="wl wl-prep" data-testid="prepare">
       <div className="app-welcome-drag" style={{ "--wails-draggable": "drag" } as React.CSSProperties} />
@@ -205,19 +221,11 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
             "myco runs the Claude Code and Codex you installed and signed in to, on your own subscriptions. Here is what this computer has.",
           )}</p>
 
-          {/* What the button below acts on comes first, when there is any. */}
-          {offerImport && importSources.length > 0 && <section className="wl-card wl-ws wl-import" data-testid="prepare-conversation-import">
-            <div className="wl-ws-text">
-              <b role="heading" aria-level={2}>{L(E`来自 ${importSourceName(importSources)}？`, E`Coming from ${importSourceName(importSources)}?`)}</b>
-              <small title={L("把已有的会话带过来，接着在 myco 里做。", "Bring your conversations over and continue in myco.")}>{L("把已有的会话带过来，接着在 myco 里做。", "Bring your conversations over and continue in myco.")}</small>
-            </div>
-            <div className="wl-import-actions">
-              <button type="button" className="app-btn app-btn-small" onClick={() => setImporting(true)}>{L("选择会话", "Choose conversations")}</button>
-              <button type="button" className="app-btn app-btn-small app-btn-quiet" onClick={dismissImport}>{L("跳过导入", "Skip importing")}</button>
-            </div>
-          </section>}
+          {/* What this computer has, which the button below acts on, first
+              (the sessions, or the CLIs when there are none yet); what a
+              workspace is, last. */}
+          {sessions && sessions.length > 0 ? <>{sessionsPart}{importLine}{clisPart}</> : <>{clisPart}{sessionsPart}{importLine}</>}
           {wsPart}
-          {sessions && sessions.length > 0 ? <>{sessionsPart}{clisPart}</> : <>{clisPart}{sessionsPart}</>}
         </div>
         <footer className="wl-foot wl-prep-foot">
           <span>{L("以后在「新建会话」里随时能加。", "You can add more any time with New conversation.")}</span>
