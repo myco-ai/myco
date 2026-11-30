@@ -4043,3 +4043,26 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .mg-state-dot.is-queued { background: var(--accent); }
 .mg-state-dot.is-idle { background: var(--muted); }
 .mg-state-dot.is-offline { background: transparent; box-shadow: inset 0 0 0 1px var(--muted); }
+
+/* The sidebar's conversations by state (AppMode): a quiet heading per
+   state, its dot and count, folding; pinned ones stay above them. */
+.sp-nav-state-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 24px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: default;
+}
+.sp-nav-state-head:hover { background: var(--nav-hover); color: var(--fg-2); }
+.sp-nav-state.is-open .sp-nav-state-head .mg-chev { transform: rotate(90deg); }
+.sp-nav-state-name { color: var(--fg-2); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

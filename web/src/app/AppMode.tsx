@@ -10,6 +10,8 @@ import "@/app/app.css";
 import "@/app/space.css";
 import { AGENT_UPDATED, PROJECT_UPDATED, appApi, errorMessage, type AgentUpdated, type ProjectUpdated, type AppInfo, type AppOverview, type Hub, type LocalState, type WorkspaceState } from "@/appapi";
 import type { AgentRow } from "@/app/types";
+import { byState } from "@/app/memberArrange";
+import { useSet } from "@/app/MemberGroups";
 import type { Project } from "@/api";
 import { ConnectHubDialog } from "@/app/ConnectHubDialog";
 import { NamePrompt } from "@/app/NamePrompt";
@@ -591,6 +593,11 @@ export default function AppMode({ initialHubs, initialInfo }: {
     try { const v = localPreferences.getItem(CHAT_SORT_KEY); return v === "busy" || v === "name" ? v : "recent"; } catch { return "recent"; }
   });
   const pickChatSort = (v: ChatSort) => { setChatSort(v); try { localPreferences.setItem(CHAT_SORT_KEY, v); } catch { /* not kept */ } };
+  // Grouped by state (as a project's list can be): pinned ones on top, then
+  // a heading for each state that has anyone (kept on this computer).
+  const [chatByState, setChatByState] = useState(() => { try { return localPreferences.getItem(CHAT_GROUP_KEY) === "state"; } catch { return false; } });
+  const pickChatByState = (on: boolean) => { setChatByState(on); try { localPreferences.setItem(CHAT_GROUP_KEY, on ? "state" : "none"); } catch { /* not kept */ } };
+  const [chatStatesFolded, foldChatState] = useSet("myco-nav-states-folded");
   const [navChat, setNavChat] = useState<string | null>(null);
   // Pinned conversations stay on top whatever the order (per workspace,
   // kept on this computer).
@@ -1390,6 +1397,10 @@ export default function AppMode({ initialHubs, initialInfo }: {
                     onOpen={() => { setNavChat(null); openSpace(ref); }} folded={chatFolded} onFold={() => foldChats(!chatFolded)} count={chatRows.length}>
                     <button type="button" className="app-nav-add sp-nav-chat-sort" aria-label={L("排序和所有会话", "Order and all conversations")} title={L("排序方式、所有会话", "How to order, all conversations")}
                       onClick={(e) => navMenu.openUnder(e.currentTarget, [
+                        { header: L("分组", "Group") },
+                        { label: L("不分组", "No groups"), checked: !chatByState, onSelect: () => pickChatByState(false) },
+                        { label: L("按状态", "By state"), checked: chatByState, onSelect: () => pickChatByState(true) },
+                        "sep",
                         { header: L("排序（置顶的总在最上面）", "Order (pinned ones stay on top)") },
                         ...sorts.map((x) => ({ label: x.label, checked: chatSort === x.v, onSelect: () => pickChatSort(x.v) })),
                         "sep",
@@ -1401,7 +1412,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
                 );
               })}
               {!chatFolded && <div className="sp-nav-chat-list">
-                {chatRows.map((r) => {
+                {(() => {
+                  const navRow = (r: AgentRow) => {
                   const key = `${r.hub.id}\u0000${r.st.agent.name}`;
                   const dot = workDot([r]);
                   const isPinned = pinned.includes(r.st.agent.name);
@@ -1426,7 +1438,29 @@ export default function AppMode({ initialHubs, initialInfo }: {
                       ) : isPinned && <Pin className="sp-nav-pinned" aria-label={L("已置顶", "Pinned")} />}
                     </button>
                   );
-                })}
+                  };
+                  if (!chatByState) return chatRows.map(navRow);
+                  // (pinned ones stay on top, out of the states)
+                  const top = chatRows.filter((r) => pinned.includes(r.st.agent.name));
+                  const rest = chatRows.filter((r) => !pinned.includes(r.st.agent.name));
+                  return <>
+                    {top.map(navRow)}
+                    {byState(rest).map((g) => {
+                      const open = !chatStatesFolded.has(g.state);
+                      return (
+                        <div key={g.state} className={cn("sp-nav-state", open && "is-open")} data-state={g.state}>
+                          <button type="button" className="sp-nav-state-head" aria-expanded={open} onClick={() => foldChatState(g.state)}>
+                            <ChevronRight className="mg-chev" />
+                            <span className={cn("mg-state-dot", `is-${g.state}`)} aria-hidden />
+                            <span className="sp-nav-state-name">{g.name}</span>
+                            <span className="mg-count">{g.rows.length}</span>
+                          </button>
+                          {open && g.rows.map(navRow)}
+                        </div>
+                      );
+                    })}
+                  </>;
+                })()}
                 {rows.length > 0 && chatRows.length === 0 && (
                   <button type="button" className={cn("app-nav-item sp-nav muted", draft && "active")} onClick={() => hub && startDraft({ hubId: hub.id, loose: true })}>
                     <Plus /><span className="app-nav-label">{L("新建会话", "New conversation")}</span>
@@ -1755,6 +1789,7 @@ const NOTICES_LIST = false;
 const NAV_COMPUTERS = 6;
 type ChatSort = "recent" | "busy" | "name";
 const CHAT_SORT_KEY = "myco-nav-chat-sort";
+const CHAT_GROUP_KEY = "myco-nav-chat-group";
 const PC_FOLD_KEY = "myco-nav-pcs-folded";
 const HUB_KEY = "myco-app-hub";
 const PLACES_KEY = "myco-app-places";

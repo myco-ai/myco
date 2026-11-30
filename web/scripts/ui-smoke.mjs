@@ -9280,6 +9280,34 @@ async function runMatrix(browser, size, scheme) {
     // a new group, a member moved in from its menu and one dragged in;
     // folded, its faces and who is at work stay on its heading; the other
     // two ways to show them; renamed, then deleted (all back in one list).
+    // The sidebar's conversations by state too: pinned ones on top, a
+    // heading per state; back to no groups after.
+    await step("会话 · 侧栏按状态分组", async () => {
+      await sidebar(page, true);
+      const pick = async (name) => {
+        await clickVisible(page, page.locator(".sp-nav-chat-sort"));
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name }).first());
+      };
+      try {
+        await pick("按状态");
+        const list = page.locator(".sp-nav-chat-list");
+        await list.locator(".sp-nav-state").first().waitFor({ timeout: 5_000 });
+        const heads = (await list.locator(".sp-nav-state-name").allInnerTexts()).map((t) => t.trim());
+        if (!heads.includes("在干活")) throw new Error(`侧栏按状态分组应有「在干活」，实际 ${heads.join("、")}`);
+        const working = list.locator(".sp-nav-state[data-state=working]");
+        const n = await working.locator(".sp-nav-person").count();
+        if (!n) throw new Error("「在干活」下应列出会话");
+        await settle(page, 200);
+        await shot(page, size, scheme, "nav-chats-by-state");
+        await working.locator(".sp-nav-state-head").click();
+        if (await working.locator(".sp-nav-person").count()) throw new Error("收起后不该再列出会话");
+        await working.locator(".sp-nav-state-head").click();
+      } finally {
+        await pick("不分组").catch(() => {});
+        if (narrow) await sidebar(page, false);
+      }
+    });
+
     // The project's conversation list, by state (as Claude Code's project
     // list): a heading for each state that has anyone, the coordinator on
     // top; or by name. Kept on this computer; back as it was after.
