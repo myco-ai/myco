@@ -4,6 +4,24 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.23.25
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App, Hub: ` Add workspace and project MCP settings to the app ` (cee8035f)
+- Runner, CLI, Hub: ` Inject shared MCP tools with machine-local OAuth credentials ` (9db99340)
+- Hub: ` Add secret-free workspace and project MCP definitions ` (d9af1544)
+- App: ` App: a message on its way survives leaving its chat ` (a86c06aa)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用、Hub：` Add workspace and project MCP settings to the app ` (cee8035f)
+- 任务执行器、命令行、Hub：` Inject shared MCP tools with machine-local OAuth credentials ` (9db99340)
+- Hub：` Add secret-free workspace and project MCP definitions ` (d9af1544)
+- 桌面应用：` App: a message on its way survives leaving its chat ` (a86c06aa)
+
+https://github.com/myco-ai/myco/compare/a6b6e6184e7cd06ad5017350635f024c8ceb6108...cee8035fbb4b71c8e44e8f31abd0a4313ebaebbc
+
 ## v0.23.24
 
 Brief release notes, generated from commit titles. Formal notes will follow.
