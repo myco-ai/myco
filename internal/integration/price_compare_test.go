@@ -2,14 +2,12 @@ package integration_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"github.com/myco-ai/myco/internal/testutil"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
@@ -39,10 +37,10 @@ func TestShoppingComparisonAgentToPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline, cancel := context.WithTimeout(c, 45*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(deadline, node, filepath.Join(root, "templates", "price-compare.integration.mjs"))
-	cmd.Env = testutil.AppsEnv(t)
+	// Keep the original 30-second case budget. A longer child timeout cannot
+	// outlive it; Playwright API diagnostics identify the actual blocked step.
+	cmd := exec.CommandContext(c, node, filepath.Join(root, "templates", "price-compare.integration.mjs"))
+	cmd.Env = append(testutil.AppsEnv(t), "DEBUG=pw:api")
 	cmd.Dir = root
 	cmd.Stdin = bytes.NewReader(input)
 	result, err := cmd.CombinedOutput()

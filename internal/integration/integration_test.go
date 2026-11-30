@@ -65,11 +65,14 @@ func startHubWithClock(t *testing.T, db string, p app.MessagePolicy, clock app.C
 	if os.Getenv("APPS_TEST_ROOT") != "" {
 		official = filepath.Join(testutil.AppsRoot(t), "dist", "official")
 	}
+	seedDatabase(t, db)
+	started := time.Now()
 	h, err := hubserver.Build(hubserver.Options{DBPath: db, AdminToken: adminToken, Policy: p, OfficialDir: official,
 		OnlineWindow: time.Minute, Clock: clock, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("Hub build: %s", time.Since(started))
 	x := &hub{t: t, db: db, h: h}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if f := x.rewrite.Load(); f != nil {
