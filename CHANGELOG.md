@@ -4,23 +4,36 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.24
+## v0.23.25
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Add MiniMax and OpenAI voice speech providers and chat presets ` (a6b6e618)
-- Hub: ` Keep the latest account quota reference after expiry ` (fc9d6c31)
-- Android: ` Correct mobile quota and task activity displays ` (421216a9)
-- App: ` Distinguish project chat history from agent sessions ` (72f8a572)
+- App, Hub: ` Add workspace and project MCP settings to the app ` (cee8035f)
+- Runner, CLI, Hub: ` Inject shared MCP tools with machine-local OAuth credentials ` (9db99340)
+- Hub: ` Add secret-free workspace and project MCP definitions ` (d9af1544)
+- App: ` App: a message on its way survives leaving its chat ` (a86c06aa)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Add MiniMax and OpenAI voice speech providers and chat presets ` (a6b6e618)
-- Hub：` Keep the latest account quota reference after expiry ` (fc9d6c31)
-- 安卓客户端：` Correct mobile quota and task activity displays ` (421216a9)
-- 桌面应用：` Distinguish project chat history from agent sessions ` (72f8a572)
+- 桌面应用、Hub：` Add workspace and project MCP settings to the app ` (cee8035f)
+- 任务执行器、命令行、Hub：` Inject shared MCP tools with machine-local OAuth credentials ` (9db99340)
+- Hub：` Add secret-free workspace and project MCP definitions ` (d9af1544)
+- 桌面应用：` App: a message on its way survives leaving its chat ` (a86c06aa)
 
-https://github.com/myco-ai/myco/compare/b4890a30fb856da020861c25911cdb4ff6de96c7...a6b6e6184e7cd06ad5017350635f024c8ceb6108
+https://github.com/myco-ai/myco/compare/a6b6e6184e7cd06ad5017350635f024c8ceb6108...cee8035fbb4b71c8e44e8f31abd0a4313ebaebbc
+
+## v0.23.24
+
+
+- App: Voice settings now offer MiniMax and OpenAI speech services with voice previews. When configured, voice calls use the selected service to speak.
+- Hub: after account quota figures expire, the latest sample remains available as a historical reference. Expired figures do not restore an available status, and connection errors retain their status.
+- App: project pages now separate member conversations from chat history. The history tab shows recent project threads and their task status.
+
+**中文**
+
+- 桌面应用：语音设置新增 MiniMax 和 OpenAI 语音合成服务，并支持试听；配置完成后，语音通话会使用所选服务发声。
+- Hub：账户额度数据过期后，仍保留最新样本供参考；过期数据不会恢复可用状态，连接错误也保留原有状态。
+- 桌面应用：项目页面现在将成员会话与对话记录分开；对话记录页显示项目近期的对话及任务状态。
 
 ## v0.23.23
 
