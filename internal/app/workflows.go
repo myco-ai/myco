@@ -535,8 +535,8 @@ func (s *WorkflowService) Cancel(ctx context.Context, c Caller, id string) (*dom
 	return f.run, f.save()
 }
 
-// Retry restarts a failed or cancelled run at a step (default: the one
-// that failed), keeping what the steps before it handed back.
+// Retry restarts a terminal run at a step (default: the one that failed),
+// replacing its downstream walk while retaining other branches' facts.
 func (s *WorkflowService) Retry(ctx context.Context, c Caller, id, from string) (*domain.WorkflowRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -561,8 +561,11 @@ func (s *WorkflowService) Retry(ctx context.Context, c Caller, id, from string) 
 	if f.def.Step(from) == nil {
 		return nil, domain.Errf(domain.CodeNotFound, "the workflow has no step %s", from)
 	}
+	if err := f.restoreRetryStatus(); err != nil {
+		return nil, err
+	}
+	f.run.State.PrepareRetry(f.def, from)
 	f.run.Status, f.run.Error, f.run.EndedAt = domain.FlowRunning, "", time.Time{}
-	f.run.State.Joins, f.run.State.JoinIn = nil, nil
 	f.event(domain.EvRetry, from, c.who()+" 从这一步重新开始")
 	f.activate(from, f.inputOf(from))
 	f.settle()
@@ -770,10 +773,17 @@ func (f *flow) activate(id string, input any) {
 		return
 	}
 	if max := f.maxSteps(); len(f.steps) >= max {
-		f.end(domain.FlowFailed, fmt.Sprintf("这次运行已经走了 %d 步，停下来了（是不是有个没完的循环？）", max))
+		f.failAt(id, fmt.Sprintf("这次运行已经走了 %d 步，停下来了（是不是有个没完的循环？）", max))
 		return
 	}
 	def := f.def.Step(id)
+	// Shared descendants are replaced only when this walk actually reaches
+	// them (after any join has received all of its inputs).
+	if len(f.run.State.Blocked) > 0 {
+		for owned := range f.def.RetryScope(id) {
+			delete(f.run.State.Blocked, owned)
+		}
+	}
 	now := f.now()
 	st := &domain.RunStep{ID: f.s.ids.New("rs"), RunID: f.run.ID, StepID: id, Kind: def.Kind(), Attempt: f.count(id) + 1,
 		Status: domain.StepRunning, StartedAt: now, Payload: input}
@@ -1205,7 +1215,7 @@ func (f *flow) after(st *domain.RunStep) {
 		}
 	}
 	if st.Status == domain.StepFailed && len(edges) == 0 {
-		f.end(domain.FlowFailed, fmt.Sprintf("步骤 %s 失败了：%s", def.Label(), st.Error))
+		f.failAt(st.StepID, fmt.Sprintf("步骤 %s 失败了：%s", def.Label(), st.Error))
 		return
 	}
 	env := f.env(st, nil)
@@ -1214,7 +1224,7 @@ func (f *flow) after(st *domain.RunStep) {
 		if e.Edge.When != "" {
 			ok, err := domain.EvalBool(e.Edge.When, env)
 			if err != nil {
-				f.end(domain.FlowFailed, fmt.Sprintf("%s → %s 的条件算不出来：%v", e.Edge.From, e.Edge.To, err))
+				f.failAt(st.StepID, fmt.Sprintf("%s → %s 的条件算不出来：%v", e.Edge.From, e.Edge.To, err))
 				return
 			}
 			if !ok {
@@ -1228,7 +1238,7 @@ func (f *flow) after(st *domain.RunStep) {
 		}
 	}
 	if taken == 0 && len(edges) > 0 {
-		f.end(domain.FlowFailed, fmt.Sprintf("步骤 %s 之后没有路可走：没有一条边的条件成立", def.Label()))
+		f.failAt(st.StepID, fmt.Sprintf("步骤 %s 之后没有路可走：没有一条边的条件成立", def.Label()))
 	}
 }
 
@@ -1248,7 +1258,7 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 			}
 			f.event(domain.EvEdge, st.StepID, fmt.Sprintf("%s → %s 已经走了 %d 次，到上限了，改走 %s", e.From, e.To, e.MaxIterations, to))
 			if to == domain.EdgeFail {
-				f.end(domain.FlowFailed, fmt.Sprintf("%s → %s 到了最多 %d 次", e.From, e.To, e.MaxIterations))
+				f.failAt(st.StepID, fmt.Sprintf("%s → %s 到了最多 %d 次", e.From, e.To, e.MaxIterations))
 				return
 			}
 		} else {
@@ -1260,7 +1270,7 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 		f.event(domain.EvEdge, st.StepID, st.StepID+" → 结束")
 		return
 	case domain.EdgeFail:
-		f.end(domain.FlowFailed, fmt.Sprintf("从 %s 走到了「失败」", f.def.Step(st.StepID).Label()))
+		f.failAt(st.StepID, fmt.Sprintf("从 %s 走到了「失败」", f.def.Step(st.StepID).Label()))
 		return
 	}
 	f.event(domain.EvEdge, st.StepID, st.StepID+" → "+to)
@@ -1269,7 +1279,7 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 	if e.Map != nil && to == e.To {
 		v, err := domain.RenderValue(e.Map, f.env(st, nil))
 		if err != nil {
-			f.end(domain.FlowFailed, fmt.Sprintf("%s → %s 的 map 算不出来：%v", e.From, e.To, err))
+			f.failAt(st.StepID, fmt.Sprintf("%s → %s 的 map 算不出来：%v", e.From, e.To, err))
 			return
 		}
 		payload = v
@@ -1323,6 +1333,12 @@ func (f *flow) settle() {
 	case waiting > 0:
 		f.run.Status = domain.FlowWaiting
 	default:
+		for _, def := range f.def.Steps {
+			if why, blocked := f.run.State.Blocked[def.ID]; blocked {
+				f.end(domain.FlowFailed, why)
+				return
+			}
+		}
 		for to, arrived := range f.run.State.Joins {
 			var missing []string
 			for _, p := range f.def.Waits(to) {
@@ -1330,7 +1346,7 @@ func (f *flow) settle() {
 					missing = append(missing, p)
 				}
 			}
-			f.end(domain.FlowFailed, fmt.Sprintf("%s 等不齐：%s 没有走到它", to, strings.Join(missing, "、")))
+			f.failAt(to, fmt.Sprintf("%s 等不齐：%s 没有走到它", to, strings.Join(missing, "、")))
 			return
 		}
 		f.end(domain.FlowSucceeded, "")
@@ -1346,6 +1362,9 @@ func (f *flow) end(status, why string) {
 		}
 		if st.Status == domain.StepRunning {
 			f.stopTask(st)
+		}
+		if status != domain.FlowSucceeded {
+			f.block(st.StepID, fmt.Sprintf("步骤 %s 尚未完成", f.def.Step(st.StepID).Label()))
 		}
 		st.Status, st.EndedAt = domain.StepCancelled, now
 		if st.Error == "" {

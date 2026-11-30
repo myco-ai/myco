@@ -434,9 +434,11 @@ Both people (a console or admin token) and agents (their own token, acting for t
 | `GET /v1/workflow-runs/compare?a=&b=` | v0.21.1+. Two runs side by side → `{a: {run, metrics}, b: {run, metrics}, same_version, steps: [{step, title?, a?, b?, faster_in?, delta_ms, delta_cost_usd?}], evaluations: [{name, unit?, direction?, a?, b?, delta, better?}]}`. A step's side (`{status, runs, attempts, duration_ms, usage?, summary?, error?}`) adds up all its starts in that run; deltas are B − A; a score is each run's latest of that name |
 | `GET /v1/workflows/{ref}/stats?limit=&version=` | v0.21.1+. A workflow's figures (below) |
 | `POST /v1/workflow-runs/{id}/cancel` | Stops it: open tasks are stopped, decisions withdrawn → the run |
-| `POST /v1/workflow-runs/{id}/retry` | `{from?}`: a failed or cancelled run starts again at that step (default: the step that failed), keeping earlier results → the run |
+| `POST /v1/workflow-runs/{id}/retry` | `{from?}`: a terminal run starts again at that step (default: the step that failed), keeping earlier results and unresolved work in other branches → the run |
 | `POST /v1/workflow-runs/{id}/decide` | `{step, choice, note?}`: `choice` must be one of the step's `options` → the run |
 | `GET /v1/workflow-decisions` | `{decisions: [{run, step}]}`: decisions waiting for the caller |
+
+A manual retry replaces its step and the downstream work owned exclusively by that branch. Shared downstream steps replace earlier results only when the new walk actually reaches them. Failures and cancelled work in other selected branches still prevent `succeeded`; partial join arrivals and inputs from those branches are retained. Repairing the blocking path allows the run to finish normally. Unselected exclusive branches are not required, and failures handled by normal error routes remain non-blocking.
 
 Saving and removing a workflow are audited (`workflow.*`).
 
