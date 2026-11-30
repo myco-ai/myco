@@ -15,7 +15,7 @@ func scanACPMCP(cli string, o Options, out *Inventory) {
 		}
 		return os.Getenv(k)
 	}
-	var rel string
+	var rel, projectRel string
 	switch cli {
 	case "gemini":
 		rel = filepath.Join(".gemini", "settings.json")
@@ -26,13 +26,17 @@ func scanACPMCP(cli string, o Options, out *Inventory) {
 	case "kiro":
 		rel = filepath.Join(".kiro", "settings", "mcp.json")
 	case "antigravity":
-		rel = filepath.Join(".gemini", "antigravity-cli", "settings.json")
+		rel = filepath.Join(".gemini", "config", "mcp_config.json")
+		projectRel = filepath.Join(".agents", "mcp_config.json")
 	}
 	if rel != "" {
 		for _, scope := range []string{"user", "project"} {
-			base := o.Home
+			base, location := o.Home, rel
 			if scope == "project" {
 				base = o.Project
+				if projectRel != "" {
+					location = projectRel
+				}
 			}
 			if base == "" {
 				continue
@@ -40,7 +44,7 @@ func scanACPMCP(cli string, o Options, out *Inventory) {
 			var cfg struct {
 				Servers map[string]mcpConfig `json:"mcpServers"`
 			}
-			if readJSON(filepath.Join(base, rel), &cfg, out) {
+			if readJSON(filepath.Join(base, location), &cfg, out) {
 				appendMCPMap(out, cfg.Servers, scope)
 			}
 		}

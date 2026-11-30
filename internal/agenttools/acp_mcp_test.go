@@ -9,7 +9,7 @@ import (
 )
 
 func TestUnifiedMCPACPOwnConfigurationInventory(t *testing.T) {
-	for cli, rel := range map[string]string{"gemini": ".gemini/settings.json", "qwen": ".qwen/settings.json", "cursor": ".cursor/mcp.json", "kiro": ".kiro/settings/mcp.json", "antigravity": ".gemini/antigravity-cli/settings.json"} {
+	for cli, rel := range map[string]string{"gemini": ".gemini/settings.json", "qwen": ".qwen/settings.json", "cursor": ".cursor/mcp.json", "kiro": ".kiro/settings/mcp.json", "antigravity": ".gemini/config/mcp_config.json"} {
 		t.Run(cli, func(t *testing.T) {
 			home := t.TempDir()
 			project := t.TempDir()
@@ -34,5 +34,29 @@ func TestUnifiedMCPACPOwnConfigurationInventory(t *testing.T) {
 	raw, _ := json.Marshal(inv)
 	if len(inv.MCP) != 1 || strings.Contains(string(raw), "private-value") {
 		t.Fatal("JSONC collision inventory failed")
+	}
+}
+
+func TestUnifiedMCPAntigravityGlobalAndWorkspaceConfiguration(t *testing.T) {
+	home, project := t.TempDir(), t.TempDir()
+	for path, body := range map[string]string{
+		filepath.Join(home, ".gemini", "config", "mcp_config.json"): `{"mcpServers":{"global":{"serverUrl":"https://example.com/mcp","headers":{"Authorization":"private-value"}}}}`,
+		filepath.Join(project, ".agents", "mcp_config.json"):        `{"mcpServers":{"workspace":{"command":"example-mcp","env":{"DEMO_TOKEN":"private-value"}}}}`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inv := Scan("antigravity", Options{Home: home, Project: project})
+	raw, _ := json.Marshal(inv)
+	seen := map[string]bool{}
+	for _, s := range inv.MCP {
+		seen[s.Name+":"+s.Scope+":"+s.Transport] = true
+	}
+	if len(inv.MCP) != 2 || !seen["global:user:http"] || !seen["workspace:project:stdio"] || strings.Contains(string(raw), "private-value") {
+		t.Fatal("Antigravity MCP paths or privacy are incorrect")
 	}
 }

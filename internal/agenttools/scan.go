@@ -126,15 +126,19 @@ func readTOML(path string, out any, inv *Inventory) bool {
 }
 
 type mcpConfig struct {
-	Command string `json:"command" toml:"command"`
-	URL     string `json:"url" toml:"url"`
-	Type    string `json:"type" toml:"type"`
-	Enabled *bool  `json:"enabled" toml:"enabled"`
+	Command   string `json:"command" toml:"command"`
+	URL       string `json:"url" toml:"url"`
+	ServerURL string `json:"serverUrl" toml:"serverUrl"`
+	Type      string `json:"type" toml:"type"`
+	Enabled   *bool  `json:"enabled" toml:"enabled"`
 }
 
 func appendMCP(out *Inventory, name, scope string, c mcpConfig) {
 	if name == "" {
 		return
+	}
+	if c.URL == "" {
+		c.URL = c.ServerURL
 	}
 	m := api.MCPServer{Name: name, Scope: scope, Enabled: c.Enabled}
 	switch {
