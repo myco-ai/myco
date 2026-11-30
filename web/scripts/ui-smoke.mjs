@@ -2490,6 +2490,60 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    await step("会话导入 · t3code", async () => {
+      await go(page, "官网改版", narrow);
+      const openImport = async (p, english = false) => {
+        if (narrow) await clickVisible(p, p.locator(".sp-strip-face.is-add"));
+        else await clickVisible(p, p.locator(".sp-side .sp-side-add").first());
+        await clickVisible(p, p.locator("[data-testid=draft-import]"));
+        const d = p.locator(".app-modal-add"); await d.waitFor();
+        await clickVisible(p, d.getByRole("tab", { name: english ? "This computer" : "这台电脑", exact: true }));
+        await clickVisible(p, d.getByRole("tab", { name: english ? "Import from t3code / Orca" : "从 t3code / Orca 导入", exact: true }));
+        await d.locator(".import-row").nth(2).waitFor();
+        return d;
+      };
+      const dialog = await openImport(page);
+      const pane = dialog.getByTestId("import-conversations");
+      const boxes = pane.locator(".import-row input");
+      if (await boxes.count() !== 3 || !await boxes.nth(2).isDisabled()) throw Error("Unsupported provider must be visible and disabled");
+      if (!await pane.locator(".import-copy input").isChecked()) throw Error("Import must default to a copy");
+      await pane.locator("input.add-search").fill("no-such-conversation");
+      await pane.getByText("没找到。", {exact:true}).waitFor();
+      await pane.locator("input.add-search").fill("");
+      await pane.locator(".import-row").nth(0).click();
+      await pane.locator(".import-row").nth(1).click();
+      await pane.getByText("已选择 2 个会话", {exact:true}).waitFor();
+      const fit=await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
+      if(!fit)throw Error("Import dialog overflows horizontally");
+      await shot(page, size, scheme, "import-t3code-zh");
+      const sent=[];const observe=req=>{if(req.method()==="POST"&&req.url().endsWith("/local-join"))sent.push(req.postDataJSON());};
+      page.on("request",observe);
+      try {
+        await pane.getByRole("button",{name:"导入会话",exact:true}).click();
+        await pane.locator(".import-row input:disabled").nth(2).waitFor();
+        await pane.getByText("已导入",{exact:true}).nth(1).waitFor();
+        if(sent.length!==2 || sent.some(x=>x.import_source!=="t3code" || !x.import_id || x.fork!==true))throw Error("Batch import must use verified source IDs and fork each selected session");
+      } finally {page.off("request",observe);}
+      await clickVisible(page,dialog.getByRole("tab",{name:"orca",exact:true}));
+      await pane.getByText(/Orca.*not supported/).waitFor();
+      if(!await pane.getByRole("button",{name:"导入会话",exact:true}).isDisabled())throw Error("Orca import must remain unavailable");
+      await page.route("**/app/local/import-sessions?from=t3code",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({conversations:[]})}));
+      await clickVisible(page,dialog.getByRole("tab",{name:"t3code",exact:true}));
+      await pane.getByText("没有可显示的会话。",{exact:true}).waitFor();
+      await page.unroute("**/app/local/import-sessions?from=t3code");
+      await closeDialog(page);
+      for (const language of ["zh","en"]) {
+        const preview=await browser.newContext({viewport:size,colorScheme:scheme,locale:language==="en"?"en-US":"zh-CN",deviceScaleFactor:2});
+        await preview.addInitScript(({scheme,language})=>{localStorage.setItem("myco-lang",language);localStorage.setItem("myco-theme",scheme);},{scheme,language});
+        const ep=await preview.newPage();watchPage(ep,size,scheme);
+        try {
+          await ep.goto(`${r.base}/?lang=${language}`);await ep.locator(".app-shell").waitFor();
+          await go(ep,"官网改版",narrow);await openImport(ep,language==="en");
+          await shot(ep,size,scheme,`import-t3code-${language}`);
+        } finally {await preview.close();}
+      }
+    });
+
     // First where the agent is: one already in the workspace, this computer,
     // another computer (a VPS), one to connect, or an AI elsewhere; on a
     // computer, a session already there or a new one. Each shows up at once.

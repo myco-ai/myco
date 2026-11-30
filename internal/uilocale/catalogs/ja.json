@@ -3688,5 +3688,18 @@
   "OAuth callback URL": "OAuth コールバック URL",
   "OAuth scopes (space-separated)": "OAuth スコープ（スペース区切り）",
   "Requires an OAuth client secret": "OAuth クライアントシークレットが必要",
-  "OAuth client secret": "OAuth クライアントシークレット"
+  "OAuth client secret": "OAuth クライアントシークレット",
+  "{0} conversations selected": "{0} 件の会話を選択中",
+  "Close these conversations in {0} first, or import copies to avoid using the same session at once.": "同じセッションの同時使用を避けるため、先に {0} で会話を閉じるか、コピーをインポートしてください。",
+  "Import conversations": "会話をインポート",
+  "Import copies, keeping the originals": "元の会話を残してコピーをインポート",
+  "Import from t3code / Orca": "t3code / Orca からインポート",
+  "Import source": "インポート元",
+  "Import unavailable; use the local session list.": "インポートできません。ローカルのセッション一覧を使用してください。",
+  "Imported": "インポート済み",
+  "Importing…": "インポート中…",
+  "No conversations to show.": "表示する会話がありません。",
+  "Reading conversations…": "会話一覧を読み込み中…",
+  "Search conversations to import": "インポートする会話を検索",
+  "Untitled conversation": "無題の会話"
 }

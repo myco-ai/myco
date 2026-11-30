@@ -23,6 +23,8 @@
 
 可选的「网页自动化」应用使用本机专用 Chrome 资料（Windows 无 Chrome 时使用 Edge）。在桌面 App 内打开应用并点「安装浏览器组件」，App 确认后才下载单独组件并校验 SHA256；不会访问日常 Chrome 资料，也不会下载浏览器。详见[浏览器组件的安装与限制](docs/browser-component.md)。
 
+已有会话可参考[从 t3code / Orca 迁移](docs/session-import.zh-CN.md)。
+
 ---
 
 ## 推荐：先装 App（Mac / Windows / Linux）

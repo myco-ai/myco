@@ -461,6 +461,7 @@ Safe to re-run: the same session gets the same agent back.`,
 			{Name: "label", Kind: List, Help: "Extra labels, e.g. group=web"},
 			{Name: "harness", Kind: String, Help: "claude, codex, or inbox (default: detect session; inbox if none)"},
 			{Name: "session-id", Kind: String, Help: "Session id (default: detected)"},
+			{Name: "workdir", Kind: String, Help: "Existing session folder (default: current folder; requires --session-id)"},
 			{Name: "hub", Kind: String, Help: "Which hub to join, when this machine joined several (default: the first one it joined)"},
 			{Name: "fork", Kind: Bool, Help: "Join a copy of the session (keeps its context; the original stays yours and untouched). Claude Code and Codex"},
 			{Name: "no-memory", Kind: Bool, Help: "Do not add the myco lines to ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md (see myco skill memory)"},
@@ -776,6 +777,13 @@ func slug(id string, n int) string {
 // Codex session most recently active in this directory.
 func detectSession(e *env) (api.Binding, string, error) {
 	wd, _ := os.Getwd()
+	if dir := e.in.String("workdir"); dir != "" {
+		st, err := os.Stat(dir)
+		if err != nil || !st.IsDir() || !filepath.IsAbs(dir) || e.in.String("session-id") == "" {
+			return api.Binding{}, "", errorf("invalid_argument", ExitUsage, "use an existing absolute folder with --session-id", "invalid session workdir")
+		}
+		wd = dir
+	}
 	if e.in.String("harness") == "inbox" && e.in.String("session-id") == "" {
 		return inboxBinding(wd), "inbox-only agent", nil
 	}

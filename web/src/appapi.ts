@@ -338,7 +338,14 @@ export interface LocalSession {
   /** a program ran it (claude -p, codex exec, myco), not a person */
   auto?: boolean;
 }
+export interface ImportConversation {
+  id: string; source: string; title: string; provider: string; harness?: string;
+  session_id?: string; workdir?: string; last_active: string; unsupported?: string; forkable: boolean;
+}
+export interface ImportSource { source: string; path: string; unsupported?: string }
 export interface LocalJoinInput {
+  import_source?: string;
+  import_id?: string;
   cli: string;
   session_id: string;
   workdir: string;
@@ -876,6 +883,8 @@ export const appApi = {
     request<{ agents: Agent[]; removed: boolean; dry_run?: boolean }>("POST", `app/hubs/${enc(hubId)}/agents/cleanup`, { offline_days: offlineDays, dry_run: dryRun }),
 
   /** Claude Code / Codex sessions on this computer, newest first. */
+  importSources: () => request<{ sources: ImportSource[] }>("GET", "app/local/import-sources"),
+  importSessions: (source: string) => request<{ conversations: ImportConversation[] }>("GET", `app/local/import-sessions?from=${encodeURIComponent(source)}`),
   localSessions: () => request<{ sessions: LocalSession[] }>("GET", "app/local/sessions"),
   /** Makes one of those sessions an agent of the hub. */
   localJoin: (hubId: string, input: LocalJoinInput) =>

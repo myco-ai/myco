@@ -400,6 +400,7 @@ jobs:
           path: |
             web/ui-smoke/flakes.json
             web/ui-smoke/timings.json
+            web/ui-smoke/*import-t3code-*.png
             web/ui-smoke/*workflow-catalog-*.png
             web/ui-smoke/*member-account*.png
             web/ui-smoke/*settings-idle-restart*.png

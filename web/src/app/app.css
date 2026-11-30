@@ -11202,3 +11202,19 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .app-mcp-machine-summary [data-status="needs_sign_in"],
 .app-mcp-machine-summary [data-status="needs_key"],
 .app-mcp-machine-summary [data-status="expired"] { background: var(--amber-soft); color: var(--amber); }
+
+/* Conversations imported from other coding apps. */
+.import-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: 8px; }
+.import-row:hover, .import-row.is-on { background: var(--pill); }
+.import-row.is-unavailable { color: var(--muted); }
+.import-row input, .import-copy input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.import-check { display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; margin-top: 2px; border: 1px solid var(--line-2); border-radius: 4px; align-items: center; justify-content: center; }
+.import-check svg { width: 13px; height: 13px; }
+.import-row input:checked + .import-check, .import-copy input:checked + .import-check { background: var(--btn); color: var(--btn-fg); }
+.import-row:focus-within, .import-copy:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.import-row:active { background: var(--pill-hover); }
+.import-details { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
+.import-details b { font-weight: 500; overflow-wrap: anywhere; }
+.import-details small { color: var(--muted); overflow-wrap: anywhere; }
+.import-copy { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.import-conversations .add-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 16px; }

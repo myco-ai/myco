@@ -18,6 +18,7 @@ import (
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
 	"github.com/myco-ai/myco/internal/provider"
+	"github.com/myco-ai/myco/internal/sessionimport"
 )
 
 // LocalSession is a Claude Code or Codex session on this computer that can
@@ -534,16 +535,43 @@ type LocalJoinResult struct {
 // is not running.
 func (b *Backend) localJoin(w http.ResponseWriter, r *http.Request, c *client.Client, hub Hub) {
 	var in struct {
-		CLI         string `json:"cli"`
-		SessionID   string `json:"session_id"`
-		Workdir     string `json:"workdir"`
-		DisplayName string `json:"display_name"`
-		Description string `json:"description"`
+		CLI          string `json:"cli"`
+		SessionID    string `json:"session_id"`
+		Workdir      string `json:"workdir"`
+		DisplayName  string `json:"display_name"`
+		Description  string `json:"description"`
+		ImportSource string `json:"import_source"`
+		ImportID     string `json:"import_id"`
 		// Fork joins a copy of the session (the original stays the user's).
 		Fork bool `json:"fork"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.ImportSource != "" {
+		var selected *sessionimport.Conversation
+		for _, store := range sessionimport.Discover(b.Local.Home) {
+			if store.Source != in.ImportSource {
+				continue
+			}
+			rows, err := sessionimport.Read(r.Context(), store.Source, store.Path)
+			if err != nil {
+				writeErr(w, &client.Error{Status: 400, Code: "source_unavailable", Message: err.Error(), Suggestion: "Close the source app and retry."})
+				return
+			}
+			for _, row := range rows {
+				if row.ID == in.ImportID {
+					copy := row
+					sessionimport.CheckLocal(&copy, b.Local.Home, b.Local.userGetenv)
+					selected = &copy
+				}
+			}
+		}
+		if selected == nil || selected.Unsupported != "" {
+			writeErr(w, &client.Error{Status: 400, Code: "unsupported_session", Message: "Choose a supported conversation from the current import list."})
+			return
+		}
+		in.CLI, in.SessionID, in.Workdir, in.DisplayName = selected.Harness, selected.SessionID, selected.Workdir, selected.Title
 	}
 	if in.CLI != "claude" && in.CLI != "codex" {
 		writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "cli must be claude or codex"})

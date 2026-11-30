@@ -2383,3 +2383,18 @@ Machine-local MCP control (requires a new runner as well as a new Hub):
 - Response: `{"name":"tracker","status":"needs_sign_in","flow_id":"...","authorization_url":"https://...","redirect_uri":"http://127.0.0.1:PORT/oauth/callback","expires_at":"RFC3339"}` for login; other operations return `name`, `status`, and optionally `tools_count`. All fields except `name`/`status` are optional. `complete` requires the flow ID and full redirect. Only the one-use authorization code crosses the Hub; PKCE verifiers, access tokens, refresh tokens and key values remain on the target computer. Login state expires after ten minutes and is lost if that runner restarts.
 - No Hub API accepts header/env key values or OAuth client secrets. Set these locally with `myco mcp login NAME --file -`, or through the desktop's local credential handler. Remote key synchronization is not part of this contract.
 - Login/logout audit records contain the actor and server name only. Connection tests initialize MCP and list tools, without invoking a tool or returning descriptions/logs. Control errors omit remote response bodies.
+
+### Local conversation import
+
+`GET /app/local/import-sources` returns `{sources: ImportStore[]}` only for
+locally detected source data. `GET /app/local/import-sessions?from=t3code|orca`
+returns `{conversations: ImportConversation[]}`: `id`, `source`, `title`,
+`provider`, optional `harness`, `session_id`, `workdir`, `last_active`,
+`unsupported` and `forkable`. These App-local DTOs are defined in
+`internal/api/session_import.go`; they contain no credentials.
+`POST /app/hubs/{id}/local-join` additionally accepts optional `import_source`
+and `import_id`, retaining `fork`. The backend re-reads and verifies the source
+selection, replacing client-provided session/folder/title fields. Existing
+local-join clients are unchanged. Unknown layouts return `source_unavailable`;
+unavailable selections return `unsupported_session`. See
+[conversation import](session-import.md) for source support and copy behavior.

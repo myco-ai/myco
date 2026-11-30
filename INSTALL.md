@@ -23,6 +23,8 @@ In this guide, `<HUB_URL>` is the Hub's address, for example `https://1-2-3-4.ss
 
 The optional **Web automation** application uses a dedicated local Chrome profile (Windows falls back to Edge). Open it in the desktop App and choose **Install browser component**; the App asks before downloading the separate, SHA256-verified component. It never uses your everyday Chrome profile or downloads a browser. See [browser component setup and limits](docs/browser-component.md).
 
+Move existing coding conversations with [Moving from t3code / Orca](docs/session-import.md).
+
 ---
 
 ## Recommended: start with the App (Mac / Windows / Linux)

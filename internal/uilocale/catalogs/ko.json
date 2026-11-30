@@ -3688,5 +3688,18 @@
   "OAuth callback URL": "OAuth 콜백 URL",
   "OAuth scopes (space-separated)": "OAuth 범위(공백으로 구분)",
   "Requires an OAuth client secret": "OAuth 클라이언트 시크릿 필요",
-  "OAuth client secret": "OAuth 클라이언트 시크릿"
+  "OAuth client secret": "OAuth 클라이언트 시크릿",
+  "{0} conversations selected": "대화 {0}개 선택됨",
+  "Close these conversations in {0} first, or import copies to avoid using the same session at once.": "같은 세션을 동시에 사용하지 않도록 먼저 {0}에서 대화를 닫거나 복사본을 가져오세요.",
+  "Import conversations": "대화 가져오기",
+  "Import copies, keeping the originals": "원본을 유지하고 복사본 가져오기",
+  "Import from t3code / Orca": "t3code / Orca에서 가져오기",
+  "Import source": "가져올 앱",
+  "Import unavailable; use the local session list.": "가져올 수 없습니다. 로컬 세션 목록을 사용하세요.",
+  "Imported": "가져옴",
+  "Importing…": "가져오는 중…",
+  "No conversations to show.": "표시할 대화가 없습니다.",
+  "Reading conversations…": "대화 목록을 읽는 중…",
+  "Search conversations to import": "가져올 대화 검색",
+  "Untitled conversation": "제목 없는 대화"
 }

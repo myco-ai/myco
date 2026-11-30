@@ -3483,6 +3483,16 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, localProviderAgents.get(name));
     }
 
+    if (parts.length === 3 && parts[2] === "import-sources" && method === "GET") return send(res, 200, { sources: [{ source: "t3code", path: "/Users/alice/.t3/userdata/statev2.sqlite" }, {source:"orca",path:"/Users/alice/Library/Application Support/Orca",unsupported:"Orca import is not supported yet."}] });
+    if (parts.length === 3 && parts[2] === "import-sessions" && method === "GET") {
+      if (url.searchParams.get("from") === "orca") return fail(res, 400, "unsupported_source", "Orca import is not supported yet; use local session discovery.");
+      return send(res, 200, { conversations: [
+        {id:"statev2.sqlite:demo:demo-codex",source:"t3code",title:"Improve the dashboard",provider:"codex",harness:"codex",session_id:"demo-codex",workdir:"/Users/alice/projects/dashboard",last_active:iso(300),forkable:true},
+        {id:"state.sqlite:docs:demo-claude",source:"t3code",title:"Review the onboarding guide",provider:"claude",harness:"claude",session_id:"demo-claude",workdir:"/Users/alice/projects/docs",last_active:iso(1800),forkable:true},
+        {id:"state.sqlite:other:",source:"t3code",title:"Try a different provider",provider:"custom-acp",workdir:"/Users/alice/projects/playground",last_active:iso(3600),forkable:false,unsupported:"This provider does not have a verified importer."}
+      ] });
+    }
+
     // /app/local/sessions — Claude Code / Codex transcripts on this computer.
     if (parts.length === 3 && parts[2] === "sessions" && method === "GET") {
       return send(res, 200, { sessions: localSessions });
@@ -3633,6 +3643,13 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 4 && parts[3] === "local-join" && method === "POST") {
       if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");
       const body = await readBody(req);
+      if (body?.import_source) {
+        if (body.import_source !== "t3code" || !["statev2.sqlite:demo:demo-codex", "state.sqlite:docs:demo-claude"].includes(body.import_id)) return fail(res, 400, "unsupported_session", "Pick a supported conversation.");
+        const name = `import-${body.import_id.includes(":docs:") ? "docs" : "dashboard"}`;
+        const agent = makeAgent({ name, display_name: body.import_id.includes(":docs:") ? "Review the onboarding guide" : "Improve the dashboard", kind: "agent", binding: {harness:body.cli,session_id:body.fork ? `copy-${body.session_id}` : body.session_id,workdir:body.workdir} });
+        if (!hub.agents.some((a) => a.name === name)) hub.agents.push(agent);
+        return send(res, 200, {agent:name,created:true,runner:"running"});
+      }
       const s = localSessions.find((x) => x.cli === body?.cli && x.session_id === body?.session_id);
       if (!s) {
         return fail(res, 400, "invalid_argument", "pick a session from the list (its directory must exist)");

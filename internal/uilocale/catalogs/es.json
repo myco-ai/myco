@@ -3688,5 +3688,18 @@
   "OAuth callback URL": "URL de retorno de OAuth",
   "OAuth scopes (space-separated)": "Ámbitos de OAuth (separados por espacios)",
   "Requires an OAuth client secret": "Requiere un secreto de cliente de OAuth",
-  "OAuth client secret": "Secreto de cliente de OAuth"
+  "OAuth client secret": "Secreto de cliente de OAuth",
+  "{0} conversations selected": "{0} conversaciones seleccionadas",
+  "Close these conversations in {0} first, or import copies to avoid using the same session at once.": "Cierra primero estas conversaciones en {0} o importa copias para evitar usar la misma sesión a la vez.",
+  "Import conversations": "Importar conversaciones",
+  "Import copies, keeping the originals": "Importar copias y conservar las originales",
+  "Import from t3code / Orca": "Importar desde t3code / Orca",
+  "Import source": "Origen de importación",
+  "Import unavailable; use the local session list.": "No se puede importar. Usa la lista de sesiones locales.",
+  "Imported": "Importada",
+  "Importing…": "Importando…",
+  "No conversations to show.": "No hay conversaciones para mostrar.",
+  "Reading conversations…": "Leyendo conversaciones…",
+  "Search conversations to import": "Buscar conversaciones para importar",
+  "Untitled conversation": "Conversación sin título"
 }
