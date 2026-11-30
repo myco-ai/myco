@@ -441,6 +441,11 @@ func TestCopiedProfileRecordCannotKillSourceBrowser(t *testing.T) {
 // Chrome quit unexpectedly" on macOS). Here the leader ends its helper
 // itself; the helper notes a SIGTERM that reaches it directly.
 func TestBrowserGroupStopsLeaderFirst(t *testing.T) {
+	t.Run("complete_inventory", func(t *testing.T) { testBrowserGroupStopsLeaderFirst(t, false) })
+	t.Run("launch_inventory", func(t *testing.T) { testBrowserGroupStopsLeaderFirst(t, true) })
+}
+
+func testBrowserGroupStopsLeaderFirst(t *testing.T, leaderOnly bool) {
 	dir := filepath.Join(t.TempDir(), "profiles", "p_leader")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -482,6 +487,35 @@ wait $s`
 	members, err := groupProcesses(cmd.Process.Pid)
 	if err != nil {
 		t.Fatal(err)
+	}
+	cleanupMembers := append([]groupProcess(nil), members...)
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		for i := 0; i < 100; i++ {
+			for _, p := range cleanupMembers {
+				if p.PID != cmd.Process.Pid {
+					reapBrowserChild(p.PID)
+				}
+			}
+			if gone, _ := groupGone(cmd.Process.Pid); gone {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	if leaderOnly {
+		// Match a fresh Chrome launch record, before the 10-second inventory
+		// tick has observed the helpers. Cleanup must learn their identities
+		// before terminating their leader, not after they have become zombies.
+		for _, p := range members {
+			if p.PID == cmd.Process.Pid {
+				members = []groupProcess{p}
+				break
+			}
+		}
+		if len(members) != 1 {
+			t.Fatal("missing leader identity")
+		}
 	}
 	r := browserGroup{Version: 1, Profile: filepath.Base(dir), Nonce: "test-fixture-generation", PGID: cmd.Process.Pid, Owner: owner, Members: members}
 	if err := saveBrowserGroup(dir, r); err != nil {
