@@ -188,7 +188,7 @@ the selected bytes, and text is UTF-8. No broad storage permission is requested.
 
 ## Release APK
 
-Stable releases include `myco-android-debug.apk` and its entry in the release's
+New release builds include `myco-android-debug.apk` and its entry in the release's
 `SHA256SUMS`. The Android artifact is built from the same frozen source SHA as
 the desktop and CLI assets. Its displayed version is the release version.
 Android builds run alongside the other release builds; a failed APK build
