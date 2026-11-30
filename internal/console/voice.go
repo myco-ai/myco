@@ -584,17 +584,18 @@ func (b *Backend) startVoice(w http.ResponseWriter, r *http.Request) {
 	// What recognition listens for, and corrects to.
 	words, aliases := b.speechVocab(r.Context())
 	call := newVoiceCall(v, voiceDeps{
-		audio:  b.Voice,
-		model:  &openAIModel{base: c.LLMBaseURL, model: c.LLMModel, key: llmKey, session: "myco-voice-" + requestID()},
-		tts:    provider.speech(ttsKey, c),
-		hub:    &hubActions{hubID: hub.ID, agent: in.Agent, peer: peer, c: hc, en: strings.HasPrefix(lang, "en")},
-		lang:   lang,
-		greet:  true,
-		hints:  words,
-		fix:    newSpeechFixer(lang, words, aliases),
-		polish: b.speechPolisher(lang, words),
-		memo:   memoPrompt(lang, v.memo(memoKey(hub.ID, in.Agent))),
-		ended:  func(history []chatMsg) { v.keepMemo(memoKey(hub.ID, in.Agent), history) },
+		audio:        b.Voice,
+		model:        &openAIModel{base: c.LLMBaseURL, model: c.LLMModel, key: llmKey, session: "myco-voice-" + requestID()},
+		tts:          provider.speech(ttsKey, c),
+		hub:          &hubActions{hubID: hub.ID, agent: in.Agent, peer: peer, c: hc, en: strings.HasPrefix(lang, "en")},
+		lang:         lang,
+		greet:        true,
+		backchannels: true,
+		hints:        words,
+		fix:          newSpeechFixer(lang, words, aliases),
+		polish:       b.speechPolisher(lang, words),
+		memo:         memoPrompt(lang, v.memo(memoKey(hub.ID, in.Agent))),
+		ended:        func(history []chatMsg) { v.keepMemo(memoKey(hub.ID, in.Agent), history) },
 	})
 	v.call = call
 	v.with = voiceWith{HubID: hub.ID, Agent: in.Agent}
@@ -646,11 +647,28 @@ func (b *Backend) muteVoice(w http.ResponseWriter, r *http.Request) {
 	}
 	v := b.voiceState()
 	v.mu.Lock()
+	call := v.call
 	if v.call != nil {
 		v.call.muted = in.Muted
 	}
 	v.wakeLocked()
 	v.mu.Unlock()
+	if call != nil && in.Muted {
+		call.do(func() {
+			call.userSpeaking = false
+			call.hasActivity = false
+			if call.partial != "" {
+				call.armUtterance()
+			}
+			if call.cuePlaying {
+				call.audioMu.Lock()
+				call.d.audio.Flush()
+				call.audioMu.Unlock()
+				call.cuePlaying = false
+				call.speaking = false
+			}
+		})
+	}
 	b.voiceResponse(w, r)
 }
 

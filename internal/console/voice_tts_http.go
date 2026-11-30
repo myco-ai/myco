@@ -74,6 +74,9 @@ func (s *httpTTS) Speak(ctx context.Context, text string, play func([]byte, int)
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("%s speech HTTP %d: %s", s.provider, resp.StatusCode, speechHTTPHint(resp.StatusCode))
 	}
+	if s.provider == "openai" {
+		return openAIPCM(ctx, resp, play)
+	}
 	const maxAudio = 20 << 20
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2*maxAudio+1))
 	if err != nil {
@@ -82,16 +85,7 @@ func (s *httpTTS) Speak(ctx context.Context, text string, play func([]byte, int)
 	if len(raw) > 2*maxAudio {
 		return fmt.Errorf("%s speech: response too large", s.provider)
 	}
-	if s.provider == "openai" {
-		if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "json") {
-			return fmt.Errorf("openai speech: expected PCM audio")
-		}
-		if len(raw) == 0 || len(raw)%2 != 0 || len(raw) > maxAudio {
-			return fmt.Errorf("openai speech: invalid PCM audio")
-		}
-		play(raw, 24000)
-		return nil
-	}
+
 	var out struct {
 		Data struct {
 			Audio string `json:"audio"`
@@ -116,6 +110,45 @@ func (s *httpTTS) Speak(ctx context.Context, text string, play func([]byte, int)
 	}
 	play(pcm, rate)
 	return nil
+}
+
+// OpenAI PCM is streamed in complete 16-bit samples. Keep tiny responses until
+// EOF so malformed short replies never reach the speaker; larger audio starts
+// before the HTTP response completes.
+func openAIPCM(ctx context.Context, resp *http.Response, play func([]byte, int)) error {
+	if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "json") {
+		return fmt.Errorf("openai speech: expected PCM audio")
+	}
+	buf := make([]byte, 4096)
+	pending := make([]byte, 0, 8192)
+	total := 0
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		n, err := resp.Body.Read(buf)
+		total += n
+		if total > 20<<20 {
+			return fmt.Errorf("openai speech: response too large")
+		}
+		pending = append(pending, buf[:n]...)
+		if err != nil && err != io.EOF {
+			return fmt.Errorf("openai speech: incomplete response")
+		}
+		if err == io.EOF && (total == 0 || len(pending)%2 != 0) {
+			return fmt.Errorf("openai speech: invalid PCM audio")
+		}
+		if len(pending) >= 480 || err == io.EOF {
+			even := len(pending) / 2 * 2
+			if even > 0 && ctx.Err() == nil {
+				play(append([]byte(nil), pending[:even]...), 24000)
+			}
+			pending = append(pending[:0], pending[even:]...)
+		}
+		if err == io.EOF {
+			return nil
+		}
+	}
 }
 
 func speechHTTPHint(code int) string {

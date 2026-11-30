@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestHTTPSpeechProviders(t *testing.T) {
@@ -223,5 +225,37 @@ func TestSpeechProviderRoutesAndDefaults(t *testing.T) {
 				t.Fatal("HTTP auth failure not sanitized")
 			}
 		})
+	}
+}
+
+func TestOpenAISpeechStreamsBeforeResponseCompletes(t *testing.T) {
+	played := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/pcm")
+		_, _ = w.Write(make([]byte, 481))
+		w.(http.Flusher).Flush()
+		select {
+		case <-played:
+		case <-r.Context().Done():
+			return
+		case <-time.After(2 * time.Second):
+			t.Error("waited for the whole audio response")
+			return
+		}
+		_, _ = w.Write([]byte{0})
+	}))
+	defer srv.Close()
+	s := &httpTTS{provider: "openai", key: "test-key", speaker: "alloy", endpoint: srv.URL}
+	total := 0
+	err := s.Speak(context.Background(), "stream this", func(pcm []byte, rate int) {
+		if len(pcm)%2 != 0 || rate != 24000 {
+			t.Error("incomplete PCM sample")
+		}
+		total += len(pcm)
+		once.Do(func() { close(played) })
+	})
+	if err != nil || total != 482 {
+		t.Fatalf("total=%d err=%v", total, err)
 	}
 }

@@ -38,3 +38,12 @@ func mycoVoiceEnded(err *C.char) {
 	}
 	ev.Ended(msg)
 }
+
+//export mycoVoiceActivity
+func mycoVoiceActivity(active C.int) {
+	if ev := theVoice.events(); ev != nil {
+		if activity, ok := ev.(interface{ SpeechActivity(bool) }); ok {
+			activity.SpeechActivity(active != 0)
+		}
+	}
+}

@@ -21,6 +21,7 @@ package main
 
 extern void mycoVoiceHeard(char *text, int final);
 extern void mycoVoicePlayed(void);
+extern void mycoVoiceActivity(int active);
 extern void mycoVoiceEnded(char *err);
 
 static AVAudioEngine *vEngine;
@@ -31,6 +32,10 @@ static SFSpeechAudioBufferRecognitionRequest *vRequest;
 static SFSpeechRecognitionTask *vTask;
 static NSObject *vLock;
 static BOOL vOn;
+// Activity is measured only on echo-cancelled microphone input. Otherwise
+// recognition text remains the interruption signal (do not hear our own voice).
+static BOOL vActivityEnabled, vVoiceActive;
+static double vHotSeconds, vQuietSeconds;
 // Words to listen for (names, terms) during this call.
 static NSArray<NSString *> *vHints;
 
@@ -90,6 +95,9 @@ static void vTeardown(void) {
 		[[vEngine inputNode] removeTapOnBus:0];
 	}
 	@synchronized(vLock) {
+		vActivityEnabled = NO;
+		vVoiceActive = NO;
+		vHotSeconds = vQuietSeconds = 0;
 		if (vRequest) { [vRequest endAudio]; [vRequest release]; vRequest = nil; }
 	}
 	if (vTask) { [vTask cancel]; [vTask release]; vTask = nil; }
@@ -111,7 +119,8 @@ static void vStartOnMain(NSString *loc) {
 	NSError *err = nil;
 	// Echo cancellation and noise suppression: before the formats are read.
 	if (@available(macOS 10.15, *)) {
-		if (![input setVoiceProcessingEnabled:YES error:&err]) {
+		vActivityEnabled = [input setVoiceProcessingEnabled:YES error:&err];
+		if (!vActivityEnabled) {
 			NSLog(@"myco voice: voice processing unavailable: %@", err);
 			err = nil;
 		}
@@ -133,9 +142,28 @@ static void vStartOnMain(NSString *loc) {
 			float *dst = out.floatChannelData[0];
 			for (AVAudioFrameCount i = 0; i < buffer.frameLength; i++) dst[i] = src[i * stride];
 		}
+		int activity = -1;
 		@synchronized(vLock) {
-			if (vRequest) [vRequest appendAudioPCMBuffer:(out ? out : buffer)];
+			AVAudioPCMBuffer *heard = out ? out : buffer;
+			if (vActivityEnabled && heard.floatChannelData && heard.frameLength) {
+				const float *samples = heard.floatChannelData[0];
+				NSUInteger stride = heard.format.isInterleaved ? heard.format.channelCount : 1;
+				double power = 0;
+				for (AVAudioFrameCount i = 0; i < heard.frameLength; i++) {
+					double x = samples[i * stride];
+					power += x * x;
+				}
+				power /= heard.frameLength;
+				double duration = heard.frameLength / heard.format.sampleRate;
+				if (power >= 0.0004) { vHotSeconds += duration; vQuietSeconds = 0; }
+				else if (power < 0.0001) { vQuietSeconds += duration; vHotSeconds = 0; }
+				else { vHotSeconds = 0; vQuietSeconds = 0; }
+				if (!vVoiceActive && vHotSeconds >= 0.04) { vVoiceActive = YES; activity = 1; }
+				if (vVoiceActive && vQuietSeconds >= 0.12) { vVoiceActive = NO; activity = 0; }
+			}
+			if (vRequest) [vRequest appendAudioPCMBuffer:heard];
 		}
+		if (activity >= 0) mycoVoiceActivity(activity);
 		if (out) [out release];
 	}];
 	[mono release];

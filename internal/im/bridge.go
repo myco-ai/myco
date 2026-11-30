@@ -12,6 +12,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/frontdesk"
 )
 
 // Hub is the myco side of a bridge: the node it speaks as.
@@ -581,4 +582,8 @@ func (s *seenSet) add(id string) bool {
 		s.order = s.order[1:]
 	}
 	return true
+}
+
+func (h ClientHub) Read(ctx context.Context, scope frontdesk.Scope, name string, args map[string]string) string {
+	return frontdesk.Read(ctx, h.C, scope, name, args)
 }

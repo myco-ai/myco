@@ -11,6 +11,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/frontdesk"
 )
 
 // A voice call is with one agent, in the person's conversation with it (as
@@ -315,7 +316,7 @@ func str(desc string) map[string]any { return map[string]any{"type": "string", "
 // The tools are named and described as the agent's own work, so the model
 // speaks of it as its own ("I'll fix it"), not as someone else's.
 var voiceTools = []toolDef{
-	tool("do_work", "Take on what the person wants done, changed or added, or record their answer to a question you asked them (no need to confirm first). It is added to what you are working on if you have something at work, else it starts as new work.",
+	tool("do_work", "Take on work or project decisions/planning the person requests, or record their answer to a question you asked them (no need to confirm first). It is added to what you are working on if you have something at work, else it starts as new work.",
 		map[string]any{
 			"text":        str("The request as the person would type it in the chat, clear and complete, in their language (it goes into the chat as their message)"),
 			"what":        str("A few words naming it, to tell the person about it later"),
@@ -325,10 +326,36 @@ var voiceTools = []toolDef{
 	tool("check_work", "Read your chat again now: your latest progress, result or question.", map[string]any{}),
 }
 
+func init() {
+	for _, d := range frontdesk.Tools {
+		voiceTools = append(voiceTools, tool(d.Name, d.Description, map[string]any{"project": str("Project name, if not already in a project"), "document": str("Text document name from project_info; memory for project memory"), "offset": str("Optional character offset for a long document"), "agent": str("Optional canonical agent name; defaults to this chat. Use project_info for member names.")}))
+	}
+}
+func (h *hubActions) Read(ctx context.Context, name string, args map[string]string) string {
+	if args == nil {
+		args = map[string]string{}
+	}
+	if args["project"] == "" && (name == "project_info" || name == "project_document") {
+		if ms, err := h.conversation(ctx); err == nil {
+			for i := len(ms) - 1; i >= 0; i-- {
+				if ms[i].Project != "" {
+					args["project"] = ms[i].Project
+					break
+				}
+			}
+		}
+	}
+	return frontdesk.Read(ctx, h.c, frontdesk.Scope{Agent: h.agent, Private: true}, name, args)
+}
+
 // runTool does what the model asked and says how it went (for the model).
 func (c *voiceCall) runTool(ctx context.Context, call toolCall) string {
 	var args map[string]string
-	_ = json.Unmarshal([]byte(call.Function.Arguments), &args)
+	if call.Function.Arguments != "" {
+		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
+			return "error: tool arguments must be a JSON object with string values"
+		}
+	}
 	act := func(text string, ref *VoiceTaskRef) {
 		c.v.mu.Lock()
 		c.v.add(VoiceEvent{Kind: vAction, Text: text, Task: ref})
@@ -382,6 +409,14 @@ func (c *voiceCall) runTool(ctx context.Context, call toolCall) string {
 			return "error: " + err.Error()
 		}
 		return s
+	}
+	if frontdesk.Known(call.Function.Name) {
+		if h, ok := c.d.hub.(interface {
+			Read(context.Context, string, map[string]string) string
+		}); ok {
+			return h.Read(ctx, call.Function.Name, args)
+		}
+		return "error: read tools unavailable"
 	}
 	return "error: unknown tool " + call.Function.Name
 }

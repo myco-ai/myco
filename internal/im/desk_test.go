@@ -135,7 +135,7 @@ func TestLLMChat(t *testing.T) {
 	if len(r.ToolCalls) != 1 || r.ToolCalls[0].Function.Name != "do_work" {
 		t.Fatalf("reply %+v", r)
 	}
-	if got["model"] != "fast" || len(got["tools"].([]any)) != 3 {
+	if got["model"] != "fast" || len(got["tools"].([]any)) != len(deskTools) {
 		t.Fatalf("request %v", got)
 	}
 	if _, err := (LLM{BaseURL: srv.URL, Model: "m", Key: "bad"}).Chat(context.Background(), nil, nil); err == nil {

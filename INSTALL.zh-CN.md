@@ -1414,3 +1414,11 @@ Claude 和 Codex 订阅额度可以在账号标识匹配的 agent 与电脑间�
 预设地址依据 [方舟](https://docs.volcengine.com/docs/ark/APICallGuide?lang=zh)、[DeepSeek](https://api-docs.deepseek.com/)、[Kimi](https://platform.kimi.com/docs/get-api-key)、[GLM](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction)、[OpenRouter](https://openrouter.ai/docs/quickstart) 和 [OpenAI](https://platform.openai.com/docs/api-reference/chat) 官方文档。
 
 统一 MCP 工具支持按工作区配置、按项目开关；OAuth 与密钥保存在每台电脑。命令、登录与支持范围见 [Shared MCP tools](docs/mcp.md)。
+
+### 自然语音和聊天前台
+
+语音先说短分句，不等完整回答。Mac App 会在静音间隙或模型、工具等待较久时，按当前音色播放简短、中性的回应。每通电话开始时，会通过普通 TTS 请求在内存预热两句短语；它们不是录音，通话结束后丢弃。短回应有 8 秒冷却和每轮次数限制，不表示已经核实某个说法，也不代表已经开始任务。
+
+Mac 的回声消除麦克风活动检测启用时，续说会在识别文本返回前取消回复、清空待播音频；其他识别器回退到文本打断。被打断后，未确认播完的文字不进入模型历史。OpenAI PCM 音频逐块播放，豆包流式播放，MiniMax 按短分句尽早合成。设计目标是暖缓存下在检测到静音后约一秒内回应；实际答案速度仍取决于识别、模型、网络和语音服务。冷启动或预热失败时不能保证一秒，语气词不算实际答案。
+
+查询结果会交给已配置的聊天模型处理。前台可直接查询当前任务进度、agent 忙闲、Hub 最新已知发布版本、项目记忆/文本文档和已上报额度，不为普通查询派任务；数据缺失或过期就明确表示未知。飞书/Lark/Slack 的项目文档和额度仅在桥主人私聊开放，并限制在桥配置的项目；群聊和其他用户不会获得额外访问权限。流式回复限频更新同一条状态消息；配置了流式前台但模型失败时，不会把尚未判断意图的内容悄悄派成任务。真正的工作和决定仍走原有任务流程。见[聊天软件接入](docs/im.md)。
