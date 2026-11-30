@@ -3145,10 +3145,13 @@ const server = http.createServer(async (req, res) => {
     const providers = () => [{ id: "doubao", name: "豆包语音", name_en: "Doubao Speech", default_speaker: "zh_male_wennuanahu_uranus_bigtts",
       help: "在火山引擎控制台「豆包语音」里开通语音合成 2.0、创建 API Key。音色从列表里选，选好点「试听」；复刻的声音选「其他」，填 S_ 开头的 ID。",
       help_en: "Turn on speech synthesis 2.0 under Doubao Speech in the Volcengine console and create an API key. Pick a voice from the list and try it; for a cloned voice choose Other and type its ID (it starts with S_).",
-      voices: doubaoVoices(), has_key: !!v.ttsKey }];
+      voices: doubaoVoices(), has_key: !!v.ttsKey },
+      {id:"minimax",name:"MiniMax",name_en:"MiniMax",default_speaker:"male-qn-qingse",help:"在 MiniMax 开放平台创建 API Key，选择与账户对应的服务地区。",help_en:"Create a MiniMax Open Platform API key and select your account region.",has_key:!!v.providerKeys?.minimax,voices:[{id:"male-qn-qingse",name:"青涩青年",name_en:"Young Man",lang:"zh",gender:"male"}]},
+      {id:"openai",name:"OpenAI",name_en:"OpenAI",default_speaker:"alloy",help:"在 OpenAI 开发者平台创建 API Key，开通 API 计费。声音由 AI 生成。",help_en:"Create an OpenAI developer platform API key and enable API billing. The voice is AI-generated.",has_key:!!v.providerKeys?.openai,voices:[{id:"alloy",name:"Alloy",lang:"en",gender:"female"},{id:"nova",name:"Nova",lang:"en",gender:"female"}]}];
     if (parts[2] === "tried" && method === "GET") return send(res, 200, { speaker: v.tried || "" });
     const sync = () => (v.share === false ? [] : state.hubs.map((h, i) => ({ id: h.id, name: h.name, state: i === 1 ? "unsupported" : "synced" })));
-    const info = () => ({ available: true, ready: v.llmKey && v.ttsKey, config: { tts_provider: "doubao", ...v.cfg }, has_llm_key: v.llmKey, has_tts_key: v.ttsKey,
+    const speechKey = (id = v.cfg.tts_provider || "doubao") => id === "doubao" ? v.ttsKey : !!v.providerKeys?.[id];
+    const info = () => ({ available: true, ready: v.llmKey && speechKey(), config: { tts_provider: "doubao", ...v.cfg }, has_llm_key: v.llmKey, has_tts_key: speechKey(),
       tts_providers: providers(), share: v.share !== false, sync: sync(),
       session: { on: v.on, state: v.on ? v.st : "idle", muted: v.muted, ...(v.on ? { hub_id: v.hubId, agent: v.agent } : {}) } });
     const line = (kind, text, extra = {}) => {
@@ -3162,13 +3165,13 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 2 && method === "GET") return send(res, 200, info());
     if (parts[2] === "config" && method === "PUT") {
       const b = await readBody(req);
-      if (b?.tts_provider && b.tts_provider !== "doubao") return fail(res, 400, "invalid_argument", "unknown speech service " + b.tts_provider);
-      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
+      if (b?.tts_provider && !["doubao","minimax","openai"].includes(b.tts_provider)) return fail(res, 400, "invalid_argument", "unknown speech service " + b.tts_provider);
+      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "tts_model", "tts_region", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
       if (typeof b?.share === "boolean") v.share = b.share;
       if (b?.llm_key) v.llmKey = true;
-      if (b?.tts_key) v.ttsKey = true;
+      if (b?.tts_key) { if (!b.tts_provider || b.tts_provider === "doubao") v.ttsKey = true; else (v.providerKeys ||= {})[b.tts_provider] = true; }
       if (b?.clear_llm_key) v.llmKey = false;
-      if (b?.clear_tts_key) v.ttsKey = false;
+      if (b?.clear_tts_key) { if (!b.tts_provider || b.tts_provider === "doubao") v.ttsKey = false; else (v.providerKeys ||= {})[b.tts_provider] = false; }
       return send(res, 200, info());
     }
     if (parts[2] === "sync" && method === "POST") return send(res, 200, info());
@@ -3176,7 +3179,7 @@ const server = http.createServer(async (req, res) => {
     // tried is kept for the UI smoke to check).
     if (parts[2] === "preview" && method === "POST") {
       const b = await readBody(req);
-      if (!v.ttsKey && !b?.tts_key) return fail(res, 400, "no_key", "no API key for Doubao Speech", "type the speech service's API key first");
+      if (!speechKey(b?.tts_provider || "doubao") && !b?.tts_key) return fail(res, 400, "no_key", "no API key for speech service", "type the speech service's API key first");
       v.tried = b?.tts_speaker || "zh_male_wennuanahu_uranus_bigtts";
       res.writeHead(200, { "Content-Type": "audio/wav", "Cache-Control": "no-store" });
       return res.end(toneWav());

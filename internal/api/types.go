@@ -1744,6 +1744,8 @@ type VoiceSettings struct {
 	TTSProvider string `json:"tts_provider,omitempty"`
 	TTSSpeaker  string `json:"tts_speaker,omitempty"`
 	TTSRate     int    `json:"tts_rate,omitempty"`
+	TTSModel    string `json:"tts_model,omitempty"`
+	TTSRegion   string `json:"tts_region,omitempty"`
 	// The speech services' keys, by service.
 	TTSKeys map[string]string `json:"tts_keys,omitempty"`
 	// Zero on GET when nothing was ever set.

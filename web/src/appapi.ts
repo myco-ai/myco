@@ -44,6 +44,8 @@ export interface VoiceConfig {
   tts_speaker?: string;
   /** how fast it talks, -50..100 (0 = normal) */
   tts_rate?: number;
+  tts_model?: string;
+  tts_region?: string;
   /** words speech recognition should listen for (calls and dictation), one
    *  per line, optionally with how they are misheard: "Claude = 克劳德, cloud" */
   words?: string[];
@@ -64,7 +66,7 @@ export interface VoiceTTSProvider {
   has_key: boolean;
 }
 /** One voice on a speech service's list. lang: zh, en, ja, … (mx = Mexican Spanish, tl = Filipino). */
-export interface TTSVoice { id: string; name: string; lang: string; gender: "female" | "male" }
+export interface TTSVoice { id: string; name: string; name_en?: string; lang: string; gender: "female" | "male" }
 /** How one workspace's hub stands with the voice settings kept on it. */
 export interface VoiceSyncHub { id: string; name: string; state: "synced" | "unsupported" | "unreachable" }
 export type VoiceState = "idle" | "listening" | "thinking" | "speaking";
@@ -1384,7 +1386,7 @@ export const appApi = {
   /** Saves a conversation the app rendered (.md or .jsonl) to Downloads and shows it. */
   saveExport: (name: string, content: string) => request<{ path: string }>("POST", "app/export", { name, content }),
   /** One line in that voice, as WAV audio, to try it before saving (the key typed, else the one kept). */
-  previewVoice: async (input: { tts_provider: string; tts_speaker: string; tts_rate: number; tts_key?: string; lang: string }): Promise<Blob> => {
+  previewVoice: async (input: { tts_provider: string; tts_speaker: string; tts_rate: number; tts_model?: string; tts_region?: string; tts_key?: string; lang: string }): Promise<Blob> => {
     const r = await fetch("app/voice/preview", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "audio/wav, application/json" }, body: JSON.stringify(input),

@@ -1392,3 +1392,17 @@ App 自动化编辑器按本机时间填写起止时间，并在列表显示有�
 
 
 Claude 和 Codex 订阅额度可以在账号标识匹配的 agent 与电脑间共享；本机登录失败仍单独显示。详见[同账号订阅额度共享](docs/quota-sources.md#shared-subscription-usage-across-agents)。
+
+### 配置语音服务
+
+在 **设置 › 语音** 中选择聊天模型预设：豆包 / 火山方舟、DeepSeek、Kimi、GLM、OpenRouter、OpenAI 或自定义。预设填写可编辑的接口地址并建议模型；已有自定义地址不会被替换。填写对应平台的 API 密钥，确认账户已开通所选模型。方舟的模型栏也可填写已部署推理接入点 ID。不同地区的密钥不可混用，其他地区可自行修改地址。
+
+在 **语音合成** 中独立选择服务，填写该服务的密钥、模型与音色，先 **试听** 再 **保存**，重新开始语音聊天后生效：
+
+- **豆包**：在 [火山引擎控制台](https://console.volcengine.com/) 开通语音合成 2.0 并创建 API Key。已有配置继续可用。
+- **MiniMax**：在 [国内开放平台](https://platform.minimax.cn/) 或 [国际开放平台](https://platform.minimax.io/) 的账户设置创建 API Key，并选择对应服务地区。现行 [T2A v2 接口](https://platform.minimax.io/docs/api-reference/speech-t2a-http) 使用 Bearer 鉴权，无需 GroupId。可选 `speech-02-turbo` 或 `speech-02-hd`，也可输入自定义音色 ID。
+- **OpenAI**：在 [API keys 页面](https://platform.openai.com/api-keys) 创建密钥并开通 API 计费。可选 `gpt-4o-mini-tts`、`tts-1` 或 `tts-1-hd`，以及 Alloy、Nova 等音色。[这些语音模型](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create) 的官方下线日期为 2027 年 1 月 6 日，请先确认可用性。声音由 AI 生成。
+
+各语音服务密钥分别存入系统钥匙串。是否随设置共享到工作区仍由现有开关控制（包含密钥）；不希望离开本机可关闭。App 与 Hub 一起升级才能共享新增的语音模型、地区设置。旧 App 可能不提供这些服务；本次未新增手机原生语音适配器。
+
+预设地址依据 [方舟](https://docs.volcengine.com/docs/ark/APICallGuide?lang=zh)、[DeepSeek](https://api-docs.deepseek.com/)、[Kimi](https://platform.kimi.com/docs/get-api-key)、[GLM](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction)、[OpenRouter](https://openrouter.ai/docs/quickstart) 和 [OpenAI](https://platform.openai.com/docs/api-reference/chat) 官方文档。

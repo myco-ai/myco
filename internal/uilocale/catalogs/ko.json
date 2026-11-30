@@ -3629,5 +3629,8 @@
   "No groups": "그룹 없음",
   "Recently active first": "최근 활동 순",
   "Sort": "정렬",
-  "Work queued": "대기 중인 작업"
+  "Work queued": "대기 중인 작업",
+  "Model service": "모델 서비스",
+  "Service region": "서비스 지역",
+  "Mainland China": "중국 본토"
 }

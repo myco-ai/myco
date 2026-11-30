@@ -398,6 +398,44 @@ func httptestServer(t *testing.T, b *Backend) func(method, path, body string) (i
 }
 
 // The model's address may be given as the whole endpoint.
+func TestVoiceKimiReasoningContinuation(t *testing.T) {
+	for _, cold := range []bool{false, true} {
+		t.Run(fmt.Sprint(cold), func(t *testing.T) {
+			var requests []map[string]json.RawMessage
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var in map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+					t.Error(err)
+					return
+				}
+				requests = append(requests, in)
+				_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"private \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"reasoning\",\"content\":\"spoken\",\"tool_calls\":[{\"index\":0,\"id\":\"tool1\",\"function\":{\"name\":\"check_work\",\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer srv.Close()
+			m := &openAIModel{base: srv.URL, model: "kimi-k3.1-pro", key: "test-key", cold: cold}
+			var spoken strings.Builder
+			history := []chatMsg{{Role: "user", Content: "status?"}}
+			out, err := m.Stream(context.Background(), history, nil, func(s string) { spoken.WriteString(s) }, nil)
+			if err != nil || out.ReasoningContent != "private reasoning" || spoken.String() != "spoken" || len(out.ToolCalls) != 1 {
+				t.Fatalf("reasoning/voice separation: %+v, %q, %v", out, spoken.String(), err)
+			}
+			history = append(history, out, chatMsg{Role: "tool", ToolCallID: "tool1", Content: "done"})
+			if _, err := m.Stream(context.Background(), history, nil, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, in := range requests {
+				if _, ok := in["temperature"]; ok {
+					t.Fatal("Kimi K3 must use the provider's fixed sampling defaults")
+				}
+			}
+			var replay []chatMsg
+			if len(requests) != 2 || json.Unmarshal(requests[1]["messages"], &replay) != nil || len(replay) != 3 || replay[1].ReasoningContent != out.ReasoningContent || replay[1].ToolCalls[0].ID != "tool1" {
+				t.Fatal("tool continuation lost the complete assistant message")
+			}
+		})
+	}
+}
+
 func TestVoiceModelTakesTheWholeEndpoint(t *testing.T) {
 	var path, session string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

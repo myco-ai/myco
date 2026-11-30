@@ -79,7 +79,9 @@ type VoiceConfig struct {
 	TTSProvider string `json:"tts_provider,omitempty"`
 	TTSSpeaker  string `json:"tts_speaker,omitempty"`
 	// TTSRate: how fast it talks, -50..100 (0 = normal).
-	TTSRate int `json:"tts_rate,omitempty"`
+	TTSRate   int    `json:"tts_rate,omitempty"`
+	TTSModel  string `json:"tts_model,omitempty"`
+	TTSRegion string `json:"tts_region,omitempty"`
 	// Words: what speech recognition should listen for (voice calls and
 	// dictation), one per line, optionally with how it is misheard:
 	// "Claude = 克劳德, cloud" (speech_words.go).
@@ -437,6 +439,10 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	c := in.VoiceConfig
 	trimVoiceConfig(&c)
+	if err := validateSpeechConfig(c); err != nil {
+		writeErr(w, &client.Error{Status: 400, Code: "invalid_argument", Message: err.Error()})
+		return
+	}
 	if c.TTSRate < -50 || c.TTSRate > 100 {
 		writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "speech rate must be between -50 and 100"})
 		return

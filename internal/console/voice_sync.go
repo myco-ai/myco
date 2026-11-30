@@ -15,7 +15,7 @@ import (
 // Two things about voice settings that are not about a call:
 //
 // The speech service is one of several. Which ones this App can speak with
-// is a list here (one today: Doubao); the settings name the one chosen and
+// is a list here; the settings name the one chosen and
 // keep a key for each, and the pages draw what this list says, so another
 // service is added here and nowhere else.
 //
@@ -60,6 +60,22 @@ var ttsProviders = []ttsProvider{{
 	Voices:         doubaoVoices,
 	speech: func(key string, c VoiceConfig) voiceSpeech {
 		return &doubaoTTS{key: key, speaker: c.TTSSpeaker, rate: c.TTSRate}
+	},
+}, {
+	ID: "minimax", Name: "MiniMax", NameEn: "MiniMax", DefaultSpeaker: "male-qn-qingse",
+	Help:   "在 MiniMax 开放平台的账户设置创建 API Key；选择与账户对应的中国大陆或国际接口。当前接口无需 GroupId。",
+	HelpEn: "Create an API key in MiniMax Open Platform account settings; choose the mainland or international endpoint matching your account. GroupId is not required by the current API.",
+	Voices: []TTSVoice{{ID: "male-qn-qingse", Name: "青涩青年", NameEn: "Young Man", Lang: "zh", Gender: "male"}, {ID: "female-shaonv", Name: "少女", NameEn: "Young Woman", Lang: "zh", Gender: "female"}, {ID: "English_Graceful_Lady", Name: "Graceful Lady", Lang: "en", Gender: "female"}},
+	speech: func(key string, c VoiceConfig) voiceSpeech {
+		return &httpTTS{provider: "minimax", key: key, speaker: c.TTSSpeaker, model: c.TTSModel, region: c.TTSRegion, rate: c.TTSRate}
+	},
+}, {
+	ID: "openai", Name: "OpenAI", NameEn: "OpenAI", DefaultSpeaker: "alloy",
+	Help:   "在 OpenAI 开发者平台的 API keys 页面创建密钥，并开通 API 计费。声音由 AI 生成。",
+	HelpEn: "Create a key on the OpenAI developer platform API keys page and enable API billing. The voice is AI-generated.",
+	Voices: []TTSVoice{{ID: "alloy", Name: "Alloy", Lang: "en", Gender: "female"}, {ID: "echo", Name: "Echo", Lang: "en", Gender: "male"}, {ID: "fable", Name: "Fable", Lang: "en", Gender: "male"}, {ID: "onyx", Name: "Onyx", Lang: "en", Gender: "male"}, {ID: "nova", Name: "Nova", Lang: "en", Gender: "female"}, {ID: "shimmer", Name: "Shimmer", Lang: "en", Gender: "female"}},
+	speech: func(key string, c VoiceConfig) voiceSpeech {
+		return &httpTTS{provider: "openai", key: key, speaker: c.TTSSpeaker, model: c.TTSModel, rate: c.TTSRate}
 	},
 }}
 
@@ -129,7 +145,7 @@ func (b *Backend) voiceDoc() api.VoiceSettings {
 	llm, _ := b.voiceKeys(c)
 	doc := api.VoiceSettings{
 		LLMBaseURL: c.LLMBaseURL, LLMModel: c.LLMModel, LLMKey: llm,
-		TTSProvider: c.TTSProvider, TTSSpeaker: b.voiceState().stored().TTSSpeaker, TTSRate: c.TTSRate,
+		TTSProvider: c.TTSProvider, TTSSpeaker: b.voiceState().stored().TTSSpeaker, TTSRate: c.TTSRate, TTSModel: c.TTSModel, TTSRegion: c.TTSRegion,
 		UpdatedAt: c.UpdatedAt,
 	}
 	for _, p := range ttsProviders {
@@ -154,6 +170,7 @@ func (b *Backend) adoptVoice(doc api.VoiceSettings) error {
 	c := b.voiceState().stored()
 	c.LLMBaseURL, c.LLMModel = doc.LLMBaseURL, doc.LLMModel
 	c.TTSProvider, c.TTSSpeaker, c.TTSRate = doc.TTSProvider, doc.TTSSpeaker, doc.TTSRate
+	c.TTSModel, c.TTSRegion = doc.TTSModel, doc.TTSRegion
 	c.UpdatedAt = doc.UpdatedAt
 	put := func(name, key string) error {
 		if key == "" {
@@ -290,6 +307,7 @@ func (b *Backend) syncVoiceRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func trimVoiceConfig(c *VoiceConfig) {
+	c.TTSModel, c.TTSRegion = strings.TrimSpace(c.TTSModel), strings.TrimSpace(c.TTSRegion)
 	c.LLMBaseURL, c.LLMModel = strings.TrimSpace(c.LLMBaseURL), strings.TrimSpace(c.LLMModel)
 	c.TTSProvider, c.TTSSpeaker = strings.TrimSpace(c.TTSProvider), strings.TrimSpace(c.TTSSpeaker)
 	if c.Words != nil {

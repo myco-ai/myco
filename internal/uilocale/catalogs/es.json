@@ -3629,5 +3629,8 @@
   "No groups": "Sin grupos",
   "Recently active first": "Activas recientemente primero",
   "Sort": "Ordenar",
-  "Work queued": "Trabajo en cola"
+  "Work queued": "Trabajo en cola",
+  "Model service": "Servicio de modelos",
+  "Service region": "Región del servicio",
+  "Mainland China": "China continental"
 }

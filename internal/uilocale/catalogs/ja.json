@@ -3629,5 +3629,8 @@
   "No groups": "グループなし",
   "Recently active first": "最近アクティブな順",
   "Sort": "並べ替え",
-  "Work queued": "作業待ち"
+  "Work queued": "作業待ち",
+  "Model service": "モデルサービス",
+  "Service region": "サービス地域",
+  "Mainland China": "中国本土"
 }

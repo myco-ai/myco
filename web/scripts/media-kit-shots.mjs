@@ -87,7 +87,7 @@ try {
     const mockPort = await port();
     const env = { ...process.env };
     for (const k of Object.keys(env))
-      if (/^(MYCO_|CLAUDE|ANTHROPIC|OPENAI|MOCK_)/.test(k)) delete env[k];
+      if (/^(MYCO_|CLAUDE|ANTHROPIC|OPENAI|MINIMAX|MOCK_)/.test(k)) delete env[k];
     Object.assign(env, {
       APP_MOCK_PORT: String(mockPort),
       MOCK_SHOWCASE: lang,

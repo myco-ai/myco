@@ -539,6 +539,23 @@ export const scenes = [
 
 ];
 
+scenes.push({
+  id: "voice-providers",
+  title: "自由选择语音服务 / Choose your speech service",
+  zh: "聊天模型和声音分开选择，豆包、MiniMax、OpenAI 随时切换，先试听再保存。",
+  en: "Choose your chat model and speech service independently: Doubao, MiniMax or OpenAI, with a preview before saving.",
+  tags: ["App", "语音", "设置"], themes: ["light", "dark"],
+  description: "语音设置，聊天模型预设与豆包、MiniMax、OpenAI 服务选项，展示模型、音色和独立密钥输入",
+  boundary: "Isolated mock settings with no credentials, model requests or real speech synthesis.",
+  prepare: async ({page}) => {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("myco-open-settings", {detail:{section:"voice"}})));
+    const services=page.locator(".vs-services .seg-btn");
+    await services.filter({hasText:"MiniMax"}).click();
+    await page.getByTestId("voice-model-preset").selectOption("deepseek");
+    await page.getByTestId("voice-tts-model").selectOption("speech-02-turbo");
+    await services.first().scrollIntoViewIfNeeded();
+  },
+});
 scenes.push(...interactionScenes);
 
 // Optional local video actions. Capture the interaction, not a motionless screenshot.

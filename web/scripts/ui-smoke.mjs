@@ -43,6 +43,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
@@ -9634,6 +9635,32 @@ async function runMatrix(browser, size, scheme) {
       const services = page.locator(".vs-services .seg-btn");
       if ((await services.count()) < 1 || !(await services.first().innerText()).includes("豆包语音")) throw new Error("语音合成服务应来自后端的列表");
       if (await page.locator("input[type=password]").evaluateAll((els) => els.some((e) => e.value))) throw new Error("密钥不应显示出来");
+      if ((await services.count()) !== 3) throw new Error("Expected all three speech providers");
+      const preset = page.getByTestId("voice-model-preset");
+      if (await preset.locator("option").count() !== 7) throw new Error("Missing chat presets");
+      await preset.selectOption("deepseek");
+      const base = page.locator("input[placeholder='https://api.deepseek.com/v1']");
+      if (await base.inputValue() !== "https://api.deepseek.com") throw new Error("Preset URL not applied");
+      await base.fill("https://example.com/voice-proxy");
+      if (await preset.inputValue() !== "custom") throw new Error("Edited URL must remain custom");
+      await preset.selectOption("custom");
+      if (await base.inputValue() !== "https://example.com/voice-proxy") throw new Error("Custom URL overwritten");
+      await clickVisible(page, services.filter({hasText:"MiniMax"}));
+      await page.getByTestId("voice-tts-region").selectOption("international");
+      await page.getByTestId("voice-tts-model").selectOption("speech-02-hd");
+      await page.locator("input[placeholder='粘贴MiniMax的 API Key']").fill("fixture-unsaved-key");
+      await clickVisible(page, services.filter({hasText:"OpenAI"}));
+      if (await page.locator("input[type=password]").evaluateAll((els) => els.some((e) => e.value))) throw new Error("Unsaved key crossed providers");
+      if (await page.getByTestId("voice-speaker").inputValue() !== "alloy") throw new Error("OpenAI default voice missing");
+      await page.locator("input[placeholder='粘贴OpenAI的 API Key']").fill("fixture-preview-key");
+      await page.getByTestId("voice-tts-model").selectOption("tts-1");
+      await clickVisible(page,page.getByTestId("voice-try"));
+      await page.getByTestId("voice-try").filter({hasText:"试听"}).waitFor();
+      await shot(page,size,scheme,"settings-voice-providers");
+      await clickVisible(page,services.filter({hasText:"MiniMax"}));
+      if (await page.getByTestId("voice-tts-region").inputValue() !== "international") throw new Error("MiniMax region lost when switching providers");
+      await clickVisible(page,services.first());
+
       // Kept on the workspaces for the person's other devices, and it says
       // where: one hub has them, one is too old to.
       const where = page.locator("[data-testid=voice-sync]");

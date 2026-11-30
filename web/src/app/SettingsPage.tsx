@@ -1,3 +1,4 @@
+import { voiceModelPresets, voicePresetForURL, applyVoicePreset } from "@/lib/voice-presets";
 import { ConnectAccess } from "@/app/ConnectAccess";
 import { LanguageSelect } from "@/app/LanguageSelect";
 import { localPreferences, saveWorkspaceAppearance } from "@/lib/localPreferences";
@@ -1502,6 +1503,9 @@ function VoiceSection() {
   const [model, setModel] = useState("");
   const [llmKey, setLlmKey] = useState("");
   const [provider, setProvider] = useState("doubao");
+  const [ttsModel, setTtsModel] = useState("");
+  const [ttsRegion, setTtsRegion] = useState("mainland");
+  const [preset, setPreset] = useState("custom");
   const [speaker, setSpeaker] = useState("");
   const [rate, setRate] = useState(0);
   const [words, setWords] = useState("");
@@ -1518,6 +1522,8 @@ function VoiceSection() {
     setBaseUrl(v.config.llm_base_url || ""); setModel(v.config.llm_model || "");
     const pid = v.config.tts_provider || "doubao";
     setProvider(pid);
+    setPreset(voicePresetForURL(v.config.llm_base_url || ""));
+    setTtsModel(v.config.tts_model || ""); setTtsRegion(v.config.tts_region || "mainland");
     const sp = v.config.tts_speaker || "";
     setSpeaker(sp); setRate(v.config.tts_rate || 0);
     setWords((v.config.words || []).join("\n"));
@@ -1528,7 +1534,7 @@ function VoiceSection() {
   const tryVoice = async () => {
     setTrying(true); setError(null);
     try {
-      const wav = await appApi.previewVoice({ tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, lang: lang(), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}) });
+      const wav = await appApi.previewVoice({ tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, tts_model: ttsModel, tts_region: ttsRegion, lang: lang(), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}) });
       audio.current?.pause();
       const url = URL.createObjectURL(wav);
       const a = new Audio(url);
@@ -1552,9 +1558,9 @@ function VoiceSection() {
     setBusy(true); setError(null); setSaved(false);
     try {
       const v = await appApi.putVoiceConfig({
-        llm_base_url: baseUrl.trim(), llm_model: model.trim(), tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate,
+        llm_base_url: baseUrl.trim(), llm_model: model.trim(), tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, tts_model: ttsModel, tts_region: ttsRegion,
         words: words.split("\n").map((w) => w.trim()).filter(Boolean),
-        ...(llmKey.trim() ? { llm_key: llmKey.trim() } : {}), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}), ...extra,
+        ...(llmKey.trim() ? { llm_key: llmKey.trim() } : baseUrl.trim() !== (info?.config.llm_base_url || "") ? { clear_llm_key: true } : {}), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}), ...extra,
       });
       load(v); setLlmKey(""); setTtsKey(""); setSaved(true);
       window.dispatchEvent(new Event("myco-voice-changed")); // the chats' round buttons
@@ -1596,13 +1602,25 @@ function VoiceSection() {
             "Any OpenAI-compatible API (OpenAI, DeepSeek, Doubao, OpenRouter…). Pick a fast model; it need not be clever: it only speaks for the agent on the call, while the agent does the real work in its own session. Left empty, the one set up under Translation is used.")}</p>
         </div>
         <div className="app-setting-line tr-fields">
-          <label>{L("地址", "Address")}<input className="app-input mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.deepseek.com/v1" spellCheck={false} /></label>
-          <label>{L("模型", "Model")}<input className="app-input mono" value={model} onChange={(e) => setModel(e.target.value)} placeholder="deepseek-chat" spellCheck={false} /></label>
+          <label>{L("模型服务", "Model service")}
+            <select className="app-select-field" data-testid="voice-model-preset" value={preset} onChange={(e) => {
+              const id = e.target.value; const next = applyVoicePreset(id, baseUrl, model);
+              setPreset(id); setBaseUrl(next.base); setModel(next.model); setLlmKey(""); setSaved(false);
+            }}>
+              {voiceModelPresets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              <option value="custom">{L("自定义", "Custom")}</option>
+            </select>
+          </label>
+          <datalist id="voice-model-suggestions">{voiceModelPresets.find((p) => p.id === preset)?.models.map((m) => <option key={m} value={m} />)}</datalist>
+        </div>
+        <div className="app-setting-line tr-fields">
+          <label>{L("地址", "Address")}<input className="app-input mono" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); setPreset(voicePresetForURL(e.target.value)); }} placeholder="https://api.deepseek.com/v1" spellCheck={false} /></label>
+          <label>{L("模型", "Model")}<input className="app-input mono" list="voice-model-suggestions" value={model} onChange={(e) => setModel(e.target.value)} placeholder="deepseek-chat" spellCheck={false} /></label>
         </div>
         <div className="app-setting-line tr-fields">
           <label>{L("密钥", "Key")}
             <input className="app-input mono" type="password" value={llmKey} onChange={(e) => setLlmKey(e.target.value)} autoComplete="off" spellCheck={false}
-              placeholder={info.has_llm_key ? L("已保存在系统钥匙串里（不显示）", "Kept in the system keychain (not shown)") : L("粘贴 API 密钥", "Paste the API key")} />
+              placeholder={info.has_llm_key && baseUrl.trim() === (info.config.llm_base_url || "") ? L("已保存在系统钥匙串里（不显示）", "Kept in the system keychain (not shown)") : L("粘贴 API 密钥", "Paste the API key")} />
           </label>
           {info.has_llm_key && <button type="button" className="app-btn app-btn-quiet" disabled={busy} onClick={() => void save({ clear_llm_key: true })}>{L("删掉密钥", "Remove the key")}</button>}
         </div>
@@ -1613,13 +1631,22 @@ function VoiceSection() {
           <div className="seg vs-services" role="tablist" aria-label={L("语音合成服务", "Speech service")}>
             {providers.map((p) => (
               <button key={p.id} type="button" role="tab" aria-selected={svc.id === p.id} className={cn("seg-btn", svc.id === p.id && "active")}
-                onClick={() => { setProvider(p.id); setTtsKey(""); setSpeaker(""); setTyping(false); setSaved(false); setError(null); }}>
+                onClick={() => { setProvider(p.id); setTtsModel(""); setTtsKey(""); setSpeaker(""); setTyping(false); setSaved(false); setError(null); }}>
                 {L(p.name, p.name_en)}
               </button>
             ))}
           </div>
           <p className="tr-note">{svcHelp || L("它把 agent 在电话里的话说出来。", "It says the agent's words out loud on the call.")}</p>
         </div>
+        {provider !== "doubao" && <div className="app-setting-line tr-fields">
+          <label>{L("模型", "Model")}<select className="app-select-field" data-testid="voice-tts-model" value={ttsModel || (provider === "minimax" ? "speech-02-turbo" : "gpt-4o-mini-tts")} onChange={(e) => { setTtsModel(e.target.value); setSaved(false); }}>
+            {(provider === "minimax" ? ["speech-02-turbo", "speech-02-hd"] : ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]).map((m) => <option key={m} value={m}>{m}</option>)}
+          </select></label>
+          {provider === "minimax" && <label>{L("服务地区", "Service region")}<select className="app-select-field" data-testid="voice-tts-region" value={ttsRegion} onChange={(e) => { setTtsRegion(e.target.value); setSaved(false); }}>
+            <option value="mainland">{L("中国大陆", "Mainland China")}</option>
+            <option value="international">{L("国际", "International")}</option>
+          </select></label>}
+        </div>}
         <div className="app-setting-line tr-fields">
           {voices.length > 0 && (
             <label className="vs-voice">{L("音色", "Voice")}
@@ -1627,7 +1654,7 @@ function VoiceSection() {
                 onChange={(e) => { const other = e.target.value === OTHER; setTyping(other); setSpeaker(other ? "" : e.target.value); setSaved(false); }}>
                 {voiceGroups(voices).map(([lg, vs]) => (
                   <optgroup key={lg} label={voiceLangName(lg)}>
-                    {vs.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.gender === "female" ? L("女", "female") : L("男", "male")}</option>)}
+                    {vs.map((v) => <option key={v.id} value={v.id}>{L(v.name, v.name_en || v.name)} · {v.gender === "female" ? L("女", "female") : L("男", "male")}</option>)}
                   </optgroup>
                 ))}
                 <option value={OTHER}>{L("其他（填音色 ID）", "Other (type a voice ID)")}</option>
@@ -1636,7 +1663,7 @@ function VoiceSection() {
           )}
           {(typing || voices.length === 0) && (
             <label>{voices.length ? L("音色 ID", "Voice ID") : L("音色", "Voice")}
-              <input className="app-input mono" value={speaker} onChange={(e) => setSpeaker(e.target.value)} placeholder={voices.length ? "S_…" : svc.default_speaker || ""} spellCheck={false} />
+              <input className="app-input mono" value={speaker} onChange={(e) => setSpeaker(e.target.value)} placeholder={voices.length && provider === "doubao" ? "S_…" : svc.default_speaker || ""} spellCheck={false} />
             </label>
           )}
           <label className="vs-rate">{L("语速", "Speed")}

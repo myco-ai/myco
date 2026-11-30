@@ -16,10 +16,11 @@ import (
 // DeepSeek, OpenRouter, Doubao's ...), streamed, with tools.
 
 type chatMsg struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content"`
-	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Role             string     `json:"role"`
+	Content          string     `json:"content"`
+	ReasoningContent string     `json:"reasoning_content,omitempty"`
+	ToolCalls        []toolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
 }
 
 type toolCall struct {
@@ -68,7 +69,12 @@ func (m *openAIModel) Stream(ctx context.Context, msgs []chatMsg, tools []toolDe
 	if m.cold {
 		temp = 0
 	}
-	params := map[string]any{"model": m.model, "messages": msgs, "stream": true, "temperature": temp}
+	params := map[string]any{"model": m.model, "messages": msgs, "stream": true}
+	// Kimi K3 fixes sampling parameters and rejects an explicit temperature.
+	// https://platform.kimi.com/docs/api/models-overview
+	if !strings.HasPrefix(m.model, "kimi-k3") {
+		params["temperature"] = temp
+	}
 	if len(tools) > 0 {
 		params["tools"] = tools
 	}
@@ -102,7 +108,7 @@ func (m *openAIModel) Stream(ctx context.Context, msgs []chatMsg, tools []toolDe
 // readChatStream reads server-sent chat completion chunks.
 func readChatStream(r io.Reader, onText func(string), onTool func(string)) (chatMsg, error) {
 	out := chatMsg{Role: "assistant"}
-	var text strings.Builder
+	var text, reasoning strings.Builder
 	calls := map[int]*toolCall{}
 	order := []int{}
 	sc := bufio.NewScanner(r)
@@ -119,8 +125,9 @@ func readChatStream(r io.Reader, onText func(string), onTool func(string)) (chat
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
+					Content          string `json:"content"`
+					ReasoningContent string `json:"reasoning_content"`
+					ToolCalls        []struct {
 						Index    int    `json:"index"`
 						ID       string `json:"id"`
 						Function struct {
@@ -141,6 +148,8 @@ func readChatStream(r io.Reader, onText func(string), onTool func(string)) (chat
 			return out, fmt.Errorf("model: %s", chunk.Error.Message)
 		}
 		for _, ch := range chunk.Choices {
+			// Retain reasoning for tool continuations without speaking it aloud.
+			reasoning.WriteString(ch.Delta.ReasoningContent)
 			if d := ch.Delta.Content; d != "" {
 				text.WriteString(d)
 				if onText != nil {
@@ -170,6 +179,7 @@ func readChatStream(r io.Reader, onText func(string), onTool func(string)) (chat
 		return out, err
 	}
 	out.Content = text.String()
+	out.ReasoningContent = reasoning.String()
 	for i, idx := range order {
 		c := *calls[idx]
 		if c.ID == "" {

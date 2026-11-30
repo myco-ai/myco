@@ -23,8 +23,9 @@ import (
 
 // TTSVoice is one voice on a speech service's list.
 type TTSVoice struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	NameEn string `json:"name_en,omitempty"`
 	// The language it is made for: zh, en, ja, ... (Doubao's id prefix; mx is
 	// Mexican Spanish, tl Filipino).
 	Lang string `json:"lang"`
@@ -95,6 +96,8 @@ func voiceSample(p *ttsProvider, speaker, uiLang string) string {
 func (b *Backend) previewVoice(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Provider string `json:"tts_provider"`
+		Model    string `json:"tts_model"`
+		Region   string `json:"tts_region"`
 		Speaker  string `json:"tts_speaker"`
 		Rate     int    `json:"tts_rate"`
 		Key      string `json:"tts_key"`
@@ -126,11 +129,16 @@ func (b *Backend) previewVoice(w http.ResponseWriter, r *http.Request) {
 			Suggestion: "type the speech service's API key first"})
 		return
 	}
+	c := VoiceConfig{TTSProvider: p.ID, TTSSpeaker: speaker, TTSRate: in.Rate, TTSModel: strings.TrimSpace(in.Model), TTSRegion: strings.TrimSpace(in.Region)}
+	if err := validateSpeechConfig(c); err != nil {
+		writeErr(w, &client.Error{Status: 400, Code: "invalid_argument", Message: err.Error()})
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	var pcm bytes.Buffer
 	rate := 0
-	err := p.speech(key, VoiceConfig{TTSSpeaker: speaker, TTSRate: in.Rate}).Speak(ctx, voiceSample(p, speaker, in.Lang), func(b []byte, r int) {
+	err := p.speech(key, c).Speak(ctx, voiceSample(p, speaker, in.Lang), func(b []byte, r int) {
 		pcm.Write(b)
 		rate = r
 	})
