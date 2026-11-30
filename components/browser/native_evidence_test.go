@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 )
 
@@ -59,6 +60,15 @@ func TestNativeChromePassiveEvidenceRetainsNestedTargetAndPrivacy(t *testing.T) 
 	}
 	if err = p.WaitLoad(); err != nil {
 		t.Fatal(err)
+	}
+	// A recorded target has already been painted for the user. Load completion
+	// alone does not establish that precondition for a new headless renderer:
+	// its first screenshot may still wait for the initial compositor frame.
+	if err = p.Wait(rod.Eval(`()=>document.querySelector('#outer')?.contentDocument?.querySelector('#inner')?.contentDocument?.querySelector('#host')?.shadowRoot?.querySelector('#go')?.getBoundingClientRect().width===140`)); err != nil {
+		t.Fatal("nested target did not become visible:", err)
+	}
+	if _, err = p.Eval(`()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))`); err != nil {
+		t.Fatal("fixture did not complete its first paint:", err)
 	}
 	target := target{Frame: []string{"#outer", "#inner"}, Shadow: []string{"#host"}, Locators: []locator{{Kind: "css", Value: "#go"}}}
 	id, err := e.snapshot("native/evidence", p, &target)
