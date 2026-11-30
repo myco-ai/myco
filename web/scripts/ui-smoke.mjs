@@ -3392,6 +3392,40 @@ async function runMatrix(browser, size, scheme) {
       await page.unroute("**/app/hubs/*/messages", slowSend);
     });
 
+    // Still on its way when you go elsewhere (another workspace, another
+    // page) and back: it is still there, faint, then the hub's copy.
+    await step("单聊 · 发送中离开再回来", async () => {
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      await page.waitForFunction(() => !/排到下一条/.test(document.querySelector(".conv-detail .conv-compose-input")?.getAttribute("placeholder") || ""), null, { timeout: 60_000 });
+      const text = `离开再回来还在 ${size.width} ${scheme}`;
+      // (held before the hub has it, as a slow network does)
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      const holdSend = async (route) => {
+        if (route.request().method() !== "POST" || !route.request().postData()?.includes(text)) return route.continue();
+        await held;
+        await route.continue().catch(() => {});
+      };
+      await page.route("**/app/hubs/*/messages", holdSend);
+      try {
+        const box = page.locator(".conv-detail .conv-compose-input");
+        await box.fill(text);
+        await box.press("Enter");
+        await page.locator(".conv-detail [data-testid=chat-sending]", { hasText: text }).waitFor({ timeout: 5_000 });
+        await go(page, "自动化", narrow);
+        await page.locator(".conv-detail").first().waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+        await openMember(page, narrow, "聊天", "MCP Claude");
+        await page.locator(".conv-detail [data-testid=chat-sending]", { hasText: text }).waitFor({ timeout: 5_000 });
+        release();
+        await page.locator(".conv-detail .conv-msg.is-me", { hasText: text }).first().waitFor({ timeout: 15_000 });
+        await page.waitForFunction(() => !document.querySelector(".conv-detail [data-testid=chat-sending]"), null, { timeout: 15_000 });
+        if ((await page.locator(".conv-detail .conv-msg", { hasText: text }).count()) !== 1) throw new Error("回来后这条消息应只出现一次");
+      } finally {
+        release?.();
+        await page.unroute("**/app/hubs/*/messages", holdSend);
+      }
+    });
+
     await step("单聊 · 首字计时不含内容", async () => {
       await openMember(page, narrow, "聊天", "MCP Claude");
       await noRound(page);

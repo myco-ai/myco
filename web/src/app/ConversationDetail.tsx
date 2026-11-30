@@ -63,6 +63,7 @@ import { isPicture } from "@/app/attachments";
 const revealed = new Set<string>();
 const firstSeen = new Map<string, number>();
 import { chatDraftKey, draftOf, keepDraft } from "@/app/drafts";
+import { landPendingSend, setPendingSend, usePendingSend } from "@/app/pendingSends";
 import { chatQueueKey, keepQueue, queueOf, queuedId, type Queued } from "@/app/queued";
 import { hubAtLeast, hubHasHandover } from "@/app/hubVersion";
 import { HandoverDivider, handoverEntry, openHandover, useHandovers } from "@/app/Handover";
@@ -449,7 +450,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // with 发送中, and the box empty again; the hub's copy takes its place.
   // (One put after the running round, ⌘↩, shows in the queue above the box
   // at once instead: it is queued, not sending.)
-  const [pending, setPending] = useState<{ body: string; files: { id: string; name: string; size: number; preview?: string }[]; queued?: boolean; at?: number } | null>(null);
+  // (kept by chat outside this view: a chat taken down while it is on its
+  // way, another workspace picked and this one again, still shows it)
+  const pending = usePendingSend(draftKey, (m) => setMessages((prev) => mergeById(prev || [], [m])));
   // The queued message the hub just took: a click on its row while it is
   // still on its way acts on that one once it is there (a files-only
   // message is worded differently once sent, so its words do not find it).
@@ -1650,7 +1653,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     // for an older hub) shows in the queue instead.
     const files = att.take();
     const localQueued = queuedNext && !queueOnHub;
-    if (!localQueued && !shellMode) setPending({ body: typed, files, queued: queuedNext, at: startedAt });
+    // (by the chat it was sent in, whatever this view shows by the time it ends)
+    const sendKey = draftKey;
+    if (!localQueued && !shellMode) setPendingSend(sendKey, { body: typed, files, queued: queuedNext, at: startedAt });
     writeDraft("");
     histPos.current = -1;
     atBottom.current = true;
@@ -1721,6 +1726,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         return;
       }
       setMessages((prev) => mergeById(prev || [], [m]));
+      landPendingSend(sendKey, m);
       chatHistory.reset();
       atBottom.current = true;
       inputRef.current?.focus();
@@ -1731,6 +1737,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         const got = await landed(body, startedAt).catch(() => null);
         if (got) {
           setMessages((prev) => mergeById(prev || [], [got]));
+          landPendingSend(sendKey, got);
           chatHistory.reset();
           return;
         }
@@ -1740,7 +1747,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     } finally {
       // Sent: the pictures' previews are not needed any more.
       if (!putBackDone) files.forEach((f) => f.preview?.startsWith("blob:") && URL.revokeObjectURL(f.preview));
-      setPending(null);
+      setPendingSend(sendKey, null);
       setSending(false);
     }
   };
