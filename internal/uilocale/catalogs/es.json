@@ -3713,5 +3713,11 @@
   "Bring those conversations over and continue in myco.": "Trae esas conversaciones y sigue en myco.",
   "From {0}?": "¿Vienes de {0}?",
   "Bring those conversations too.": "Trae también esas conversaciones.",
-  "Import": "Importar"
+  "Import": "Importar",
+  "Code Graph": "Grafo de código",
+  "Import a Graphify graph or read a local code folder to explore dependencies, source evidence, and paths between nodes.": "Importa un grafo de Graphify o lee una carpeta de código local para explorar dependencias, referencias al código fuente y rutas entre nodos.",
+  "Code hosts": "Alojamiento de código",
+  "Connect GitHub, GitLab and Gitea / Forgejo accounts to browse pull requests, issues, discussions and file changes. Credentials stay on this computer. Requires a desktop App with code-host support.": "Conecta cuentas de GitHub, GitLab y Gitea / Forgejo para consultar PR, Issue, debates y diferencias entre archivos. Las credenciales se guardan en este equipo. Requiere una aplicación de escritorio compatible con alojamiento de código.",
+  "Endless Train": "Tren sin fin",
+  "Ride a 3D train through snowy ridges, spruce forests and coastal inlets. Set the speed, switch between exterior, window and front views, and travel as far as you like by day or night.": "Viaja en un tren 3D entre crestas nevadas, bosques de coníferas y ensenadas costeras. Ajusta la velocidad, alterna entre vistas exteriores, desde la ventana y frontales, y recorre cuanto quieras de día o de noche."
 }

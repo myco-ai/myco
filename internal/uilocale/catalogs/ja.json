@@ -3713,5 +3713,11 @@
   "Bring those conversations over and continue in myco.": "そちらの会話も取り込んで、myco で続けられます。",
   "From {0}?": "{0} から？",
   "Bring those conversations too.": "そちらの会話も取り込めます。",
-  "Import": "取り込む"
+  "Import": "取り込む",
+  "Code Graph": "コードグラフ",
+  "Import a Graphify graph or read a local code folder to explore dependencies, source evidence, and paths between nodes.": "Graphify のグラフをインポートするか、ローカルのコードフォルダーを読み込み、依存関係、コード上の根拠、ノード間の経路を確認できます。",
+  "Code hosts": "コードホスティング",
+  "Connect GitHub, GitLab and Gitea / Forgejo accounts to browse pull requests, issues, discussions and file changes. Credentials stay on this computer. Requires a desktop App with code-host support.": "GitHub、GitLab、Gitea / Forgejo のアカウントを接続し、PR、Issue、ディスカッション、ファイルの差分をまとめて確認できます。認証情報はこのコンピューターに保存されます。コードホスティング機能に対応したデスクトップアプリが必要です。",
+  "Endless Train": "どこまでも続く列車",
+  "Ride a 3D train through snowy ridges, spruce forests and coastal inlets. Set the speed, switch between exterior, window and front views, and travel as far as you like by day or night.": "雪の尾根、針葉樹の森、海辺の入り江を巡る 3D 列車の旅。速度を調整し、車外、車窓、前方の視点を切り替えて、昼も夜も好きなだけ旅を続けられます。"
 }
