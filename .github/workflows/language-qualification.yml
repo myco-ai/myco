@@ -10,6 +10,8 @@ permissions:
   contents: read
 jobs:
   language:
+    permissions:
+      contents: read
     # An additional WebKit qualification when hosted ARM capacity is exhausted.
     # The release-required ARM app job and its full gate remain unchanged.
     runs-on: macos-15-intel
