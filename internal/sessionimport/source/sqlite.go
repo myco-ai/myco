@@ -73,8 +73,7 @@ func Snapshot(ctx context.Context, path string) (*sql.DB, func(), error) {
 		if !stable {
 			continue
 		}
-		u := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(dir, "state.sqlite"))}
-		db, e := sql.Open("sqlite", u.String()+"?mode=ro&_pragma=query_only(1)")
+		db, e := sql.Open("sqlite", snapshotDSN(filepath.Join(dir, "state.sqlite")))
 		if e != nil {
 			return fail(e)
 		}
@@ -116,4 +115,14 @@ func Columns(ctx context.Context, db *sql.DB, table string, required ...string) 
 		}
 	}
 	return len(got) > 0
+}
+
+func snapshotDSN(path string) string {
+	uriPath := filepath.ToSlash(path)
+	// Without this slash a Windows drive letter becomes a URI authority.
+	if len(uriPath) >= 3 && uriPath[1] == ':' && uriPath[2] == '/' {
+		uriPath = "/" + uriPath
+	}
+	u := url.URL{Scheme: "file", Path: uriPath}
+	return u.String() + "?mode=ro&_pragma=query_only(1)"
 }

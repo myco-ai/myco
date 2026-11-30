@@ -2507,6 +2507,10 @@ async function runMatrix(browser, size, scheme) {
       const boxes = pane.locator(".import-row input");
       if (await boxes.count() !== 3 || !await boxes.nth(2).isDisabled()) throw Error("Unsupported provider must be visible and disabled");
       if (!await pane.locator(".import-copy input").isChecked()) throw Error("Import must default to a copy");
+      await pane.locator(".import-row").first().click();
+      await pane.locator(".import-copy").click();
+      if(await boxes.first().isChecked())throw Error("Changing copy mode must clear the earlier selection");
+      await pane.locator(".import-copy").click();
       await pane.locator("input.add-search").fill("no-such-conversation");
       await pane.getByText("没找到。", {exact:true}).waitFor();
       await pane.locator("input.add-search").fill("");

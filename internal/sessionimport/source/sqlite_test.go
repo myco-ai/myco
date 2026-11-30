@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -37,5 +38,24 @@ func TestSnapshotIsReadOnlyAndCleaned(t *testing.T) {
 	clean()
 	if _, e = os.Stat(filepath.Dir(path)); !os.IsNotExist(e) {
 		t.Fatalf("temporary copy remained: %v", e)
+	}
+}
+
+func TestSnapshotDSNKeepsDriveLetterAndEscapesPath(t *testing.T) {
+	for _, path := range []string{"C:/Users/a folder/state#?.sqlite", "/tmp/a folder/state#?.sqlite"} {
+		u, e := url.Parse(snapshotDSN(path))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if u.Host != "" || u.Query().Get("mode") != "ro" || u.Query().Get("_pragma") != "query_only(1)" {
+			t.Fatalf("invalid read-only URI: %s", u)
+		}
+		want := path
+		if path[0] == 'C' {
+			want = "/" + path
+		}
+		if u.Path != want {
+			t.Fatalf("path changed: %q want %q", u.Path, want)
+		}
 	}
 }
