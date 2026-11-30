@@ -1117,6 +1117,8 @@ struct ConversationBody: View {
         case .note: return L("备注", "Note")
         case .queued: return L("排队中", "Queued")
         case .working: return L("在做", "Working")
+        case .waiting: return L("等着", "Waiting")
+        case .stale: return L("没动静", "No activity")
         case .failed: return L("没做成", "Didn't work")
         case .done: return handoff.outgoing ? L("交回了", "Handed back") : L("做完了", "Done")
         }
@@ -1125,8 +1127,9 @@ struct ConversationBody: View {
     static func tone(of handoff: Handoff) -> StatusTone {
         switch handoff.state {
         case .working: return .working
+        case .stale: return .attention
         case .failed: return .failed
-        case .queued: return .away
+        case .queued, .waiting: return .away
         case .done, .note: return .idle
         }
     }

@@ -41,6 +41,9 @@ data class ConversationState(
     val loadingEarlier: Boolean = false,
     val sending: Boolean = false,
     val stale: Boolean = false,
+    val observedAtMs: Long = 0,
+    val hubStaleTasks: Set<String> = emptySet(),
+    val overviewAtMs: Long = 0,
     val failure: String? = null,
 )
 
@@ -48,6 +51,24 @@ data class ConversationState(
  * The same task/held/answered rules as iOS ConversationBuilder. Pure and independently testable.
  */
 object ConversationRules {
+    fun hubSaysStale(task: Message, state: ConversationState, nowMs: Long): Boolean =
+        !state.stale && state.overviewAtMs > 0 && nowMs - state.overviewAtMs <= 20_000 &&
+            task.id in state.hubStaleTasks
+
+    /** A task is only possibly stuck after the last successful Hub read. */
+    fun possiblyStuck(task: Message, state: ConversationState, nowMs: Long): Boolean {
+        if (task.status != "acked" || state.stale || state.observedAtMs == 0L) return false
+        if (hubSaysStale(task, state, nowMs)) return true
+        if (paused(state.traces[task.id].orEmpty())) return false
+        val last = maxOf(
+            timestamp(task.activeAt ?: task.updatedAt),
+            state.messages.filter { it.type == "progress" && it.replyTo == task.id }
+                .maxOfOrNull { timestamp(it.createdAt) } ?: 0L,
+            state.traces[task.id].orEmpty().maxOfOrNull { timestamp(it.at) } ?: 0L,
+        )
+        return last > 0 && minOf(nowMs, state.observedAtMs + 20_000) - last >= 20 * 60_000
+    }
+
     fun waiting(messages: List<Message>): List<Message> {
         val byId = messages.associateBy { it.id }
         return messages
@@ -114,8 +135,10 @@ class ConversationController(
     private val refreshLock = Mutex()
     private val actionLock = Mutex()
     private var failures = 0
+    private var lastOverviewAttemptMs = 0L
     private var poll: Job? = null
     private var details: Job? = null
+    private var overviewJob: Job? = null
     private var restored = false
     private var edited = false
     private val pendingLock = Mutex()
@@ -142,6 +165,7 @@ class ConversationController(
                 draft = if (!edited) draft else it.draft,
                 outgoing = pending,
                 loaded = cached.isNotEmpty(),
+                stale = cached.isNotEmpty(),
             )
         }
         restored = true
@@ -181,6 +205,9 @@ class ConversationController(
         poll = null
         details?.cancel()
         details = null
+        overviewJob?.cancel()
+        overviewJob = null
+        lastOverviewAttemptMs = 0L
         val draft = mutable.value.draft
         draftSave?.cancel()
         scope.launch(NonCancellable) { recover(Unit) { store.saveDraft(key, draft) } }
@@ -207,11 +234,20 @@ class ConversationController(
                 it.copy(
                     loaded = true,
                     stale = false,
+                    observedAtMs = System.currentTimeMillis(),
                     failure = if (userInitiated) null else it.failure,
                     more = if (earlierLoaded) it.more else page.more,
                 )
             }
             failures = 0
+            // The overview is the Hub's authoritative answer for tasks that
+            // remain open but show no life. A failed read cannot make old
+            // overview data current again.
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastOverviewAttemptMs >= 5_000 && overviewJob?.isActive != true) {
+                lastOverviewAttemptMs = nowMs
+                overviewJob = scope.launch { loadOverview() }
+            }
             // Details are independent: a slow trace never delays a newly received reply.
             if (details?.isActive != true) details = scope.launch { loadTraces() }
             runCatching {
@@ -229,6 +265,23 @@ class ConversationController(
                     failure = if (userInitiated || it.messages.isEmpty()) words(e) else it.failure,
                 )
             }
+        }
+    }
+
+    private suspend fun loadOverview() {
+        try {
+            val overview = hub.overview()
+            mutable.update {
+                it.copy(
+                    hubStaleTasks = overview.agents.firstOrNull { row -> row.agent.name == agent }
+                        ?.staleTasks.orEmpty().toSet(),
+                    overviewAtMs = System.currentTimeMillis(),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A failed overview read must not be mistaken for fresh state.
         }
     }
 

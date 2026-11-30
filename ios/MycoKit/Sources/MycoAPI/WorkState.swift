@@ -13,6 +13,9 @@ public struct Quota: Codable, Sendable, Hashable {
     /// ok, or why the last read failed (auth_required, no_credentials, ...).
     public var status: String?
     public var at: Date?
+    /// A shared profile can be checked more recently than its usage snapshot.
+    public var checkedAt: Date?
+    public var profileRef: String?
     @LossyList public var windows: [QuotaWindow]
 
     public init(provider: String? = nil, source: String? = nil, plan: String? = nil, status: String? = "ok", at: Date? = nil, windows: [QuotaWindow] = []) {

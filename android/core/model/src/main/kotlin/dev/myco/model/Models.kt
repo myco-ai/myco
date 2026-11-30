@@ -81,6 +81,7 @@ data class AgentStatus(
     val receiving: String = "runner",
     @SerialName("session_in_use") val sessionInUse: Boolean = false,
     val current: List<Message> = emptyList(),
+    @SerialName("stale_tasks") val staleTasks: List<String> = emptyList(),
 )
 
 @Serializable data class Overview(val agents: List<AgentStatus> = emptyList())
@@ -132,6 +133,7 @@ data class Message(
     val e2e: Boolean = false,
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
+    @SerialName("active_at") val activeAt: String? = null,
     val asking: String? = null,
     val ask: Boolean = false,
     val suggest: String? = null,

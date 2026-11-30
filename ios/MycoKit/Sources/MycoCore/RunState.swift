@@ -16,7 +16,7 @@ public enum RunState: Sendable, Hashable {
     case failed(reason: String)
 
     /// Quiet this long after a runner woke the node: possibly stuck.
-    public static let stuckAfter: TimeInterval = 10 * 60
+    public static let stuckAfter: TimeInterval = 20 * 60
     /// The same for a node that only receives while its own session waits.
     public static let stuckAfterInSession: TimeInterval = 30 * 60
     /// The error the hub records when the sender stops a task.
@@ -33,7 +33,7 @@ public enum RunState: Sendable, Hashable {
             let last = task.activeAt ?? task.updatedAt
             let offline = recipient.map { $0.state == "offline" || !$0.agent.online } ?? false
             let limit = receivesInSession(recipient) ? stuckAfterInSession : stuckAfter
-            if offline || now.timeIntervalSince(last) > limit {
+            if offline || now.timeIntervalSince(last) >= limit {
                 return .maybeStuck(quietSince: last)
             }
             return .working(since: task.updatedAt)

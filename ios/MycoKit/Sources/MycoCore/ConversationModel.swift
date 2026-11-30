@@ -706,8 +706,10 @@ public final class ConversationModel {
             self.runs = runs
             revision += 1
         }
+        let statusFresh = session.loadedAt.map { Date().timeIntervalSince($0) <= 20 } ?? false
         let built = ConversationBuilder.items(
-            me: me, agent: agent, messages: Array(all.values), handoffs: handoffs,
+            me: me, agent: agent, messages: Array(all.values),
+            handoffs: statusFresh ? ConversationBuilder.withStale(handoffs, agent: agent, status: { self.session.status(of: $0) }) : handoffs,
             processes: Set(shownProcesses.filter { $0.value.hasSteps }.keys), tracedPlans: tracedPlans, paused: paused,
             activity: activity, ended: ended, windows: windows,
             // (my own conversation with it: where another session took over)
@@ -715,7 +717,7 @@ public final class ConversationModel {
                 (handover.id, handover.doneAt ?? handover.at, HandoverWords.line(handover, machines: session.machines, me: session.me))
             },
             stepWords: stepWords,
-            status: { self.session.status(of: $0) }, now: Date())
+            status: { self.session.status(of: $0) }, now: Date(), seenAt: answeredAt, statusFresh: statusFresh)
         let mine = Array(known.values).filter { shown($0) }
         let held = ConversationBuilder.queuedBehind(mine).filter { $0.from == me }
             .map { Waiting(id: $0.id, body: $0.body, onHub: true, files: ConversationBuilder.files(of: $0)) }
@@ -1003,12 +1005,17 @@ public final class ConversationModel {
     /// of the task at work, else the newest one written here that still
     /// has things left. Nil when there is none, or all of it is done.
     public var pinnedPlan: (id: String, items: [PlanItem], live: Bool)? {
-        for item in items.reversed() {
-            guard case .plan(let plan, let live) = item.kind else { continue }
-            guard plan.contains(where: { $0.state != .done }) else { return nil }
-            return (item.id, plan, live)
-        }
-        return nil
+        Self.latestPlan(in: items, activeTaskID: openTask?.status == "acked" ? openTask?.id : nil)
+    }
+
+    static func latestPlan(in items: [ConversationItem], activeTaskID: String?) -> (id: String, items: [PlanItem], live: Bool)? {
+        let plans = items.filter { if case .plan = $0.kind { return true }; return false }
+        let activePlan = activeTaskID.flatMap { id in plans.first { $0.id == id + ".plan" } }
+        guard let latest = activePlan ?? plans.max(by: { ($0.planAt ?? $0.at) < ($1.planAt ?? $1.at) }),
+              case .plan(let plan, let live) = latest.kind,
+              plan.contains(where: { $0.state != .done })
+        else { return nil }
+        return (latest.id, plan, live)
     }
 
     /// Every message between me and the agent seen so far, oldest first.

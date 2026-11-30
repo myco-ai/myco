@@ -52,12 +52,29 @@ public enum QuotaWords {
 
     /// No room left: its status says so, or it is all used.
     public static func spent(_ w: QuotaWindow) -> Bool {
-        (w.status.map { !$0.isEmpty && $0 != "allowed" } ?? false) || w.used >= 1
+        (w.status.map { !$0.isEmpty && !["allowed", "allowed_warning", "warning"].contains($0) } ?? false) || w.used >= 1
+    }
+
+    public static func tight(_ w: QuotaWindow) -> Bool {
+        spent(w) || w.status == "warning" || w.status == "allowed_warning" || w.used >= 0.9
+    }
+
+    public static func liveWindows(_ q: Quota, now: Date = Date()) -> [QuotaWindow] {
+        q.windows.filter { $0.resetsAt.map { $0 > now } ?? true }
+    }
+
+    public static func observedAt(_ q: Quota) -> Date? {
+        q.profileRef?.isEmpty == false ? (q.checkedAt ?? q.at) : q.at
+    }
+
+    public static func old(_ q: Quota, now: Date = Date()) -> Bool {
+        guard let at = observedAt(q) else { return true }
+        return now.timeIntervalSince(at) > 3_600
     }
 
     /// The tightest window: the one with the least left (spent first).
-    public static func worst(_ q: Quota) -> QuotaWindow? {
-        q.windows.reduce(nil) { (best: QuotaWindow?, w: QuotaWindow) -> QuotaWindow? in
+    public static func worst(_ q: Quota, now: Date = Date()) -> QuotaWindow? {
+        liveWindows(q, now: now).reduce(nil) { (best: QuotaWindow?, w: QuotaWindow) -> QuotaWindow? in
             guard let best else { return w }
             if spent(w) != spent(best) { return spent(w) ? w : best }
             return w.used > best.used ? w : best
@@ -66,8 +83,8 @@ public enum QuotaWords {
 
     /// A successful read is there: numbers to show (a failure never
     /// stands for a full quota).
-    public static func hasNumbers(_ q: Quota) -> Bool {
-        !q.windows.isEmpty && (q.at.map { $0.timeIntervalSince1970 > 946_684_800 } ?? false)
+    public static func hasNumbers(_ q: Quota, now: Date = Date()) -> Bool {
+        !liveWindows(q, now: now).isEmpty && (q.at.map { $0.timeIntervalSince1970 > 946_684_800 } ?? false)
     }
 
     /// "5h", "7d", "月": a window's name in a few characters.
@@ -84,7 +101,7 @@ public enum QuotaWords {
     /// The composer's colour: grey, amber under 20% left, red under 5% or spent.
     public static func level(_ w: QuotaWindow) -> Level {
         if spent(w) || left(w) < 5 { return .out }
-        return left(w) < 20 ? .low : .ok
+        return tight(w) || left(w) < 20 ? .low : .ok
     }
 
     /// The composer's pill: "5h 剩 38%" or "5h 用完".
@@ -127,7 +144,7 @@ public enum QuotaWords {
     public static func row(_ w: QuotaWindow, now: Date = Date()) -> String {
         let reset = resetIn(w.resetsAt, now: now)
         let what = spent(w) ? L("额度用完", "Out of quota") : L("剩 \(left(w))%", "\(left(w))% left")
-        return [what, reset].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [what, tight(w) && !spent(w) ? L("接近上限", "Near limit") : "", reset].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// "Codex · ChatGPT 订阅": whose usage, on which plan.
@@ -144,9 +161,9 @@ public enum QuotaWords {
     }
 
     /// Why there are no fresh numbers, in a few words.
-    public static func status(_ q: Quota) -> String? {
+    public static func status(_ q: Quota, now: Date = Date()) -> String? {
         switch q.status ?? "ok" {
-        case "ok", "": return nil
+        case "ok", "": return hasNumbers(q, now: now) && old(q, now: now) ? L("超过一小时没更新", "Not updated in over an hour") : nil
         case "no_credentials": return L("需要配置 key", "Needs an API key")
         case "auth_required": return L("需要在 CLI 重新登录", "Sign in again in the CLI")
         case "unsupported": return L("这个账号不报额度", "This account doesn't report usage")
@@ -156,10 +173,18 @@ public enum QuotaWords {
         }
     }
 
+    public static func staleNote(_ q: Quota, now: Date = Date()) -> String? {
+        guard hasNumbers(q, now: now), let at = q.at,
+              old(q, now: now) || now.timeIntervalSince(at) > 3_600 || (q.status != nil && q.status != "ok")
+        else { return nil }
+        return L("\(RelativeTime.short(at))取到的数据，可能已过时", "Data from \(RelativeTime.short(at)), may be out of date")
+    }
+
     /// "5 小时额度已用完，3:40 重置；…": what the composer says while the
     /// account is out (it does not stop the send).
     public static func outNote(_ q: Quota, now: Date = Date()) -> String? {
-        guard hasNumbers(q), let w = worst(q), spent(w) else { return nil }
+        guard hasNumbers(q, now: now), staleNote(q, now: now) == nil,
+              let w = worst(q, now: now), spent(w) else { return nil }
         let at = resetLabel(w.resetsAt, now: now)
         return w.resetsAt != nil && at != "—"
             ? L("\(label(w))额度已用完，\(at) 重置；现在发的消息可能要等到那时才会处理。", "\(label(w)) quota is used up; resets \(at). What you send now may wait until then.")
