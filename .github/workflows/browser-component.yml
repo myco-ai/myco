@@ -70,6 +70,16 @@ jobs:
         run: |
           [[ "$REPETITIONS" =~ ^([1-9]|[1-9][0-9]|100)$ ]]
           go test -p 1 -race -v -count="$REPETITIONS" -run '^(TestNativeChromePassiveEvidenceRetainsNestedTargetAndPrivacy|TestBrowserGroupStopsLeaderFirst|TestNativeChromeReplayUsesUnchangedCloseGraph|TestNativeChromeReplayCancellationAndPrivateOutput)$' ./... -args -browser-smoke
+      - name: Repeat native operation readiness
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.evidence_repetitions != '1'
+        working-directory: components/browser
+        shell: bash
+        env:
+          REPETITIONS: ${{ inputs.evidence_repetitions }}
+          GOMAXPROCS: "2"
+        run: |
+          [[ "$REPETITIONS" =~ ^([1-9]|[1-9][0-9]|100)$ ]]
+          go test -p 1 -race -v -count="$REPETITIONS" -run '^TestNativeChromeControlOperationsAndReplay$' ./... -args -browser-smoke
       - name: Package
         shell: bash
         env:
