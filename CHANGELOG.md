@@ -4,27 +4,40 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.26
+## v0.23.27
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Keep import actions visible and scope the unsupported-source fixture ` (11d38a07)
-- App, CLI, Hub: ` Import local t3code conversations through session join ` (0abbd905)
-- App: ` App: the sidebar's conversations can group by state too ` (96e86d55)
-- App: ` Add Slack MCP settings for pre-registered OAuth clients ` (5d9ec323)
-- CLI, Hub: ` Support pre-registered OAuth clients for MCP servers ` (4b4dc089)
-- App: ` Add a Figma desktop MCP preset ` (beaa8958)
+- App: ` Prepare: put found sessions first; import offer as one quiet line ` (5b92f9fc)
+- App: ` Align the onboarding import card with workspace rows ` (759b5bc5)
+- App: ` Move conversation import into onboarding and Settings ` (25f85487)
+- App: ` Reload computer sessions when reopening the import dialog ` (64a1a3c8)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Keep import actions visible and scope the unsupported-source fixture ` (11d38a07)
-- 桌面应用、命令行、Hub：` Import local t3code conversations through session join ` (0abbd905)
-- 桌面应用：` App: the sidebar's conversations can group by state too ` (96e86d55)
-- 桌面应用：` Add Slack MCP settings for pre-registered OAuth clients ` (5d9ec323)
-- 命令行、Hub：` Support pre-registered OAuth clients for MCP servers ` (4b4dc089)
-- 桌面应用：` Add a Figma desktop MCP preset ` (beaa8958)
+- 桌面应用：` Prepare: put found sessions first; import offer as one quiet line ` (5b92f9fc)
+- 桌面应用：` Align the onboarding import card with workspace rows ` (759b5bc5)
+- 桌面应用：` Move conversation import into onboarding and Settings ` (25f85487)
+- 桌面应用：` Reload computer sessions when reopening the import dialog ` (64a1a3c8)
 
-https://github.com/myco-ai/myco/compare/cee8035fbb4b71c8e44e8f31abd0a4313ebaebbc...03e393dd14bf4579162d261d606354c173ac317d
+https://github.com/myco-ai/myco/compare/03e393dd14bf4579162d261d606354c173ac317d...5b92f9fc89502967c10c63021e200ccf1c16bfcf
+
+## v0.23.26
+
+
+- App: when choosing conversations to import, the list scrolls while the import options and button stay in view.
+- App and CLI: verified local t3code conversations backed by Claude Code or Codex sessions can be joined as myco agents, with an option to fork a copy.
+- App: the conversation sidebar can group chats by status. Pinned chats stay above collapsible status groups, and the grouping choice is saved on this computer.
+- MCP settings: a Slack preset supports an existing OAuth app. Enter its client ID and registered local callback, then save the client secret on each agent computer before signing in.
+- App: a Figma desktop MCP preset points to Figma's local server and shows how to enable it in Dev Mode on the agent's computer.
+
+**中文**
+
+- 桌面应用：选择要导入的会话时，列表可滚动，导入选项和按钮仍留在视野中。
+- 桌面应用与命令行：经本机原生会话核实的 t3code Claude Code 或 Codex 对话可接入为 myco Agent，也可选择从副本接入。
+- 桌面应用：会话侧边栏可按状态分组。置顶会话位于可折叠的状态分组之上，分组选择保存在本机。
+- MCP 设置：Slack 预设可使用已有的 OAuth 应用。填写客户端 ID 和已注册的本机回调地址后，需在运行 Agent 的每台电脑上保存客户端密钥，再登录。
+- 桌面应用：新增指向 Figma 本机服务的桌面 MCP 预设，并提示如何在运行 Agent 的电脑上通过 Dev Mode 启用它。
 
 ## v0.23.25
 
