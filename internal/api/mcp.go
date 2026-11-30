@@ -5,7 +5,9 @@ import (
 	"time"
 )
 
-// MCPDefinition contains no credential values. MCPServer remains the CLI inventory type.
+// MCPDefinition contains no credential values. A pre-registered OAuth client_id
+// is public; client_secret_required is a local-input hint, never a secret value.
+// MCPServer remains the CLI inventory type.
 type MCPDefinition = domain.MCPDefinition
 type MCPDefinitions struct {
 	Servers []MCPDefinition `json:"servers"`

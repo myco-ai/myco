@@ -23,6 +23,7 @@ import (
 )
 
 var ErrOAuth = errors.New("MCP sign-in failed; sign in again on the target computer")
+var ErrOAuthClient = errors.New("MCP OAuth client is incomplete; set its client ID in the definition and client secret locally")
 
 // Login contains public authorization instructions only.
 type Login struct {
@@ -35,8 +36,11 @@ type pending struct {
 	hub                                                         string
 	definition                                                  domain.MCPDefinition
 	verifier, state, client, endpoint, revoke, issuer, redirect string
+	clientSecret, tokenAuth, resource                           string
+	credentials                                                 oauthClientState
 	expires                                                     time.Time
 	server                                                      *http.Server
+	listener                                                    net.Listener
 	done                                                        chan struct{}
 	stopOnce                                                    sync.Once
 }
@@ -73,7 +77,7 @@ func safeURL(raw string, loop bool) bool {
 	u, e := url.Parse(raw)
 	return e == nil && u.Host != "" && u.User == nil && u.Fragment == "" && u.RawQuery == "" && (u.Scheme == "https" || loop && u.Scheme == "http" && localURL(u))
 }
-func (m *Manager) request(ctx context.Context, method, endpoint string, body io.Reader, content string, out any) (*http.Response, error) {
+func (m *Manager) request(ctx context.Context, method, endpoint string, body io.Reader, content string, out any, client ...Credential) (*http.Response, error) {
 	req, e := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if e != nil {
 		return nil, ErrOAuth
@@ -82,6 +86,9 @@ func (m *Manager) request(ctx context.Context, method, endpoint string, body io.
 		req.Header.Set("Content-Type", content)
 	}
 	req.Header.Set("Accept", "application/json")
+	if len(client) > 0 && client[0].TokenAuthMethod == "client_secret_basic" {
+		req.SetBasicAuth(url.QueryEscape(client[0].ClientID), url.QueryEscape(client[0].ClientSecret))
+	}
 	resp, e := m.HTTP.Do(req)
 	if e != nil {
 		return nil, ErrOAuth
@@ -115,6 +122,7 @@ type authMetadata struct {
 	ChallengeMethods      []string `json:"code_challenge_methods_supported"`
 	TokenAuth             []string `json:"token_endpoint_auth_methods_supported"`
 	Scopes                []string `json:"-"`
+	Resource              string   `json:"-"`
 }
 
 func (m *Manager) discover(ctx context.Context, d domain.MCPDefinition) (authMetadata, error) {
@@ -154,7 +162,7 @@ func (m *Manager) discover(ctx context.Context, d domain.MCPDefinition) (authMet
 			break
 		}
 	}
-	if !found || strings.TrimRight(pr.Resource, "/") != strings.TrimRight(d.URL, "/") || len(pr.Servers) == 0 {
+	if !found || !resourceMatches(d.URL, pr.Resource) || len(pr.Servers) == 0 {
 		return zero, ErrOAuth
 	}
 	issuer := pr.Servers[0]
@@ -171,43 +179,85 @@ func (m *Manager) discover(ctx context.Context, d domain.MCPDefinition) (authMet
 			break
 		}
 	}
-	if !found || meta.Issuer != issuer || !slices.Contains(meta.ChallengeMethods, "S256") || len(meta.TokenAuth) > 0 && !slices.Contains(meta.TokenAuth, "none") {
+	if !found || meta.Issuer != issuer || !slices.Contains(meta.ChallengeMethods, "S256") {
 		return zero, ErrOAuth
 	}
-	for _, p := range []string{meta.AuthorizationEndpoint, meta.TokenEndpoint, meta.RegistrationEndpoint} {
+	for _, p := range []string{meta.AuthorizationEndpoint, meta.TokenEndpoint} {
 		if !safeURL(p, loop) {
 			return zero, ErrOAuth
 		}
+	}
+	if meta.RegistrationEndpoint != "" && !safeURL(meta.RegistrationEndpoint, loop) || !preRegistered(d) && meta.RegistrationEndpoint == "" {
+		return zero, ErrOAuth
 	}
 	if meta.RevocationEndpoint != "" && !safeURL(meta.RevocationEndpoint, loop) {
 		return zero, ErrOAuth
 	}
 	meta.Scopes = pr.Scopes
+	meta.Resource = pr.Resource
+	if len(d.OAuthScopes) > 0 {
+		meta.Scopes = d.OAuthScopes
+	}
 	return meta, nil
 }
 func (m *Manager) Begin(ctx context.Context, hub string, d domain.MCPDefinition) (Login, error) {
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
 	if d.Validate(false) != nil || d.Transport != "http" || d.Auth != "oauth" {
 		return Login{}, ErrOAuth
+	}
+	c := Credential{ClientID: d.ClientID}
+	var credentials oauthClientState
+	if preRegistered(d) {
+		if d.ClientID == "" {
+			return Login{}, ErrOAuthClient
+		}
+		saved, e := m.Store.Get(hub, d.Name)
+		credentials, e = clientState(saved, e)
+		if e != nil {
+			return Login{}, e
+		}
+		if credentials.present && saved.Binding == Binding(d) {
+			c.ClientSecret = saved.ClientSecret
+		}
+		if d.ClientSecretRequired && c.ClientSecret == "" {
+			return Login{}, ErrOAuthClient
+		}
 	}
 	meta, e := m.discover(ctx, d)
 	if e != nil {
 		return Login{}, e
 	}
-	ln, e := net.Listen("tcp4", "127.0.0.1:0")
+	c.TokenAuthMethod, e = tokenAuthMethod(meta.TokenAuth, c.ClientSecret != "")
+	if e != nil {
+		return Login{}, e
+	}
+	// Repeated login must release its previous fixed callback before rebinding.
+	m.mu.Lock()
+	for id, old := range m.flows {
+		if old.hub == hub && old.definition.Name == d.Name {
+			delete(m.flows, id)
+			old.stop()
+		}
+	}
+	m.mu.Unlock()
+	ln, redirect, e := oauthListener(d.OAuthRedirectURI)
 	if e != nil {
 		return Login{}, ErrOAuth
 	}
-	redirect := "http://" + ln.Addr().String() + "/oauth/callback"
 	var reg struct {
 		ClientID   string `json:"client_id"`
 		AuthMethod string `json:"token_endpoint_auth_method"`
 	}
-	e = m.post(ctx, meta.RegistrationEndpoint, map[string]any{"client_name": "myco", "redirect_uris": []string{redirect}, "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "token_endpoint_auth_method": "none"}, &reg)
-	if e != nil || reg.ClientID == "" || reg.AuthMethod != "" && reg.AuthMethod != "none" {
-		ln.Close()
-		return Login{}, ErrOAuth
+	if !preRegistered(d) {
+		e = m.post(ctx, meta.RegistrationEndpoint, map[string]any{"client_name": "myco", "redirect_uris": []string{redirect}, "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "token_endpoint_auth_method": "none"}, &reg)
+		if e != nil || reg.ClientID == "" || reg.AuthMethod != "" && reg.AuthMethod != "none" {
+			ln.Close()
+			return Login{}, ErrOAuth
+		}
+		c.ClientID = reg.ClientID
 	}
-	p := &pending{hub: hub, definition: d, verifier: nonce(), state: nonce(), client: reg.ClientID, endpoint: meta.TokenEndpoint, revoke: meta.RevocationEndpoint, issuer: meta.Issuer, redirect: redirect, expires: m.now().Add(10 * time.Minute), done: make(chan struct{})}
+	p := &pending{hub: hub, definition: d, verifier: nonce(), state: nonce(), client: c.ClientID, clientSecret: c.ClientSecret, tokenAuth: c.TokenAuthMethod, credentials: credentials, resource: meta.Resource, endpoint: meta.TokenEndpoint, revoke: meta.RevocationEndpoint, issuer: meta.Issuer, redirect: redirect, listener: ln, expires: m.now().Add(10 * time.Minute), done: make(chan struct{})}
 	id := nonce()
 	sum := sha256.Sum256([]byte(p.verifier))
 	u, _ := url.Parse(meta.AuthorizationEndpoint)
@@ -218,13 +268,14 @@ func (m *Manager) Begin(ctx context.Context, hub string, d domain.MCPDefinition)
 	q.Set("state", p.state)
 	q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(sum[:]))
 	q.Set("code_challenge_method", "S256")
-	q.Set("resource", d.URL)
+	q.Set("resource", p.resource)
 	if len(meta.Scopes) > 0 {
 		q.Set("scope", strings.Join(meta.Scopes, " "))
 	}
 	u.RawQuery = q.Encode()
 	p.server = &http.Server{ReadHeaderTimeout: 3 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/oauth/callback" || r.Method != "GET" {
+		callback, _ := url.Parse(redirect)
+		if r.URL.Path != callback.Path || r.Method != "GET" {
 			http.NotFound(w, r)
 			return
 		}
@@ -246,12 +297,6 @@ func (m *Manager) Begin(ctx context.Context, hub string, d domain.MCPDefinition)
 		m.mu.Unlock()
 		ln.Close()
 		return Login{}, ErrOAuth
-	}
-	for oldID, old := range m.flows {
-		if old.hub == hub && old.definition.Name == d.Name {
-			delete(m.flows, oldID)
-			old.stop()
-		}
 	}
 	m.flows[id] = p
 	m.mu.Unlock()
@@ -294,29 +339,42 @@ func (m *Manager) Complete(ctx context.Context, id, redirect string) error {
 	delete(m.flows, id)
 	m.mu.Unlock()
 	defer p.stop()
-	c, e := m.token(ctx, p.endpoint, url.Values{"grant_type": {"authorization_code"}, "client_id": {p.client}, "code": {q.Get("code")}, "redirect_uri": {p.redirect}, "code_verifier": {p.verifier}, "resource": {p.definition.URL}})
+	if preRegistered(p.definition) && !m.clientUnchanged(p.hub, p.definition.Name, p.credentials) {
+		return ErrOAuth
+	}
+	client := Credential{ClientID: p.client, ClientSecret: p.clientSecret, TokenAuthMethod: p.tokenAuth}
+	c, e := m.token(ctx, p.endpoint, url.Values{"grant_type": {"authorization_code"}, "client_id": {p.client}, "code": {q.Get("code")}, "redirect_uri": {p.redirect}, "code_verifier": {p.verifier}, "resource": {p.resource}}, client)
 	if e != nil {
 		return e
 	}
+	if preRegistered(p.definition) && !m.clientUnchanged(p.hub, p.definition.Name, p.credentials) {
+		return ErrOAuth
+	}
 	c.Binding = Binding(p.definition)
 	c.ClientID = p.client
+	c.ClientSecret = p.clientSecret
+	c.TokenAuthMethod = p.tokenAuth
 	c.TokenEndpoint = p.endpoint
 	c.RevocationEndpoint = p.revoke
-	c.Resource = p.definition.URL
+	c.Resource = p.resource
 	if m.Store.Set(p.hub, p.definition.Name, c) != nil {
 		return ErrStore
 	}
 	m.changed(p.hub, Status{Name: p.definition.Name, Status: "ok"})
 	return nil
 }
-func (m *Manager) token(ctx context.Context, endpoint string, values url.Values) (Credential, error) {
+func (m *Manager) token(ctx context.Context, endpoint string, values url.Values, client Credential) (Credential, error) {
+	if clientTokenValues(values, client) != nil {
+		return Credential{}, ErrOAuth
+	}
 	var out struct {
+		OK      *bool       `json:"ok"`
 		Access  string      `json:"access_token"`
 		Refresh string      `json:"refresh_token"`
 		Expires json.Number `json:"expires_in"`
 		Type    string      `json:"token_type"`
 	}
-	if _, e := m.request(ctx, "POST", endpoint, strings.NewReader(values.Encode()), "application/x-www-form-urlencoded", &out); e != nil || out.Access == "" || !strings.EqualFold(out.Type, "Bearer") || strings.ContainsAny(out.Access, "\r\n\x00") {
+	if _, e := m.request(ctx, "POST", endpoint, strings.NewReader(values.Encode()), "application/x-www-form-urlencoded", &out, client); e != nil || out.OK != nil && !*out.OK || out.Access == "" || !bearerTokenType(endpoint, out.Type) || strings.ContainsAny(out.Access, "\r\n\x00") {
 		return Credential{}, ErrOAuth
 	}
 	c := Credential{AccessToken: out.Access, RefreshToken: out.Refresh}
@@ -331,11 +389,18 @@ func (m *Manager) token(ctx context.Context, endpoint string, values url.Values)
 }
 func (m *Manager) refresh(ctx context.Context, hub string, d domain.MCPDefinition, c Credential) (Credential, error) {
 	u, _ := url.Parse(d.URL)
-	if c.RefreshToken == "" || c.ClientID == "" || c.Resource != d.URL || !safeURL(c.TokenEndpoint, localURL(u)) {
+	if c.RefreshToken == "" || c.ClientID == "" || !resourceMatches(d.URL, c.Resource) || !safeURL(c.TokenEndpoint, localURL(u)) {
 		return Credential{}, ErrOAuth
 	}
-	fresh, e := m.token(ctx, c.TokenEndpoint, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {c.RefreshToken}, "client_id": {c.ClientID}, "resource": {d.URL}})
+	previous, _ := clientState(c, nil)
+	if preRegistered(d) && !m.clientUnchanged(hub, d.Name, previous) {
+		return Credential{}, ErrOAuth
+	}
+	fresh, e := m.token(ctx, c.TokenEndpoint, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {c.RefreshToken}, "client_id": {c.ClientID}, "resource": {c.Resource}}, c)
 	if e != nil {
+		return Credential{}, ErrOAuth
+	}
+	if preRegistered(d) && !m.clientUnchanged(hub, d.Name, previous) {
 		return Credential{}, ErrOAuth
 	}
 	c.AccessToken = fresh.AccessToken
@@ -379,11 +444,17 @@ func (m *Manager) Logout(ctx context.Context, hub string, d domain.MCPDefinition
 			if tok == "" {
 				tok = c.AccessToken
 			}
-			_, _ = m.request(ctx, "POST", c.RevocationEndpoint, strings.NewReader(url.Values{"token": {tok}, "client_id": {c.ClientID}}.Encode()), "application/x-www-form-urlencoded", nil)
+			values := url.Values{"token": {tok}, "client_id": {c.ClientID}}
+			if clientTokenValues(values, c) == nil {
+				_, _ = m.request(ctx, "POST", c.RevocationEndpoint, strings.NewReader(values.Encode()), "application/x-www-form-urlencoded", nil, c)
+			}
 		}
 	}
 	status := "needs_sign_in"
 	if d.Auth == "header" || d.Auth == "env" {
+		status = "needs_key"
+	}
+	if d.Auth == "oauth" && d.ClientSecretRequired {
 		status = "needs_key"
 	}
 	if d.Auth == "none" {
@@ -416,6 +487,9 @@ func (m *Manager) Observe(hub string, fn func(Status)) {
 }
 func (p *pending) stop() {
 	p.stopOnce.Do(func() {
+		if p.listener != nil {
+			_ = p.listener.Close()
+		}
 		close(p.done)
 		// Shutdown must not interrupt the callback response which triggered it.
 		go func() {

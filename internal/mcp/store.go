@@ -30,6 +30,8 @@ type Credential struct {
 	RefreshToken       string            `json:"refresh_token,omitempty"`
 	ExpiresAt          time.Time         `json:"expires_at,omitempty"`
 	ClientID           string            `json:"client_id,omitempty"`
+	ClientSecret       string            `json:"client_secret,omitempty"`
+	TokenAuthMethod    string            `json:"token_auth_method,omitempty"`
 	TokenEndpoint      string            `json:"token_endpoint,omitempty"`
 	RevocationEndpoint string            `json:"revocation_endpoint,omitempty"`
 	Resource           string            `json:"resource,omitempty"`

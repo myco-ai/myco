@@ -32,3 +32,31 @@ func TestMCPDefinitionValidation(t *testing.T) {
 		t.Fatal("partial definition accepted")
 	}
 }
+
+func TestMCPOAuthClientDefinitionValidation(t *testing.T) {
+	d := MCPDefinition{Name: "tracker", Transport: "http", URL: "https://example.com/mcp", Auth: "oauth", ClientID: "public-client", ClientIDRequired: true, ClientSecretRequired: true, OAuthScopes: []string{"search:read.public"}, OAuthRedirectURI: "http://localhost:17643/oauth/callback"}
+	if err := d.Validate(false); err != nil {
+		t.Fatal(err)
+	}
+	for _, uri := range []string{"http://example.com:17643/oauth/callback", "http://localhost:0/oauth/callback", "http://localhost:99999/oauth/callback", "http://user@localhost:123/oauth/callback", "http://localhost:123/oauth/callback?token=x", "http://localhost/oauth/callback", "https://localhost:123/oauth/callback"} {
+		x := d
+		x.OAuthRedirectURI = uri
+		if x.Validate(false) == nil {
+			t.Fatal("unsafe callback accepted")
+		}
+	}
+	x := d
+	x.Auth = "none"
+	if x.Validate(false) == nil {
+		t.Fatal("OAuth parameters accepted without OAuth")
+	}
+	x = d
+	x.OAuthScopes = []string{"read write"}
+	if x.Validate(false) == nil {
+		t.Fatal("ambiguous scope accepted")
+	}
+	off := false
+	if (MCPDefinition{Name: "tracker", Enabled: &off, ClientSecretRequired: true}).Validate(true) == nil {
+		t.Fatal("OAuth fields in toggle accepted")
+	}
+}

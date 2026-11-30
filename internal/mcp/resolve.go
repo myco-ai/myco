@@ -68,12 +68,19 @@ func (m *Manager) Resolve(ctx context.Context, hub string, defs []domain.MCPDefi
 			continue
 		}
 		s := Server{Definition: d, Headers: map[string]string{}, Env: map[string]string{}}
+		if d.Auth == "oauth" && (d.ClientIDRequired || d.ClientSecretRequired) && d.ClientID == "" {
+			states = append(states, Status{Name: d.Name, Status: "needs_key"})
+			continue
+		}
 		if d.Auth != "none" {
 			c, err := m.Store.Get(hub, d.Name)
 			if err != nil || c.Binding != Binding(d) {
 				st.Status = "needs_key"
 				if d.Auth == "oauth" {
 					st.Status = "needs_sign_in"
+					if d.ClientSecretRequired {
+						st.Status = "needs_key"
+					}
 				}
 				states = append(states, st)
 				continue
@@ -96,6 +103,12 @@ func (m *Manager) Resolve(ctx context.Context, hub string, defs []domain.MCPDefi
 				m.refreshMu.Unlock()
 				if err != nil || c.AccessToken == "" || !c.ExpiresAt.IsZero() && !c.ExpiresAt.After(m.now()) {
 					st.Status = "expired"
+					if c.AccessToken == "" && err == ErrMissing {
+						st.Status = "needs_sign_in"
+						if d.ClientSecretRequired && c.ClientSecret == "" {
+							st.Status = "needs_key"
+						}
+					}
 					states = append(states, st)
 					continue
 				}

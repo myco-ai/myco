@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"time"
 
@@ -72,6 +74,9 @@ func mcpControl(ctx context.Context, manager *mcp.Manager, hub string, d domain.
 		if d.Auth == "header" || d.Auth == "env" {
 			out.Status = "needs_key"
 		}
+		if d.Auth == "oauth" && d.ClientSecretRequired {
+			out.Status = "needs_key"
+		}
 		if d.Auth == "none" {
 			out.Status = "ok"
 		}
@@ -107,14 +112,26 @@ func reportMCPResult(c *client.Client, out *api.MCPMachineResult) {
 
 // Private JSON for --file never goes to a Hub or the command line.
 func saveMCPKey(manager *mcp.Manager, hub string, d domain.MCPDefinition, raw []byte) error {
-	if d.Auth != "header" && d.Auth != "env" {
+	if d.Auth != "header" && d.Auth != "env" && d.Auth != "oauth" {
 		return errors.New("MCP service does not accept a local key")
 	}
 	var in struct {
-		Header string            `json:"header"`
-		Env    map[string]string `json:"env"`
+		Header       string            `json:"header"`
+		Env          map[string]string `json:"env"`
+		ClientSecret string            `json:"client_secret"`
 	}
-	if json.Unmarshal(raw, &in) != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+		return errors.New("invalid MCP key file")
+	}
+	if d.Auth == "oauth" {
+		if in.Header != "" || len(in.Env) != 0 {
+			return errors.New("invalid MCP OAuth client file")
+		}
+		return manager.SetOAuthClient(hub, d, in.ClientSecret)
+	}
+	if in.ClientSecret != "" {
 		return errors.New("invalid MCP key file")
 	}
 	return manager.SetKey(hub, d, in.Header, in.Env)

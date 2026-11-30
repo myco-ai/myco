@@ -19,10 +19,10 @@ func mcpCommands() *Command {
 	root := &Command{Name: "mcp", Summary: "Workspace MCP tools: definitions on the Hub, credentials on each computer"}
 	for _, action := range []string{"list", "add", "remove", "enable", "disable", "login", "logout", "test"} {
 		op := action
-		cmd := &Command{Name: op, Summary: map[string]string{"list": "List definitions (and optional target computer status)", "add": "Add a secret-free server definition from JSON", "remove": "Remove a definition or project override", "enable": "Enable an MCP tool in this scope", "disable": "Disable an MCP tool in this scope", "login": "Sign in through the target runner, or save a local header/env key", "logout": "Remove this computer's MCP credentials and attempt revocation", "test": "Initialize and list tools without invoking any tool"}[op], Mutating: op != "list", Args: "[name]"}
+		cmd := &Command{Name: op, Summary: map[string]string{"list": "List definitions (and optional target computer status)", "add": "Add a secret-free server definition from JSON", "remove": "Remove a definition or project override", "enable": "Enable an MCP tool in this scope", "disable": "Disable an MCP tool in this scope", "login": "Sign in through the target runner, or save a local key/OAuth client secret", "logout": "Remove this computer's MCP credentials and attempt revocation", "test": "Initialize and list tools without invoking any tool"}[op], Mutating: op != "list", Args: "[name]"}
 		cmd.Flags = []Flag{{Name: "name", Kind: String, Help: "Server name (or use the positional name)"}, {Name: "project", Kind: String, Help: "Project overrides (default: workspace)"}, {Name: "machine", Kind: String, Help: "Target computer id or name (login/logout/test default to this computer)"}, {Name: "admin-token-file", Kind: String, Help: "File containing an admin/member token"}}
 		if op == "add" || op == "login" {
-			cmd.Flags = append(cmd.Flags, Flag{Name: "file", Kind: String, Help: "JSON file, '-' for stdin; add: public definition, login: LOCAL header/env secret values"})
+			cmd.Flags = append(cmd.Flags, Flag{Name: "file", Kind: String, Help: "JSON file, '-' for stdin; add: public definition including OAuth client ID, login: LOCAL header/env values or OAuth client_secret (save only, then login without --file)"})
 		}
 		if op == "login" {
 			cmd.Flags = append(cmd.Flags, Flag{Name: "flow-id", Kind: String, Help: "One-use flow id returned by login"}, Flag{Name: "redirect-file", Kind: String, Help: "File containing the full browser redirect URL, '-' for stdin (never pass codes in argv)"})
@@ -213,7 +213,11 @@ func (e *env) runMCP(op string) error {
 		if e2 = saveMCPKey(localMCPManager(), e.cfg.Hub, d, raw); e2 != nil {
 			return errorf("invalid_state", ExitConflict, "check the local key file and credential store", "cannot save MCP key")
 		}
-		return print(map[string]any{"name": name, "status": "ok"})
+		status := "ok"
+		if d.Auth == "oauth" {
+			status = "needs_sign_in"
+		}
+		return print(map[string]any{"name": name, "status": status})
 	}
 	admin, err := e.adminClient()
 	if err != nil {

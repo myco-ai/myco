@@ -2354,6 +2354,21 @@ Fields: `name`, optional `title`, `transport` (`http`/`stdio`), `url` for HTTP,
 `command`/`args` for stdio, `auth` (`none`/`oauth`/`header`/`env`), optional `header`
 (name only, for HTTP header auth), `env` (variable **names** only, for stdio env auth),
 optional `enabled` (default true), optional `preset` (source identifier).
+For `auth: "oauth"`, optional `client_id` (public string),
+`client_id_required`/`client_secret_required` (boolean input hints),
+`oauth_scopes` (scope string array), and `oauth_redirect_uri` (fixed HTTP loopback
+callback with explicit nonzero port and path) support pre-registered clients.
+A preset can require input while leaving `client_id` empty; login then requires it
+before continuing. An ID or either required flag skips dynamic registration.
+PKCE S256 remains required; token endpoint metadata selects confidential post/basic
+or public `none` authentication. `client_secret` is **not** a definition field and
+is rejected by every Hub route; it is saved only in the machine credential store,
+using CLI `mcp login --file` or the protected desktop-local handler. The same secret
+is used for exchange/refresh/revocation, never injected into a harness. Missing
+required client inputs give `needs_key`; saving a client alone is `needs_sign_in`.
+These new fields require an upgraded Hub; old definitions and stored tokens remain
+compatible. They are stored in existing definition JSON, so no SQL column migration
+is needed. See [MCP configuration](mcp.md#bring-your-own-oauth-client).
 HTTP allows HTTPS or HTTP loopback (`localhost`, `127.0.0.1`, `::1`), without userinfo,
 query credentials or fragments. HTTP supports none/oauth/header; stdio supports none/env.
 Project map values are full definitions (name may be omitted and defaults to the key),
@@ -2366,5 +2381,5 @@ Machine-local MCP control (requires a new runner as well as a new Hub):
 - `GET /v1/machines/{id}/mcp` returns `{"machine":"...","servers":[...]}`. Uses the machine's existing owner/admin visibility rules. Missing observations mean unknown, not signed out. A 404 from an old Hub is an empty list.
 - `POST /v1/machines/{id}/mcp[?dry_run=true]` requires the **computer owner**. Body: `{"name":"tracker","project":"optional-project","action":"login|complete|logout|test|status","flow_id":"optional","redirect":"optional full callback URL"}`. Project access is checked. The Hub resolves the public definition and forwards it through the computer's machine node; arbitrary spawn requests cannot use this control operation.
 - Response: `{"name":"tracker","status":"needs_sign_in","flow_id":"...","authorization_url":"https://...","redirect_uri":"http://127.0.0.1:PORT/oauth/callback","expires_at":"RFC3339"}` for login; other operations return `name`, `status`, and optionally `tools_count`. All fields except `name`/`status` are optional. `complete` requires the flow ID and full redirect. Only the one-use authorization code crosses the Hub; PKCE verifiers, access tokens, refresh tokens and key values remain on the target computer. Login state expires after ten minutes and is lost if that runner restarts.
-- No API accepts header/env key values. Set these locally with `myco mcp login NAME --file -`, or through the desktop's local credential handler. Remote key synchronization is not part of this contract.
+- No Hub API accepts header/env key values or OAuth client secrets. Set these locally with `myco mcp login NAME --file -`, or through the desktop's local credential handler. Remote key synchronization is not part of this contract.
 - Login/logout audit records contain the actor and server name only. Connection tests initialize MCP and list tools, without invoking a tool or returning descriptions/logs. Control errors omit remote response bodies.
