@@ -1025,7 +1025,9 @@ type Overview struct {
 // session in a directory on its machine and join it to the network. It is
 // sent as the body of a task; see `myco agent spawn`.
 type SpawnRequest struct {
-	ProcessRef string `json:"process_ref,omitempty"`
+	MCPDefinition *MCPDefinition     `json:"mcp_definition,omitempty"`
+	MCP           *MCPMachineRequest `json:"mcp,omitempty"`
+	ProcessRef    string             `json:"process_ref,omitempty"`
 	// CLI is the agent CLI to start: claude, codex, or a preset (pi, kiro, ...).
 	CLI string `json:"cli"`
 	// Dir is the working directory on the node's machine ("~/..." allowed).
@@ -1138,12 +1140,13 @@ type MachineUpgrade struct {
 
 // SpawnResult is a machine node's answer to a SpawnRequest.
 type SpawnResult struct {
-	StoppedProcess *MachineProcess `json:"stopped_process,omitempty"`
-	Agent          string          `json:"agent,omitempty"`
-	SessionID      string          `json:"session_id,omitempty"`
-	CLI            string          `json:"cli,omitempty"`
-	Workdir        string          `json:"workdir,omitempty"`
-	Access         string          `json:"access,omitempty"`
+	MCP            *MCPMachineResult `json:"mcp,omitempty"`
+	StoppedProcess *MachineProcess   `json:"stopped_process,omitempty"`
+	Agent          string            `json:"agent,omitempty"`
+	SessionID      string            `json:"session_id,omitempty"`
+	CLI            string            `json:"cli,omitempty"`
+	Workdir        string            `json:"workdir,omitempty"`
+	Access         string            `json:"access,omitempty"`
 	// Reply is the new session's answer to its first turn.
 	Reply string `json:"reply,omitempty"`
 	// Denied: the machine refused the request (policy); Error says why.

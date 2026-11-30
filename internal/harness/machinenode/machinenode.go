@@ -69,6 +69,7 @@ type Plan struct {
 
 // Deps are the effects a spawn needs, injected by the CLI layer.
 type Deps struct {
+	MCP         func(context.Context, api.MCPDefinition, api.MCPMachineRequest) (*api.MCPMachineResult, error)
 	ManagedFork func(context.Context, harness.Request, string, bool) (api.SpawnResult, error)
 	// SealedProvider opens a provider sealed for this node with a spawn
 	// request from sender (i115): the variables for the new agent's env file
@@ -159,6 +160,20 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 	var sr api.SpawnRequest
 	if err := json.Unmarshal([]byte(req.Body), &sr); err != nil {
 		return denied("the task body must be a spawn request (JSON), as sent by `myco agent spawn`: %v", err)
+	}
+
+	if sr.CLI == api.MCPCLI {
+		if req.From != AdminSender || sr.MCP == nil || sr.MCPDefinition == nil || n.Deps.MCP == nil {
+			return denied("only the computer owner can manage MCP credentials")
+		}
+		if sr.MCPDefinition.Name != sr.MCP.Name || sr.MCPDefinition.Validate(false) != nil {
+			return denied("invalid MCP operation")
+		}
+		result, err := n.Deps.MCP(ctx, *sr.MCPDefinition, *sr.MCP)
+		if err != nil {
+			return denied("MCP operation failed; check the target computer's sign-in")
+		}
+		return api.SpawnResult{CLI: api.MCPCLI, MCP: result}
 	}
 	if sr.CLI == ManagedForkCLI || sr.CLI == ManagedRetireCLI {
 		var ctl struct {

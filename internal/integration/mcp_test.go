@@ -71,6 +71,21 @@ func TestMCPDefinitionsPermissionsAndCompatibility(t *testing.T) {
 	if e := a.PutProjectMCP(ctx, "demo", api.ProjectMCP{"local": local}, false); e != nil {
 		t.Fatal(e)
 	}
+	saved, e := a.ProjectMCP(ctx, "demo")
+	if e != nil {
+		t.Fatal(e)
+	}
+	x := saved["local"]
+	x.Enabled = &off
+	saved["local"] = x
+	if e = coord.PutProjectMCP(ctx, "demo", saved, false); e != nil {
+		t.Fatal("coordinator could not toggle existing stdio", e)
+	}
+	x.Command = "different-executable"
+	saved["local"] = x
+	if e = coord.PutProjectMCP(ctx, "demo", saved, false); e == nil {
+		t.Fatal("coordinator changed stdio executable")
+	}
 	if _, e := a.PutMCPServer(ctx, local, false); e != nil {
 		t.Fatal(e)
 	}
@@ -93,6 +108,12 @@ func TestMCPDefinitionsPermissionsAndCompatibility(t *testing.T) {
 	c, _ := client.New(old.URL, "test")
 	if x, e := c.MCPServers(ctx); e != nil || len(x.Servers) != 0 {
 		t.Fatal(x, e)
+	}
+	if e := c.ReportMCPStatus(ctx, []api.MCPConnectionStatus{{Name: "tracker", Status: "ok"}}); e != nil {
+		t.Fatal("old Hub status compatibility", e)
+	}
+	if x, e := c.MachineMCP(ctx, "missing"); e != nil || len(x.Servers) != 0 {
+		t.Fatal("old Hub machine compatibility", e)
 	}
 	if x, e := c.ProjectMCP(ctx, "demo"); e != nil || len(x) != 0 {
 		t.Fatal(x, e)

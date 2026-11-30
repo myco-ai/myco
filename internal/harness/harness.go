@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/myco-ai/myco/internal/mcp"
 	"sort"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ type BusyProber interface {
 
 // Request is one invocation of a harness.
 type Request struct {
+	// MCP contains private, per-turn overlays, never serialized in task metadata.
+	MCP []mcp.Server `json:"-"`
 	// Prompt is the full text handed to the agent CLI.
 	Prompt string
 	// SessionID resumes a previous conversation when non-empty and the
@@ -76,6 +79,7 @@ type Request struct {
 
 // Event is one step of a run.
 type Event struct {
+	MCPStatus *mcp.Status `json:"-"`
 	// ObservedAtMS is the runner's source observation time (Unix ms), not
 	// the Hub's later ingestion time. Cross-host differences need clock bounds.
 	ObservedAtMS int64 `json:"observed_at_ms,omitempty"`
@@ -173,6 +177,10 @@ type Result struct {
 }
 
 // Harness runs an agent CLI.
+// UnifiedMCPSupporter identifies harnesses that consume per-turn MCP overlays.
+// Template harness names may look like a supported CLI without implementing it.
+type UnifiedMCPSupporter interface{ UnifiedMCP() }
+
 type Harness interface {
 	Name() string
 	Run(ctx context.Context, req Request) (Result, error)

@@ -49,6 +49,7 @@ per-agent inboxes. A runner turns any agent CLI into an always-reachable worker.
 		projectCommands(),
 		pageCommands(),
 		pinCommands(),
+		mcpCommands(),
 		templateCommands(),
 		enrollmentCommands(),
 		messageCommands(),

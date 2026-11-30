@@ -1483,3 +1483,5 @@ Under **Speech**, select a service independently of the chat model, enter its ow
 Each speech provider's key is stored separately in the system keychain. Sharing remains governed by the existing workspace-sharing setting (including keys); turn it off to keep credentials on this computer. Upgrade the App and Hub together to share speech model/region choices. Older apps may not offer the new providers; this change does not add mobile-native speech adapters.
 
 Preset addresses are based on the official [Ark](https://docs.volcengine.com/docs/ark/APICallGuide?lang=zh), [DeepSeek](https://api-docs.deepseek.com/), [Kimi](https://platform.kimi.com/docs/get-api-key), [GLM](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction), [OpenRouter](https://openrouter.ai/docs/quickstart) and [OpenAI](https://platform.openai.com/docs/api-reference/chat) documentation.
+
+Shared MCP tools can be configured once per workspace, with OAuth and credentials kept on each computer. See [Shared MCP tools](docs/mcp.md) for `myco mcp` commands, project overrides and supported harnesses.

@@ -46,3 +46,28 @@ func (c *Client) PutProjectMCP(ctx context.Context, project string, defs api.Pro
 	}
 	return c.do(ctx, http.MethodPut, "/v1/projects/"+esc(project)+"/mcp", q, defs, nil)
 }
+
+func (c *Client) ReportMCPStatus(ctx context.Context, states []api.MCPConnectionStatus) error {
+	e := c.do(ctx, "POST", "/v1/me/mcp-status", nil, map[string]any{"servers": states}, nil)
+	if x, ok := AsError(e); ok && x.Status == 404 {
+		return nil
+	}
+	return e
+}
+func (c *Client) MachineMCP(ctx context.Context, id string) (*api.MachineMCPStatus, error) {
+	out := api.MachineMCPStatus{Machine: id, Servers: []api.MCPConnectionStatus{}}
+	e := c.do(ctx, "GET", "/v1/machines/"+esc(id)+"/mcp", nil, nil, &out)
+	if x, ok := AsError(e); ok && x.Status == 404 {
+		return &out, nil
+	}
+	return &out, e
+}
+func (c *Client) MCPMachineAction(ctx context.Context, id string, in api.MCPMachineRequest, dry bool) (*api.MCPMachineResult, error) {
+	q := url.Values{}
+	if dry {
+		q.Set("dry_run", "true")
+	}
+	var out api.MCPMachineResult
+	e := c.do(ctx, "POST", "/v1/machines/"+esc(id)+"/mcp", q, in, &out)
+	return &out, e
+}

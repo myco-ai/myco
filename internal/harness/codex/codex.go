@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 )
 
 // Name is the registry key.
@@ -38,6 +39,8 @@ func New(opts harness.Options) (harness.Harness, error) {
 func transcriptPatterns(id string) []string {
 	return []string{filepath.Join(harness.HomeDir("CODEX_HOME", ".codex"), "sessions", "*", "*", "*", "rollout-*"+id+".jsonl")}
 }
+
+func (*codex) UnifiedMCP() {}
 
 func (c *codex) Name() string { return Name }
 
@@ -77,7 +80,9 @@ func (c *codex) CanFork() {}
 // AppliesProvider implements harness.ProviderAware (-c overrides).
 func (c *codex) AppliesProvider() {}
 
-func (c *codex) Run(ctx context.Context, req harness.Request) (harness.Result, error) {
+func (c *codex) Run(ctx context.Context, req harness.Request) (result harness.Result, runError error) {
+	req, scrub := harness.PrivateMCP(req)
+	defer scrub(&result, &runError)
 	// MCP tool approval is separate from the workspace-write shell sandbox.
 	// Do not turn off Codex approvals when MCPTools is set: that would also
 	// change approval for non-MCP actions. The App advertises this switch only
@@ -117,6 +122,12 @@ func (c *codex) Run(ctx context.Context, req harness.Request) (harness.Result, e
 	if req.Effort != "" {
 		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(req.Effort))
 	}
+	mcpArgs, mcpEnv, err := mcp.CodexArgs(req.MCP)
+	if err != nil {
+		return harness.Result{}, err
+	}
+	args = append(args, mcpArgs...)
+	env = append(append([]string{}, env...), mcpEnv...)
 	switch {
 	case req.SessionID != "" && req.Fork:
 		// A managed copy may live in another worktree; do not inherit the source root.

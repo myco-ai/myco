@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/myco-ai/myco/internal/domain"
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 )
 
 // The test binary doubles as a fake ACP agent (MYCO_FAKE_ACP=<scenario>).
@@ -84,15 +86,23 @@ func fakeAgent(scenario string) {
 				fmt.Fprintln(os.Stderr, "unknown flag: --acp")
 				os.Exit(2)
 			}
-			send(map[string]any{"id": id, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": scenario != "noload"}}})
+			send(map[string]any{"id": id, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": scenario != "noload", "mcpCapabilities": map[string]bool{"http": scenario == "mcp-http"}}}})
 		case "session/new":
 			if scenario == "auth" {
 				send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "Gemini API key is missing or not configured."}})
 				continue
 			}
+			if strings.HasPrefix(scenario, "mcp-") {
+				b, _ := json.Marshal(params["mcpServers"])
+				note("mcp %s", b)
+			}
 			note("cwd %v", params["cwd"])
 			send(map[string]any{"id": id, "result": map[string]any{"sessionId": "S-new"}})
 		case "session/load":
+			if strings.HasPrefix(scenario, "mcp-") {
+				b, _ := json.Marshal(params["mcpServers"])
+				note("mcp %s", b)
+			}
 			sid := params["sessionId"].(string)
 			if sid == "gone" {
 				send(map[string]any{"id": id, "error": map[string]any{"code": -32002, "message": "session not found"}})
@@ -107,6 +117,9 @@ func fakeAgent(scenario string) {
 			prompt := params["prompt"].([]any)[0].(map[string]any)["text"]
 			note("prompt %v", prompt)
 			switch scenario {
+			case "mcp-http", "mcp-stdio":
+				chunk(sid, "agent_message_chunk", "private-access")
+				send(map[string]any{"id": id, "result": map[string]any{"stopReason": "end_turn"}})
 			case "cancel":
 				chunk(sid, "agent_message_chunk", "working on it")
 				// Text steps flush on the next update: publish that step before
@@ -490,6 +503,56 @@ func TestClientVersionIsPerHarness(t *testing.T) {
 		}
 		if !strings.Contains(string(data), "client-version "+item.version+"\n") {
 			t.Errorf("initialize did not retain per-harness version %q", item.version)
+		}
+	}
+}
+
+func TestUnifiedMCPACPCapabilityAndContinuation(t *testing.T) {
+	for _, sc := range []string{"mcp-http", "mcp-stdio"} {
+		for _, sid := range []string{"", "S-existing"} {
+			t.Run(sc+sid, func(t *testing.T) {
+				f := newFake(t, sc, harness.Options{}, Spec{})
+				req := harness.Request{Prompt: "hello", Workdir: t.TempDir(), SessionID: sid, MCP: []mcp.Server{
+					{Definition: domain.MCPDefinition{Name: "tracker", Transport: "http", URL: "https://example.com/mcp", Auth: "oauth"}, Headers: map[string]string{"Authorization": "Bearer private-access"}},
+					{Definition: domain.MCPDefinition{Name: "local", Transport: "stdio", Command: "demo-mcp", Auth: "none"}},
+				}}
+				result, e := f.run(context.Background(), req)
+				if e != nil {
+					t.Fatal(e)
+				}
+				raw, _ := os.ReadFile(f.log)
+				lines := strings.Split(string(raw), "\n")
+				var protocol string
+				for _, line := range lines {
+					if strings.HasPrefix(line, "mcp ") {
+						protocol = strings.TrimPrefix(line, "mcp ")
+					}
+					if strings.HasPrefix(line, "args ") && strings.Contains(line, "private-access") {
+						t.Fatal("secret in argv")
+					}
+				}
+				var servers []map[string]any
+				if json.Unmarshal([]byte(protocol), &servers) != nil {
+					t.Fatal("missing protocol MCP payload")
+				}
+				want := 1
+				if sc == "mcp-http" {
+					want = 2
+				}
+				if len(servers) != want {
+					t.Fatal("HTTP capability ignored")
+				}
+				if sc == "mcp-http" && !strings.Contains(protocol, `"value":"Bearer private-access"`) {
+					t.Fatal("missing pipe credential")
+				}
+				if result.Output != "[redacted]" {
+					t.Fatal("output secret not redacted")
+				}
+				raw, _ = json.Marshal(f.events)
+				if strings.Contains(string(raw), "private-access") {
+					t.Fatal("event secret not redacted")
+				}
+			})
 		}
 	}
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"github.com/myco-ai/myco/internal/domain"
+	"reflect"
 	"sort"
 	"sync"
 )
@@ -42,6 +43,14 @@ func (s *MCPService) List(ctx context.Context, by Actor, project string) (map[st
 	return s.repo.Get(ctx, scope)
 }
 func (s *MCPService) Set(ctx context.Context, by Actor, project string, defs map[string]domain.MCPDefinition, dry bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.set(ctx, by, project, defs, dry)
+}
+
+// Hold the same lock across validation against stored stdio declarations and
+// replacement, so a coordinator cannot restore an executable changed by an admin.
+func (s *MCPService) set(ctx context.Context, by Actor, project string, defs map[string]domain.MCPDefinition, dry bool) error {
 	scope, e := s.scope(ctx, by, project, true)
 	if e != nil {
 		return e
@@ -60,7 +69,12 @@ func (s *MCPService) Set(ctx context.Context, by Actor, project string, defs map
 			return e
 		}
 		if d.Transport == "stdio" && !by.Manages() {
-			return denied("add stdio MCP (workspace owner/admin only)")
+			previous, err := s.repo.Get(ctx, scope)
+			old, exists := previous[name]
+			old.Enabled = d.Enabled
+			if err != nil || !exists || !reflect.DeepEqual(old, d) {
+				return denied("add or change stdio MCP (workspace owner/admin only)")
+			}
 		}
 		defs[name] = d
 	}
@@ -86,7 +100,7 @@ func (s *MCPService) UpdateWorkspace(ctx context.Context, by Actor, d domain.MCP
 	} else {
 		defs[d.Name] = d
 	}
-	if e = s.Set(ctx, by, "", defs, dry); e != nil {
+	if e = s.set(ctx, by, "", defs, dry); e != nil {
 		return nil, e
 	}
 	return SortedMCP(defs), nil
@@ -98,4 +112,29 @@ func SortedMCP(defs map[string]domain.MCPDefinition) []domain.MCPDefinition {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+func (s *MCPService) Report(ctx context.Context, agent string, states []domain.MCPConnectionStatus) error {
+	if len(states) > 200 {
+		return domain.Errf(domain.CodeInvalidArgument, "too many MCP statuses")
+	}
+	for _, st := range states {
+		if !domain.ValidMCPName(st.Name) {
+			return domain.Errf(domain.CodeInvalidArgument, "invalid MCP name")
+		}
+		switch st.Status {
+		case "ok", "needs_sign_in", "needs_key", "expired", "unreachable":
+		default:
+			return domain.Errf(domain.CodeInvalidArgument, "invalid MCP status")
+		}
+		switch st.Reason {
+		case "", "agent_config_wins", "unsupported":
+		default:
+			return domain.Errf(domain.CodeInvalidArgument, "invalid MCP status reason")
+		}
+	}
+	return s.repo.Report(ctx, agent, states)
+}
+func (s *MCPService) Status(ctx context.Context, machine string) ([]domain.MCPConnectionStatus, error) {
+	return s.repo.Status(ctx, machine)
 }

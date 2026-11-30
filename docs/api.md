@@ -2359,3 +2359,12 @@ query credentials or fragments. HTTP supports none/oauth/header; stdio supports 
 Project map values are full definitions (name may be omitted and defaults to the key),
 or **only** `{ "enabled": true|false }`; a full definition replaces the inherited one.
 PUT/DELETE audit records contain action, actor and names only.
+
+Machine-local MCP control (requires a new runner as well as a new Hub):
+
+- `POST /v1/me/mcp-status` takes `{"servers":[{"name":"tracker","status":"ok","reason":""}]}` from an agent. Allowed statuses: `ok`, `needs_sign_in`, `needs_key`, `expired`, `unreachable`; allowed reasons: empty, `agent_config_wins`, `unsupported`. Unknown values and credential fields are rejected. Observations are retained per agent/server; machine views use the newest report from its current owner within five minutes.
+- `GET /v1/machines/{id}/mcp` returns `{"machine":"...","servers":[...]}`. Uses the machine's existing owner/admin visibility rules. Missing observations mean unknown, not signed out. A 404 from an old Hub is an empty list.
+- `POST /v1/machines/{id}/mcp[?dry_run=true]` requires the **computer owner**. Body: `{"name":"tracker","project":"optional-project","action":"login|complete|logout|test|status","flow_id":"optional","redirect":"optional full callback URL"}`. Project access is checked. The Hub resolves the public definition and forwards it through the computer's machine node; arbitrary spawn requests cannot use this control operation.
+- Response: `{"name":"tracker","status":"needs_sign_in","flow_id":"...","authorization_url":"https://...","redirect_uri":"http://127.0.0.1:PORT/oauth/callback","expires_at":"RFC3339"}` for login; other operations return `name`, `status`, and optionally `tools_count`. All fields except `name`/`status` are optional. `complete` requires the flow ID and full redirect. Only the one-use authorization code crosses the Hub; PKCE verifiers, access tokens, refresh tokens and key values remain on the target computer. Login state expires after ten minutes and is lost if that runner restarts.
+- No API accepts header/env key values. Set these locally with `myco mcp login NAME --file -`, or through the desktop's local credential handler. Remote key synchronization is not part of this contract.
+- Login/logout audit records contain the actor and server name only. Connection tests initialize MCP and list tools, without invoking a tool or returning descriptions/logs. Control errors omit remote response bodies.

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 )
 
 // Name is the registry key of the generic ACP harness.
@@ -94,6 +95,8 @@ func Preset(name string, spec Spec) harness.Factory {
 	}
 }
 
+func (*agent) UnifiedMCP() {}
+
 func (a *agent) Name() string { return a.name }
 
 // Check implements harness.Checker.
@@ -131,7 +134,9 @@ const (
 	exitTimeout   = 3 * time.Second
 )
 
-func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, error) {
+func (a *agent) Run(ctx context.Context, req harness.Request) (result harness.Result, runError error) {
+	req, scrub := harness.PrivateMCP(req)
+	defer scrub(&result, &runError)
 	if req.Fork {
 		return harness.Result{}, harness.ErrForkUnsupported
 	}
@@ -197,7 +202,10 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 	var init struct {
 		ProtocolVersion   int `json:"protocolVersion"`
 		AgentCapabilities struct {
-			LoadSession         bool `json:"loadSession"`
+			LoadSession     bool `json:"loadSession"`
+			MCPCapabilities struct {
+				HTTP bool `json:"http"`
+			} `json:"mcpCapabilities"`
 			SessionCapabilities struct {
 				Resume json.RawMessage `json:"resume"`
 			} `json:"sessionCapabilities"`
@@ -219,9 +227,18 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 		return fail(err)
 	}
 
+	if !init.AgentCapabilities.MCPCapabilities.HTTP && req.OnEvent != nil {
+		for _, server := range req.MCP {
+			if server.Definition.Transport == "http" {
+				st := mcp.Status{Name: server.Definition.Name, Status: "unreachable", Reason: "unsupported"}
+				req.OnEvent(harness.Event{Kind: "mcp_status", MCPStatus: &st})
+				req.OnEvent(harness.Event{Kind: "error", Text: "MCP " + server.Definition.Name + ": agent does not support HTTP MCP; skipped."})
+			}
+		}
+	}
 	// The session: continue it if the agent can, else a new one.
 	if req.SessionID != "" {
-		params := map[string]any{"sessionId": req.SessionID, "cwd": cwd, "mcpServers": []any{}}
+		params := map[string]any{"sessionId": req.SessionID, "cwd": cwd, "mcpServers": mcp.ACPServers(req.MCP, init.AgentCapabilities.MCPCapabilities.HTTP)}
 		switch caps := init.AgentCapabilities; {
 		case caps.LoadSession:
 			err = c.call(startCtx, "session/load", params, nil)
@@ -242,7 +259,7 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 		var ns struct {
 			SessionID string `json:"sessionId"`
 		}
-		if err := c.call(startCtx, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &ns); err != nil {
+		if err := c.call(startCtx, "session/new", map[string]any{"cwd": cwd, "mcpServers": mcp.ACPServers(req.MCP, init.AgentCapabilities.MCPCapabilities.HTTP)}, &ns); err != nil {
 			return fail(err)
 		}
 		if ns.SessionID == "" {

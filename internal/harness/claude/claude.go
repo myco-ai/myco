@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 )
 
 // Name is the registry key.
@@ -64,6 +65,8 @@ func New(opts harness.Options) (harness.Harness, error) {
 func transcriptPatterns(id string) []string {
 	return []string{filepath.Join(harness.HomeDir("CLAUDE_CONFIG_DIR", ".claude"), "projects", "*", id+".jsonl")}
 }
+
+func (*claude) UnifiedMCP() {}
 
 func (c *claude) Name() string { return Name }
 
@@ -172,7 +175,9 @@ type event struct {
 	} `json:"message"`
 }
 
-func (c *claude) Run(ctx context.Context, req harness.Request) (harness.Result, error) {
+func (c *claude) Run(ctx context.Context, req harness.Request) (result harness.Result, runError error) {
+	req, scrub := harness.PrivateMCP(req)
+	defer scrub(&result, &runError)
 	// Prompt goes through stdin (no argv limits, no flag injection).
 	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
 	if req.SessionID != "" {
@@ -195,6 +200,11 @@ func (c *claude) Run(ctx context.Context, req harness.Request) (harness.Result, 
 	if req.MCPTools && req.AccessOr(c.opts.Access) != harness.AccessFull {
 		allowed = append(allowed, mcpAllowRules(req.Workdir, req.Env)...)
 	}
+	if req.AccessOr(c.opts.Access) != harness.AccessReadonly {
+		for _, server := range req.MCP {
+			allowed = append(allowed, "mcp__"+toolName(server.Definition.Name))
+		}
+	}
 	args = append(args, "--allowedTools")
 	args = append(args, allowed...)
 	for _, d := range req.ExtraDirs {
@@ -213,6 +223,14 @@ func (c *claude) Run(ctx context.Context, req harness.Request) (harness.Result, 
 		defer os.Remove(file)
 		args = append(args, "--settings", file)
 	}
+	if len(req.MCP) > 0 {
+		file, clean, e := mcp.ClaudeFile(req.MCP)
+		if e != nil {
+			return harness.Result{}, e
+		}
+		defer clean()
+		args = append(args, "--mcp-config", file)
+	}
 	proc := harness.Process{
 		Binary: c.opts.Binary, Args: args, Stdin: req.Prompt, Workdir: req.Workdir,
 		Env: req.Env, UnsetEnv: inheritedSessionEnv(os.Environ()),
@@ -230,7 +248,7 @@ func (c *claude) Run(ctx context.Context, req harness.Request) (harness.Result, 
 	}
 	harness.ObserveProcess(&proc, req, Name)
 	out, runErr := harness.Exec(ctx, proc)
-	traceEvents("claude", out.Stdout)
+	traceEvents("claude", mcp.Redact(out.Stdout, mcp.SecretValues(req.MCP)))
 	res, final, ok := parseStream(out.Stdout)
 	if req.Fork && res.SessionID == req.SessionID && runErr == nil {
 		return res, fmt.Errorf("claude did not create a copy of session %s", req.SessionID)

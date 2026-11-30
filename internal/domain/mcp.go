@@ -88,4 +88,13 @@ func (d MCPDefinition) Validate(toggle bool) error {
 type MCPRepository interface {
 	Get(context.Context, string) (map[string]MCPDefinition, error)
 	Put(context.Context, string, map[string]MCPDefinition) error
+	Report(context.Context, string, []MCPConnectionStatus) error
+	Status(context.Context, string) ([]MCPConnectionStatus, error)
+}
+
+// MCPConnectionStatus is an allowlisted machine observation, never an error body.
+type MCPConnectionStatus struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
 }

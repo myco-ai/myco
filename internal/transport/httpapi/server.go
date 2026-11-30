@@ -1843,6 +1843,10 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if in.CLI == api.MCPCLI || in.MCP != nil {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "use /v1/machines/{id}/mcp for MCP operations"))
+		return
+	}
 	in.EnrollToken, in.ProviderGrant = "", ""
 	if !s.mayOwnMachine(w, r, r.PathValue("id"), "start sessions on") {
 		return

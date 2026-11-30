@@ -16,11 +16,13 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 	"github.com/myco-ai/myco/internal/processwatch"
 )
 
 // Options tunes the runner.
 type Options struct {
+	MCP *mcp.Manager
 	// AuthorizeRun rechecks managed-copy ownership before every turn.
 	AuthorizeRun     func(context.Context, string) error
 	Processes        *processwatch.Manager
@@ -733,6 +735,12 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		req.MCPTools = run.MCPTools != nil && *run.MCPTools
 		usage := &runUsage{}
 		req.OnEvent = func(ev harness.Event) {
+			if ev.Kind == "mcp_status" {
+				if ev.MCPStatus != nil {
+					r.reportMCPState(runCtx, *ev.MCPStatus)
+				}
+				return
+			}
 			if os.Getenv("MYCO_NO_USAGE") != "1" {
 				usage.add(ev, req.Model, m.Project, m.ID)
 			}
@@ -761,6 +769,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		if r.opts.ModelEnv != nil && !executor {
 			withModelEnv(&req, r.opts.ModelEnv(req.Model))
 		}
+		r.resolveMCP(runCtx, &req, m.Project)
 		stamp("request_ready")
 		invocation++
 		res, runErr = r.timedRun(runCtx, req, log, latencyStart, invocation)

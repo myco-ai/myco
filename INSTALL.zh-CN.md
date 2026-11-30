@@ -1406,3 +1406,5 @@ Claude 和 Codex 订阅额度可以在账号标识匹配的 agent 与电脑间�
 各语音服务密钥分别存入系统钥匙串。是否随设置共享到工作区仍由现有开关控制（包含密钥）；不希望离开本机可关闭。App 与 Hub 一起升级才能共享新增的语音模型、地区设置。旧 App 可能不提供这些服务；本次未新增手机原生语音适配器。
 
 预设地址依据 [方舟](https://docs.volcengine.com/docs/ark/APICallGuide?lang=zh)、[DeepSeek](https://api-docs.deepseek.com/)、[Kimi](https://platform.kimi.com/docs/get-api-key)、[GLM](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction)、[OpenRouter](https://openrouter.ai/docs/quickstart) 和 [OpenAI](https://platform.openai.com/docs/api-reference/chat) 官方文档。
+
+统一 MCP 工具支持按工作区配置、按项目开关；OAuth 与密钥保存在每台电脑。命令、登录与支持范围见 [Shared MCP tools](docs/mcp.md)。

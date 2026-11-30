@@ -20,6 +20,7 @@ import (
 type Options struct {
 	Home, ClaudeConfigDir, CodexHome, Project string
 	claudeDirSet                              bool
+	Env                                       map[string]string
 }
 type Inventory struct {
 	MCP      []api.MCPServer
@@ -48,6 +49,8 @@ func Scan(cli string, o Options) Inventory {
 		scanClaude(o, &out)
 	case "codex":
 		scanCodex(o, &out)
+	default:
+		scanACPMCP(cli, o, &out)
 	}
 	sort.Slice(out.MCP, func(i, j int) bool {
 		if out.MCP[i].Scope != out.MCP[j].Scope {
