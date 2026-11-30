@@ -4,19 +4,34 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.23
+## v0.23.24
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: a project's conversation list can group by state and sort ` (b4890a30)
-- App: ` App: the draft's notices line up with its box ` (0c8af7a5)
+- App, Hub: ` Add MiniMax and OpenAI voice speech providers and chat presets ` (a6b6e618)
+- Hub: ` Keep the latest account quota reference after expiry ` (fc9d6c31)
+- Android: ` Correct mobile quota and task activity displays ` (421216a9)
+- App: ` Distinguish project chat history from agent sessions ` (72f8a572)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: a project's conversation list can group by state and sort ` (b4890a30)
-- 桌面应用：` App: the draft's notices line up with its box ` (0c8af7a5)
+- 桌面应用、Hub：` Add MiniMax and OpenAI voice speech providers and chat presets ` (a6b6e618)
+- Hub：` Keep the latest account quota reference after expiry ` (fc9d6c31)
+- 安卓客户端：` Correct mobile quota and task activity displays ` (421216a9)
+- 桌面应用：` Distinguish project chat history from agent sessions ` (72f8a572)
 
-https://github.com/myco-ai/myco/compare/fbd45bbc2068c8710a2dd42d4535cdf1b629ae63...b4890a30fb856da020861c25911cdb4ff6de96c7
+https://github.com/myco-ai/myco/compare/b4890a30fb856da020861c25911cdb4ff6de96c7...a6b6e6184e7cd06ad5017350635f024c8ceb6108
+
+## v0.23.23
+
+
+- App: a project's conversation list can be grouped by status or project groups and sorted by activity or name. The coordinator stays first, and the layout choice is saved on this computer.
+- App: notices above a new conversation's message box, including local agent setup prompts, now align with the box's column.
+
+**中文**
+
+- 桌面应用：项目会话列表可按状态或项目分组，也可按活跃情况或名称排序。协调者始终排在最前，布局选择保存在本机。
+- 桌面应用：新会话消息框上方的提示，包括本机 Agent 安装或登录提示，现在与消息框所在的内容列对齐。
 
 ## v0.23.22
 
