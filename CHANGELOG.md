@@ -4,23 +4,36 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.25
+## v0.23.26
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Add workspace and project MCP settings to the app ` (cee8035f)
-- Runner, CLI, Hub: ` Inject shared MCP tools with machine-local OAuth credentials ` (9db99340)
-- Hub: ` Add secret-free workspace and project MCP definitions ` (d9af1544)
-- App: ` App: a message on its way survives leaving its chat ` (a86c06aa)
+- App: ` Keep import actions visible and scope the unsupported-source fixture ` (11d38a07)
+- App, CLI, Hub: ` Import local t3code conversations through session join ` (0abbd905)
+- App: ` App: the sidebar's conversations can group by state too ` (96e86d55)
+- App: ` Add Slack MCP settings for pre-registered OAuth clients ` (5d9ec323)
+- CLI, Hub: ` Support pre-registered OAuth clients for MCP servers ` (4b4dc089)
+- App: ` Add a Figma desktop MCP preset ` (beaa8958)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Add workspace and project MCP settings to the app ` (cee8035f)
-- 任务执行器、命令行、Hub：` Inject shared MCP tools with machine-local OAuth credentials ` (9db99340)
-- Hub：` Add secret-free workspace and project MCP definitions ` (d9af1544)
-- 桌面应用：` App: a message on its way survives leaving its chat ` (a86c06aa)
+- 桌面应用：` Keep import actions visible and scope the unsupported-source fixture ` (11d38a07)
+- 桌面应用、命令行、Hub：` Import local t3code conversations through session join ` (0abbd905)
+- 桌面应用：` App: the sidebar's conversations can group by state too ` (96e86d55)
+- 桌面应用：` Add Slack MCP settings for pre-registered OAuth clients ` (5d9ec323)
+- 命令行、Hub：` Support pre-registered OAuth clients for MCP servers ` (4b4dc089)
+- 桌面应用：` Add a Figma desktop MCP preset ` (beaa8958)
 
-https://github.com/myco-ai/myco/compare/a6b6e6184e7cd06ad5017350635f024c8ceb6108...cee8035fbb4b71c8e44e8f31abd0a4313ebaebbc
+https://github.com/myco-ai/myco/compare/cee8035fbb4b71c8e44e8f31abd0a4313ebaebbc...03e393dd14bf4579162d261d606354c173ac317d
+
+## v0.23.25
+
+
+- App and Hub: users with edit access can add MCP services in workspace or project settings. Project settings can also turn workspace services on or off; service definitions are saved for their scope.
+
+**中文**
+
+- 桌面应用与 Hub：有编辑权限的用户可在工作区或项目设置中添加 MCP 服务。项目设置还可启用或停用工作区服务；服务定义按所属范围保存。
 
 ## v0.23.24
 
