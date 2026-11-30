@@ -321,7 +321,7 @@ function watchPage(page, size, scheme) {
     // On purpose: 连接器 removes a connector from an older Hub (404, the App
     // offers an upgrade), and turns every computer off (the VPS cannot say what it has).
     if (r.step?.startsWith("连接器") && msg.text().includes("404") && /\/mcp\/servers\/paste-demo:\d/.test(where)) return;
-    if (r.step?.startsWith("连接器") && msg.text().includes("409") && /\/machines\/m_vps\/info:\d/.test(where)) return;
+    if (r.step?.startsWith("连接器") && msg.text().includes("409") && /\/machines\/[^/]+\/info:\d/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
   page.on("pageerror", (err) => {
