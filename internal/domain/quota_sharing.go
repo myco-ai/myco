@@ -108,6 +108,13 @@ func ResolveQuotaNumbers(a *Agent, profile, shared *Quota, now time.Time) *Quota
 	if !FreshQuotaNumbers(best, now) {
 		best = nil
 	}
+	// Expiry affects usability, not which observation is the latest. Keep a
+	// stale reference as well, so readers do not regress to different old
+	// per-agent values once the account's newest sample leaves the lease.
+	reference := own
+	if !quotaReference(reference, now) {
+		reference = nil
+	}
 	for _, q := range []*Quota{profile, shared} {
 		if q == nil || (base.Provider != "" && q.Provider != "" && base.Provider != q.Provider) || (base.Plan != "" && q.Plan != "" && base.Plan != q.Plan) {
 			continue
@@ -115,6 +122,13 @@ func ResolveQuotaNumbers(a *Agent, profile, shared *Quota, now time.Time) *Quota
 		if FreshQuotaNumbers(q, now) && (best == nil || q.At.After(best.At) || q.At.Equal(best.At) && q.ReportedBy != "" && best.ReportedBy == "") {
 			best = q
 		}
+		if quotaReference(q, now) && (reference == nil || q.At.After(reference.At) || q.At.Equal(reference.At) && q.ReportedBy != "" && reference.ReportedBy == "") {
+			reference = q
+		}
+	}
+	stale := best == nil && reference != nil
+	if stale {
+		best = reference
 	}
 	if best == nil {
 		if own == nil {
@@ -152,8 +166,15 @@ func ResolveQuotaNumbers(a *Agent, profile, shared *Quota, now time.Time) *Quota
 	}
 	if base.Status == "" || base.Status == "ok" || base.Status == "unknown" || legacyCloudUnsupported || base.Status == "transient_error" && (base.ErrorCode == "pending" || base.ErrorCode == "collector_busy") {
 		base.Status = "ok"
+		if stale {
+			base.Status = "unknown"
+		}
 		base.CheckedAt = best.At
 		base.ErrorCode = ""
 	}
 	return &base
+}
+
+func quotaReference(q *Quota, now time.Time) bool {
+	return q != nil && !q.At.IsZero() && !q.At.After(now.Add(5*time.Minute)) && len(q.Windows) != 0
 }

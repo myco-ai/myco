@@ -1694,6 +1694,10 @@ not a full allowance. In particular, `primary` is not necessarily a five-hour
 window. When native events update individual windows, `at` is the oldest included
 observation, so an untouched weekly window is never made fresh by a five-hour
 update. Missing numeric measurements are omitted, never reported as zero used.
+When every eligible observation is stale, account readers retain the newest
+reference values and their original `at`/`shared_at` instead of falling back to
+different older per-agent observations. The status remains `unknown`; this does
+not extend the one-hour freshness lease or restore a local authentication error.
 An unsuccessful check
 preserves the previous numbers and their original time. No successful sample
 means an empty `windows` array and zero `at`; do not display numeric remaining

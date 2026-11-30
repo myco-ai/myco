@@ -73,3 +73,44 @@ func TestSubscriptionQuotaCloudUnsupportedAPIIsNotShared(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveQuotaExpiredAccountObservationDoesNotRegress(t *testing.T) {
+	now := time.Now().UTC()
+	reset := now.Add(24 * time.Hour)
+	for _, status := range []string{"ok", "unknown", "auth_required", "no_credentials", "transient_error"} {
+		t.Run(status, func(t *testing.T) {
+			oldAt, newAt := now.Add(-24*time.Hour), now.Add(-2*time.Hour)
+			own := &Quota{Provider: "claude", Plan: "claude_subscription", Status: status, ErrorCode: "local", At: oldAt, Windows: []QuotaWindow{{Name: "seven_day", Used: .86, ResetsAt: &reset}}}
+			a := &Agent{ID: "peer", Runtime: Runtime{Quota: own}}
+			shared := &Quota{Provider: "claude", Plan: "claude_subscription", Status: "ok", At: newAt, ReportedBy: "reporter", ReportedAt: newAt.Add(time.Second), Windows: []QuotaWindow{{Name: "seven_day", Used: .91, ResetsAt: &reset}}}
+			got := ResolveQuotaNumbers(a, nil, shared, now)
+			expectedStatus := status
+			if status == "ok" {
+				expectedStatus = "unknown"
+			}
+			if got == nil || got.Status != expectedStatus || !got.At.Equal(newAt) || got.Windows[0].Used != .91 || !got.Shared || !got.SharedAt.Equal(shared.ReportedAt) {
+				t.Fatal("expired newest reference regressed or was marked usable")
+			}
+			if !own.At.Equal(oldAt) || own.Windows[0].Used != .86 || !shared.At.Equal(newAt) {
+				t.Fatal("stored observations were mutated")
+			}
+			for _, other := range []Quota{
+				{Provider: "codex", Plan: "chatgpt_subscription", At: now.Add(-time.Hour * 2), Windows: shared.Windows},
+				{Provider: "claude", Plan: "api", At: now.Add(-time.Hour * 2), Windows: shared.Windows},
+				{Provider: "claude", Plan: "claude_subscription", At: now.Add(time.Hour), Windows: shared.Windows},
+			} {
+				if q := ResolveQuotaNumbers(a, nil, &other, now); !q.At.Equal(oldAt) {
+					t.Fatal("ineligible reference entered the account view")
+				}
+			}
+		})
+	}
+	// A peer with no old local observation can still show the latest expired
+	// account sample as unknown; the one-hour freshness lease is not extended.
+	shared := &Quota{Provider: "claude", Plan: "claude_subscription", At: now.Add(-2 * time.Hour), ReportedBy: "reporter", Windows: []QuotaWindow{{Name: "seven_day", Used: .91, ResetsAt: &reset}}}
+	peer := &Agent{ID: "new-peer", Binding: Binding{Harness: "claude-cloud"}, Runtime: Runtime{Account: "demo@example.com"}}
+	got := ResolveQuotaNumbers(peer, nil, shared, now)
+	if got == nil || got.Status != "unknown" || !got.At.Equal(shared.At) || !got.Shared {
+		t.Fatal("peer lost expired reference or recovered freshness")
+	}
+}
