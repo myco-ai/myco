@@ -1,0 +1,77 @@
+name: Android release artifact
+run-name: Android release artifact ${{ inputs.version }} ${{ inputs.source_sha }}
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full frozen source SHA (build and attach CI artifacts only)
+        required: true
+        type: string
+      version:
+        description: Stable version label (no tag or release is created)
+        required: true
+        type: string
+permissions: {}
+jobs:
+  build:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FROZEN_SOURCE: ${{ inputs.source_sha }}
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Validate immutable build inputs
+        run: |
+          python3 - <<'PYCODE'
+          import os,re
+          assert re.fullmatch(r'[0-9a-f]{40}',os.environ['FROZEN_SOURCE']), 'source_sha must be a full SHA'
+          assert re.fullmatch(r'v\d+\.\d+\.\d+',os.environ['RELEASE_VERSION']), 'version must be stable'
+          PYCODE
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Require the exact frozen checkout
+        run: test "$(git rev-parse HEAD)" = "$FROZEN_SOURCE"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Android SDK
+        run: android/tools/setup-sdk-linux.sh "$RUNNER_TEMP/android-sdk"
+      - name: Build, lint and unit tests from the frozen source
+        working-directory: android
+        run: ./gradlew :app:assembleDebug :app:lintDebug :core:conversation:test :core:network:test -PmycoVersion="$RELEASE_VERSION"
+      - name: Validate APK signature and version, and record its digest
+        run: |
+          mkdir -p out proof
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/myco-android-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify out/myco-android-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging out/myco-android-debug.apk > proof/badging.txt
+          grep -F "versionName='${RELEASE_VERSION#v}'" proof/badging.txt
+          python3 scripts/release-android-artifact.py record --directory out --proof proof/android.json --source "$FROZEN_SOURCE" --version "$RELEASE_VERSION"
+          (cd out && sha256sum myco-android-debug.apk > SHA256SUMS && sha256sum -c SHA256SUMS)
+          mv out/SHA256SUMS proof/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android
+          path: out/myco-android-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-provenance
+          path: proof/*
+          if-no-files-found: error
+          retention-days: 14

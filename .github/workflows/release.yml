@@ -294,11 +294,22 @@ jobs:
           name: cross-${{ matrix.goos }}
           path: bin/myco-*
 
+  # android-release-v1: same frozen commit; parallel with Mac/cross/qualification.
+  android:
+    permissions:
+      contents: read
+    needs: version
+    if: needs.version.outputs.skip != 'true' && !inputs.sign_only
+    uses: ./.github/workflows/release-android.yml
+    with:
+      source_sha: ${{ needs.version.outputs.sha }}
+      version: ${{ needs.version.outputs.version }}
+
   release:
     permissions:
       contents: write
-    needs: [version, quality_gate, app, cross]
-    if: always() && needs.version.result == 'success' && needs.version.outputs.skip != 'true' && !inputs.sign_only && needs.quality_gate.result == 'success' && needs.app.result == 'success' && needs.cross.result == 'success'
+    needs: [version, quality_gate, app, cross, android]
+    if: always() && needs.version.result == 'success' && needs.version.outputs.skip != 'true' && !inputs.sign_only && needs.quality_gate.result == 'success' && needs.app.result == 'success' && needs.cross.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -313,6 +324,19 @@ jobs:
         with:
           name: app
           path: bin
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android
+          path: bin
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-provenance
+          path: android-proof
+      - name: Verify Android artifact matches the frozen source and version
+        env:
+          FROZEN_SOURCE: ${{ needs.version.outputs.sha }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: python3 scripts/release-android-artifact.py verify --directory bin --proof android-proof/android.json --source "$FROZEN_SOURCE" --version "$RELEASE_VERSION"
       - name: Validate complete artifacts before creating any tag
         run: |
           for os in linux darwin windows; do
@@ -330,6 +354,13 @@ jobs:
           test -s bin/myco-app-darwin-universal.zip
           for archive in bin/*.zip; do unzip -tq "$archive"; done
           (cd bin && sha256sum myco-* myco.dmg > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.dry_run
+        with:
+          name: release-check
+          path: bin/*
+          if-no-files-found: error
+          retention-days: 7
       - name: Create release only after checks and artifact validation
         if: ${{ !inputs.dry_run }}
         env:

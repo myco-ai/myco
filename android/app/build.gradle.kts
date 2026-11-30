@@ -13,7 +13,7 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         applicationId = "dev.myco.android"
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = providers.gradleProperty("mycoVersion").orElse("0.1.0").get().removePrefix("v")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

@@ -185,3 +185,16 @@ Closing the page cancels a pending export. The one save request survives the
 Activity pause caused by the system picker; network and remote requests continue
 to cancel when the page leaves the foreground. Typed-array views export only
 the selected bytes, and text is UTF-8. No broad storage permission is requested.
+
+## Release APK
+
+Stable releases include `myco-android-debug.apk` and its entry in the release's
+`SHA256SUMS`. The Android artifact is built from the same frozen source SHA as
+the desktop and CLI assets. Its displayed version is the release version.
+Android builds run alongside the other release builds; a failed APK build
+prevents publication of an incomplete release.
+
+The reusable `release-android.yml` workflow can also be dispatched with a full
+source SHA and a stable version label. That rehearsal only builds and attaches
+`android` and `android-provenance` CI artifacts; it creates no tag or release.
+The provenance records the exact source SHA, version, APK size and SHA256.
