@@ -1,0 +1,66 @@
+name: macOS WebKit language qualification
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact source commit to qualify
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  language:
+    # An additional WebKit qualification when hosted ARM capacity is exhausted.
+    # The release-required ARM app job and its full gate remain unchanged.
+    runs-on: macos-15-intel
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Record the frozen source and app pin
+        id: source
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          [[ "$SOURCE" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          git rev-parse HEAD
+          echo "apps=$(python3 -c 'import json; print(json.load(open("apps.lock.json"))["commit"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: myco-ai/apps
+          ref: ${{ steps.source.outputs.apps }}
+          path: .cache/apps-source
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Prepare exact released app bundles
+        run: python3 scripts/prepare-apps.py --apps-dir .cache/apps-source/dist/official
+      - name: Language gate dependencies
+        timeout-minutes: 5
+        run: |
+          npm ci --prefix web
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --prefix web --no-save --no-package-lock --no-audit --no-fund playwright@1.57.0
+          web/node_modules/.bin/playwright install webkit
+      - name: Full language switching gate (macOS WebKit)
+        timeout-minutes: 8
+        run: node web/scripts/ui-smoke.mjs --language-gate --browser webkit
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: language-gate-intel-${{ inputs.source_sha }}-${{ github.run_attempt }}
+          path: |
+            web/ui-smoke/language-gate.json
+            web/ui-smoke/timings.json
+            web/ui-smoke/flakes.json
+            web/ui-smoke/failed-*.png
+          retention-days: 14
