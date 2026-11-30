@@ -3632,7 +3632,7 @@ async function runMatrix(browser, size, scheme) {
 
     // Files: one picked with the paperclip, one pasted; sent alone, the
     // message says what they are and carries both.
-    await step("单聊 · 接手后正在启动", async () => {
+    await step("单聊 · 接手后正在处理", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await noRound(page);
       // Keep the conversation snapshot queued: only the trace poll may
@@ -3650,7 +3650,7 @@ async function runMatrix(browser, size, scheme) {
         const box = page.locator(".conv-detail .conv-compose-input");
         await box.fill("启动预览");
         await box.press("Enter");
-        const startup = page.locator(".conv-detail .trace.is-live", { hasText: "已接手，正在启动" }).last();
+        const startup = page.locator(".conv-detail .trace.is-live", { hasText: "已接手，正在处理" }).last();
         await startup.waitFor({ timeout: 5000 });
         if (await startup.locator(".work-sprite.is-idle").count()) throw new Error("已接手时蘑菇应该走动");
         await shot(page, size, scheme, "conversation-starting");

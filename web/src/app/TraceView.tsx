@@ -542,9 +542,9 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
     return withSteers(null);
   }
   const starting = !events?.length && !reports.length && (traceStatus || task.status) === "acked";
-  const startup = cli?.startsWith("claude") ? L("已接手，正在启动 Claude Code", "Picked up, starting Claude Code")
-    : cli?.startsWith("codex") ? L("已接手，正在启动 Codex", "Picked up, starting Codex")
-    : L("已接手，正在启动", "Picked up, starting");
+  const startup = cli?.startsWith("claude") ? L("Claude Code 已接手，正在处理", "Claude Code is working on it")
+    : cli?.startsWith("codex") ? L("Codex 已接手，正在处理", "Codex is working on it")
+    : L("已接手，正在处理", "Picked up, working on it");
   // At work with no steps to show yet (none so far, or a hub that does not
   // keep them): the mushroom at work, startup or a playful verb, and time.
   // This round's clock: from the latest of when the task came, what you
