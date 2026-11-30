@@ -2,9 +2,11 @@
 
 [简体中文](session-import.zh-CN.md)
 
-In **Add agent → This computer → Import from t3code / Orca**, select the
-conversations you want and choose **Import conversations**. The entry appears
-when source data is found on this computer. Each selected conversation becomes
+When source data is found on this computer, the first-run setup offers to bring
+your conversations over. Select the conversations you want and choose **Import
+conversations**. Skipping or finishing dismisses the offer on this computer.
+You can open the same list later in **Settings → Agents → Import conversations
+from t3code / Orca**. Each selected conversation becomes
 one myco agent, with its title as the display name and its original working
 folder. Agent addresses follow the existing join naming rules.
 

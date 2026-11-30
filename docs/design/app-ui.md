@@ -747,3 +747,13 @@ The chat composer's shortcut hint uses only the space left after the model
 and action controls. Hidden text must not reserve its intrinsic width. The
 narrow-composer smoke scene checks both focused and blurred running-task
 hints, short and long model names, and 320–560px boxes in both appearances.
+
+### Moving conversations during first-run setup
+
+When t3code or Orca data exists on this computer, Set up this computer shows a
+small, skippable migration card before the workspace details. Its dialog reuses
+the searchable conversation list, with copies selected by default. Skipping the
+card or the guide, closing its dialog, or importing successfully dismisses the
+offer in this computer’s durable preferences; reopening the guide does not reset
+it. Settings › Agents keeps one quiet Import conversations entry when source
+data exists. New conversation keeps only its existing/new choices.

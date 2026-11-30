@@ -11220,8 +11220,11 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .import-conversations .add-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 16px; }
 
 /* Keep import actions in view while the conversation list takes the remaining room. */
-.app-modal-import { height: min(760px, calc(100dvh - 60px)); }
+.app-modal-import { max-width: 520px; height: min(760px, calc(100dvh - 60px)); }
 .app-modal-import > * { flex-shrink: 0; }
 .app-modal-import .import-conversations { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .import-conversations > * { flex-shrink: 0; }
 .import-conversations .add-sessions { flex: 1 1 auto; min-height: 60px; }
+.wl-import { padding: 18px; }
+.wl-import .wl-sec { margin: 0 0 14px; }
+.wl-import-actions { display: flex; flex-wrap: wrap; gap: 8px; }

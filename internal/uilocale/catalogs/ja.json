@@ -3701,5 +3701,12 @@
   "No conversations to show.": "表示する会話がありません。",
   "Reading conversations…": "会話一覧を読み込み中…",
   "Search conversations to import": "インポートする会話を検索",
-  "Untitled conversation": "無題の会話"
+  "Untitled conversation": "無題の会話",
+  "Bring your conversations over and continue in myco.": "既存の会話を取り込み、myco で続けましょう。",
+  "Choose conversations": "会話を選ぶ",
+  "Choose conversations to bring into this workspace.": "このワークスペースに追加する会話を選んでください。",
+  "Coming from {0}?": "{0} から移行しますか？",
+  "Import conversations from {0}": "{0} から会話をインポート",
+  "Import existing conversations": "既存の会話をインポート",
+  "Skip importing": "インポートをスキップ"
 }

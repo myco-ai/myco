@@ -1,4 +1,5 @@
 import { ManagedMcp } from "@/app/ManagedMcp";
+import { ConversationImportSetting } from "@/app/ConversationImport";
 import { voiceModelPresets, voicePresetForURL, applyVoicePreset } from "@/lib/voice-presets";
 import { ConnectAccess } from "@/app/ConnectAccess";
 import { LanguageSelect } from "@/app/LanguageSelect";
@@ -250,6 +251,7 @@ const FINDABLE: { section: Section; key?: string; title: () => string; words: st
   { section: "network", key: "proxy", title: () => L("代理", "Proxy"), words: "代理 网络 http socks proxy network" },
   { section: "apps", key: "app-permissions", title: () => L("应用权限", "App permissions"), words: "应用权限 授权 允许 收回 文件 麦克风 录音 命令 联网 app permissions allow revoke files microphone commands network" },
   { section: "agents", key: "local-agents", title: () => L("这台电脑上的 agent", "Agents on this computer"), words: "本机 agent claude code codex gemini 安装 登录 cli install sign in" },
+  { section: "agents", key: "conversation-import", title: () => L("导入已有会话", "Import existing conversations"), words: "导入 会话 迁移 t3code orca import conversations migration" },
   { section: "hubs", title: () => L("工作区", "Workspaces"), words: "工作区 服务器 连接 加入 新建 停止 公网 cloudflare tailscale workspace hub server" },
   { section: "members", title: () => L("成员", "People"), words: "成员 邀请 角色 管理员 权限 people invite role admin member" },
   { section: "mcp", title: () => L("工具（MCP）", "Tools (MCP)"), words: "工具 登录 密钥 tools mcp OAuth" },
@@ -851,7 +853,7 @@ export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, 
         )}
 
         {section === "translate" && <TranslateSection />}
-        {section === "agents" && <LocalAgentsSection />}
+        {section === "agents" && <><ConversationImportSetting hubId={activeHubId || ""} onAdded={onRefresh} /><LocalAgentsSection /></>}
         {section === "voice" && <VoiceSection />}
         {section === "network" && <ProxySection hubsOv={hubsOv} />}
         {section === "apps" && <AppPermissionsSection hubs={hubs} />}

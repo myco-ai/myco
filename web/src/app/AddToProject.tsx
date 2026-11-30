@@ -1,4 +1,3 @@
-import { ImportConversations } from "@/app/ImportConversations";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Cloud, FileText, Globe, Info, Laptop, Plus, Upload, Users, X } from "lucide-react";
 import { ConnectOver } from "@/app/ConnectOver";
@@ -143,10 +142,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
 }) {
   const hubId = hub?.id || "";
   const [where, setWhere] = useState<Where>("here");
-  const [how, setHow] = useState<"existing" | "new" | "import">("existing");
-  const [importSources, setImportSources] = useState<string[]>([]);
-  const [importSource, setImportSource] = useState("t3code");
-  const [importBusy, setImportBusy] = useState(false);
+  const [how, setHow] = useState<"existing" | "new">("existing");
   const touched = useRef(false);
   const [local, setLocal] = useState<LocalState | null>(null);
   const [link, setLink] = useState<JoinLink | null>(null);
@@ -196,8 +192,6 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
     // Someone already here who is not in the project: that is the easy way.
     setWhere(start === "connect" || start === "elsewhere" || start?.startsWith("m:") ? start as Where : project && others().length > 0 ? "members" : "here");
     setHow("existing");
-    setImportSources([]);
-    void appApi.importSources().then((r) => { const sources = [...new Set(r.sources.map((s) => s.source))]; setImportSources(sources); if (sources[0]) setImportSource(sources[0]); }).catch(() => undefined);
     setJoined([]);
     setLink(null);
     setLinkError(null);
@@ -344,34 +338,34 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
   const showMembers = !!project && (others().length > 0 || where === "members");
 
   return (
-    <Modal open={open} onOpenChange={(o) => !o && !joining && !importBusy && onClose()} title={L("新建会话", "New conversation")}
+    <Modal open={open} onOpenChange={(o) => !o && !joining && onClose()} title={L("新建会话", "New conversation")}
       description={L(E`在${place}新建一个会话。先选它在哪台电脑上。`, E`Start a conversation in ${place}. First, which computer is it on?`)}
-      className={cn("app-modal-add app-modal-steady", where === "here" && how === "import" && "app-modal-import")}>
+      className="app-modal-add app-modal-steady">
       <div className="app-field">
         <span className="app-field-label">{L("它在哪", "Where it is")}</span>
         <div className="ws-computers" role="tablist" aria-label={L("它在哪", "Where it is")} data-testid="add-where">
           {showMembers && (
-            <button type="button" disabled={importBusy} role="tab" aria-selected={where === "members"} className={cn("ws-computer", where === "members" && "active")} onClick={() => go("members")}>
+            <button type="button" role="tab" aria-selected={where === "members"} className={cn("ws-computer", where === "members" && "active")} onClick={() => go("members")}>
               <Users /><span className="ws-computer-name">{L("工作区里已有的", "Already in the workspace")}</span>
             </button>
           )}
-          <button type="button" disabled={importBusy} role="tab" aria-selected={where === "here"} className={cn("ws-computer", where === "here" && "active")} onClick={() => go("here")}>
+          <button type="button" role="tab" aria-selected={where === "here"} className={cn("ws-computer", where === "here" && "active")} onClick={() => go("here")}>
             <Laptop /><span className="ws-computer-name">{L("这台电脑", "This computer")}</span>
           </button>
           {elsewhere.map((m) => {
             const Icon = osInfo(m.os).icon;
             const w: Where = `m:${m.id}`;
             return (
-              <button key={m.id} type="button" disabled={importBusy} role="tab" aria-selected={where === w} className={cn("ws-computer", where === w && "active", !m.online && "is-away")} onClick={() => go(w)}>
+              <button key={m.id} type="button" role="tab" aria-selected={where === w} className={cn("ws-computer", where === w && "active", !m.online && "is-away")} onClick={() => go(w)}>
                 <Icon /><span className="ws-computer-name">{m.name}</span>
                 {!m.online && <span className="ws-computer-sub">{L("不在线", "Away")}</span>}
               </button>
             );
           })}
-          <button type="button" disabled={importBusy} role="tab" aria-selected={where === "connect"} className={cn("ws-computer is-new", where === "connect" && "active")} onClick={() => go("connect")}>
+          <button type="button" role="tab" aria-selected={where === "connect"} className={cn("ws-computer is-new", where === "connect" && "active")} onClick={() => go("connect")}>
             <Plus /><span className="ws-computer-name">{L("连一台电脑", "Connect a computer")}</span>
           </button>
-          <button type="button" disabled={importBusy} role="tab" aria-selected={where === "elsewhere"} className={cn("ws-computer", where === "elsewhere" && "active")} onClick={() => go("elsewhere")}
+          <button type="button" role="tab" aria-selected={where === "elsewhere"} className={cn("ws-computer", where === "elsewhere" && "active")} onClick={() => go("elsewhere")}
             title={L("claude.ai、云端会话，或任何会跑命令的 AI", "claude.ai, cloud sessions, any AI that runs commands")}>
             <Cloud /><span className="ws-computer-name">{L("云端或别处的 AI", "An AI in the cloud or elsewhere")}</span>
           </button>
@@ -381,17 +375,11 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
       {onComputer && (
         <div className="seg seg-fill add-tabs" role="tablist" aria-label={L("怎么加", "How")}>
           {([["existing", L("用上面已有的会话", "A session already there")], ["new", L("新开一个", "Start a new one")]] as const).map(([v, label]) => (
-            <button key={v} type="button" disabled={importBusy} role="tab" aria-selected={how === v} className={cn("seg-btn", how === v && "active")}
+            <button key={v} type="button" role="tab" aria-selected={how === v} className={cn("seg-btn", how === v && "active")}
               onClick={() => { touched.current = true; setHow(v); }}>{label}</button>
           ))}
-          {where === "here" && importSources.length > 0 && <button type="button" disabled={importBusy} role="tab" aria-selected={how === "import"} className={cn("seg-btn", how === "import" && "active")} onClick={() => { touched.current = true; setHow("import"); }}>{L("从 t3code / Orca 导入", "Import from t3code / Orca")}</button>}
         </div>
       )}
-
-      {where === "here" && how === "import" && <>
-        {importSources.length > 1 && <div className="seg add-tabs" role="tablist" aria-label={L("导入来源", "Import source")}>{importSources.map((source) => <button key={source} type="button" disabled={importBusy} role="tab" className={cn("seg-btn", importSource === source && "active")} aria-selected={importSource === source} onClick={() => setImportSource(source)}>{source}</button>)}</div>}
-        <ImportConversations source={importSource} hubId={hubId} onAdded={arrived} onBusy={setImportBusy} />
-      </>}
 
       {where === "members" && (
         <div className="add-pane">
@@ -531,7 +519,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
             </button>
           </>
         ) : (
-          <button type="button" className={cn("app-btn", how !== "import" && "app-btn-primary")} onClick={onClose} disabled={!!joining || importBusy}>{L("好了", "Done")}</button>
+          <button type="button" className="app-btn app-btn-primary" onClick={onClose} disabled={!!joining}>{L("好了", "Done")}</button>
         )}
       </div>
     </Modal>

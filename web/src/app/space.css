@@ -2056,7 +2056,7 @@
   .add-row-in { animation: none; }
 }
 
-/* Adding an agent: three ways, as tabs. */
+/* Choosing how to add a conversation. */
 .add-tabs {
   margin-top: 14px;
 }

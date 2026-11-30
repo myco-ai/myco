@@ -3701,5 +3701,12 @@
   "No conversations to show.": "표시할 대화가 없습니다.",
   "Reading conversations…": "대화 목록을 읽는 중…",
   "Search conversations to import": "가져올 대화 검색",
-  "Untitled conversation": "제목 없는 대화"
+  "Untitled conversation": "제목 없는 대화",
+  "Bring your conversations over and continue in myco.": "기존 대화를 가져와 myco에서 이어가세요.",
+  "Choose conversations": "대화 선택",
+  "Choose conversations to bring into this workspace.": "이 워크스페이스로 가져올 대화를 선택하세요.",
+  "Coming from {0}?": "{0}에서 오셨나요?",
+  "Import conversations from {0}": "{0}에서 대화 가져오기",
+  "Import existing conversations": "기존 대화 가져오기",
+  "Skip importing": "가져오기 건너뛰기"
 }

@@ -5,7 +5,7 @@ import { L, E } from "@/lib/i18n";
 import { ErrorText } from "@/app/dialogs";
 import { cn, timeAgo } from "@/lib/utils";
 
-export function ImportConversations({ source, hubId, onAdded, onBusy }: { source: string; hubId: string; onBusy: (busy: boolean) => void; onAdded: (agent: string) => Promise<void> }) {
+export function ImportConversations({ source, hubId, onAdded, onBusy }: { source: string; hubId: string; onBusy: (busy: boolean) => void; onAdded: (agent: string, sessionId: string) => Promise<void> }) {
   const [rows, setRows] = useState<ImportConversation[] | null>(null);
   const [selected, setSelected] = useState(new Set<string>());
   const [done, setDone] = useState(new Set<string>());
@@ -32,7 +32,7 @@ export function ImportConversations({ source, hubId, onAdded, onBusy }: { source
         const result = await appApi.localJoin(hubId, { import_source: source, import_id: row.id, fork: copy, cli: row.harness || "", session_id: row.session_id || "", workdir: row.workdir || "" });
         setDone((old) => new Set(old).add(row.id));
         setSelected((old) => { const next = new Set(old); next.delete(row.id); return next; });
-        await onAdded(result.agent);
+        await onAdded(result.agent, row.session_id || "");
       }
     } catch (e) { setError(e); } finally { running.current = false; setBusy(false); }
   };

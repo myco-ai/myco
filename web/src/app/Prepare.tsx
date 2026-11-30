@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Check, Search } from "lucide-react";
 import type { Agent } from "@/api";
 import { appApi, type LocalSession, type LocalState } from "@/appapi";
@@ -6,6 +6,7 @@ import { accessLabel, localWorkspaceOf } from "@/app/localHubs";
 import { PublicAccessDialog } from "@/app/SettingsPage";
 import { ErrorText } from "@/app/dialogs";
 import { LocalAgentLines } from "@/app/LocalAgents";
+import { ConversationImport, dismissImportOffer, importOfferPending, importSourceName, useImportSources } from "@/app/ConversationImport";
 import { Avatar } from "@/app/persona";
 import { Logo } from "@/components/brand";
 import { L, E } from "@/lib/i18n";
@@ -49,6 +50,7 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
   /** in: with the agents that joined (the first one's chat opens) */
   onDone: (joined: string[]) => void;
 }) {
+  const importedSessions = useRef(new Set<string>());
   const [sessions, setSessions] = useState<LocalSession[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
@@ -57,12 +59,17 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
   const [joinedSoFar, setJoinedSoFar] = useState<string[]>([]);
   const [local, setLocal] = useState<LocalState | null>(null);
   const [opening, setOpening] = useState(false);
+  const importSources = useImportSources();
+  const [offerImport, setOfferImport] = useState(importOfferPending);
+  const [importing, setImporting] = useState(false);
+  const dismissImport = () => { dismissImportOffer(); setOfferImport(false); };
+  const finish = (joined: string[]) => { dismissImport(); onDone(joined); };
   useEffect(() => { appApi.local().then(setLocal, () => setLocal(null)); }, []);
   const ws = localWorkspaceOf(local, hubUrl);
   useEffect(() => {
     appApi.localSessions().then((r) => {
       // Sessions people had (not ones a program ran), not in a workspace yet.
-      const mine = r.sessions.filter((s) => !s.auto && !s.joined)
+      const mine = r.sessions.filter((s) => !s.auto && !s.joined && !importedSessions.current.has(s.session_id))
         .sort((a, b) => (b.last_active > a.last_active ? 1 : -1));
       setSessions(mine);
       // The ones of the last few days, a different folder each, two at most.
@@ -86,7 +93,7 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const go = async () => {
-    if (!chosen.length) { onDone([]); return; }
+    if (!chosen.length) { finish(joinedSoFar); return; }
     const joined: string[] = [];
     const bad: { s: LocalSession; error: unknown }[] = [];
     for (let i = 0; i < chosen.length; i++) {
@@ -108,7 +115,7 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
       if (joined.length) setJoinedSoFar((j) => [...j, ...joined]);
       return;
     }
-    onDone([...joinedSoFar, ...joined]);
+    finish([...joinedSoFar, ...joined]);
   };
 
   // What a workspace is, and this one: where it runs, who can reach it.
@@ -199,13 +206,22 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
           )}</p>
 
           {/* What the button below acts on comes first, when there is any. */}
+          {offerImport && importSources.length > 0 && <section className="wl-card wl-import" data-testid="prepare-conversation-import">
+            <h2 className="wl-sec">{L(E`来自 ${importSourceName(importSources)}？`, E`Coming from ${importSourceName(importSources)}?`)}
+              <small>{L("把已有的会话带过来，接着在 myco 里做。", "Bring your conversations over and continue in myco.")}</small>
+            </h2>
+            <div className="wl-import-actions">
+              <button type="button" className="app-btn" onClick={() => setImporting(true)}>{L("选择会话", "Choose conversations")}</button>
+              <button type="button" className="app-btn app-btn-quiet" onClick={dismissImport}>{L("跳过导入", "Skip importing")}</button>
+            </div>
+          </section>}
           {wsPart}
           {sessions && sessions.length > 0 ? <>{sessionsPart}{clisPart}</> : <>{clisPart}{sessionsPart}</>}
         </div>
         <footer className="wl-foot wl-prep-foot">
           <span>{L("以后在「新建会话」里随时能加。", "You can add more any time with New conversation.")}</span>
           <div className="wl-prep-actions">
-            <button type="button" className="app-btn" onClick={() => onDone(joinedSoFar)} disabled={!!busy}>{L("先跳过", "Skip for now")}</button>
+            <button type="button" className="app-btn" onClick={() => finish(joinedSoFar)} disabled={!!busy}>{L("先跳过", "Skip for now")}</button>
             <button type="button" className="app-btn app-btn-primary wl-start" onClick={() => void go()} disabled={!!busy} data-testid="prepare-go">
               {busy ? <><span className="app-spinner" />{L(E`正在加入 ${busy.at}/${busy.of}…`, E`Joining ${busy.at}/${busy.of}…`)}</>
                 : <>{chosen.length ? L(E`加入 ${chosen.length} 个并开始`, E`Add ${chosen.length} and start`) : L("开始", "Start")}<ArrowRight /></>}
@@ -216,6 +232,15 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
       <aside className="wl-stage" aria-hidden>
         <PrepStage chosen={chosen} hubName={hubName || L("我的工作区", "My workspace")} />
       </aside>
+      {importing && <ConversationImport sources={importSources} hubId={hubId} onClose={() => { setImporting(false); dismissImport(); }}
+        onAdded={async (agent, sessionId) => {
+          dismissImport();
+          setJoinedSoFar((joined) => [...joined, agent]);
+          // A source conversation may also be in the generic local-session list.
+          importedSessions.current.add(sessionId);
+          setSessions((old) => old?.filter((s) => s.session_id !== sessionId) ?? null);
+          setPicked((old) => { const next = new Set(old); next.delete(sessionId); return next; });
+        }} />}
     </div>
   );
 }

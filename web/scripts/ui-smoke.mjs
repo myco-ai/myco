@@ -2494,15 +2494,21 @@ async function runMatrix(browser, size, scheme) {
     });
 
     await step("会话导入 · t3code", async () => {
-      await go(page, "官网改版", narrow);
+      // The first-run offer can be put away, including across a reload.
+      await page.evaluate(() => { localStorage.removeItem("myco-conversation-import-done"); localStorage.setItem("myco-prepare","hub_studio"); });
+      await page.reload();
+      const offer=page.getByTestId("prepare-conversation-import"); await offer.waitFor();
+      await offer.getByRole("button",{name:"跳过导入",exact:true}).click();
+      await page.reload(); await page.getByTestId("prepare").waitFor();
+      if(await offer.count())throw Error("Skipped import offer must stay dismissed after reload");
+      await page.getByRole("button",{name:"先跳过",exact:true}).click();
+      await page.locator(".sp-home, .sp-group, .sp-first").first().waitFor();
       const openImport = async (p, english = false) => {
-        if (narrow) await clickVisible(p, p.locator(".sp-strip-face.is-add"));
-        else await clickVisible(p, p.locator(".sp-side .sp-side-add").first());
-        await clickVisible(p, p.locator("[data-testid=draft-import]"));
-        const d = p.locator(".app-modal-add"); await d.waitFor();
-        await clickVisible(p, d.getByRole("tab", { name: english ? "This computer" : "这台电脑", exact: true }));
-        await clickVisible(p, d.getByRole("tab", { name: english ? "Import from t3code / Orca" : "从 t3code / Orca 导入", exact: true }));
-        await d.locator(".import-row").nth(2).waitFor();
+        await go(p,english?"Settings":"设置",narrow);
+        await p.evaluate(()=>window.dispatchEvent(new CustomEvent("myco-open-settings",{detail:{section:"agents"}})));
+        const entry=p.getByTestId("settings-conversation-import");await entry.waitFor();
+        await clickVisible(p,entry.getByRole("button",{name:english?"Open":"打开",exact:true}));
+        const d=p.locator(".app-modal-import");await d.locator(".import-row").nth(2).waitFor();
         return d;
       };
       const dialog = await openImport(page);
@@ -2533,7 +2539,7 @@ async function runMatrix(browser, size, scheme) {
       } finally {page.off("request",observe);}
       intentionalImportUnsupported.add(page);
       try {
-        await clickVisible(page,dialog.getByRole("tab",{name:"orca",exact:true}));
+        await clickVisible(page,dialog.getByRole("tab",{name:"Orca",exact:true}));
         await pane.getByText(/Orca.*not supported/).waitFor();
       } finally { intentionalImportUnsupported.delete(page); }
       if(!await pane.getByRole("button",{name:"导入会话",exact:true}).isDisabled())throw Error("Orca import must remain unavailable");
@@ -2541,21 +2547,71 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page,dialog.getByRole("tab",{name:"t3code",exact:true}));
       await pane.getByText("没有可显示的会话。",{exact:true}).waitFor();
       await page.unroute("**/app/local/import-sessions?from=t3code");
-      await closeDialog(page);
+      await dialog.getByRole("button",{name:"完成",exact:true}).click();
+      await closeSettings(page);
       for (const language of ["zh","en"]) {
         const preview=await browser.newContext({viewport:size,colorScheme:scheme,locale:language==="en"?"en-US":"zh-CN",deviceScaleFactor:2});
         await preview.addInitScript(({scheme,language})=>{localStorage.setItem("myco-lang",language);localStorage.setItem("myco-theme",scheme);},{scheme,language});
+        await preview.route("**/app/local/sessions",route=>route.fulfill({json:{sessions:[{cli:"codex",session_id:"demo-codex",workdir:"/Users/alice/projects/dashboard",title:"Improve the dashboard",last_active:new Date().toISOString()}]}}));
         const ep=await preview.newPage();watchPage(ep,size,scheme);
         try {
           await ep.goto(`${r.base}/?lang=${language}`);await ep.locator(".app-shell").waitFor();
-          await go(ep,"官网改版",narrow);const previewDialog=await openImport(ep,language==="en");
+          await ep.evaluate(()=>{localStorage.removeItem("myco-conversation-import-done");localStorage.setItem("myco-prepare","hub_studio");});
+          await ep.reload();
+          const card=ep.getByTestId("prepare-conversation-import");await card.waitFor();
+          await card.scrollIntoViewIfNeeded();
+          await shot(ep,size,scheme,`import-onboarding-${language}`);
+          await card.getByRole("button",{name:language==="en"?"Choose conversations":"选择会话",exact:true}).click();
+          const previewDialog=ep.locator(".app-modal-import");await previewDialog.locator(".import-row").nth(2).waitFor();
           await previewDialog.locator(".import-row").first().click();
           const importButton=previewDialog.getByRole("button",{name:language==="en"?"Import conversations":"导入会话",exact:true});
           const box=await importButton.boundingBox();
           if(!box || box.y<0 || box.y+box.height>size.height)throw Error("Import action must stay inside the viewport");
           await shot(ep,size,scheme,`import-t3code-${language}`);
+          if(language==="zh") {
+            await importButton.click();
+            await previewDialog.getByText("已导入",{exact:true}).waitFor();
+            if(await ep.evaluate(()=>localStorage.getItem("myco-conversation-import-done"))!=="1")throw Error("Import completion must dismiss the first-run offer");
+          }
+          await previewDialog.getByRole("button",{name:language==="en"?"Done":"完成",exact:true}).click();
+          if(await card.count())throw Error("Closing the import step must dismiss its card");
+          if(language==="zh" && await ep.getByTestId("prepare-session").count())throw Error("An imported session must not stay selected for another copy in the setup guide");
+          await ep.reload();await ep.getByTestId("prepare").waitFor();
+          if(await card.count())throw Error("Completed import offer must stay dismissed after reload");
+          await ep.getByRole("button",{name:language==="en"?"Skip for now":"先跳过",exact:true}).click();
+          await go(ep,language==="en"?"Settings":"设置",narrow);
+          await ep.evaluate(()=>window.dispatchEvent(new CustomEvent("myco-open-settings",{detail:{section:"agents"}})));
+          const entry=ep.getByTestId("settings-conversation-import");await entry.waitFor();
+          await entry.scrollIntoViewIfNeeded();
+          await shot(ep,size,scheme,`import-settings-${language}`);
+          await entry.getByRole("button",{name:language==="en"?"Open":"打开",exact:true}).click();
+          await ep.locator(".app-modal-import .import-row").nth(2).waitFor();
         } finally {await preview.close();}
       }
+      const absent=await browser.newContext({viewport:size,colorScheme:scheme});
+      await absent.addInitScript(()=>{localStorage.setItem("myco-lang","zh");localStorage.setItem("myco-prepare","hub_studio");});
+      let detected=[];
+      await absent.route("**/app/local/import-sources",route=>route.fulfill({json:{sources:detected}}));
+      const ap=await absent.newPage();watchPage(ap,size,scheme);
+      try {
+        await ap.goto(`${r.base}/?lang=zh`);await ap.getByTestId("prepare").waitFor();
+        if(await ap.getByTestId("prepare-conversation-import").count())throw Error("No source data must mean no import offer");
+        await ap.getByRole("button",{name:"先跳过",exact:true}).click();
+        if(await ap.evaluate(()=>localStorage.getItem("myco-conversation-import-done"))!=="1")throw Error("Skipping the guide must dismiss import too");
+        detected=[{source:"orca",path:"/Users/alice/Library/Application Support/Orca",unsupported:"Orca import is not supported yet."}];
+        await ap.evaluate(()=>localStorage.removeItem("myco-conversation-import-done"));
+        await ap.reload();
+        const orcaCard=ap.getByTestId("prepare-conversation-import");await orcaCard.getByText("来自 Orca？",{exact:true}).waitFor();
+        intentionalImportUnsupported.add(ap);
+        try {
+          await orcaCard.getByRole("button",{name:"选择会话",exact:true}).click();
+          await ap.locator(".app-modal-import").getByText(/Orca.*not supported/).waitFor();
+          if(!await ap.locator(".app-modal-import").getByRole("button",{name:"导入会话",exact:true}).isDisabled())throw Error("Detected Orca must remain explicitly unsupported");
+        } finally {intentionalImportUnsupported.delete(ap);}
+
+      } finally {await absent.close();}
+      await go(page,"官网改版",narrow);
+
     });
 
     // First where the agent is: one already in the workspace, this computer,
@@ -2577,6 +2633,7 @@ async function runMatrix(browser, size, scheme) {
       await dialog.locator(".add-arrived").first().waitFor({ timeout: 20_000 });
 
       await clickVisible(page, dialog.getByRole("tab", { name: "这台电脑" }));
+      if(await dialog.locator(".add-tabs [role=tab]").count()!==2 || await dialog.getByRole("tab",{name:/t3code|Orca/}).count())throw Error("New conversation must have only existing/new choices");
       await clickVisible(page, dialog.getByRole("tab", { name: "用上面已有的会话" }));
       await dialog.locator(".add-local-row button", { hasText: "加入" }).first().waitFor({ timeout: 10_000 });
       // A session that joined two workspaces names both.

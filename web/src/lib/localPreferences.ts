@@ -5,7 +5,7 @@ const keys = new Set([
   "myco-app-hub-looks", "myco-app-hub-names", "myco-theme", "myco-lang", "myco-text-size", "myco-ui-style",
   "myco-nav-hidden", "myco-nav-chat-sort", "myco-conv-pins", "myco-focus-bg", "myco-chat-bg", "myco-simple-mode",
   "myco-island", "myco-runs-reports-only", "myco-translate-auto", "myco-usage-days", "myco-drafts", "myco-queued",
-  "myco-onboard", "myco-checklist-off", "myco-intro-seen", "myco-onboard-did", "myco-starters-off", "myco-plan-bar-closed", "myco-page-recovery-completed",
+  "myco-onboard", "myco-checklist-off", "myco-intro-seen", "myco-onboard-did", "myco-starters-off", "myco-plan-bar-closed", "myco-conversation-import-done", "myco-page-recovery-completed",
 ]);
 const prefixes = ["myco-usage-project:", "myco-nav-pinned:", "myco-nav-order\0", "myco-hidden-", "myco-sent\0"];
 export const isDurablePreference = (key: string) => key.length <= 1024 && (keys.has(key) || prefixes.some((p) => key.startsWith(p) && key.length > p.length));

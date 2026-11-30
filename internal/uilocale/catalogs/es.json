@@ -3701,5 +3701,12 @@
   "No conversations to show.": "No hay conversaciones para mostrar.",
   "Reading conversations…": "Leyendo conversaciones…",
   "Search conversations to import": "Buscar conversaciones para importar",
-  "Untitled conversation": "Conversación sin título"
+  "Untitled conversation": "Conversación sin título",
+  "Bring your conversations over and continue in myco.": "Trae tus conversaciones y continúa en myco.",
+  "Choose conversations": "Elegir conversaciones",
+  "Choose conversations to bring into this workspace.": "Elige las conversaciones que quieres traer a este espacio de trabajo.",
+  "Coming from {0}?": "¿Vienes de {0}?",
+  "Import conversations from {0}": "Importar conversaciones de {0}",
+  "Import existing conversations": "Importar conversaciones existentes",
+  "Skip importing": "Omitir importación"
 }
