@@ -136,10 +136,11 @@ func mcpDefinitionForKey(ctx context.Context, c *client.Client, name, project st
 // directly to the runner's local store.
 func (b *Backend) putLocalMCPKey(w http.ResponseWriter, r *http.Request, c *client.Client, hub Hub) {
 	var in struct {
-		Name        string            `json:"name"`
-		Project     string            `json:"project"`
-		HeaderValue string            `json:"header_value"`
-		EnvValues   map[string]string `json:"env_values"`
+		Name         string            `json:"name"`
+		Project      string            `json:"project"`
+		HeaderValue  string            `json:"header_value"`
+		EnvValues    map[string]string `json:"env_values"`
+		ClientSecret *string           `json:"client_secret"`
 	}
 	own, err := b.localMCPMembership(r.Context(), c, hub, r.PathValue("machine"))
 	if err != nil {
@@ -154,7 +155,16 @@ func (b *Backend) putLocalMCPKey(w http.ResponseWriter, r *http.Request, c *clie
 		writeErr(w, err)
 		return
 	}
-	if err := mcp.DefaultManager(b.Local.Home).SetKey(own.Hub, def, in.HeaderValue, in.EnvValues); err != nil {
+	manager := mcp.DefaultManager(b.Local.Home)
+	switch {
+	case in.ClientSecret == nil:
+		err = manager.SetKey(own.Hub, def, in.HeaderValue, in.EnvValues)
+	case def.Auth == "oauth" && in.HeaderValue == "" && len(in.EnvValues) == 0:
+		err = manager.SetOAuthClient(own.Hub, def, *in.ClientSecret)
+	default:
+		err = mcp.ErrStore
+	}
+	if err != nil {
 		writeErr(w, &client.Error{Status: http.StatusConflict, Code: "mcp_key_failed", Message: "could not store this MCP key on this computer"})
 		return
 	}

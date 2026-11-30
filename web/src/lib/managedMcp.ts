@@ -14,6 +14,11 @@ export interface ManagedMcpServer {
   header?: string;
   env?: string[];
   preset?: string;
+  client_id?: string;
+  client_id_required?: boolean;
+  client_secret_required?: boolean;
+  oauth_scopes?: string[];
+  oauth_redirect_uri?: string;
 }
 
 export type ProjectMcpSettings = Record<string, { enabled: boolean } | ManagedMcpServer>;
@@ -37,6 +42,10 @@ export interface McpActionResult extends McpConnection {
 
 export const mcpPresets: ManagedMcpServer[] = [
   { name: "linear", title: "Linear", transport: "http", url: "https://mcp.linear.app/mcp", auth: "oauth", enabled: true, preset: "linear" },
+  {
+    name: "slack", title: "Slack", transport: "http", url: "https://mcp.slack.com/mcp", auth: "oauth", enabled: true,
+    preset: "slack", client_id_required: true, client_secret_required: true, oauth_scopes: ["search:read.public"],
+  },
   { name: "figma-desktop", title: "Figma (desktop app)", transport: "http", url: "http://127.0.0.1:3845/mcp", auth: "none", enabled: true, preset: "figma-desktop" },
   { name: "github", title: "GitHub", transport: "http", url: "https://api.githubcopilot.com/mcp/", auth: "header", header: "Authorization", enabled: true, preset: "github" },
   { name: "notion", title: "Notion", transport: "http", url: "https://mcp.notion.com/mcp", auth: "oauth", enabled: true, preset: "notion" },
@@ -56,4 +65,9 @@ export function mcpServiceURL(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function mcpOAuthCallbackURL(value: string): boolean {
+  const port = value.match(/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):([0-9]+)\//i)?.[1];
+  return Boolean(port && Number(port) > 0 && mcpServiceURL(value) && !/[?#]/.test(value));
 }

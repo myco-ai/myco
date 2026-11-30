@@ -801,7 +801,7 @@ export const appApi = {
     request<McpMachineStatus>("GET", machineMcpPath(hub, machine), undefined, signal),
   machineMcpAction: (hub: string, machine: string, action: McpAction) =>
     request<McpActionResult>("POST", machineMcpPath(hub, machine), action, undefined, 65_000),
-  setLocalMcpKey: (hub: string, machine: string, input: { name: string; project?: string; header_value?: string; env_values?: Record<string, string> }) =>
+  setLocalMcpKey: (hub: string, machine: string, input: { name: string; project?: string; header_value?: string; env_values?: Record<string, string>; client_secret?: string }) =>
     request<void>("POST", `${machineMcpPath(hub, machine)}/key`, input),
 
   usage: (hubId: string, range: { from: string; to: string; project?: string }, signal?: AbortSignal) => {

@@ -3680,5 +3680,13 @@
   "Variable names (one per line)": "Nombres de variable (uno por línea)",
   "Enter the key in the App on {0}, or run {1} on that computer.": "Introduce la clave en la app de {0} o ejecuta {1} en ese equipo.",
   "Figma (desktop app)": "Figma (app de escritorio)",
-  "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.": "En el equipo que ejecuta el agente, abre un archivo de diseño en la app de escritorio de Figma. Cambia a Dev Mode y activa el servidor MCP de escritorio en la barra lateral derecha."
+  "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.": "En el equipo que ejecuta el agente, abre un archivo de diseño en la app de escritorio de Figma. Cambia a Dev Mode y activa el servidor MCP de escritorio en la barra lateral derecha.",
+  "Enter the OAuth client ID.": "Introduce el ID de cliente de OAuth.",
+  "Enter a local HTTP callback URL with a port and path.": "Introduce una URL de retorno HTTP local con puerto y ruta.",
+  "Use an internal Slack app or a Marketplace app. Enter its registered local callback URL. After adding the tool, enter the client secret on each computer running an agent, then sign in.": "Usa una aplicación interna de Slack o una aplicación de Marketplace. Introduce su URL de retorno local registrada. Tras añadir la herramienta, introduce el secreto de cliente en cada equipo donde se ejecute un agente e inicia sesión.",
+  "OAuth client ID": "ID de cliente de OAuth",
+  "OAuth callback URL": "URL de retorno de OAuth",
+  "OAuth scopes (space-separated)": "Ámbitos de OAuth (separados por espacios)",
+  "Requires an OAuth client secret": "Requiere un secreto de cliente de OAuth",
+  "OAuth client secret": "Secreto de cliente de OAuth"
 }

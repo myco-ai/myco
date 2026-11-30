@@ -4517,7 +4517,7 @@ const server = http.createServer(async (req, res) => {
         const statuses = mcp.status[machine] ||= {};
         if (method === "GET") {
           const defaults = Object.fromEntries(mcp.servers.map((server) => [
-            server.name, server.auth === "oauth" ? "needs_sign_in" : server.auth === "none" ? "ok" : "needs_key",
+            server.name, server.auth === "none" ? "ok" : server.auth === "oauth" && !server.client_secret_required ? "needs_sign_in" : "needs_key",
           ]));
           const servers = Object.entries({ ...defaults, ...statuses }).map(([name, status]) => ({ name, status }));
           return send(res, 200, { machine, servers });
@@ -4526,10 +4526,11 @@ const server = http.createServer(async (req, res) => {
           const body = await readBody(req);
           if (parts[6] === "key") {
             if (machine !== "m_studio") return fail(res, 403, "permission_denied", "Keys can be entered only on the local computer");
-            if (!body.header_value && !Object.keys(body.env_values || {}).length) return fail(res, 400, "invalid_argument", "A key is required");
-            statuses[body.name] = "ok";
+            if (!body.client_secret && !body.header_value && !Object.keys(body.env_values || {}).length) return fail(res, 400, "invalid_argument", "A key is required");
+            statuses[body.name] = body.client_secret ? "needs_sign_in" : "ok";
             return send(res, 200, null);
           }
+          if (body.action === "status") return send(res, 200, { name: body.name, status: statuses[body.name] || "unreachable" });
           if (body.action === "login") return send(res, 200, {
             name: body.name, status: "needs_sign_in", authorization_url: "https://example.com/oauth/authorize",
             flow_id: "mock-login", redirect_uri: "http://127.0.0.1:8787/oauth/callback",

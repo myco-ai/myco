@@ -6428,6 +6428,44 @@ async function runMatrix(browser, size, scheme) {
       const figma = panel.getByTestId("mcp-server-figma-desktop").getByTestId("mcp-machine-m_studio");
       await figma.getByRole("button", { name: "测试", exact: true }).waitFor();
       if (await figma.getByRole("button", { name: /登录|填写密钥/ }).count()) throw new Error("Figma 桌面服务不应要求登录或密钥");
+      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
+      await add.getByLabel("预设").selectOption("slack");
+      const callbackURL = "http://127.0.0.1:8787/oauth/callback";
+      const scopes = add.getByLabel("OAuth 权限范围（以空格分隔）");
+      if (await scopes.inputValue() !== "search:read.public" || await add.locator('input[type="password"]').count()) {
+        throw new Error("Slack 预设应预填最小读取权限，定义表单不应收集客户端密钥");
+      }
+      await shot(page, size, scheme, "settings-mcp-slack");
+      await add.getByLabel("OAuth 客户端 ID").fill("mock-client");
+      await add.getByLabel("OAuth 回调地址").fill("https://example.com/oauth/callback");
+      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      await add.getByRole("alert").getByText(/本机 HTTP 回调地址/).waitFor();
+      await add.getByLabel("OAuth 回调地址").fill(callbackURL);
+      const savedSlack = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/mcp/servers"));
+      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      const slack = (await savedSlack).postDataJSON();
+      if (slack.url !== "https://mcp.slack.com/mcp" || slack.transport !== "http" || slack.auth !== "oauth" ||
+          slack.client_id !== "mock-client" || !slack.client_id_required || !slack.client_secret_required ||
+          slack.oauth_redirect_uri !== callbackURL || slack.oauth_scopes.join(" ") !== "search:read.public" ||
+          "client_secret" in slack) throw new Error("Slack 预设应只保存公开 OAuth 配置");
+      const slackServer = panel.getByTestId("mcp-server-slack");
+      const slackRemote = slackServer.getByTestId("mcp-machine-m_office");
+      await clickVisible(page, slackRemote.getByRole("button", { name: "填写密钥" }));
+      await remoteKey.getByText(/myco mcp login slack --file -/).waitFor();
+      if (await remoteKey.locator("input").count()) throw new Error("不应在当前电脑填写远程 OAuth 客户端密钥");
+      await remoteKey.getByRole("button", { name: "取消" }).click();
+      const slackLocal = slackServer.getByTestId("mcp-machine-m_studio");
+      await slackLocal.getByText("需要密钥").waitFor();
+      await clickVisible(page, slackLocal.getByRole("button", { name: "填写密钥" }));
+      const secret = "fixture-only-secret";
+      await key.getByLabel("OAuth 客户端密钥").fill(secret);
+      const localSecret = page.waitForRequest((req) => req.method() === "POST" && req.url().includes("/machines/m_studio/mcp"));
+      await clickVisible(page, key.getByRole("button", { name: "保存", exact: true }));
+      const write = await localSecret;
+      const input = write.postDataJSON();
+      if (!write.url().endsWith("/mcp/key") || input.client_secret !== secret || input.name !== "slack" ||
+          "header_value" in input || "env_values" in input) throw new Error("客户端密钥只能发给本机密钥接口");
+      await slackLocal.getByText("需要登录").waitFor();
       await page.getByRole("button", { name: "关闭设置" }).click();
     });
 

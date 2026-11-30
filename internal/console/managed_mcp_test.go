@@ -86,6 +86,10 @@ func TestManagedMCPLocalKeyStaysOnTheSelectedComputer(t *testing.T) {
 		Name: "tracker", Transport: "http", Auth: "header", Header: "Authorization",
 		URL: "https://tools.example.com/mcp",
 	}
+	oauth := api.MCPDefinition{
+		Name: "slack", Transport: "http", Auth: "oauth", URL: "https://mcp.slack.com/mcp",
+		ClientID: "fixture-client", ClientSecretRequired: true,
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, _ *http.Request) {
 		json.NewEncoder(w).Encode(api.MachineList{Machines: []api.Machine{
@@ -97,7 +101,7 @@ func TestManagedMCPLocalKeyStaysOnTheSelectedComputer(t *testing.T) {
 		json.NewEncoder(w).Encode(api.Whoami{Member: &api.Member{ID: "mem_demo"}})
 	})
 	mux.HandleFunc("GET /v1/mcp/servers", func(w http.ResponseWriter, _ *http.Request) {
-		json.NewEncoder(w).Encode(api.MCPDefinitions{Servers: []api.MCPDefinition{definition}})
+		json.NewEncoder(w).Encode(api.MCPDefinitions{Servers: []api.MCPDefinition{definition, oauth}})
 	})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -138,5 +142,24 @@ func TestManagedMCPLocalKeyStaysOnTheSelectedComputer(t *testing.T) {
 	stored, err := mcp.DefaultStore(home).Get(upstream.URL, definition.Name)
 	if err != nil || stored.Header != value || stored.Binding != mcp.Binding(definition) {
 		t.Fatal("missing or unbound local key", err)
+	}
+	secret := map[string]string{"name": oauth.Name, "client_secret": "fixture-only-secret"}
+	code, _, _ = r.do(http.MethodPost, path+"m_remote/mcp/key", secret)
+	if code != http.StatusForbidden {
+		t.Fatalf("remote machine accepted an OAuth client secret: HTTP %d", code)
+	}
+	secret["header_value"] = value
+	code, _, _ = r.do(http.MethodPost, path+"m_here/mcp/key", secret)
+	if code != http.StatusConflict {
+		t.Fatalf("mixed credentials accepted: HTTP %d", code)
+	}
+	delete(secret, "header_value")
+	code, _, _ = r.do(http.MethodPost, path+"m_here/mcp/key", secret)
+	if code != http.StatusNoContent {
+		t.Fatalf("local OAuth client secret write failed: HTTP %d", code)
+	}
+	stored, err = mcp.DefaultStore(home).Get(upstream.URL, oauth.Name)
+	if err != nil || stored.Binding != mcp.Binding(oauth) || stored.ClientID != oauth.ClientID || stored.ClientSecret != secret["client_secret"] {
+		t.Fatal("missing or unbound local OAuth client secret", err)
 	}
 }

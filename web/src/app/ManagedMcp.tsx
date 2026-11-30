@@ -5,7 +5,7 @@ import type { Machine } from "@/api";
 import { Modal } from "@/app/dialogs";
 import { machinesOfHub } from "@/app/nodes";
 import { E, L } from "@/lib/i18n";
-import { isLoopbackHostname, mcpPresets, mcpServiceURL, type ManagedMcpServer, type McpAuth, type McpActionResult, type McpConnection, type McpServers, type McpStatus, type McpTransport, type ProjectMcpSettings } from "@/lib/managedMcp";
+import { isLoopbackHostname, mcpPresets, mcpServiceURL, mcpOAuthCallbackURL, type ManagedMcpServer, type McpAuth, type McpActionResult, type McpConnection, type McpServers, type McpStatus, type McpTransport, type ProjectMcpSettings } from "@/lib/managedMcp";
 
 type Action = { kind: "login" | "key"; machine: Machine; server: ManagedMcpServer };
 const blank = (): ManagedMcpServer => ({ name: "", title: "", transport: "http", auth: "none", enabled: true });
@@ -191,7 +191,7 @@ export function ManagedMcp({ hub, project, localNodes = [], readOnly = false }: 
               <div className="app-mcp-actions">
                 {server.auth === "oauth" && <button className="app-btn" type="button" disabled={pending || !canConnect}
                   onClick={() => setAction({ kind: "login", machine, server })}>{L("登录", "Sign in")}</button>}
-                {(server.auth === "header" || server.auth === "env") && <button className="app-btn" type="button" disabled={pending || !canConnect}
+                {(server.auth === "header" || server.auth === "env" || (server.auth === "oauth" && server.client_secret_required)) && <button className="app-btn" type="button" disabled={pending || !canConnect}
                   onClick={() => setAction({ kind: "key", machine, server })}>{L("填写密钥", "Enter key")}</button>}
                 <button className="app-btn" type="button" disabled={pending || !canConnect} onClick={() => void test(server, machine)}>{L("测试", "Test")}</button>
               </div>
@@ -213,12 +213,15 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
   const [draft, setDraft] = useState(blank);
   const [args, setArgs] = useState("");
   const [env, setEnv] = useState("");
+  const [scopes, setScopes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const update = (fields: Partial<ManagedMcpServer>) => setDraft((previous) => ({ ...previous, ...fields }));
   const choose = (name: string) => {
     setChoice(name);
-    setDraft(mcpPresets.find((preset) => preset.name === name) ?? blank());
+    const preset = mcpPresets.find((entry) => entry.name === name);
+    setDraft(preset ?? blank());
+    setScopes(preset?.oauth_scopes?.join(" ") ?? "");
     setArgs("");
     setEnv("");
     setError("");
@@ -248,6 +251,20 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
           setError(L("请逐行填写有效的环境变量名。", "Enter valid environment variable names, one per line."));
           return;
         }
+      }
+    }
+    if (server.auth === "oauth") {
+      server.client_id = server.client_id?.trim() || undefined;
+      server.oauth_redirect_uri = server.oauth_redirect_uri?.trim() || undefined;
+      const requestedScopes = [...new Set(scopes.split(/\s+/).filter(Boolean))];
+      server.oauth_scopes = requestedScopes.length ? requestedScopes : undefined;
+      if ((server.client_id_required || server.client_secret_required) && !server.client_id) {
+        setError(L("请填写 OAuth 客户端 ID。", "Enter the OAuth client ID."));
+        return;
+      }
+      if ((server.oauth_redirect_uri || choice === "slack") && !mcpOAuthCallbackURL(server.oauth_redirect_uri ?? "")) {
+        setError(L("请填写含端口和路径的本机 HTTP 回调地址。", "Enter a local HTTP callback URL with a port and path."));
+        return;
       }
     }
     setBusy(true);
@@ -298,7 +315,7 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
           </label>
         </>}
         <label className="app-field"><span className="app-field-label">{L("认证方式", "Authentication")}</span>
-          <select className="app-input" value={draft.auth} disabled={busy} onChange={(event) => update({ auth: event.target.value as McpAuth, header: undefined })}>
+          <select className="app-input" value={draft.auth} disabled={busy} onChange={(event) => update({ auth: event.target.value as McpAuth, header: undefined, client_id: undefined, client_secret_required: undefined, oauth_redirect_uri: undefined })}>
             <option value="none">{L("无需认证", "None")}</option>
             {draft.transport === "http" ? <><option value="oauth">OAuth</option><option value="header">{L("请求头密钥", "Header key")}</option></> :
               <option value="env">{L("环境变量密钥", "Environment keys")}</option>}
@@ -309,6 +326,28 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
         </label>}
         {draft.auth === "env" && <label className="app-field"><span className="app-field-label">{L("变量名（每行一个）", "Variable names (one per line)")}</span>
           <textarea className="app-input" rows={2} disabled={busy} value={env} onChange={(event) => setEnv(event.target.value)} />
+        </label>}
+      </>}
+      {draft.auth === "oauth" && (!choice || choice === "slack") && <>
+        {choice === "slack" && <p className="app-small-note">
+          {L("使用 Slack 内部应用或 Marketplace 应用。请填写该应用中已注册的本机回调地址。添加后，在运行 agent 的各台电脑上填写客户端密钥，再登录。",
+            "Use an internal Slack app or a Marketplace app. Enter its registered local callback URL. After adding the tool, enter the client secret on each computer running an agent, then sign in.")}
+        </p>}
+        <label className="app-field"><span className="app-field-label">{L("OAuth 客户端 ID", "OAuth client ID")}</span>
+          <input className="app-input" required={draft.client_id_required || draft.client_secret_required} disabled={busy}
+            value={draft.client_id ?? ""} onChange={(event) => update({ client_id: event.target.value })} />
+        </label>
+        <label className="app-field"><span className="app-field-label">{L("OAuth 回调地址", "OAuth callback URL")}</span>
+          <input className="app-input" required={choice === "slack"} type="url" disabled={busy}
+            value={draft.oauth_redirect_uri ?? ""} onChange={(event) => update({ oauth_redirect_uri: event.target.value })} />
+        </label>
+        <label className="app-field"><span className="app-field-label">{L("OAuth 权限范围（以空格分隔）", "OAuth scopes (space-separated)")}</span>
+          <input className="app-input" disabled={busy} value={scopes} onChange={(event) => setScopes(event.target.value)} />
+        </label>
+        {!choice && <label className="app-setting-line">
+          <span>{L("需要 OAuth 客户端密钥", "Requires an OAuth client secret")}</span>
+          <input type="checkbox" checked={Boolean(draft.client_secret_required)} disabled={busy}
+            onChange={(event) => update({ client_secret_required: event.target.checked || undefined })} />
         </label>}
       </>}
       {error && <div role="alert" className="app-error-text">{error}</div>}
@@ -331,7 +370,8 @@ function McpConnectionDialog({ hub, project, action, local, onClose }: {
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const names = server.auth === "env" ? [...new Set(server.env)] : [server.header || "Authorization"];
+  const oauth = server.auth === "oauth";
+  const names = oauth ? ["client_secret"] : server.auth === "env" ? [...new Set(server.env)] : [server.header || "Authorization"];
   const keyCommand = `myco mcp login ${server.name}${project ? ` --project ${project}` : ""} --file -`;
 
   function pastedCallback() {
@@ -365,7 +405,8 @@ function McpConnectionDialog({ hub, project, action, local, onClose }: {
       if (kind === "key") {
         await appApi.setLocalMcpKey(hub, machine.id, {
           name: server.name, project,
-          ...(server.auth === "header" ? { header_value: values[names[0]] } : { env_values: values }),
+          ...(oauth ? { client_secret: values.client_secret } :
+            server.auth === "header" ? { header_value: values[names[0]] } : { env_values: values }),
         });
         await appApi.machineMcpAction(hub, machine.id, { name: server.name, project, action: "status" }).catch(() => undefined);
         if (alive.current) onClose();
@@ -403,7 +444,7 @@ function McpConnectionDialog({ hub, project, action, local, onClose }: {
         <p>{L(E`请在 ${machine.name} 上的 App 中填写密钥，或在那台电脑上运行 ${keyCommand}。`, E`Enter the key in the App on ${machine.name}, or run ${keyCommand} on that computer.`)}</p>
       ) : kind === "key" ? <>
         <p className="app-small-note">{L("密钥保存在运行 agent 的这台电脑上。", "Keys are stored on the computer running the agent.")}</p>
-        {names.map((name) => <label className="app-field" key={name}><span className="app-field-label">{name}</span>
+        {names.map((name) => <label className="app-field" key={name}><span className="app-field-label">{oauth ? L("OAuth 客户端密钥", "OAuth client secret") : name}</span>
           <input type="password" required className="app-input" disabled={busy} autoComplete="off" value={values[name] ?? ""}
             placeholder={server.preset === "github" ? "Bearer …" : undefined}
             onChange={(event) => setValues((previous) => ({ ...previous, [name]: event.target.value }))} />

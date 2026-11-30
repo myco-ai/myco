@@ -3680,5 +3680,13 @@
   "Variable names (one per line)": "変数名（1 行に 1 つ）",
   "Enter the key in the App on {0}, or run {1} on that computer.": "{0} の App でキーを入力するか、そのコンピューターで {1} を実行してください。",
   "Figma (desktop app)": "Figma（デスクトップアプリ）",
-  "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.": "エージェントが動作するコンピューターで、Figma デスクトップアプリのデザインファイルを開きます。Dev Mode に切り替え、右側のサイドバーでデスクトップ MCP サーバーを有効にします。"
+  "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.": "エージェントが動作するコンピューターで、Figma デスクトップアプリのデザインファイルを開きます。Dev Mode に切り替え、右側のサイドバーでデスクトップ MCP サーバーを有効にします。",
+  "Enter the OAuth client ID.": "OAuth クライアント ID を入力してください。",
+  "Enter a local HTTP callback URL with a port and path.": "ポートとパスを含むローカル HTTP コールバック URL を入力してください。",
+  "Use an internal Slack app or a Marketplace app. Enter its registered local callback URL. After adding the tool, enter the client secret on each computer running an agent, then sign in.": "Slack の内部アプリまたは Marketplace のアプリを使用し、登録済みのローカルコールバック URL を入力してください。ツールを追加したら、エージェントを実行する各コンピューターでクライアントシークレットを入力してサインインしてください。",
+  "OAuth client ID": "OAuth クライアント ID",
+  "OAuth callback URL": "OAuth コールバック URL",
+  "OAuth scopes (space-separated)": "OAuth スコープ（スペース区切り）",
+  "Requires an OAuth client secret": "OAuth クライアントシークレットが必要",
+  "OAuth client secret": "OAuth クライアントシークレット"
 }
