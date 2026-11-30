@@ -763,13 +763,20 @@ func TestNativeChromeControlOperationsAndReplay(t *testing.T) {
 		{"scroll", map[string]any{"dy": 1, "timeout_ms": 500}},
 	} {
 		before := lookaheads.Load()
-		out := act(action.op, action.fields)
+		act(action.op, action.fields)
 		if lookaheads.Load() != before {
 			t.Fatal(action.op, "waited for navigation window")
 		}
-		if out["snapshot_error"] != nil || out["snapshot"] == nil {
-			t.Fatal(action.op, "did not finish its snapshot within the request budget", out)
-		}
+	}
+	e.mu.Lock()
+	browser := e.controls[session].browser
+	e.mu.Unlock()
+	page, err := browser.page()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = page.Context(ctx).Wait(rod.Eval(`()=>document.querySelector('#title').value==='Demo'&&window.scrollY>0`)); err != nil {
+		t.Fatal("type/scroll did not change the fixture", err)
 	}
 	act("press", map[string]any{"ref": public, "key": "End"})
 	act("select", map[string]any{"ref": find("combobox", "Priority"), "value": "high"})

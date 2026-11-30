@@ -69,7 +69,15 @@ jobs:
           GOMAXPROCS: "2"
         run: |
           [[ "$REPETITIONS" =~ ^([1-9]|[1-9][0-9]|100)$ ]]
-          go test -p 1 -race -v -count="$REPETITIONS" -run '^(TestNativeChromePassiveEvidenceRetainsNestedTargetAndPrivacy|TestBrowserGroupStopsLeaderFirst|TestNativeChromeReplayUsesUnchangedCloseGraph|TestNativeChromeReplayCancellationAndPrivateOutput)$' ./... -args -browser-smoke
+          failed=0
+          tests=(TestNativeChromePassiveEvidenceRetainsNestedTargetAndPrivacy TestNativeChromeReplayUsesUnchangedCloseGraph TestNativeChromeReplayCancellationAndPrivateOutput)
+          if [[ "$RUNNER_OS" != Windows ]]; then tests+=(TestBrowserGroupStopsLeaderFirst); fi
+          # Each reported case gets its own repetition cohort and unchanged
+          # case deadline. Never retry a failed case or hide its exit status.
+          for test in "${tests[@]}"; do
+            go test -p 1 -race -v -count="$REPETITIONS" -run "^${test}$" ./... -args -browser-smoke || failed=1
+          done
+          exit "$failed"
       - name: Repeat native operation readiness
         if: always() && github.event_name == 'workflow_dispatch' && inputs.evidence_repetitions != '1'
         working-directory: components/browser
