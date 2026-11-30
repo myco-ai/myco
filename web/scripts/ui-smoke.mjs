@@ -2560,6 +2560,21 @@ async function runMatrix(browser, size, scheme) {
           await ep.reload();
           const card=ep.getByTestId("prepare-conversation-import");await card.waitFor();
           await card.scrollIntoViewIfNeeded();
+          const layout=await card.evaluate(el=>{
+            const ws=document.querySelector('[data-testid=prepare-workspace]');
+            const intro=document.querySelector('.wl-prep .wl-lead');
+            const section=document.querySelector('.wl-prep .wl-body > .wl-sec');
+            const text=el.querySelector('.wl-ws-text'),actions=el.querySelector('.wl-import-actions');
+            const box=el.getBoundingClientRect(),w=ws.getBoundingClientRect(),t=text.getBoundingClientRect(),a=actions.getBoundingClientRect();
+            const own=getComputedStyle(el),other=getComputedStyle(ws);
+            const matched=['paddingTop','paddingRight','paddingBottom','paddingLeft','borderRadius','boxShadow','backgroundColor'].every(k=>own[k]===other[k]);
+            return {matched,left:box.left-w.left,introLeft:box.left-intro.getBoundingClientRect().left,
+              gap:box.top-intro.getBoundingClientRect().bottom,sectionGap:parseFloat(getComputedStyle(section).marginTop),
+              actionsBelow:a.top>=t.bottom+6,actionsLeft:a.left-t.left,actionsRight:box.right-parseFloat(own.paddingRight)-a.right,
+              centred:Math.abs((a.top+a.bottom)/2-(box.top+box.bottom)/2),overflow:el.scrollWidth-el.clientWidth};
+          });
+          if(!layout.matched || Math.abs(layout.left)>1 || Math.abs(layout.introLeft)>1 || Math.abs(layout.gap-layout.sectionGap)>1 || layout.overflow>1)throw Error(`Import card must match the workspace card and section edges: ${JSON.stringify(layout)}`);
+          if(narrow ? !layout.actionsBelow || Math.abs(layout.actionsLeft)>1 : layout.centred>1 || Math.abs(layout.actionsRight)>1)throw Error(`Import actions must align at this width: ${JSON.stringify(layout)}`);
           await shot(ep,size,scheme,`import-onboarding-${language}`);
           await card.getByRole("button",{name:language==="en"?"Choose conversations":"选择会话",exact:true}).click();
           const previewDialog=ep.locator(".app-modal-import");await previewDialog.locator(".import-row").nth(2).waitFor();

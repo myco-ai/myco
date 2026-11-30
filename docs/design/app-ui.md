@@ -751,7 +751,10 @@ hints, short and long model names, and 320–560px boxes in both appearances.
 ### Moving conversations during first-run setup
 
 When t3code or Orca data exists on this computer, Set up this computer shows a
-small, skippable migration card before the workspace details. Its dialog reuses
+small, skippable migration card before the workspace details. It reuses the
+workspace card’s padding, surface and type, with the page’s section gap above it.
+Text is on the left and actions on the right; below 980px, actions wrap below
+the text and align left. Its dialog reuses
 the searchable conversation list, with copies selected by default. Skipping the
 card or the guide, closing its dialog, or importing successfully dismisses the
 offer in this computer’s durable preferences; reopening the guide does not reset

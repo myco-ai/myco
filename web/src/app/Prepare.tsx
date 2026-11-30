@@ -206,13 +206,14 @@ export function Prepare({ hubId, hubName, hubUrl, now, onDone }: {
           )}</p>
 
           {/* What the button below acts on comes first, when there is any. */}
-          {offerImport && importSources.length > 0 && <section className="wl-card wl-import" data-testid="prepare-conversation-import">
-            <h2 className="wl-sec">{L(E`来自 ${importSourceName(importSources)}？`, E`Coming from ${importSourceName(importSources)}?`)}
-              <small>{L("把已有的会话带过来，接着在 myco 里做。", "Bring your conversations over and continue in myco.")}</small>
-            </h2>
+          {offerImport && importSources.length > 0 && <section className="wl-card wl-ws wl-import" data-testid="prepare-conversation-import">
+            <div className="wl-ws-text">
+              <b role="heading" aria-level={2}>{L(E`来自 ${importSourceName(importSources)}？`, E`Coming from ${importSourceName(importSources)}?`)}</b>
+              <small title={L("把已有的会话带过来，接着在 myco 里做。", "Bring your conversations over and continue in myco.")}>{L("把已有的会话带过来，接着在 myco 里做。", "Bring your conversations over and continue in myco.")}</small>
+            </div>
             <div className="wl-import-actions">
-              <button type="button" className="app-btn" onClick={() => setImporting(true)}>{L("选择会话", "Choose conversations")}</button>
-              <button type="button" className="app-btn app-btn-quiet" onClick={dismissImport}>{L("跳过导入", "Skip importing")}</button>
+              <button type="button" className="app-btn app-btn-small" onClick={() => setImporting(true)}>{L("选择会话", "Choose conversations")}</button>
+              <button type="button" className="app-btn app-btn-small app-btn-quiet" onClick={dismissImport}>{L("跳过导入", "Skip importing")}</button>
             </div>
           </section>}
           {wsPart}
