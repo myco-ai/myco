@@ -29,6 +29,15 @@ class ContractOutcomeTests(unittest.TestCase):
             with self.subTest(events=events,code=code),self.assertRaises(ValueError):
                 contracts.verify(events,["TestA"],code)
 
+    def test_repetitions_require_every_execution_and_reject_any_failure(self):
+        events=[dict(Test="TestA", Action="pass") for _ in range(20)]
+        self.assertEqual(contracts.verify(events,["TestA"],0,20),{"TestA":"pass"})
+        for bad in (events[:-1],events+events[:1],
+                    [dict(Test="TestA",Action="fail")]+events[1:],
+                    [dict(Test="TestA",Action="skip")]+events[1:]):
+            with self.subTest(events=bad),self.assertRaises(ValueError):
+                contracts.verify(bad,["TestA"],0,20)
+
     def test_subtest_or_package_failure_cannot_hide_behind_top_level_pass(self):
         for name in ("TestA/subcase",None):
             with self.subTest(name=name),self.assertRaises(ValueError):

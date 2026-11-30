@@ -38,6 +38,12 @@ func TestNativeChromePassiveEvidenceRetainsNestedTargetAndPrivacy(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer e.close()
+	dump := nativeDiagnostics(t, e)
+	defer func() {
+		if t.Failed() {
+			dump()
+		}
+	}()
 	e.profiles["p_evidence"] = profile{ID: "p_evidence", Name: "Evidence fixture"}
 	s, err := e.openSession(ctx, "native/evidence", "p_evidence", true)
 	if err != nil {

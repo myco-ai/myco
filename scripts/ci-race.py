@@ -123,6 +123,7 @@ def run(args):
     command = ["go", "test", "-race", "-count=1", "-json", *assigned]
     started = time.monotonic()
     protocol_errors, tail = [], deque(maxlen=20)
+    test_output = {}
     with (args.out / "events.jsonl").open("w") as raw:
         process = subprocess.Popen(command, env=test_environment(), stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, text=True)
@@ -132,6 +133,12 @@ def run(args):
                 event = json.loads(line)
                 if event.get("Action") == "output":
                     tail.append(event.get("Output", "").rstrip())
+                    if event.get("Test"):
+                        test_output.setdefault((event.get("Package"), event["Test"]), []).append(event.get("Output", "").rstrip())
+                elif event.get("Test") and event.get("Action") in ("pass", "fail", "skip"):
+                    lines = test_output.pop((event.get("Package"), event["Test"]), [])
+                    if event["Action"] == "fail":
+                        print("\n".join(lines), file=sys.stderr, flush=True)
                 elif event.get("Action") in ("pass", "fail", "skip") and not event.get("Test"):
                     print(f"race: {event['Action']} {event.get('Package')} ({event.get('Elapsed', 0)}s)", flush=True)
             except (json.JSONDecodeError, AttributeError):
