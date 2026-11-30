@@ -119,7 +119,7 @@ The app opens the workspace joined earlier, or the welcome page: join with a lin
 
 | Argument | Values |
 |---|---|
-| `-myco-start` | nothing: the workspace joined earlier, else the welcome page. `demo`, `empty`, `long` (the demo plus a 400-message conversation), `waiting` (the demo plus runs that are open but not at work, and no automations), `session` (the demo plus an agent in one long session, a message that was never delivered, a note that links to a web page, and an earlier handover): a demo workspace. `two`: two demo workspaces joined side by side (any well-formed link joins a third). `welcome`: the welcome page |
+| `-myco-start` | nothing: the workspace joined earlier, else the welcome page. `demo`, `empty`, `long` (the demo plus a 400-message conversation), `waiting` (the demo plus runs that are open but not at work, and no automations), `session` (the demo plus an agent in one long session, a message that was never delivered, a note that links to a web page, and an earlier handover), `rich` (运维 answers in structured parts), `cards` (运维's chat holds a goal's round and end, a workflow's step and end): a demo workspace. `two`: two demo workspaces joined side by side (any well-formed link joins a third). `welcome`: the welcome page |
 | `-myco-join` | an "add a device" link to join with at launch |
 | `-myco-route` | `tab:<chats\|projects\|members>`, `project:<name>`, `info:<project>`, `agent:<name>`, `member:<name>`, `sheet:<workspace\|add\|computer>`, `page:automations` |
 | `-myco-attach` | an agent's name: the demo starts with a picture and a file picked for that agent, to see the input with files without the system's pickers |
@@ -181,12 +181,13 @@ The rules are the desktop's (`web/src/app/ConversationDetail.tsx`, `TraceView.ts
 - What is added to a running task is a plain bubble: no label.
 - A message put behind another and taken back before its turn (edited or withdrawn) was never sent: it is not in the conversation. Editing one puts its words and its files back in the box; the files are not uploaded again.
 - A task the agent set aside (held) does not take what is typed: that is a new task, unless it was set aside to ask a question.
+- A question is answered for the task it was asked on: while one of my tasks waits on its question, what I type goes to it, even when a later task of mine is at work (`ConversationModel.answerTarget`).
 - A task reads as a message, not as a state (the desktop's rule, `docs/design/app-ui.md`). A run that is open but not at work (its turn ended, it handed work out, it was set aside) gets no line saying so: what it said last stands, as in any chat. A task of mine that has not started has a few words under the message instead, like a receipt (`TaskReceipt`): "Not opened yet", "Queued behind the current one", "Offline; it reads it when back", "Its session is busy elsewhere", or, set aside, "Will answer later"; gone once it starts. Only a run really at work shows the mushroom; one that may be stuck still has its own line, because it carries something to do (Stop). And when the run has stopped or the task was set aside, the input is a plain message box again ("Message X", no stop button): what is typed is a new message, until the agent is at work again; one that asks me something still takes the answer (`ConversationBuilder.openTask`).
 - Thinking is part of the steps ("thought, ran 2 commands"), there on a tap.
 - A long press on a message offers Delete: it leaves this person's view on all their devices (`/v1/console/hidden`; on this device only with a workspace before v0.19.9), with Undo for a few seconds. Nothing is deleted for anyone else.
 
 - A task that failed says why in words (`FailureWords`): one the workspace gave up delivering reads "没送到…", with "重新发送" under it (the same words and files, as a new task; the failed one stays).
-- An agent in one long session files its steps under the task it took first. The page goes by time (`RunWindows`): a task shows its steps up to my next message that was taken up, and that message shows what came since.
+- An agent in one long session files its steps under the task it took first. The page goes by time (`RunWindows`): a task shows its steps up to my next message that was taken up, and that message shows what came since. Only until that message is answered: what the earlier task says after that (a question too) goes in the chat, in time, not inside the answered run (`RunWindows.run(of:at:)`).
 - Where another session took the agent over, a thin line says so (`HandoverWords.line`).
 - A message an automation sent is marked 自动.
 - A link to a page of this workspace has a card under its message and opens in the app (below).

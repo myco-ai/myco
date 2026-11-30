@@ -160,6 +160,25 @@ public enum QuotaWords {
         return [names[provider] ?? provider, plan, from].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// Something to fix before this agent can work: sign in again, or
+    /// set a key. Shown even when another agent's numbers are there.
+    public static func needsAction(_ q: Quota) -> Bool {
+        q.status == "auth_required" || q.status == "no_credentials"
+    }
+
+    /// What the pill says when something is to fix.
+    public static func actionShort(_ q: Quota) -> String {
+        q.status == "no_credentials" ? L("需配置 key", "Needs a key") : L("需重新登录", "Sign in again")
+    }
+
+    /// "同账号的另一个 agent 5 分钟前上报": the numbers are shared from an
+    /// agent on the same account (no name: the workspace does not say whose).
+    public static func sharedNote(_ q: Quota, now: Date = Date()) -> String? {
+        guard q.shared == true, let at = q.sharedAt ?? q.at else { return nil }
+        let age = RelativeTime.short(at, now: now)
+        return L("同账号的另一个 agent \(age)上报", "Reported by another agent on the same account \(age)")
+    }
+
     /// Why there are no fresh numbers, in a few words.
     public static func status(_ q: Quota, now: Date = Date()) -> String? {
         switch q.status ?? "ok" {

@@ -22,7 +22,7 @@ struct ChatsScreen: View {
             }
         }
         .workspaceChrome(title: L("聊天", "Chats"), add: true, members: true)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("搜索聊天、成员、项目和消息", "Search chats, members, projects and messages"))
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("搜索会话、项目和消息", "Search conversations, projects and messages"))
         // (the workspace is asked a moment after typing stops)
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(300))
@@ -71,9 +71,9 @@ struct ChatsScreen: View {
             if session.loadedAt != nil, rows.isEmpty {
                 if query.isEmpty {
                     EmptyState(
-                        face: .mushroom(MushroomLook(seed: session.name)), title: L("加一个 agent，直接聊", "Add an agent and start talking"),
+                        face: .mushroom(MushroomLook(seed: session.name)), title: L("新建一个会话，直接聊", "Start a conversation and talk"),
                         note: L("把一句话发给任何一个 AI 会话，它就会加入。", "Send one sentence to any AI session and it joins."),
-                        buttonTitle: L("添加 agent", "Add an agent")) { router.sheet = .addAgent }
+                        buttonTitle: L("新建会话", "New conversation")) { router.sheet = .addAgent }
                 } else {
                     EmptyState(symbol: "magnifyingglass", title: L("没有匹配的聊天", "No matching chats"))
                 }
@@ -124,7 +124,7 @@ private struct SearchResults: View {
                         .buttonStyle(RowButtonStyle()).modifier(ResultRow())
                         .accessibilityIdentifier("search.member")
                     }
-                } header: { header(L("成员", "Members")) }
+                } header: { header(L("会话", "Conversations")) }
             }
             if !projects.isEmpty {
                 Section {
@@ -614,7 +614,7 @@ struct WorkbenchScreen: View {
                         }
                     }
                     if model.total.total == 0 {
-                        Text(L("这段时间还没有成员报告用量（需要较新的 runner）。", "No member reported usage in this period (it needs a recent runner)."))
+                        Text(L("这段时间还没有会话报告用量（需要较新的 runner）。", "No conversation reported usage in this period (it needs a recent runner)."))
                             .font(.footnote).foregroundStyle(MycoColor.muted)
                     } else {
                         // A bar a day.
@@ -686,12 +686,15 @@ struct WorkbenchScreen: View {
     }
 }
 
-/// Members: everyone here, like a phone's contacts. Those at work come
-/// first; those away come last.
+/// Every conversation here, like a phone's contacts: by default under a
+/// heading per state (needs your input, working, may be stuck, queued,
+/// idle, offline), or one list; in the order picked (⇅). The desktop's
+/// sidebar list.
 struct MembersScreen: View {
     @Environment(WorkspaceSession.self) private var session
     @Environment(Router.self) private var router
     @State private var query = ""
+    @State private var arrange = MemberArrange.load(all: true)
 
     var body: some View {
         let all = session.members.filter { status in
@@ -700,13 +703,13 @@ struct MembersScreen: View {
             query.isEmpty || session.displayName(of: status.agent.name).localizedCaseInsensitiveContains(query)
                 || status.agent.description.localizedCaseInsensitiveContains(query)
         }
-        let groups: [(String, [AgentStatus])] = [
-            (L("在干活", "At work"), all.filter { $0.state == "working" || $0.state == "pending" }),
-            (L("空闲", "Free"), all.filter { $0.state == "idle" }),
-            (L("不在线", "Away"), all.filter { $0.state == "offline" }),
-        ]
+        let grouping = arrange.group(hasCustom: false)
+        let sorted = MemberOrder.sorted(all, by: arrange.sort) { session.displayName(of: $0.agent.name) }
+        let groups: [(state: StateGroup?, members: [AgentStatus])] = grouping == .state
+            ? StateGroup.groups(sorted, isMe: { $0 == session.me }).map { ($0.state, $0.rows) }
+            : (sorted.isEmpty ? [] : [(nil, sorted)])
         List {
-            ForEach(groups.filter { !$0.1.isEmpty }, id: \.0) { title, members in
+            ForEach(groups, id: \.state) { state, members in
                 Section {
                     ForEach(members) { status in
                         Button {
@@ -725,7 +728,9 @@ struct MembersScreen: View {
                         .accessibilityIdentifier("member." + status.agent.name)
                     }
                 } header: {
-                    Text(title).font(.footnote).foregroundStyle(MycoColor.muted)
+                    if let state {
+                        StateHeading(state: state, count: members.count)
+                    }
                 }
             }
         }
@@ -734,16 +739,19 @@ struct MembersScreen: View {
         .background(MycoColor.bg)
         .overlay {
             if session.loadedAt != nil, all.isEmpty {
-                EmptyState(symbol: "person.2", title: query.isEmpty ? L("还没有成员", "No members yet") : L("没有匹配的成员", "No matching members"))
+                EmptyState(symbol: "person.2", title: query.isEmpty ? L("还没有会话", "No conversations yet") : L("没有匹配的会话", "No matching conversations"))
             }
         }
-        .navigationTitle(L("成员", "Members"))
+        .navigationTitle(L("所有会话", "All conversations"))
         .navigationBarTitleDisplayMode(.inline)
         .solidTopBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                ArrangeMenu(arrange: $arrange, groups: [.plain, .state], current: grouping, all: true)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { router.sheet = .addAgent } label: { Image(systemName: "person.badge.plus") }
-                    .accessibilityLabel(L("添加 agent", "Add an agent"))
+                    .accessibilityLabel(L("新建会话", "New conversation"))
                     .accessibilityIdentifier("members.add")
             }
         }
@@ -810,7 +818,7 @@ private struct WorkspaceChrome: ViewModifier {
                 if members {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { router.push(.members) } label: { Image(systemName: "person.2") }
-                            .accessibilityLabel(L("成员", "Members"))
+                            .accessibilityLabel(L("所有会话", "All conversations"))
                             .accessibilityIdentifier("chrome.members")
                     }
                 }
@@ -818,7 +826,7 @@ private struct WorkspaceChrome: ViewModifier {
                     ToolbarItem(placement: .topBarTrailing) {
                         // An agent to talk to, or a computer for agents to work on.
                         Menu {
-                            Button(L("添加 agent", "Add an agent"), systemImage: "person.badge.plus") { router.sheet = .addAgent }
+                            Button(L("新建会话", "New conversation"), systemImage: "person.badge.plus") { router.sheet = .addAgent }
                             Button(L("加一台电脑", "Add a computer"), systemImage: "desktopcomputer") { router.sheet = .addComputer(project: nil) }
                         } label: {
                             Image(systemName: "plus")

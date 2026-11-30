@@ -332,7 +332,7 @@ final class WalkthroughTests: XCTestCase {
     @MainActor
     func testAnEmptyWorkspaceOffersToAddAnAgent() {
         let app = launch(["-myco-start", "empty"])
-        XCTAssertTrue(app.staticTexts["Add an agent and start talking"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Start a conversation and talk"].waitForExistence(timeout: 15))
         app.buttons["workspace.button"].tap()
         XCTAssertTrue(app.buttons["Join another workspace"].waitForExistence(timeout: 5), "the workspace panel opens")
     }
@@ -446,7 +446,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 15))
         // (the plus offers an agent, or a computer)
         app.buttons["chrome.add"].firstMatch.tap()
-        app.buttons["Add an agent"].firstMatch.tap()
+        app.buttons["New conversation"].firstMatch.tap()
         let sentence = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "curl -fsSL https://demo.myco.example/j/")).firstMatch
         XCTAssertTrue(sentence.waitForExistence(timeout: 5), "the sentence carries the workspace's join link")
         XCTAssertTrue(app.buttons["Copy"].isEnabled)
@@ -597,8 +597,20 @@ final class WalkthroughTests: XCTestCase {
         let app = launch(["-myco-route", "info:myco-ios"])
         let groups = app.staticTexts.matching(identifier: "project.group")
         XCTAssertTrue(groups.firstMatch.waitForExistence(timeout: 15))
-        XCTAssertEqual(groups.allElementsBoundByIndex.map(\.label), ["前端", "后端", "质量", "Ungrouped"])
+        // (the coordinator is on top, in no group)
+        XCTAssertEqual(groups.allElementsBoundByIndex.map(\.label), ["前端", "后端", "质量"])
         shot("project-groups")
+        // ⇅: by state, as Claude Code's project list.
+        app.buttons["members.arrange"].tap()
+        app.buttons["By state"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["members.state.working"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["members.state.offline"].exists, "the writer is away")
+        XCTAssertFalse(groups.firstMatch.exists)
+        shot("project-states")
+        // Kept: back to the project's groups for the next run.
+        app.buttons["members.arrange"].tap()
+        app.buttons["My groups"].tap()
+        XCTAssertTrue(groups.firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -703,7 +715,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertFalse(app.staticTexts[name].exists && app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.' AND label CONTAINS %@", name)).firstMatch.exists,
                        "its chat is not in the list")
         app.buttons["chrome.members"].tap()
-        XCTAssertTrue(app.navigationBars["Members"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["All conversations"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'member.' AND label CONTAINS %@", name)).firstMatch.exists, "nor a member")
         // A tap on the orb: its conversation again.
         back(app)
@@ -830,7 +842,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 15))
         // (the plus offers an agent, or a computer)
         app.buttons["chrome.add"].firstMatch.tap()
-        app.buttons["Add an agent"].firstMatch.tap()
+        app.buttons["New conversation"].firstMatch.tap()
         let words = app.staticTexts["failure.words"]
         XCTAssertTrue(words.waitForExistence(timeout: 5))
         XCTAssertEqual(words.label, "Cannot reach the workspace right now, or it is answering too slowly.")

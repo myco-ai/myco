@@ -316,11 +316,14 @@ public enum ConversationBuilder {
                 // Its task's run is shown: the update is in the run, after
                 // the step it came after. (In a long session that is the
                 // run under my newer message, when it came after that.)
-                if processes.contains(windows.home(of: taskID, at: m.createdAt)) { continue }
+                // When no run shows it any more (the later one was
+                // answered before it came), it goes here, in time.
+                let run = windows.run(of: taskID, at: m.createdAt)
+                if let run, processes.contains(run) { continue }
                 // A task that is not on this page counts as open: when in
                 // doubt, an update is shown, not tucked away.
                 if byID[taskID].map(\.isOpen) ?? true {
-                    owner[m.id] = windows.home(of: taskID, at: m.createdAt)
+                    owner[m.id] = run ?? taskID
                     items.append(.init(id: m.id, at: m.createdAt, kind: .progress(text: said, latest: false)))
                     if newestUpdate[taskID].map({ m.createdAt >= $0.at }) ?? true { newestUpdate[taskID] = (m.id, m.createdAt) }
                 } else {
@@ -628,6 +631,18 @@ public enum ConversationBuilder {
             .max { $0.createdAt < $1.createdAt }
     }
 
+    /// My newest task whose question still waits for me: what I type
+    /// answers it, even when a later task of mine is at work. The desktop
+    /// app answers a question for the task it was asked on.
+    public static func askingTask(me: String, messages: [Message]) -> Message? {
+        let waiting = Set(queuedBehind(messages).map(\.id))
+        let answered = Set(messages.filter { $0.type == "reply" || $0.type == "event" }.compactMap(\.replyTo))
+        return messages
+            .filter { $0.from == me && $0.type == "task" && $0.isOpen && !($0.asking ?? "").isEmpty }
+            .filter { !waiting.contains($0.id) && !answered.contains($0.id) }
+            .max { $0.createdAt < $1.createdAt }
+    }
+
     /// What the agent offers me to say next: the suggestion on my newest
     /// task, once the agent is not at work on anything of mine (`open`).
     /// One that is sealed, or on a task this device cannot read, is left
@@ -678,7 +693,7 @@ public enum ConversationBuilder {
         var added: [RunReport] = []
         for m in messages.sorted(by: { $0.createdAt < $1.createdAt }) {
             switch m.type {
-            case "progress" where m.from == agent && windows.home(of: m.replyTo ?? m.threadId, at: m.createdAt) == taskID:
+            case "progress" where m.from == agent && windows.run(of: m.replyTo ?? m.threadId, at: m.createdAt) == taskID:
                 var said = text(of: m)
                 if let split = RunProcess.splitPlan(m.body) {
                     if split.rest.isEmpty { continue }

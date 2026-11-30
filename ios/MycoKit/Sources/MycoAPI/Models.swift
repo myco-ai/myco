@@ -140,6 +140,9 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable {
     public var runtime: Runtime?
     /// What was chosen for its runner; absent when nothing was.
     public var runSettings: RunSettings?
+    /// When its status line last changed, and when it was last seen.
+    public var statusAt: Date?
+    public var lastSeenAt: Date?
     @LossyList public var labels: [String]
 
     public init(

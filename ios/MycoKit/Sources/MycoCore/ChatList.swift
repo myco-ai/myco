@@ -67,7 +67,7 @@ extension WorkspaceSession {
             let working = memberStatuses(of: project).filter { $0.state == "working" }.count
             var subtitle = newest.map { ConversationBuilder.firstLine(of: ($0.answer ?? $0.last).body) } ?? (project.goal ?? "")
             if working > 0 {
-                subtitle = L("\(working) 个成员在干活", "\(working) at work")
+                subtitle = L("\(working) 个会话在跑", "\(working) running")
             }
             rows.append(ChatRow(
                 target: .project(project.name), title: project.title.isEmpty ? project.name : project.title,

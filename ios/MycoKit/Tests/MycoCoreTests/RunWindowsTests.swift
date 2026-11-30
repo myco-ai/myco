@@ -147,6 +147,54 @@ struct RunWindowsTests {
         #expect(order.firstIndex(of: "p2").map { $0 > (order.firstIndex(of: "t2") ?? .max) } == true)
     }
 
+    /// The earlier task is still open when the later one is answered: what
+    /// it says after that is not drawn inside the answered run, above an
+    /// answer older than it, but in the chat, in time. A question it asks
+    /// then is answered for it, not for the later task.
+    @Test func aQuestionAfterTheLaterRunWasAnsweredIsInTheChatAndAnsweredForItsTask() {
+        var t1 = task("t1", 0, "held")
+        t1.asking = "q1"
+        let t2 = task("t2", 100, "done")
+        let p1 = Message(id: "p1", from: "coder", to: "me", threadId: "t1", replyTo: "t1", type: "progress", body: "on it", status: "done", createdAt: at(150))
+        let r2 = Message(id: "r2", from: "coder", to: "me", threadId: "t2", replyTo: "t2", type: "reply", body: "second done", status: "done", createdAt: at(200))
+        var q1 = Message(id: "q1", from: "coder", to: "me", threadId: "t1", replyTo: "t1", type: "progress", body: "Which colour?", status: "done", createdAt: at(250))
+        q1.ask = true
+        let messages = [t1, t2, p1, r2, q1]
+        let windows = RunWindows(tasks: [t1, t2], answered: ["t2"], answeredAt: ["t2": at(200)], reported: ["t1"])
+        // The later run shows the earlier task's steps only until its answer.
+        #expect(windows.windows["t2"]?.borrowedUntil == at(200))
+        let traces = ["t1": [said(1, 50, "first"), said(2, 150, "between"), said(3, 240, "after the answer")]]
+        #expect(texts(windows.events(of: "t2", traces: traces)) == ["between"])
+        #expect(windows.run(of: "t1", at: at(150)) == "t2")
+        #expect(windows.run(of: "t1", at: at(250)) == nil)
+        #expect(windows.home(of: "t1", at: at(250)) == "t1")
+        #expect(ConversationBuilder.runExtras(of: "t2", agent: "coder", messages: messages, windows: windows).reports.map(\.id) == ["p1"])
+        #expect(ConversationBuilder.runExtras(of: "t1", agent: "coder", messages: messages, windows: windows).reports.isEmpty)
+        // Both runs shown: the question is a row, after the later answer.
+        let order = ConversationBuilder.items(
+            me: "me", agent: "coder", messages: messages, processes: ["t1", "t2"], windows: windows, status: { _ in nil }, now: at(300)
+        ).map(\.id)
+        #expect(!order.contains("p1"))
+        #expect(order.firstIndex(of: "q1").map { $0 > (order.firstIndex(of: "r2") ?? .max) } == true)
+        // What I type answers the task that asked.
+        #expect(ConversationBuilder.askingTask(me: "me", messages: messages)?.id == "t1")
+        // Answered: nothing waits.
+        let answered = messages + [Message(id: "r1", from: "coder", to: "me", threadId: "t1", replyTo: "t1", type: "reply", body: "red", status: "done", createdAt: at(300))]
+        #expect(ConversationBuilder.askingTask(me: "me", messages: answered) == nil)
+    }
+
+    /// With a question waiting on an earlier task while a later one is at
+    /// work, what I type goes to the question.
+    @Test func whatITypeAnswersTheQuestionThatWaits() {
+        var t1 = task("t1", 0, "held")
+        t1.asking = "q1"
+        let t2 = task("t2", 100, "acked")
+        #expect(ConversationBuilder.openTask(me: "me", messages: [t1, t2])?.id == "t2")
+        #expect(ConversationBuilder.askingTask(me: "me", messages: [t1, t2])?.id == "t1")
+        // No question: nothing to answer.
+        #expect(ConversationBuilder.askingTask(me: "me", messages: [task("t1", 0, "acked"), t2]) == nil)
+    }
+
     @Test func aLongSessionOnThePage() async throws {
         let hub = FakeHub(scenario: .session)
         let session = WorkspaceSession(id: "demo", name: "Demo", hub: hub)

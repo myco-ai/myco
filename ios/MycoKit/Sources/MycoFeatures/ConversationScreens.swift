@@ -114,8 +114,8 @@ struct ProjectScreen: View {
                     }
                 } else {
                     EmptyState(
-                        face: .mushroom(MushroomLook(seed: name)), title: L("项目建好了，拉几个 agent 进来吧", "The project is ready. Bring some agents in."),
-                        buttonTitle: L("添加 agent", "Add an agent")) { router.sheet = .addAgent }
+                        face: .mushroom(MushroomLook(seed: name)), title: L("项目建好了，拉几个会话进来吧", "The project is ready. Bring some conversations in."),
+                        buttonTitle: L("新建会话", "New conversation")) { router.sheet = .addAgent }
                 }
             } else if session.loadedAt != nil {
                 EmptyState(symbol: "questionmark.folder", title: L("找不到这个项目", "This project is gone"))
@@ -964,6 +964,11 @@ struct ConversationBody: View {
             // Another session answers from here on: a line, not a message.
             TimeBreak(Self.timeText(item.at) + " · " + text)
                 .accessibilityIdentifier("conversation.handover")
+        case .mine(let text, _, _) where SystemMessageCard.isOne(text):
+            // A goal's round or a workflow's step, sent in my name: the
+            // workspace's, not my words. A card, in the app's language.
+            SystemMessageCard(text: text)
+                .contextMenu { copyButton(text) }
         case .mine(let text, let steer, let by):
             // A colleague's task carries their name; mine needs none.
             VStack(alignment: .trailing, spacing: Space.s) {
@@ -1007,6 +1012,10 @@ struct ConversationBody: View {
                         .accessibilityIdentifier("message.receipt")
                 }
             }
+        case .reply(let text, _, _) where SystemMessageCard.isOne(text):
+            // How a goal ended (the agent's goal tells me): a card.
+            SystemMessageCard(text: text)
+                .contextMenu { copyButton(text) }
         case .reply(let text, let taskID, let to):
             VStack(alignment: .leading, spacing: Space.s) {
                 // Not right under what it answers: which one, quoted on top.

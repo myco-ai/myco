@@ -98,7 +98,7 @@ struct MemberCardSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
             } else {
-                EmptyState(symbol: "person.crop.circle.badge.questionmark", title: L("找不到这个成员", "This member is gone"))
+                EmptyState(symbol: "person.crop.circle.badge.questionmark", title: L("找不到这个会话", "This conversation is gone"))
                     .padding(.top, 60)
             }
         }
@@ -117,19 +117,36 @@ struct MemberCardSheet: View {
 }
 
 /// A titled card of rows.
-struct CardSection<Content: View>: View {
+struct CardSection<Content: View, Trailing: View>: View {
     let title: String
-    @ViewBuilder let content: Content
+    let trailing: Trailing
+    let content: Content
+
+    init(title: String, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.trailing = trailing()
+        self.content = content()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.footnote).foregroundStyle(MycoColor.muted).padding(.leading, 4)
+            HStack {
+                Text(title).font(.footnote).foregroundStyle(MycoColor.muted).padding(.leading, 4)
+                Spacer()
+                trailing
+            }
             VStack(spacing: 0) { content }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
                 .background(MycoColor.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension CardSection where Trailing == EmptyView {
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, trailing: { EmptyView() }, content: content)
     }
 }
 
@@ -160,6 +177,7 @@ struct ProjectInfoScreen: View {
     @Environment(WorkspaceSession.self) private var session
     @Environment(Router.self) private var router
     @Environment(\.openURL) private var openURL
+    @State private var arrange = MemberArrange.load()
 
     var body: some View {
         ScrollView {
@@ -176,11 +194,22 @@ struct ProjectInfoScreen: View {
                             ReplyText(brief).font(.subheadline).padding(.vertical, 10)
                         }
                     }
-                    CardSection(title: L("成员", "Members")) {
-                        // In the project's groups, as on the desktop.
-                        ForEach(Array(session.memberSections(of: project).enumerated()), id: \.offset) { _, section in
-                        if let group = section.group {
+                    let hasCustom = !(project.groups ?? []).isEmpty
+                    CardSection(title: L("会话", "Conversations"), trailing: {
+                        ArrangeMenu(
+                            arrange: $arrange, groups: hasCustom ? [.plain, .state, .custom] : [.plain, .state],
+                            current: arrange.group(hasCustom: hasCustom), all: false)
+                    }) {
+                        // The coordinator on top, then as picked (⇅): one
+                        // list, by state, or in the project's own groups.
+                        ForEach(session.arrangedSections(of: project, arrange: arrange)) { section in
+                        if let state = section.state {
+                            StateHeading(state: state, count: section.members.count)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 6)
+                        } else if let group = section.title {
                             Text(group).font(.caption.weight(.semibold)).foregroundStyle(MycoColor.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.top, 6)
                                 .accessibilityIdentifier("project.group")
                         }
@@ -1099,7 +1128,7 @@ struct AddAgentSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             HStack {
-                Text(L("添加 agent", "Add an agent")).font(.title3.weight(.semibold)).foregroundStyle(MycoColor.fg)
+                Text(L("新建会话", "New conversation")).font(.title3.weight(.semibold)).foregroundStyle(MycoColor.fg)
                 Spacer()
                 Button {
                     dismiss()

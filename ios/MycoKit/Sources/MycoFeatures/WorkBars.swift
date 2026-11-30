@@ -192,11 +192,33 @@ struct WorkBars: View {
 
 /// Beside the send button: the account's tightest window ("5h 剩 38%"),
 /// grey, amber under 20% left, red under 5%; a tap shows every window.
+/// A sign-in to fix comes first ("需重新登录"), even when numbers shared
+/// from another agent on the account are there: they stay in its menu.
 struct QuotaPill: View {
     let quota: Quota
 
     var body: some View {
-        if QuotaWords.hasNumbers(quota), let worst = QuotaWords.worst(quota) {
+        if QuotaWords.needsAction(quota) {
+            Menu {
+                if QuotaWords.hasNumbers(quota) {
+                    Section(QuotaWords.source(quota)) {
+                        ForEach(QuotaWords.liveWindows(quota), id: \.self) { window in
+                            Text(QuotaWords.label(window) + "：" + QuotaWords.row(window))
+                        }
+                    }
+                }
+                if let note = QuotaWords.sharedNote(quota) { Text(note) }
+                if let status = QuotaWords.status(quota) { Text(status) }
+            } label: {
+                Text(QuotaWords.actionShort(quota))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(MycoColor.amber)
+                    .padding(.horizontal, 8).frame(minHeight: 28)
+                    .background(MycoColor.amberSoft, in: Capsule())
+            }
+            .accessibilityLabel(L("额度：", "Usage: ") + QuotaWords.actionShort(quota))
+            .accessibilityIdentifier("composer.quota")
+        } else if QuotaWords.hasNumbers(quota), let worst = QuotaWords.worst(quota) {
             let level = QuotaWords.level(worst)
             let stale = QuotaWords.staleNote(quota) != nil
             Menu {
@@ -206,6 +228,9 @@ struct QuotaPill: View {
                     }
                 }
                 if let note = QuotaWords.staleNote(quota) {
+                    Text(note)
+                }
+                if let note = QuotaWords.sharedNote(quota) {
                     Text(note)
                 }
             } label: {
@@ -245,6 +270,10 @@ struct QuotaSection: View {
             }
             if let note = QuotaWords.staleNote(quota) {
                 Text(note).font(.footnote).foregroundStyle(MycoColor.muted)
+            }
+            if let note = QuotaWords.sharedNote(quota) {
+                Text(note).font(.footnote).foregroundStyle(MycoColor.muted)
+                    .accessibilityIdentifier("member.quota.shared")
             }
         }
     }

@@ -491,6 +491,32 @@ public final class WorkspaceSession {
         MemberGroups.sections(groups: project.groups ?? [], members: project.members, statuses: memberStatuses(of: project))
     }
 
+    /// A project's conversations as the person chose to lay them out
+    /// (`MemberArrange`): the coordinator on top in every arrangement, then
+    /// one list, a heading per state, or the project's own groups, each in
+    /// the order picked. The desktop's project column.
+    public func arrangedSections(of project: Project, arrange: MemberArrange) -> [MemberSection] {
+        let lead = coordinator(of: project)
+        let all = memberStatuses(of: project)
+        let others = all.filter { $0.agent.name != lead }
+        let sort = { (rows: [AgentStatus]) in MemberOrder.sorted(rows, by: arrange.sort) { self.displayName(of: $0.agent.name) } }
+        var sections: [MemberSection] = []
+        if let first = all.first(where: { $0.agent.name == lead }) { sections.append(MemberSection(members: [first])) }
+        switch arrange.group(hasCustom: !(project.groups ?? []).isEmpty) {
+        case .plain:
+            if !others.isEmpty { sections.append(MemberSection(members: sort(others))) }
+        case .state:
+            for group in StateGroup.groups(others, isMe: { $0 == self.me }) {
+                sections.append(MemberSection(title: group.state.words, state: group.state, members: sort(group.rows)))
+            }
+        case .custom:
+            for section in MemberGroups.sections(groups: project.groups ?? [], members: project.members, statuses: others) {
+                sections.append(MemberSection(title: section.group, members: sort(section.members)))
+            }
+        }
+        return sections
+    }
+
     public func memberStatuses(of project: Project) -> [AgentStatus] {
         let lead = coordinator(of: project)
         func rank(_ s: AgentStatus) -> Int {
@@ -541,6 +567,21 @@ public enum ProjectFeed {
 }
 
 /// How a project's members are grouped.
+/// One part of a list of conversations: a heading (a state, or one of
+/// the project's groups) and who is under it.
+public struct MemberSection: Identifiable, Sendable {
+    public var title: String?
+    public var state: StateGroup?
+    public var members: [AgentStatus]
+    public var id: String { (state?.rawValue ?? "") + "|" + (title ?? "") + "|" + (members.first?.agent.name ?? "") }
+
+    public init(title: String? = nil, state: StateGroup? = nil, members: [AgentStatus]) {
+        self.title = title
+        self.state = state
+        self.members = members
+    }
+}
+
 public enum MemberGroups {
     public static func sections(groups: [String], members: [ProjectMember], statuses: [AgentStatus]) -> [(group: String?, members: [AgentStatus])] {
         let groupOf = Dictionary(members.map { ($0.name, $0.group ?? "") }, uniquingKeysWith: { first, _ in first })

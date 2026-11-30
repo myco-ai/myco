@@ -46,6 +46,10 @@ public final class ConversationModel {
 
     public private(set) var items: [ConversationItem] = []
     public private(set) var openTask: Message?
+    /// What I type goes to: the task whose question waits for me, else
+    /// the open task. An answer is for the task it was asked on.
+    public var answerTarget: Message? { askingTask ?? openTask }
+    private var askingTask: Message?
     /// What the agent offers me to say next (see
     /// `ConversationBuilder.suggestion`); the page shows it above an empty
     /// input, and a tap writes it there to edit or send.
@@ -644,6 +648,10 @@ public final class ConversationModel {
         let windows = RunWindows(
             tasks: tasks, additions: additions,
             answered: Set(all.values.filter { $0.type == "reply" }.compactMap(\.replyTo)),
+            answeredAt: all.values.filter { $0.type == "reply" }.reduce(into: [String: Date]()) { at, reply in
+                guard let task = reply.replyTo else { return }
+                at[task] = min(at[task] ?? reply.createdAt, reply.createdAt)
+            },
             reported: Set(reports.keys))
         var shownProcesses = processes
         for (taskID, window) in windows.windows where traces[taskID] != nil || processes[taskID] != nil
@@ -732,6 +740,7 @@ public final class ConversationModel {
         // it again (the same rule as its line in the conversation).
         let moving = Set(mine.filter { $0.status == "held" && $0.to == agent && $0.isOpen && !paused.contains($0.id) }.map(\.id))
         openTask = ConversationBuilder.openTask(me: me, messages: mine, paused: paused, moving: moving)
+        askingTask = openTask == nil ? nil : ConversationBuilder.askingTask(me: me, messages: mine)
         let offered = ConversationBuilder.suggestion(me: me, messages: mine, open: openTask)
         if offered != suggestion { suggestion = offered }
         loaded = true
@@ -899,7 +908,7 @@ public final class ConversationModel {
             case .send:
                 sent = try await session.hub.send(request(body, attachments: attachments))
             case .steer:
-                guard let task = openTask else { break }
+                guard let task = answerTarget else { break }
                 do {
                     try await session.hub.steer(task.id, body: body, attachments: attachments)
                 } catch let error as HubError where error.error == "invalid_state" {
@@ -1008,7 +1017,7 @@ public final class ConversationModel {
         Self.latestPlan(in: items, activeTaskID: openTask?.status == "acked" ? openTask?.id : nil)
     }
 
-    static func latestPlan(in items: [ConversationItem], activeTaskID: String?) -> (id: String, items: [PlanItem], live: Bool)? {
+    nonisolated static func latestPlan(in items: [ConversationItem], activeTaskID: String?) -> (id: String, items: [PlanItem], live: Bool)? {
         let plans = items.filter { if case .plan = $0.kind { return true }; return false }
         let activePlan = activeTaskID.flatMap { id in plans.first { $0.id == id + ".plan" } }
         guard let latest = activePlan ?? plans.max(by: { ($0.planAt ?? $0.at) < ($1.planAt ?? $1.at) }),
@@ -1042,7 +1051,7 @@ public final class ConversationModel {
     /// the open task, else a new message. What is in the input stays.
     /// Answers the task it went to.
     public func tell(_ body: String) async throws -> (task: String, steered: Bool) {
-        if let task = openTask {
+        if let task = answerTarget {
             do {
                 try await session.hub.steer(task.id, body: body, attachments: [])
                 // The page catches up by itself: the call does not wait for it.
