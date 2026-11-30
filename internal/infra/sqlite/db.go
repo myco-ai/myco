@@ -616,6 +616,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate task monitor: %w", err)
 	}
+	if _, err := db.Exec(mcpSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate MCP: %w", err)
+	}
 	if _, err := db.Exec(identityNamesSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate identity names: %w", err)

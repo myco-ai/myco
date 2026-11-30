@@ -1,0 +1,91 @@
+package domain
+
+import (
+	"context"
+	"net/url"
+	"regexp"
+	"strings"
+)
+
+// MCPDefinition contains references to local credentials, never credential values.
+// Transport empty is a project-only switch; Enabled nil means enabled.
+type MCPDefinition struct {
+	Name      string   `json:"name,omitempty"`
+	Title     string   `json:"title,omitempty"`
+	Transport string   `json:"transport,omitempty"`
+	URL       string   `json:"url,omitempty"`
+	Command   string   `json:"command,omitempty"`
+	Args      []string `json:"args,omitempty"`
+	Auth      string   `json:"auth,omitempty"`
+	Header    string   `json:"header,omitempty"`
+	Env       []string `json:"env,omitempty"`
+	Enabled   *bool    `json:"enabled,omitempty"`
+	Preset    string   `json:"preset,omitempty"`
+}
+
+func (d MCPDefinition) IsEnabled() bool { return d.Enabled == nil || *d.Enabled }
+
+var mcpName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
+var mcpEnv = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+var mcpHeader = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+func ValidMCPName(s string) bool { return mcpName.MatchString(s) && s != "myco" }
+func (d MCPDefinition) Validate(toggle bool) error {
+	bad := func() error {
+		return Errf(CodeInvalidArgument, "invalid MCP definition (use a valid name, transport and credential references only)")
+	}
+	if !ValidMCPName(d.Name) || len(d.Title) > 128 || len(d.Preset) > 48 {
+		return bad()
+	}
+	if d.Transport == "" && toggle {
+		x := d
+		x.Name = ""
+		x.Enabled = nil
+		if x.Title != "" || x.URL != "" || x.Command != "" || len(x.Args) > 0 || x.Auth != "" || x.Header != "" || len(x.Env) > 0 || x.Preset != "" || d.Enabled == nil {
+			return bad()
+		}
+		return nil
+	}
+	if d.Auth != "none" && d.Auth != "oauth" && d.Auth != "header" && d.Auth != "env" {
+		return bad()
+	}
+	switch d.Transport {
+	case "http":
+		u, e := url.Parse(d.URL)
+		if e != nil || len(d.URL) > 2048 || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) || d.Command != "" || len(d.Args) > 0 || len(d.Env) > 0 || d.Auth == "env" {
+			return bad()
+		}
+		if d.Auth == "header" {
+			if !mcpHeader.MatchString(d.Header) || strings.EqualFold(d.Header, "Host") || strings.EqualFold(d.Header, "Cookie") {
+				return bad()
+			}
+		} else if d.Header != "" {
+			return bad()
+		}
+	case "stdio":
+		if d.Command == "" || len(d.Command) > 1024 || strings.ContainsAny(d.Command, "\r\n\x00") || len(d.Args) > 64 || d.URL != "" || d.Header != "" || (d.Auth != "none" && d.Auth != "env") {
+			return bad()
+		}
+		for _, a := range d.Args {
+			if len(a) > 4096 || strings.ContainsRune(a, 0) {
+				return bad()
+			}
+		}
+		if len(d.Env) > 32 || (d.Auth == "env" && len(d.Env) == 0) {
+			return bad()
+		}
+		for _, k := range d.Env {
+			if !mcpEnv.MatchString(k) {
+				return bad()
+			}
+		}
+	default:
+		return bad()
+	}
+	return nil
+}
+
+type MCPRepository interface {
+	Get(context.Context, string) (map[string]MCPDefinition, error)
+	Put(context.Context, string, map[string]MCPDefinition) error
+}

@@ -31,6 +31,7 @@ import (
 
 // Server is the hub's HTTP adapter.
 type Server struct {
+	mcp            *app.MCPService
 	connect        *app.ConnectService
 	connectProxies []netip.Prefix
 	taskMonitor    *app.TaskMonitorService
@@ -201,6 +202,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/me/agent-forks/{id}", s.agent(s.machineForkPlan))
 	s.mux.HandleFunc("POST /v1/me/agent-forks/{id}", s.agent(s.completeAgentFork))
 	m := s.mux
+	s.mcpRoutes(m)
 	s.usageRoutes(m)
 	s.taskMonitorRoutes(m)
 	m.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {

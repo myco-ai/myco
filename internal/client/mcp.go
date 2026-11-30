@@ -1,0 +1,48 @@
+package client
+
+import (
+	"context"
+	"github.com/myco-ai/myco/internal/api"
+	"net/http"
+	"net/url"
+)
+
+func (c *Client) MCPServers(ctx context.Context) (*api.MCPDefinitions, error) {
+	out := api.MCPDefinitions{Servers: []api.MCPDefinition{}}
+	err := c.do(ctx, http.MethodGet, "/v1/mcp/servers", nil, nil, &out)
+	if e, ok := AsError(err); ok && e.Status == 404 {
+		return &api.MCPDefinitions{Servers: []api.MCPDefinition{}}, nil
+	}
+	return &out, err
+}
+func (c *Client) ProjectMCP(ctx context.Context, project string) (api.ProjectMCP, error) {
+	out := api.ProjectMCP{}
+	err := c.do(ctx, http.MethodGet, "/v1/projects/"+esc(project)+"/mcp", nil, nil, &out)
+	if e, ok := AsError(err); ok && e.Status == 404 {
+		return api.ProjectMCP{}, nil
+	}
+	return out, err
+}
+func (c *Client) PutMCPServer(ctx context.Context, d api.MCPDefinition, dry bool) (*api.MCPDefinitions, error) {
+	var out api.MCPDefinitions
+	q := url.Values{}
+	if dry {
+		q.Set("dry_run", "true")
+	}
+	err := c.do(ctx, http.MethodPut, "/v1/mcp/servers", q, d, &out)
+	return &out, err
+}
+func (c *Client) RemoveMCPServer(ctx context.Context, name string, dry bool) error {
+	q := url.Values{}
+	if dry {
+		q.Set("dry_run", "true")
+	}
+	return c.do(ctx, http.MethodDelete, "/v1/mcp/servers/"+esc(name), q, nil, nil)
+}
+func (c *Client) PutProjectMCP(ctx context.Context, project string, defs api.ProjectMCP, dry bool) error {
+	q := url.Values{}
+	if dry {
+		q.Set("dry_run", "true")
+	}
+	return c.do(ctx, http.MethodPut, "/v1/projects/"+esc(project)+"/mcp", q, defs, nil)
+}

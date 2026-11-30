@@ -300,6 +300,7 @@ func Build(o Options) (*Hub, error) {
 		return err == nil && m != nil
 	})
 	srv.SetProjects(projectSvc)
+	srv.SetMCP(app.NewMCPService(sqlite.NewMCPRepo(db), projectSvc))
 	taskMonitor := app.NewTaskMonitorService(sqlite.NewTaskMonitorRepo(db), projectSvc, messages, bus, ids, clock, agents.OnlineWindow())
 	srv.SetTaskMonitor(taskMonitor)
 	projectInvites := app.NewProjectInvitationService(sqlite.NewProjectInvitationRepo(db), projectSvc, sqlite.NewMemberRepo(db), superagents, enroll, audit, ids, clock)

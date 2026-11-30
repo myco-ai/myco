@@ -2323,3 +2323,39 @@ reclaim the offline host later.
 ### Desktop speech providers
 
 `GET /app/voice` lists `tts_providers` (`doubao`, `minimax`, `openai`), voices (with optional `name_en` display names) and key availability, never keys. `PUT /app/voice/config` accepts `tts_model` and `tts_region` alongside the existing fields; `tts_key` stores only the selected provider's key in the system keychain. `POST /app/voice/preview` accepts the same speech fields and an optional unsaved `tts_key`, returning `audio/wav` (16-bit mono). Calls and previews use the same adapters. MiniMax supports `speech-02-turbo` (default), `speech-02-hd`, and `mainland` (default) / `international` regions. OpenAI supports `gpt-4o-mini-tts` (default), `tts-1`, `tts-1-hd`. Missing fields retain legacy Doubao behavior; older Hubs may omit the new optional model/region fields during synchronization, so upgrade both devices and Hubs to share these choices. Chat presets only fill editable `llm_base_url`/`llm_model` after explicit selection; loading a saved custom URL never replaces it.
+
+## Unified MCP definitions
+
+Definitions contain credential **references only**. Never put tokens in URLs, args or
+command strings. Unknown JSON fields (including token/header-value fields) are rejected.
+Names match `^[a-z][a-z0-9_-]{0,47}$`; `myco` is reserved. Up to 100 per scope.
+
+- `GET /v1/mcp/servers` → `{"servers":[<definition>,...]}` (sorted by name).
+  Authenticated workspace members and agents may read.
+- `PUT /v1/mcp/servers` accepts **one definition**, upserts it, returns the list.
+- `DELETE /v1/mcp/servers/{server}` removes one definition, returns the list.
+  Workspace mutations require an owner/admin.
+- `GET /v1/projects/{name}/mcp` returns a map keyed by service name.
+- `PUT /v1/projects/{name}/mcp` replaces that map (not the workspace definitions).
+  Requires project edit rights. Project owner/coordinators may define HTTP servers;
+  **only workspace owner/admin may add stdio definitions**, even in a project.
+  A switch-only override `{ "enabled": false }` may also disable a workspace stdio service.
+
+All mutations accept `?dry_run=true` (validate permissions/shape without writes/audit).
+Project reads use existing project visibility. Old Hubs return 404; GET clients treat
+404 as an empty configuration, while writes report the error. No credentials are stored
+in `mcp_definitions`; project scopes are immutable project IDs.
+
+Definition example:
+```json
+{"name":"tracker","title":"Tracker","transport":"http","url":"https://example.com/mcp","auth":"oauth","enabled":true}
+```
+Fields: `name`, optional `title`, `transport` (`http`/`stdio`), `url` for HTTP,
+`command`/`args` for stdio, `auth` (`none`/`oauth`/`header`/`env`), optional `header`
+(name only, for HTTP header auth), `env` (variable **names** only, for stdio env auth),
+optional `enabled` (default true), optional `preset` (source identifier).
+HTTP allows HTTPS or HTTP loopback (`localhost`, `127.0.0.1`, `::1`), without userinfo,
+query credentials or fragments. HTTP supports none/oauth/header; stdio supports none/env.
+Project map values are full definitions (name may be omitted and defaults to the key),
+or **only** `{ "enabled": true|false }`; a full definition replaces the inherited one.
+PUT/DELETE audit records contain action, actor and names only.
