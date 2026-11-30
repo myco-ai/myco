@@ -47,8 +47,30 @@ func TestShoppingComparisonAgentToPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("shopping browser acceptance: %v\n%s", err, result)
 	}
-	if strings.HasPrefix(string(result), "SKIP ") {
-		t.Skip(strings.TrimSpace(string(result)))
+	if reason := browserFixtureSkip(result); reason != "" {
+		t.Skip(reason)
 	}
 	t.Log(string(result))
+}
+
+// Diagnostics can precede a fixture's dependency marker on stderr. Keep that
+// marker visible to the CI verifier instead of reporting a false browser pass.
+func browserFixtureSkip(output []byte) string {
+	for _, line := range strings.Split(string(output), "\n") {
+		if strings.HasPrefix(line, "SKIP ") {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
+
+func TestBrowserFixtureDiagnosticsCannotHideDependencySkip(t *testing.T) {
+	for _, output := range []string{"SKIP browser missing\n", "pw:api browserType.launch started\nSKIP browser missing\n"} {
+		if got := browserFixtureSkip([]byte(output)); got != "SKIP browser missing" {
+			t.Fatalf("dependency marker lost: %q", got)
+		}
+	}
+	if got := browserFixtureSkip([]byte("PASS text includes SKIP as ordinary content\n")); got != "" {
+		t.Fatalf("ordinary output was treated as a skip: %q", got)
+	}
 }
