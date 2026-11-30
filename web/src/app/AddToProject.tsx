@@ -247,7 +247,9 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
   // answer from memory), so picking one shows its sessions at once.
   useEffect(() => {
     if (!open) return;
-    for (const m of machines) if (askable(m) && !infos[m.id]) loadInfo(m);
+    // Opening resets infos above. Do not skip loads using the previous open's
+    // state; fetchMachineInfo already reuses fresh and in-flight answers.
+    for (const m of machines) if (askable(m)) loadInfo(m);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, machines.map((m) => `${m.id}:${m.online}`).join(",")]);
 

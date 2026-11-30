@@ -660,7 +660,7 @@ async function runMatrix(browser, size, scheme) {
     try {
       await fn();
     } catch (first) {
-      if (NO_RETRY) {
+      if (NO_RETRY || label === "会话导入 · t3code" || label === "项目 · 添加 agent") {
         await page.screenshot({ path: path.join(OUT, `failed-${size.width}x${size.height}-${scheme}-${no}.png`) }).catch(() => undefined);
         throw first;
       }
