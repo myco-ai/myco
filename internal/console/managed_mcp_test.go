@@ -46,6 +46,54 @@ func TestManagedMCPDefinitionsThroughApp(t *testing.T) {
 	if err := json.Unmarshal(raw, &settings); err != nil || code != http.StatusOK || settings["tracker"].IsEnabled() {
 		t.Fatalf("get project MCP: %d %v %s", code, err, raw)
 	}
+	code, _, raw = r.do(http.MethodDelete, base+"/mcp/servers/tracker", nil)
+	if code != http.StatusNoContent {
+		t.Fatalf("delete MCP definition: %d %s", code, raw)
+	}
+	_, _, raw = r.do(http.MethodGet, base+"/mcp/servers", nil)
+	if err := json.Unmarshal(raw, &defs); err != nil || len(defs.Servers) != 0 {
+		t.Fatalf("deleted definition remains: %v %s", err, raw)
+	}
+}
+
+func TestManagedMCPDeletePreservesHubErrors(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusNotFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			calls := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.Method == http.MethodGet && req.URL.Path == "/v1/console/me" {
+					json.NewEncoder(w).Encode(api.Whoami{})
+					return
+				}
+				calls++
+				if req.Method != http.MethodDelete || req.URL.Path != "/v1/mcp/servers/tracker" || req.Header.Get("Authorization") != "Bearer myco_console_test" {
+					t.Error("delete was not forwarded with the selected member's credentials")
+				}
+				code := "not_found"
+				if status == http.StatusForbidden {
+					code = "permission_denied"
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				json.NewEncoder(w).Encode(map[string]any{"error": code, "message": "Hub refused deletion", "retryable": false})
+			}))
+			t.Cleanup(upstream.Close)
+			r := newRig(t)
+			h, err := console.NewStore(r.store).Add("Test", upstream.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.secrets.m[h.ID] = "myco_console_test"
+			got, body, raw := r.do(http.MethodDelete, "/app/hubs/"+h.ID+"/mcp/servers/tracker", nil)
+			wantCode := "not_found"
+			if status == http.StatusForbidden {
+				wantCode = "permission_denied"
+			}
+			if got != status || body["error"] != wantCode || body["message"] != "Hub refused deletion" || calls != 1 {
+				t.Fatalf("Hub error changed: %d %s (calls: %d)", got, raw, calls)
+			}
+		})
+	}
 }
 
 func TestManagedMCPUnsupportedHubReturns404(t *testing.T) {

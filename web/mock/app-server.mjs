@@ -2051,7 +2051,7 @@ function whoami(h) {
   // (MOCK_CLOUD_JOIN: the workspace you just started is yours too)
   if (h.id !== "hub_studio" && !(SHOWCASE && h.id === "hub_home") && !(process.env.MOCK_CLOUD_JOIN && h.id.startsWith("hub_local"))) return undefined;
   const m = people.find((p) => p.id === "mem_" + meName);
-  return { member: m, can_manage: m.role !== "member", device: devices[0] };
+  return { member: h.connectorReadOnly ? { ...m, role: "member" } : m, can_manage: !h.connectorReadOnly && m.role !== "member", device: devices[0] };
 }
 
 function appOverview() {
@@ -2182,6 +2182,25 @@ const server = http.createServer(async (req, res) => {
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const method = req.method || "GET";
   console.error(`${method} ${url.pathname}`);
+
+  // Connector-only scenes for the UI smoke. Never changes a real workspace.
+  if (parts.join("/") === "app/mock/connectors" && method === "POST") {
+    const body = (await readBody(req)) || {};
+    const hub = state.hubs.find((h) => h.id === "hub_studio") || state.hubs[0];
+    if (!hub) return fail(res, 404, "not_found", "No mock workspace");
+    if (body.reset) delete hub.mcp;
+    if (typeof body.readOnly === "boolean") hub.connectorReadOnly = body.readOnly;
+    if (typeof body.old === "boolean") hub.connectorOld = body.old;
+    if (typeof body.deleteOld === "boolean") hub.connectorDeleteOld = body.deleteOld;
+    if (body.offline === true && !hub.connectorOnlineBefore) {
+      hub.connectorOnlineBefore = Object.fromEntries((hub.machines || []).map((m) => [m.id, m.online]));
+      for (const m of hub.machines || []) m.online = false;
+    } else if (body.offline === false && hub.connectorOnlineBefore) {
+      for (const m of hub.machines || []) m.online = hub.connectorOnlineBefore[m.id] ?? m.online;
+      delete hub.connectorOnlineBefore;
+    }
+    return send(res, 200, { ok: true });
+  }
 
   // The public one-time exchange used by `myco join` in another session.
   // These tokens and credentials are mock-only; never call a real hub here.
@@ -4498,21 +4517,31 @@ const server = http.createServer(async (req, res) => {
     const projectMcp = parts[3] === "projects" && parts[5] === "mcp";
     const machineMcp = parts[3] === "machines" && parts[5] === "mcp";
     if (workspaceMcp || projectMcp || machineMcp) {
-      if (process.env.MOCK_OLD_HUB || hub.id !== "hub_studio") return fail(res, 404, "not_found", "No MCP routes");
+      if (process.env.MOCK_OLD_HUB || hub.connectorOld || hub.id !== "hub_studio" && !SHOWCASE) return fail(res, 404, "not_found", "No MCP routes");
       hub.mcp ||= {
         servers: [
           { name: "linear", title: "Linear", transport: "http", url: "https://mcp.linear.app/mcp", auth: "oauth", enabled: true, preset: "linear" },
           { name: "github", title: "GitHub", transport: "http", url: "https://api.githubcopilot.com/mcp/", auth: "header", header: "Authorization", enabled: true, preset: "github" },
+          { name: "notion", title: "Notion", transport: "http", url: "https://mcp.notion.com/mcp", auth: "oauth", enabled: true, preset: "notion" },
+          { name: "sentry", title: "Sentry", transport: "http", url: "https://mcp.sentry.dev/mcp", auth: "oauth", enabled: false, preset: "sentry" },
+          { name: "archive", title: "Archive", transport: "http", url: "https://archive.example.com/mcp", auth: "none", enabled: true },
         ],
         status: {
-          m_studio: { linear: "ok", github: "needs_key" },
-          m_office: { linear: "needs_sign_in", github: "expired" },
+          m_studio: { linear: "ok", github: "needs_key", notion: "ok", archive: "unreachable" },
+          m_office: { linear: "ok", github: "needs_key", notion: "expired", archive: "unreachable" },
+          m_delete: { linear: "ok", github: "ok", notion: "ok", archive: "unreachable" },
         },
-        projects: {},
+        projects: { website: { notion: { enabled: false } } },
       };
       const mcp = hub.mcp;
       const workspace = { servers: mcp.servers };
       if (workspaceMcp) {
+        if (method === "DELETE" && parts[5]) {
+          if (hub.connectorDeleteOld) return fail(res, 404, "not_found", "No delete route");
+          if (!whoami(hub)?.can_manage) return fail(res, 403, "permission_denied", "Cannot manage connectors");
+          mcp.servers = mcp.servers.filter((server) => server.name !== parts[5]);
+          return send(res, 204);
+        }
         if (method === "GET") return send(res, 200, workspace);
         if (method === "PUT") {
           if (!whoami(hub)?.can_manage) return fail(res, 403, "permission_denied", "Cannot manage MCP servers");
@@ -4546,6 +4575,10 @@ const server = http.createServer(async (req, res) => {
             if (!body.client_secret && !body.header_value && !Object.keys(body.env_values || {}).length) return fail(res, 400, "invalid_argument", "A key is required");
             statuses[body.name] = body.client_secret ? "needs_sign_in" : "ok";
             return send(res, 200, null);
+          }
+          if (body.action === "logout") {
+            statuses[body.name] = mcp.servers.find((s) => s.name === body.name)?.auth === "oauth" ? "needs_sign_in" : "needs_key";
+            return send(res, 200, { name: body.name, status: statuses[body.name] });
           }
           if (body.action === "status") return send(res, 200, { name: body.name, status: statuses[body.name] || "unreachable" });
           if (body.action === "login") return send(res, 200, {

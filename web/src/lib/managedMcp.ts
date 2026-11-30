@@ -28,7 +28,7 @@ export interface McpMachineStatus { machine: string; servers: McpConnection[] }
 export interface McpAction {
   name: string;
   project?: string;
-  action: "login" | "complete" | "test" | "status";
+  action: "login" | "complete" | "logout" | "test" | "status";
   flow_id?: string;
   redirect?: string;
 }

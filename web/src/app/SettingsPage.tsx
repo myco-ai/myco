@@ -1,4 +1,3 @@
-import { ManagedMcp } from "@/app/ManagedMcp";
 import { ConversationImportSetting } from "@/app/ConversationImport";
 import { voiceModelPresets, voicePresetForURL, applyVoicePreset } from "@/lib/voice-presets";
 import { ConnectAccess } from "@/app/ConnectAccess";
@@ -195,7 +194,7 @@ const SECTIONS: { key: Section; label: string; icon: typeof Server }[] = [
   { key: "agents", get label() { return L("本机 agent", "Agents"); }, icon: Bot },
   { key: "members", get label() { return L("成员", "People"); }, icon: Users },
   { key: "providers", get label() { return L("模型供应商", "Model providers"); }, icon: KeyRound },
-  { key: "mcp", get label() { return L("工具（MCP）", "Tools (MCP)"); }, icon: Plug },
+  { key: "mcp", get label() { return L("连接器", "Connectors"); }, icon: Plug },
   { key: "storage", get label() { return L("项目文件", "Project files"); }, icon: HardDrive },
   { key: "audit", get label() { return L("审计", "Audit"); }, icon: ScrollText },
   { key: "appearance", get label() { return L("外观", "Appearance"); }, icon: Palette },
@@ -211,7 +210,7 @@ const SECTIONS: { key: Section; label: string; icon: typeof Server }[] = [
  *  workspace (shared with the others in it), and About. */
 const GROUPS: { title: () => string; keys: Section[] }[] = [
   { title: () => L("这台电脑", "This computer"), keys: ["appearance", "voice", "translate", "network", "apps", "agents"] },
-  { title: () => L("工作区", "Workspace"), keys: ["hubs", "members", "providers", "mcp", "storage", "audit"] },
+  { title: () => L("工作区", "Workspace"), keys: ["hubs", "members", "providers", "storage", "audit"] },
   { title: () => "", keys: ["shortcuts", "about"] },
 ];
 
@@ -254,7 +253,7 @@ const FINDABLE: { section: Section; key?: string; title: () => string; words: st
   { section: "agents", key: "conversation-import", title: () => L("导入已有会话", "Import existing conversations"), words: "导入 会话 迁移 t3code orca import conversations migration" },
   { section: "hubs", title: () => L("工作区", "Workspaces"), words: "工作区 服务器 连接 加入 新建 停止 公网 cloudflare tailscale workspace hub server" },
   { section: "members", title: () => L("成员", "People"), words: "成员 邀请 角色 管理员 权限 people invite role admin member" },
-  { section: "mcp", title: () => L("工具（MCP）", "Tools (MCP)"), words: "工具 登录 密钥 tools mcp OAuth" },
+  { section: "mcp", title: () => L("连接器", "Connectors"), words: "连接器 工具（MCP） Tools (MCP) 登录 密钥 connectors tools mcp OAuth" },
   { section: "storage", title: () => L("项目文件", "Project files"), words: "项目文件 额度 文件数 空间 容量 上下文文档 附件 project files quota storage space capacity attachments" },
   { section: "providers", title: () => L("模型供应商", "Model providers"), words: "模型供应商 服务商 供应商 密钥 key minimax deepseek kimi opencode 智谱 通义 豆包 openrouter model provider api key" },
   { section: "audit", title: () => L("审计", "Audit"), words: "审计 日志 记录 操作 audit log" },
@@ -330,7 +329,7 @@ const TUNNELS: { key: LocalTunnel; title: string; desc: string; needsDomain?: bo
 type TunnelChoice = 0 | 1 | 2;
 
 /** Settings: hubs (including the local one), appearance and about. */
-export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, textSize, onTextSize, langChoice, onLangChoice, refreshKey, sectionRequest, onRefresh, onRemoved, onAddHub, titleId }: {
+export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, textSize, onTextSize, langChoice, onLangChoice, refreshKey, sectionRequest, onRefresh, onRemoved, onAddHub, titleId, onOpenConnectors }: {
   hubs: Hub[];
   hubsOv?: HubOverview[];
   activeHubId?: string;
@@ -351,6 +350,7 @@ export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, 
   onAddHub: () => void;
   /** in a dialog: the title at the top of the nav (labels the dialog) */
   titleId?: string;
+  onOpenConnectors: () => void;
 }) {
   const simple = useSimpleMode();
   const [uiStyle, setUiStyle] = useUiStyle();
@@ -419,6 +419,7 @@ export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, 
     return () => window.removeEventListener("keydown", on);
   }, []);
   // (one asked for by name stays: the 上手清单 opens 工作区 in 简单模式 too)
+  useEffect(() => { if (section === "mcp") onOpenConnectors(); }, [section, onOpenConnectors]);
   useEffect(() => { if (simple && SIMPLE_HIDDEN.includes(section) && section !== askedFor.current) setSection("agents"); }, [simple, section]);
   // After a language remount, the request that was already handled must not
   // pull the page back to the Hub section.
@@ -866,11 +867,6 @@ export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, 
           return managed.length
             ? managed.map((h) => <ProjectStorageSettings key={h.id} hub={h} />)
             : <div className="app-empty-note">{L("你不是任何工作区的所有者或管理员，这里没有能改的。", "You don't own or administer a workspace, so there is nothing to change here.")}</div>;
-        })()}
-        {section === "mcp" && (() => {
-          const selected = activeHubId ? hubsOv?.find((hub) => hub.id === activeHubId) : hubsOv?.[0];
-          return selected ? <ManagedMcp key={selected.id} hub={selected} localNodes={local?.machine_nodes} /> :
-            <div className="app-empty-note">{L("请先连接工作区。", "Connect to a workspace first.")}</div>;
         })()}
         {section === "providers" && <ModelProvidersSection hubsOv={hubsOv} onRefresh={onRefresh} onOpenWorkspaces={() => setSection("hubs")} />}
       </div>

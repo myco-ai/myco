@@ -318,6 +318,10 @@ function watchPage(page, size, scheme) {
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
     // Only the Orca unsupported-source fixture deliberately returns this 400.
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
+    // On purpose: 连接器 removes a connector from an older Hub (404, the App
+    // offers an upgrade), and turns every computer off (the VPS cannot say what it has).
+    if (r.step?.startsWith("连接器") && msg.text().includes("404") && /\/mcp\/servers\/paste-demo:\d/.test(where)) return;
+    if (r.step?.startsWith("连接器") && msg.text().includes("409") && /\/machines\/m_vps\/info:\d/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
   page.on("pageerror", (err) => {
@@ -3323,7 +3327,7 @@ async function runMatrix(browser, size, scheme) {
       // Automations and apps are rows on top, like the rows below, with an icon.
       const tops = await page.evaluate(() => [...document.querySelectorAll(".sp-nav-autos .sp-nav-top")].map((e) => ({ text: (e.querySelector(".app-nav-label")?.textContent || "").trim(), icon: !!e.querySelector("svg"), size: getComputedStyle(e).fontSize })));
       const row = await page.evaluate(() => getComputedStyle(document.querySelector(".sp-nav-projects .app-nav-item")).fontSize);
-      if (tops.map((t) => t.text).join("|") !== "自动化|工作流|应用|电脑" || tops.some((t) => !t.icon || t.size !== row)) throw new Error(`顶上应是带图标的「自动化」「工作流」「应用」「电脑」四行，和项目一样大（用量在左下角的工作区菜单里）：${JSON.stringify(tops)} ${row}`);
+      if (tops.map((t) => t.text).join("|") !== "自动化|工作流|应用|连接器|电脑" || tops.some((t) => !t.icon || t.size !== row)) throw new Error(`顶上应是带图标的「自动化」「工作流」「应用」「连接器」「电脑」五行，和项目一样大（用量在左下角的工作区菜单里）：${JSON.stringify(tops)} ${row}`);
       if (new Set(heads.map((h) => h.size)).size !== 1 || heads.some((h) => h.icon)) throw new Error(`边栏标题字号应一致、不带图标：${JSON.stringify(heads)}`);
       // Projects fold, and stay folded.
       await clickVisible(page, page.locator(".sp-nav-projects .sp-nav-fold"));
@@ -6528,97 +6532,134 @@ async function runMatrix(browser, size, scheme) {
       await clear();
     });
 
-    await step("设置 · MCP 工具", async () => {
-      await go(page, "设置", narrow);
-      await clickVisible(page, page.getByRole("tab", { name: "工具（MCP）" }));
-      const panel = page.getByTestId("managed-mcp");
-      await panel.waitFor({ timeout: 10_000 });
-      const linear = panel.getByTestId("mcp-server-linear");
-      const local = linear.getByTestId("mcp-machine-m_studio");
-      const remote = linear.getByTestId("mcp-machine-m_office");
-      await local.getByText("已连接").waitFor();
-      await remote.getByText("需要登录").waitFor();
-      await shot(page, size, scheme, "settings-mcp");
-      await clickVisible(page, remote.getByRole("button", { name: "登录" }));
-      const signin = page.getByRole("dialog", { name: "登录 MCP 服务" });
-      await clickVisible(page, signin.getByRole("button", { name: "打开浏览器", exact: true }));
-      const callback = signin.getByRole("textbox", { name: "完整回调地址" });
-      await callback.waitFor({ timeout: 10_000 });
-      await shot(page, size, scheme, "settings-mcp-callback");
-      await callback.fill("http://127.0.0.1:8787/oauth/callback?code=demo&state=demo");
-      await clickVisible(page, signin.getByRole("button", { name: "完成登录" }));
-      await remote.getByText("已连接").waitFor();
-      await clickVisible(page, remote.getByRole("button", { name: "测试" }));
-      await panel.getByRole("status").getByText(/11/).waitFor();
-      const githubRemote = panel.getByTestId("mcp-server-github").getByTestId("mcp-machine-m_office");
-      await clickVisible(page, githubRemote.getByRole("button", { name: "填写密钥" }));
-      const remoteKey = page.getByRole("dialog", { name: "填写密钥" });
-      await remoteKey.getByText(/myco mcp login github --file -/).waitFor();
-      if (await remoteKey.locator("input").count()) throw new Error("远程电脑不应显示密钥输入框");
-      await remoteKey.getByRole("button", { name: "取消" }).click();
-      const github = panel.getByTestId("mcp-server-github").getByTestId("mcp-machine-m_studio");
-      await clickVisible(page, github.getByRole("button", { name: "填写密钥" }));
-      const key = page.getByRole("dialog", { name: "填写密钥" });
-      await key.getByLabel("Authorization").fill("Bearer demo-only");
-      await clickVisible(page, key.getByRole("button", { name: "保存", exact: true }));
-      await github.getByText("已连接").waitFor();
-      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
-      const add = page.getByRole("dialog", { name: "添加工具" });
-      await add.getByLabel("预设").selectOption("figma-desktop");
-      await add.getByText("http://127.0.0.1:3845/mcp", { exact: true }).waitFor();
-      await add.getByText(/Dev Mode.*启用桌面 MCP 服务器/).waitFor();
-      await shot(page, size, scheme, "settings-mcp-figma");
-      const savedPreset = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/mcp/servers"));
-      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
-      const { url, transport, auth } = (await savedPreset).postDataJSON();
-      if (url !== "http://127.0.0.1:3845/mcp" || transport !== "http" || auth !== "none") {
-        throw new Error("Figma 桌面预设应保存本机 HTTP 地址，无需认证");
+    await step("连接器 · 列表、详情、登录和粘贴", async () => {
+      const fixture = async (body) => {
+        const response = await fetch(`http://${HOST}:${mockPort()}/app/mock/connectors`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!response.ok) throw new Error("connector fixture failed");
+      };
+      const openList = async () => {
+        await go(page, "连接器", narrow);
+        await page.getByTestId("connectors-page").waitFor({ timeout: 10_000 });
+      };
+      const open = async (name) => clickVisible(page, page.getByTestId(`connector-${name}`).locator(".connector-open"));
+      const computer = (name) => page.getByTestId("connector-computers").locator(".connector-row", { hasText: name });
+      try {
+        await fixture({ reset: true, offline: false, readOnly: false, old: false, deleteOld: false });
+        await openList();
+        await page.getByTestId("connector-linear").locator('[data-status="ok"]').waitFor();
+        await page.getByTestId("connector-notion").locator('[data-status="expired"]').waitFor();
+        await page.getByTestId("connector-sentry").locator('[data-status="disabled"]').waitFor();
+        await page.getByTestId("connector-archive").locator('[data-status="unreachable"]').waitFor();
+        if (await page.getByTestId("connectors-page").locator(".app-btn-primary").count() !== 1) throw new Error("list must have only one solid action");
+        await shot(page, size, scheme, "connectors-list");
+        await sidebar(page, true);
+        await page.locator(".sp-nav-connectors[aria-current=page]").waitFor();
+        await shot(page, size, scheme, "connectors-sidebar");
+        if (narrow) await sidebar(page, false);
+        await open("notion");
+        await computer("Office PC").getByText("授权已过期").waitFor();
+        if (!(await page.getByTestId("connector-computers").locator(".connector-row").first().innerText()).includes("这台电脑")) throw new Error("this computer must be first");
+        await page.locator(".connector-projects").getByText("官网改版", { exact: true }).waitFor();
+        await shot(page, size, scheme, "connectors-detail");
+        await clickVisible(page, computer("Office PC").getByRole("button", { name: "重新登录", exact: true }));
+        const signin = page.getByRole("dialog", { name: "登录连接器" });
+        await clickVisible(page, signin.getByRole("button", { name: "打开浏览器", exact: true }));
+        await signin.getByRole("textbox", { name: "完整回调地址" }).fill("http://127.0.0.1:8787/oauth/callback?code=demo&state=demo");
+        await clickVisible(page, signin.getByRole("button", { name: "完成登录" }));
+        await computer("Office PC").getByText("已连接", { exact: true }).waitFor();
+        await clickVisible(page, computer("Office PC").getByRole("button", { name: "更多", exact: true }));
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "测试", exact: true }));
+        await computer("Office PC").getByText(/11 个工具/).waitFor();
+        await navBackClick(page);
+        await open("github");
+        await clickVisible(page, computer("Office PC").getByRole("button", { name: "填写密钥" }));
+        const key = page.getByRole("dialog", { name: "填写密钥" });
+        await key.getByText(/myco mcp login github --file -/).waitFor();
+        if (await key.locator("input").count()) throw new Error("a remote key must not be collected here");
+        await clickVisible(page, key.getByRole("button", { name: "取消", exact: true }));
+        await clickVisible(page, computer("Studio Mac").getByRole("button", { name: "填写密钥" }));
+        await key.getByLabel("Authorization").fill("Bearer fixture-only");
+        await clickVisible(page, key.getByRole("button", { name: "保存", exact: true }));
+        await computer("Studio Mac").getByText("已连接", { exact: true }).waitFor();
+        const logout = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/machines/m_studio/mcp") && r.postDataJSON()?.action === "logout");
+        await clickVisible(page, page.getByRole("button", { name: "断开这台电脑", exact: true }));
+        await logout;
+        await computer("Studio Mac").getByText("需要密钥", { exact: true }).waitFor();
+        await navBackClick(page);
+        const catalog = page.locator(".connector-catalog");
+        const figmaRequest = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/mcp/servers"));
+        await clickVisible(page, catalog.locator(".connector-preset", { hasText: "Figma" }).getByRole("button", { name: "连接", exact: true }));
+        const figma = (await figmaRequest).postDataJSON();
+        if (figma.url !== "http://127.0.0.1:3845/mcp" || figma.auth !== "none") throw new Error("Figma must keep its loopback preset");
+        await page.getByTestId("connector-figma-desktop").waitFor();
+        await clickVisible(page, catalog.locator(".connector-preset", { hasText: "Slack" }).getByRole("button", { name: "连接", exact: true }));
+        const add = page.getByRole("dialog", { name: "添加连接器" });
+        if (await add.locator('input[type="password"]').count()) throw new Error("a definition must not collect client secrets");
+        await add.getByLabel("OAuth 客户端 ID").fill("mock-client");
+        await add.getByLabel("OAuth 回调地址").fill("https://example.com/oauth/callback");
+        await clickVisible(page, add.getByRole("button", { name: "连接", exact: true }));
+        await add.getByRole("alert").getByText(/本机 HTTP 回调地址/).waitFor();
+        await add.getByLabel("OAuth 回调地址").fill("http://127.0.0.1:8787/oauth/callback");
+        const slackRequest = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/mcp/servers"));
+        await clickVisible(page, add.getByRole("button", { name: "连接", exact: true }));
+        const slack = (await slackRequest).postDataJSON();
+        if (slack.client_id !== "mock-client" || !slack.client_secret_required || slack.oauth_scopes.join(" ") !== "search:read.public" || "client_secret" in slack) throw new Error("Slack must save only public OAuth settings");
+        // Creating a preset goes straight to this computer's key/sign-in dialog.
+        await key.getByLabel("OAuth 客户端密钥").fill("fixture-only-secret");
+        const secretRequest = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/machines/m_studio/mcp/key"));
+        await clickVisible(page, key.getByRole("button", { name: "保存", exact: true }));
+        const secret = (await secretRequest).postDataJSON();
+        if (secret.name !== "slack" || secret.client_secret !== "fixture-only-secret") throw new Error("the key must go only to the local credential handler");
+        await key.waitFor({ state: "hidden" });
+        await clickVisible(page, page.getByRole("button", { name: "粘贴添加", exact: true }));
+        const paste = page.getByTestId("connector-paste");
+        await paste.getByRole("textbox", { name: "地址、命令或 JSON" }).fill("https://mcp.atlassian.com/v2/mcp");
+        await paste.getByText(/识别为 Atlassian/).waitFor();
+        await shot(page, size, scheme, "connectors-paste");
+        await paste.getByRole("textbox", { name: "地址、命令或 JSON" }).fill('claude mcp add --transport http -H "Authorization: fixture-never-save" paste-demo https://paste.example.com/mcp');
+        await paste.getByText(/添加后在每台电脑上填写密钥/).waitFor();
+        await clickVisible(page, paste.getByRole("button", { name: "连接", exact: true }));
+        const pastedRequest = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/mcp/servers"));
+        await clickVisible(page, paste.getByRole("button", { name: "连接", exact: true }));
+        const pasted = (await pastedRequest).postDataJSON();
+        if (JSON.stringify(pasted).includes("fixture-never-save") || pasted.header !== "Authorization" || pasted.auth !== "header") throw new Error("pasted values must never enter a definition");
+        await key.waitFor();
+        await clickVisible(page, key.getByRole("button", { name: "取消", exact: true }));
+        await open("paste-demo");
+        await fixture({ deleteOld: true });
+        await clickVisible(page, page.getByRole("button", { name: "从工作区移除", exact: true }));
+        const removal = page.getByRole("dialog", { name: "从工作区移除连接器？" });
+        await clickVisible(page, removal.getByRole("button", { name: "移除", exact: true }));
+        await removal.getByText("这个工作区需要升级才能使用连接器。", { exact: true }).waitFor();
+        await fixture({ deleteOld: false });
+        await clickVisible(page, removal.getByRole("button", { name: "移除", exact: true }));
+        await removal.waitFor({ state: "hidden" });
+        await page.getByTestId("connector-paste-demo").waitFor({ state: "hidden" });
+        await fixture({ offline: true });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        // Let the App render first: toggling the sidebar before it exists would hide it.
+        await page.locator(".app-shell").waitFor();
+        await settle(page);
+        await openList();
+        await page.getByTestId("connector-linear").getByText("电脑离线", { exact: true }).first().waitFor();
+        if (await page.getByTestId("connector-linear").getByRole("button", { name: /登录|填写密钥/ }).count()) throw new Error("offline computers must not offer auth actions");
+        await fixture({ offline: false, reset: true, readOnly: true });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        // Let the App render first: toggling the sidebar before it exists would hide it.
+        await page.locator(".app-shell").waitFor();
+        await settle(page);
+        await openList();
+        const adminOnly = page.locator(".connector-catalog").getByRole("button", { name: "请管理员添加" });
+        await adminOnly.first().waitFor();
+        for (const b of await adminOnly.all()) if (await b.isEnabled()) throw new Error("non-admin catalog entries must stay visible and disabled");
+      } finally {
+        await fixture({ reset: true, offline: false, readOnly: false, old: false, deleteOld: false });
+        await page.keyboard.press("Escape").catch(() => undefined);
+        await page.reload({ waitUntil: "domcontentloaded" });
       }
-      const figma = panel.getByTestId("mcp-server-figma-desktop").getByTestId("mcp-machine-m_studio");
-      await figma.getByRole("button", { name: "测试", exact: true }).waitFor();
-      if (await figma.getByRole("button", { name: /登录|填写密钥/ }).count()) throw new Error("Figma 桌面服务不应要求登录或密钥");
-      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
-      await add.getByLabel("预设").selectOption("slack");
-      const callbackURL = "http://127.0.0.1:8787/oauth/callback";
-      const scopes = add.getByLabel("OAuth 权限范围（以空格分隔）");
-      if (await scopes.inputValue() !== "search:read.public" || await add.locator('input[type="password"]').count()) {
-        throw new Error("Slack 预设应预填最小读取权限，定义表单不应收集客户端密钥");
-      }
-      await shot(page, size, scheme, "settings-mcp-slack");
-      await add.getByLabel("OAuth 客户端 ID").fill("mock-client");
-      await add.getByLabel("OAuth 回调地址").fill("https://example.com/oauth/callback");
-      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
-      await add.getByRole("alert").getByText(/本机 HTTP 回调地址/).waitFor();
-      await add.getByLabel("OAuth 回调地址").fill(callbackURL);
-      const savedSlack = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/mcp/servers"));
-      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
-      const slack = (await savedSlack).postDataJSON();
-      if (slack.url !== "https://mcp.slack.com/mcp" || slack.transport !== "http" || slack.auth !== "oauth" ||
-          slack.client_id !== "mock-client" || !slack.client_id_required || !slack.client_secret_required ||
-          slack.oauth_redirect_uri !== callbackURL || slack.oauth_scopes.join(" ") !== "search:read.public" ||
-          "client_secret" in slack) throw new Error("Slack 预设应只保存公开 OAuth 配置");
-      const slackServer = panel.getByTestId("mcp-server-slack");
-      const slackRemote = slackServer.getByTestId("mcp-machine-m_office");
-      await clickVisible(page, slackRemote.getByRole("button", { name: "填写密钥" }));
-      await remoteKey.getByText(/myco mcp login slack --file -/).waitFor();
-      if (await remoteKey.locator("input").count()) throw new Error("不应在当前电脑填写远程 OAuth 客户端密钥");
-      await remoteKey.getByRole("button", { name: "取消" }).click();
-      const slackLocal = slackServer.getByTestId("mcp-machine-m_studio");
-      await slackLocal.getByText("需要密钥").waitFor();
-      await clickVisible(page, slackLocal.getByRole("button", { name: "填写密钥" }));
-      const secret = "fixture-only-secret";
-      await key.getByLabel("OAuth 客户端密钥").fill(secret);
-      const localSecret = page.waitForRequest((req) => req.method() === "POST" && req.url().includes("/machines/m_studio/mcp"));
-      await clickVisible(page, key.getByRole("button", { name: "保存", exact: true }));
-      const write = await localSecret;
-      const input = write.postDataJSON();
-      if (!write.url().endsWith("/mcp/key") || input.client_secret !== secret || input.name !== "slack" ||
-          "header_value" in input || "env_values" in input) throw new Error("客户端密钥只能发给本机密钥接口");
-      await slackLocal.getByText("需要登录").waitFor();
-      await page.getByRole("button", { name: "关闭设置" }).click();
     });
 
-    await step("项目设置 · MCP 工具", async () => {
+    await step("项目设置 · 连接器", async () => {
       await go(page, "官网改版", narrow);
       await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
       await clickVisible(page, page.locator(".app-page").getByRole("button", { name: "项目设置" }));
@@ -6627,11 +6668,11 @@ async function runMatrix(browser, size, scheme) {
       const linear = panel.getByRole("switch", { name: "Linear" });
       await clickVisible(page, linear);
       await panel.getByRole("switch", { name: "Linear", checked: false }).waitFor();
-      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
-      const add = page.getByRole("dialog", { name: "添加工具" });
+      await clickVisible(page, panel.getByRole("button", { name: "添加连接器" }));
+      const add = page.getByRole("dialog", { name: "添加连接器" });
       await add.getByLabel("服务名称").fill("docs-tool");
       await add.getByLabel("服务地址").fill("https://tools.example.com/mcp");
-      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      await clickVisible(page, add.getByRole("button", { name: "连接", exact: true }));
       await panel.getByTestId("mcp-server-docs-tool").getByText("仅此项目").waitFor();
       await page.keyboard.press("Escape");
       await settings.waitFor({ state: "hidden" });
@@ -7744,16 +7785,16 @@ async function runMatrix(browser, size, scheme) {
       await card.scrollIntoViewIfNeeded(); await card.click();
       await page.locator(".ms").waitFor({ timeout: 10000 });
       await clickVisible(page, page.locator(".ms .ms-fold"));
-      const toggle = page.locator('.ms [role="switch"][aria-label="允许 MCP 工具"]');
+      const toggle = page.locator('.ms [role="switch"][aria-label="允许使用连接器"]');
       await toggle.waitFor({ timeout: 5000 });
       if ((await toggle.getAttribute("aria-checked")) === "true") throw new Error("MCP 工具应默认关闭");
       await toggle.click();
-      await page.waitForFunction(() => document.querySelector('.ms [role="switch"][aria-label="允许 MCP 工具"]')?.getAttribute("aria-checked") === "true");
+      await page.waitForFunction(() => document.querySelector('.ms [role="switch"][aria-label="允许使用连接器"]')?.getAttribute("aria-checked") === "true");
       const enabled = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/run-settings`)).json();
       if (enabled.last?.agent !== "mcp-claude" || enabled.last.body.mcp_tools !== true) throw new Error("MCP 开关打开后未保存");
       if (size.width === 1200 && scheme === "light") await shot(page, size, scheme, "member-mcp-tools-on");
       await toggle.click();
-      await page.waitForFunction(() => document.querySelector('.ms [role="switch"][aria-label="允许 MCP 工具"]')?.getAttribute("aria-checked") === "false");
+      await page.waitForFunction(() => document.querySelector('.ms [role="switch"][aria-label="允许使用连接器"]')?.getAttribute("aria-checked") === "false");
       const disabled = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/run-settings`)).json();
       if (disabled.last?.body.mcp_tools !== false) throw new Error("MCP 开关关闭后未保存");
       await page.keyboard.press("Escape"); await page.locator(".ms").waitFor({ state: "hidden" });

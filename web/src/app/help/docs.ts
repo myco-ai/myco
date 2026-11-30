@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import zh_connectors from "./zh/connectors.md?raw";
+import en_connectors from "./en/connectors.md?raw";
 import zh_start from "./zh/start.md?raw";
 import en_start from "./en/start.md?raw";
 import zh_agents from "./zh/agents.md?raw";
@@ -48,7 +50,7 @@ import { L } from "@/lib/i18n";
  * as [text](#help/<id>).
  */
 
-export type HelpId = "start" | "public" | "proxy" | "agents" | "chat" | "projects" | "members" | "superagent" | "computers" | "terminals" | "automations" | "workflows" | "apps" | "workspaces" | "shortcuts" | "faq" | "voice" | "chat-apps" | "panes" | "community";
+export type HelpId = "start" | "public" | "proxy" | "agents" | "chat" | "projects" | "members" | "superagent" | "computers" | "terminals" | "automations" | "workflows" | "apps" | "connectors" | "workspaces" | "shortcuts" | "faq" | "voice" | "chat-apps" | "panes" | "community";
 
 type Doc = { id: HelpId; zh: string; en: string };
 const DOCS: Doc[] = [
@@ -63,6 +65,7 @@ const DOCS: Doc[] = [
   { id: "automations", zh: zh_automations, en: en_automations },
   { id: "workflows", zh: zh_workflows, en: en_workflows },
   { id: "apps", zh: zh_apps, en: en_apps },
+  { id: "connectors", zh: zh_connectors, en: en_connectors },
   { id: "workspaces", zh: zh_workspaces, en: en_workspaces },
   { id: "shortcuts", zh: zh_shortcuts, en: en_shortcuts },
   { id: "faq", zh: zh_faq, en: en_faq },
@@ -80,7 +83,7 @@ export const HELP_GROUPS: { title: () => string; ids: HelpId[] }[] = [
   { title: () => L("工作区和网络", "Workspaces and network"), ids: ["public", "proxy", "members"] },
   { title: () => L("一起干活", "Working together"), ids: ["projects", "superagent"] },
   { title: () => L("电脑和终端", "Computers and terminals"), ids: ["computers", "terminals"] },
-  { title: () => L("自动化", "Automation"), ids: ["automations", "workflows", "apps"] },
+  { title: () => L("自动化", "Automation"), ids: ["automations", "workflows", "apps", "connectors"] },
   { title: () => L("用得更顺手", "Getting more out of it"), ids: ["voice", "chat-apps", "panes", "shortcuts"] },
   { title: () => L("更多", "More"), ids: ["community", "faq"] },
 ];

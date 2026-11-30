@@ -97,7 +97,7 @@ function MoreRow({ open, total, what, onToggle }: { open: boolean; total: number
   );
 }
 
-export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMachineNodes, rows, now, onOpenNode, onNewNode, onChanged, onDeleted, onOpenConversation, onAllConversations, onNewConversation }: {
+export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMachineNodes, rows, now, onOpenNode, onNewNode, onChanged, onDeleted, onOpenConversation, onAllConversations, onNewConversation, onManageConnectors }: {
   target: ProjectRef;
   /** Changes when something outside the page changed the project. */
   reloadKey?: number;
@@ -114,6 +114,7 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
   onOpenConversation: (row: ConversationRow) => void;
   /** The conversations page, filtered to this project. */
   onAllConversations: () => void;
+  onManageConnectors: () => void;
   /** A new conversation in this project (with a member, when given). */
   onNewConversation: (agent?: string) => void;
 }) {
@@ -551,7 +552,7 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
           onClose={() => setDialog(null)}
           onDelete={(name) => void run(() => appApi.deleteProjectDoc(target.hubId, p.name, name))} />
       )}
-      <SettingsDialog open={dialog?.kind === "settings"} hub={hubOverview ?? hub} localMachineNodes={localMachineNodes} project={p} busy={busy} error={actionError} onClose={() => setDialog(null)}
+      <SettingsDialog onManageConnectors={onManageConnectors} open={dialog?.kind === "settings"} hub={hubOverview ?? hub} localMachineNodes={localMachineNodes} project={p} busy={busy} error={actionError} onClose={() => setDialog(null)}
         onVisibility={(visibility) => void run(() => appApi.updateProject(target.hubId, p.name, { visibility }), false)}
         onArchive={(archived) => void run(() => appApi.updateProject(target.hubId, p.name, { archived }), false)}
         onDelete={() => open({ kind: "delete" })} />
@@ -844,8 +845,9 @@ function FileDialog({ hubId, project, doc, busy, error, onClose, onDelete }: {
   );
 }
 
-function SettingsDialog({ open, hub, localMachineNodes, project, busy, error, onClose, onVisibility, onArchive, onDelete }: {
+function SettingsDialog({ open, hub, localMachineNodes, project, busy, error, onClose, onVisibility, onArchive, onDelete, onManageConnectors }: {
   open: boolean; hub?: HubOverview; localMachineNodes?: string[]; project: Project; busy: boolean; error: unknown; onClose: () => void;
+  onManageConnectors: () => void;
   onVisibility: (v: "members" | "team") => void; onArchive: (archived: boolean) => void; onDelete: () => void;
 }) {
   return (
@@ -860,7 +862,7 @@ function SettingsDialog({ open, hub, localMachineNodes, project, busy, error, on
           <span><b>{L("团队可见", "Team")}</b><small>{L("工作区上所有人都能看到，也能把自己的 agent 加进来", "Everyone on the hub sees it and can add their own nodes")}</small></span>
         </label>
       </div>
-      {open && hub && <ManagedMcp key={`${hub.id}/${project.name}`} hub={hub} project={project.name} localNodes={localMachineNodes} readOnly={project.archived} />}
+      {open && hub && <ManagedMcp key={`${hub.id}/${project.name}`} hub={hub} project={project.name} localNodes={localMachineNodes} readOnly={project.archived} onManage={() => { onClose(); onManageConnectors(); }} />}
       <ErrorText error={error} />
       <div className="app-modal-actions">
         <button type="button" className="app-btn app-btn-danger" onClick={onDelete} disabled={busy} style={{ marginRight: "auto" }}>{L("删除项目", "Delete")}</button>

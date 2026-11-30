@@ -14,7 +14,8 @@
     "test:quota": "node scripts/quota.test.mjs",
     "test:goal-text": "node scripts/goal-text.test.mjs",
     "test:preferences": "node scripts/preferences.test.mjs",
-    "test:i18n": "node scripts/i18n.test.mjs && node scripts/i18n-catalog.mjs --check"
+    "test:i18n": "node scripts/i18n.test.mjs && node scripts/i18n-catalog.mjs --check",
+    "test:connector-paste": "node scripts/connector-paste.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.2",

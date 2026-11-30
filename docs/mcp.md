@@ -1,5 +1,7 @@
 # Shared MCP tools
 
+In the App, MCP services are called **Connectors** (连接器), available between Apps and Computers in the sidebar.
+
 Configure a workspace's MCP definitions once. Each computer keeps its own credentials; agents using Claude Code, Codex or ACP receive the applicable tools on every turn, including continuations. Existing CLI configuration files are never changed.
 
 ## Definitions

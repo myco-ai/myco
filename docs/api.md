@@ -2343,6 +2343,13 @@ Names match `^[a-z][a-z0-9_-]{0,47}$`; `myco` is reserved. Up to 100 per scope.
   **only workspace owner/admin may add stdio definitions**, even in a project.
   A switch-only override `{ "enabled": false }` may also disable a workspace stdio service.
 
+The App proxies workspace deletion through
+`DELETE /app/hubs/{id}/mcp/servers/{server}` and returns 204 on success. It uses
+the selected member's console credentials; the Hub still enforces owner/admin
+permissions. Hub errors retain their HTTP status and structured code, including
+403 for insufficient permission and 404 for an unsupported older Hub. The App
+offers an upgrade for 404 instead of treating it as an unknown error.
+
 All mutations accept `?dry_run=true` (validate permissions/shape without writes/audit).
 Project reads use existing project visibility. Old Hubs return 404; GET clients treat
 404 as an empty configuration, while writes report the error. No credentials are stored

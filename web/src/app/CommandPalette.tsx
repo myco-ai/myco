@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { FolderKanban, MessageSquare, Monitor, Search, Settings, Users } from "lucide-react";
+import { FolderKanban, MessageSquare, Monitor, Plug, Search, Settings, Users } from "lucide-react";
 import { appApi, type HubOverview, type RecentItem } from "@/appapi";
 import type { Message } from "@/api";
 import type { AgentRow } from "@/app/types";
@@ -26,7 +26,7 @@ export type PaletteTarget =
   | { kind: "member"; row: AgentRow }
   | { kind: "project"; hubId: string; name: string }
   | { kind: "message"; row: AgentRow; message: string; find: string }
-  | { kind: "page"; page: "settings" | "members" | "computers" };
+  | { kind: "page"; page: "settings" | "members" | "computers" | "connectors" };
 
 type Result = { key: string; group: string; title: string; sub?: string; icon: React.ReactNode; target: PaletteTarget };
 
@@ -143,9 +143,10 @@ export function CommandPalette({ open, onOpenChange, rows, hubs, projects, now, 
         });
       }
     }
-    const pages: { page: "settings" | "members" | "computers"; title: string; icon: React.ReactNode; words: string }[] = [
+    const pages: { page: "settings" | "members" | "computers" | "connectors"; title: string; icon: React.ReactNode; words: string }[] = [
       { page: "settings", title: L("设置", "Settings"), icon: <Settings />, words: "设置 settings 偏好 外观 翻译 preferences" },
       { page: "members", title: L("所有会话", "All conversations"), icon: <Users />, words: "成员 members agents" },
+      { page: "connectors", title: L("连接器", "Connectors"), icon: <Plug />, words: "连接器 connectors mcp tools 外部服务" },
       { page: "computers", title: L("所有电脑", "All computers"), icon: <Monitor />, words: "电脑 computers workspaces machines" },
     ];
     for (const p of pages.filter((x) => hit(x.title, x.words))) {

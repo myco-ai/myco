@@ -800,6 +800,8 @@ export const appApi = {
     request<McpServers>("GET", mcpPath(hub), undefined, signal),
   putMcpServer: (hub: string, server: ManagedMcpServer) =>
     request<McpServers>("PUT", mcpPath(hub), server),
+  removeMcpServer: (hub: string, name: string) =>
+    request<void>("DELETE", `${mcpPath(hub)}/${enc(name)}`),
   projectMcp: (hub: string, project: string, signal?: AbortSignal) =>
     request<ProjectMcpSettings>("GET", mcpPath(hub, project), undefined, signal),
   putProjectMcp: (hub: string, project: string, settings: ProjectMcpSettings) =>

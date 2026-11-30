@@ -222,17 +222,17 @@ export function RunRows({ row, now, mayManage, onRefresh, part = "all" }: {
   const mcpFull = (access || rt?.access) === "full";
   const mcpRow = mcpAvailable && (
     <div className="app-kv has-help">
-      <span className="app-kv-label">{L("允许 MCP 工具", "Allow MCP tools")}</span>
+      <span className="app-kv-label">{L("允许使用连接器", "Allow connectors")}</span>
       <span className="app-kv-value">
-        <button type="button" role="switch" aria-checked={mcpFull || !!rs?.mcp_tools} aria-label={L("允许 MCP 工具", "Allow MCP tools")}
+        <button type="button" role="switch" aria-checked={mcpFull || !!rs?.mcp_tools} aria-label={L("允许使用连接器", "Allow connectors")}
           disabled={busy || old || mcpFull} className={cn("app-switch", (mcpFull || !!rs?.mcp_tools) && "is-on")}
           onClick={() => void save({ model, effort, access, mcp_tools: !rs?.mcp_tools })}>
           <span className="app-switch-knob" />
         </button>
       </span>
       <span className="app-kv-help">{mcpFull
-        ? L("完全权限下本来就全部放行。", "Full access already allows all tools.")
-        : L("打开后，这个 agent 在工作区权限下也能用它电脑上配置的 MCP 工具（它们能做的事不受文件夹限制）。默认关。", "When on, this agent may use MCP tools configured on its computer even with workspace access. Their actions are not limited to its folder. Off by default.")}</span>
+        ? L("完全权限下本来就全部放行。", "Full access already allows all connectors.")
+        : L("打开后，这个会话在工作区权限下也能用它电脑上配置的连接器（它们能做的事不受文件夹限制）。默认关。", "When on, this conversation may use connectors configured on its computer even with workspace access. Their actions are not limited to its folder. Off by default.")}</span>
     </div>
   );
 
@@ -656,10 +656,10 @@ export function AccessPill({ row, onRefresh, open: openProp, onOpenChange }: {
                   className={cn("run-pill-item", (shown === "full" || rs?.mcp_tools) && "is-on")}
                   disabled={busy || shown === "full"}
                   onClick={() => void saveMCP()}>
-                  <span>{L("允许 MCP 工具", "Allow MCP tools")}</span>
+                  <span>{L("允许使用连接器", "Allow connectors")}</span>
                   <span className="run-pill-sub">{shown === "full"
-                    ? L("完全权限下本来就全部放行", "Full access already allows all tools")
-                    : L("工作区权限下也能用；MCP 不受文件夹限制。默认关。", "Available with workspace access; MCP is not folder-limited. Off by default.")}</span>
+                    ? L("完全权限下本来就全部放行。", "Full access already allows all connectors.")
+                    : L("工作区权限下也能用；连接器不受文件夹限制。默认关。", "Available with workspace access; connectors are not folder-limited. Off by default.")}</span>
                 </button>}
                 {cap !== "full" && (
                   <div className="run-pill-note">

@@ -20,6 +20,13 @@ func (b *Backend) registerManagedMCP(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, out)
 	}))
+	mux.HandleFunc("DELETE /app/hubs/{id}/mcp/servers/{name}", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		if err := c.RemoveMCPServer(r.Context(), r.PathValue("name"), false); err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.HandleFunc("PUT /app/hubs/{id}/mcp/servers", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		var in api.MCPDefinition
 		if !decode(w, r, &in) {

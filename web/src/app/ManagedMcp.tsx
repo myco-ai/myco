@@ -7,23 +7,23 @@ import { machinesOfHub } from "@/app/nodes";
 import { E, L } from "@/lib/i18n";
 import { isLoopbackHostname, mcpPresets, mcpServiceURL, mcpOAuthCallbackURL, type ManagedMcpServer, type McpAuth, type McpActionResult, type McpConnection, type McpServers, type McpStatus, type McpTransport, type ProjectMcpSettings } from "@/lib/managedMcp";
 
-type Action = { kind: "login" | "key"; machine: Machine; server: ManagedMcpServer };
+export type McpConnectionAction = { kind: "login" | "key"; machine: Machine; server: ManagedMcpServer };
 const blank = (): ManagedMcpServer => ({ name: "", title: "", transport: "http", auth: "none", enabled: true });
 const isDefinition = (entry: ProjectMcpSettings[string]): entry is ManagedMcpServer => "transport" in entry;
 
-function ownsMcpMachine(viewer: HubOverview["me"], machine: Machine): boolean {
+export function ownsMcpMachine(viewer: HubOverview["me"], machine: Machine): boolean {
   const member = viewer?.member;
   return member
     ? machine.owner_id === member.id || (!machine.owner_id && member.role === "owner")
     : Boolean(viewer?.admin);
 }
 
-function statusOf(machine: Machine, server: ManagedMcpServer, statuses: McpConnection[]): McpStatus {
+export function statusOf(machine: Machine, server: ManagedMcpServer, statuses: McpConnection[]): McpStatus {
   if (!machine.online) return "unreachable";
   return statuses.find((entry) => entry.name === server.name)?.status ?? "unreachable";
 }
 
-function statusLabel(status: McpStatus): string {
+export function statusLabel(status: McpStatus): string {
   switch (status) {
     case "ok": return L("已连接", "Connected");
     case "needs_sign_in": return L("需要登录", "Needs sign-in");
@@ -33,18 +33,16 @@ function statusLabel(status: McpStatus): string {
   }
 }
 
-export function ManagedMcp({ hub, project, localNodes = [], readOnly = false }: {
-  hub: HubOverview; project?: string; localNodes?: string[]; readOnly?: boolean;
-}) {
+export function useManagedMcp(hub: HubOverview, project?: string, localNodes: string[] = []) {
   const [data, setData] = useState<McpServers>();
   const [settings, setSettings] = useState<ProjectMcpSettings>({});
   const [statuses, setStatuses] = useState<Record<string, McpConnection[]>>({});
+  const [tests, setTests] = useState<Record<string, McpActionResult>>({});
   const [generation, refresh] = useState(0);
   const [problem, setProblem] = useState<"old" | "load">();
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [action, setAction] = useState<Action>();
+  const [action, setAction] = useState<McpConnectionAction>();
   const manageWorkspace = Boolean(hub.me?.can_manage || hub.me?.admin);
   const machines = machinesOfHub(hub).filter((machine) =>
     !machine.legacy && machine.os !== "cloud" && (manageWorkspace || ownsMcpMachine(hub.me, machine)));
@@ -121,7 +119,7 @@ export function ManagedMcp({ hub, project, localNodes = [], readOnly = false }: 
       const entry = definition && isDefinition(definition) ? { ...definition, enabled } : { enabled };
       await setProjectEntry(server.name, entry);
     } catch {
-      setNotice(L("保存工具设置失败。", "Could not save tool settings."));
+      setNotice(L("保存连接器设置失败。", "Could not save connector settings."));
     } finally {
       setPending(false);
     }
@@ -133,6 +131,7 @@ export function ManagedMcp({ hub, project, localNodes = [], readOnly = false }: 
     try {
       const result = await appApi.machineMcpAction(hub.id, machine.id, { name: server.name, project, action: "test" });
       if (result.status !== "ok") throw new Error("MCP test failed");
+      setTests((previous) => ({ ...previous, [`${machine.id}/${server.name}`]: result }));
       const toolCount = result.tools_count ?? 0;
       const label = server.title || server.name;
       setNotice(L(E`${label} 已连接，可用工具 ${toolCount} 个。`, E`${label} connected. Tools available: ${toolCount}.`));
@@ -144,25 +143,33 @@ export function ManagedMcp({ hub, project, localNodes = [], readOnly = false }: 
     }
   }
 
-  if (problem === "old") return <div className="app-empty-note">{L("这个工作区需要升级才能使用工具（MCP）。", "This hub needs an upgrade to use Tools (MCP).")}</div>;
+  const projectServers = Object.values(settings).filter(isDefinition);
+  const servers = [...(data?.servers ?? []).filter((server) => !projectServers.some((entry) => entry.name === server.name)), ...projectServers];
+  return { data, settings, statuses, tests, generation, refresh, problem, notice, pending, action, setAction, manageWorkspace, machines, local, servers, projectServers, save, toggle, test };
+}
+
+export function ManagedMcp({ hub, project, localNodes = [], readOnly = false, onManage }: {
+  hub: HubOverview; project?: string; localNodes?: string[]; readOnly?: boolean; onManage?: () => void;
+}) {
+  const { data, statuses, problem, notice, pending, action, setAction, refresh, manageWorkspace, machines, local, servers, projectServers, settings, save, toggle, test } = useManagedMcp(hub, project, localNodes);
+  const [adding, setAdding] = useState(false);
+  if (problem === "old") return <div className="app-empty-note">{L("这个工作区需要升级才能使用连接器。", "This hub needs an upgrade to use Connectors.")}</div>;
   if (problem === "load") return <div className="app-setting-line">
-    <span role="alert">{L("无法读取工具设置。", "Could not load tool settings.")}</span>
+    <span role="alert">{L("无法读取连接器设置。", "Could not load connector settings.")}</span>
     <button type="button" className="app-btn" onClick={() => refresh((previous) => previous + 1)}>{L("重试", "Retry")}</button>
   </div>;
-  if (!data) return <div role="status" className="app-empty-note">{L("正在读取工具设置…", "Loading tool settings…")}</div>;
-
-  const projectServers = Object.values(settings).filter(isDefinition);
-  const servers = [...data.servers.filter((server) => !projectServers.some((entry) => entry.name === server.name)), ...projectServers];
+  if (!data) return <div role="status" className="app-empty-note">{L("正在读取连接器设置…", "Loading connectors…")}</div>;
 
   return <section className="app-mcp" data-testid="managed-mcp">
     <div className="app-setting-line">
       <div className="titles">
-        <h3>{project ? L("工具", "Tools") : hub.name}</h3>
-        {project && <p>{L("更改工作区工具在此项目中的开关，或添加项目专用工具。", "Choose which workspace tools this project uses or add a tool for this project.")}</p>}
+        <h3>{project ? L("连接器", "Connectors") : hub.name}</h3>
+        {project && <p>{L("选择此项目使用的工作区连接器，或添加项目专用连接器。", "Choose which workspace connectors this project uses or add a project-only connector.")}</p>}
       </div>
-      {!readOnly && (project || manageWorkspace) && <button type="button" className="app-btn" disabled={pending} onClick={() => setAdding(true)}><Plus />{L("添加工具", "Add tool")}</button>}
+      {project && onManage && <button type="button" className="app-kv-link" onClick={onManage}>{L("管理连接器", "Manage connectors")}</button>}
+      {!readOnly && (project || manageWorkspace) && <button type="button" className="app-btn" disabled={pending} onClick={() => setAdding(true)}><Plus />{L("添加连接器", "Add connector")}</button>}
     </div>
-    {servers.length === 0 && <div className="app-empty-note">{L("还没有 MCP 服务。", "No MCP servers yet.")}</div>}
+    {servers.length === 0 && <div className="app-empty-note">{L("还没有连接器。", "No connectors yet.")}</div>}
     {notice && <div role="status" className="app-small-note">{notice}</div>}
     {servers.map((server) => {
       const projectOnly = projectServers.includes(server);
@@ -206,14 +213,14 @@ export function ManagedMcp({ hub, project, localNodes = [], readOnly = false }: 
   </section>;
 }
 
-function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
-  names: string[]; allowStdio: boolean; onSave: (server: ManagedMcpServer) => Promise<void>; onClose: () => void;
+export function AddMcpDialog({ names, allowStdio, initial, inline = false, onSave, onClose }: {
+  names: string[]; allowStdio: boolean; initial?: ManagedMcpServer; inline?: boolean; onSave: (server: ManagedMcpServer) => Promise<void>; onClose: () => void;
 }) {
-  const [choice, setChoice] = useState("");
-  const [draft, setDraft] = useState(blank);
-  const [args, setArgs] = useState("");
-  const [env, setEnv] = useState("");
-  const [scopes, setScopes] = useState("");
+  const [choice, setChoice] = useState(initial?.preset ?? "");
+  const [draft, setDraft] = useState(initial ?? blank());
+  const [args, setArgs] = useState(initial?.args?.join("\n") ?? "");
+  const [env, setEnv] = useState(initial?.env?.join("\n") ?? "");
+  const [scopes, setScopes] = useState(initial?.oauth_scopes?.join(" ") ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const update = (fields: Partial<ManagedMcpServer>) => setDraft((previous) => ({ ...previous, ...fields }));
@@ -273,12 +280,11 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
       await onSave(server);
       onClose();
     } catch {
-      setError(L("无法添加工具，请检查设置后重试。", "Could not add the tool. Check the settings and try again."));
+      setError(L("无法添加连接器，请检查设置后重试。", "Could not add the connector. Check the settings and try again."));
       setBusy(false);
     }
   }
-  return <Modal open onOpenChange={(open) => !open && !busy && onClose()} title={L("添加工具", "Add tool")}>
-    <form className="app-mcp-form" onSubmit={(event) => void submit(event)}>
+  const form = <form className="app-mcp-form" onSubmit={(event) => void submit(event)}>
       <label className="app-field"><span className="app-field-label">{L("预设", "Preset")}</span>
         <select className="app-input" value={choice} disabled={busy} onChange={(event) => choose(event.target.value)}>
           <option value="">{L("自定义", "Custom")}</option>
@@ -288,8 +294,8 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
       {choice ? <>
         <div className="app-small-note app-mcp-url">{draft.url}</div>
         {choice === "figma-desktop" && <p className="app-small-note">
-          {L("在运行 agent 的电脑上打开 Figma 桌面应用和一个设计文件。切换到 Dev Mode，在右侧栏启用桌面 MCP 服务器。",
-            "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.")}
+          {L("在运行会话的电脑上打开 Figma 桌面应用和一个设计文件。切换到 Dev Mode，在右侧栏启用桌面 MCP 服务器。",
+            "On the computer running the conversation, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.")}
         </p>}
       </> : <>
         <label className="app-field"><span className="app-field-label">{L("服务名称", "Server name")}</span>
@@ -306,7 +312,7 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
         {draft.transport === "http" ? <label className="app-field"><span className="app-field-label">{L("服务地址", "Server URL")}</span>
           <input className="app-input" required type="url" value={draft.url ?? ""} disabled={busy} onChange={(event) => update({ url: event.target.value })} />
         </label> : <>
-          <p className="app-small-note">{L("此命令会以 agent 的权限在运行它的电脑上执行。", "This command runs with the agent’s permissions on its computer.")}</p>
+          <p className="app-small-note">{L("此命令会以会话的权限在运行它的电脑上执行。", "This command runs with the conversation’s permissions on its computer.")}</p>
           <label className="app-field"><span className="app-field-label">{L("命令", "Command")}</span>
             <input className="app-input" required disabled={busy} value={draft.command ?? ""} onChange={(event) => update({ command: event.target.value })} />
           </label>
@@ -330,8 +336,8 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
       </>}
       {draft.auth === "oauth" && (!choice || choice === "slack") && <>
         {choice === "slack" && <p className="app-small-note">
-          {L("使用 Slack 内部应用或 Marketplace 应用。请填写该应用中已注册的本机回调地址。添加后，在运行 agent 的各台电脑上填写客户端密钥，再登录。",
-            "Use an internal Slack app or a Marketplace app. Enter its registered local callback URL. After adding the tool, enter the client secret on each computer running an agent, then sign in.")}
+          {L("使用 Slack 内部应用或 Marketplace 应用。请填写该应用中已注册的本机回调地址。添加后，在运行会话的各台电脑上填写客户端密钥，再登录。",
+            "Use an internal Slack app or a Marketplace app. Enter its registered local callback URL. After adding the connector, enter the client secret on each computer running a conversation, then sign in.")}
         </p>}
         <label className="app-field"><span className="app-field-label">{L("OAuth 客户端 ID", "OAuth client ID")}</span>
           <input className="app-input" required={draft.client_id_required || draft.client_secret_required} disabled={busy}
@@ -353,14 +359,14 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
       {error && <div role="alert" className="app-error-text">{error}</div>}
       <div className="app-modal-actions">
         <button type="button" className="app-btn" disabled={busy} onClick={onClose}>{L("取消", "Cancel")}</button>
-        <button type="submit" className="app-btn app-btn-primary" disabled={busy}>{busy ? L("正在保存…", "Saving…") : L("添加", "Add")}</button>
+        <button type="submit" className="app-btn app-btn-primary" disabled={busy}>{busy ? L("正在保存…", "Saving…") : L("连接", "Connect")}</button>
       </div>
-    </form>
-  </Modal>;
+    </form>;
+  return inline ? form : <Modal open onOpenChange={(open) => !open && !busy && onClose()} title={L("添加连接器", "Add connector")}>{form}</Modal>;
 }
 
-function McpConnectionDialog({ hub, project, action, local, onClose }: {
-  hub: string; project?: string; action: Action; local: boolean; onClose: () => void;
+export function McpConnectionDialog({ hub, project, action, local, onClose }: {
+  hub: string; project?: string; action: McpConnectionAction; local: boolean; onClose: () => void;
 }) {
   const { server, machine, kind } = action;
   const [login, setLogin] = useState<McpActionResult>();
@@ -437,13 +443,13 @@ function McpConnectionDialog({ hub, project, action, local, onClose }: {
   }
 
   return <Modal open onOpenChange={(open) => !open && !busy && onClose()}
-    title={kind === "key" ? L("填写密钥", "Enter key") : L("登录 MCP 服务", "Sign in to MCP server")}
+    title={kind === "key" ? L("填写密钥", "Enter key") : L("登录连接器", "Sign in to connector")}
     description={<>{server.title || server.name} · {machine.name}</>}>
     <form className="app-mcp-form" onSubmit={(event) => void submit(event)}>
       {kind === "key" && !local ? (
         <p>{L(E`请在 ${machine.name} 上的 App 中填写密钥，或在那台电脑上运行 ${keyCommand}。`, E`Enter the key in the App on ${machine.name}, or run ${keyCommand} on that computer.`)}</p>
       ) : kind === "key" ? <>
-        <p className="app-small-note">{L("密钥保存在运行 agent 的这台电脑上。", "Keys are stored on the computer running the agent.")}</p>
+        <p className="app-small-note">{L("密钥保存在运行会话的这台电脑上。", "Keys are stored on the computer running the conversation.")}</p>
         {names.map((name) => <label className="app-field" key={name}><span className="app-field-label">{oauth ? L("OAuth 客户端密钥", "OAuth client secret") : name}</span>
           <input type="password" required className="app-input" disabled={busy} autoComplete="off" value={values[name] ?? ""}
             placeholder={server.preset === "github" ? "Bearer …" : undefined}

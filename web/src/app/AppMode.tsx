@@ -1,7 +1,8 @@
 import { localPreferences, PREFERENCES_CHANGED, PREFERENCES_ERROR, preferencesProblem, flushPreferences } from "@/lib/localPreferences";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, MoreHorizontal, Pin, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
+import { ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, MoreHorizontal, Pin, Plug, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
 import { ComputerSettings } from "@/app/ComputerSettings";
+import { ConnectorsPage } from "@/app/ConnectorsPage";
 import { UsagePage } from "@/app/Usage";
 import { AutomationsPage } from "@/app/Automations";
 import { WorkflowsPage } from "@/app/Workflows";
@@ -90,7 +91,7 @@ function readPendingLink(): Promise<string> {
  * agents work together and hand out tasks; Members is everyone you work
  * with; Settings holds the rest (team spaces, computers, the app itself).
  */
-type Page = "space" | "members" | "computers" | "usage" | "automations" | "workflows" | "templates" | "settings" | "about" | "help";
+type Page = "space" | "members" | "computers" | "connectors" | "usage" | "automations" | "workflows" | "templates" | "settings" | "about" | "help";
 
 function initialCollapsed() {
   try {
@@ -213,7 +214,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
   const setHubPick = (v: string) => {
     // Leaving a workspace: where you were in it is kept, to come back to.
     if (v !== hubId && hubId) {
-      places.current[hubId] = { space: shown || undefined, page: page === "members" || page === "computers" || page === "automations" || page === "workflows" || page === "templates" || page === "usage" ? page : "space" };
+      places.current[hubId] = { space: shown || undefined, page: page === "members" || page === "computers" || page === "automations" || page === "workflows" || page === "templates" || page === "connectors" || page === "usage" ? page : "space" };
       try { localPreferences.setItem(PLACES_KEY, JSON.stringify(places.current)); } catch { /* not kept */ }
     }
     setHubPickState(v);
@@ -541,6 +542,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // Ask this workspace's computers what they have ahead of need (at most
   // once a minute each): adding an agent then shows their sessions at once.
   const hubMachines = rows.find((r) => r.hub.id === hubId)?.hub;
+  // Connectors need the overview (machines, and what the viewer may manage), not the bare hub entry.
+  const hubOv = namedOv?.hubs.find((h) => h.id === hubId && h.ok);
   const machinesKey = (hubMachines ? machinesOfHub(hubMachines) : []).map((m) => `${m.id}:${m.online}:${m.myco_version}`).join(",");
   useEffect(() => {
     if (hubMachines) prefetchMachineInfos(hubMachines.id, machinesOfHub(hubMachines));
@@ -1250,6 +1253,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
   const addAgentProject = addAgent && !isLoose(addAgent) ? liveProjects.find((x) => x.hubId === addAgent.hubId && x.p.name === addAgent.name)?.p : undefined;
   const addWsProject = addWorkspace && !isLoose(addWorkspace) ? liveProjects.find((x) => x.hubId === addWorkspace.hubId && x.p.name === addWorkspace.name)?.p : undefined;
   const title = page === "members" ? L("所有会话", "All conversations")
+    : page === "connectors" ? L("连接器", "Connectors")
     : page === "computers" ? L("电脑", "Computers")
     : page === "usage" ? L("用量", "Usage")
     : page === "automations" ? L("自动化", "Automations")
@@ -1341,6 +1345,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
                 onClick={() => { setNavChat(null); toPage("templates"); }} onContextMenu={(e) => navEntryMenu(e, "templates")}>
                 <LayoutGrid /><span className="app-nav-label">{L("应用", "Apps")}</span>
               </button>}
+              {shows("connectors") && <button type="button" className={cn("app-nav-item sp-nav-top sp-nav-connectors", page === "connectors" && "active")} aria-current={page === "connectors" ? "page" : undefined}
+                onClick={() => { setNavChat(null); toPage("connectors"); }} onContextMenu={(e) => navEntryMenu(e, "connectors")}><Plug /><span className="app-nav-label">{L("连接器", "Connectors")}</span></button>}
               {shows("computers") && <button type="button" className={cn("app-nav-item sp-nav-top sp-nav-computers", page === "computers" && "active")} aria-current={page === "computers" ? "page" : undefined}
                 onClick={() => { setNavChat(null); toPage("computers"); }} onContextMenu={(e) => navEntryMenu(e, "computers")}>
                 <Monitor /><span className="app-nav-label">{L("电脑", "Computers")}</span>
@@ -1661,6 +1667,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
           </div>
         )}
 
+        {page === "connectors" && hubOv && <div className="app-scroll"><ConnectorsPage key={`${hubOv.id}:${again}`} hub={hubOv} localNodes={local?.machine_nodes} projects={hubProjects.map(({ p }) => ({ name: p.name, title: p.title }))} /></div>}
+
         {page === "computers" && (
           <div className="app-scroll">
             <ComputersPage key={again} rows={rows} projects={hubProjects}
@@ -1688,6 +1696,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
               onOpenNode={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
               onNewNode={() => startDraft(shown)}
               onChanged={() => void loadProjects(hubs.map((h) => h.id))}
+              onManageConnectors={() => { setNavChat(null); toPage("connectors"); }}
               onOpenConversation={() => setPage("space")}
               onAllConversations={() => setPage("space")}
               onNewConversation={(agent) => { setPage("space"); if (agent) setChatWith({ space: shown, agent, n: Date.now() }); }}
@@ -1699,6 +1708,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
         {settingsOpen && (
           <SettingsDialog onClose={() => setSettingsOpen(false)}>
             <SettingsPage
+              onOpenConnectors={() => { setNavChat(null); toPage("connectors"); }}
               titleId="settings-title"
               hubs={namedHubs}
               hubsOv={namedOv?.hubs}
