@@ -4,6 +4,28 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.23.26
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Keep import actions visible and scope the unsupported-source fixture ` (11d38a07)
+- App, CLI, Hub: ` Import local t3code conversations through session join ` (0abbd905)
+- App: ` App: the sidebar's conversations can group by state too ` (96e86d55)
+- App: ` Add Slack MCP settings for pre-registered OAuth clients ` (5d9ec323)
+- CLI, Hub: ` Support pre-registered OAuth clients for MCP servers ` (4b4dc089)
+- App: ` Add a Figma desktop MCP preset ` (beaa8958)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Keep import actions visible and scope the unsupported-source fixture ` (11d38a07)
+- 桌面应用、命令行、Hub：` Import local t3code conversations through session join ` (0abbd905)
+- 桌面应用：` App: the sidebar's conversations can group by state too ` (96e86d55)
+- 桌面应用：` Add Slack MCP settings for pre-registered OAuth clients ` (5d9ec323)
+- 命令行、Hub：` Support pre-registered OAuth clients for MCP servers ` (4b4dc089)
+- 桌面应用：` Add a Figma desktop MCP preset ` (beaa8958)
+
+https://github.com/myco-ai/myco/compare/cee8035fbb4b71c8e44e8f31abd0a4313ebaebbc...03e393dd14bf4579162d261d606354c173ac317d
+
 ## v0.23.25
 
 Brief release notes, generated from commit titles. Formal notes will follow.
