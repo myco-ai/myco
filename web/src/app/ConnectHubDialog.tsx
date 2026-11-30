@@ -1,5 +1,5 @@
 import { RichText } from "@/app/RichText";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, Link2 } from "lucide-react";
 import { confirmNameLater } from "@/app/NamePrompt";
 import { appApi, type Hub } from "@/appapi";
@@ -32,7 +32,9 @@ export function ConnectHubDialog({ open, onOpenChange, prefill, onAdded }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  useEffect(() => {
+  // Initialize before the sheet is painted and accepts a paste. A passive
+  // effect can otherwise clear the first input after the dialog is visible.
+  useLayoutEffect(() => {
     if (!open) return;
     setScreen("link");
     setLink(prefill || "");

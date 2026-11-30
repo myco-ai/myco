@@ -718,7 +718,11 @@ async function runMatrix(browser, size, scheme) {
           await clickVisible(check,check.locator(".wl-way").first());await check.locator(".app-modal").waitFor();
           const input=check.locator(".app-modal input").first();
           const example="https://example.com/c/myco_console_demo";
-          await input.fill(example);if(await input.inputValue()!==example)throw new Error("Connection input was translated");
+          await input.fill(example);
+          const actual=await input.inputValue();
+          if(actual!==example)throw new Error(`Connection input changed in ${language}: expected ${JSON.stringify(example)}, got ${JSON.stringify(actual)}`);
+          await input.press("Tab");
+          if(await input.inputValue()!==example)throw new Error(`Connection input was lost after blur in ${language}`);
           await check.keyboard.press("Escape");
           if(await check.evaluate(w=>document.documentElement.scrollWidth>w+1,size.width))throw new Error(`Welcome overflow in ${language}`);
           if(errors.length)throw new Error(errors.join("\n"));
