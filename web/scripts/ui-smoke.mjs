@@ -6415,9 +6415,19 @@ async function runMatrix(browser, size, scheme) {
       await github.getByText("已连接").waitFor();
       await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
       const add = page.getByRole("dialog", { name: "添加工具" });
-      await add.getByLabel("预设").selectOption("sentry");
+      await add.getByLabel("预设").selectOption("figma-desktop");
+      await add.getByText("http://127.0.0.1:3845/mcp", { exact: true }).waitFor();
+      await add.getByText(/Dev Mode.*启用桌面 MCP 服务器/).waitFor();
+      await shot(page, size, scheme, "settings-mcp-figma");
+      const savedPreset = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/mcp/servers"));
       await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
-      await panel.getByTestId("mcp-server-sentry").waitFor();
+      const { url, transport, auth } = (await savedPreset).postDataJSON();
+      if (url !== "http://127.0.0.1:3845/mcp" || transport !== "http" || auth !== "none") {
+        throw new Error("Figma 桌面预设应保存本机 HTTP 地址，无需认证");
+      }
+      const figma = panel.getByTestId("mcp-server-figma-desktop").getByTestId("mcp-machine-m_studio");
+      await figma.getByRole("button", { name: "测试", exact: true }).waitFor();
+      if (await figma.getByRole("button", { name: /登录|填写密钥/ }).count()) throw new Error("Figma 桌面服务不应要求登录或密钥");
       await page.getByRole("button", { name: "关闭设置" }).click();
     });
 

@@ -265,10 +265,16 @@ function AddMcpDialog({ names, allowStdio, onSave, onClose }: {
       <label className="app-field"><span className="app-field-label">{L("预设", "Preset")}</span>
         <select className="app-input" value={choice} disabled={busy} onChange={(event) => choose(event.target.value)}>
           <option value="">{L("自定义", "Custom")}</option>
-          {mcpPresets.map((preset) => <option key={preset.name} value={preset.name} disabled={names.includes(preset.name)}>{preset.title}</option>)}
+          {mcpPresets.map((preset) => <option key={preset.name} value={preset.name} disabled={names.includes(preset.name)}>{preset.name === "figma-desktop" ? L("Figma（桌面应用）", "Figma (desktop app)") : preset.title}</option>)}
         </select>
       </label>
-      {choice ? <div className="app-small-note app-mcp-url">{draft.url}</div> : <>
+      {choice ? <>
+        <div className="app-small-note app-mcp-url">{draft.url}</div>
+        {choice === "figma-desktop" && <p className="app-small-note">
+          {L("在运行 agent 的电脑上打开 Figma 桌面应用和一个设计文件。切换到 Dev Mode，在右侧栏启用桌面 MCP 服务器。",
+            "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.")}
+        </p>}
+      </> : <>
         <label className="app-field"><span className="app-field-label">{L("服务名称", "Server name")}</span>
           <input className="app-input" required maxLength={48} placeholder="example-tool" value={draft.name} disabled={busy} onChange={(event) => update({ name: event.target.value })} />
         </label>

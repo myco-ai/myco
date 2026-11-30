@@ -3678,5 +3678,7 @@
   "Transport": "トランスポート",
   "Use an HTTPS URL or a local HTTP URL.": "HTTPS URL、またはローカルの HTTP URL を使用してください。",
   "Variable names (one per line)": "変数名（1 行に 1 つ）",
-  "Enter the key in the App on {0}, or run {1} on that computer.": "{0} の App でキーを入力するか、そのコンピューターで {1} を実行してください。"
+  "Enter the key in the App on {0}, or run {1} on that computer.": "{0} の App でキーを入力するか、そのコンピューターで {1} を実行してください。",
+  "Figma (desktop app)": "Figma（デスクトップアプリ）",
+  "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.": "エージェントが動作するコンピューターで、Figma デスクトップアプリのデザインファイルを開きます。Dev Mode に切り替え、右側のサイドバーでデスクトップ MCP サーバーを有効にします。"
 }

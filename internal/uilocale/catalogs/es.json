@@ -3678,5 +3678,7 @@
   "Transport": "Transporte",
   "Use an HTTPS URL or a local HTTP URL.": "Usa una URL HTTPS o una URL HTTP local.",
   "Variable names (one per line)": "Nombres de variable (uno por línea)",
-  "Enter the key in the App on {0}, or run {1} on that computer.": "Introduce la clave en la app de {0} o ejecuta {1} en ese equipo."
+  "Enter the key in the App on {0}, or run {1} on that computer.": "Introduce la clave en la app de {0} o ejecuta {1} en ese equipo.",
+  "Figma (desktop app)": "Figma (app de escritorio)",
+  "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.": "En el equipo que ejecuta el agente, abre un archivo de diseño en la app de escritorio de Figma. Cambia a Dev Mode y activa el servidor MCP de escritorio en la barra lateral derecha."
 }

@@ -37,6 +37,7 @@ export interface McpActionResult extends McpConnection {
 
 export const mcpPresets: ManagedMcpServer[] = [
   { name: "linear", title: "Linear", transport: "http", url: "https://mcp.linear.app/mcp", auth: "oauth", enabled: true, preset: "linear" },
+  { name: "figma-desktop", title: "Figma (desktop app)", transport: "http", url: "http://127.0.0.1:3845/mcp", auth: "none", enabled: true, preset: "figma-desktop" },
   { name: "github", title: "GitHub", transport: "http", url: "https://api.githubcopilot.com/mcp/", auth: "header", header: "Authorization", enabled: true, preset: "github" },
   { name: "notion", title: "Notion", transport: "http", url: "https://mcp.notion.com/mcp", auth: "oauth", enabled: true, preset: "notion" },
   { name: "sentry", title: "Sentry", transport: "http", url: "https://mcp.sentry.dev/mcp", auth: "oauth", enabled: true, preset: "sentry" },

@@ -3678,5 +3678,7 @@
   "Transport": "전송 방식",
   "Use an HTTPS URL or a local HTTP URL.": "HTTPS URL 또는 로컬 HTTP URL을 사용하세요.",
   "Variable names (one per line)": "변수 이름(한 줄에 하나)",
-  "Enter the key in the App on {0}, or run {1} on that computer.": "{0}의 앱에서 키를 입력하거나 해당 컴퓨터에서 {1}을 실행하세요."
+  "Enter the key in the App on {0}, or run {1} on that computer.": "{0}의 앱에서 키를 입력하거나 해당 컴퓨터에서 {1}을 실행하세요.",
+  "Figma (desktop app)": "Figma(데스크톱 앱)",
+  "On the computer running the agent, open a design file in the Figma desktop app. Switch to Dev Mode and enable the desktop MCP server in the right sidebar.": "에이전트가 실행되는 컴퓨터에서 Figma 데스크톱 앱으로 디자인 파일을 엽니다. Dev Mode로 전환하고 오른쪽 사이드바에서 데스크톱 MCP 서버를 활성화하세요."
 }
