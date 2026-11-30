@@ -4,23 +4,48 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.27
+## v0.24.0
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Prepare: put found sessions first; import offer as one quiet line ` (5b92f9fc)
-- App: ` Align the onboarding import card with workspace rows ` (759b5bc5)
-- App: ` Move conversation import into onboarding and Settings ` (25f85487)
-- App: ` Reload computer sessions when reopening the import dialog ` (64a1a3c8)
+- App: ` Pin the verified shopping note fix and synchronize app metadata ` (c06fc585)
+- App: ` Improve streaming voice and chat front desks ` (f2a0eb32)
+- Browser automation: ` Assert native navigation waiting directly instead of HTTP elapsed time ` (767b10a8)
+- Hub: ` Preserve blocking workflow outcomes across branch retries ` (109c44de)
+- Browser automation: ` Inventory browser helpers before terminating their verified leader ` (ad56bd90)
+- App: ` Initialize workspace connection input before the dialog is painted ` (08bebe25)
+- Browser automation: ` Preserve flaky-test diagnostics and add explicit CI repetitions ` (0a759c6b)
+- Android: ` Keep new release plans on Android-enabled frozen workflows ` (266e54d2)
+- Android: ` Build and verify Android APKs as required frozen release assets ` (4eda7cb5)
+- App: ` Replace chat startup wording with working status ` (6c15a560)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Prepare: put found sessions first; import offer as one quiet line ` (5b92f9fc)
-- 桌面应用：` Align the onboarding import card with workspace rows ` (759b5bc5)
-- 桌面应用：` Move conversation import into onboarding and Settings ` (25f85487)
-- 桌面应用：` Reload computer sessions when reopening the import dialog ` (64a1a3c8)
+- 桌面应用：` Pin the verified shopping note fix and synchronize app metadata ` (c06fc585)
+- 桌面应用：` Improve streaming voice and chat front desks ` (f2a0eb32)
+- 网页自动化：` Assert native navigation waiting directly instead of HTTP elapsed time ` (767b10a8)
+- Hub：` Preserve blocking workflow outcomes across branch retries ` (109c44de)
+- 网页自动化：` Inventory browser helpers before terminating their verified leader ` (ad56bd90)
+- 桌面应用：` Initialize workspace connection input before the dialog is painted ` (08bebe25)
+- 网页自动化：` Preserve flaky-test diagnostics and add explicit CI repetitions ` (0a759c6b)
+- 安卓客户端：` Keep new release plans on Android-enabled frozen workflows ` (266e54d2)
+- 安卓客户端：` Build and verify Android APKs as required frozen release assets ` (4eda7cb5)
+- 桌面应用：` Replace chat startup wording with working status ` (6c15a560)
 
-https://github.com/myco-ai/myco/compare/03e393dd14bf4579162d261d606354c173ac317d...5b92f9fc89502967c10c63021e200ccf1c16bfcf
+https://github.com/myco-ai/myco/compare/5b92f9fc89502967c10c63021e200ccf1c16bfcf...dbf1a7692f4665fa86260e3d2132bf530b6d2036
+
+## v0.23.27
+
+
+- App: during computer setup, found Claude Code and Codex sessions appear before CLI details. When t3code or Orca data is found, a compact import link appears beneath the sessions and opens a width-limited picker.
+- App: when local import sources are found, Settings > Agents offers a later import entry. Skipping or using the setup offer dismisses it on this computer; the picker selects importing copies by default.
+- App: reopening the conversation import dialog reloads the current list from the selected local source.
+
+**中文**
+
+- 桌面应用：准备电脑时，找到的 Claude Code 和 Codex 会话会排在命令行信息之前。找到 t3code 或 Orca 数据时，会话下方会显示简洁的导入入口，打开宽度受限的选择弹窗。
+- 桌面应用：找到本机导入来源时，可在“设置 > 本机 Agent”中稍后导入。跳过或使用首次引导中的导入入口后，本机会记住不再提示；选择弹窗默认导入副本。
+- 桌面应用：重新打开会话导入弹窗时，会重新读取所选本机来源的会话列表。
 
 ## v0.23.26
 
