@@ -2,27 +2,42 @@ package client
 
 import (
 	"context"
-	"github.com/myco-ai/myco/internal/api"
 	"net/http"
 	"net/url"
+
+	"github.com/myco-ai/myco/internal/api"
 )
 
-func (c *Client) MCPServers(ctx context.Context) (*api.MCPDefinitions, error) {
+// ListMCPServers retains an old Hub's 404 so the App can offer an upgrade.
+func (c *Client) ListMCPServers(ctx context.Context) (*api.MCPDefinitions, error) {
 	out := api.MCPDefinitions{Servers: []api.MCPDefinition{}}
 	err := c.do(ctx, http.MethodGet, "/v1/mcp/servers", nil, nil, &out)
-	if e, ok := AsError(err); ok && e.Status == 404 {
-		return &api.MCPDefinitions{Servers: []api.MCPDefinition{}}, nil
-	}
 	return &out, err
 }
-func (c *Client) ProjectMCP(ctx context.Context, project string) (api.ProjectMCP, error) {
+
+func (c *Client) MCPServers(ctx context.Context) (*api.MCPDefinitions, error) {
+	out, err := c.ListMCPServers(ctx)
+	if e, ok := AsError(err); ok && e.Status == http.StatusNotFound {
+		return &api.MCPDefinitions{Servers: []api.MCPDefinition{}}, nil
+	}
+	return out, err
+}
+
+// GetProjectMCP retains a 404 for App callers that need to distinguish it.
+func (c *Client) GetProjectMCP(ctx context.Context, project string) (api.ProjectMCP, error) {
 	out := api.ProjectMCP{}
 	err := c.do(ctx, http.MethodGet, "/v1/projects/"+esc(project)+"/mcp", nil, nil, &out)
-	if e, ok := AsError(err); ok && e.Status == 404 {
+	return out, err
+}
+
+func (c *Client) ProjectMCP(ctx context.Context, project string) (api.ProjectMCP, error) {
+	out, err := c.GetProjectMCP(ctx, project)
+	if e, ok := AsError(err); ok && e.Status == http.StatusNotFound {
 		return api.ProjectMCP{}, nil
 	}
 	return out, err
 }
+
 func (c *Client) PutMCPServer(ctx context.Context, d api.MCPDefinition, dry bool) (*api.MCPDefinitions, error) {
 	var out api.MCPDefinitions
 	q := url.Values{}

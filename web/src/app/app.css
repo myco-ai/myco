@@ -11184,3 +11184,21 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
    own words) */
 .conv-msg.is-agent:has(> .conv-bubble .goalm-note) { align-self: center; align-items: center; width: 100%; max-width: min(640px, 100%); }
 .conv-msg.is-agent > .conv-bubble:has(.goalm-note) { align-self: stretch; max-width: 100%; padding: 10px 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); border-radius: 12px; }
+
+/* Workspace and project MCP tools. */
+.app-mcp { display: grid; gap: 12px; min-width: 0; }
+.app-mcp .app-setting-card { margin: 0; min-width: 0; }
+.app-mcp-machine { flex-wrap: wrap; }
+.app-mcp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.app-mcp-form { display: grid; gap: 12px; min-width: 0; }
+.app-mcp-form > p { margin: 0; }
+.app-mcp-form .app-modal-actions { margin-top: 2px; flex-wrap: wrap; }
+.app-mcp-url { overflow-wrap: anywhere; }
+.app-mcp .app-setting-line > .titles { flex: 1 1 150px; min-width: 0; }
+.app-mcp .titles p { color: var(--muted); margin: 2px 0 0; }
+.app-mcp-machine-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.app-mcp-machine-summary b { min-width: 0; overflow-wrap: anywhere; }
+.app-mcp-machine-summary [data-status="ok"] { background: var(--green-soft); color: var(--fg); }
+.app-mcp-machine-summary [data-status="needs_sign_in"],
+.app-mcp-machine-summary [data-status="needs_key"],
+.app-mcp-machine-summary [data-status="expired"] { background: var(--amber-soft); color: var(--amber); }

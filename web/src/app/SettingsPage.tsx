@@ -1,3 +1,4 @@
+import { ManagedMcp } from "@/app/ManagedMcp";
 import { voiceModelPresets, voicePresetForURL, applyVoicePreset } from "@/lib/voice-presets";
 import { ConnectAccess } from "@/app/ConnectAccess";
 import { LanguageSelect } from "@/app/LanguageSelect";
@@ -10,7 +11,7 @@ import { TailscaleSetup } from "@/app/TailscaleSetup";
 import { IntroCard, introOf, noteDone } from "@/app/Onboard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowUpRight, AudioLines, BookOpen, Bot, Check, Cloud, Globe, Info, Keyboard, Languages, Palette, Pencil, Plus, RotateCcw, ScrollText, Search, Server, ShieldCheck, Terminal, Users, KeyRound, HardDrive,
+  AlertTriangle, ArrowUpRight, AudioLines, BookOpen, Bot, Check, Cloud, Globe, Info, Keyboard, Languages, Palette, Pencil, Plus, RotateCcw, ScrollText, Search, Server, ShieldCheck, Terminal, Users, KeyRound, HardDrive, Plug,
 } from "lucide-react";
 import {
   appApi, ApiError, markHubRemoved, type AppInfo, type CacheStats, type AppUpdate, type Hub, type HubOverview, type LocalState,
@@ -42,7 +43,7 @@ import { HubUpgrade, useLatestRelease } from "@/app/MycoUpgrade";
 import { ProjectStorageSettings } from "@/app/ProjectStorageSettings";
 import { BackupRow } from "@/app/Backups";
 
-type Section = "hubs" | "agents" | "members" | "providers" | "storage" | "audit" | "appearance" | "translate" | "voice" | "network" | "apps" | "shortcuts" | "about";
+type Section = "hubs" | "agents" | "members" | "providers" | "storage" | "mcp" | "audit" | "appearance" | "translate" | "voice" | "network" | "apps" | "shortcuts" | "about";
 
 type UpdateState =
   | { step: "checking" }
@@ -193,6 +194,7 @@ const SECTIONS: { key: Section; label: string; icon: typeof Server }[] = [
   { key: "agents", get label() { return L("本机 agent", "Agents"); }, icon: Bot },
   { key: "members", get label() { return L("成员", "People"); }, icon: Users },
   { key: "providers", get label() { return L("模型供应商", "Model providers"); }, icon: KeyRound },
+  { key: "mcp", get label() { return L("工具（MCP）", "Tools (MCP)"); }, icon: Plug },
   { key: "storage", get label() { return L("项目文件", "Project files"); }, icon: HardDrive },
   { key: "audit", get label() { return L("审计", "Audit"); }, icon: ScrollText },
   { key: "appearance", get label() { return L("外观", "Appearance"); }, icon: Palette },
@@ -208,7 +210,7 @@ const SECTIONS: { key: Section; label: string; icon: typeof Server }[] = [
  *  workspace (shared with the others in it), and About. */
 const GROUPS: { title: () => string; keys: Section[] }[] = [
   { title: () => L("这台电脑", "This computer"), keys: ["appearance", "voice", "translate", "network", "apps", "agents"] },
-  { title: () => L("工作区", "Workspace"), keys: ["hubs", "members", "providers", "storage", "audit"] },
+  { title: () => L("工作区", "Workspace"), keys: ["hubs", "members", "providers", "mcp", "storage", "audit"] },
   { title: () => "", keys: ["shortcuts", "about"] },
 ];
 
@@ -218,6 +220,7 @@ const SECTION_ABOUT: Record<Section, () => string> = {
   agents: () => L("这台电脑上装了哪些 AI 命令行，能不能用，怎么装、怎么登录。", "The AI command lines on this computer: whether they work, and how to install or sign in."),
   members: () => L("谁在这个工作区里、能做什么；邀请新的人。", "Who is in this workspace and what they may do; invite someone."),
   providers: () => L("你用 API key 接的模型供应商：存在工作区里，在哪台电脑上新增 agent 都能直接选。", "The model vendors you use with an API key: kept in the workspace, to pick when you add an agent on any computer."),
+  mcp: () => L("为工作区添加 MCP 服务，在每台电脑上登录或填写密钥。", "Add MCP servers for this workspace, then sign in or enter a key on each computer."),
   storage: () => L("每个项目最多能放多少文件、占多大空间。只有工作区的所有者和管理员能改。", "How many files each project may keep, and how much space. Only a workspace's owner and admins can change it."),
   audit: () => L("工作区里谁在什么时候做了什么。", "Who did what in this workspace, and when."),
   appearance: () => L("主题、文字大小、语言，以及对话怎么显示。", "Theme, text size, language, and how chats look."),
@@ -249,6 +252,7 @@ const FINDABLE: { section: Section; key?: string; title: () => string; words: st
   { section: "agents", key: "local-agents", title: () => L("这台电脑上的 agent", "Agents on this computer"), words: "本机 agent claude code codex gemini 安装 登录 cli install sign in" },
   { section: "hubs", title: () => L("工作区", "Workspaces"), words: "工作区 服务器 连接 加入 新建 停止 公网 cloudflare tailscale workspace hub server" },
   { section: "members", title: () => L("成员", "People"), words: "成员 邀请 角色 管理员 权限 people invite role admin member" },
+  { section: "mcp", title: () => L("工具（MCP）", "Tools (MCP)"), words: "工具 登录 密钥 tools mcp OAuth" },
   { section: "storage", title: () => L("项目文件", "Project files"), words: "项目文件 额度 文件数 空间 容量 上下文文档 附件 project files quota storage space capacity attachments" },
   { section: "providers", title: () => L("模型供应商", "Model providers"), words: "模型供应商 服务商 供应商 密钥 key minimax deepseek kimi opencode 智谱 通义 豆包 openrouter model provider api key" },
   { section: "audit", title: () => L("审计", "Audit"), words: "审计 日志 记录 操作 audit log" },
@@ -324,9 +328,10 @@ const TUNNELS: { key: LocalTunnel; title: string; desc: string; needsDomain?: bo
 type TunnelChoice = 0 | 1 | 2;
 
 /** Settings: hubs (including the local one), appearance and about. */
-export function SettingsPage({ hubs, hubsOv, info, theme, onTheme, textSize, onTextSize, langChoice, onLangChoice, refreshKey, sectionRequest, onRefresh, onRemoved, onAddHub, titleId }: {
+export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, textSize, onTextSize, langChoice, onLangChoice, refreshKey, sectionRequest, onRefresh, onRemoved, onAddHub, titleId }: {
   hubs: Hub[];
   hubsOv?: HubOverview[];
+  activeHubId?: string;
   info: AppInfo | null;
   theme: ThemeMode;
   onTheme: (mode: ThemeMode) => void;
@@ -859,6 +864,11 @@ export function SettingsPage({ hubs, hubsOv, info, theme, onTheme, textSize, onT
           return managed.length
             ? managed.map((h) => <ProjectStorageSettings key={h.id} hub={h} />)
             : <div className="app-empty-note">{L("你不是任何工作区的所有者或管理员，这里没有能改的。", "You don't own or administer a workspace, so there is nothing to change here.")}</div>;
+        })()}
+        {section === "mcp" && (() => {
+          const selected = activeHubId ? hubsOv?.find((hub) => hub.id === activeHubId) : hubsOv?.[0];
+          return selected ? <ManagedMcp key={selected.id} hub={selected} localNodes={local?.machine_nodes} /> :
+            <div className="app-empty-note">{L("请先连接工作区。", "Connect to a workspace first.")}</div>;
         })()}
         {section === "providers" && <ModelProvidersSection hubsOv={hubsOv} onRefresh={onRefresh} onOpenWorkspaces={() => setSection("hubs")} />}
       </div>

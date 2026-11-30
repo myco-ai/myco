@@ -1,3 +1,5 @@
+import { ManagedMcp } from "@/app/ManagedMcp";
+import type { HubOverview } from "@/appapi";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { recall, remember } from "@/lib/memo";
 import { Check, ChevronDown, Download, ExternalLink, File as FileIcon, FileImage, FileText, Lock, Monitor, MoreHorizontal, Pencil, Plus, Upload, Users } from "lucide-react";
@@ -95,11 +97,13 @@ function MoreRow({ open, total, what, onToggle }: { open: boolean; total: number
   );
 }
 
-export function ProjectPage({ target, reloadKey, hubName, rows, now, onOpenNode, onNewNode, onChanged, onDeleted, onOpenConversation, onAllConversations, onNewConversation }: {
+export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMachineNodes, rows, now, onOpenNode, onNewNode, onChanged, onDeleted, onOpenConversation, onAllConversations, onNewConversation }: {
   target: ProjectRef;
   /** Changes when something outside the page changed the project. */
   reloadKey?: number;
   hubName: string;
+  hubOverview?: HubOverview;
+  localMachineNodes?: string[];
   rows: AgentRow[];
   now: number;
   onOpenNode: (row: AgentRow) => void;
@@ -547,7 +551,7 @@ export function ProjectPage({ target, reloadKey, hubName, rows, now, onOpenNode,
           onClose={() => setDialog(null)}
           onDelete={(name) => void run(() => appApi.deleteProjectDoc(target.hubId, p.name, name))} />
       )}
-      <SettingsDialog open={dialog?.kind === "settings"} project={p} busy={busy} error={actionError} onClose={() => setDialog(null)}
+      <SettingsDialog open={dialog?.kind === "settings"} hub={hubOverview ?? hub} localMachineNodes={localMachineNodes} project={p} busy={busy} error={actionError} onClose={() => setDialog(null)}
         onVisibility={(visibility) => void run(() => appApi.updateProject(target.hubId, p.name, { visibility }), false)}
         onArchive={(archived) => void run(() => appApi.updateProject(target.hubId, p.name, { archived }), false)}
         onDelete={() => open({ kind: "delete" })} />
@@ -840,12 +844,12 @@ function FileDialog({ hubId, project, doc, busy, error, onClose, onDelete }: {
   );
 }
 
-function SettingsDialog({ open, project, busy, error, onClose, onVisibility, onArchive, onDelete }: {
-  open: boolean; project: Project; busy: boolean; error: unknown; onClose: () => void;
+function SettingsDialog({ open, hub, localMachineNodes, project, busy, error, onClose, onVisibility, onArchive, onDelete }: {
+  open: boolean; hub?: HubOverview; localMachineNodes?: string[]; project: Project; busy: boolean; error: unknown; onClose: () => void;
   onVisibility: (v: "members" | "team") => void; onArchive: (archived: boolean) => void; onDelete: () => void;
 }) {
   return (
-    <Modal open={open} onOpenChange={(o) => !o && !busy && onClose()} title={L("项目设置", "Project settings")}>
+    <Modal open={open} onOpenChange={(o) => !o && !busy && onClose()} title={L("项目设置", "Project settings")} wide>
       <div className="app-provider-list" role="radiogroup">
         <label className={cn("app-provider-opt", project.visibility === "members" && "picked")}>
           <input type="radio" name="pvis" checked={project.visibility === "members"} onChange={() => onVisibility("members")} disabled={busy} />
@@ -856,6 +860,7 @@ function SettingsDialog({ open, project, busy, error, onClose, onVisibility, onA
           <span><b>{L("团队可见", "Team")}</b><small>{L("工作区上所有人都能看到，也能把自己的 agent 加进来", "Everyone on the hub sees it and can add their own nodes")}</small></span>
         </label>
       </div>
+      {open && hub && <ManagedMcp key={`${hub.id}/${project.name}`} hub={hub} project={project.name} localNodes={localMachineNodes} readOnly={project.archived} />}
       <ErrorText error={error} />
       <div className="app-modal-actions">
         <button type="button" className="app-btn app-btn-danger" onClick={onDelete} disabled={busy} style={{ marginRight: "auto" }}>{L("删除项目", "Delete")}</button>

@@ -6379,6 +6379,68 @@ async function runMatrix(browser, size, scheme) {
       await clear();
     });
 
+    await step("设置 · MCP 工具", async () => {
+      await go(page, "设置", narrow);
+      await clickVisible(page, page.getByRole("tab", { name: "工具（MCP）" }));
+      const panel = page.getByTestId("managed-mcp");
+      await panel.waitFor({ timeout: 10_000 });
+      const linear = panel.getByTestId("mcp-server-linear");
+      const local = linear.getByTestId("mcp-machine-m_studio");
+      const remote = linear.getByTestId("mcp-machine-m_office");
+      await local.getByText("已连接").waitFor();
+      await remote.getByText("需要登录").waitFor();
+      await shot(page, size, scheme, "settings-mcp");
+      await clickVisible(page, remote.getByRole("button", { name: "登录" }));
+      const signin = page.getByRole("dialog", { name: "登录 MCP 服务" });
+      await clickVisible(page, signin.getByRole("button", { name: "打开浏览器", exact: true }));
+      const callback = signin.getByRole("textbox", { name: "完整回调地址" });
+      await callback.waitFor({ timeout: 10_000 });
+      await shot(page, size, scheme, "settings-mcp-callback");
+      await callback.fill("http://127.0.0.1:8787/oauth/callback?code=demo&state=demo");
+      await clickVisible(page, signin.getByRole("button", { name: "完成登录" }));
+      await remote.getByText("已连接").waitFor();
+      await clickVisible(page, remote.getByRole("button", { name: "测试" }));
+      await panel.getByRole("status").getByText(/11/).waitFor();
+      const githubRemote = panel.getByTestId("mcp-server-github").getByTestId("mcp-machine-m_office");
+      await clickVisible(page, githubRemote.getByRole("button", { name: "填写密钥" }));
+      const remoteKey = page.getByRole("dialog", { name: "填写密钥" });
+      await remoteKey.getByText(/myco mcp login github --file -/).waitFor();
+      if (await remoteKey.locator("input").count()) throw new Error("远程电脑不应显示密钥输入框");
+      await remoteKey.getByRole("button", { name: "取消" }).click();
+      const github = panel.getByTestId("mcp-server-github").getByTestId("mcp-machine-m_studio");
+      await clickVisible(page, github.getByRole("button", { name: "填写密钥" }));
+      const key = page.getByRole("dialog", { name: "填写密钥" });
+      await key.getByLabel("Authorization").fill("Bearer demo-only");
+      await clickVisible(page, key.getByRole("button", { name: "保存", exact: true }));
+      await github.getByText("已连接").waitFor();
+      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
+      const add = page.getByRole("dialog", { name: "添加工具" });
+      await add.getByLabel("预设").selectOption("sentry");
+      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      await panel.getByTestId("mcp-server-sentry").waitFor();
+      await page.getByRole("button", { name: "关闭设置" }).click();
+    });
+
+    await step("项目设置 · MCP 工具", async () => {
+      await go(page, "官网改版", narrow);
+      await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
+      await clickVisible(page, page.locator(".app-page").getByRole("button", { name: "项目设置" }));
+      const settings = page.getByRole("dialog", { name: "项目设置" });
+      const panel = settings.getByTestId("managed-mcp");
+      const linear = panel.getByRole("switch", { name: "Linear" });
+      await clickVisible(page, linear);
+      await panel.getByRole("switch", { name: "Linear", checked: false }).waitFor();
+      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
+      const add = page.getByRole("dialog", { name: "添加工具" });
+      await add.getByLabel("服务名称").fill("docs-tool");
+      await add.getByLabel("服务地址").fill("https://tools.example.com/mcp");
+      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      await panel.getByTestId("mcp-server-docs-tool").getByText("仅此项目").waitFor();
+      await page.keyboard.press("Escape");
+      await settings.waitFor({ state: "hidden" });
+      await navBackClick(page);
+    });
+
     await step("设置 · 模型供应商", async () => {
       const mock = `http://${HOST}:${mockPort()}`;
       const setE2E = (on) => fetch(`${mock}/app/hubs/hub_studio/settings`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ e2e: on }) });

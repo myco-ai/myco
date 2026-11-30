@@ -1,3 +1,4 @@
+import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
 import type { PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
@@ -777,7 +778,32 @@ export interface LocalUpgrade {
 /** GET /app/cache/stats: the saved page data. */
 export interface CacheStats { enabled: boolean; entries: number; bytes: number }
 
+function mcpPath(hub: string, project?: string) {
+  const base = `app/hubs/${enc(hub)}`;
+  if (project) return `${base}/projects/${enc(project)}/mcp`;
+  return `${base}/mcp/servers`;
+}
+
+function machineMcpPath(hub: string, machine: string) {
+  return `app/hubs/${enc(hub)}/machines/${enc(machine)}/mcp`;
+}
+
 export const appApi = {
+  mcpServers: (hub: string, signal?: AbortSignal) =>
+    request<McpServers>("GET", mcpPath(hub), undefined, signal),
+  putMcpServer: (hub: string, server: ManagedMcpServer) =>
+    request<McpServers>("PUT", mcpPath(hub), server),
+  projectMcp: (hub: string, project: string, signal?: AbortSignal) =>
+    request<ProjectMcpSettings>("GET", mcpPath(hub, project), undefined, signal),
+  putProjectMcp: (hub: string, project: string, settings: ProjectMcpSettings) =>
+    request<ProjectMcpSettings>("PUT", mcpPath(hub, project), settings),
+  machineMcp: (hub: string, machine: string, signal?: AbortSignal) =>
+    request<McpMachineStatus>("GET", machineMcpPath(hub, machine), undefined, signal),
+  machineMcpAction: (hub: string, machine: string, action: McpAction) =>
+    request<McpActionResult>("POST", machineMcpPath(hub, machine), action, undefined, 65_000),
+  setLocalMcpKey: (hub: string, machine: string, input: { name: string; project?: string; header_value?: string; env_values?: Record<string, string> }) =>
+    request<void>("POST", `${machineMcpPath(hub, machine)}/key`, input),
+
   usage: (hubId: string, range: { from: string; to: string; project?: string }, signal?: AbortSignal) => {
     const query = new URLSearchParams({ from: range.from, to: range.to });
     if (range.project) query.set("project", range.project);

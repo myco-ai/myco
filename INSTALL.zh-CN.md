@@ -1186,6 +1186,8 @@ sudo myco hub restore --from myco-backup-hub-20261121-093000.tar.gz --db /var/li
 
 ## MCP, skills, and plugins in the App
 
+在**设置 → 工具（MCP）**里添加工作区服务，并在运行 agent 的各台电脑上连接。在**项目设置 → 工具**里，可以开关工作区工具，或添加项目专用服务。请在运行 agent 的电脑上填写密钥。登录凭据保存在所选电脑上。为远程电脑登录时，请在浏览器中完成授权，然后把地址栏里的完整地址粘贴回 App。「测试」会显示有多少工具可用，无需调用工具。
+
 The computer details show the MCP servers, CLI skills, and plugins installed for Claude Code and Codex. An agent's profile also shows tools from its work directory. These lists are read only and contain names and public metadata, never MCP keys, headers, command arguments, or URL queries. Older runners do not report a list until upgraded.
 
 ### 本机代理工作台

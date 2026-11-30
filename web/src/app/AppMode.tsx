@@ -1647,6 +1647,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
               target={{ hubId: shown.hubId, name: shownProject.name }}
               reloadKey={projectReload}
               hubName={hubName(shown.hubId)}
+              hubOverview={namedOv?.hubs.find((entry) => entry.id === shown.hubId)}
+              localMachineNodes={local?.machine_nodes}
               rows={rows}
               now={now}
               onOpenNode={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
@@ -1666,6 +1668,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
               titleId="settings-title"
               hubs={namedHubs}
               hubsOv={namedOv?.hubs}
+              activeHubId={hubId}
               info={info}
               theme={theme}
               onTheme={setTheme}

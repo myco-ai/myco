@@ -1191,6 +1191,8 @@ Source builds need Python 3 to prepare the official apps pinned by `apps.lock.js
 
 ## MCP, skills, and plugins in the App
 
+Use **Settings → Tools (MCP)** to add workspace servers and connect them on each computer running agents. Use **Project settings → Tools** to enable or disable a workspace tool for that project or add a project-only server. Enter API keys on the computer that runs the agent. Sign-in credentials are kept on the selected computer. For a remote computer, complete authorization in your browser, then paste the full address from the address bar into the App. The Test button reports how many tools are available without invoking any.
+
 The computer details show the MCP servers, CLI skills, and plugins installed for Claude Code and Codex. An agent's profile also shows tools from its work directory. These lists are read only and contain names and public metadata, never MCP keys, headers, command arguments, or URL queries. Older runners do not report a list until upgraded.
 
 ### Local proxy console

@@ -810,7 +810,7 @@ const state = {
       threads: { th_release: studioThread, th_coord: coordThread, th_dispatch_docs: dispatchDocs, th_dispatch_release: dispatchRelease, th_member_note: memberNote, ...consoleThreads, ...longChatThreads },
       machines: [
         {
-          id: "m_studio", name: "Studio Mac", hostname: "studio.local", os: "darwin", arch: "arm64",
+          id: "m_studio", name: "Studio Mac", hostname: "studio.local", os: "darwin", arch: "arm64", node: "studio-mac-machine", owner_id: "mem_alice",
           myco_version: "0.20.14", online: true, last_seen_at: iso(5), can_spawn: true,
         },
         {
@@ -818,7 +818,7 @@ const state = {
           myco_version: "0.9.4", online: true, last_seen_at: iso(30), can_spawn: false,
         },
         {
-          id: "m_office", name: "Office PC", hostname: "office-pc", os: "windows", arch: "amd64",
+          id: "m_office", name: "Office PC", hostname: "office-pc", os: "windows", arch: "amd64", node: "office-machine", owner_id: "mem_alice",
           myco_version: "0.16.6", online: true, last_seen_at: iso(90), can_spawn: true,
         },
         vpsMachine(),
@@ -1804,6 +1804,7 @@ const local = {
   },
   device: "alice-mac",
   machines: ["Studio Mac"],
+  machine_nodes: ["studio-mac-machine"],
   shell_allowed: false,
 };
 if (SHOWCASE) {
@@ -4475,6 +4476,71 @@ const server = http.createServer(async (req, res) => {
         .sort((x, y) => new Date(y.created_at) - new Date(x.created_at))
         .filter((m) => !before || new Date(m.created_at).getTime() < before);
       return send(res, 200, { messages: all.slice(0, 4), more: all.length > 4 });
+    }
+    const workspaceMcp = parts[3] === "mcp" && parts[4] === "servers";
+    const projectMcp = parts[3] === "projects" && parts[5] === "mcp";
+    const machineMcp = parts[3] === "machines" && parts[5] === "mcp";
+    if (workspaceMcp || projectMcp || machineMcp) {
+      if (process.env.MOCK_OLD_HUB || hub.id !== "hub_studio") return fail(res, 404, "not_found", "No MCP routes");
+      hub.mcp ||= {
+        servers: [
+          { name: "linear", title: "Linear", transport: "http", url: "https://mcp.linear.app/mcp", auth: "oauth", enabled: true, preset: "linear" },
+          { name: "github", title: "GitHub", transport: "http", url: "https://api.githubcopilot.com/mcp/", auth: "header", header: "Authorization", enabled: true, preset: "github" },
+        ],
+        status: {
+          m_studio: { linear: "ok", github: "needs_key" },
+          m_office: { linear: "needs_sign_in", github: "expired" },
+        },
+        projects: {},
+      };
+      const mcp = hub.mcp;
+      const workspace = { servers: mcp.servers };
+      if (workspaceMcp) {
+        if (method === "GET") return send(res, 200, workspace);
+        if (method === "PUT") {
+          if (!whoami(hub)?.can_manage) return fail(res, 403, "permission_denied", "Cannot manage MCP servers");
+          const body = await readBody(req);
+          mcp.servers = [...mcp.servers.filter((server) => server.name !== body.name), body];
+          return send(res, 200, { servers: mcp.servers });
+        }
+      }
+      if (projectMcp) {
+        const project = parts[4];
+        if (method === "GET") return send(res, 200, mcp.projects[project] || {});
+        if (method === "PUT") {
+          mcp.projects[project] = await readBody(req);
+          return send(res, 200, mcp.projects[project]);
+        }
+      }
+      if (machineMcp) {
+        const machine = parts[4];
+        const statuses = mcp.status[machine] ||= {};
+        if (method === "GET") {
+          const defaults = Object.fromEntries(mcp.servers.map((server) => [
+            server.name, server.auth === "oauth" ? "needs_sign_in" : server.auth === "none" ? "ok" : "needs_key",
+          ]));
+          const servers = Object.entries({ ...defaults, ...statuses }).map(([name, status]) => ({ name, status }));
+          return send(res, 200, { machine, servers });
+        }
+        if (method === "POST") {
+          const body = await readBody(req);
+          if (parts[6] === "key") {
+            if (machine !== "m_studio") return fail(res, 403, "permission_denied", "Keys can be entered only on the local computer");
+            if (!body.header_value && !Object.keys(body.env_values || {}).length) return fail(res, 400, "invalid_argument", "A key is required");
+            statuses[body.name] = "ok";
+            return send(res, 200, null);
+          }
+          if (body.action === "login") return send(res, 200, {
+            name: body.name, status: "needs_sign_in", authorization_url: "https://example.com/oauth/authorize",
+            flow_id: "mock-login", redirect_uri: "http://127.0.0.1:8787/oauth/callback",
+          });
+          if (body.action === "complete" && (body.flow_id !== "mock-login" || !body.redirect)) {
+            return fail(res, 400, "invalid_argument", "Invalid callback");
+          }
+          statuses[body.name] = "ok";
+          return send(res, 200, { name: body.name, status: "ok", ...(body.action === "test" && { tools_count: 11 }) });
+        }
+      }
     }
     // /app/hubs/{id}/projects…
     if (parts[3] === "projects") {
