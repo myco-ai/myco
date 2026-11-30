@@ -2601,7 +2601,7 @@ async function runMatrix(browser, size, scheme) {
         detected=[{source:"orca",path:"/Users/alice/Library/Application Support/Orca",unsupported:"Orca import is not supported yet."}];
         await ap.evaluate(()=>localStorage.removeItem("myco-conversation-import-done"));
         await ap.reload();
-        const orcaCard=ap.getByTestId("prepare-conversation-import");await orcaCard.getByText("来自 Orca？",{exact:true}).waitFor();
+        const orcaCard=ap.getByTestId("prepare-conversation-import");await orcaCard.getByRole("heading",{name:/^来自 Orca？/}).waitFor();
         intentionalImportUnsupported.add(ap);
         try {
           await orcaCard.getByRole("button",{name:"选择会话",exact:true}).click();
