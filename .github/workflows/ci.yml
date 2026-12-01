@@ -200,7 +200,9 @@ jobs:
             --run-id "$RACE_RUN" --reports race-reports
 
   integration-repeat:
-    if: github.event_name == 'workflow_dispatch' && inputs.flake_repetitions != '1'
+    # Reusable CI inherits the caller's event, but has no repetition input.
+    # Missing counts use the same disabled default as a manual run.
+    if: github.event_name == 'workflow_dispatch' && (inputs.flake_repetitions || '1') != '1'
     permissions:
       contents: read
     strategy:
@@ -219,7 +221,7 @@ jobs:
       - name: Repeat every reported integration case without retries
         shell: bash
         env:
-          REPETITIONS: ${{ inputs.flake_repetitions }}
+          REPETITIONS: ${{ inputs.flake_repetitions || '1' }}
           GOMAXPROCS: "2"
         run: |
           [[ "$REPETITIONS" =~ ^([1-9]|[1-9][0-9]|100)$ ]]
@@ -495,6 +497,7 @@ jobs:
           sparse-checkout: |
             scripts/ci-contracts.py
             scripts/ci-contracts.test.py
+            .github/workflows/ci.yml
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Pull the pinned browser runtime

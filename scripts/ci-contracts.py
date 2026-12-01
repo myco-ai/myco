@@ -4,6 +4,7 @@ import argparse
 from collections import deque
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -37,6 +38,17 @@ def verify(events, expected, code, repetitions=1):
     return results
 
 
+def verify_repeat_workflow(workflow):
+    """Keep optional manual repetitions disabled when reusable CI omits the input."""
+    job = re.search(r"^  integration-repeat:\n(.*?)(?=^  [\w-]+:|\Z)", workflow, re.M | re.S)
+    condition = re.search(r"^    if: (.+)$", job.group(1), re.M) if job else None
+    expected = "github.event_name == 'workflow_dispatch' && (inputs.flake_repetitions || '1') != '1'"
+    if not condition or condition.group(1).strip() != expected:
+        raise ValueError("Optional integration repetitions must treat an absent input as disabled (1)")
+    if "REPETITIONS: ${{ inputs.flake_repetitions || '1' }}" not in job.group(1):
+        raise ValueError("Integration repetition execution must use the same default count (1)")
+
+
 def clean_env():
     return {k:v for k,v in os.environ.items() if not k.startswith(("MYCO_", "CLAUDE")) and k != "GOFLAGS"}
 
@@ -49,6 +61,7 @@ def main():
     parser.add_argument("--repeat", type=int, default=1, choices=range(1, 101), metavar="1..100")
     args = parser.parse_args()
     root = Path.cwd().resolve()
+    verify_repeat_workflow((Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text())
     apps = Path(os.environ["APPS_TEST_ROOT"]).resolve()
     prefix = args.playwright_prefix.resolve()
     args.out = args.out.resolve()
