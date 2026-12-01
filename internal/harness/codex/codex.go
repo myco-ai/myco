@@ -1,4 +1,4 @@
-// Package codex adapts OpenAI Codex CLI's non-interactive mode (`codex exec`).
+// Package codex adapts Codex app-server streaming, with an exec fallback.
 package codex
 
 import (
@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
@@ -25,6 +27,10 @@ const Name = "codex"
 type codex struct {
 	opts harness.Options
 	*harness.TranscriptFinder
+	mu      sync.Mutex
+	servers map[string]*serverEntry
+	locks   map[string]*threadGate
+	paths   sync.Map
 }
 
 // New is the harness.Factory for Codex.
@@ -32,7 +38,14 @@ func New(opts harness.Options) (harness.Harness, error) {
 	if opts.Binary == "" {
 		opts.Binary = "codex"
 	}
-	return &codex{opts: opts, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
+	c := &codex{opts: opts, servers: map[string]*serverEntry{}, locks: map[string]*threadGate{}}
+	c.TranscriptFinder = &harness.TranscriptFinder{Patterns: func(id string) []string {
+		if p, ok := c.paths.Load(id); ok {
+			return []string{p.(string)}
+		}
+		return transcriptPatterns(id)
+	}}
+	return c, nil
 }
 
 // transcriptPatterns: $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<ts>-<id>.jsonl
@@ -83,6 +96,17 @@ func (c *codex) AppliesProvider() {}
 func (c *codex) Run(ctx context.Context, req harness.Request) (result harness.Result, runError error) {
 	req, scrub := harness.PrivateMCP(req)
 	defer scrub(&result, &runError)
+	result, runError = c.runServer(ctx, req)
+	if errors.Is(runError, errServerUnavailable) && ctx.Err() == nil {
+		if req.OnTiming != nil {
+			req.OnTiming("app_server_fallback")
+		}
+		return c.runExec(ctx, req)
+	}
+	return result, runError
+}
+
+func (c *codex) runExec(ctx context.Context, req harness.Request) (harness.Result, error) {
 	// MCP tool approval is separate from the workspace-write shell sandbox.
 	// Do not turn off Codex approvals when MCPTools is set: that would also
 	// change approval for non-MCP actions. The App advertises this switch only
@@ -283,6 +307,10 @@ func sessionTokens(id string) (tokenTotal, bool) {
 	if path == "" {
 		return tokenTotal{}, false
 	}
+	return tokensFromPath(path)
+}
+
+func tokensFromPath(path string) (tokenTotal, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return tokenTotal{}, false
@@ -355,6 +383,10 @@ func sessionQuota(id string) *harness.Quota {
 	if path == "" {
 		return nil
 	}
+	return quotaFromPath(path)
+}
+
+func quotaFromPath(path string) *harness.Quota {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil

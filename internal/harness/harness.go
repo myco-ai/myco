@@ -191,6 +191,14 @@ type Harness interface {
 	Run(ctx context.Context, req Request) (Result, error)
 }
 
+// Preparer can initialize a transport while the runner builds the prompt.
+// The request must already have the final environment, provider, permissions
+// and process owner. It must not start a model turn or modify a conversation.
+// Run remains responsible for reporting startup errors and choosing fallbacks.
+type Preparer interface {
+	Prepare(context.Context, Request) error
+}
+
 // Options configures a harness instance.
 type Options struct {
 	// ClientVersion is the host CLI version advertised by protocol adapters.
