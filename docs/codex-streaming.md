@@ -1,0 +1,48 @@
+# Codex streaming
+
+The Codex harness uses `codex app-server` over stdio when supported. Agent text
+and reasoning summaries stream into the existing trace as deltas. Command,
+MCP tool and file-change items appear when they start; their results and the
+turn's incremental usage follow at completion. Private reasoning is not exposed.
+The saved thread ID and Codex rollout remain available for resume, fork,
+transcript and changes views.
+
+If app-server cannot start or lacks the thread protocol, the harness uses
+`codex exec --json`. It never retries a possibly accepted `turn/start` through
+exec: a connection failure after dispatch reports failure and preserves the
+known session ID rather than running the task twice.
+
+A transport can be reused only with the same full effective environment,
+working directory, processwatch owner, provider configuration, model, effort
+and access settings. Binary, authentication and configuration-file changes
+invalidate the transport. Idle transports expire after two minutes. Different
+threads may run concurrently; turns of one thread are serialized. Cancellation
+interrupts and drains the active turn before allowing a resume.
+
+In particular, changing `MYCO_MESSAGE_ID` or another task-context variable
+requires a new process. The current protocol cannot replace a loaded thread's
+process environment per turn. This phase therefore improves streaming without
+claiming warm reuse across different runner tasks. An optional harness
+`Prepare` hook initializes the isolated process without starting a model turn;
+the runner can overlap it with preparation after the final environment and
+process owner are known.
+
+This needs an upgraded runner. Existing trace delta support is used; no new Hub
+API or App protocol is required. Older Codex installations automatically retain
+the exec path. Headless approvals and sandbox levels preserve the exec policy;
+server callbacks cannot create durable approval rules.
+
+## Verification
+
+Normal Codex harness tests use a native Go fake app-server and no credentials or
+network. An explicit local comparison makes three real model requests:
+
+```sh
+MYCO_CODEX_LIVE=1 GOMAXPROCS=2 go test -p 1 -tags codex_live \
+  ./internal/harness/codex -run '^TestCodexLiveLatency$' -v -count=1
+```
+
+It uses the same prompt and model for exec, a fresh app-server and a second turn
+on that server, logging timing stages without model content or credentials.
+These are harness timings; they exclude upstream runner preparation and trace
+upload. In the second turn the environment is unchanged, unlike a new myco task.
