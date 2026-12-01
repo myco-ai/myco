@@ -455,7 +455,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // at once instead: it is queued, not sending.)
   // (kept by chat outside this view: a chat taken down while it is on its
   // way, another workspace picked and this one again, still shows it)
-  const pending = usePendingSend(draftKey, (m) => setMessages((prev) => mergeById(prev || [], [m])));
+  // Not in a conversation between two others (read only, opened on one of
+  // them): what you send that one is yours, not theirs (both views share
+  // the agent, so the draft key).
+  const hubHere = rows.find((r) => r.hub.id === target.hubId)?.hub;
+  const theirs = !!target.peer && !isMe(target.peer, hubHere) && !isMe(target.agent, hubHere);
+  const pending = usePendingSend(theirs ? "" : draftKey, (m) => setMessages((prev) => mergeById(prev || [], [m])));
   // The queued message the hub just took: a click on its row while it is
   // still on its way acts on that one once it is there (a files-only
   // message is worded differently once sent, so its words do not find it).
