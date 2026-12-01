@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import type { AgentRow } from "@/app/types";
 import { asksYou, nodeName } from "@/app/nodes";
 import { useSet } from "@/app/MemberGroups";
 import { L } from "@/lib/i18n";
+import { localPreferences, PREFERENCES_CHANGED } from "@/lib/localPreferences";
 import { cn } from "@/lib/utils";
 
 /*
@@ -18,19 +19,29 @@ export type ArrangeSort = "busy" | "recent" | "name";
 export type Arrange = { group?: ArrangeGroup; sort: ArrangeSort };
 
 const KEY = "myco-members-arrange";
+const CHANGED = "myco-members-arrange-changed";
 function read(): Arrange {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) || "null") as Partial<Arrange> | null;
+    const v = JSON.parse(localPreferences.getItem(KEY) || "null") as Partial<Arrange> | null;
     const group = v?.group === "none" || v?.group === "state" || v?.group === "custom" ? v.group : undefined;
     const sort = v?.sort === "recent" || v?.sort === "name" ? v.sort : "busy";
     return { group, sort };
   } catch { return { sort: "busy" }; }
 }
+/** The arrangement, kept with the App's preferences (not only this
+ *  window's storage, which may not keep it), the same in every list open. */
 export function useArrange(): [Arrange, (a: Arrange) => void] {
   const [a, setA] = useState<Arrange>(read);
+  useEffect(() => {
+    const again = () => setA((old) => { const n = read(); return n.group === old.group && n.sort === old.sort ? old : n; });
+    window.addEventListener(CHANGED, again);
+    window.addEventListener(PREFERENCES_CHANGED, again);
+    return () => { window.removeEventListener(CHANGED, again); window.removeEventListener(PREFERENCES_CHANGED, again); };
+  }, []);
   return [a, (next) => {
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* not kept */ }
+    try { localPreferences.setItem(KEY, JSON.stringify(next)); } catch { /* not kept */ }
     setA(next);
+    window.dispatchEvent(new Event(CHANGED));
   }];
 }
 

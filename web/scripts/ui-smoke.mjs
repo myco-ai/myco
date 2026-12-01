@@ -9591,6 +9591,26 @@ async function runMatrix(browser, size, scheme) {
         if (!compactText(await working.innerText()).includes("Release")) throw new Error("在干活的 Release 应在「在干活」下");
         await settle(page, 200);
         await shot(page, size, scheme, "project-members-by-state");
+        // Kept: to another workspace and back, still by state.
+        await clickVisible(page, page.locator(".sp-switch .app-hub-trigger"));
+        await page.locator(".app-hub-menu").waitFor();
+        const hubs = await page.locator(".app-hub-menu-item[role=menuitemradio]").evaluateAll((els) => els.map((e) => ({
+          on: e.getAttribute("aria-checked") === "true", ok: !!e.querySelector(".dot.working"), name: e.querySelector(".app-hub-menu-name")?.textContent || "" })));
+        await page.keyboard.press("Escape");
+        const here = hubs.findIndex((h) => h.on), other = hubs.findIndex((h, i) => i !== here && h.ok);
+        if (here >= 0 && other >= 0) {
+          await page.keyboard.press(`Control+${other + 1}`);
+          await page.locator(".sp-switch .app-hub-name", { hasText: hubs[other].name }).waitFor({ timeout: 10_000 });
+          await settle(page, 300);
+          await page.keyboard.press(`Control+${here + 1}`);
+          await page.locator(".sp-switch .app-hub-name", { hasText: hubs[here].name }).waitFor({ timeout: 10_000 });
+          await go(page, "官网改版", narrow);
+          await side.locator(".sp-member").first().waitFor({ timeout: 10_000 });
+          if (!(await side.locator("[data-testid=member-states]").count())) {
+            await settle(page, 1500);
+            if (!(await side.locator("[data-testid=member-states]").count())) throw new Error("切到别的工作区再回来，项目会话列表应仍按状态分组");
+          }
+        }
         // Folded: the heading stays, its rows go.
         await working.locator(".mg-head").click();
         if (await working.locator(".sp-member").count()) throw new Error("收起的状态分组不该再列出会话");
