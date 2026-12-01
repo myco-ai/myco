@@ -1,8 +1,10 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
@@ -49,12 +51,18 @@ func TestHarnessPreparationOverlapsPromptWithFinalConfiguration(t *testing.T) {
 	defer cancel()
 	started, prompted, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	prepared := make(chan harness.Request, 1)
+	var logs bytes.Buffer
 	var prepareOwner processwatch.Owner
 	var prepareManager *processwatch.Manager
 	var ran bool
 	h := preparingHarness{
 		prepare: func(ctx context.Context, req harness.Request) error {
 			prepareManager, prepareOwner = processwatch.FromContext(ctx)
+			if req.OnTiming == nil {
+				t.Error("preparation process start is not timed")
+			} else {
+				req.OnTiming("process_started")
+			}
 			prepared <- req
 			close(started)
 			select {
@@ -99,7 +107,7 @@ func TestHarnessPreparationOverlapsPromptWithFinalConfiguration(t *testing.T) {
 	}}
 	msg := api.Message{ID: "first", ThreadID: "thread", Type: "task", Project: "demo", From: "sender"}
 	hub := preparingHub{&mcpTestHub{fakeHub: newFakeHub(msg), defs: []api.MCPDefinition{{Name: "tracker", Transport: "http", URL: "https://example.com/mcp", Auth: "none"}}}}
-	r := New(hub, h, NewMemorySessions(), p, Options{Self: "worker", MaxAccess: harness.AccessFull, ProcessWorkspace: "demo", ProcessMember: "owner", Workdir: home, Trace: TraceOff, MCP: mcp.NewManager(noMCPKeys{}), Env: []string{"MYCO_PRIVATE_CONTEXT=preserved"}, Provider: func() *harness.ProviderSettings { return &harness.ProviderSettings{} }, ModelEnv: func(string) map[string]string { return map[string]string{"MODEL_SETTING": "applied"} }}, quiet())
+	r := New(hub, h, NewMemorySessions(), p, Options{Self: "worker", MaxAccess: harness.AccessFull, ProcessWorkspace: "demo", ProcessMember: "owner", Workdir: home, Trace: TraceOff, MCP: mcp.NewManager(noMCPKeys{}), Env: []string{"MYCO_PRIVATE_CONTEXT=preserved"}, Provider: func() *harness.ProviderSettings { return &harness.ProviderSettings{} }, ModelEnv: func(string) map[string]string { return map[string]string{"MODEL_SETTING": "applied"} }}, slog.New(slog.NewJSONHandler(&logs, nil)))
 	done := make(chan struct{})
 	go func() { defer close(done); r.handle(ctx, msg) }()
 	select {
@@ -117,6 +125,11 @@ func TestHarnessPreparationOverlapsPromptWithFinalConfiguration(t *testing.T) {
 	case <-done:
 	case <-ctx.Done():
 		t.Fatal("preparation was not joined")
+	}
+	text := logs.String()
+	startedAt, readyAt := strings.Index(text, `"stage":"process_started"`), strings.Index(text, `"stage":"request_ready"`)
+	if startedAt < 0 || readyAt < 0 || startedAt >= readyAt {
+		t.Error("preparation process timing is missing or too late")
 	}
 	if !ran {
 		t.Fatal("Prepare error prevented Run fallback")

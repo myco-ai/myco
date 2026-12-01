@@ -802,7 +802,9 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		// Prepare sees the same final configuration and process owner as Run.
 		// Only prompt construction remains independent of transport identity.
 		stamp("transport_prepare_started")
-		waitPrepared := prepareHarness(runCtx, r.harness, req)
+		prepareReq := req
+		prepareReq.OnTiming = runTiming(log, latencyStart, invocation+1, req.OnTiming)
+		waitPrepared := prepareHarness(runCtx, r.harness, prepareReq)
 		if first {
 			if !executor {
 				project = r.superagentContext(ctx, key, sessionID) + r.projectContext(ctx, log, key, sessionID, m)

@@ -25,14 +25,20 @@ func (r *Runner) timedRun(ctx context.Context, req harness.Request, log *slog.Lo
 			nextEvent(ev)
 		}
 	}
-	req.OnTiming = func(stage string) {
-		mark(stage)
-		if nextTiming != nil {
-			nextTiming(stage)
-		}
-	}
+	req.OnTiming = runTiming(log, start, invocation, nextTiming)
 	mark("harness_called")
 	res, err := r.harness.Run(ctx, req)
 	log.Info("run latency", "stage", "harness_returned", "invocation", invocation, "succeeded", err == nil, "elapsed_ms", time.Since(start).Milliseconds(), "observed_at_ms", time.Now().UnixMilli())
 	return res, err
+}
+
+// Preparation can start the process before Run. Both paths use the same clock
+// and invocation number, without wrapping Run's callback twice.
+func runTiming(log *slog.Logger, start time.Time, invocation int, next func(string)) func(string) {
+	return func(stage string) {
+		log.Info("run latency", "stage", stage, "invocation", invocation, "elapsed_ms", time.Since(start).Milliseconds(), "observed_at_ms", time.Now().UnixMilli())
+		if next != nil {
+			next(stage)
+		}
+	}
 }
