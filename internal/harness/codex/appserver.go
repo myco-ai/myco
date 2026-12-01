@@ -398,7 +398,9 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 		turn["sandboxPolicy"] = map[string]any{"type": "readOnly"}
 		turn["approvalPolicy"] = "never"
 	case harness.AccessWorkspace:
-		turn["sandboxPolicy"] = map[string]any{"type": "workspaceWrite", "writableRoots": append([]string{}, req.ExtraDirs...), "networkAccess": true}
+		// ExtraDirs grants read access, not permission to write attachments.
+		// Codex already permits reading them; only the thread cwd is writable.
+		turn["sandboxPolicy"] = map[string]any{"type": "workspaceWrite", "writableRoots": []string{}, "networkAccess": true}
 		turn["approvalPolicy"] = "never"
 	case harness.AccessFull:
 		turn["sandboxPolicy"] = map[string]any{"type": "dangerFullAccess"}

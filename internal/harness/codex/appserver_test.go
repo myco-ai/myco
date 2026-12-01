@@ -474,6 +474,7 @@ func TestAppServerApprovalsStayWithinAccess(t *testing.T) {
 		t.Run(string(access), func(t *testing.T) {
 			c, req, path := fakeCodex(t, "")
 			req.Access = access
+			req.ExtraDirs = []string{filepath.Join(req.Workdir, "attachments-readonly")}
 			req.Prompt = "approval"
 			if _, e := c.Run(context.Background(), req); e != nil {
 				t.Fatal(e)
@@ -491,6 +492,17 @@ func TestAppServerApprovalsStayWithinAccess(t *testing.T) {
 			_ = s.call(context.Background(), "initialize", map[string]any{}, &init)
 			found := false
 			for _, x := range readFakeLog(t, path) {
+				if x.Method == "turn/start" && access == harness.AccessWorkspace {
+					var p struct {
+						SandboxPolicy struct{ WritableRoots []string } `json:"sandboxPolicy"`
+					}
+					if e := json.Unmarshal(x.Params, &p); e != nil {
+						t.Fatal(e)
+					}
+					if len(p.SandboxPolicy.WritableRoots) != 0 {
+						t.Fatal("readable attachments became writable", p.SandboxPolicy.WritableRoots)
+					}
+				}
 				if x.Method == "answer" {
 					found = true
 					var p struct{ Decision string }
