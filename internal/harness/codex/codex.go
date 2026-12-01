@@ -27,10 +27,11 @@ const Name = "codex"
 type codex struct {
 	opts harness.Options
 	*harness.TranscriptFinder
-	mu      sync.Mutex
-	servers map[string]*serverEntry
-	locks   map[string]*threadGate
-	paths   sync.Map
+	mu       sync.Mutex
+	servers  map[string]*serverEntry
+	retiring []*appServer
+	locks    map[string]*threadGate
+	paths    sync.Map
 }
 
 // New is the harness.Factory for Codex.

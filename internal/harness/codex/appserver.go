@@ -168,12 +168,14 @@ func (c *codex) acquireServer(ctx context.Context, req harness.Request) (*appSer
 	if entry != nil && entry.server != nil {
 		select {
 		case <-entry.server.done:
+			c.retiring = append(c.retiring, entry.server)
 			delete(c.servers, cfg.key)
 			entry = nil
 		default:
 		}
 	}
 	fresh := entry == nil
+	var retiring []*appServer
 	if fresh {
 		// Retire idle transports from old env/config generations immediately.
 		for key, old := range c.servers {
@@ -184,9 +186,28 @@ func (c *codex) acquireServer(ctx context.Context, req harness.Request) (*appSer
 				}
 				if old.server != nil {
 					old.server.retire()
+					c.retiring = append(c.retiring, old.server)
 				}
 			}
 		}
+		live := c.retiring[:0]
+		seen := map[*appServer]bool{}
+		for _, old := range c.retiring {
+			if seen[old] {
+				continue
+			}
+			seen[old] = true
+			select {
+			case <-old.exited:
+				continue
+			default:
+			}
+			live = append(live, old)
+			if _, loaded := old.loadedThread(req.SessionID); req.SessionID != "" && loaded {
+				retiring = append(retiring, old)
+			}
+		}
+		c.retiring = live
 		entry = &serverEntry{ready: make(chan struct{})}
 		c.servers[cfg.key] = entry
 	}
@@ -208,6 +229,7 @@ func (c *codex) acquireServer(ctx context.Context, req harness.Request) (*appSer
 					delete(c.servers, cfg.key)
 					if entry.server != nil {
 						entry.server.retire()
+						c.retiring = append(c.retiring, entry.server)
 					}
 				}
 			})
@@ -216,9 +238,18 @@ func (c *codex) acquireServer(ctx context.Context, req harness.Request) (*appSer
 	if fresh {
 		// Run cancellation must interrupt its turn, not race transport construction.
 		// This process retains exactly this task/session's processwatch ownership.
-		server, startErr := startAppServer(ctx, cfg, req.OnTiming)
+		// A loaded thread retains its rollout writer until the old transport
+		// exits. Reopening it early would spuriously report a busy session.
+		var server *appServer
+		startErr := waitForRetired(ctx, retiring)
+		if startErr == nil {
+			server, startErr = startAppServer(ctx, cfg, req.OnTiming)
+		}
 		c.mu.Lock()
 		entry.server, entry.err = server, startErr
+		if startErr != nil && !errors.Is(startErr, errServerUnavailable) && c.servers[cfg.key] == entry {
+			delete(c.servers, cfg.key) // cancellation must not poison a later Prepare/Run
+		}
 		close(entry.ready)
 		c.mu.Unlock()
 	}
@@ -238,6 +269,23 @@ func (c *codex) acquireServer(ctx context.Context, req harness.Request) (*appSer
 	return entry.server, release, nil
 }
 
+// No pool lock is held: other conversations may initialize or run concurrently.
+func waitForRetired(ctx context.Context, servers []*appServer) error {
+	for _, old := range servers {
+		timer := time.NewTimer(serverCancelTimeout + 2*time.Second)
+		select {
+		case <-old.exited:
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+			return fmt.Errorf("%w: previous Codex transport is still releasing the session", harness.ErrSessionBusy)
+		}
+		timer.Stop()
+	}
+	return nil
+}
+
 func (c *codex) Prepare(ctx context.Context, req harness.Request) error {
 	s, release, err := c.acquireServer(ctx, req)
 	defer release()
@@ -250,6 +298,10 @@ func (c *codex) Prepare(ctx context.Context, req harness.Request) error {
 func (c *codex) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	for _, s := range c.retiring {
+		s.cancel()
+	}
+	c.retiring = nil
 	for key, e := range c.servers {
 		delete(c.servers, key)
 		if e.idle != nil {

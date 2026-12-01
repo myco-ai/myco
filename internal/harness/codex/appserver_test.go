@@ -165,6 +165,11 @@ func fakeAppServer() {
 			send(map[string]any{"id": msg.ID, "error": rpcFailure{Code: -32601, Message: "not implemented"}})
 		}
 	}
+	if delay, err := time.ParseDuration(os.Getenv("TEST_CODEX_RETIRE_DELAY")); err == nil {
+		time.Sleep(delay)
+	}
+	log("retired", nil)
+
 }
 func fakeCodex(t *testing.T, mode string) (*codex, harness.Request, string) {
 	t.Helper()
@@ -636,6 +641,34 @@ func TestServerRunErrorPreservesCancellation(t *testing.T) {
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 		if !errors.Is(serverRunError(cause, "", func(s string) string { return s }), cause) {
 			t.Fatal("cancellation lost")
+		}
+	}
+}
+
+func TestAppServerEnvironmentChangeWaitsForWriter(t *testing.T) {
+	c, req, path := fakeCodex(t, "")
+	req.Env = append(req.Env, "TEST_CODEX_RETIRE_DELAY=50ms")
+	result, err := c.Run(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SessionID = result.SessionID
+	req.Env = append(req.Env, "MYCO_MESSAGE_ID=replacement")
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := c.Prepare(cancelled, req); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err = c.Run(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	retired := false
+	for _, event := range readFakeLog(t, path) {
+		if event.Method == "retired" {
+			retired = true
+		}
+		if event.Method == "thread/resume" && !retired {
+			t.Fatal("resumed before the previous process released its writer")
 		}
 	}
 }
