@@ -1,8 +1,8 @@
 // Package machinenode is the "machine" harness: one node per joined machine,
 // served by that machine's runner without a model. Its only job is to start
 // new agent sessions there on request (`myco agent spawn`): it checks the
-// request against the machine's local policy, runs a short first turn in the
-// requested directory to create the session, enrolls it with the machine's
+// request against the machine's local policy, enrolls a pending session in the
+// requested directory with the machine's
 // own credentials and writes its runner profile.
 //
 // Security (checked here, on the machine, whatever the hub says):
@@ -65,6 +65,8 @@ type Plan struct {
 	// new agent's env file; ProviderID is that delivery's id.
 	ProviderVars map[string]string `json:"-"`
 	ProviderID   string            `json:"-"`
+	// InitialContext stays in the private local profile, never the binding.
+	InitialContext string `json:"-"`
 }
 
 // Deps are the effects a spawn needs, injected by the CLI layer.
@@ -128,7 +130,7 @@ type Node struct {
 	// re-reads it from the hub so an admin's change applies without restart).
 	Senders        []string
 	CurrentSenders func() ([]string, error)
-	// FirstTurnTimeout bounds the session-creating first turn (default 5m).
+	// FirstTurnTimeout bounds take-over initialization (default 5m).
 	FirstTurnTimeout time.Duration
 	// LoadPolicy, if set, re-reads the local policy before every request,
 	// so a change to machine.yaml (e.g. allowing shell nodes from the app)
@@ -277,6 +279,9 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 	if _, ok := h.(harness.Forker); sr.ForkFrom != "" && !ok {
 		return denied("%v", harness.ErrForkUnsupported)
 	}
+	if harness.IsNewSession(sr.ForkFrom) {
+		return denied("the source has no native session yet; send its first task before copying it")
+	}
 	if sr.ForkFrom != "" {
 		// A copy joins at once; its first task makes the copy (one turn on
 		// the copied context instead of two). Copying a copy that has not
@@ -295,37 +300,18 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 		}
 		return api.SpawnResult{Agent: name, SessionID: marker, CLI: plan.CLI, Workdir: plan.Workdir, Access: string(plan.Access)}
 	}
-	timeout := n.FirstTurnTimeout
-	if timeout <= 0 {
-		timeout = 5 * time.Minute
-	}
-	turnCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	// The machine node's provider (a pinned cc-switch provider, or API
-	// variables in its env file) is how sessions started here sign in.
-	first := harness.Request{Prompt: n.firstPrompt(req.From, plan, sr), Workdir: plan.Workdir, Env: req.Env, Provider: prov}
-	if sr.ForkFrom != "" {
-		first.SessionID, first.Fork = sr.ForkFrom, true
-	}
-	out, err := h.Run(turnCtx, first)
+	// Enroll before invoking any model. Every spawnable harness already has
+	// a new-session path (the former warm-up used that same path).
+	marker := harness.NewSessionMarker()
+	plan.InitialContext = n.firstPrompt(req.From, plan, sr)
+	name, err := n.Deps.Enroll(ctx, plan, sr, marker)
 	if err != nil {
-		if sr.ForkFrom != "" {
-			return failed(plan, "copying session %s failed: %v", sr.ForkFrom, err)
-		}
-		return failed(plan, "starting the %s session failed: %v", plan.CLI, err)
-	}
-	if out.SessionID == "" || (sr.ForkFrom != "" && out.SessionID == sr.ForkFrom) {
-		return failed(plan, "%s did not report a session id, so the session could not be joined", plan.CLI)
-	}
-	name, err := n.Deps.Enroll(ctx, plan, sr, out.SessionID)
-	if err != nil {
-		return failed(plan, "the session started (%s) but joining it failed: %v", out.SessionID, err)
+		return failed(plan, "joining the new session failed: %v", err)
 	}
 	if n.Deps.Spawned != nil {
 		n.Deps.Spawned()
 	}
-	return api.SpawnResult{Agent: name, SessionID: out.SessionID, CLI: plan.CLI, Workdir: plan.Workdir,
-		Access: string(plan.Access), Reply: strings.TrimSpace(out.Output)}
+	return api.SpawnResult{Agent: name, SessionID: marker, CLI: plan.CLI, Workdir: plan.Workdir, Access: string(plan.Access)}
 }
 
 // concurrency answers a ConcurrencyCLI request: the limit and slots, after
@@ -614,14 +600,14 @@ func (n *Node) firstPrompt(from string, p Plan, sr api.SpawnRequest) string {
 	} else {
 		fmt.Fprintf(&b, "[myco] This session was started by agent %q through myco on machine %s, in %s.\n", from, n.Machine, p.Workdir)
 	}
-	fmt.Fprintf(&b, "It will join the myco network as agent %q; other agents will send it tasks later, and each one resumes this session.\n", p.Name)
+	fmt.Fprintf(&b, "You join the myco network as agent %q; this is your first task, and later tasks resume this session.\n", p.Name)
 	if d := strings.TrimSpace(sr.Description); d != "" {
 		fmt.Fprintf(&b, "Its role: %s\n", d)
 	}
 	if pr := strings.TrimSpace(sr.Prompt); pr != "" {
 		fmt.Fprintf(&b, "\nFirst instructions from %s:\n%s\n", from, pr)
 	}
-	b.WriteString("\nDo not start any work yet. Reply with one short line confirming you are ready.\n")
+	b.WriteString("\nCarry out the task below, together with any first instructions above.\n")
 	return b.String()
 }
 

@@ -130,6 +130,12 @@ Member names and agent names/aliases must be distinct across both namespaces (ca
 | `PUT /v1/aliases/{alias}?dry_run=` | admin/member/agent | `{target}` → `{alias, dry_run}`. An agent can point an alias only at itself, cannot take an existing alias, and can own at most 3; a member can act only on their own nodes; an admin can change where an alias points. 409 if `alias` is an agent name; target must be a real agent (no chains) |
 | `DELETE /v1/aliases/{alias}?dry_run=` | admin/member/agent | → `{alias, removed, dry_run}`; an agent can delete only aliases that point at itself, a member only aliases of their own nodes |
 
+Updated machine runners return a new-session marker (`session_id: "new:<id>"`)
+and an empty/omitted `reply` immediately on normal spawn. The first real task
+creates the native CLI session and updates the binding. Older runners may still
+return a warm-up reply and native session ID. Neither behavior requires an App
+or Hub upgrade; take-over and fork requests retain their existing behavior.
+
 Incremental sender edits are idempotent: adding existing names and removing absent names do nothing. They preserve concurrent additions. Adding to an unrestricted list does not narrow it; removing individual names from an unrestricted list is rejected. Removing the final named sender is rejected, rather than changing the legacy empty-list meaning to anyone. The App's existing nobody placeholder can represent a deny-all selection. New clients must not fall back to read/merge/replace on an older Hub's exact unknown `allow_add` / `allow_remove` field error: show an upgrade requirement instead. Other errors retain their original meaning. Existing clients may continue replacing lists. The CLI requires `--replace` before `--allow-from` removes exec-node entries (exit 5, `allow_replace_required`); `--dry-run` reports before/after/added/removed/unchanged without writing (exit 10). On exec nodes, a CLI replacement without removal consent uses an atomic append after its preflight, preserving senders added during that preflight; older Hubs require an upgrade for this safe path or an explicit `--replace`. Sender permission approvals always append; a legacy positive `allow_from` approval is normalized to `allow_add`, including on replay. Removal and allowing everyone require the person's explicit editor/CLI action.
 
 `api.PerfReport` also has an optional `database` snapshot for the addressed
@@ -1824,9 +1830,10 @@ ignore it.
 (sealed for that machine's node, by one of the person's devices; checked like an
 agent's) and `provider_ref`, for `claude` and `codex` sessions only, from that
 computer's owner only (as an agent's provider; not an administrator). A machine
-node with the `sealed_spawn` feature opens it, runs the session's first turn
-with it and writes it to the new agent's env file (with the machine node's own
-variables besides, mode 0600); the hub then records the new agent's provider as
+node with the `sealed_spawn` feature opens it and writes it to the new agent's
+env file (with the machine node's own variables besides, mode 0600). Updated
+runners use it on the first real task without a warm-up turn. The hub then records
+the new agent's provider as
 `custom` with that `provider_ref`, on the agent the machine names only when it
 joined since the request, with the session the machine reported, and is the
 computer owner's. A machine node takes a provider only when a person's device
@@ -1872,7 +1879,7 @@ they cannot be opened): the owner entering a lost provider's key again does.
   is sent instead (`provider_grant`): for that node and that request only,
   used once, gone when the request ends and after ten minutes at most. The node
   fetches `?grant=<grant>`, takes it only when `from` is the computer's owner,
-  runs the first turn with it and writes the new agent's env file; the hub then
+  writes the new agent's env file before its first real task; the hub then
   records the agent's provider as for a sealed one.
 
 Every answer is recorded (`provider.material`, `provider.key.read`: who, which

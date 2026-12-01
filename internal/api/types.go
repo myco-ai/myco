@@ -1147,7 +1147,8 @@ type SpawnResult struct {
 	CLI            string            `json:"cli,omitempty"`
 	Workdir        string            `json:"workdir,omitempty"`
 	Access         string            `json:"access,omitempty"`
-	// Reply is the new session's answer to its first turn.
+	// Reply is empty when a new runner defers session creation to the first
+	// task. Older runners and take-over requests may return a first reply.
 	Reply string `json:"reply,omitempty"`
 	// Denied: the machine refused the request (policy); Error says why.
 	Denied bool   `json:"denied,omitempty"`

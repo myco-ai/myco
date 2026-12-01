@@ -10,6 +10,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
+	"github.com/myco-ai/myco/internal/harness"
 	"github.com/myco-ai/myco/internal/harness/machinenode"
 	"github.com/myco-ai/myco/internal/osutil"
 )
@@ -21,7 +22,9 @@ func agentSpawnCommand() *Command {
 		Mutating: true,
 		Long: `Asks a machine's machine node (created automatically when the machine joined with a link) to start
 a new Claude Code, Codex or other agent CLI session in a directory there, enroll it as an agent and
-have that machine's runner serve it. Prints the new agent's name; send it work with message send.
+have that machine's runner serve it. New runners enroll at once; the first real task creates the
+CLI session, with no warm-up model turn. --prompt queues that first task as the caller.
+Prints the new agent's name; otherwise send it work with message send.
 
 The machine decides, locally: who may ask (the machine node's allow_from, inherited from the join
 link; change it with agent update; also, a coordinator of a project that allows that computer may:
@@ -100,9 +103,20 @@ default: its home directory) and the highest access (spawn.max_access, default w
 				return &Error{Code: "spawn_failed", Message: res.Error, Exit: ExitError,
 					Suggestion: "check that the CLI works on that machine (myco doctor --all there) and see its runner logs (myco runner service logs)"}
 			}
+			// A new runner enrolls without a model turn. Send first instructions
+			// with this caller's identity, preserving the recipient's allow_from.
+			if harness.IsNewSession(res.SessionID) && strings.TrimSpace(req.Prompt) != "" {
+				if _, err := c.Send(e.in.Ctx, api.SendRequest{To: res.Agent, Type: "task", Body: req.Prompt, IdempotencyKey: "spawn-prompt:" + sent.Message.ID}, false); err != nil {
+					return &Error{Code: "spawn_prompt_failed", Message: fmt.Sprintf("spawned %s, but sending its first task failed: %v", res.Agent, err), Suggestion: "send the first instructions with: myco message send --to " + res.Agent + " --body <instructions>", Exit: ExitError}
+				}
+			}
 			return e.p.Print(map[string]any{"message_id": sent.Message.ID, "machine_node": node.Name, "result": res}, func(w io.Writer) {
 				fmt.Fprintf(w, "spawned %s on %s (%s, access %s) in %s\n", res.Agent, on, res.CLI, res.Access, res.Workdir)
-				fmt.Fprintf(w, "session: %s\n", res.SessionID)
+				if harness.IsNewSession(res.SessionID) {
+					fmt.Fprintln(w, "session: created by the first task")
+				} else {
+					fmt.Fprintf(w, "session: %s\n", res.SessionID)
+				}
 				if res.Reply != "" {
 					fmt.Fprintf(w, "first reply: %s\n", truncate(res.Reply, 300))
 				}

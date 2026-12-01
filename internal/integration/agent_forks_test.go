@@ -108,6 +108,8 @@ func TestAgentForkRetireWorktreeEndToEnd(t *testing.T) {
 	if err = json.Unmarshal([]byte(raw), &spawned); err != nil {
 		t.Fatal(err)
 	}
+	// A spawned source has no native history until its first real task.
+	lead.must(c, "message", "send", "--to", spawned.Result.Agent, "--body", "establish source context", "--wait", "15s")
 	var source *api.Agent
 	deadline := time.Now().Add(10 * time.Second)
 	ready := false

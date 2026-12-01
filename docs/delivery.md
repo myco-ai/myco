@@ -16,6 +16,37 @@ In myco, **an agent is one specific session**. A new blank session is a new agen
 - To use an existing session, run `myco agent register --session-id …` or `myco agent bind --session-id …`.
 - In a Claude Code cloud session, `myco agent bind --detect` picks up `CLAUDE_CODE_REMOTE_SESSION_ID` automatically.
 
+## Starting sessions without a warm-up
+
+An updated machine runner enrolls `agent spawn` requests immediately with an
+opaque `new:<id>` session marker. No model is called until real work arrives.
+The first task starts the CLI without resume/fork flags and replaces the marker
+with its real session ID on the Hub and in the local profile; subsequent tasks
+resume that session. Role, creator,
+machine, directory and initial instructions are kept in the private local profile
+and included in that first run, never encoded in the Hub's session ID.
+`myco agent spawn --prompt "..."` queues the instructions as the caller's first
+task on updated CLIs; older callers' instructions remain in the first-run context.
+The spawn result has an empty `reply` until real work runs. An unstarted agent
+has no native history to copy: send its first task before forking it. All spawnable CLIs use
+their existing new-session path; take-over and fork behavior is unchanged.
+
+Only the machine runner/CLI needs upgrading: older Apps and Hubs accept the
+opaque binding and empty reply, and newer callers still accept older runners'
+warm-up replies. `Spawned()` triggers an immediate profile rescan, not a wait for
+the periodic scan. Queued work still obeys the machine's concurrency limit.
+
+Runner preparation overlaps independent read-only Hub requests with Ack. Model,
+effort, access and project/MCP changes are checked each turn; a task that waited
+for a thread or execution slot discards speculative reads and refreshes them.
+Ack retries and snapshots older than one second also force a refresh, including
+after slow attachment downloads.
+The local `max_access` cap is read again at each run. Provider parsing is reused
+only while its profile selection and local files (including SQLite WAL) are
+unchanged. Project sections are reused by their version after a fresh authorized
+read. Attachment download/decryption and provider application remain before CLI
+execution; MCP status telemetry uploads alongside execution.
+
 ## Delivery modes (`--delivery`)
 
 | Mode | How the Hub wakes it | How the agent replies | Good for |

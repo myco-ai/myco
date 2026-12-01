@@ -32,6 +32,7 @@ import (
 	"github.com/myco-ai/myco/internal/cli"
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/harness"
 	"github.com/myco-ai/myco/internal/hubserver"
 	"github.com/myco-ai/myco/internal/infra/sqlite"
 	"github.com/myco-ai/myco/internal/osutil"
@@ -613,16 +614,21 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 		t.Fatalf("spawn output: %s", out)
 	}
 	r := sp.Result
-	if r.Agent != "box-rev" || r.SessionID != "pi-sess-1" || r.CLI != "pi" || r.Access != "workspace" || r.Reply != "ready key=k1" ||
+	if r.Agent != "box-rev" || !harness.IsNewSession(r.SessionID) || r.CLI != "pi" || r.Access != "workspace" || r.Reply != "" ||
 		r.Workdir != filepath.Join(home, "proj") {
 		t.Fatalf("spawn result: %+v", r)
 	}
 	a, err := h.admin().GetAgent(c, "box-rev")
-	if err != nil || a.Binding.SessionID != "pi-sess-1" || a.Binding.Workdir != filepath.Join(home, "proj") || a.Description != "reviews proj" {
+	if err != nil || !harness.IsNewSession(a.Binding.SessionID) || a.Binding.Workdir != filepath.Join(home, "proj") || a.Description != "reviews proj" {
 		t.Fatalf("spawned agent: %v %+v", err, a)
 	}
 
-	// The new agent is served right away and resumes the spawned session.
+	// The first task creates the session without an extra warm-up turn.
+	out = lead.must(c, "message", "send", "--to", "box-rev", "--body", "first task", "--wait", "20s")
+	if !strings.Contains(out, "ready key=k1") {
+		t.Fatalf("new session first task: %s", out)
+	}
+	// The new agent is served right away and resumes the created session.
 	out = lead.must(c, "message", "send", "--to", "box-rev", "--body", "status?", "--wait", "20s")
 	if !strings.Contains(out, "resumed pi-sess-1 in "+filepath.Join(home, "proj")+" key=k1") {
 		t.Fatalf("the spawned agent did not resume its session with the machine's provider settings: %s", out)
@@ -660,7 +666,7 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 		t.Fatal("the box machine never reported itself with a usable machine node")
 	}
 	res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: "pi", Dir: filepath.Join(home, "proj"), Name: "rev2"}, 20*time.Second)
-	if err != nil || !strings.HasPrefix(res.Agent, "box-") || res.Reply != "ready key=k1" {
+	if err != nil || !strings.HasPrefix(res.Agent, "box-") || res.Reply != "" || !harness.IsNewSession(res.SessionID) {
 		t.Fatalf("admin spawn: %v %+v", err, res)
 	}
 	_, err = h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: "pi", Dir: t.TempDir()}, 20*time.Second)

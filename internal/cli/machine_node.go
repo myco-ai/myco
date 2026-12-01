@@ -335,7 +335,7 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 				// with `myco runner env capture --agent <machine node>`); later
 				// turns need the same, or the session cannot log in.
 				rc := config.Runner{Harness: p.CLI, Workdir: p.Workdir, Access: string(p.Access), Model: sr.Model,
-					EnvFile: machineEnvFile(e.defaultPath, me.Name), Provider: machineProvider(e.defaultPath, me.Name, p.CLI)}
+					EnvFile: machineEnvFile(e.defaultPath, me.Name), Provider: machineProvider(e.defaultPath, me.Name, p.CLI), InitialContext: p.InitialContext}
 				if p.CLI == machinenode.ExecCLI {
 					rc = config.Runner{Harness: p.CLI, Workdir: p.Workdir}
 				}

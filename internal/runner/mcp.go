@@ -30,14 +30,24 @@ func (r *Runner) resolveMCP(ctx context.Context, req *harness.Request, project s
 	}
 	cctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	defs, e := h.MCPServers(cctx)
+	var defs *api.MCPDefinitions
+	var e error
+	if p := preparedRead(ctx); p != nil && p.mcp != nil {
+		defs, e = p.mcp.get(cctx)
+	} else {
+		defs, e = h.MCPServers(cctx)
+	}
 	if e != nil {
 		r.log.Warn("MCP definitions unavailable; skipped unified tools")
 		return
 	}
 	over := api.ProjectMCP{}
 	if project != "" {
-		over, e = h.ProjectMCP(cctx, project)
+		if p := preparedRead(ctx); p != nil && p.projectMCP != nil {
+			over, e = p.projectMCP.get(cctx)
+		} else {
+			over, e = h.ProjectMCP(cctx, project)
+		}
 		if e != nil {
 			r.log.Warn("project MCP definitions unavailable; skipped unified tools")
 			return
@@ -49,9 +59,7 @@ func (r *Runner) resolveMCP(ctx context.Context, req *harness.Request, project s
 		for _, d := range effective {
 			states = append(states, api.MCPConnectionStatus{Name: d.Name, Status: "unreachable", Reason: "unsupported"})
 		}
-		if reporter, ok := r.hub.(mcpStatusHub); ok {
-			_ = reporter.ReportMCPStatus(cctx, states)
-		}
+		r.reportMCPStatuses(ctx, states)
 		return
 	}
 	home, _ := os.UserHomeDir()
@@ -84,17 +92,69 @@ func (r *Runner) resolveMCP(ctx context.Context, req *harness.Request, project s
 			req.OnEvent(harness.Event{Kind: "error", Text: "MCP " + s.Name + ": " + s.Status + "; skipped. Sign in or set its key on this computer."})
 		}
 	}
-	if reporter, ok := r.hub.(mcpStatusHub); ok {
-		if reporter.ReportMCPStatus(cctx, out) != nil {
-			r.log.Debug("MCP status report unavailable")
-		}
-	}
+	r.reportMCPStatuses(ctx, out)
 }
 
 func (r *Runner) reportMCPState(ctx context.Context, st mcp.Status) {
+	// Preserve telemetry ordering: the resolved snapshot must arrive before
+	// newer native connection events. This is after process launch.
+	if p := prepared(ctx); p != nil {
+		p.reportMu.Lock()
+		prior := p.reportTail
+		p.reportMu.Unlock()
+		if prior != nil {
+			select {
+			case <-prior:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
 	if reporter, ok := r.hub.(mcpStatusHub); ok {
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		_ = reporter.ReportMCPStatus(cctx, []api.MCPConnectionStatus{{Name: st.Name, Status: st.Status, Reason: st.Reason}})
+	}
+}
+
+// Status telemetry is not an input to the process. Overlap its upload with
+// execution and join it after the turn; direct callers retain synchronous behavior.
+func (r *Runner) reportMCPStatuses(ctx context.Context, states []api.MCPConnectionStatus) {
+	reporter, ok := r.hub.(mcpStatusHub)
+	if !ok {
+		return
+	}
+	reportCtx := ctx
+	if p := prepared(ctx); p != nil {
+		reportCtx = p.ctx
+	}
+	c, cancel := context.WithTimeout(reportCtx, 3*time.Second)
+	report := func() {
+		defer cancel()
+		if reporter.ReportMCPStatus(c, states) != nil {
+			r.log.Debug("MCP status report unavailable")
+		}
+	}
+	if p := prepared(ctx); p != nil {
+		p.reportMu.Lock()
+		prior, done := p.reportTail, make(chan struct{})
+		p.reportTail = done
+		p.reports.Add(1)
+		p.reportMu.Unlock()
+		go func() {
+			defer p.reports.Done()
+			defer close(done)
+			if prior != nil {
+				select {
+				case <-prior:
+				case <-c.Done():
+					cancel()
+					return
+				}
+			}
+			report()
+		}()
+	} else {
+		report()
 	}
 }
