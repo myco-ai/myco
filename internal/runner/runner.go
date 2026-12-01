@@ -685,24 +685,16 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 	log.Info("running harness", "harness", r.harness.Name(), "attachments", len(files))
 	start := time.Now()
 	deadline := start.Add(r.opts.MaxRun)
-	project := ""
-	if !executor {
-		project = r.superagentContext(ctx, key, sessionID) + r.projectContext(ctx, log, key, sessionID, m)
-		if m.HoldWake != "" {
-			section, dirs := r.heldWakeContext(ctx, log, m.HoldWake)
-			project += section
-			extraDirs = append(extraDirs, dirs...)
-		}
+	// Resolve directories before transport preparation; prompt/context work can
+	// then overlap initialization without changing the effective request.
+	heldSection := ""
+	if !executor && m.HoldWake != "" {
+		section, dirs := r.heldWakeContext(ctx, log, m.HoldWake)
+		heldSection = section
+		extraDirs = append(extraDirs, dirs...)
 	}
-	if sessionID == "" && r.opts.InitialContext != "" {
-		project = r.opts.InitialContext + "\n" + project
-	}
-	if rerun {
-		project += rerunNote
-	}
+	project, prompt := "", ""
 	build := func() string { return withProject(r.prompt.Build(r.opts.Self, m, files), project) }
-	prompt := build()
-	stamp("context_ready")
 	// The run's steps, for the sender's live view in the app (tasks only;
 	// never for end-to-end encrypted ones, whose content the hub must not see).
 	var tr *tracer
@@ -727,14 +719,11 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 	for first := true; ; first = false {
 		// Steers that arrived before this run (task still queued, or the
 		// previous run was interrupted by them).
+		steerSection := ""
 		if steers := r.takeSteers(m.ID); len(steers) > 0 {
 			section, dirs := r.steerSection(ctx, log, steers)
 			extraDirs = append(extraDirs, dirs...)
-			if first || sessionID == "" {
-				prompt = build() + section
-			} else {
-				prompt = resumePrompt(m, section)
-			}
+			steerSection = section
 		}
 		runCtx, cancelCause := context.WithCancelCause(ctx)
 		runCtx, cancelDeadline := context.WithDeadline(runCtx, deadline)
@@ -810,6 +799,33 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 			withModelEnv(&req, r.opts.ModelEnv(req.Model))
 		}
 		r.resolveMCP(runCtx, &req, m.Project)
+		// Prepare sees the same final configuration and process owner as Run.
+		// Only prompt construction remains independent of transport identity.
+		stamp("transport_prepare_started")
+		waitPrepared := prepareHarness(runCtx, r.harness, req)
+		if first {
+			if !executor {
+				project = r.superagentContext(ctx, key, sessionID) + r.projectContext(ctx, log, key, sessionID, m)
+			}
+			project += heldSection
+			if sessionID == "" && r.opts.InitialContext != "" {
+				project = r.opts.InitialContext + "\n" + project
+			}
+			if rerun {
+				project += rerunNote
+			}
+			prompt = build() + steerSection
+		} else if steerSection != "" {
+			if sessionID == "" {
+				prompt = build() + steerSection
+			} else {
+				prompt = resumePrompt(m, steerSection)
+			}
+		}
+		req.Prompt = prompt
+		stamp("context_ready")
+		waitPrepared()
+		stamp("transport_prepared")
 		stamp("request_ready")
 		invocation++
 		res, runErr = r.timedRun(runCtx, req, log, latencyStart, invocation)

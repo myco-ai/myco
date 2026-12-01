@@ -45,7 +45,11 @@ The local `max_access` cap is read again at each run. Provider parsing is reused
 only while its profile selection and local files (including SQLite WAL) are
 unchanged. Project sections are reused by their version after a fresh authorized
 read. Attachment download/decryption and provider application remain before CLI
-execution; MCP status telemetry uploads alongside execution.
+execution; MCP status telemetry uploads alongside execution. Harnesses with a
+transport preparer initialize alongside prompt/context construction, after the
+final environment, provider, MCP and permissions are known. Preparation keeps
+the same process owner and complete myco context as the run, finishes before
+`request_ready`, and leaves startup/fallback errors to the normal run path.
 
 ## Delivery modes (`--delivery`)
 
