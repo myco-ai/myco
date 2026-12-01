@@ -159,6 +159,10 @@ func (c *codex) serverConfig(ctx context.Context, req harness.Request) (serverCo
 }
 
 func (c *codex) acquireServer(ctx context.Context, req harness.Request) (*appServer, func(), error) {
+	return c.acquireServerAttempt(ctx, req, true)
+}
+
+func (c *codex) acquireServerAttempt(ctx context.Context, req harness.Request, retryCancelledPrepare bool) (*appServer, func(), error) {
 	cfg, err := c.serverConfig(ctx, req)
 	if err != nil {
 		return nil, func() {}, err
@@ -261,6 +265,11 @@ func (c *codex) acquireServer(ctx context.Context, req harness.Request) (*appSer
 	}
 	if entry.err != nil {
 		release()
+		// A concurrent Prepare may have had a shorter lifetime than Run. No
+		// turn was dispatched: initialize once with this caller's own context.
+		if !fresh && retryCancelledPrepare && ctx.Err() == nil && (errors.Is(entry.err, context.Canceled) || errors.Is(entry.err, context.DeadlineExceeded)) {
+			return c.acquireServerAttempt(ctx, req, false)
+		}
 		return nil, func() {}, entry.err
 	}
 	if !fresh && req.OnTiming != nil {

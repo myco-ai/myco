@@ -75,6 +75,14 @@ func fakeAppServer() {
 		_ = json.Unmarshal(msg.Params, &p)
 		switch msg.Method {
 		case "initialize":
+			if gate := os.Getenv("TEST_CODEX_INIT_GATE"); gate != "" {
+				for {
+					if _, err := os.Stat(gate); err == nil {
+						break
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
 			response(msg.ID, map[string]any{"userAgent": "fake-codex"})
 		case "initialized":
 		case "thread/start", "thread/fork", "thread/resume":
@@ -670,5 +678,50 @@ func TestAppServerEnvironmentChangeWaitsForWriter(t *testing.T) {
 		if event.Method == "thread/resume" && !retired {
 			t.Fatal("resumed before the previous process released its writer")
 		}
+	}
+}
+
+func TestAppServerCancelledPrepareDoesNotCancelJoiningRun(t *testing.T) {
+	c, req, _ := fakeCodex(t, "")
+	gate := filepath.Join(req.Workdir, "initialize-release")
+	req.Env = append(req.Env, "TEST_CODEX_INIT_GATE="+gate)
+	prepCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	prep := make(chan error, 1)
+	go func() { prep <- c.Prepare(prepCtx, req) }()
+	cfg, err := c.serverConfig(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	waitUsers := func(n int) {
+		t.Helper()
+		for time.Now().Before(deadline) {
+			c.mu.Lock()
+			e := c.servers[cfg.key]
+			joined := e != nil && e.users == n
+			c.mu.Unlock()
+			if joined {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("caller did not join initialization")
+	}
+	waitUsers(1)
+	run := make(chan error, 1)
+	runCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	go func() { _, e := c.Run(runCtx, req); run <- e }()
+	waitUsers(2)
+	cancel()
+	if err := <-prep; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(gate, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-run; err != nil {
+		t.Fatal(err)
 	}
 }
