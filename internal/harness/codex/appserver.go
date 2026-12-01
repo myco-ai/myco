@@ -306,10 +306,7 @@ func (c *codex) Prepare(ctx context.Context, req harness.Request) error {
 // enforced by processwatch and the transport's idle timer.
 func (c *codex) Close() {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, s := range c.retiring {
-		s.cancel()
-	}
+	servers := append([]*appServer{}, c.retiring...)
 	c.retiring = nil
 	for key, e := range c.servers {
 		delete(c.servers, key)
@@ -317,7 +314,23 @@ func (c *codex) Close() {
 			e.idle.Stop()
 		}
 		if e.server != nil {
-			e.server.close()
+			servers = append(servers, e.server)
+		}
+	}
+	c.mu.Unlock()
+	// Stop all transports first, then reap them with one shared deadline. Never
+	// hold the pool lock while waiting for OS process/pipe handles to close.
+	for _, s := range servers {
+		s.close()
+		s.cancel()
+	}
+	timer := time.NewTimer(serverCancelTimeout + 2*time.Second)
+	defer timer.Stop()
+	for _, s := range servers {
+		select {
+		case <-s.exited:
+		case <-timer.C:
+			return
 		}
 	}
 }

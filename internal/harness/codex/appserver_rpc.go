@@ -108,7 +108,7 @@ func startAppServer(parent context.Context, cfg serverConfig, timing func(string
 	defer stop()
 	var response json.RawMessage
 	if err = s.call(initCtx, "initialize", map[string]any{"clientInfo": map[string]string{"name": "myco", "title": "myco", "version": cfg.version}}, &response); err != nil {
-		s.close()
+		s.stopAndWait()
 		if parent.Err() != nil {
 			return nil, parent.Err()
 		}
@@ -118,12 +118,25 @@ func startAppServer(parent context.Context, cfg serverConfig, timing func(string
 		timing("first_cli_event")
 	}
 	if err = s.write(map[string]any{"method": "initialized"}); err != nil {
-		s.close()
+		s.stopAndWait()
 		return nil, errServerUnavailable
 	}
 	return s, nil
 }
 func (s *appServer) close() { s.once.Do(func() { close(s.done); s.cancel(); _ = s.stdin.Close() }) }
+
+// Failed initialization must release process handles before the caller can
+// discard its temporary configuration or start a replacement (notably Windows).
+func (s *appServer) stopAndWait() {
+	s.close()
+	s.cancel() // also stop a transport already in graceful retirement
+	timer := time.NewTimer(serverCancelTimeout + 2*time.Second)
+	defer timer.Stop()
+	select {
+	case <-s.exited:
+	case <-timer.C:
+	}
+}
 
 // retire allows the CLI to shut down its MCP transports before reaping it.
 // Do not send a process-group cancellation after a successful CLI exit: the
