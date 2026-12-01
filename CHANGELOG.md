@@ -4,35 +4,50 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.0
+## v0.24.1
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Pin the verified shopping note fix and synchronize app metadata ` (c06fc585)
-- App: ` Improve streaming voice and chat front desks ` (f2a0eb32)
-- Browser automation: ` Assert native navigation waiting directly instead of HTTP elapsed time ` (767b10a8)
-- Hub: ` Preserve blocking workflow outcomes across branch retries ` (109c44de)
-- Browser automation: ` Inventory browser helpers before terminating their verified leader ` (ad56bd90)
-- App: ` Initialize workspace connection input before the dialog is painted ` (08bebe25)
-- Browser automation: ` Preserve flaky-test diagnostics and add explicit CI repetitions ` (0a759c6b)
-- Android: ` Keep new release plans on Android-enabled frozen workflows ` (266e54d2)
-- Android: ` Build and verify Android APKs as required frozen release assets ` (4eda7cb5)
-- App: ` Replace chat startup wording with working status ` (6c15a560)
+- Runner: ` Prepare harness transports alongside final prompt construction ` (fabc189e)
+- App: ` Keep a project's conversation list arrangement with the App's preferences ` (8ccc08ef)
+- Runner: ` Reap Codex processes before releasing startup and close resources ` (eee0ebe5)
+- Runner: ` Isolate Run from cancelled parallel Codex preparation ` (c98fa5aa)
+- Runner: ` Wait for Codex rollout writers when replacing transports ` (963d3c9f)
+- Runner, CLI, Hub: ` Start spawned agents on real work and parallelize runner preparation ` (598f5da2)
+- Runner: ` Keep Codex attachment read access out of writable roots ` (4a7fc5ce)
+- Runner: ` Qualify Codex transport lifecycle, item mapping and latency ` (acec20d1)
+- Runner: ` Stream Codex turns through isolated app-server transports ` (455ba75e)
+- App: ` Show new conversations before the first send completes ` (8647b313)
+- App, Runner: ` Say what a quiet run waits for: its background helpers ` (aab4b89a)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Pin the verified shopping note fix and synchronize app metadata ` (c06fc585)
-- 桌面应用：` Improve streaming voice and chat front desks ` (f2a0eb32)
-- 网页自动化：` Assert native navigation waiting directly instead of HTTP elapsed time ` (767b10a8)
-- Hub：` Preserve blocking workflow outcomes across branch retries ` (109c44de)
-- 网页自动化：` Inventory browser helpers before terminating their verified leader ` (ad56bd90)
-- 桌面应用：` Initialize workspace connection input before the dialog is painted ` (08bebe25)
-- 网页自动化：` Preserve flaky-test diagnostics and add explicit CI repetitions ` (0a759c6b)
-- 安卓客户端：` Keep new release plans on Android-enabled frozen workflows ` (266e54d2)
-- 安卓客户端：` Build and verify Android APKs as required frozen release assets ` (4eda7cb5)
-- 桌面应用：` Replace chat startup wording with working status ` (6c15a560)
+- 任务执行器：` Prepare harness transports alongside final prompt construction ` (fabc189e)
+- 桌面应用：` Keep a project's conversation list arrangement with the App's preferences ` (8ccc08ef)
+- 任务执行器：` Reap Codex processes before releasing startup and close resources ` (eee0ebe5)
+- 任务执行器：` Isolate Run from cancelled parallel Codex preparation ` (c98fa5aa)
+- 任务执行器：` Wait for Codex rollout writers when replacing transports ` (963d3c9f)
+- 任务执行器、命令行、Hub：` Start spawned agents on real work and parallelize runner preparation ` (598f5da2)
+- 任务执行器：` Keep Codex attachment read access out of writable roots ` (4a7fc5ce)
+- 任务执行器：` Qualify Codex transport lifecycle, item mapping and latency ` (acec20d1)
+- 任务执行器：` Stream Codex turns through isolated app-server transports ` (455ba75e)
+- 桌面应用：` Show new conversations before the first send completes ` (8647b313)
+- 桌面应用、任务执行器：` Say what a quiet run waits for: its background helpers ` (aab4b89a)
 
-https://github.com/myco-ai/myco/compare/5b92f9fc89502967c10c63021e200ccf1c16bfcf...dbf1a7692f4665fa86260e3d2132bf530b6d2036
+https://github.com/myco-ai/myco/compare/dbf1a7692f4665fa86260e3d2132bf530b6d2036...fabc189e5ece7698ab86bdee112c13256deb93e1
+
+## v0.24.0
+
+
+- Voice calls speak replies in segments as text streams in. When the chat front desk uses a streaming model, it updates one reply message as text arrives.
+- Hub: retrying a workflow branch keeps failures and join inputs from other branches, so unresolved branches still affect the run's final status.
+- App: the workspace connection dialog fills in a supplied link before the dialog appears.
+
+**中文**
+
+- 语音通话会随回复文字流入分段发声。聊天接待层使用流式模型时，会随文字到达更新同一条回复消息。
+- Hub：重试工作流中的一个分支时，会保留其他分支的失败状态和汇合输入；未解决的分支仍会影响运行的最终状态。
+- 桌面应用：连接工作区弹窗会在显示前填入传入的连接链接。
 
 ## v0.23.27
 
