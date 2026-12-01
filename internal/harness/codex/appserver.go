@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -104,6 +105,9 @@ func (c *codex) serverConfig(ctx context.Context, req harness.Request) (serverCo
 	values := map[string]string{}
 	for _, kv := range env {
 		if k, v, ok := strings.Cut(kv, "="); ok {
+			if runtime.GOOS == "windows" {
+				k = strings.ToUpper(k)
+			}
 			values[k] = v
 		}
 	}
@@ -332,9 +336,9 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 	}
 	// Keep the already loaded thread; resume ignores config overrides, so the
 	// server key must include every setting/environment that could change it.
-	if !req.Fork && req.SessionID != "" && s.loadedThread(req.SessionID) {
+	if loadedModel, loaded := s.loadedThread(req.SessionID); !req.Fork && req.SessionID != "" && loaded {
 		thread.Thread.ID = req.SessionID
-		thread.Model = model
+		thread.Model = loadedModel
 	} else {
 		err = s.call(requestCtx, method, params, &thread)
 		if err != nil {
@@ -346,7 +350,7 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 		if thread.Thread.ID == "" {
 			return result, errors.New("codex app-server returned no thread id")
 		}
-		s.markThread(thread.Thread.ID)
+		s.markThread(thread.Thread.ID, thread.Model)
 	}
 	result.SessionID = thread.Thread.ID
 	defer func() {
@@ -505,6 +509,9 @@ func (c *codex) sessionPath(home, id string) string {
 	return ""
 }
 func serverRunError(err error, session string, scrub func(string) string) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	text := scrub(unwrapAPIError(err.Error()))
 	if strings.Contains(text, "already has an active writer") {
 		return fmt.Errorf("%w: codex thread %s is open elsewhere", harness.ErrSessionBusy, session)

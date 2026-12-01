@@ -564,7 +564,7 @@ func TestAppServerTurnUsageIsIncremental(t *testing.T) {
 		t.Fatal(usage)
 	}
 	for _, u := range usage {
-		if u.InputTokens != 100 || u.CacheReadTokens != 20 || u.OutputTokens != 10 {
+		if u.Model != "fixture-model" || u.InputTokens != 100 || u.CacheReadTokens != 20 || u.OutputTokens != 10 {
 			t.Fatal(u)
 		}
 	}
@@ -580,5 +580,50 @@ func TestDeltaRedactorAcrossChunks(t *testing.T) {
 	}
 	if got := r.delta("other", "immediate visible text"); got != "immediate visible text" {
 		t.Fatal(got)
+	}
+}
+
+func TestAppServerIdleAndCrashRestart(t *testing.T) {
+	c, req, path := fakeCodex(t, "")
+	ctx := context.Background()
+	if err := c.Prepare(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	var s *appServer
+	for _, entry := range c.servers {
+		s = entry.server
+		entry.idle.Reset(time.Millisecond)
+	}
+	c.mu.Unlock()
+	select {
+	case <-s.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("idle server not retired")
+	}
+	req.Prompt = "crash"
+	if _, err := c.Run(ctx, req); err == nil {
+		t.Fatal("crash succeeded")
+	}
+	req.Prompt = "normal"
+	if _, err := c.Run(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, x := range readFakeLog(t, path) {
+		if x.Method == "process" {
+			count++
+		}
+	}
+	if count != 3 {
+		t.Fatalf("expected idle and crash restart: %d", count)
+	}
+}
+
+func TestServerRunErrorPreservesCancellation(t *testing.T) {
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		if !errors.Is(serverRunError(cause, "", func(s string) string { return s }), cause) {
+			t.Fatal("cancellation lost")
+		}
 	}
 }

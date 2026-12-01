@@ -1,8 +1,9 @@
 package codex
 
 import (
-	"github.com/myco-ai/myco/internal/mcp"
 	"strings"
+
+	"github.com/myco-ai/myco/internal/mcp"
 )
 
 // Hold only a suffix that might become a private value in the next chunk.

@@ -35,6 +35,9 @@ func TestCodexLiveLatency(t *testing.T) {
 	defer c.Close()
 	dir := t.TempDir()
 	prompt := "Calculate 17 times 23, check the arithmetic briefly, and answer in one short sentence. Do not use tools."
+	if p := os.Getenv("CODEX_LIVE_PROMPT"); p != "" {
+		prompt = p
+	}
 	session := ""
 	for _, mode := range []string{"exec", "app-server", "app-server-reuse"} {
 		start := time.Now()
@@ -48,6 +51,9 @@ func TestCodexLiveLatency(t *testing.T) {
 			}
 		}
 		req := harness.Request{Workdir: dir, Prompt: prompt, Effort: "high", OnTiming: mark, OnEvent: func(ev harness.Event) {
+			if ev.Text != "" && (ev.Kind == "thinking" || ev.Kind == "delta" && ev.Stream == "thinking") {
+				mark("first_thinking")
+			}
 			if ev.Text != "" && (ev.Kind == "text" || ev.Kind == "delta" && ev.Stream == "text") {
 				mark("first_text")
 			}

@@ -38,7 +38,7 @@ type appServer struct {
 	stdin         io.WriteCloser
 	pending       map[string]chan rpcMessage
 	subscriptions map[string]*serverSubscription
-	loaded        map[string]bool
+	loaded        map[string]string
 	seq           uint64
 	done          chan struct{}
 	exited        chan struct{}
@@ -48,7 +48,7 @@ type appServer struct {
 
 func startAppServer(parent context.Context, cfg serverConfig, timing func(string)) (*appServer, error) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
-	s := &appServer{cfg: cfg, pending: map[string]chan rpcMessage{}, subscriptions: map[string]*serverSubscription{}, loaded: map[string]bool{}, done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel}
+	s := &appServer{cfg: cfg, pending: map[string]chan rpcMessage{}, subscriptions: map[string]*serverSubscription{}, loaded: map[string]string{}, done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel}
 	cmd := harness.Command(ctx, harness.Process{Binary: cfg.binary, Args: cfg.args, Workdir: cfg.dir, Env: cfg.env, CleanEnv: true})
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -97,6 +97,8 @@ func startAppServer(parent context.Context, cfg serverConfig, timing func(string
 		}
 		if sc.Err() != nil {
 			s.close()
+		} else {
+			s.retire() // EOF must wake pending runs even if the child has not exited.
 		}
 		_ = cmd.Wait()
 		close(s.exited)
@@ -284,11 +286,16 @@ func (s *appServer) unsubscribe(id string, sub *serverSubscription) {
 		delete(s.subscriptions, id)
 	}
 }
-func (s *appServer) markThread(id string) { s.mu.Lock(); defer s.mu.Unlock(); s.loaded[id] = true }
-func (s *appServer) loadedThread(id string) bool {
+func (s *appServer) markThread(id, model string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.loaded[id]
+	s.loaded[id] = model
+}
+func (s *appServer) loadedThread(id string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	model, ok := s.loaded[id]
+	return model, ok
 }
 func (s *appServer) broadcastProblem(text string) {
 	// Startup diagnostics may name providers. Only the narrow legacy filter is
