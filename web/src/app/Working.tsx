@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { L, E } from "@/lib/i18n";
+import type { BackgroundTask } from "@/app/run-state";
 
 /*
  * A node at work, at the foot of a conversation: a little pixel mushroom
@@ -132,6 +133,26 @@ export function useVerb(on = true): string {
   return L(zh, en);
 }
 
+/** What a run waits for, in a line: its helpers (agents it started in the
+ *  background) or commands it left running. While they work the agent may
+ *  say nothing for minutes; this says why instead of a playful verb.
+ *  Undefined when it waits for nothing. */
+export function waitingLine(tasks: BackgroundTask[]): string | undefined {
+  if (!tasks.length) return undefined;
+  const helpers = tasks.filter((t) => t.helper);
+  const of = helpers.length ? helpers : tasks;
+  const n = of.length;
+  const names = of.map((t) => t.what.trim()).filter(Boolean);
+  const shown = names.slice(0, 3).join(L("、", ", "));
+  const list = !shown ? "" : names.length > 3 ? L(E`${shown} 等`, E`${shown}, …`) : shown;
+  if (helpers.length) {
+    if (n === 1) return list ? L(E`在等助手做完：${list}`, E`Waiting for a helper: ${list}`) : L("在等助手做完", "Waiting for a helper");
+    return list ? L(E`在等 ${n} 个助手做完：${list}`, E`Waiting for ${n} helpers: ${list}`) : L(E`在等 ${n} 个助手做完`, E`Waiting for ${n} helpers`);
+  }
+  if (n === 1) return list ? L(E`在等后台命令跑完：${list}`, E`Waiting for a background command: ${list}`) : L("在等后台命令跑完", "Waiting for a background command");
+  return list ? L(E`在等 ${n} 个后台命令跑完：${list}`, E`Waiting for ${n} background commands: ${list}`) : L(E`在等 ${n} 个后台命令跑完`, E`Waiting for ${n} background commands`);
+}
+
 /** How long since then, ticking every second. */
 export function Elapsed({ since, className }: { since: string; className?: string }) {
   const start = new Date(since).getTime();
@@ -164,7 +185,7 @@ export function WorkingLine({ name, since, status, side, behind = 0 }: {
       <div className="work-text">
         <span className="work-name">{name}</span>
         {/* keyed, so a new verb fades in */}
-        <span key={text} className="work-verb">{text}</span>
+        <span key={text} className="work-verb" title={status || undefined}>{text}</span>
         <Elapsed since={since} className="work-time" />
         {behind > 0 && <span className="work-time">{L(E`后面还有 ${behind} 个任务`, E`${behind} more queued`)}</span>}
       </div>

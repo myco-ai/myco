@@ -4621,6 +4621,12 @@ html.fp-docked .app-main .sp-side {
 }
 /* What it is doing, fading in when it changes, with a slow sheen. */
 .work-verb {
+  /* (a long one, what it waits for: one line, cut, whole on hover) */
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--fg) 50%, var(--muted) 65%, var(--muted) 100%);
   background-size: 250% 100%;
   -webkit-background-clip: text;

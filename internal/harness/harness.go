@@ -84,8 +84,8 @@ type Event struct {
 	// the Hub's later ingestion time. Cross-host differences need clock bounds.
 	ObservedAtMS int64 `json:"observed_at_ms,omitempty"`
 	// Kind: text, thinking, tool, tool_result, usage, error, output (a
-	// shell command's output as it runs; Stream says stdout or stderr), or
-	// turn_end (a session followed from its file ended its turn and waits).
+	// shell command's output as it runs; Stream says stdout or stderr), task
+	// (a background task started or ended, see Status), or turn_end (a session followed from its file ended its turn and waits).
 	Kind   string `json:"kind"`
 	Stream string `json:"stream,omitempty"`
 	// Text: what the agent said or thought, or the error.
@@ -98,6 +98,11 @@ type Event struct {
 	// Output is the result (tool_result), Failed whether it failed.
 	Output string `json:"output,omitempty"`
 	Failed bool   `json:"failed,omitempty"`
+	// Status (kind task): a background task the agent started, such as a
+	// helper agent or a command left running: "running", then "completed",
+	// "failed" or "stopped". ID is the task, Tool its type (local_agent,
+	// local_bash, ...), Input what it is for, Output its latest summary.
+	Status string `json:"status,omitempty"`
 	// Usage (kind usage). InputTokens preserves trace semantics: total input
 	// including cache. Cache fields are subdivisions, not extra input.
 	Model            string  `json:"model,omitempty"`

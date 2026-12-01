@@ -5,8 +5,8 @@ import type { Attachment, Message, TraceEvent, TraceStep } from "@/api";
 import { cn } from "@/lib/utils";
 import { recall, remember } from "@/lib/memo";
 import { L, locale, E } from "@/lib/i18n";
-import { Elapsed, Mushroom, useVerb } from "@/app/Working";
-import { pausedRun, isChore } from "@/app/run-state";
+import { Elapsed, Mushroom, useVerb, waitingLine } from "@/app/Working";
+import { pausedRun, isChore, runningTasks } from "@/app/run-state";
 import { useReportsOnly } from "@/app/quietRuns";
 import { TranslatableBody } from "@/app/translate";
 import { MessageContent, filesBelow, filesFor } from "@/app/Markdown";
@@ -255,7 +255,7 @@ function useNear(): [(el: Element | null) => void, boolean] {
   return [ref, near];
 }
 
-export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaused, onActivity, from, until, borrow, said, steers, onUsage, answers, canAnswer, onAnswer, others, cli, onStatus, queueText, queueAction, onPlan, activityReports }: {
+export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaused, onActivity, onWaiting, from, until, borrow, said, steers, onUsage, answers, canAnswer, onAnswer, others, cli, onStatus, queueText, queueAction, onPlan, activityReports }: {
   hubId: string; task: Message; onGrow?: () => void;
   /** told the plan this run is working through (and when it was written),
    *  for the bar at the top of the chat (PlanBar); null when it has none */
@@ -297,6 +297,9 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
   /** told when its last step was, and whether it ended its turn or set the
    *  task aside (then it waits; it is not stuck) */
   onActivity?: (taskId: string, at: number, ended: boolean) => void;
+  /** What the run waits for (its helpers, background commands), said in a
+   *  line, or undefined: for the working line at the foot of the chat. */
+  onWaiting?: (taskId: string, line: string | undefined) => void;
   /** your next message: steps after it show under that one, not here */
   until?: string;
   /** shown under something you added later (drawn where it was sent): only
@@ -505,7 +508,10 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
     const last = all[all.length - 1]?.data.kind;
     onActivity(task.id, at, (traceStatus || task.status) === "held" || last === "turn_end" || last === "usage");
   }, [onActivity, task.id, running, ownEvents, extra, traceStatus, task.status]);
-  const verb = useVerb(running && !queueText && !quiet && !paused && !footed);
+  // Waiting on helpers it started in the background: said, not a verb.
+  const waiting = running && !paused ? waitingLine(runningTasks(activityEvents)) : undefined;
+  useEffect(() => { onWaiting?.(task.id, waiting); }, [onWaiting, task.id, waiting]);
+  const verb = useVerb(running && !queueText && !quiet && !paused && !footed && !waiting);
   // 只看进度 (Settings): only what it reported, not its steps.
   const onlyReports = useReportsOnly();
   // Still open, but not the newest at work: no loading, a quiet line.
@@ -567,7 +573,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
     <div className="trace is-live">
       <div className="trace-head trace-wait">
         <Mushroom />
-        <span key={verb} className="trace-title is-shimmer is-verb">{starting ? startup : verb}</span>
+        <span key={waiting || verb} className="trace-title is-shimmer is-verb" data-testid={waiting ? "run-waiting" : undefined}>{starting ? startup : waiting || verb}</span>
         <Elapsed since={turnSince} className="trace-usage" />
       </div>
     </div>
@@ -815,7 +821,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
           {movingHere && !asking && endsWithSay && (
             <div className="trace-head trace-wait">
               <Mushroom />
-              <span key={verb} className="trace-title is-shimmer is-verb">{verb}</span>
+              <span key={waiting || verb} className="trace-title is-shimmer is-verb">{waiting || verb}</span>
               <Elapsed since={turnSince} className="trace-usage" />
             </div>
           )}

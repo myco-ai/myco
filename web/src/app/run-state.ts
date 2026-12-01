@@ -12,6 +12,9 @@ const ANSWER_ON_ITS_WAY_MS = 10_000;
  *  nothing came after. Silence alone never proves the worker stopped. */
 export function pausedRun(events: TraceEvent[], task: Message, reports: Message[], now: number): boolean {
   const lastAt = (iso?: string) => (iso ? new Date(iso).getTime() || 0 : 0);
+  // Waiting on its helpers (background tasks it started): at work, though
+  // it may say nothing until they are done.
+  if (runningTasks(events).length) return false;
   const ev = events[events.length - 1];
   const report = reports.reduce<Message | undefined>((last, p) => !last || p.created_at > last.created_at ? p : last, undefined);
   // Its run over (usage ends a runner's run: the answer is on its way),
@@ -32,6 +35,27 @@ export function pausedRun(events: TraceEvent[], task: Message, reports: Message[
     return !events.some((e) => lastAt(e.at) > heldAt && e.data.kind === "tool" && !isWaitStep(e.data.input));
   }
   return false;
+}
+
+/** A background task an agent started (a helper agent, a command left
+ *  running): what it is for, and whether it is a helper (an agent). */
+export interface BackgroundTask { id: string; what: string; helper: boolean }
+
+/** The background tasks of a run still going (task steps: started, then
+ *  completed, failed or stopped), in the order they started. Steps from
+ *  before a turn that ended are not left out: a helper outlives its turn. */
+export function runningTasks(events: TraceEvent[]): BackgroundTask[] {
+  const tasks = new Map<string, BackgroundTask & { on: boolean }>();
+  for (const e of events) {
+    const s = e.data;
+    if (s.kind !== "task" || !s.id) continue;
+    const t = tasks.get(s.id) || { id: s.id, what: "", helper: false, on: false };
+    if (s.input) t.what = s.input;
+    if (s.tool) t.helper = /agent|workflow/.test(s.tool);
+    t.on = s.status === "running";
+    tasks.set(s.id, t);
+  }
+  return [...tasks.values()].filter((t) => t.on).map(({ on: _on, ...t }) => t);
 }
 
 /** A command that only keeps a session listening (myco inbox wait/pull,

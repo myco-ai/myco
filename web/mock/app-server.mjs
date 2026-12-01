@@ -1440,6 +1440,27 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
     });
     return;
   }
+  // Hands its work to three helpers in the background, says so, then says
+  // nothing while they work (the App says what it waits for: the UI smoke
+  // "单聊 · 在等助手"). One helper finishes a second after it goes quiet.
+  if (preview && /派助手并行/.test(preview.body)) {
+    const t0 = Date.parse(preview.created_at);
+    const helpers = [["h1", "canvas-service 改动"], ["h2", "agent-worker 改动"], ["h3", "前端改动"]];
+    const steps = [
+      ...helpers.flatMap(([id, what]) => [
+        { kind: "tool", tool: "Agent", id: `call-${id}`, input: what },
+        { kind: "task", id, tool: "local_agent", input: what, status: "running" },
+        { kind: "tool_result", id: `call-${id}`, output: "Async agent launched successfully." },
+      ]),
+      { kind: "text", text: "三个仓库的改动正在并行做，各一个助手。做完我核对接口契约，再告诉你。" },
+      { kind: "task", id: "h3", status: "completed", output: "前端改好了，测试通过" },
+      { kind: "usage", input_tokens: 900, output_tokens: 120, duration_ms: 60000 },
+    ];
+    preview.trace_pace = 1000;
+    preview.trace = steps.map((d, i) => ({ ...d, at: new Date(t0 + (i + 1) * 1000).toISOString() }));
+    later(300, () => { if (["queued", "delivered"].includes(preview.status)) Object.assign(preview, { status: "acked", updated_at: iso(0) }); });
+    return;
+  }
   if (preview && /逐字预览|启动预览|保留任务/.test(preview.body)) {
     const thinking = "先检查消息是否已经接手，再核对正在写出的文字和完整步骤之间的替换。";
     const text = "消息已经接手，正文正在逐字写出。每次收到的新片段会接在原来的文字后面，";

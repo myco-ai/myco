@@ -819,6 +819,16 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       if (o && o.at === plan.at && JSON.stringify(o.items) === JSON.stringify(plan.items)) return s;
       return new Map(s).set(key, { taskId, ...plan });
     }), []);
+  // What each run waits for (its helpers, background commands), from its
+  // steps (TraceView), for the working line at the foot.
+  const [runWaiting, setRunWaiting] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const onWaiting = useCallback((taskId: string, line: string | undefined) =>
+    setRunWaiting((s) => {
+      if (s.get(taskId) === line) return s;
+      const n = new Map(s);
+      if (line) n.set(taskId, line); else n.delete(taskId);
+      return n;
+    }), []);
   const [runPaused, setRunPaused] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const onPaused = useCallback((taskId: string, paused: boolean) =>
     setRunPaused((s) => (s.get(taskId) === paused ? s : new Map(s).set(taskId, paused))), []);
@@ -2580,7 +2590,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           return (
             <TraceView hubId={target.hubId} task={t} cli={rowOf(t.to)?.st.agent.runtime?.cli} onStatus={live ? onTraceStatus : undefined} onGrow={followBottom} onPlan={onPlan}
               answered={answerOf.has(t.id)} quiet={!live || (t.id !== liveId && also?.id !== liveId)} footed={live && (t.id === liveId || also?.id === liveId) && liveFoot}
-              onPaused={live ? onPaused : undefined} onActivity={live ? onActivity : undefined}
+              onPaused={live ? onPaused : undefined} onActivity={live ? onActivity : undefined} onWaiting={live ? onWaiting : undefined}
               from={w.from} until={w.until} said={said.length ? said : undefined} activityReports={progressOf.get(t.id)}
               borrow={also ? { ids: [also.id], since: w.from } : undefined}
               answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={also ? [also] : undefined} />
@@ -2590,7 +2600,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           <>
             {/* (its run stays: what it did and said; the line about being
                 stuck goes under it) */}
-            <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
+            <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} onWaiting={goesOnBelow(m.id) ? undefined : onWaiting} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
           answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={othersIn(m.id)} />
             {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
             <span className="dot pending" aria-hidden />
@@ -2618,7 +2628,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         )}
         {/* What it did for a task someone else gave it, the same way. */}
         {m.type === "task" && !m.e2e && fromOther && m.to === target.agent && (
-          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} />
+          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} />
         )}
         </Fragment>
       );
@@ -2960,7 +2970,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 ...(visible || []).filter((m) => m.type !== "progress").map((m) => m.created_at)]
                 .reduce((a, c) => (new Date(c).getTime() > new Date(a).getTime() ? c : a));
               const reports = [liveRun.id, ...(borrowOf.get(liveRun.id)?.ids || [])].flatMap((id) => progressOf.get(id) || []);
-              const status = currentWorkStatus(liveRun, reports, rowOf(by)?.st.agent, now, since);
+              // (else what it waits for: helpers it started, which may take
+              // minutes with nothing said)
+              const status = currentWorkStatus(liveRun, reports, rowOf(by)?.st.agent, now, since) || runWaiting.get(liveRun.id);
               return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} side="left" />;
             })()}
             {working && footLive && (

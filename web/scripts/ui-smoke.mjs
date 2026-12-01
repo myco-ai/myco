@@ -3712,6 +3712,33 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page,page.locator(".conv-head button").first());
     });
 
+    await step("单聊 · 在等助手", async () => {
+      // It hands work to helpers in the background, says so, then says
+      // nothing for minutes: its working line says what it waits for (not
+      // a playful verb), and counts down as they finish.
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("派助手并行改三个仓库");
+      await box.press("Enter");
+      const waitText = (n) => page.locator(".conv-detail", { hasText: `在等 ${n} 个助手做完：` });
+      await waitText(3).waitFor({ timeout: 15000 });
+      const line = await page.evaluate(() => {
+        const el = [...document.querySelectorAll(".conv-detail .work-verb, .conv-detail .trace-title.is-verb")].find((x) => /在等 3 个助手/.test(x.textContent || ""));
+        if (!el) return null;
+        const r = el.getBoundingClientRect(), box = el.closest(".conv-detail").getBoundingClientRect();
+        return { text: el.textContent, inside: r.right <= box.right + 1 && r.left >= box.left - 1 };
+      });
+      if (!line) throw new Error("在等助手时，工作行应写明在等几个助手");
+      if (!line.text.includes("canvas-service 改动") || !line.text.includes("前端改动")) throw new Error(`工作行应列出助手在做什么：${line.text}`);
+      if (!line.inside) throw new Error("工作行不能超出会话宽度");
+      await shot(page, size, scheme, "conversation-waiting-helpers");
+      await waitText(2).waitFor({ timeout: 8000 });
+      if (await page.locator(".conv-detail", { hasText: "在等 2 个助手做完：canvas-service 改动、agent-worker 改动" }).count() !== 1) throw new Error("做完的助手应从工作行去掉");
+      await page.locator(".conv-detail .conv-send.is-stop").click();
+      await noRound(page);
+    });
+
     await step("单聊 · delta 正在长出来", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await noRound(page);

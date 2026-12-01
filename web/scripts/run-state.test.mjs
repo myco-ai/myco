@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const built = await build({ entryPoints: [new URL("../src/app/run-state.ts", import.meta.url).pathname], bundle: true, write: false, format: "esm" });
-const { pausedRun, currentWorkStatus } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+const { pausedRun, currentWorkStatus, runningTasks } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
 const now = Date.UTC(2026, 10, 29);
 const iso = (age) => new Date(now - age).toISOString();
 const task = { id: "task", status: "acked", created_at: iso(300_000), updated_at: iso(300_000) };
@@ -39,4 +39,16 @@ assert.equal(currentWorkStatus(task, [report(30_000)], agent(1_000), now), "Sess
 assert.equal(currentWorkStatus(task, [report(30_000)], agent(40_000), now, iso(10_000)), undefined, "a later supplement starts a new caption window");
 assert.equal(currentWorkStatus(task, [report(1_000)], agent(3600_000), now, iso(10_000)), "Current work");
 assert.equal(currentWorkStatus(task, [], agent(-60_000), now), undefined, "invalid future timestamps");
+// Background tasks: running until their end; a run waiting on one is at
+// work even after its run reported usage.
+const taskStep = (age, data) => ({ seq: 1, at: iso(age), data: { kind: "task", ...data } });
+const helpers = [
+  taskStep(60_000, { id: "a", tool: "local_agent", input: "service", status: "running" }),
+  taskStep(59_000, { id: "b", tool: "local_bash", input: "dev server", status: "running" }),
+  taskStep(58_000, { id: "c", tool: "local_agent", input: "frontend", status: "running" }),
+  taskStep(30_000, { id: "c", status: "completed", output: "done" }),
+];
+assert.deepEqual(runningTasks(helpers), [{ id: "a", what: "service", helper: true }, { id: "b", what: "dev server", helper: false }]);
+assert.equal(pausedRun([...helpers, event("usage", 20_000)], task, [], now), false, "waiting on helpers is at work");
+assert.equal(pausedRun([...helpers, taskStep(25_000, { id: "a", status: "failed" }), taskStep(25_000, { id: "b", status: "stopped" }), event("usage", 20_000)], task, [], now), true, "helpers ended");
 console.log("Run lifecycle and caption freshness regressions passed");

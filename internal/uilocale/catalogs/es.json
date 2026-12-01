@@ -3719,5 +3719,14 @@
   "Code hosts": "Alojamiento de código",
   "Connect GitHub, GitLab and Gitea / Forgejo accounts to browse pull requests, issues, discussions and file changes. Credentials stay on this computer. Requires a desktop App with code-host support.": "Conecta cuentas de GitHub, GitLab y Gitea / Forgejo para consultar PR, Issue, debates y diferencias entre archivos. Las credenciales se guardan en este equipo. Requiere una aplicación de escritorio compatible con alojamiento de código.",
   "Endless Train": "Tren sin fin",
-  "Ride a 3D train through snowy ridges, spruce forests and coastal inlets. Set the speed, switch between exterior, window and front views, and travel as far as you like by day or night.": "Viaja en un tren 3D entre crestas nevadas, bosques de coníferas y ensenadas costeras. Ajusta la velocidad, alterna entre vistas exteriores, desde la ventana y frontales, y recorre cuanto quieras de día o de noche."
+  "Ride a 3D train through snowy ridges, spruce forests and coastal inlets. Set the speed, switch between exterior, window and front views, and travel as far as you like by day or night.": "Viaja en un tren 3D entre crestas nevadas, bosques de coníferas y ensenadas costeras. Ajusta la velocidad, alterna entre vistas exteriores, desde la ventana y frontales, y recorre cuanto quieras de día o de noche.",
+  "{0}, …": "{0}, …",
+  "Waiting for {0} background commands": "Esperando {0} comandos en segundo plano",
+  "Waiting for {0} background commands: {1}": "Esperando {0} comandos en segundo plano: {1}",
+  "Waiting for {0} helpers": "Esperando a {0} ayudantes",
+  "Waiting for {0} helpers: {1}": "Esperando a {0} ayudantes: {1}",
+  "Waiting for a background command": "Esperando un comando en segundo plano",
+  "Waiting for a background command: {0}": "Esperando un comando en segundo plano: {0}",
+  "Waiting for a helper": "Esperando a un ayudante",
+  "Waiting for a helper: {0}": "Esperando a un ayudante: {0}"
 }

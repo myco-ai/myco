@@ -3719,5 +3719,14 @@
   "Code hosts": "コードホスティング",
   "Connect GitHub, GitLab and Gitea / Forgejo accounts to browse pull requests, issues, discussions and file changes. Credentials stay on this computer. Requires a desktop App with code-host support.": "GitHub、GitLab、Gitea / Forgejo のアカウントを接続し、PR、Issue、ディスカッション、ファイルの差分をまとめて確認できます。認証情報はこのコンピューターに保存されます。コードホスティング機能に対応したデスクトップアプリが必要です。",
   "Endless Train": "どこまでも続く列車",
-  "Ride a 3D train through snowy ridges, spruce forests and coastal inlets. Set the speed, switch between exterior, window and front views, and travel as far as you like by day or night.": "雪の尾根、針葉樹の森、海辺の入り江を巡る 3D 列車の旅。速度を調整し、車外、車窓、前方の視点を切り替えて、昼も夜も好きなだけ旅を続けられます。"
+  "Ride a 3D train through snowy ridges, spruce forests and coastal inlets. Set the speed, switch between exterior, window and front views, and travel as far as you like by day or night.": "雪の尾根、針葉樹の森、海辺の入り江を巡る 3D 列車の旅。速度を調整し、車外、車窓、前方の視点を切り替えて、昼も夜も好きなだけ旅を続けられます。",
+  "{0}, …": "{0} など",
+  "Waiting for {0} background commands": "{0} 件のバックグラウンドコマンドの完了待ち",
+  "Waiting for {0} background commands: {1}": "{0} 件のバックグラウンドコマンドの完了待ち：{1}",
+  "Waiting for {0} helpers": "{0} 人のヘルパーの完了待ち",
+  "Waiting for {0} helpers: {1}": "{0} 人のヘルパーの完了待ち：{1}",
+  "Waiting for a background command": "バックグラウンドコマンドの完了待ち",
+  "Waiting for a background command: {0}": "バックグラウンドコマンドの完了待ち：{0}",
+  "Waiting for a helper": "ヘルパーの完了待ち",
+  "Waiting for a helper: {0}": "ヘルパーの完了待ち：{0}"
 }

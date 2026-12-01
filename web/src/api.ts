@@ -226,10 +226,13 @@ export interface TraceStep {
   /** Runner observation time, Unix ms; Hub event.at is later ingestion time.
    * Cross-host subtraction requires measured clock-skew bounds. */
   observed_at_ms?: number;
-  kind: "text" | "thinking" | "tool" | "tool_result" | "usage" | "error" | "output" | "delta" | string;
+  kind: "text" | "thinking" | "tool" | "tool_result" | "usage" | "error" | "output" | "delta" | "task" | string;
   /** output: stdout/stderr; delta: text/thinking (pieces share a block id). */
   stream?: string;
   text?: string; tool?: string; id?: string; input?: string; output?: string; failed?: boolean;
+  /** task: a background task (a helper agent, a command left running):
+   * running, then completed, failed or stopped; tool is its type. */
+  status?: string;
   input_tokens?: number; output_tokens?: number; cost_usd?: number; duration_ms?: number;
 }
 export interface TraceEvent { seq: number; kind: string; data: TraceStep; at?: string }
