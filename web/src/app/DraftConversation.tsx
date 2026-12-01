@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Cloud, Folder, FolderPlus, Laptop, Plus, Download, X } from "lucide-react";
-import { appApi, type LocalSession, type LocalState, type MachineInfo, type SpawnCli } from "@/appapi";
-import type { Machine, Project, RuntimeAccess } from "@/api";
+import { ApiError, appApi, type LocalSession, type LocalState, type MachineInfo, type SpawnCli } from "@/appapi";
+import type { Machine, Message, Project, RuntimeAccess } from "@/api";
 import type { AgentRow } from "@/app/types";
 import type { HubOverview } from "@/appapi";
 import { machinesOfHub, thisComputerId } from "@/app/nodes";
-import { COMMON_CLIS, NEW_CLIS, addToProject, autoFolder, insideDirs, shortDir, usedFolders } from "@/app/AddToProject";
+import { COMMON_CLIS, NEW_CLIS, finishProjectMembership, autoFolder, insideDirs, shortDir, usedFolders } from "@/app/AddToProject";
 import { LocalAgentLines } from "@/app/LocalAgents";
 import { askable, cachedMachineInfo, fetchMachineInfo } from "@/app/machineInfoCache";
 import { knownLocalSessions, loadLocalSessions } from "@/app/localSessions";
@@ -18,6 +18,10 @@ import { ClaudeAuthFix, isClaudeAuthError } from "@/app/ClaudeAuthFix";
 import { localPreferences } from "@/lib/localPreferences";
 import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { draftOf, keepDraft } from "@/app/drafts";
+import { currentNewConversation, newConversationKey, setNewConversation, useNewConversations, type NewConversation } from "@/app/newConversation";
+import { MessageContent } from "@/app/Markdown";
+import { MessageAttachments } from "@/app/attachments";
 
 /** What a draft picked last time, per workspace: the next one starts there. */
 interface Last { machine?: string; cli?: SpawnCli; dirs?: Record<string, string> }
@@ -54,7 +58,7 @@ const RANK: Record<string, number> = { readonly: 1, workspace: 2, full: 3 };
  * computer's menu, the header, or a quiet line when this computer has
  * recent sessions not brought in (the 新建会话 dialog, as before).
  */
-export function DraftConversation({ hubId, hub, project, rows, machineId, opening = false, headActions, onClose, onCreated, onImport }: {
+export function DraftConversation({ hubId, hub, project, rows, machineId, headActions, onClose, onCreated, onImport }: {
   hubId: string;
   /** the workspace (its computers), also before it has any agent */
   hub?: HubOverview;
@@ -63,14 +67,12 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
   rows: AgentRow[];
   /** a computer to start on (from its page) */
   machineId?: string;
-  /** made: its chat opens as soon as the App has it */
-  opening?: boolean;
   /** a pane's own buttons (in a project, beside the coordinator): they
    *  close it, so no ✕ of its own */
   headActions?: React.ReactNode;
   onClose: () => void;
   /** made and its first message sent (or not: then it is said) */
-  onCreated: (agent: string) => void;
+  onCreated: (message: Message) => void;
   /** the dialog: "connect", "elsewhere", "m:<id>", or the sessions here */
   onImport: (start?: string) => void;
 }) {
@@ -82,21 +84,24 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
   const last = useRef(readLast(hubId)).current;
   const usable = (m?: Machine) => !!m && m.online && m.can_spawn;
   // Its computer: the one asked for, the last one, this one, any that can.
-  const [pickedId, setPickedId] = useState<string | undefined>(machineId);
+  const key = newConversationKey(hubId, project?.name);
+  const job = useNewConversations().get(key);
+  const [pickedId, setPickedId] = useState<string | undefined>(job?.machine ?? machineId);
   const fallback = [machineId, last.machine, hereId].map((id) => machines.find((m) => m.id === id)).find(usable)
     || machines.find((m) => m.id === hereId) || machines.find(usable) || machines[0];
   const machine = machines.find((m) => m.id === pickedId) || fallback;
   const here = !!machine && machine.id === hereId;
   const [cli, setCli] = useState<SpawnCli>(last.cli || "claude");
   const [dir, setDir] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [made, setMade] = useState<string>("");
+  const [text, setText] = useState(() => draftOf(key));
+  const busy = job?.busy ?? false;
+  const error = job?.error;
+  const made = job?.agent;
+  const changeText = (value: string) => { setText(value); keepDraft(key, value); };
   const [menu, setMenu] = useState<"" | "machine" | "cli" | "dir">("");
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
-  const att = useAttachments(hubId);
+  const att = useAttachments(hubId, key);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(inputRef, text, 240);
   useEffect(() => { inputRef.current?.focus(); }, []);
@@ -151,35 +156,67 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
         : outside ? L(E`「${machine.name}」不允许在 ${chosenDir} 开工。`, E`“${machine.name}” does not allow ${chosenDir}.`)
           : !chosenDir && !autoDir ? L("选一个文件夹再发。", "Pick a folder to send.")
             : "";
-  const canSend = !blocked && !busy && !opening && !att.busy && (!!text.trim() || att.any);
+  const canSend = !busy && !att.busy && (made
+    ? !!job?.message || !!text.trim() || att.any
+    : !blocked && (!!text.trim() || att.any));
+
+  const delivered = useRef<string>();
+  useLayoutEffect(() => {
+    if (!job?.done || !job.message || delivered.current === job.message.id || !rows.some((r) => r.hub.id === hubId && r.st.agent.name === job.agent)) return;
+    delivered.current = job.message.id;
+    onCreated(job.message);
+  }, [job, hubId, rows, onCreated]);
 
   const send = async () => {
-    if (!canSend || !machine) return;
+    if (!canSend || currentNewConversation(key)?.busy || (!machine && !made)) return;
     const body = text.trim();
-    setBusy(true);
-    setError(null);
+    const attachments = att.ids;
+    let attempt: NewConversation = {
+      hubId, project: project?.name, machine: made ? job!.machine : machine!.id,
+      requestId: job?.requestId || crypto.randomUUID(),
+      title: job?.message || made ? job!.title : nameFromMessage(body) || att.items[0]?.name || L("新会话", "New conversation"),
+      agent: made, message: job?.message, busy: true, uncertain: job?.uncertain,
+    };
+    const update = (changes: Partial<NewConversation>) => {
+      attempt = { ...attempt, ...changes };
+      setNewConversation(key, attempt);
+    };
+    setMenu("");
+    update({});
+    let phase: "spawn" | "project" | "send" = "spawn";
+    let finish: Promise<unknown> | undefined;
     try {
       let agent = made;
       if (!agent) {
         const where = chosenDir || autoFolder("", cli, base);
-        const display = nameFromMessage(body);
-        const r = await appApi.spawn(hubId, machine.id, { cli, dir: where, access, ...(display ? { display_name: display } : {}) });
+        const r = await appApi.spawn(hubId, machine!.id, { cli, dir: where, access, display_name: attempt.title });
         agent = r.agent;
-        setMade(agent);
-        keepLast(hubId, { machine: machine.id, cli, dirs: { ...(last.dirs || {}), ...(chosenDir ? { [machine.id]: chosenDir } : {}) } });
-        await addToProject(hubId, project, rows, agent).catch(() => undefined);
+        update({ agent });
+        keepLast(hubId, { machine: machine!.id, cli, dirs: { ...(last.dirs || {}), ...(chosenDir ? { [machine!.id]: chosenDir } : {}) } });
       }
-      const attachments = att.ids.length ? att.ids : undefined;
-      await appApi.sendMessage(hubId, { to: agent, body, attachments, ...(project ? { project: project.name } : {}) });
-      att.take();
-      onCreated(agent);
+      if (project) {
+        phase = "project";
+        // The first turn must be able to read the project's context. Only
+        // membership is on the critical path. Sharing and role setup can overlap.
+        const added = await appApi.putProjectMember(hubId, project.name, agent);
+        finish = finishProjectMembership(hubId, added, rows, agent).then(() => null, (e: unknown) => e);
+      }
+      phase = "send";
+      const message = attempt.message ?? await appApi.sendMessage(hubId, { to: agent, body,
+        idempotency_key: attempt.requestId, attachments: attachments.length ? attachments : undefined, ...(project ? { project: project.name } : {}) });
+      keepDraft(key, "");
+      att.clear();
+      update({ message, uncertain: false });
+      phase = "project";
+      const setupError = await finish;
+      if (setupError) throw setupError;
+      update({ busy: false, done: true });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setError(/above this machine's limit/.test(msg)
-        ? new Error(L("那台电脑不允许这么高的权限。", "That computer does not allow this much access."))
-        : e);
-    } finally {
-      setBusy(false);
+      update({ busy: false, uncertain: attempt.uncertain || (phase === "send" && !attempt.message && (!(e instanceof ApiError) || e.status >= 500 || e.status === 0)),
+        error: /above this machine's limit/.test(msg)
+          ? new Error(L("那台电脑不允许这么高的权限。", "That computer does not allow this much access."))
+          : e });
     }
   };
 
@@ -188,7 +225,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
     // Esc: an open menu first, then an empty draft goes.
     if (e.key === "Escape") {
       if (menu) { e.preventDefault(); setMenu(""); return; }
-      if (!text) onClose();
+      if (!text && !job) onClose();
     }
   };
   const close = () => setMenu("");
@@ -201,8 +238,8 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
       <header className="conv-head">
         <span className="draft-face" aria-hidden><Plus /></span>
         <div className="conv-head-titles">
-          <h2>{L("新会话", "New conversation")}</h2>
-          <p><span className="conv-head-what">{project
+          <h2>{job?.title ?? L("新会话", "New conversation")}</h2>
+          <p><span className="conv-head-what">{busy || job?.done ? L("处理中", "Working") : project
             ? L(E`在「${project.title || project.name}」里 · 发出第一条消息时开始`, E`In “${project.title || project.name}” · starts with your first message`)
             : L("发出第一条消息时开始", "Starts with your first message")}</span></p>
         </div>
@@ -213,8 +250,18 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
           {headActions ?? <button type="button" className="app-btn app-btn-plain" onClick={onClose} title={L("不开了", "Discard")} aria-label={L("不开了", "Discard")}><X /></button>}
         </span>
       </header>
-      <div className="conv-scroll draft-body">
-        <div className="conv-empty">
+      <div className={cn("conv-scroll", !job && "draft-body")}>
+        {job ? (
+          <div className="conv-timeline">
+            <div className="conv-msg is-me" data-testid="new-conversation-message">
+              <div className="conv-bubble">
+                <MessageContent body={job.message?.body ?? text.trim()} />
+                <MessageAttachments hubId={hubId} items={job.message?.attachments ?? att.items.filter((a) => a.id).map((a) => ({ file_id: a.id!, name: a.name, size: a.size, sha256: "" }))} />
+              </div>
+              {(busy || job.done) && <div className="conv-msg-meta is-shown" role="status">{L("处理中", "Working")}</div>}
+            </div>
+          </div>
+        ) : <div className="conv-empty">
           <h3>{L("想让它做什么？", "What should it do?")}</h3>
           <p>{L("一句话就行。电脑、AI 和文件夹已经选好，在下面点一下能改。", "A sentence is enough. Its computer, AI and folder are picked below; click one to change it.")}</p>
           {/* Other ways in, as quiet cards: sessions on this computer, and
@@ -241,9 +288,9 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
               <ChevronRight className="draft-tip-go" aria-hidden />
             </button>
           </div>
-        </div>
+        </div>}
       </div>
-      <div className="conv-compose">
+      <div className="conv-compose" hidden={busy || !!job?.done}>
         {(blocked && machine && (!machine.can_spawn || !machine.online)) && (
           <div className="draft-note" role="status">
             {blocked}
@@ -261,17 +308,17 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
         )}
         {/* Claude could not sign in here: the ways this computer has, then again. */}
         {error && cli === "claude" && here && !made && isClaudeAuthError(error) ? (
-          <div className="draft-fix"><ClaudeAuthFix onRetry={() => { setError(null); void send(); }} /></div>
+          <div className="draft-fix"><ClaudeAuthFix onRetry={() => { void send(); }} /></div>
         ) : error ? (
-          <div className="draft-note is-bad"><ErrorText error={error} />{made && <button type="button" className="app-btn app-btn-small" onClick={() => onCreated(made)}>{L("打开会话", "Open it")}</button>}</div>
+          <div className="draft-note is-bad" role="alert"><ErrorText error={error} /></div>
         ) : null}
-        <div className="conv-compose-box" onClick={() => inputRef.current?.focus()} {...dropFiles(att.add)}>
-          <AttachList items={att.items} onRemove={att.remove} />
+        <div className="conv-compose-box" onClick={() => inputRef.current?.focus()} {...(!job?.uncertain && !job?.message ? dropFiles(att.add) : {})}>
+          {!job?.uncertain && !job?.message && <AttachList items={att.items} onRemove={att.remove} />}
           <textarea
             ref={inputRef}
             className="conv-compose-input"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => changeText(e.target.value)}
             onPaste={(e) => {
               const files = pastedFiles(e);
               if (!files.length) return;
@@ -279,18 +326,18 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
               att.add(files);
             }}
             onKeyDown={onKeyDown}
-            disabled={busy || opening}
-            placeholder={busy || opening ? L("正在开会话…", "Starting the conversation…") : L("说说要做什么…", "Say what to do…")}
+            disabled={busy || !!job?.message || !!job?.uncertain}
+            placeholder={L("说说要做什么…", "Say what to do…")}
             rows={1}
             aria-label={L("消息", "Message")}
           />
           <div className="conv-compose-bar">
             <div className="conv-compose-tools">
-              <AttachButton onFiles={att.add} disabled={busy} />
+              <AttachButton onFiles={att.add} disabled={busy || !!job?.message || !!job?.uncertain} />
               {/* Its computer: the ones that can start sessions; bringing
                   one in, another computer, or an AI elsewhere at the end. */}
               <span className="run-pill-wrap">
-                <button type="button" className="run-pill draft-chip" aria-expanded={menu === "machine"} disabled={busy}
+                <button type="button" className="run-pill draft-chip" aria-expanded={menu === "machine"} disabled={busy || !!made}
                   onClick={(e) => { e.stopPropagation(); setMenu(menu === "machine" ? "" : "machine"); }} data-testid="draft-machine"
                   title={L("在哪台电脑上跑", "Which computer it runs on")}>
                   <Laptop className="run-pill-icon" aria-hidden />
@@ -325,7 +372,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
               </span>
               {/* Which AI. */}
               <span className="run-pill-wrap">
-                <button type="button" className="run-pill draft-chip" aria-expanded={menu === "cli"} disabled={busy}
+                <button type="button" className="run-pill draft-chip" aria-expanded={menu === "cli"} disabled={busy || !!made}
                   onClick={(e) => { e.stopPropagation(); setMenu(menu === "cli" ? "" : "cli"); }} data-testid="draft-cli"
                   title={L("用哪个 AI", "Which AI")}>
                   <Bot className="run-pill-icon" aria-hidden />
@@ -359,7 +406,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
               </span>
               {/* Its folder: used before, typed, or a new one. */}
               <span className="run-pill-wrap">
-                <button type="button" className={cn("run-pill draft-chip", (outside || (!chosenDir && !autoDir)) && "is-bad")} aria-expanded={menu === "dir"} disabled={busy}
+                <button type="button" className={cn("run-pill draft-chip", (outside || (!chosenDir && !autoDir)) && "is-bad")} aria-expanded={menu === "dir"} disabled={busy || !!made}
                   onClick={(e) => { e.stopPropagation(); setTyped(chosenDir); setTyping(false); setMenu(menu === "dir" ? "" : "dir"); }} data-testid="draft-dir"
                   title={chosenDir || L(E`新建 ${autoFolder("", cli, base)}`, E`A new ${autoFolder("", cli, base)}`)}>
                   {chosenDir ? <Folder className="run-pill-icon" aria-hidden /> : <FolderPlus className="run-pill-icon" aria-hidden />}
@@ -401,8 +448,8 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, openin
             </div>
             <span className="conv-compose-hint" />
             <button type="button" className="conv-send" onClick={(e) => { e.stopPropagation(); void send(); }} disabled={!canSend}
-              title={blocked || L("发送并开始", "Send and start")} aria-label={L("发送并开始", "Send and start")} data-testid="draft-send">
-              {busy || opening ? <span className="app-spinner" /> : <ArrowUp size={16} strokeWidth={2.4} />}
+              title={made ? L("重试", "Retry") : blocked || L("发送并开始", "Send and start")} aria-label={made ? L("重试", "Retry") : L("发送并开始", "Send and start")} data-testid="draft-send">
+              {busy ? <span className="app-spinner" /> : <ArrowUp size={16} strokeWidth={2.4} />}
             </button>
           </div>
         </div>

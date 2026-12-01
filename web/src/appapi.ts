@@ -413,6 +413,7 @@ export interface RecentQuery {
 /** fallback: the hub predates the recent list; use its conversations. */
 export interface RecentList { items: RecentItem[]; more: boolean; fallback?: boolean }
 export interface SendMessageInput {
+  idempotency_key?: string;
   to: string;
   body: string;
   /** Omit to start a new conversation. */

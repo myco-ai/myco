@@ -3970,6 +3970,8 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .sp-gchat-line.is-failed .sp-gchat-tail { color: var(--red); }
 
 
+.draft-conv .conv-compose[hidden] { display: none; }
+
 /* A new conversation before it exists (DraftConversation): a plain head
    with a + where the face goes, the question in the middle, and under the
    box its computer, AI and folder as small menus. */

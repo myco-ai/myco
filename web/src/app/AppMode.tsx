@@ -1,6 +1,6 @@
 import { localPreferences, PREFERENCES_CHANGED, PREFERENCES_ERROR, preferencesProblem, flushPreferences } from "@/lib/localPreferences";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, MoreHorizontal, Pin, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { MessageSquare, AlertCircle, ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, MoreHorizontal, Pin, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
 import { ComputerSettings } from "@/app/ComputerSettings";
 import { UsagePage } from "@/app/Usage";
 import { AutomationsPage } from "@/app/Automations";
@@ -32,6 +32,8 @@ import { ProjectSpace, isLoose, looseRowsOf, type SpaceRef } from "@/app/Project
 import { dragAgent } from "@/app/Panes";
 import { AddAgentDialog, AddWorkspaceDialog, NewProjectDialog } from "@/app/AddToProject";
 import { DraftConversation } from "@/app/DraftConversation";
+import { primeNewConversation } from "@/app/ConversationDetail";
+import { newConversationKey, setNewConversation, useNewConversations, type NewConversation } from "@/app/newConversation";
 import { MemberSheet, MembersPage } from "@/app/Members";
 import { HubSwitcher } from "@/app/HubSwitcher";
 import { useSimpleMode } from "@/app/simpleMode";
@@ -278,10 +280,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
   const [serverWs, setServerWs] = useState<WorkspaceState | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [addAgent, setAddAgent] = useState<SpaceRef | null>(null);
-  // A new conversation before it exists (DraftConversation): where it
-  // starts, a computer asked for, and the agent made once its first
-  // message went, until its chat can open.
-  const [draft, setDraft] = useState<{ space: SpaceRef; machine?: string; n: number; opening?: string } | null>(null);
+  // Where a new conversation opens and the computer requested for it.
+  const [draft, setDraft] = useState<{ space: SpaceRef; machine?: string; n: number } | null>(null);
   // (one brought in from the dialog: a project's draft panes close)
   const [draftsDone, setDraftsDone] = useState(0);
   // Where adding an agent begins (the computers page: a computer, or connecting one).
@@ -329,7 +329,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
     return () => window.removeEventListener("myco-fork", on);
   }, []);
   // Members open a chat: the space to show it in, and with whom.
-  const [chatWith, setChatWith] = useState<{ space: SpaceRef; agent: string; n: number; focus?: string; reveal?: boolean } | null>(null);
+  const [chatWith, setChatWith] = useState<{ space: SpaceRef; agent: string; n: number; focus?: string; reveal?: boolean; peer?: string } | null>(null);
   // ⌘K / Ctrl+K: find anything (CommandPalette).
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [projectReload, setProjectReload] = useState(0);
@@ -614,16 +614,18 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // reached from that menu (and ⌘⇧Space).
   const sa = useSuperagent(hubId || undefined);
   const saName = sa?.state?.agent?.name;
+  const newConversations = useNewConversations();
   const chatRows = useMemo(() => {
     const at = new Map(recentChats().filter((c) => c.hubId === hubId).map((c) => [c.agent, c.at]));
     const name = (r: AgentRow) => nodeName(r.st.agent, r.hub);
     const busy = (r: AgentRow) => ((r.st.asking || 0) > 0 ? 0 : r.st.state === "working" ? 1 : r.st.state === "offline" ? 3 : 2);
     const pin = (r: AgentRow) => { const i = pinned.indexOf(r.st.agent.name); return i < 0 ? Infinity : i; };
-    return people.filter((r) => r.st.agent.name !== saName).sort((a, b) => (pin(a) === pin(b) ? 0 : pin(a) < pin(b) ? -1 : 1) || (chatSort === "name" ? name(a).localeCompare(name(b))
+    const pending = new Set([...newConversations.values()].filter((job) => job.hubId === hubId).map((job) => job.agent));
+    return people.filter((r) => r.st.agent.name !== saName && !pending.has(r.st.agent.name)).sort((a, b) => (pin(a) === pin(b) ? 0 : pin(a) < pin(b) ? -1 : 1) || (chatSort === "name" ? name(a).localeCompare(name(b))
       : chatSort === "busy" ? busy(a) - busy(b) || name(a).localeCompare(name(b))
       : (at.get(b.st.agent.name) || 0) - (at.get(a.st.agent.name) || 0) || busy(a) - busy(b) || name(a).localeCompare(name(b))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people.map((r) => `${r.st.agent.name}:${r.st.state}:${r.st.asking || 0}`).join(","), chatSort, hubId, navChat, pinned.join(","), saName]);
+  }, [people.map((r) => `${r.st.agent.name}:${r.st.state}:${r.st.asking || 0}`).join(","), chatSort, hubId, navChat, pinned.join(","), saName, newConversations]);
   useEffect(() => { if (page !== "space") setNavChat(null); }, [page]);
   // The sidebar's lists fold (kept on this computer).
   const [pcFolded, foldPcs] = useFold(PC_FOLD_KEY);
@@ -695,30 +697,20 @@ export default function AppMode({ initialHubs, initialInfo }: {
     setPage("space");
     setChatWith({ space: s, agent: r.st.agent.name, n: Date.now(), reveal });
   };
-  // The draft goes when anything else is opened. Once it is made, its chat
-  // opens as soon as the new agent is in the list (asked again every
-  // second or two; after 20 s the draft just closes).
+  // Close the draft view when navigating away. An in-flight draft remains in the sidebar.
   useEffect(() => {
     if (!draft) return;
     if (page !== "space" || (shown && spaceKey(shown) !== spaceKey(draft.space)) || (chatWith && chatWith.n > draft.n)) setDraft(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, shown ? spaceKey(shown) : "", chatWith?.n]);
+  const awaitingNewRow = [...newConversations.values()].some((job) =>
+    job.hubId === hubId && job.done && !rows.some((r) => r.st.agent.name === job.agent));
   useEffect(() => {
-    if (!draft?.opening) return;
-    const r = rows.find((x) => x.hub.id === draft.space.hubId && x.st.agent.name === draft.opening);
-    if (r) chatWithMember(r, draft.space);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, draft?.opening]);
-  useEffect(() => {
-    if (!draft?.opening) return;
-    const started = Date.now();
-    const t = setInterval(() => {
-      if (Date.now() - started > 20_000) { clearInterval(t); setDraft(null); return; }
-      void refresh();
-    }, 1500);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.opening]);
+    if (!awaitingNewRow) return;
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => window.clearInterval(timer);
+  }, [awaitingNewRow, refresh]);
   // ← → (nav.ts): where you are, recorded on each move; going back or
   // forward puts it back. The chat is the one opened from the sidebar, or
   // else the one asked for (a search, a workflow's step) in what is shown.
@@ -1245,6 +1237,14 @@ export default function AppMode({ initialHubs, initialInfo }: {
   ];
 
   const profileRow = profile ? rows.find((r) => r.hub.id === profile.hubId && r.st.agent.name === profile.name) || null : null;
+  const pendingRow = (job: NewConversation, ref: SpaceRef) => (
+    <button key={newConversationKey(job.hubId, job.project)} type="button" className="app-nav-item sp-nav sp-nav-person"
+      data-testid="new-conversation-row" onClick={() => startDraft(ref, job.machine)}>
+      <MessageSquare aria-hidden />
+      <span className="app-nav-label">{job.title}</span>
+      {job.busy || job.done ? <span className="sp-nav-busy" aria-label={L("处理中", "Working")} /> : <AlertCircle aria-label={L("重试", "Retry")} />}
+    </button>
+  );
   const draftSpace = draft?.space;
   const draftProject = draftSpace && !isLoose(draftSpace) ? liveProjects.find((x) => x.hubId === draftSpace.hubId && x.p.name === draftSpace.name)?.p : undefined;
   const addAgentProject = addAgent && !isLoose(addAgent) ? liveProjects.find((x) => x.hubId === addAgent.hubId && x.p.name === addAgent.name)?.p : undefined;
@@ -1358,8 +1358,10 @@ export default function AppMode({ initialHubs, initialInfo }: {
                 // Only its agents: a workspace (shell node) running commands
                 // for them is not the project at work.
                 const dot = workDot(rows.filter((r) => r.hub.id === x.hubId && names.has(r.st.agent.name) && agentKind(r.st.agent) === "agent"));
+                const pending = newConversations.get(newConversationKey(x.hubId, x.p.name));
                 return (
-                  <button key={`${x.hubId}/${x.p.name}`} type="button" {...projectSort.bind(x.p.name)}
+                  <Fragment key={`${x.hubId}/${x.p.name}`}>
+                  <button type="button" {...projectSort.bind(x.p.name)}
                     className={cn("app-nav-item sp-nav", active && "active", projectSort.dragging === x.p.name && "is-dragging")}
                     aria-current={active ? "page" : undefined} onClick={() => openSpace(ref)} data-nav-key={`p:${x.hubId}/${x.p.name}`}
                     onContextMenu={(e) => navMenu.open(e, [
@@ -1374,6 +1376,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
                         title={dot === "asking" ? L("有 agent 在等你决定", "Someone needs your decision") : dot === "stuck" ? L("有会话可能卡住", "A conversation may be stuck") : dot === "open" ? L("有任务没收尾", "Some tasks were left open") : L("有会话在跑", "A conversation is running")} />
                     )}
                   </button>
+                  {pending && pendingRow(pending, ref)}
+                  </Fragment>
                 );
               })}
               {!projFolded && projects !== null && liveProjects.length === 0 && (
@@ -1412,6 +1416,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
                 );
               })}
               {!chatFolded && <div className="sp-nav-chat-list">
+                {[...newConversations.values()].filter((job) => job.hubId === hubId && !job.project).map((job) => pendingRow(job, { hubId, loose: true }))}
                 {(() => {
                   const navRow = (r: AgentRow) => {
                   const key = `${r.hub.id}\u0000${r.st.agent.name}`;
@@ -1573,9 +1578,17 @@ export default function AppMode({ initialHubs, initialInfo }: {
             project={draftProject}
             rows={rows}
             machineId={draft.machine}
-            opening={!!draft.opening}
             onClose={() => setDraft(null)}
-            onCreated={(agent) => { setDraft((d) => (d ? { ...d, opening: agent } : d)); setProjectReload((n) => n + 1); void refresh(); }}
+            onCreated={(message) => {
+              const ref = draft.space;
+              primeNewConversation(ref.hubId, message);
+              setNavChat(`${ref.hubId}\u0000${message.to}`);
+              setChatWith({ space: ref, agent: message.to, peer: message.from, n: Date.now() });
+              setNewConversation(newConversationKey(ref.hubId));
+              setDraft(null);
+              setProjectReload((n) => n + 1);
+              void refresh();
+            }}
             onImport={(start) => { setAddAgentStart(start); setAddAgent(draft.space); }}
           />
         ) : page === "space" && (shown ? (
@@ -1589,7 +1602,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
             rows={rows}
             now={now}
             me={meOn(shown.hubId)}
-            openChat={chatWith && spaceKey(chatWith.space) === spaceKey(shown) ? { agent: chatWith.agent, n: chatWith.n, focus: chatWith.focus, reveal: chatWith.reveal } : undefined}
+            openChat={chatWith && spaceKey(chatWith.space) === spaceKey(shown) ? { agent: chatWith.agent, n: chatWith.n, focus: chatWith.focus, reveal: chatWith.reveal, peer: chatWith.peer } : undefined}
             home={spaceTap[spaceKey(shown)] || 0}
             onAddAgent={() => startDraft(shown)}
             // (in a project the draft is a pane beside the coordinator)

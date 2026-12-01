@@ -9,7 +9,7 @@ import type { Message, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
 import { agentKind, heldTaskLabel, isMe, nodeName } from "@/app/nodes";
 import { QuotaTag } from "@/app/QuotaTag";
-import { SendingMark } from "@/app/ConversationDetail";
+import { primeNewConversation, SendingMark } from "@/app/ConversationDetail";
 import { quotaUnreadable } from "@/app/quota";
 import { keepSent, keptSent, useInputHistory } from "@/app/inputHistory";
 import { DictateButton } from "@/app/Dictate";
@@ -20,6 +20,7 @@ import { AttachButton, AttachList, dropFiles, pastedFiles, useAttachments } from
 import { addToProject } from "@/app/AddToProject";
 import { StateGroups, byState, sortRows, useArrange, type ArrangeGroup, type ArrangeSort } from "@/app/memberArrange";
 import { DraftConversation } from "@/app/DraftConversation";
+import { newConversationKey, setNewConversation } from "@/app/newConversation";
 import { useAutoGrow } from "@/app/autogrow";
 import { draftOf, groupDraftKey, keepDraft } from "@/app/drafts";
 import { Mushroom, useVerb } from "@/app/Working";
@@ -114,7 +115,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   /** open the chat with this member (n: each request anew) */
   /** reveal: from the notch's island; if that chat is on screen already,
    *  it stays (the pane is pointed out), nothing moves */
-  openChat?: { agent: string; n: number; focus?: string; reveal?: boolean };
+  openChat?: { agent: string; peer?: string; n: number; focus?: string; reveal?: boolean };
   /** bumped when the space is picked again: back to its group */
   home?: number;
   onAddAgent: () => void;
@@ -483,7 +484,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coordinator, hubId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Each request once: coming back to the space later (from Settings)
     // shows its home, not the chat asked for back then.
     if (!openChat || openChat.n <= openedChatN) return;
@@ -510,6 +511,10 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     }
     // At a message (found by search): that conversation, there.
     if (openChat.focus) { void chatWith(openChat.agent, openChat.focus); return; }
+    if (openChat.peer) {
+      setView({ kind: "chat", agent: openChat.agent, peer: openChat.peer });
+      return;
+    }
     const r = hubRows.find((x) => x.st.agent.name === openChat.agent);
     if (r) open(r);
     else void chatWith(openChat.agent);
@@ -737,7 +742,13 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
           <DraftConversation key={side.id} hubId={hubId} project={project} rows={rows} headActions={actions}
             onClose={() => leaveDraft(side.id)}
             onImport={(start) => onImport?.(start)}
-            onCreated={(agent) => { draftBack.current = null; updateSide(side.id, (x) => ({ id: x.id, agent, peer: me })); onRefresh(); }} />
+            onCreated={(message) => {
+              primeNewConversation(hubId, message);
+              draftBack.current = null;
+              updateSide(side.id, (x) => ({ id: x.id, agent: message.to, peer: message.from }));
+              setNewConversation(newConversationKey(hubId, project?.name));
+              onRefresh();
+            }} />
       ) : (
           <ConversationDetail
             key={`${side.id}\u0000${JSON.stringify({ ...side, id: undefined })}`}

@@ -278,6 +278,7 @@ function reportProblems() {
 const intentionalPublicNotReady = new WeakSet();
 const intentionalPageOriginBusy = new WeakSet();
 const intentionalUpgradeAckLoss = new WeakSet();
+const intentionalDraftSendFailure = new WeakSet();
 const intentionalImportUnsupported = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
 const intentionalTemplatesFail = new WeakSet();
@@ -316,6 +317,7 @@ function watchPage(page, size, scheme) {
     if (intentionalPageOriginBusy.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/pages\/pg_release\/open:/.test(where)) return;
     // The receipt test records success before deliberately losing the POST acknowledgement.
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
+    if (intentionalDraftSendFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/messages:\d/.test(where)) return;
     // Only the Orca unsupported-source fixture deliberately returns this 400.
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
@@ -2451,20 +2453,84 @@ async function runMatrix(browser, size, scheme) {
       await settle(page, 150);
       await shot(page, size, scheme, "draft-agent-note");
       await input.fill("检查一下首页在手机上的样式");
-      await input.press("Enter");
+      await draft.locator('input[type="file"]').setInputFiles({ name: "layout.txt", mimeType: "text/plain", buffer: Buffer.from("Responsive layout fixture") });
+      await draft.locator(".att-chip:not(.is-busy):not(.is-error)").getByText("layout.txt").waitFor();
+      const spawnPath = "**/app/hubs/*/machines/*/spawn";
+      let releaseSpawn;
+      const waitForPreview = new Promise((resolve) => { releaseSpawn = resolve; });
+      const pauseSpawn = async (route) => {
+        await waitForPreview;
+        await route.continue().catch(() => undefined);
+      };
+      await page.route(spawnPath, pauseSpawn);
+      const accepted = page.waitForResponse((response) => response.request().method() === "POST" &&
+        /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.ok()).then(() => performance.now(), () => NaN);
+      const clicked = performance.now();
+      try {
+        await input.press("Enter");
+        const optimistic = page.getByTestId("new-conversation-message");
+        await optimistic.getByText("检查一下首页在手机上的样式", { exact: true }).waitFor({ timeout: 1000 });
+        const visible = performance.now() - clicked;
+        if (visible > 1000) throw new Error(`新会话应在一秒内出现，实际 ${Math.round(visible)} ms`);
+        if (narrow) await sidebar(page, true);
+        if (await page.getByTestId("new-conversation-row").count() !== 1) throw new Error("侧栏应恰好出现一条新会话");
+        if (narrow) await sidebar(page, false);
+        if (await optimistic.getByRole("status").innerText({ timeout: 2000 }) !== "处理中") throw new Error("应显示处理中");
+        await optimistic.getByText("layout.txt", { exact: true }).waitFor({ timeout: 3000 });
+        await shot(page, size, scheme, "draft-starting");
+        releaseSpawn();
+        log(`    new conversation visible ${Math.round(visible)} ms, mock accepted ${Math.round(await accepted - clicked)} ms (spawn held for screenshot)`);
+      } finally {
+        releaseSpawn();
+        await page.unroute(spawnPath, pauseSpawn);
+      }
       await draft.waitFor({ state: "detached", timeout: 30_000 });
       const head = page.locator(".conv-detail .conv-head-name").last();
       await head.waitFor({ timeout: 10_000 });
       if (!compactText(await head.innerText()).includes("检查一下首页在手机上的样式")) throw new Error(`新会话应以第一条消息起名，实际「${compactText(await head.innerText())}」`);
       await page.locator(".conv-detail", { hasText: "检查一下首页在手机上的样式" }).locator(".conv-msg").first().waitFor({ timeout: 10_000 });
+      await page.locator(".conv-detail .conv-msg").getByText("layout.txt", { exact: true }).waitFor({ timeout: 5000 });
       // The next draft starts where this one did (Codex).
       await sidebar(page, true);
       await clickVisible(page, page.locator(".sp-nav-chat-add"));
       if (narrow) await sidebar(page, false);
       await draft.waitFor({ timeout: 5_000 });
       if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("下一个草稿应记得上次选的 Codex");
-      await input.press("Escape");
-      await draft.waitFor({ state: "detached", timeout: 5_000 });
+      const keptText = "检查错误后能不能继续发送";
+      await input.fill(keptText);
+      const messagePath = "**/app/hubs/*/messages";
+      let sendKey;
+      let sends = 0;
+      const rejectFirst = async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const request = route.request().postDataJSON();
+        sends++;
+        if (sends > 1) {
+          if (!sendKey || request.idempotency_key !== sendKey) throw new Error("重试应复用幂等键");
+          return route.continue();
+        }
+        sendKey = request.idempotency_key;
+        intentionalDraftSendFailure.add(page);
+        await route.fulfill({ status: 503, json: { error: "unavailable", message: "发送暂时失败，请重试" } });
+      };
+      let spawns = 0;
+      const countSpawn = (request) => { if (request.url().endsWith("/spawn")) spawns++; };
+      page.on("request", countSpawn);
+      await page.route(messagePath, rejectFirst);
+      try {
+        await input.press("Enter");
+        await draft.getByRole("alert").getByText(/暂时连不上/).waitFor({ timeout: 12_000 });
+        if (await input.inputValue() !== keptText) throw new Error("发不出去时应保留原文");
+        await shot(page, size, scheme, "draft-send-error");
+        await clickVisible(page, draft.getByRole("button", { name: "重试" }));
+        await draft.waitFor({ state: "detached", timeout: 30_000 });
+        if (spawns !== 1 || sends !== 2) throw new Error(`重试只应重新发消息，创建 ${spawns} 次，发送 ${sends} 次`);
+        await page.locator(".conv-detail .conv-msg").getByText(keptText, { exact: true }).waitFor();
+      } finally {
+        intentionalDraftSendFailure.delete(page);
+        page.off("request", countSpawn);
+        await page.unroute(messagePath, rejectFirst);
+      }
       // In a project: the whole right side, the coordinator still on the
       // left; a member open there makes way, and is back when the draft
       // is left.
@@ -2495,6 +2561,25 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, page.locator(".pg-pane.sp-pane-right").getByRole("button", { name: "关掉这一栏" }));
         await page.locator(".pg-pane.sp-pane-right").first().waitFor({ state: "detached", timeout: 5_000 });
       }
+      await clickVisible(page, page.locator(".sp-side .sp-side-add:visible, .sp-strip-face.is-add:visible"));
+      await pane.locator(".conv-compose-input").fill("检查项目的移动端排版");
+      const member = page.waitForResponse((response) => response.request().method() === "PUT" &&
+        /\/projects\/[^/]+\/members\//.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).catch(() => null);
+      const message = page.waitForResponse((response) => response.request().method() === "POST" &&
+        /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).then(async (response) => ({
+        at: performance.now(), item: await response.json(),
+      }), () => null);
+      const start = performance.now();
+      await pane.locator(".conv-compose-input").press("Enter");
+      const [receipt, membership] = await Promise.all([message, member]);
+      if (!receipt || !membership) throw new Error(`项目发送应加入成员并发送：${(await pane.innerText().catch(() => "")).slice(-500)}`);
+      const { at, item } = receipt;
+      if (!item.project) throw new Error("第一条消息应归入项目");
+      log(`    project conversation mock accepted ${Math.round(at - start)} ms (no artificial delay)`);
+      await pane.waitFor({ state: "detached", timeout: 30_000 });
+      const projectChat = page.locator(".conv-detail", { hasText: "检查项目的移动端排版" });
+      await projectChat.locator(".conv-msg").getByText("检查项目的移动端排版", { exact: true }).waitFor();
+      await clickVisible(page, projectChat.getByRole("button", { name: "关掉这一栏" }));
     });
 
     await step("会话导入 · t3code", async () => {

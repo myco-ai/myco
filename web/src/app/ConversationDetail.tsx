@@ -181,6 +181,9 @@ const cacheKey = (t: ConversationTarget) => ["conv", t.hubId, t.threadId || "", 
 /** Where each conversation was left in this window: how far above its
  *  bottom (0 = at the bottom). Coming back puts you there again. */
 const leftAt = new Map<string, number>();
+export function primeNewConversation(hubId: string, message: Message) {
+  remember(["conv", hubId, "", message.to, message.from].join("\u0000"), [message], false);
+}
 function remember(key: string, messages: Message[], more: boolean) {
   rememberMemo<SeenConversation>(key, { messages, more });
 }

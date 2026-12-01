@@ -59,11 +59,15 @@ export function isNobody(name: string): boolean {
 /** Puts an agent in a project, and lets it use the project's workspaces. */
 export async function addToProject(hubId: string, project: Project | undefined, rows: AgentRow[], agent: string) {
   if (!project) return;
-  let p = await appApi.putProjectMember(hubId, project.name, agent);
+  const added = await appApi.putProjectMember(hubId, project.name, agent);
+  await finishProjectMembership(hubId, added, rows, agent);
+}
+
+export async function finishProjectMembership(hubId: string, p: Project, rows: AgentRow[], agent: string) {
   // The first agent in a project is its coordinator (there is always one).
   const isAgent = (n: string) => rows.some((r) => r.hub.id === hubId && r.st.agent.name === n && agentKind(r.st.agent) === "agent");
   if (isAgent(agent) && !p.members.some((m) => m.role === "coordinator" && isAgent(m.name))) {
-    p = await appApi.putProjectMember(hubId, project.name, agent, { role: "coordinator" }).catch(() => p);
+    p = await appApi.putProjectMember(hubId, p.name, agent, { role: "coordinator" }).catch(() => p);
   }
   await shareWorkspaces(hubId, p, rows, agent);
 }
