@@ -38,7 +38,7 @@ A shared page you can see (--page) needs no approval: page.export lets its app m
 (an SVG, PNG or what the app offers), run by the App of a person who sees the page.`,
 		Examples: []string{
 			`myco action grant request --machine studio --permission remote.desktop.view --reason "check the build window" --wait 5m`,
-			`myco action grant request --machine studio --permission remote.desktop.control --reason "fill the form" --task $MYCO_MESSAGE_ID`,
+			`myco action grant request --machine studio --permission remote.desktop.control --reason "fill the form"`,
 			`myco action grant request --page pg_abc --permission page.export --reason "export the board as SVG"`,
 			`myco action grant request --machine studio --browser-profile profile_work --binding POLICY --permission browser.view --permission browser.run --reason "run an approved report" --wait 5m`,
 		},
@@ -52,7 +52,7 @@ A shared page you can see (--page) needs no approval: page.export lets its app m
 			{Name: "permission", Kind: List, Required: true, Help: "remote.desktop.view or remote.desktop.control for a computer; server.ssh.read/manage for a bound SSH profile; browser.view/run/control for a bound browser profile; page.export for a page (repeatable)"},
 			{Name: "reason", Kind: String, Required: true, Help: "Why: its owner reads this before approving"},
 			{Name: "ttl", Kind: Duration, Default: "5m", Help: "How long you need it (at most 30m; its owner may give less)"},
-			{Name: "task", Kind: String, Help: "The task it is for (msg_...): the grant ends with it"},
+			{Name: "task", Kind: String, Env: "MYCO_MESSAGE_ID", Help: "The task it is for (msg_...): the grant ends with it"},
 			{Name: "wait", Kind: Duration, Default: "0s", Help: "Wait this long for the owner's decision"},
 		},
 		Run: handler(func(e *env) error {
@@ -79,6 +79,9 @@ A shared page you can see (--page) needs no approval: page.export lets its app m
 					return errorf("invalid_usage", ExitUsage, "a profile needs --machine, --ssh-profile or --browser-profile, and --binding", "use action targets to find the bound target")
 				}
 				target.Resource = &api.ActionResource{Provider: provider, ID: id, Binding: e.in.String("binding")}
+			}
+			if err := checkBoundTask(e, e.in.String("task")); err != nil {
+				return err
 			}
 			c, err := e.agentClient()
 			if err != nil {

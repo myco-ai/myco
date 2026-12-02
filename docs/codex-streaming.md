@@ -27,10 +27,13 @@ invalidate the transport. Idle transports expire after two minutes. Different
 threads may run concurrently; turns of one thread are serialized. Cancellation
 interrupts and drains the active turn before allowing a resume.
 
-In particular, changing `MYCO_MESSAGE_ID` or another task-context variable
-requires a new process. The current protocol cannot replace a loaded thread's
-process environment per turn. This phase therefore improves streaming without
-claiming warm reuse across different runner tasks. An optional harness
+With a context-aware runner/CLI, a private per-session context file supplies
+current task defaults, while launch variables remain stable non-ID placeholders
+(see [task context](delivery.md#task-context-in-reusable-cli-processes)). Other
+launch environment changes still require a new process. Without this bridge,
+changing `MYCO_MESSAGE_ID` requires a new process. The current protocol cannot replace a loaded thread's
+process environment per turn. Warm reuse across tasks requires the verified CLI/context bridge; older runners
+retain full per-message isolation. An optional harness
 `Prepare` hook initializes the isolated process without starting a model turn;
 the runner can overlap it with preparation after the final environment and
 process owner are known.
@@ -56,4 +59,5 @@ to sample only a new conversation. By default, it uses the same prompt and
 model for exec, a fresh app-server and a second turn
 on that server, logging timing stages without model content or credentials.
 These are harness timings; they exclude upstream runner preparation and trace
-upload. In the second turn the environment is unchanged, unlike a new myco task.
+upload. The helper keeps its environment unchanged; real runner tasks can do so only
+through the verified task-context bridge.

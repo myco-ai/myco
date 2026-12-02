@@ -41,6 +41,11 @@ func Main(args []string) int {
 
 // runCLI executes args with explicit IO after optional receipt capture.
 func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, tty bool) int {
+	var ok bool
+	ctx, getenv, ok = prepareCLIContext(ctx, args, getenv, stderr)
+	if !ok {
+		return ExitPermission
+	}
 	if len(args) == 1 && args[0] == "--version" {
 		fmt.Fprintln(stdout, Version)
 		return ExitOK
@@ -69,6 +74,11 @@ func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 				e.Suggestion += "; " + hint
 			}
 		}
+		p.PrintError(e)
+		return e.Exit
+	}
+	if err := resolveContextFlags(ctx, cmd, values, getenv); err != nil {
+		e := toError(err, cmd.Path())
 		p.PrintError(e)
 		return e.Exit
 	}

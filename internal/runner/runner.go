@@ -18,6 +18,7 @@ import (
 	"github.com/myco-ai/myco/internal/harness"
 	"github.com/myco-ai/myco/internal/mcp"
 	"github.com/myco-ai/myco/internal/processwatch"
+	"github.com/myco-ai/myco/internal/runcontext"
 )
 
 // Options tunes the runner.
@@ -137,7 +138,9 @@ type Runner struct {
 	opts     Options
 	log      *slog.Logger
 
-	threadLocks sync.Map // thread_id -> *sync.Mutex
+	contextStore    *runcontext.Store
+	contextDisabled bool
+	threadLocks     sync.Map // thread_id -> *sync.Mutex
 
 	mu          sync.Mutex
 	settings    api.RunSettings       // the agent's run settings, as last read from the hub
@@ -363,6 +366,14 @@ func (r *Runner) releaseWithContext(ctx context.Context, log *slog.Logger, m api
 // Run processes messages until ctx is cancelled (or after one batch if Once).
 // In-flight work is cancelled on shutdown, with bounded cleanup time.
 func (r *Runner) Run(ctx context.Context) error {
+	defer func() {
+		r.mu.Lock()
+		store := r.contextStore
+		r.mu.Unlock()
+		if store != nil {
+			store.Close()
+		}
+	}()
 	if closer, ok := r.harness.(interface{ Close() }); ok {
 		defer closer.Close()
 	}
@@ -751,9 +762,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 			Fork:      fork,
 			Workdir:   r.opts.Workdir,
 			Body:      m.Body, From: m.From, Type: m.Type, GrantedBy: m.GrantedBy,
-			Env: append(r.env(),
-				"MYCO_MESSAGE_ID="+m.ID, "MYCO_THREAD_ID="+m.ThreadID, "MYCO_FROM="+m.From, "MYCO_MESSAGE_TYPE="+m.Type,
-				"MYCO_PROJECT="+m.Project),
+			Env: append(r.env(), runcontext.Legacy(runcontext.Data{Message: m.ID, Thread: m.ThreadID, From: m.From, Type: m.Type, Project: m.Project})...),
 		}
 		stamp("environment_ready")
 		if !executor {
@@ -803,6 +812,15 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 			withModelEnv(&req, r.opts.ModelEnv(req.Model))
 		}
 		r.resolveMCP(runCtx, &req, m.Project)
+		endContext, contextErr := r.bindTaskContext(runCtx, key, m, &req)
+		if contextErr != nil {
+			runErr = contextErr
+			stopWatch()
+			cancelDeadline()
+			cancelCause(nil)
+			r.setRunCancel(m.ID, nil)
+			break // no Prepare, prompt or fallback was dispatched
+		}
 		// Prepare sees the same final configuration and process owner as Run.
 		// Only prompt construction remains independent of transport identity.
 		stamp("transport_prepare_started")
@@ -845,6 +863,13 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 				invocation++
 				res, runErr = r.timedRun(runCtx, req, log, latencyStart, invocation)
 			}
+		}
+		if err := endContext(); err != nil {
+			r.mu.Lock()
+			r.contextDisabled = true
+			r.mu.Unlock()
+			r.opts.Processes.StopSession(processOwner)
+			log.Error("runner context invalidation failed; disabling reuse")
 		}
 		r.postUsage(ctx, usage)
 		steered := errors.Is(context.Cause(runCtx), errSteered)

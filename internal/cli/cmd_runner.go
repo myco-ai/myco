@@ -24,6 +24,7 @@ import (
 	"github.com/myco-ai/myco/internal/logkeep"
 	"github.com/myco-ai/myco/internal/processwatch"
 	"github.com/myco-ai/myco/internal/quota"
+	"github.com/myco-ai/myco/internal/runcontext"
 	"github.com/myco-ai/myco/internal/runner"
 )
 
@@ -145,7 +146,7 @@ notes are never auto-answered. Logs go to stderr.`,
 			return e.runAll(shared, log)
 		}),
 	}
-	return (&Command{Name: "runner", Summary: "Turn agent CLIs into always-reachable workers"}).Add(start, serviceCommands(), runnerEnvCommands(), runnerProviderCommands())
+	return (&Command{Name: "runner", Summary: "Turn agent CLIs into always-reachable workers"}).Add(start, serviceCommands(), runnerEnvCommands(), runnerProviderCommands(), runnerContextCommands())
 }
 
 // runnerShared holds settings common to every agent a process serves.
@@ -345,7 +346,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 	env := []string{config.EnvConfig + "=" + cfgAbs, config.EnvHub + "=" + cfg.Hub, config.EnvToken + "=" + cfg.Token}
 	// The agent must call the same myco as the runner (not an older copy
 	// elsewhere on PATH): put our directory first and expose MYCO_BIN.
-	if self, err := os.Executable(); err == nil {
+	if self, err := runcontext.Executable(e.in.Getenv); err == nil {
 		if real, err := filepath.EvalSymlinks(self); err == nil {
 			self = real
 		}

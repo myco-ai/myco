@@ -26,6 +26,7 @@ import (
 	"github.com/myco-ai/myco/internal/connecthost"
 	"github.com/myco-ai/myco/internal/infra/tunnel"
 	"github.com/myco-ai/myco/internal/osutil"
+	"github.com/myco-ai/myco/internal/runcontext"
 	"github.com/myco-ai/myco/internal/service"
 )
 
@@ -159,7 +160,7 @@ URL (add its host to the environment's allowed network hosts if it uses an allow
 			id := service.HubIDFor(name)
 			local := "http://127.0.0.1:" + strconv.Itoa(port)
 			dry := e.in.Bool("dry-run")
-			bin, err := os.Executable()
+			bin, err := runcontext.Executable(e.in.Getenv)
 			if err != nil {
 				return err
 			}

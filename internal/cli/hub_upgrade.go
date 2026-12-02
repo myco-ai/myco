@@ -15,6 +15,7 @@ import (
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/domain"
 	"github.com/myco-ai/myco/internal/release"
+	"github.com/myco-ai/myco/internal/runcontext"
 )
 
 // A hub upgraded from the App (POST /v1/admin/upgrade). A hub that
@@ -88,7 +89,7 @@ func hubUpgrader(getenv func(string) string, dbPath string, stop func()) func(ct
 			return api.HubUpgrade{}, domain.Errf(domain.CodeInvalidState, "this hub does not run as a service, so it cannot restart itself").
 				WithSuggestion("run sudo myco upgrade on the server")
 		}
-		exe, err := os.Executable()
+		exe, err := runcontext.Executable(getenv)
 		if err != nil {
 			return api.HubUpgrade{}, err
 		}

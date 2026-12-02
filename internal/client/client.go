@@ -21,6 +21,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/requestid"
+	"github.com/myco-ai/myco/internal/runcontext"
 )
 
 // Error is a structured API or transport error.
@@ -1435,6 +1436,11 @@ func (c *Client) Perf(ctx context.Context, minutes, limit int) (*api.PerfReport,
 type withRequestID struct{ base http.RoundTripper }
 
 func (t withRequestID) RoundTrip(req *http.Request) (*http.Response, error) {
+	if s := runcontext.FromContext(req.Context()); s != nil {
+		if err := s.Check(); err != nil {
+			return nil, &Error{Code: "run_context_invalid", Status: 403, Message: "runner task context was superseded or ended", Suggestion: "run the command only during its active turn"}
+		}
+	}
 	if req.Header.Get(requestid.Header) == "" {
 		id := requestid.From(req.Context())
 		if id == "" {

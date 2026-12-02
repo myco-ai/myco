@@ -70,6 +70,7 @@ type exitStatus int
 func (s exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(s)) }
 
 var exitByCode = map[string]int{
+	"run_context_invalid": ExitPermission, "run_context_mismatch": ExitPermission,
 	"invalid_argument":     ExitUsage,
 	"not_found":            ExitNotFound,
 	"permission_denied":    ExitPermission,

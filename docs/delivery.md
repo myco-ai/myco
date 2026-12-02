@@ -387,3 +387,47 @@ launches during preparation. `session_announced` reports CLI session metadata;
 it does not imply a model response. `first_model_event` and `first_text` measure
 the subsequent response separately. Restored cost history on the first result
 of a resumed process follows the existing one-shot accounting behavior.
+
+## Task context in reusable CLI processes
+
+A runner may retain a CLI process across messages of the same logical session
+only after checking and pinning a context-aware `myco` CLI on the child's PATH.
+An older CLI keeps the existing per-message environment and cold-process path.
+The context also records the installation origin: upgrades, service definitions
+and persistent status-line commands continue to use the installation, not the
+private pinned executable.
+
+Codex and ACP use this bridge for cross-task reuse. The current Claude transport
+remains preparation-only and is still retired after every turn; context indirection
+does not by itself change that lifecycle.
+
+The full environment remains part of every harness key; no task variables are
+silently discarded from those keys.
+
+For reusable sessions the runner owns a private, stable `MYCO_RUN_CONTEXT` file
+under its local state directory, with a random binding ID, version, generation,
+active flag, and current message/thread/sender/type/project. Directories are
+private and files are mode 0600. The five per-message environment variables
+contain a fixed non-ID sentinel, never a previous message's real ID. A pinned
+context-aware CLI resolves defaults and literal sentinel flags from one verified
+snapshot per invocation; missing, inactive, malformed or mismatched context
+fails closed instead of consulting a stale environment or session profile.
+
+Existing thread/session locks cover publication, the entire model turn and
+invalidation. Publication is an atomic rename before Prepare/Run. Short OS file
+locks and generation checks prevent an older runner's cleanup from overwriting
+a successor's context. Cancellation
+before or during publication prevents dispatch and invalidates any published
+generation; cancellation after dispatch drains/stops the old turn before a new
+generation can become active. Returning from a turn makes that generation
+inactive, including between tasks and on shutdown. Credentials, providers,
+access, MCP configuration and process ownership retain their current isolation.
+
+CLI requests keep their original snapshot and check its active generation again
+before network dispatch, so an old invocation cannot adopt a later task or
+continue sending from a superseded generation. Already dispatched requests
+remain requests of their original task and are not replayed. During a task,
+goal reports and action grants must name that task; a stale explicit ID is
+rejected. Explicit replies to held tasks remain supported and Hub-authorized.
+Background work must not carry implicit task authorization into another turn.
+Agents should use `myco` defaults rather than caching shell task variables.
