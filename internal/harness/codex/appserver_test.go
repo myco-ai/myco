@@ -890,3 +890,88 @@ func TestAppServerInitialPreparationCoalescesWithReservedRun(t *testing.T) {
 		t.Fatalf("duplicate initial transports: %d", roots)
 	}
 }
+
+func TestAppServerRunJoinsInitializingPreparedSpill(t *testing.T) {
+	c, req, path := fakeCodex(t, "")
+	gate := filepath.Join(req.Workdir, "spill-initialization-ready")
+	if e := os.WriteFile(gate, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	req.Env = append(req.Env, "TEST_CODEX_INIT_GATE="+gate)
+	req.Prompt = "wait"
+	seen := make(chan struct{}, 1)
+	req.OnEvent = func(e harness.Event) {
+		if e.Kind == "delta" {
+			select {
+			case seen <- struct{}{}:
+			default:
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	firstCtx, stopFirst := context.WithCancel(ctx)
+	defer stopFirst()
+	first := make(chan error, 1)
+	go func() { _, e := c.Run(firstCtx, req); first <- e }()
+	select {
+	case <-seen:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if e := os.Remove(gate); e != nil {
+		t.Fatal(e)
+	}
+	other := req
+	other.Prompt = "hello"
+	other.OnEvent = nil
+	prepared := make(chan error, 1)
+	go func() { prepared <- c.Prepare(ctx, other) }()
+	cfg, e := c.serverConfig(ctx, other)
+	if e != nil {
+		t.Fatal(e)
+	}
+	wait := func(n int) {
+		t.Helper()
+		for {
+			c.mu.Lock()
+			entry := c.servers[cfg.key+"/1"]
+			ok := entry != nil && entry.users == n
+			c.mu.Unlock()
+			if ok {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("prepared spill did not get %d users", n)
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	wait(1)
+	second := make(chan error, 1)
+	go func() { _, e := c.Run(ctx, other); second <- e }()
+	wait(2)
+	if e = os.WriteFile(gate, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = <-prepared; e != nil {
+		t.Fatal(e)
+	}
+	if e = <-second; e != nil {
+		t.Fatal(e)
+	}
+	stopFirst()
+	if e = <-first; !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+	roots := 0
+	for _, x := range readFakeLog(t, path) {
+		if x.Method == "process" {
+			roots++
+		}
+	}
+	if roots != 2 {
+		t.Fatalf("prepared spill duplicated: %d processes", roots)
+	}
+}

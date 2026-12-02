@@ -31,6 +31,7 @@ var errNativeRetry = errors.New("retry Codex with an immutable process environme
 
 type serverEntry struct {
 	ready  chan struct{}
+	key    string
 	server *appServer
 	err    error
 	users  int
@@ -216,7 +217,7 @@ func (c *codex) acquireServerMode(ctx context.Context, req harness.Request, nati
 	if entry != nil && entry.busy && (running || !starting) {
 		entry = nil
 		for key, candidate := range c.servers {
-			if candidate.server != nil && candidate.server.cfg.key == cfg.key && !candidate.busy {
+			if candidate.key == cfg.key && !candidate.busy {
 				poolKey, entry = key, candidate
 				break
 			}
@@ -273,7 +274,7 @@ func (c *codex) acquireServerMode(ctx context.Context, req harness.Request, nati
 			}
 		}
 		c.retiring = live
-		entry = &serverEntry{ready: make(chan struct{})}
+		entry = &serverEntry{ready: make(chan struct{}), key: cfg.key}
 		c.servers[poolKey] = entry
 	}
 	if entry.idle != nil {
