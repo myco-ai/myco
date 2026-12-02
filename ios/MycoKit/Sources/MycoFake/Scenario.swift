@@ -94,7 +94,7 @@ public enum Scenario: Sendable {
 
         var world = World()
         world.machines = [
-            Machine(id: "mach_studio", name: "Studio Mac", hostname: "studio", os: "darwin", canSpawn: true, mycoVersion: "v0.19.25"),
+            Machine(id: "mach_studio", name: "Studio Mac", hostname: "studio", os: "darwin", canSpawn: true, mycoVersion: "v0.24.2"),
         ]
         world.agents = [
             AgentStatus(agent: lead, state: "idle", receiving: "session"),

@@ -14,9 +14,13 @@ public struct SendRequest: Codable, Sendable, Hashable {
     /// Files uploaded from this device (`upload`), by id: attaching one
     /// lets the recipient read it. Left out when there are none.
     public var attachments: [String]?
+    /// The same key sent again (a send that may or may not have gone)
+    /// answers the message it made the first time, not a second one.
+    public var idempotencyKey: String?
 
     public init(
-        to: String, body: String, threadId: String? = nil, project: String? = nil, after: String? = nil, attachments: [String] = []
+        to: String, body: String, threadId: String? = nil, project: String? = nil, after: String? = nil, attachments: [String] = [],
+        idempotencyKey: String? = nil
     ) {
         self.to = to
         self.body = body
@@ -24,6 +28,7 @@ public struct SendRequest: Codable, Sendable, Hashable {
         self.project = project
         self.after = after
         self.attachments = attachments.isEmpty ? nil : attachments
+        self.idempotencyKey = idempotencyKey
     }
 }
 
@@ -306,6 +311,20 @@ public protocol HubAPI: Sendable {
     func computerLink(allowFrom: [String]) async throws -> JoinLink
     /// `PUT /v1/projects/{name}/members/{agent}`: puts a node in a project.
     func addProjectMember(_ agent: String, to project: String) async throws
+    /// `POST /v1/projects`: a new project, mine. `name` is its short
+    /// address (lowercase letters, digits, `-`, `_`); a taken one answers
+    /// `conflict`.
+    func createProject(name: String, title: String, goal: String?) async throws -> Project
+    /// `PUT /v1/projects/{name}/files/{file}`: a file in a project, up to
+    /// 20 MB; its agents can read it. A workspace from before v0.18.29
+    /// answers `not_found`.
+    func uploadProjectFile(_ data: Data, name: String, contentType: String, to project: String) async throws
+    /// `PUT /v1/projects/{name}/members/{agent}` with a role (`member` or
+    /// `coordinator`, its owner's call): answers the project as it is then.
+    func setProjectMember(_ agent: String, in project: String, role: String?) async throws -> Project
+    /// `PUT /v1/agents/{name}/profile` with `allow_add`: lets these nodes
+    /// send to a node of mine (a project's computer, to its new agent).
+    func allowSenders(_ senders: [String], to agent: String) async throws
     /// `GET /v1/console/automations`: mine, or everyone's for whoever
     /// manages the workspace. A workspace from before v0.19.22 answers
     /// `not_found`.

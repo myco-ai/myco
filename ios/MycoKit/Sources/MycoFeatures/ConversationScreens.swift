@@ -115,7 +115,8 @@ struct ProjectScreen: View {
                 } else {
                     EmptyState(
                         face: .mushroom(MushroomLook(seed: name)), title: L("项目建好了，拉几个会话进来吧", "The project is ready. Bring some conversations in."),
-                        buttonTitle: L("新建会话", "New conversation")) { router.sheet = .addAgent }
+                        note: L("第一个加入的会话来协调这个项目。", "The first conversation in leads the project."),
+                        buttonTitle: L("添加会话", "Add conversations")) { router.sheet = .addToProject(name) }
                 }
             } else if session.loadedAt != nil {
                 EmptyState(symbol: "questionmark.folder", title: L("找不到这个项目", "This project is gone"))
@@ -134,6 +135,8 @@ struct ProjectScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button(L("添加会话", "Add conversations"), systemImage: "person.badge.plus") { router.sheet = .addToProject(name) }
+                    Button(L("在项目里新建会话", "New conversation in the project"), systemImage: "plus.bubble") { router.push(.draft(project: name)) }
                     Button(L("项目资料", "About this project"), systemImage: "doc.text") { router.push(.projectInfo(name)) }
                     Button(L("给项目加一台电脑", "Add a computer to the project"), systemImage: "desktopcomputer") {
                         router.sheet = .addComputer(project: name)
@@ -920,7 +923,7 @@ struct ConversationBody: View {
         }
     }
 
-    private static func dismissKeyboard() {
+    static func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
@@ -1543,7 +1546,7 @@ struct ProcessView: View {
 }
 
 /// The camera, to take one photo and hand it over.
-private struct CameraPicker: UIViewControllerRepresentable {
+struct CameraPicker: UIViewControllerRepresentable {
     let onImage: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 

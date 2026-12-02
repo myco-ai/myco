@@ -198,6 +198,19 @@ public final class WorkspaceSession {
         return model
     }
 
+    @ObservationIgnored private var drafts: [String: DraftConversationModel] = [:]
+
+    /// A new conversation being written (in a project, or in none): one
+    /// for each, kept while the workspace is on screen, so a start under
+    /// way goes on when its page is left and is there when it is back.
+    public func draft(in project: String?) -> DraftConversationModel {
+        let key = project ?? ""
+        if let known = drafts[key] { return known }
+        let model = DraftConversationModel(session: self, project: project)
+        drafts[key] = model
+        return model
+    }
+
     /// What `agent` and `other` said to each other, to read (a handoff
     /// card opens it): `other`'s conversation with `agent`, from which
     /// nothing is sent.

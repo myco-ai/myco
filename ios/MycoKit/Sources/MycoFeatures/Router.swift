@@ -29,6 +29,8 @@ public enum Route: Hashable, Sendable {
     case workflow(String)
     /// A run of a workflow: its steps.
     case workflowRun(String)
+    /// A new conversation, before its first message (in a project, or in none).
+    case draft(project: String?)
 }
 
 /// Something that rises from the bottom, over any tab.
@@ -36,6 +38,15 @@ public enum SheetRoute: Hashable, Identifiable, Sendable {
     case workspace
     case memberCard(String)
     case addAgent
+    /// The sentence that brings an AI from elsewhere into a project.
+    case invite(project: String)
+    /// A new project: its name, what it is for, its files.
+    case newProject
+    /// Conversations brought into a project: mine already here, a new
+    /// one, or one from a computer or the cloud.
+    case addToProject(String)
+    /// A session already on a computer, brought in (into a project, or none).
+    case importSession(project: String?)
     /// A command that makes a folder on a computer one agents can use;
     /// `project`: the project it is added from, if any.
     case addComputer(project: String?)
@@ -62,6 +73,10 @@ public enum SheetRoute: Hashable, Identifiable, Sendable {
         case .workspace: return "workspace"
         case .memberCard(let name): return "member:" + name
         case .addAgent: return "add"
+        case .invite(let project): return "invite:" + project
+        case .newProject: return "newProject"
+        case .addToProject(let project): return "addTo:" + project
+        case .importSession(let project): return "import:" + (project ?? "")
         case .addComputer(let project): return "computer:" + (project ?? "")
         case .export(let agent, let project): return "export:" + agent + ":" + (project ?? "")
         case .handover(let agent, let back): return "handover:" + agent + ":" + (back ?? "")
@@ -134,6 +149,21 @@ public final class Router {
         push(.agent(agent, focus: nil))
     }
 
+    /// A new conversation was started from a draft: the draft makes way
+    /// for it (in a project led by it, the project's own page is it).
+    public func started(_ agent: String, leads: Bool) {
+        replaceFront(leads ? nil : .agent(agent, focus: nil))
+    }
+
+    /// Takes the page in front away, putting another in its place.
+    private func replaceFront(_ route: Route?) {
+        switch tab {
+        case .chats: chatsPath = Array(chatsPath.dropLast()) + (route.map { [$0] } ?? [])
+        case .projects: projectsPath = Array(projectsPath.dropLast()) + (route.map { [$0] } ?? [])
+        case .workbench: workbenchPath = Array(workbenchPath.dropLast()) + (route.map { [$0] } ?? [])
+        }
+    }
+
     public func reset() {
         sheet = nil
         tab = .chats
@@ -145,10 +175,11 @@ public final class Router {
     /// Opens a place named in words, for UI tests and screenshots
     /// (`-myco-route project:myco-ios`): `tab:<name>`, `project:<name>`,
     /// `info:<project>`, `agent:<name>`, `member:<name>`, `sheet:workspace`,
-    /// `sheet:add`, `sheet:computer`, `page:automations`, `page:apps`. Returns false for anything else.
+    /// `sheet:add`, `sheet:computer`, `sheet:newProject`, `sheet:import`, `addTo:<project>`,
+    /// `draft:` (`draft:<project>` in one), `page:automations`, `page:apps`. Returns false for anything else.
     @discardableResult
     public func open(spec: String) -> Bool {
-        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        let parts = spec.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2 else { return false }
         let (what, name) = (parts[0], parts[1])
         switch what {
@@ -160,6 +191,11 @@ public final class Router {
         case "project": show([.project(name)], in: .projects)
         case "info": show([.project(name), .projectInfo(name)], in: .projects)
         case "agent": show([.agent(name, focus: nil)], in: .chats)
+        case "draft":
+            if name.isEmpty { show([.draft(project: nil)], in: .chats) } else { show([.project(name), .draft(project: name)], in: .projects) }
+        case "addTo":
+            show([.project(name)], in: .projects)
+            sheet = .addToProject(name)
         case "member":
             show([.members], in: .chats)
             sheet = .memberCard(name)
@@ -180,6 +216,8 @@ public final class Router {
             case "workspace": sheet = .workspace
             case "add": sheet = .addAgent
             case "computer": sheet = .addComputer(project: nil)
+            case "newProject": sheet = .newProject
+            case "import": sheet = .importSession(project: nil)
             default: return false
             }
         default: return false
