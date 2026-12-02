@@ -361,32 +361,50 @@ automatic account switch, credit purchase, or quota-based scheduling is performe
 
 The local Claude Code harness prepares a streaming-input process while the
 runner builds the prompt. Run reuses that prepared process and reads the current
-turn through its `result`. The process and its private settings/MCP files are
-released before Run returns, including on failure or cancellation. A prepared
-process that is never used expires after two minutes. Stopping the runner also
-closes its prepared transports.
+turn through its `result`. A successful process can stay alive for the next
+message in the **same myco thread, Claude session and agent**, for up to two
+minutes idle. Stopping the runner closes these transports and their private
+settings files. Forks and profiles with extra CLI arguments use the one-shot path.
 
-There is no cross-task process reuse. Task environment variables such as
-`MYCO_MESSAGE_ID` and process ownership are isolation boundaries. Prepare and
-Run must agree on the session, working directory, effective environment,
-provider, model, effort, permissions, additional directories, settings and MCP
-configuration. A changed configuration reaps the old process before launching
-its replacement. Forks and profiles with extra CLI arguments use the one-shot
-path. Initialization failures can fall back before any user turn is sent;
-a dispatched turn is never replayed.
+Before retaining a process, myco probes `apply_flag_settings` and `mcp_status`
+through the control protocol, rather than inferring support from a version
+string. Before the next message, it applies that task's real `MYCO_MESSAGE_ID`,
+`MYCO_THREAD_ID`, `MYCO_FROM`, `MYCO_MESSAGE_TYPE` and `MYCO_PROJECT`, with
+`MYCO_RUN_CONTEXT` and `MYCO_RUN_CONTEXT_BINDING` empty. The control response
+must succeed before user input is sent. Already running Bash children retain
+the values from the task that launched them; they do not resolve later task IDs.
 
-Cancelling a turn sends an interrupt request and retires the process. Output
-pipes are closed after a bounded grace on root exit or shutdown, so an escaped
-background descendant holding a descriptor cannot prevent reaping the CLI.
-Pre-dispatch output is discarded and cannot supply a turn's model events,
-text, or silent-start activity.
+MCP uses the cold path: explicit MCP overlays or MCP-tool access prevent
+retention, as do servers reported by the CLI's own `mcp_status`. Missing or
+malformed status responses also prevent retention. Existing MCP processes are
+never assumed to inherit an updated task environment. Changes to any other
+effective environment value, thread, agent/process owner, executable identity,
+provider/token, model, effort, permissions, additional directories or settings
+reap the old process before launching a replacement.
 
-The `claude_process_reused` timing stage records Prepare-to-Run handoff, not
-cross-task reuse. `process_started` is reported for each actual launch, including
-launches during preparation. `session_announced` reports CLI session metadata;
-it does not imply a model response. `first_model_event` and `first_text` measure
-the subsequent response separately. Restored cost history on the first result
-of a resumed process follows the existing one-shot accounting behavior.
+A rejected or timed-out environment update reaps the candidate and starts cold
+for that message. This fallback is only allowed before user input is sent;
+a dispatched prompt is never replayed. Cancellation, steering and any failed
+turn retire the process. Output pipes are closed after a bounded grace on root
+exit or shutdown, so an escaped background descendant holding a descriptor
+cannot prevent reaping. Pre-dispatch and between-turn output is discarded and
+cannot supply a later turn's model events, text or silent-start activity.
+
+The `claude_process_reused` timing stage can record either Prepare-to-Run
+handoff or reuse for the next message. `process_started` records only actual
+launches, including preparation. `session_announced` is CLI metadata, not proof
+of a model response. `first_model_event` and `first_text` measure that response
+separately. Latency comparisons must use successful real runner turns, with
+normal model output; authentication errors are not successful samples.
+
+Result `usage` is per-turn and is reported without subtraction. USD cost is a
+cumulative CLI estimate: myco reports the difference from the previous result.
+For a cold resume it uses the session's explicit persisted `cost-state`
+checkpoint when available. Without a trustworthy checkpoint, USD is unreported
+for the first result (tokens are still reported); that result establishes the
+baseline for later turns. A missing or decreasing cumulative value is never
+charged as the whole historical conversation. This applies to one-shot
+fallbacks too. See the [SDK cost scopes](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-costs-in-streaming-input-mode).
 
 ## Task context and process reuse
 
@@ -398,9 +416,9 @@ receive ordinary task variables, with no sentinel or context-file dependency.
 Codex app-server can retain its transport across tasks on macOS and Linux at
 **full** and **workspace** access: macOS with verified CLI versions 0.166.0
 and 0.173.0, and Linux with 0.167.0 and 0.173.0. Forks and other versions,
-platforms and access levels keep the cold path. ACP and Claude remain cold
-across tasks. Prepare can still initialize a cold process
-while the runner builds the prompt.
+platforms and access levels keep the cold path. ACP remains cold across tasks.
+Claude's same-thread reuse with per-turn environment updates is described above.
+Prepare can still initialize a cold process while the runner builds the prompt.
 
 For native reuse, the app-server root carries no per-message routing variables.
 `thread/start` or `thread/resume` config sets `shell_environment_policy.set` to

@@ -50,14 +50,15 @@ func inheritedSessionEnv(environ []string) []string {
 }
 
 type claude struct {
-	opts               harness.Options
-	mu                 sync.Mutex
-	live               map[string]*liveProcess
-	gates              map[string]*liveGate
-	closed             bool
-	prepareIdleTimeout time.Duration
-	lifetime           context.Context
-	cancel             context.CancelFunc
+	opts           harness.Options
+	mu             sync.Mutex
+	live           map[string]*liveProcess
+	gates          map[string]*liveGate
+	closed         bool
+	idleTimeout    time.Duration
+	controlTimeout time.Duration
+	lifetime       context.Context
+	cancel         context.CancelFunc
 	*harness.TranscriptFinder
 }
 
@@ -67,7 +68,7 @@ func New(opts harness.Options) (harness.Harness, error) {
 		opts.Binary = "claude"
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
-	return &claude{lifetime: lifetime, cancel: cancel, opts: opts, live: map[string]*liveProcess{}, gates: map[string]*liveGate{}, prepareIdleTimeout: 2 * time.Minute, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
+	return &claude{lifetime: lifetime, cancel: cancel, opts: opts, live: map[string]*liveProcess{}, gates: map[string]*liveGate{}, idleTimeout: 2 * time.Minute, controlTimeout: 2 * time.Second, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
 }
 
 // transcriptPatterns: ~/.claude/projects/<project>/<session>.jsonl
@@ -119,12 +120,10 @@ func providerKey(k string) bool {
 	return false
 }
 
-// providerSettingsFile writes the provider as a private settings file for
-// --settings, which overrides ~/.claude/settings.json key by key. Provider
-// keys the user's settings set but this provider does not (e.g. another
-// provider's ANTHROPIC_MODEL left by cc-switch) are blanked, which Claude
-// Code treats as unset. A file keeps keys out of the process list.
-func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...string) (string, error) {
+// providerEnvironment is the complete provider env at the flag-settings layer.
+// Keep this layer when applying a new task env: control settings merge shallowly.
+// Provider keys left by another provider are blanked, as on the cold path.
+func providerEnvironment(p *harness.ProviderSettings, dir string, inherited ...string) map[string]string {
 	env := map[string]string{}
 	// Clear provider switches/credentials inherited from the service too. The
 	// pinned provider then supplies its own values through --settings.
@@ -146,11 +145,45 @@ func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...
 			}
 		}
 	}
-	for k, v := range p.Env {
-		env[k] = v
+	if p != nil {
+		for k, v := range p.Env {
+			env[k] = v
+		}
+	}
+	return env
+}
+
+func taskEnvironment(environ []string) map[string]string {
+	env := map[string]string{"MYCO_RUN_CONTEXT": "", "MYCO_RUN_CONTEXT_BINDING": ""}
+	for _, k := range []string{"MYCO_MESSAGE_ID", "MYCO_THREAD_ID", "MYCO_FROM", "MYCO_MESSAGE_TYPE", "MYCO_PROJECT"} {
+		env[k] = ""
+	}
+	for _, kv := range environ {
+		k, v, ok := strings.Cut(kv, "=")
+		if _, routing := env[liveEnvKey(k)]; ok && routing {
+			env[liveEnvKey(k)] = v
+		}
+	}
+	env["MYCO_RUN_CONTEXT"] = ""
+	env["MYCO_RUN_CONTEXT_BINDING"] = ""
+	return env
+}
+
+// providerSettingsFile keeps credentials and task defaults out of argv.
+func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...string) (string, error) {
+	env := map[string]string{}
+	if p != nil {
+		env = providerEnvironment(p, dir, inherited...)
+	}
+	// CLI settings.env has precedence over inherited process values. Pin task
+	// routing here too, including the cold/unsupported-control path.
+	if routing := taskEnvironment(inherited); routing["MYCO_MESSAGE_ID"] != "" {
+		for k, v := range routing {
+			env[k] = v
+		}
 	}
 	s := map[string]any{"env": env}
-	if p.Model != "" {
+	if p != nil && p.Model != "" {
 		s["model"] = p.Model
 	}
 	b, err := json.Marshal(s)
@@ -258,7 +291,7 @@ func (c *claude) process(req harness.Request, streaming bool) (proc harness.Proc
 		args = append(args, "--include-partial-messages")
 	}
 	args = append(args, c.opts.Args...)
-	if req.Provider != nil {
+	if req.Provider != nil || taskEnvironment(req.Env)["MYCO_MESSAGE_ID"] != "" {
 		file, err := providerSettingsFile(req.Provider, configDir(req.Env), append(os.Environ(), req.Env...)...)
 		if err != nil {
 			return proc, clean, err
@@ -313,7 +346,14 @@ func (c *claude) runOnce(ctx context.Context, req harness.Request) (harness.Resu
 	defer clean()
 	if req.OnEvent != nil {
 		var live liveParser
+		cost := &liveProcess{cost: sessionCost(req)}
 		proc.OnStdoutLine = func(line []byte) {
+			var meta struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(line, &meta) == nil && meta.Type == "result" {
+				line = cost.accountResult(line)
+			}
 			for _, ev := range live.events(line) {
 				req.OnEvent(ev)
 			}
