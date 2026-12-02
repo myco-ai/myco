@@ -998,6 +998,14 @@ type AgentStatus struct {
 	// SessionInUse: the runner recently found the session in use elsewhere
 	// and handed messages back instead of interrupting it.
 	SessionInUse bool `json:"session_in_use,omitempty"`
+	// InboxWait: "open" while a session of it has `myco inbox wait` running
+	// (a message reaches it at once), "closed" when its last wait ended
+	// (it is doing something else, and reads its inbox when it waits
+	// again). InboxWaitAt: since when it is open, or when it closed.
+	// Absent when it has not waited since the hub started, and on hubs
+	// before v0.24.4.
+	InboxWait   string     `json:"inbox_wait,omitempty"`
+	InboxWaitAt *time.Time `json:"inbox_wait_at,omitempty"`
 }
 
 // OverviewTotals counts agents by state.

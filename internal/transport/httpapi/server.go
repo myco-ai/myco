@@ -1336,6 +1336,12 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		if a.Agent.Binding.Harness == "inbox" {
 			st.Receiving, st.SessionInUse = app.ReceivingSession, false
 		}
+		if open, at, known := s.messages.Presence().Wait(a.Agent.Name); known {
+			st.InboxWait, st.InboxWaitAt = "closed", &at
+			if open {
+				st.InboxWait = "open"
+			}
+		}
 		st.Agent.Aliases = aliasMap[a.Agent.Name]
 		if id, ok := where[a.Agent.Name]; ok {
 			st.Agent.MachineID = id

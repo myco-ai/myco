@@ -3735,5 +3735,11 @@
   "Waiting for a helper": "ヘルパーの完了待ち",
   "Waiting for a helper: {0}": "ヘルパーの完了待ち：{0}",
   "Delivered": "届きました",
-  "Replied": "返信あり"
+  "Replied": "返信あり",
+  "Busy elsewhere (left its inbox {0}); reads it when back": "別の作業中（{0}に受信箱を離れました）。戻ったら読みます",
+  "Busy elsewhere; reads it when back at its inbox": "別の作業中。受信箱に戻ったら読みます",
+  "It is waiting for messages; it reads this now": "メッセージを待っています。すぐに読みます",
+  "Its session has been in inbox wait since {0}; it gets this as soon as it arrives": "セッションは {0}から inbox wait で待っています。届けばすぐ読みます",
+  "Its session is in inbox wait; it gets this as soon as it arrives": "セッションは inbox wait で待っています。届けばすぐ読みます",
+  "Its session is not in inbox wait: it may be doing something else, waiting on you, or its session ended. It reads this when it runs myco inbox wait again; if nothing happens, ask it in its session to keep listening to its inbox.": "セッションは inbox wait にいません。別の作業中か、あなたの返事待ちか、セッションが終わっている可能性があります。もう一度 myco inbox wait を実行したときに読みます。動きがなければ、そのセッションで受信箱を聞き続けるよう頼んでください。"
 }

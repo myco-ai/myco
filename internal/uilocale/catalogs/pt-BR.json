@@ -3735,5 +3735,11 @@
   "Waiting for a helper": "Aguardando um ajudante",
   "Waiting for a helper: {0}": "Aguardando um ajudante: {0}",
   "Delivered": "Entregue",
-  "Replied": "Respondido"
+  "Replied": "Respondido",
+  "Busy elsewhere (left its inbox {0}); reads it when back": "Ocupado com outra coisa (saiu da caixa de entrada {0}); lê quando voltar",
+  "Busy elsewhere; reads it when back at its inbox": "Ocupado com outra coisa; lê quando voltar à caixa de entrada",
+  "It is waiting for messages; it reads this now": "Está aguardando mensagens; lê agora",
+  "Its session has been in inbox wait since {0}; it gets this as soon as it arrives": "A sessão está em inbox wait desde {0}; recebe assim que chegar",
+  "Its session is in inbox wait; it gets this as soon as it arrives": "A sessão está em inbox wait; recebe assim que chegar",
+  "Its session is not in inbox wait: it may be doing something else, waiting on you, or its session ended. It reads this when it runs myco inbox wait again; if nothing happens, ask it in its session to keep listening to its inbox.": "A sessão não está em inbox wait: pode estar fazendo outra coisa, esperando por você, ou a sessão terminou. Lê isto quando rodar myco inbox wait de novo; se nada acontecer, peça na sessão que continue ouvindo a caixa de entrada."
 }

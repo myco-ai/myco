@@ -1446,6 +1446,15 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
     });
     return;
   }
+  // A session that reads its own inbox, off doing something else: the task
+  // waits delivered, and the chat says it left its inbox (the UI smoke
+  // "单聊 · 不在收件箱").
+  if (preview && /不在收件箱/.test(preview.body)) {
+    const a = hub.agents.find((x) => x.name === agent);
+    if (a) Object.assign(a, { inbox_wait: "closed", inbox_wait_at: iso(5 * 60) });
+    Object.assign(preview, { status: "delivered", updated_at: iso(0) });
+    return;
+  }
   // Hands its work to three helpers in the background, says so, then says
   // nothing while they work (the App says what it waits for: the UI smoke
   // "单聊 · 在等助手"). One helper finishes a second after it goes quiet.
@@ -2039,6 +2048,8 @@ function agentStatus(a) {
     held: 0,
     receiving,
     session_in_use: a.session_in_use || undefined,
+    inbox_wait: a.inbox_wait || undefined,
+    inbox_wait_at: a.inbox_wait_at || undefined,
     current: atWork.length || delivered.length ? [...atWork.filter((m) => !dismissed.has(m.id)), ...delivered, ...stale] : [],
   };
 }

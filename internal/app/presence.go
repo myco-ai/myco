@@ -71,6 +71,22 @@ func (p *Presence) liveLocked(agent domain.AgentName, now time.Time) bool {
 	return l != nil && (l.active > 0 || now.Sub(l.last) < p.grace)
 }
 
+// Wait reports whether a session of agent has an `inbox wait` open now,
+// and since when (open) or when the last one ended (not open). known is
+// false when agent has not waited since the hub started.
+func (p *Presence) Wait(agent domain.AgentName) (open bool, at time.Time, known bool) {
+	if p == nil {
+		return false, time.Time{}, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	l := p.listeners[agent]
+	if l == nil {
+		return false, time.Time{}, false
+	}
+	return l.active > 0, l.last, true
+}
+
 // RunnerPulled records a pull by agent's runner.
 func (p *Presence) RunnerPulled(agent domain.AgentName) {
 	p.mu.Lock()

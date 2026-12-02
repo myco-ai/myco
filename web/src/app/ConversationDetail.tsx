@@ -1549,6 +1549,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (waitingShort) return { text: waitingShort, title: waitingReason };
     if (atWorkId && atWorkId !== m.id) return { text: L("排在后面", "Queued behind the current one"), title: L("它做完手上这件就看这条", "It reads this once it is done with the one at hand") };
     if (row && row.st.in_progress > 0) return { text: L("在忙别的，做完再看", "Busy with another task"), title: L("它正在做另一件事，做完就看这条", "It reads this once it is done with the task at hand") };
+    // A session that reads its own inbox (inbox wait): say whether it is
+    // waiting now (it gets this at once) or off doing something (it reads
+    // it when it waits again), and how long.
+    const wait = row && (row.st.receiving === "session" || (agent && isInbox(agent))) ? row.st.inbox_wait : undefined;
+    const waitAt = row?.st.inbox_wait_at;
+    const since = waitAt ? timeAgo(waitAt, now) : "";
+    if (wait === "open") return {
+      text: L("它在等消息，马上就看", "It is waiting for messages; it reads this now"),
+      title: since ? L(E`它的会话从 ${since}起就在 inbox wait 里等消息，这条一到就会读到`, E`Its session has been in inbox wait since ${since}; it gets this as soon as it arrives`)
+        : L("它的会话正在 inbox wait 里等消息，这条一到就会读到", "Its session is in inbox wait; it gets this as soon as it arrives"),
+    };
+    if (wait === "closed") return {
+      text: since ? L(E`它在忙别的（${since}离开收件箱），回来再看`, E`Busy elsewhere (left its inbox ${since}); reads it when back`)
+        : L("它在忙别的，回到收件箱再看", "Busy elsewhere; reads it when back at its inbox"),
+      title: L("它的会话不在 inbox wait 里：可能在做别的事、在等你回话，或者会话已经结束。等它再运行 myco inbox wait 时会读到这条；一直没动静的话，到它的会话里让它继续听收件箱。",
+        "Its session is not in inbox wait: it may be doing something else, waiting on you, or its session ended. It reads this when it runs myco inbox wait again; if nothing happens, ask it in its session to keep listening to its inbox."),
+    };
     return { text: L("还没开始看", "Not opened yet") };
   };
 

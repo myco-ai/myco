@@ -618,7 +618,13 @@ export interface AgentStatus { agent: Agent; state: State; queued: number; in_pr
   /** how it receives right now: a session keeps `inbox wait` running, or a runner wakes the session per message */
   receiving?: "session" | "runner";
   /** the runner recently found the session in use and handed messages back */
-  session_in_use?: boolean }
+  session_in_use?: boolean;
+  /** a session's `myco inbox wait`: open now (a message reaches it at
+   *  once), or closed (it is doing something else; it reads its inbox when
+   *  it waits again); absent before it waited since the hub started, and on
+   *  hubs before v0.24.4. inbox_wait_at: since when open, or when closed. */
+  inbox_wait?: "open" | "closed";
+  inbox_wait_at?: string }
 export interface Overview {
   generated_at: string; viewer: { kind: "agent" | "admin"; name?: string }; online_window_seconds: number;
   totals: { agents: number; working: number; pending: number; idle: number; offline: number };

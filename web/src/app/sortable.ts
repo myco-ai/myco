@@ -16,6 +16,9 @@ import { useEffect, useRef, useState } from "react";
 
 const PREFIX = "myco-nav-order";
 const SLIDE = "transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1)";
+// How far a press must move before it is a drag, not a click (a click with
+// a slightly shaky hand or a trackpad tap moves a few pixels).
+const DRAG_PX = 6;
 
 function load(key: string): string[] {
   try {
@@ -92,12 +95,31 @@ export function useSortable(key: string, ids: string[]) {
       while (target > 0 && mid < d.mids[target - 1]) target--;
       setView({ id: d.id, dy, target });
     };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", cancel);
+      if (frame) cancelAnimationFrame(frame);
+    };
+    // The release never came (the window lost the pointer, or focus): the
+    // row is put back, nothing reordered, and it does not stay lifted.
+    const cancel = () => {
+      stop();
+      const d = drag.current;
+      drag.current = null;
+      document.body.classList.remove("is-sorting");
+      if (!d?.active) return;
+      setView(null);
+      setSettle(null);
+    };
     const move = (ev: PointerEvent) => {
       const d = drag.current;
       if (!d) return;
+      if (ev.pointerType === "mouse" && ev.buttons === 0) { cancel(); return; }
       lastY = ev.clientY;
       if (!d.active) {
-        if (Math.abs(ev.clientY - d.y0) < 4) return;
+        if (Math.abs(ev.clientY - d.y0) < DRAG_PX) return;
         d.active = true;
         setSettle(null);
         document.body.classList.add("is-sorting");
@@ -105,10 +127,7 @@ export function useSortable(key: string, ids: string[]) {
       if (!frame) frame = requestAnimationFrame(paint);
     };
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      if (frame) cancelAnimationFrame(frame);
+      stop();
       const d = drag.current;
       drag.current = null;
       document.body.classList.remove("is-sorting");
@@ -134,6 +153,7 @@ export function useSortable(key: string, ids: string[]) {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", cancel);
   };
 
   // How a row is moved while one is dragged: the dragged one with the

@@ -3366,6 +3366,35 @@ async function runMatrix(browser, size, scheme) {
       await rows.first().waitFor({ timeout: 20_000 });
       const kept = await names();
       if (kept[0] !== before[1]) throw new Error("拖动后的顺序重开后应还在");
+      // A click with a shaky hand (a few pixels) is a click, not a drag.
+      {
+        const b = await rows.nth(1).boundingBox();
+        const y = b.y + b.height / 2;
+        await page.mouse.move(b.x + 30, y);
+        await page.mouse.down();
+        await page.mouse.move(b.x + 32, y + 4);
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+        if (await page.locator(".app-nav .is-dragging").count()) throw new Error("手抖几个像素的点击不该变成拖动");
+        if ((await names()).join() !== kept.join()) throw new Error("点一下不该改顺序");
+      }
+      // The release never reaches the page (the window lost the pointer):
+      // the next move with no button down puts the row back, not lifted.
+      {
+        const b = await rows.nth(0).boundingBox();
+        const y = b.y + b.height / 2;
+        await page.mouse.move(b.x + 30, y);
+        await page.mouse.down();
+        await page.mouse.move(b.x + 30, y + 30, { steps: 4 });
+        if (!(await page.locator(".app-nav .is-dragging").count())) throw new Error("按住拖动时这一行应被拿起");
+        await page.evaluate(({ x, y }) => window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, buttons: 0, pointerType: "mouse", bubbles: true })), { x: b.x + 30, y: y + 40 });
+        await page.waitForTimeout(150);
+        if (await page.locator(".app-nav .is-dragging").count()) throw new Error("松开没被收到时，这一行不该一直被拿着");
+        if ((await names()).join() !== kept.join()) throw new Error("没收到松开的拖动不该改顺序");
+        await page.mouse.up();
+        await page.waitForTimeout(150);
+        if ((await names()).join() !== kept.join()) throw new Error("取消后的松开不该再改顺序");
+      }
       await dragTo(0, 1);
     });
 
@@ -3862,6 +3891,27 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".conv-detail .conv-send.is-stop").click();
       await noRound(page);
       await clickVisible(page,page.locator(".conv-head button").first());
+    });
+
+    // A session that reads its own inbox, off doing something else: what
+    // you sent waits, and the receipt says why (not a bare 还没开始看).
+    await step("单聊 · 不在收件箱", async () => {
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("不在收件箱的时候发一条");
+      await box.press("Enter");
+      const mine = page.locator(".conv-detail .conv-msg.is-me", { hasText: "不在收件箱的时候发一条" }).last();
+      await mine.waitFor({ timeout: 10_000 });
+      const receipt = mine.locator(".conv-msg-meta", { hasText: "离开收件箱" });
+      await receipt.waitFor({ timeout: 15_000 }).catch(async () => {
+        throw new Error(`会话不在 inbox wait 时，消息下应说它在忙别的、离开了收件箱，实际是「${compactText(await mine.innerText())}」`);
+      });
+      if (!/5 分钟前/.test(await receipt.innerText())) throw new Error("应说它多久前离开收件箱");
+      await settle(page, 200);
+      await shot(page, size, scheme, "conversation-inbox-closed");
+      await page.locator(".conv-detail .conv-send.is-stop").click().catch(() => undefined);
+      await noRound(page);
     });
 
     await step("单聊 · 在等助手", async () => {
