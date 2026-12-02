@@ -96,7 +96,7 @@ func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, nativ
 		cfg.args = append(cfg.args, req.Provider.ConfigArgs...)
 		env = append(env, req.Provider.EnvList()...)
 	}
-	cfg.nativeEnv = native && c.nativeEnvironmentSupported(ctx, cfg.binary, access)
+	cfg.nativeEnv = native && !req.Fork && c.nativeEnvironmentSupported(ctx, cfg.binary, access)
 	servers := req.MCP
 	if cfg.nativeEnv {
 		// Task values travel only over the thread protocol. The root and its

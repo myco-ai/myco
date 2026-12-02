@@ -328,3 +328,28 @@ func TestNativePoolKeepsOwnerAndCredentialBoundaries(t *testing.T) {
 		t.Fatal("auth content changed without invalidating transport")
 	}
 }
+
+func TestNativeForkUsesColdRealEnvironment(t *testing.T) {
+	c, req, path := nativeFixture(t, "")
+	a, e := c.Run(context.Background(), req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	req.SessionID = a.SessionID
+	req.Fork = true
+	req.Env = append(req.Env, "MYCO_MESSAGE_ID=fork-message")
+	b, e := c.Run(context.Background(), req)
+	if e != nil || b.SessionID == a.SessionID {
+		t.Fatalf("fork %+v %v", b, e)
+	}
+	counts := map[string]int{}
+	for _, x := range readFakeLog(t, path) {
+		counts[x.Method]++
+		if x.Method == "thread/fork" && x.Message != "fork-message" {
+			t.Fatal("fork lost immutable real environment")
+		}
+	}
+	if counts["process"] != 2 || counts["thread/fork"] != 1 || counts["exec"] != 0 {
+		t.Fatal(counts)
+	}
+}

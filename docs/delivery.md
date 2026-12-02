@@ -397,7 +397,7 @@ receive ordinary task variables, with no sentinel or context-file dependency.
 
 Codex app-server can retain its transport across tasks on macOS and Linux at
 **full** and **workspace** access, for verified CLI versions 0.166.0, 0.167.0 and
-0.173.0. Other versions, platforms and access levels keep the cold path. ACP and
+0.173.0. Forks and other versions, platforms and access levels keep the cold path. ACP and
 Claude remain cold across tasks. Prepare can still initialize a cold process
 while the runner builds the prompt.
 
