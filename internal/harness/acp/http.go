@@ -346,7 +346,7 @@ func (a *agent) startHTTP(ctx, procCtx context.Context, kill context.CancelFunc,
 	found := make(chan string, 1)
 	args := append(a.args(req), "--acp-transport", "streamable-http", "--host", "127.0.0.1", "--port", "0")
 	binary, args := harness.CodeBuddyCommand(a.spec.Binary, args)
-	cmd := harness.Command(procCtx, harness.Process{Binary: binary, Args: args, Workdir: req.Workdir, Env: env})
+	cmd := harness.Command(procCtx, harness.Process{Binary: binary, Args: args, Workdir: req.Workdir, Env: env, CleanEnv: true})
 	// Keep stdin open: WorkBuddy exits when its parent closes stdin.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -358,6 +358,9 @@ func (a *agent) startHTTP(ctx, procCtx context.Context, kill context.CancelFunc,
 		stdin.Close()
 		return nil, nil, nil, err
 	}
+	if req.OnTiming != nil {
+		req.OnTiming("process_started")
+	}
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	cleanupProcess := func() {
@@ -365,7 +368,7 @@ func (a *agent) startHTTP(ctx, procCtx context.Context, kill context.CancelFunc,
 		select {
 		case <-exited:
 		case <-time.After(exitTimeout):
-			if ctx.Err() != nil {
+			if procCtx.Err() != nil {
 				kill()
 			} else {
 				_ = cmd.StopForeground()

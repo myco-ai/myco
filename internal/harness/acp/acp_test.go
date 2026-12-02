@@ -86,7 +86,12 @@ func fakeAgent(scenario string) {
 				fmt.Fprintln(os.Stderr, "unknown flag: --acp")
 				os.Exit(2)
 			}
-			send(map[string]any{"id": id, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": scenario != "noload", "mcpCapabilities": map[string]bool{"http": scenario == "mcp-http"}}}})
+			send(map[string]any{"id": id, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": scenario != "noload", "sessionCapabilities": map[string]any{"resume": func() any {
+				if scenario == "resume" {
+					return map[string]any{}
+				}
+				return nil
+			}()}, "mcpCapabilities": map[string]bool{"http": scenario == "mcp-http"}}}})
 		case "session/new":
 			if scenario == "auth" {
 				send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "Gemini API key is missing or not configured."}})
@@ -98,7 +103,7 @@ func fakeAgent(scenario string) {
 			}
 			note("cwd %v", params["cwd"])
 			send(map[string]any{"id": id, "result": map[string]any{"sessionId": "S-new"}})
-		case "session/load":
+		case "session/load", "session/resume":
 			if strings.HasPrefix(scenario, "mcp-") {
 				b, _ := json.Marshal(params["mcpServers"])
 				note("mcp %s", b)
@@ -117,6 +122,8 @@ func fakeAgent(scenario string) {
 			prompt := params["prompt"].([]any)[0].(map[string]any)["text"]
 			note("prompt %v", prompt)
 			switch scenario {
+			case "prompt-exit":
+				os.Exit(2)
 			case "mcp-http", "mcp-stdio":
 				chunk(sid, "agent_message_chunk", "private-access")
 				send(map[string]any{"id": id, "result": map[string]any{"stopReason": "end_turn"}})
@@ -203,6 +210,7 @@ func newFake(t *testing.T, scenario string, opts harness.Options, spec Spec) *fa
 		t.Fatal(err)
 	}
 	f.h = h
+	t.Cleanup(h.(*agent).Close)
 	return f
 }
 

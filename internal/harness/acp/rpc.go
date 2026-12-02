@@ -50,6 +50,7 @@ type conn struct {
 	closed  bool
 
 	// onNotify and onRequest run on the reading goroutine, in order.
+	hmu       sync.RWMutex
 	onNotify  func(method string, params json.RawMessage)
 	onRequest func(method string, params json.RawMessage) (any, *rpcError)
 }
@@ -89,20 +90,24 @@ func (c *conn) dispatch(line []byte) {
 	case m.Method != "" && len(m.ID) > 0: // a request from the agent
 		var result any
 		var rerr *rpcError
+		c.hmu.RLock()
 		if c.onRequest != nil {
 			result, rerr = c.onRequest(m.Method, m.Params)
 		} else {
 			rerr = &rpcError{Code: codeMethodNotFound, Message: "method not found: " + m.Method}
 		}
+		c.hmu.RUnlock()
 		out := message{JSONRPC: "2.0", ID: m.ID, Error: rerr}
 		if rerr == nil {
 			out.Result, _ = json.Marshal(result)
 		}
 		_ = c.write(out)
 	case m.Method != "": // a notification
+		c.hmu.RLock()
 		if c.onNotify != nil {
 			c.onNotify(m.Method, m.Params)
 		}
+		c.hmu.RUnlock()
 	case len(m.ID) > 0: // a response
 		id, err := strconv.ParseInt(string(m.ID), 10, 64)
 		if err != nil {
@@ -181,3 +186,12 @@ func (c *conn) notify(method string, params any) error {
 	}
 	return c.write(message{JSONRPC: "2.0", Method: method, Params: p})
 }
+
+// handlers detaches only after every old callback has returned. Idle sessions
+// never retain a previous turn's callback, private data, or permission policy.
+func (c *conn) handlers(notify func(string, json.RawMessage), request func(string, json.RawMessage) (any, *rpcError)) {
+	c.hmu.Lock()
+	defer c.hmu.Unlock()
+	c.onNotify, c.onRequest = notify, request
+}
+func (c *conn) isClosed() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.closed }

@@ -224,6 +224,7 @@ func TestHTTPHarnessProcessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &agent{name: "http-test", spec: Spec{Binary: binary, Transport: "streamable-http"}}
+	t.Cleanup(a.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	result, err := a.Run(ctx, harness.Request{Workdir: t.TempDir(), Prompt: "hello", Env: []string{"MYCO_FAKE_ACP=http-test"}})
@@ -238,6 +239,7 @@ func TestHTTPHarnessCancelsOverProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &agent{name: "http-test", spec: Spec{Binary: binary, Transport: "streamable-http"}}
+	t.Cleanup(a.Close)
 	parent, stop := context.WithTimeout(t.Context(), 10*time.Second)
 	defer stop()
 	ctx, cancel := context.WithCancelCause(parent)

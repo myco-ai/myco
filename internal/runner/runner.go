@@ -363,6 +363,9 @@ func (r *Runner) releaseWithContext(ctx context.Context, log *slog.Logger, m api
 // Run processes messages until ctx is cancelled (or after one batch if Once).
 // In-flight work is cancelled on shutdown, with bounded cleanup time.
 func (r *Runner) Run(ctx context.Context) error {
+	if closer, ok := r.harness.(interface{ Close() }); ok {
+		defer closer.Close()
+	}
 	defer r.opts.Processes.StopAgent(r.opts.ProcessWorkspace, r.opts.Self)
 	if r.opts.OnStop != nil {
 		defer func() {
