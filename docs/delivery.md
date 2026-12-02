@@ -390,44 +390,56 @@ of a resumed process follows the existing one-shot accounting behavior.
 
 ## Task context in reusable CLI processes
 
-A runner may retain a CLI process across messages of the same logical session
-only after checking and pinning a context-aware `myco` CLI on the child's PATH.
-An older CLI keeps the existing per-message environment and cold-process path.
-The context also records the installation origin: upgrades, service definitions
-and persistent status-line commands continue to use the installation, not the
-private pinned executable.
+Protocol v2 lets Codex and ACP reuse a process only with a verified, pinned
+context-aware `myco` CLI. An unsupported CLI, or a platform without process-origin
+verification, keeps fresh per-message environment variables and cold processes.
+Windows currently uses that cold path. Claude remains preparation-only and is
+retired after every turn. The complete environment, provider/MCP configuration
+and processwatch owner remain in every harness key.
 
-Codex and ACP use this bridge for cross-task reuse. The current Claude transport
-remains preparation-only and is still retired after every turn; context indirection
-does not by itself change that lifecycle.
+The runner serializes turns of a session. Before Prepare/Run it atomically
+publishes a private mode-0600 `MYCO_RUN_CONTEXT` record with the current task,
+binding and generation. A matching activation sidecar samples the publication
+clock after the task record's atomic rename; until both match, routing fails
+closed. This includes time spent waiting for locks or filesystem writes. The five task environment variables
+contain non-ID placeholders. Immediately after launching the agent, the harness
+registers its root PID and kernel birth identity, before initialization/user
+input. That identity survives a successful turn without changing launch env.
 
-The full environment remains part of every harness key; no task variables are
-silently discarded from those keys.
+Each CLI invocation verifies its own birth and every ancestor up to that exact
+agent root. Apart from the root, every process must have started strictly after
+the active generation's publication. An A-turn background shell (including one
+that later execs `myco`) cannot acquire B's implicit IDs. Orphaned children,
+persistent intermediary daemons/wrappers, missing ancestry and ambiguous clock
+precision fail closed. No background child is killed by this check. On Linux,
+publication and process birth use the boot clock; macOS uses kernel start time.
+A root PID whose birth identity changed is never accepted.
 
-For reusable sessions the runner owns a private, stable `MYCO_RUN_CONTEXT` file
-under its local state directory, with a random binding ID, version, generation,
-active flag, and current message/thread/sender/type/project. Directories are
-private and files are mode 0600. The five per-message environment variables
-contain a fixed non-ID sentinel, never a previous message's real ID. A pinned
-context-aware CLI resolves defaults and literal sentinel flags from one verified
-snapshot per invocation; missing, inactive, malformed or mismatched context
-fails closed instead of consulting a stale environment or session profile.
+A rejected background invocation must pass the original task explicitly:
+`--id`, or the command's `--task`, `--message` or `--parent`. That invocation
+receives **no** implicit task/thread/sender/type/project defaults or active-turn
+snapshot; ordinary Hub authorization still applies. Verified foreground invocations
+still enforce their current goal/grant binding. Parsed help
+and version requests need no task context, but help-looking flag values do.
 
-Existing thread/session locks cover publication, the entire model turn and
-invalidation. Publication is an atomic rename before Prepare/Run. Short OS file
-locks and generation checks prevent an older runner's cleanup from overwriting
-a successor's context. Cancellation
-before or during publication prevents dispatch and invalidates any published
-generation; cancellation after dispatch drains/stops the old turn before a new
-generation can become active. Returning from a turn makes that generation
-inactive, including between tasks and on shutdown. Credentials, providers,
-access, MCP configuration and process ownership retain their current isolation.
+A bound CLI keeps one coherent snapshot and rechecks its generation before
+network dispatch. Cancellation before/during publication prevents dispatch;
+a steer there rebuilds the prompt and retries before sending any user turn.
+Returning from a turn invalidates that generation. Binding/generation checks
+under a retained namespace lock prevent old cleanup from invalidating a newer
+turn. Missing/inactive/corrupt records never fall back to stale environment IDs.
+Windows record readers share delete access so atomic replacement can complete
+while a reader holds the old file open.
 
-CLI requests keep their original snapshot and check its active generation again
-before network dispatch, so an old invocation cannot adopt a later task or
-continue sending from a superseded generation. Already dispatched requests
-remain requests of their original task and are not replayed. During a task,
-goal reports and action grants must name that task; a stale explicit ID is
-rejected. Explicit replies to held tasks remain supported and Hub-authorized.
-Background work must not carry implicit task authorization into another turn.
-Agents should use `myco` defaults rather than caching shell task variables.
+CLI copies are content addressed; selection retains the current and previous
+versions and collects older copies. Cancelled probes are retryable. Inactive
+session records older than 24 hours are collected; an aged record from a
+retired binding whose root is provably gone is collected too. Live or unknown
+roots are preserved. Protocol-v2 namespaces use one retained directory lock instead
+of per-session locks, so collecting stale records/obsolete lock files cannot
+create two independent locks for a concurrently published session. Maintenance
+commands retain the installation origin rather than updating a pinned copy.
+
+Agents should use command defaults in a fresh foreground tool process, or
+explicit original task IDs for background work. Do not cache or edit routing
+environment variables or context records.

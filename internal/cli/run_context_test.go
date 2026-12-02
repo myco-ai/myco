@@ -17,6 +17,9 @@ import (
 )
 
 func TestReusedEnvironmentBindsSecondTaskAndRejectsStaleGrants(t *testing.T) {
+	if !runcontext.OriginSupported {
+		t.Skip("cross-task defaults disabled on this platform")
+	}
 	var mu sync.Mutex
 	var requests []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +44,9 @@ func TestReusedEnvironmentBindsSecondTaskAndRejectsStaleGrants(t *testing.T) {
 	defer store.Close()
 	a, err := store.Publish(t.Context(), "same-session", runcontext.Data{Message: "msg_first", Thread: "msg_thread", Type: "task"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runcontext.BindProcess(os.Getpid(), a.Environment()); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{"MYCO_HUB": srv.URL, "MYCO_TOKEN": "fixture-token", "MYCO_AGENT": "fixture", "MYCO_CONFIG": filepath.Join(t.TempDir(), "profile.yaml")}
@@ -79,7 +85,7 @@ func TestReusedEnvironmentBindsSecondTaskAndRejectsStaleGrants(t *testing.T) {
 	count := len(requests)
 	mu.Unlock()
 	for _, args := range [][]string{
-		{"goal", "report", "--id", "goal_fixture", "--message", "msg_first", "--summary", "stale", "--progressed"},
+		{"goal", "report", "--id", "goal_fixture", "--message", "msg_first", "--summary", "-h", "--progressed"},
 		{"action", "grant", "request", "--machine", "machine_fixture", "--permission", "remote.desktop.view", "--reason", "stale", "--task", "msg_first"},
 	} {
 		if code, _, _ := h.run(args...); code != ExitPermission {
@@ -94,12 +100,18 @@ func TestReusedEnvironmentBindsSecondTaskAndRejectsStaleGrants(t *testing.T) {
 }
 
 func TestOldCLIInvocationCannotDispatchAfterGenerationChanges(t *testing.T) {
+	if !runcontext.OriginSupported {
+		t.Skip("cross-task defaults disabled on this platform")
+	}
 	store, err := runcontext.New(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
 	a, _ := store.Publish(t.Context(), "session", runcontext.Data{Message: "msg_first", Type: "task"})
+	if err := runcontext.BindProcess(os.Getpid(), a.Environment()); err != nil {
+		t.Fatal(err)
+	}
 	snap, _, err := runcontext.Resolve(func(k string) string { return runcontext.EnvValue(a.Environment(), k) })
 	if err != nil {
 		t.Fatal(err)
@@ -168,5 +180,21 @@ func TestPinnedCLIUsesInstallationForLifecycleCommands(t *testing.T) {
 	env[EnvUpgradeTarget] = filepath.Join(dir, "explicit-target")
 	if got, err := upgradeTarget(get); err != nil || got != env[EnvUpgradeTarget] {
 		t.Fatal("explicit packaging target was lost")
+	}
+}
+
+func TestHelpValuesCannotBypassContextBinding(t *testing.T) {
+	for _, args := range [][]string{
+		{"goal", "report", "--id", "goal_fixture", "--summary", "-h", "--progressed"},
+		{"message", "reply", "--body", "--help"},
+	} {
+		h := &harnessT{t, map[string]string{runcontext.PathEnv: filepath.Join(t.TempDir(), "missing"), runcontext.BindingEnv: "fixture", "MYCO_MESSAGE_ID": runcontext.Sentinel}}
+		if code, _, errout := h.run(args...); code != ExitPermission || !strings.Contains(errout, "run_context_invalid") {
+			t.Fatal("help-looking value bypassed binding", code, errout)
+		}
+	}
+	h := &harnessT{t, map[string]string{runcontext.PathEnv: filepath.Join(t.TempDir(), "missing"), runcontext.BindingEnv: "fixture"}}
+	if code, _, _ := h.run("message", "reply", "--help"); code != 0 {
+		t.Fatal("parsed help should not require active context")
 	}
 }

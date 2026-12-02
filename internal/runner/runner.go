@@ -730,14 +730,17 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 	}
 	stamp("run_settings_ready")
 	invocation := 0
-	for first := true; ; first = false {
+	first := true
+	carriedSteer := ""
+	for {
 		// Steers that arrived before this run (task still queued, or the
 		// previous run was interrupted by them).
-		steerSection := ""
+		steerSection := carriedSteer
+		carriedSteer = ""
 		if steers := r.takeSteers(m.ID); len(steers) > 0 {
 			section, dirs := r.steerSection(ctx, log, steers)
 			extraDirs = append(extraDirs, dirs...)
-			steerSection = section
+			steerSection += section
 		}
 		runCtx, cancelCause := context.WithCancelCause(ctx)
 		runCtx, cancelDeadline := context.WithDeadline(runCtx, deadline)
@@ -814,13 +817,20 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		r.resolveMCP(runCtx, &req, m.Project)
 		endContext, contextErr := r.bindTaskContext(runCtx, key, m, &req)
 		if contextErr != nil {
+			steered := errors.Is(context.Cause(runCtx), errSteered)
 			runErr = contextErr
 			stopWatch()
 			cancelDeadline()
 			cancelCause(nil)
 			r.setRunCancel(m.ID, nil)
+			if steered && ctx.Err() == nil && time.Now().Before(deadline) {
+				carriedSteer = steerSection
+				log.Info("task steered during context binding; rebuilding before dispatch")
+				continue
+			}
 			break // no Prepare, prompt or fallback was dispatched
 		}
+		runCtx = runcontext.WithLaunch(runCtx, req.Env)
 		// Prepare sees the same final configuration and process owner as Run.
 		// Only prompt construction remains independent of transport identity.
 		stamp("transport_prepare_started")
@@ -847,6 +857,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 			}
 		}
 		req.Prompt = prompt
+		first = false
 		stamp("context_ready")
 		waitPrepared()
 		stamp("transport_prepared")

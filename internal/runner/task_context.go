@@ -30,7 +30,7 @@ func (r *Runner) bindTaskContext(ctx context.Context, key string, m api.Message,
 		}
 		req.Provider = &p
 	}
-	if _, ok := r.harness.(harness.Preparer); !ok || r.opts.StatePath == "" || runcontext.EnvValue(req.Env, "MYCO_BIN") == "" {
+	if _, ok := r.harness.(harness.Preparer); !runcontext.OriginSupported || !ok || r.opts.StatePath == "" || runcontext.EnvValue(req.Env, "MYCO_BIN") == "" {
 		return noop, nil
 	}
 	r.mu.Lock()

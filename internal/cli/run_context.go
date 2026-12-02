@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 
@@ -19,7 +20,7 @@ func runnerContextCommands() *Command {
 	})
 }
 func contextError() *Error {
-	return errorf("run_context_invalid", ExitPermission, "use the active runner turn; do not cache task IDs or edit the context file", "runner task context is missing, inactive, invalid or superseded")
+	return errorf("run_context_invalid", ExitPermission, "use the active runner turn, or pass an explicit original task ID for background work; do not edit the context file", "runner task context is missing, inactive, invalid or superseded")
 }
 func bindCLIContext(ctx context.Context, getenv func(string) string, stderr io.Writer) (context.Context, func(string) string, bool) {
 	s, get, err := runcontext.Resolve(getenv)
@@ -60,19 +61,7 @@ func checkBoundTask(e *env, id string) error {
 
 // Setup runs inside receipt capture, and nested invocations keep their original
 // snapshot rather than silently adopting a newer task.
-func prepareCLIContext(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) (context.Context, func(string) string, bool) {
-	static := len(args) == 1 && args[0] == "--version"
-	for _, arg := range args {
-		if arg == "--help" || arg == "-h" {
-			static = true
-		}
-	}
-	if len(args) > 0 && args[0] == "help" {
-		static = true
-	}
-	if static {
-		return ctx, getenv, true
-	}
+func prepareCLIContext(ctx context.Context, cmd *Command, values map[string][]string, getenv func(string) string, stderr io.Writer) (context.Context, func(string) string, bool) {
 	if s := runcontext.FromContext(ctx); s != nil {
 		if s.Check() != nil {
 			(&Printer{Format: FormatJSON, Err: stderr}).PrintError(contextError())
@@ -80,5 +69,44 @@ func prepareCLIContext(ctx context.Context, args []string, getenv func(string) s
 		}
 		return ctx, getenv, true
 	}
-	return bindCLIContext(ctx, getenv, stderr)
+	snapshot, get, err := runcontext.Resolve(getenv)
+	if err != nil {
+		// Explicit task selection is allowed, but never mix it with defaults from
+		// a generation this launching process does not belong to.
+		if explicitContextTask(cmd, values) {
+			return ctx, func(k string) string {
+				if runcontext.Reserved(k) {
+					return ""
+				}
+				return getenv(k)
+			}, true
+		}
+		e := contextError()
+		var origin *runcontext.OriginError
+		if errors.As(err, &origin) {
+			e = errorf("run_context_origin", ExitPermission, "pass --id <original-task-id> (or this command's --task/--message/--parent) explicitly; current-turn defaults are unavailable to this background process", "the launching process predates the active turn or its ancestry cannot be verified")
+		}
+		(&Printer{Format: FormatJSON, Err: stderr}).PrintError(e)
+		return ctx, getenv, false
+	}
+	if snapshot != nil {
+		ctx = runcontext.WithSnapshot(ctx, snapshot)
+	}
+	return ctx, get, true
+}
+func explicitContextTask(cmd *Command, values map[string][]string) bool {
+	if cmd == nil {
+		return false
+	}
+	for _, flag := range cmd.AllFlags() {
+		if flag.Env != "MYCO_MESSAGE_ID" {
+			continue
+		}
+		for _, v := range values[flag.Name] {
+			if strings.TrimSpace(v) != "" && v != runcontext.Sentinel {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -28,6 +28,12 @@ type cliPin struct {
 func (s *Store) CLI(ctx context.Context, env []string) (string, bool) {
 	s.pinMu.Lock()
 	defer s.pinMu.Unlock()
+	// A cancelled turn must not make a transient probe failure sticky.
+	defer func() {
+		if ctx.Err() != nil && s.pin.binary == "" {
+			s.pin = cliPin{}
+		}
+	}()
 	source := EnvValue(env, "MYCO_BIN")
 	if source == "" {
 		for _, dir := range filepath.SplitList(EnvValue(env, "PATH")) {
@@ -49,8 +55,10 @@ func (s *Store) CLI(ctx context.Context, env []string) (string, bool) {
 	if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0111 == 0 {
 		return "", false
 	}
-	if p := s.pin; p.source == source && p.info != nil && os.SameFile(p.info, st) && p.info.Size() == st.Size() && p.info.ModTime() == st.ModTime() {
-		return p.binary, p.binary != ""
+	if p := s.pin; p.binary != "" && p.source == source && p.info != nil && os.SameFile(p.info, st) && p.info.Size() == st.Size() && p.info.ModTime() == st.ModTime() {
+		if st, err := os.Stat(p.binary); err == nil && st.Mode().IsRegular() {
+			return p.binary, true
+		}
 	}
 	s.pin = cliPin{source: source, info: st}
 	// Test executables may treat arbitrary CLI argv as a request to run their
@@ -121,6 +129,7 @@ func (s *Store) CLI(ctx context.Context, env []string) (string, bool) {
 		return "", false
 	}
 	s.pin.binary = bin
+	pruneCLIs(cache, filepath.Base(dir))
 	return bin, true
 }
 

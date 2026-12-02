@@ -420,6 +420,11 @@ variables contain placeholders, not real IDs. Do not cache, expand or edit
 `MYCO_MESSAGE_ID`, `MYCO_THREAD_ID`, `MYCO_FROM`, `MYCO_MESSAGE_TYPE`,
 `MYCO_PROJECT`, or the context file. Each CLI invocation resolves the active turn;
 commands started in an ended turn must not continue under a later turn.
+A background job from an earlier turn cannot use a later turn's defaults. Pass
+its original task explicitly (`--id`, or the command's `--task`/`--message`/`--parent`);
+that invocation has no implicit task or thread defaults. Orphaned processes and
+persistent intermediary daemons also need explicit task IDs when ancestry cannot
+be proven. Do not retry a rejected background command against a newer task.
 Older runners still provide real per-message variables; the same CLI defaults work.
 
 - **task**: just do the work. Your final answer is sent back automatically as the reply.

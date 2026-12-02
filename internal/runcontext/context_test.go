@@ -20,10 +20,18 @@ func fixture(t *testing.T) (*Store, *Turn, func(string) string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if OriginSupported {
+		if err := BindProcess(os.Getpid(), turn.Environment()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	env := turn.Environment()
 	return s, turn, func(k string) string { return EnvValue(env, k) }
 }
 func TestSnapshotsFenceOldTurnsAndPreserveStableEnvironment(t *testing.T) {
+	if !OriginSupported {
+		t.Skip("implicit context intentionally unavailable on this platform")
+	}
 	s, first, get := fixture(t)
 	old, resolved, err := Resolve(get)
 	if err != nil {
@@ -48,7 +56,10 @@ func TestSnapshotsFenceOldTurnsAndPreserveStableEnvironment(t *testing.T) {
 	if old.Check() == nil || resolved("MYCO_MESSAGE_ID") != "msg_first" {
 		t.Fatal("old invocation adopted new task")
 	}
-	_, current, err := Resolve(get)
+	// Read verifies publication only. An old child must not use this as a
+	// resolver; the separate real-process regression proves that denial.
+	currentSnapshot, err := Read(get(PathEnv), get(BindingEnv))
+	current := func(k string) string { v, _ := currentSnapshot.Value(k); return v }
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +84,7 @@ func TestInvalidContextNeverFallsBackToLegacyID(t *testing.T) {
 			t.Fatal("context permissions")
 		}
 	}
-	for _, kind := range []string{"missing", "binding", "malformed", "version", "type", "inactive", "symlink"} {
+	for _, kind := range []string{"missing", "binding", "malformed", "version", "type", "inactive", "activation", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			p := path
 			binding := get(BindingEnv)
@@ -100,6 +111,9 @@ func TestInvalidContextNeverFallsBackToLegacyID(t *testing.T) {
 				r := turn.record
 				r.Active = false
 				_ = write(p, r)
+			case "activation":
+				p = filepath.Join(t.TempDir(), "without-activation")
+				_ = write(p, turn.record)
 			case "symlink":
 				p = filepath.Join(t.TempDir(), "link")
 				if err := os.Symlink(path, p); err != nil {
@@ -160,7 +174,7 @@ func TestNewRunnerIncarnationFencesOldSnapshot(t *testing.T) {
 	defer first.Close()
 	a, _ := first.Publish(t.Context(), "session", Data{Message: "msg_first", Type: "task"})
 	get := func(k string) string { return EnvValue(a.Environment(), k) }
-	old, _, _ := Resolve(get)
+	old, _ := Read(get(PathEnv), get(BindingEnv))
 	second, _ := New(path)
 	defer second.Close()
 	_, _ = second.Publish(t.Context(), "session", Data{Message: "msg_second", Type: "task"})
@@ -214,5 +228,41 @@ func TestFailedInvalidationIsRetriedOnShutdown(t *testing.T) {
 	s.Close()
 	if _, _, err := Resolve(get); err == nil {
 		t.Fatal("shutdown forgot the failed invalidation")
+	}
+}
+
+func TestProcessOriginRejectsChangedRootBirthIdentity(t *testing.T) {
+	if !OriginSupported {
+		t.Skip("origin verification is intentionally unavailable")
+	}
+	_, turn, get := fixture(t)
+	r, err := read(turn.path, turn.record.Binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Root.Born++
+	if err := write(turn.path, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Resolve(get); err == nil {
+		t.Fatal("reused root PID accepted with a different birth identity")
+	}
+}
+
+func TestIncompleteActivationNeverExposesTaskDefaults(t *testing.T) {
+	s, turn, get := fixture(t)
+	_ = turn.End()
+	if err := os.Remove(turn.path + ".epoch"); err != nil {
+		t.Fatal(err)
+	}
+	// Force the activation rename to fail after the new task record commits.
+	if err := os.Mkdir(turn.path+".epoch", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(t.Context(), "session", Data{Message: "msg_second", Type: "task"}); err == nil {
+		t.Fatal("partial publication succeeded")
+	}
+	if _, _, err := Resolve(get); err == nil {
+		t.Fatal("partially published task exposed implicit defaults")
 	}
 }

@@ -41,18 +41,12 @@ func Main(args []string) int {
 
 // runCLI executes args with explicit IO after optional receipt capture.
 func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, tty bool) int {
-	var ok bool
-	ctx, getenv, ok = prepareCLIContext(ctx, args, getenv, stderr)
-	if !ok {
-		return ExitPermission
-	}
 	if len(args) == 1 && args[0] == "--version" {
 		fmt.Fprintln(stdout, Version)
 		return ExitOK
 	}
 	root := Root()
 	cmd, values, pos, err := cmdkit.Resolve(root, args)
-	p := &Printer{Format: resolveFormat(values, getenv, tty), Out: stdout, Err: stderr}
 
 	var help cmdkit.HelpRequest
 	if errors.As(err, &help) {
@@ -63,6 +57,12 @@ func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		cmdkit.WriteHelp(stdout, help.Command, footer)
 		return ExitOK
 	}
+	var ok bool
+	ctx, getenv, ok = prepareCLIContext(ctx, cmd, values, getenv, stderr)
+	if !ok {
+		return ExitPermission
+	}
+	p := &Printer{Format: resolveFormat(values, getenv, tty), Out: stdout, Err: stderr}
 	if err != nil {
 		e := toError(err, cmd.Path())
 		if cmd.Path() == "myco inbox wait" {

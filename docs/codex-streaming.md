@@ -28,7 +28,8 @@ threads may run concurrently; turns of one thread are serialized. Cancellation
 interrupts and drains the active turn before allowing a resume.
 
 With a context-aware runner/CLI, a private per-session context file supplies
-current task defaults, while launch variables remain stable non-ID placeholders
+current task defaults after verifying current-generation process ancestry, while
+launch variables remain stable non-ID placeholders
 (see [task context](delivery.md#task-context-in-reusable-cli-processes)). Other
 launch environment changes still require a new process. Without this bridge,
 changing `MYCO_MESSAGE_ID` requires a new process. The current protocol cannot replace a loaded thread's

@@ -31,7 +31,7 @@ func TestRunnerPublishesAndInvalidatesEachTaskBeforeReuse(t *testing.T) {
 		t.Run(map[bool]string{true: "context-aware-cli", false: "old-cli"}[capable], func(t *testing.T) {
 			dir := t.TempDir()
 			bin := filepath.Join(dir, "myco")
-			script := "#!/bin/sh\nprintf '%s\\n' '{\"run_context_protocol\":1}'\n"
+			script := "#!/bin/sh\nprintf '%s\\n' '{\"run_context_protocol\":2}'\n"
 			if !capable {
 				script = "#!/bin/sh\nexit 2\n"
 			}
@@ -41,6 +41,9 @@ func TestRunnerPublishesAndInvalidatesEachTaskBeforeReuse(t *testing.T) {
 			a := api.Message{ID: "msg_first", ThreadID: "msg_thread", Type: "task", From: "first"}
 			b := api.Message{ID: "msg_second", ThreadID: "msg_thread", Type: "task", From: "second"}
 			hub := newFakeHub(a, b)
+			if !runcontext.OriginSupported {
+				t.Skip("unsupported origin inspection")
+			}
 			var old *runcontext.Snapshot
 			var launchEnv []string
 			current := a
@@ -59,6 +62,10 @@ func TestRunnerPublishesAndInvalidatesEachTaskBeforeReuse(t *testing.T) {
 					if strings.Contains(kv, "msg_first") || strings.Contains(kv, "msg_second") {
 						t.Error("per-message metadata remained in launch environment")
 					}
+				}
+				if err := runcontext.BindProcess(os.Getpid(), req.Env); err != nil {
+					t.Error(err)
+					return
 				}
 				s, _, err := runcontext.Resolve(get)
 				if err != nil {

@@ -3,15 +3,17 @@ package runcontext
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"time"
 )
 
-// The short OS lock serializes publication/CAS with cleanup by an older runner.
-// The lock file is retained: unlinking a locked file would create two locks.
+// Protocol v2 namespaces use one retained directory lock. No per-thread lock
+// can race stale-file collection: publishers, root registration and collectors
+// all enter this lock before touching records. Never unlink this lock.
 func withFileLock(ctx context.Context, path string, fn func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	file, err := os.OpenFile(filepath.Join(filepath.Dir(path), ".context-lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return err
 	}

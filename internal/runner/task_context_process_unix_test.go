@@ -108,11 +108,14 @@ func contextAgentFixture(cli string) {
 	}
 }
 func TestNativeHarnessesBindCurrentTasksAndReuseWhenSupported(t *testing.T) {
+	if !runcontext.OriginSupported {
+		t.Skip("unsupported origin inspection")
+	}
 	for _, cli := range []string{"codex", "acp", "claude"} {
 		t.Run(cli, func(t *testing.T) {
 			dir := t.TempDir()
 			bin := filepath.Join(dir, "myco")
-			if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' '{\"run_context_protocol\":1}'\n"), 0700); err != nil {
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' '{\"run_context_protocol\":2}'\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			exe, _ := os.Executable()

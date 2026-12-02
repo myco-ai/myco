@@ -13,11 +13,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
-const Protocol = 1
+const Protocol = 2
 const PathEnv = "MYCO_RUN_CONTEXT"
 const BindingEnv = "MYCO_RUN_CONTEXT_BINDING"
 
@@ -35,11 +37,13 @@ type Data struct {
 	Project string `json:"project"`
 }
 type record struct {
-	Version    int    `json:"version"`
-	Binding    string `json:"binding"`
-	Generation string `json:"generation"`
-	Active     bool   `json:"active"`
-	Source     string `json:"source,omitempty"`
+	Version    int             `json:"version"`
+	Binding    string          `json:"binding"`
+	Generation string          `json:"generation"`
+	Active     bool            `json:"active"`
+	Source     string          `json:"source,omitempty"`
+	Root       ProcessIdentity `json:"root"`
+	Fence      int64           `json:"-"`
 	Data
 }
 
@@ -53,6 +57,8 @@ type Snapshot struct {
 	Data
 	path, binding, generation string
 	source                    string
+	root                      ProcessIdentity
+	fence                     int64
 }
 type snapshotKey struct{}
 
@@ -80,7 +86,7 @@ func (s *Snapshot) Value(key string) (string, bool) {
 }
 func (s *Snapshot) Check() error {
 	r, err := read(s.path, s.binding)
-	if err != nil || r.Generation != s.generation || r.Data != s.Data || r.Source != s.source {
+	if err != nil || r.Generation != s.generation || r.Data != s.Data || r.Source != s.source || r.Root != s.root || r.Fence != s.fence {
 		return &Error{}
 	}
 	return nil
@@ -90,31 +96,57 @@ func Read(path, binding string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Snapshot{Data: r.Data, path: path, binding: binding, generation: r.Generation, source: r.Source}, nil
+	return &Snapshot{Data: r.Data, path: path, binding: binding, generation: r.Generation, source: r.Source, root: r.Root, fence: r.Fence}, nil
 }
-func read(path, binding string) (record, error) {
+func read(path, binding string) (record, error) { return readRecord(path, binding, true) }
+func readRecord(path, binding string, active bool) (record, error) {
 	var r record
 	if !filepath.IsAbs(path) || binding == "" {
 		return r, &Error{}
 	}
-	st, err := os.Lstat(path)
-	if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0077 != 0 {
+	b, err := readPrivate(path)
+	if err != nil || len(b) > maxBytes || json.Unmarshal(b, &r) != nil || r.Version != Protocol || r.Binding != binding || (active && !r.Active) || r.Generation == "" || r.Message == "" || r.Message == Sentinel || !validType(r.Type) {
 		return r, &Error{}
 	}
-	f, err := os.Open(path)
+	if active {
+		data, err := readPrivate(path + ".epoch")
+		var epoch activation
+		if err != nil || json.Unmarshal(data, &epoch) != nil || epoch.Binding != r.Binding || epoch.Generation != r.Generation || epoch.Fence <= 0 {
+			return r, &Error{}
+		}
+		r.Fence = epoch.Fence
+	}
+	return r, nil
+}
+
+// The activation clock is sampled after the task record's atomic rename.
+// A matching sidecar is required before any implicit routing is available.
+// This closes the pre-rename interval (including filesystem/lock delays).
+type activation struct {
+	Binding    string `json:"binding"`
+	Generation string `json:"generation"`
+	Fence      int64  `json:"fence"`
+}
+
+func readPrivate(path string) ([]byte, error) {
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0077 != 0 {
+		return nil, &Error{}
+	}
+	f, err := openRecord(path)
 	if err != nil {
-		return r, &Error{}
+		return nil, &Error{}
 	}
 	defer f.Close()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(st, opened) {
-		return r, &Error{}
+		return nil, &Error{}
 	}
 	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil || len(b) > maxBytes || json.Unmarshal(b, &r) != nil || r.Version != Protocol || r.Binding != binding || !r.Active || r.Generation == "" || r.Message == "" || r.Message == Sentinel || !validType(r.Type) {
-		return r, &Error{}
+	if err != nil || len(b) > maxBytes {
+		return nil, &Error{}
 	}
-	return r, nil
+	return b, nil
 }
 
 func validType(t string) bool {
@@ -141,6 +173,7 @@ type Store struct {
 	pin          cliPin
 	dir, binding string
 	active       map[string]record
+	lastPrune    time.Time
 }
 
 func New(statePath string, namespace ...string) (*Store, error) {
@@ -148,7 +181,7 @@ func New(statePath string, namespace ...string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	scope, _ := json.Marshal(append([]string{abs}, namespace...))
+	scope, _ := json.Marshal(append([]string{abs, strconv.Itoa(Protocol)}, namespace...))
 	h := sha256.Sum256(scope)
 	dir := filepath.Join(filepath.Dir(abs), "run-context", hex.EncodeToString(h[:16]))
 	if err := privateDir(dir); err != nil {
@@ -158,7 +191,9 @@ func New(statePath string, namespace ...string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, binding: id, active: map[string]record{}}, nil
+	s := &Store{dir: dir, binding: id, active: map[string]record{}}
+	s.pruneContexts(time.Now())
+	return s, nil
 }
 func privateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -179,6 +214,7 @@ func (s *Store) Publish(ctx context.Context, session string, data Data, source .
 	if data.Message == "" || data.Message == Sentinel || !validType(data.Type) {
 		return nil, &Error{}
 	}
+	s.pruneContexts(time.Now())
 	g, err := randomID()
 	if err != nil {
 		return nil, err
@@ -194,10 +230,22 @@ func (s *Store) Publish(ctx context.Context, session string, data Data, source .
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if previous, err := readRecord(path, s.binding, false); err == nil {
+			r.Root = previous.Root
+		}
 		if err := write(path, r); err != nil {
 			return err
 		}
+		r.Fence = originNow()
 		s.active[path] = r
+		epoch, _ := json.Marshal(activation{Binding: r.Binding, Generation: r.Generation, Fence: r.Fence})
+		if err := writeBytes(path+".epoch", epoch); err != nil {
+			r.Active = false
+			if write(path, r) == nil {
+				delete(s.active, path)
+			}
+			return err
+		}
 		t = &Turn{store: s, path: path, record: r}
 		if err := ctx.Err(); err != nil {
 			r.Active = false
@@ -239,10 +287,11 @@ func (s *Store) end(path string, r record) error {
 		return nil
 	}
 	err := withFileLock(context.Background(), path, func() error {
-		current, err := read(path, r.Binding)
+		current, err := readRecord(path, r.Binding, false)
 		if err != nil || current.Generation != r.Generation {
 			return nil
 		}
+		r = current
 		r.Active = false
 		if err := write(path, r); err != nil {
 			if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
@@ -266,6 +315,12 @@ func (s *Store) Close() {
 func write(path string, r record) error {
 	b, err := json.Marshal(r)
 	if err != nil || len(b) > maxBytes {
+		return errors.New("runner task context exceeds its limit")
+	}
+	return writeBytes(path, b)
+}
+func writeBytes(path string, b []byte) error {
+	if len(b) > maxBytes {
 		return errors.New("runner task context exceeds its limit")
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".context-*")
@@ -329,6 +384,16 @@ func Resolve(getenv func(string) string) (*Snapshot, func(string) string, error)
 	}
 	s, err := Read(path, getenv(BindingEnv))
 	if err != nil {
+		return nil, nil, err
+	}
+	r, err := read(path, getenv(BindingEnv))
+	if err != nil {
+		return nil, nil, err
+	}
+	if r.Generation != s.generation {
+		return nil, nil, &Error{}
+	}
+	if err := checkOrigin(r); err != nil {
 		return nil, nil, err
 	}
 	return s, func(k string) string {
