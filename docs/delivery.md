@@ -443,10 +443,36 @@ of the same saved conversation.
 Any native setup/unload/resume error before `turn/start` closes that transport
 and retries on a cold app-server with the real process environment. If that
 protocol is unavailable, the existing exec fallback applies before delivery.
-After `turn/start` is sent, no failure causes automatic replay. Background
+Caller cancellation during thread setup also closes and reaps the transport,
+even when the RPC loaded a thread before its response reached the client. It
+prevents a retry of the cancelled turn; it does not return an untracked loaded
+thread to the pool. After `turn/start` is sent, no failure causes automatic
+replay, including errors that mention an active writer. Background
 children inherit the real values of the thread/turn that created them; they
 retain task A's IDs after the retained server starts task B. No process ancestry
 or context-file lookup is needed, including inside a tool sandbox.
+
+A custom `shell_environment_policy` with `inherit = "none"` or `"core"`,
+exclusion/include-only filters, or explicit `MYCO_*` values uses a cold process.
+The native path cannot add IDs after those filters while guaranteeing that the
+matching profile and credentials are still available. Unrelated user `set`
+values are preserved.
+
+Codex hooks and legacy `notify` inherit the app-server process environment,
+[not its per-thread shell environment](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/hooks/src/registry.rs#L79).
+In native mode they have the stable agent/profile environment but **no
+per-message routing variables**. Task-aware hooks must use an explicitly bound
+task ID, or disable native reuse by setting `MYCO_CODEX_NATIVE_REUSE=0` in the
+runner's environment file. The cold path restores the real per-message launch
+environment for hooks as well as tools. The switch is read on each request;
+existing environment files are refreshed per turn. It does not change user
+Codex configuration.
+
+In thread scope, each recently active processwatch owner retains its own
+transport and MCP helpers until the two-minute idle limit. Native threads
+abandoned by a session reset can stay loaded until that transport idles; idle
+expiry does not run during another active turn. Active leases remain bounded
+by runner admission, but that bound is not a cap on idle transports.
 
 Cross-task reuse through the private context file is disabled. Process ancestry
 cannot reliably distinguish long-lived CLI wrappers or MCP helpers from old

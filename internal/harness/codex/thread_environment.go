@@ -1,7 +1,9 @@
 package codex
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -73,7 +75,7 @@ func (c *codex) nativeEnvironmentSupported(ctx context.Context, binary string, a
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	output, err := exec.CommandContext(probeCtx, binary, "--version").Output()
-	if probeCtx.Err() != nil {
+	if err != nil || probeCtx.Err() != nil {
 		return false // cancellation and timeouts are retryable
 	}
 	supported := err == nil && certifiedNativeVersion(runtime.GOOS, output)
@@ -93,5 +95,46 @@ func certifiedNativeVersion(platform string, output []byte) bool {
 		return string(match[1]) == "167" || string(match[1]) == "173"
 	default:
 		return false
+	}
+}
+
+// A filtered shell may no longer have the profile/credential variables that
+// accompany the routing IDs. Preserve the CLI's original policy on a cold run
+// rather than injecting IDs after its filters have run.
+func restrictedTaskEnvironment(inherit string, exclude, includeOnly []string, filters json.RawMessage, set map[string]string) bool {
+	if inherit != "" && inherit != "all" {
+		return true
+	}
+	if len(exclude) > 0 || len(includeOnly) > 0 {
+		return true
+	}
+	raw := bytes.TrimSpace(filters)
+	if len(raw) > 0 && !bytes.Equal(raw, []byte("null")) && !bytes.Equal(raw, []byte("[]")) && !bytes.Equal(raw, []byte("{}")) {
+		return true
+	}
+	for key := range set {
+		if strings.HasPrefix(strings.ToUpper(key), "MYCO_") {
+			return true
+		}
+	}
+	return false
+}
+
+func nativeReuseRequested(req harness.Request) bool {
+	env := append(os.Environ(), req.Env...)
+	if req.Provider != nil {
+		env = append(env, req.Provider.EnvList()...)
+	}
+	value := ""
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == "MYCO_CODEX_NATIVE_REUSE" {
+			value = v
+		}
+	}
+	switch strings.ToLower(value) {
+	case "0", "false", "off":
+		return false
+	default:
+		return true
 	}
 }

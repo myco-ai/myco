@@ -96,7 +96,7 @@ func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, nativ
 		cfg.args = append(cfg.args, req.Provider.ConfigArgs...)
 		env = append(env, req.Provider.EnvList()...)
 	}
-	cfg.nativeEnv = native && !req.Fork && c.nativeEnvironmentSupported(ctx, cfg.binary, access)
+	cfg.nativeEnv = native && !req.Fork && nativeReuseRequested(req) && c.nativeEnvironmentSupported(ctx, cfg.binary, access)
 	servers := req.MCP
 	if cfg.nativeEnv {
 		// Task values travel only over the thread protocol. The root and its
@@ -183,6 +183,11 @@ func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, nativ
 		dir = parent
 	}
 	cfg.key = hex.EncodeToString(sum.Sum(nil))
+	if cfg.nativeEnv {
+		if _, denied := c.nativePolicyDenied.Load(cfg.key); denied {
+			return c.serverConfigMode(ctx, req, false)
+		}
+	}
 	return cfg, nil
 }
 
@@ -200,7 +205,15 @@ func (c *codex) acquireServerMode(ctx context.Context, req harness.Request, nati
 	entry := c.servers[poolKey]
 	// Never queue a conversation behind another active turn. Each transport
 	// has one active lease, so interruption/steering cannot kill another turn.
-	if entry != nil && entry.busy {
+	starting := false
+	if entry != nil {
+		select {
+		case <-entry.ready:
+		default:
+			starting = true
+		}
+	}
+	if entry != nil && entry.busy && (running || !starting) {
 		entry = nil
 		for key, candidate := range c.servers {
 			if candidate.server != nil && candidate.server.cfg.key == cfg.key && !candidate.busy {
@@ -449,9 +462,13 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 	taskEnv := currentTaskEnvironment(req)
 	sent := false
 	defer func() {
-		if runErr != nil && cfg.nativeEnv && !sent && ctx.Err() == nil {
-			s.stopAndWait() // release any rollout writer before the cold resume
-			result, runErr = harness.Result{}, errNativeRetry
+		if runErr != nil && cfg.nativeEnv && !sent {
+			// A cancelled RPC may already have loaded a thread whose ID/config
+			// never reached markThread. Never return that transport to the pool.
+			s.stopAndWait()
+			if ctx.Err() == nil {
+				result, runErr = harness.Result{}, errNativeRetry
+			}
 		}
 	}()
 	scrub := func(text string) string { return mcp.Redact(text, cfg.secrets) }
@@ -468,7 +485,11 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 			Summary          *string                    `json:"model_reasoning_summary"`
 			MCP              map[string]json.RawMessage `json:"mcp_servers"`
 			ShellEnvironment struct {
-				Set map[string]string `json:"set"`
+				Set         map[string]string `json:"set"`
+				Inherit     string            `json:"inherit"`
+				Exclude     []string          `json:"exclude"`
+				IncludeOnly []string          `json:"include_only"`
+				Filters     json.RawMessage   `json:"filters"`
 			} `json:"shell_environment_policy"`
 		} `json:"config"`
 	}
@@ -477,6 +498,13 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 			return result, errServerUnavailable
 		}
 		return result, serverRunError(err, req.SessionID, scrub)
+	}
+	if cfg.nativeEnv && restrictedTaskEnvironment(effective.Config.ShellEnvironment.Inherit, effective.Config.ShellEnvironment.Exclude, effective.Config.ShellEnvironment.IncludeOnly, effective.Config.ShellEnvironment.Filters, effective.Config.ShellEnvironment.Set) {
+		c.nativePolicyDenied.Store(cfg.key, true)
+		if req.OnTiming != nil {
+			req.OnTiming("app_server_environment_policy_fallback")
+		}
+		return result, errNativeRetry
 	}
 	summary := "auto"
 	if effective.Config.Summary != nil {
@@ -640,7 +668,12 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 	sent = true
 	if err = s.call(requestCtx, "turn/start", turn, &started); err != nil {
 		s.close() // ambiguous acceptance: kill this isolated process, do not replay
-		return result, serverRunError(err, result.SessionID, scrub)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return result, err
+		}
+		// ErrSessionBusy authorizes a runner retry. Even an "active writer"
+		// error must not expose that retry signal after the delivery boundary.
+		return result, fmt.Errorf("codex app-server turn start failed after dispatch; task was not replayed: %s", scrub(unwrapAPIError(err.Error())))
 	}
 	if started.Turn.ID == "" {
 		s.close()

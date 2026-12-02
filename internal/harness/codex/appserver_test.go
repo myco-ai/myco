@@ -33,6 +33,11 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		if gate := os.Getenv("TEST_CODEX_VERSION_READY"); gate != "" {
+			if _, err := os.Stat(gate); err != nil {
+				os.Exit(1)
+			}
+		}
 		fmt.Println("codex-cli 0.173.0")
 		os.Exit(0)
 	}
@@ -106,7 +111,18 @@ func fakeAppServer() {
 			response(msg.ID, map[string]any{"userAgent": "fake-codex"})
 		case "initialized":
 		case "config/read":
-			config := map[string]any{"shell_environment_policy": map[string]any{"set": map[string]string{"USER_SETTING": "preserved"}}}
+			policy := map[string]any{"set": map[string]string{"USER_SETTING": "preserved"}}
+			switch os.Getenv("TEST_CODEX_POLICY") {
+			case "none", "core":
+				policy["inherit"] = os.Getenv("TEST_CODEX_POLICY")
+			case "exclude":
+				policy["exclude"] = []string{"MYCO_*"}
+			case "include":
+				policy["include_only"] = []string{"PATH"}
+			case "set-routing":
+				policy["set"] = map[string]string{"MYCO_MESSAGE_ID": "user-policy"}
+			}
+			config := map[string]any{"shell_environment_policy": policy}
 			if summary := os.Getenv("TEST_CODEX_SUMMARY"); summary != "" {
 				config["model_reasoning_summary"] = summary
 			}
@@ -163,6 +179,9 @@ func fakeAppServer() {
 				loadedEnv[id] = env
 			}
 			mu.Unlock()
+			if mode == "slow-resume" && msg.Method == "thread/resume" {
+				time.Sleep(500 * time.Millisecond)
+			}
 			path := filepath.Join(os.Getenv("CODEX_HOME"), "sessions", "2026", "12", "01", "rollout-test-"+id+".jsonl")
 			response(msg.ID, map[string]any{"thread": map[string]any{"id": id, "path": path}, "model": "fixture-model"})
 		case "turn/start":
@@ -172,6 +191,10 @@ func fakeAppServer() {
 			log("tool_env", envData)
 			if mode == "ambiguous" {
 				os.Exit(0)
+			}
+			if mode == "busy-after-dispatch" {
+				send(map[string]any{"id": msg.ID, "error": rpcFailure{Code: -32600, Message: "thread already has an active writer"}})
+				continue
 			}
 			mu.Lock()
 			turns[p.ThreadID]++
@@ -810,5 +833,60 @@ func TestAppServerCancelledPrepareDoesNotCancelJoiningRun(t *testing.T) {
 	}
 	if err := <-run; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAppServerInitialPreparationCoalescesWithReservedRun(t *testing.T) {
+	c, req, path := fakeCodex(t, "")
+	gate := filepath.Join(req.Workdir, "initialization-ready")
+	req.Env = append(req.Env, "TEST_CODEX_INIT_GATE="+gate)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	first := make(chan error, 1)
+	go func() { first <- c.Prepare(ctx, req) }()
+	cfg, e := c.serverConfig(ctx, req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	wait := func(n int) {
+		t.Helper()
+		for {
+			c.mu.Lock()
+			entry := c.servers[cfg.key]
+			ok := entry != nil && entry.users == n
+			c.mu.Unlock()
+			if ok {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("did not coalesce %d users", n)
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	wait(1)
+	run := make(chan error, 1)
+	go func() { _, e := c.Run(ctx, req); run <- e }()
+	wait(2)
+	second := make(chan error, 1)
+	go func() { second <- c.Prepare(ctx, req) }()
+	wait(3)
+	if e = os.WriteFile(gate, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	for _, done := range []chan error{first, run, second} {
+		if e := <-done; e != nil {
+			t.Fatal(e)
+		}
+	}
+	roots := 0
+	for _, x := range readFakeLog(t, path) {
+		if x.Method == "process" {
+			roots++
+		}
+	}
+	if roots != 1 {
+		t.Fatalf("duplicate initial transports: %d", roots)
 	}
 }

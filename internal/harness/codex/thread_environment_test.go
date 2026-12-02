@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,6 +23,7 @@ func nativeFixture(t *testing.T, mode string) (*codex, harness.Request, string) 
 	}
 	c, req, path := fakeCodex(t, mode)
 	req.Access = harness.AccessWorkspace
+	req.Env = append(req.Env, "MYCO_CODEX_NATIVE_REUSE=1")
 	return c, req, path
 }
 
@@ -107,21 +109,29 @@ func TestNativePreDispatchFailureUsesColdEnvironment(t *testing.T) {
 }
 
 func TestNativeNoReplayAfterDispatch(t *testing.T) {
-	c, req, path := nativeFixture(t, "ambiguous")
-	if _, err := c.Run(context.Background(), req); err == nil {
-		t.Fatal("missing failure")
-	}
-	count := 0
-	for _, x := range readFakeLog(t, path) {
-		if x.Method == "turn/start" {
-			count++
-		}
-		if x.Method == "exec" {
-			t.Fatal("replayed")
-		}
-	}
-	if count != 1 {
-		t.Fatal(count)
+	for _, mode := range []string{"ambiguous", "busy-after-dispatch"} {
+		t.Run(mode, func(t *testing.T) {
+			c, req, path := nativeFixture(t, mode)
+			_, err := c.Run(context.Background(), req)
+			if err == nil {
+				t.Fatal("missing failure")
+			}
+			if errors.Is(err, harness.ErrSessionBusy) {
+				t.Fatal("post-dispatch error authorized a runner replay")
+			}
+			count := 0
+			for _, x := range readFakeLog(t, path) {
+				if x.Method == "turn/start" {
+					count++
+				}
+				if x.Method == "exec" {
+					t.Fatal("replayed")
+				}
+			}
+			if count != 1 {
+				t.Fatal(count)
+			}
+		})
 	}
 }
 
@@ -369,5 +379,84 @@ func TestCertifiedNativeVersionMatrix(t *testing.T) {
 		if got := certifiedNativeVersion(tt.platform, []byte("codex-cli "+tt.version+"\n")); got != tt.want {
 			t.Errorf("%s %s = %v", tt.platform, tt.version, got)
 		}
+	}
+}
+
+func TestRestrictedEnvironmentPolicyFallsBackBeforeThreadStart(t *testing.T) {
+	for _, policy := range []string{"none", "core", "exclude", "include", "set-routing"} {
+		t.Run(policy, func(t *testing.T) {
+			c, req, path := nativeFixture(t, "")
+			req.Env = append(req.Env, "TEST_CODEX_POLICY="+policy)
+			a, e := c.Run(context.Background(), req)
+			if e != nil {
+				t.Fatal(e)
+			}
+			req.SessionID = a.SessionID
+			req.Env = append(req.Env, "MYCO_MESSAGE_ID=second-message")
+			if _, e = c.Run(context.Background(), req); e != nil {
+				t.Fatal(e)
+			}
+			var emptyRoots int
+			var values []string
+			for _, x := range readFakeLog(t, path) {
+				if x.Method == "process" && x.Message == "" {
+					emptyRoots++
+				}
+				if x.Method == "thread/start" || x.Method == "thread/resume" {
+					if x.Message == "" {
+						t.Fatal("filtered policy ran on native root")
+					}
+				}
+				if x.Method == "tool_env" {
+					var env map[string]string
+					_ = json.Unmarshal(x.Params, &env)
+					values = append(values, env["MYCO_MESSAGE_ID"])
+				}
+			}
+			if emptyRoots != 1 || strings.Join(values, ",") != "fixture-message,second-message" {
+				t.Fatalf("roots=%d values=%v", emptyRoots, values)
+			}
+		})
+	}
+}
+
+func TestNativeReuseCanBeDisabledForTaskAwareHooks(t *testing.T) {
+	c, req, path := nativeFixture(t, "")
+	req.Env = append(req.Env, "MYCO_CODEX_NATIVE_REUSE=0")
+	a, e := c.Run(context.Background(), req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	req.SessionID = a.SessionID
+	req.Env = append(req.Env, "MYCO_MESSAGE_ID=second-message")
+	if _, e = c.Run(context.Background(), req); e != nil {
+		t.Fatal(e)
+	}
+	roots := 0
+	for _, x := range readFakeLog(t, path) {
+		if x.Method == "process" {
+			roots++
+			if x.Message == "" {
+				t.Fatal("opt-out still launches without task environment")
+			}
+		}
+	}
+	if roots != 2 {
+		t.Fatal(roots)
+	}
+}
+
+func TestNativeVersionProbeFailureIsRetryable(t *testing.T) {
+	c, req, _ := nativeFixture(t, "")
+	gate := filepath.Join(req.Workdir, "version-ready")
+	t.Setenv("TEST_CODEX_VERSION_READY", gate)
+	if c.nativeEnvironmentSupported(context.Background(), c.opts.Binary, req.Access) {
+		t.Fatal("failed probe accepted")
+	}
+	if e := os.WriteFile(gate, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if !c.nativeEnvironmentSupported(context.Background(), c.opts.Binary, req.Access) {
+		t.Fatal("transient failure cached")
 	}
 }
