@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -67,7 +68,9 @@ while IFS= read -r line; do
   printf '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m%s"}}}\n' "$count"
   printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answer%s"}}}\n' "$count"
   printf '{"type":"assistant","session_id":"%s","message":{"content":[{"type":"text","text":"answer%s"}]}}\n' "$sid" "$count"
-  if [ "$TEST_MODE" = error ]; then printf '{"type":"result","is_error":true,"result":"failure","session_id":"%s"}\n' "$sid"; else printf '{"type":"result","result":"answer%s","session_id":"%s"}\n' "$count" "$sid"; fi
+  if [ "$TEST_MODE" = cost ]; then
+   printf '{"type":"result","result":"answer%s","session_id":"%s","total_cost_usd":0.%02d,"usage":{"input_tokens":5,"output_tokens":3}}\n' "$count" "$sid" "$((count * 25))"
+  elif [ "$TEST_MODE" = error ]; then printf '{"type":"result","is_error":true,"result":"failure","session_id":"%s"}\n' "$sid"; else printf '{"type":"result","result":"answer%s","session_id":"%s"}\n' "$count" "$sid"; fi
   ;;
  esac
 done
@@ -477,5 +480,39 @@ func TestLiveForkReapsCachedParentBeforeOneShot(t *testing.T) {
 	}
 	if strings.Count(logText(t, log), "oneshot") != 1 {
 		t.Fatal("fork did not use one-shot path")
+	}
+}
+
+func TestLiveCostUsesTurnDeltaWhileTokensStayPerTurn(t *testing.T) {
+	for _, observeFirst := range []bool{true, false} {
+		t.Run(fmt.Sprint(observeFirst), func(t *testing.T) {
+			c, req, _ := liveFixture(t)
+			req.Env = append(req.Env, "TEST_MODE=cost")
+			var usage []harness.Event
+			observe := func(e harness.Event) {
+				if e.Kind == "usage" {
+					usage = append(usage, e)
+				}
+			}
+			if observeFirst {
+				req.OnEvent = observe
+			}
+			r := fixtureRun(t, c, req)
+			req.SessionID = r.SessionID
+			req.OnEvent = observe
+			fixtureRun(t, c, req)
+			want := 1
+			if observeFirst {
+				want = 2
+			}
+			if len(usage) != want {
+				t.Fatal(usage)
+			}
+			for _, e := range usage {
+				if e.CostUSD != 0.25 || e.InputTokens != 5 || e.OutputTokens != 3 {
+					t.Fatalf("running cost was double counted or per-turn tokens were subtracted: %+v", e)
+				}
+			}
+		})
 	}
 }

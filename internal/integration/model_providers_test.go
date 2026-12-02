@@ -35,12 +35,12 @@ import (
 // test to check. It sends nothing anywhere.
 const fakeClaude = `#!/bin/sh
 case " $* " in *" --version "*) echo "2.1.300 (Claude Code)"; exit 0;; esac
-settings=""; model=""; resume=""; prev=""
+settings=""; model=""; resume=""; prev=""; stream=0
 for a in "$@"; do
-  case "$prev" in --settings) settings="$a";; --model) model="$a";; --resume) resume="$a";; esac
+  case "$prev" in --input-format) [ "$a" = stream-json ] && stream=1;; --settings) settings="$a";; --model) model="$a";; --resume) resume="$a";; esac
   prev="$a"
 done
-cat >/dev/null
+respond() {
 base="$ANTHROPIC_BASE_URL"; key="${ANTHROPIC_AUTH_TOKEN:-$ANTHROPIC_API_KEY}"; small=""
 if [ -n "$settings" ]; then
   b=$(sed -n 's/.*"ANTHROPIC_BASE_URL":"\([^"]*\)".*/\1/p' "$settings"); [ -n "$b" ] && base="$b"
@@ -51,6 +51,15 @@ sess="${resume:-cl-sess-$$}"
 printf 'base=%s key=%s model=%s small=%s resume=%s\n' "$base" "$key" "$model" "$small" "$resume" >> "$FAKE_CLAUDE_LOG"
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$sess"
 printf '{"type":"result","subtype":"success","is_error":false,"result":"done via %s","session_id":"%s"}\n' "$base" "$sess"
+}
+if [ "$stream" = 0 ]; then cat >/dev/null; respond; exit; fi
+while IFS= read -r line; do
+ case "$line" in
+ *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"myco-init","response":{}}}';;
+ *'"type":"user"'*) respond;;
+ *'"subtype":"interrupt"'*) exit;;
+ esac
+done
 `
 
 type memSecrets struct {

@@ -48,8 +48,9 @@ type liveProcess struct {
 	once           sync.Once
 	idle           *time.Timer
 	idleGeneration uint64
-	users          int // protected by claude.mu
-	turns          int // protected by the session gate
+	users          int     // protected by claude.mu
+	turns          int     // protected by the session gate
+	totalCostUSD   float64 // running CLI total; usage tokens are already per turn
 }
 
 // The full effective environment and process owner are security boundaries.
@@ -573,6 +574,7 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 	var out bytes.Buffer
 	var live liveParser
 	firstTurn := p.turns == 0
+	costBaseline := p.totalCostUSD
 	timingReq := req
 	timingReq.OnTiming = func(stage string) {
 		if stage != "process_started" && (stage != "first_cli_event" || !firstTurn) && req.OnTiming != nil {
@@ -584,6 +586,13 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 	observe = harness.Process{OnStdoutLine: func(line []byte) {
 		if req.OnEvent != nil {
 			for _, ev := range live.events(line) {
+				if ev.Kind == "usage" {
+					if ev.CostUSD >= costBaseline {
+						ev.CostUSD -= costBaseline
+					} else {
+						ev.CostUSD = 0
+					}
+				}
 				req.OnEvent(ev)
 			}
 		}
@@ -634,6 +643,7 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 			out.Write(line)
 			out.WriteByte('\n')
 			if ev.Type == "result" {
+				p.totalCostUSD = ev.TotalCostUSD
 				res, e := finish(req, out.String(), nil)
 				if req.SessionID != "" && res.SessionID != req.SessionID && e == nil {
 					e = errors.New("claude returned a different session")

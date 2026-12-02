@@ -379,3 +379,8 @@ reported only for an actual launch, including launches during preparation.
 `session_announced` reports CLI session metadata or an already loaded session;
 it does not imply a model response. `first_model_event` and `first_text` measure
 the subsequent response separately.
+
+Within a retained process, result costs are cumulative while token usage is
+per turn. The harness emits the cost difference after each result so later
+turns do not count earlier turns again. Restored cost history on the first
+result of a resumed process follows the existing one-shot accounting behavior.

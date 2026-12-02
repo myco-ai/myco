@@ -171,12 +171,13 @@ func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...
 
 // event is the subset of `--output-format stream-json` events we use.
 type event struct {
-	Type      string `json:"type"`
-	Subtype   string `json:"subtype"`
-	SessionID string `json:"session_id"`
-	Result    string `json:"result"`
-	IsError   bool   `json:"is_error"`
-	Message   struct {
+	Type         string  `json:"type"`
+	Subtype      string  `json:"subtype"`
+	SessionID    string  `json:"session_id"`
+	Result       string  `json:"result"`
+	IsError      bool    `json:"is_error"`
+	TotalCostUSD float64 `json:"total_cost_usd"`
+	Message      struct {
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
