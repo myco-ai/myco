@@ -385,7 +385,24 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 	if model == "" {
 		model = c.opts.Model
 	}
-	params := map[string]any{"cwd": req.Workdir}
+	// Read Codex's effective config rather than reimplementing profile and
+	// project-layer precedence. An explicit "none" must remain authoritative.
+	var effective struct {
+		Config struct {
+			Summary *string `json:"model_reasoning_summary"`
+		} `json:"config"`
+	}
+	if err := s.call(requestCtx, "config/read", map[string]any{"cwd": cfg.dir, "includeLayers": false}, &effective); err != nil {
+		if isMethodMissing(err) {
+			return result, errServerUnavailable
+		}
+		return result, serverRunError(err, req.SessionID, scrub)
+	}
+	summary := "auto"
+	if effective.Config.Summary != nil {
+		summary = *effective.Config.Summary
+	}
+	params := map[string]any{"cwd": req.Workdir, "config": map[string]any{"features.concurrent_reasoning_summaries": true}}
 	if model != "" {
 		params["model"] = model
 	}
@@ -458,7 +475,7 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 	stream := newServerStream(time.Now(), baseline, known, thread.Model)
 	sub := s.subscribe(result.SessionID, req.AccessOr(c.opts.Access))
 	defer s.unsubscribe(result.SessionID, sub)
-	turn := map[string]any{"threadId": result.SessionID, "input": []map[string]any{{"type": "text", "text": req.Prompt, "text_elements": []any{}}}}
+	turn := map[string]any{"threadId": result.SessionID, "summary": summary, "input": []map[string]any{{"type": "text", "text": req.Prompt, "text_elements": []any{}}}}
 	if model != "" {
 		turn["model"] = model
 	}

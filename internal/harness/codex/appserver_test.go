@@ -85,6 +85,12 @@ func fakeAppServer() {
 			}
 			response(msg.ID, map[string]any{"userAgent": "fake-codex"})
 		case "initialized":
+		case "config/read":
+			config := map[string]any{}
+			if summary := os.Getenv("TEST_CODEX_SUMMARY"); summary != "" {
+				config["model_reasoning_summary"] = summary
+			}
+			response(msg.ID, map[string]any{"config": config})
 		case "thread/start", "thread/fork", "thread/resume":
 			mu.Lock()
 			id := p.ThreadID

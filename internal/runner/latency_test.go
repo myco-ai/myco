@@ -77,6 +77,10 @@ func TestRunLatencyLogsNoContentAndOnlyOneFirstText(t *testing.T) {
 	hub := newFakeHub(api.Message{ID: "timed", Type: "task", From: "alice", ThreadID: "thread", Body: "private-prompt"})
 	h := fakeHarness{fn: func(req harness.Request) (harness.Result, error) {
 		req.OnTiming("process_started")
+		req.OnEvent(harness.Event{Kind: "status", Text: "private-startup"})
+		if strings.Contains(logs.String(), `"stage":"first_visible"`) {
+			t.Fatal("startup status counted as model output")
+		}
 		req.OnEvent(harness.Event{Kind: "delta", Stream: "thinking", Text: "private-thought"})
 		req.OnEvent(harness.Event{Kind: "delta", Stream: "text", Text: "private-response"})
 		req.OnEvent(harness.Event{Kind: "text", Text: "private-response"})
@@ -87,7 +91,7 @@ func TestRunLatencyLogsNoContentAndOnlyOneFirstText(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := logs.String()
-	if strings.Contains(text, "private-") || strings.Count(text, `"stage":"first_text"`) != 1 {
+	if strings.Contains(text, "private-") || strings.Count(text, `"stage":"first_text"`) != 1 || strings.Count(text, `"stage":"first_visible"`) != 1 {
 		t.Fatal("timing logs included content or duplicate first-text milestones")
 	}
 	for _, phase := range []string{"runner_handle", "ack_done", "context_ready", "request_ready", "process_started", "harness_returned"} {

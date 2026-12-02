@@ -16,8 +16,11 @@ func (r *Runner) timedRun(ctx context.Context, req harness.Request, log *slog.Lo
 		log.Info("run latency", "stage", stage, "invocation", invocation, "elapsed_ms", time.Since(start).Milliseconds(), "observed_at_ms", time.Now().UnixMilli())
 	}
 	nextEvent, nextTiming := req.OnEvent, req.OnTiming
-	var firstText sync.Once
+	var firstText, firstVisible sync.Once
 	req.OnEvent = func(ev harness.Event) {
+		if ev.Text != "" && (ev.Kind == "text" || ev.Kind == "thinking" || ev.Kind == "delta" && (ev.Stream == "text" || ev.Stream == "thinking")) {
+			firstVisible.Do(func() { mark("first_visible") })
+		}
 		if ev.Text != "" && (ev.Kind == "text" || ev.Kind == "delta" && ev.Stream == "text") {
 			firstText.Do(func() { mark("first_text") })
 		}

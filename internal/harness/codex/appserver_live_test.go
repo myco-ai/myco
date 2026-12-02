@@ -27,7 +27,7 @@ func TestCodexLiveLatency(t *testing.T) {
 			t.Setenv(key, "")
 		}
 	}
-	h, err := New(harness.Options{Model: "gpt-6.1-sol", Access: harness.AccessReadonly})
+	h, err := New(harness.Options{Model: os.Getenv("CODEX_LIVE_MODEL"), Access: harness.AccessReadonly})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,11 @@ func TestCodexLiveLatency(t *testing.T) {
 		prompt = p
 	}
 	session := ""
-	for _, mode := range []string{"exec", "app-server", "app-server-reuse"} {
+	modes := []string{"exec", "app-server", "app-server-reuse"}
+	if selected := os.Getenv("CODEX_LIVE_MODES"); selected != "" {
+		modes = strings.Split(selected, ",")
+	}
+	for _, mode := range modes {
 		start := time.Now()
 		var mu sync.Mutex
 		stages := map[string]int64{}
@@ -51,6 +55,9 @@ func TestCodexLiveLatency(t *testing.T) {
 			}
 		}
 		req := harness.Request{Workdir: dir, Prompt: prompt, Effort: "high", OnTiming: mark, OnEvent: func(ev harness.Event) {
+			if ev.Text != "" && (ev.Kind == "text" || ev.Kind == "thinking" || ev.Kind == "delta") {
+				mark("first_visible")
+			}
 			if ev.Text != "" && (ev.Kind == "thinking" || ev.Kind == "delta" && ev.Stream == "thinking") {
 				mark("first_thinking")
 			}
