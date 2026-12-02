@@ -250,6 +250,12 @@ const stuckProgress = makeMessage({
   reply_to: "msg_stuck_legacy", body: "整理到一半：已经列出了 3 种旧版 runner 的日志格式。",
   created_at: iso(40 * 60), updated_at: iso(40 * 60),
 });
+// A report that came before any task of yours (no run to draw it in):
+// a line of its own, in Markdown as the agent wrote it.
+const looseProgress = makeMessage({
+  thread_id: "th_console_stuck", from: "legacy-codex", to: CONSOLE, type: "progress", status: "done",
+  body: "**旧日志**整理思路：\n- 先按 runner 版本分组\n- 再挑出格式不一样的", created_at: iso(90 * 60), updated_at: iso(90 * 60),
+});
 // The App's proxy setting (/app/proxy).
 let proxySetting = { mode: "system" };
 let proxyPassword = "";
@@ -744,7 +750,7 @@ const consoleThreads = {
     makeMessage({ thread_id: "th_console_busy", from: "ios-shell", to: CONSOLE, type: "progress", status: "done", body: "已经跑完 3/5 个场景…", created_at: iso(60), updated_at: iso(60) }),
   ],
   // Picked up long ago and quiet since: looks stuck in the chat and the list.
-  th_console_stuck: [stuckTask, stuckProgress],
+  th_console_stuck: [looseProgress, stuckTask, stuckProgress],
   // An older task stuck behind a newer one the sender stopped: it still has
   // its own stop and resend in the chat.
   th_console_stuck_stopped: [stuckOlderTask, stoppedAfterTask],

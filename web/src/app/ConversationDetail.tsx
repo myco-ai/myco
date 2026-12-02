@@ -2394,11 +2394,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         );
       }
       if (m.type === "progress") {
+        // (drawn as a run draws what it reported: rendered, not its
+        // Markdown source; the same progress moves between here and its
+        // run as the run is read, and must not change its look when it does)
+        const files = filesFor(target.hubId, m.attachments);
+        const rest = filesBelow(m.body, files);
         const line = (
-          <div className="conv-progress" key={m.id} title={clockTime(m.created_at)}>
-            <span className="conv-progress-dot" aria-hidden />
-            <span>{m.body}</span>
-          </div>
+          <ol className="trace-reports conv-progress" key={m.id} data-msg={m.id} aria-label={L("进展", "Progress")}>
+            <li className="trace-report">
+              <span className="trace-report-dot" aria-hidden />
+              <div className="trace-report-text">
+                <TranslatableBody id={m.id} body={m.body} files={files} />
+                {rest.length > 0 && <div className="trace-report-files"><MessageAttachments hubId={target.hubId} items={rest} /></div>}
+                <PageCards body={m.body} />
+              </div>
+              <time className="trace-report-time" dateTime={m.created_at}>{clockTime(m.created_at)}</time>
+            </li>
+          </ol>
         );
         if (!observed) return line;
         // Watching two nodes, progress is folded under the answer, or shown

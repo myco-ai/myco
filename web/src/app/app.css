@@ -3785,15 +3785,11 @@ textarea.app-input {
 }
 /* What the agent reports while it works (myco message progress): a quiet
    line on its side. */
+/* A progress no run shows: the same row a run's progress is (space.css
+   .trace-report), so one that moves between the two does not change. */
 .conv-progress {
-  align-self: flex-start;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-self: stretch;
   max-width: 100%;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
 }
 /* Watching two nodes: what a node reported while on a task, folded to one
    quiet line above its answer ("3 条进展"), opening to the list. */
@@ -3894,15 +3890,6 @@ button.conv-quote:hover {
 /* The rest of a run follows its first message a little closer. */
 .conv-timeline.is-observed .conv-msg:not(:has(> .conv-msg-name)) {
   margin-top: -4px;
-}
-.conv-progress-dot {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  margin-left: 4px;
-  border-radius: 999px;
-  background: var(--faint);
-  transform: translateY(-2px);
 }
 /* What you decided on an agent's request: one quiet centred line. */
 .conv-decision {

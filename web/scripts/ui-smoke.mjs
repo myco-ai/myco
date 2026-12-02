@@ -4209,6 +4209,12 @@ async function runMatrix(browser, size, scheme) {
       await openMember(page, narrow, "聊天", "legacy-codex");
       await page.locator(".conv-detail .conv-head h2", { hasText: "legacy-codex" }).waitFor({ timeout: 10_000 });
       if (await page.locator(".conv-compose-box .att-chip").count()) throw new Error("别的会话的输入框不该带着这里没发的文件");
+      // A report with no run to sit in is a line of its own, rendered as
+      // a run's reports are (not its Markdown source).
+      const loose = page.locator(".conv-detail .conv-progress", { hasText: "旧日志" });
+      await loose.waitFor({ timeout: 10_000 });
+      const looseText = await loose.innerText();
+      if (looseText.includes("**") || !(await loose.locator("strong").count()) || (await loose.locator("li li, ul li").count()) < 2) throw new Error(`单独一行的进展应渲染 Markdown，实际是「${looseText}」`);
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await box.locator(".att-chip").nth(2).waitFor({ timeout: 10_000 });
       if ((await box.locator(".att-chip").count()) !== 3) throw new Error("切走再回来，没发的文件应还在");
