@@ -47,7 +47,8 @@ func TestRunPassesModelAndEffort(t *testing.T) {
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(harness.Options{Binary: bin, Model: "machine-model"})
+	// This EOF-based fixture exercises the preserved one-shot path.
+	h, err := New(harness.Options{Args: []string{"--input-format", "text"}, Binary: bin, Model: "machine-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,8 @@ func TestMCPToolsAllowConfiguredServersOnlyWhenEnabled(t *testing.T) {
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(harness.Options{Binary: bin, Access: harness.AccessWorkspace})
+	// This EOF-based fixture exercises the preserved one-shot path.
+	h, err := New(harness.Options{Args: []string{"--input-format", "text"}, Binary: bin, Access: harness.AccessWorkspace})
 	if err != nil {
 		t.Fatal(err)
 	}

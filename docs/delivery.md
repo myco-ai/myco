@@ -356,3 +356,26 @@ with a longer `Retry-After` respected on HTTP 429. HTTP redirects are not follow
 Only normalized numbers, window times and safe status codes are uploaded; tokens,
 account IDs, emails and credential file paths remain on the computer. No reminder,
 automatic account switch, credit purchase, or quota-based scheduling is performed.
+
+### Claude Code transport reuse
+
+The local Claude Code harness prepares a streaming-input process while the runner
+builds the prompt. It waits for each turn's `result` before accepting the next
+turn in that session. An idle process is released after two minutes; stopping
+the runner also closes its retained transports. Cancelling a turn sends an
+interrupt request, then retires the process. A dispatched turn is never replayed
+through the one-shot fallback.
+
+Reuse requires the same session, working directory, effective environment,
+process owner, provider, model, effort, permissions, additional directories,
+settings, and MCP configuration. A change starts a replacement process after
+the old session writer exits. Task context variables such as `MYCO_MESSAGE_ID`
+are part of that environment: a new task still starts a new process. Forks and
+profiles with extra CLI arguments use the one-shot path. CLIs that reject the
+streaming initialization protocol fall back before any user turn is sent.
+
+The `claude_process_reused` timing stage records reuse. `process_started` is
+reported only for an actual launch, including launches during preparation.
+`session_announced` reports CLI session metadata or an already loaded session;
+it does not imply a model response. `first_model_event` and `first_text` measure
+the subsequent response separately.

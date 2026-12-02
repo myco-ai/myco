@@ -34,7 +34,8 @@ printf '%s\n' '{"type":"result","result":"private-access","session_id":"s1"}'
 	if e := os.WriteFile(bin, []byte(script), 0700); e != nil {
 		t.Fatal(e)
 	}
-	h, e := New(harness.Options{Binary: bin})
+	// This EOF-based fixture exercises the preserved one-shot path.
+	h, e := New(harness.Options{Args: []string{"--input-format", "text"}, Binary: bin})
 	if e != nil {
 		t.Fatal(e)
 	}

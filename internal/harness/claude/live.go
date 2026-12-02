@@ -1,0 +1,662 @@
+package claude
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/processwatch"
+)
+
+var errLiveClosed = errors.New("claude harness closed")
+
+type liveGate struct {
+	token chan struct{}
+	users int
+}
+
+var errLiveUnavailable = errors.New("claude streaming input unavailable")
+
+const liveStartTimeout = 12 * time.Second
+const liveStopTimeout = 7 * time.Second
+
+type liveConfig struct {
+	key, slot string
+	env       []string
+}
+type liveProcess struct {
+	key, slot      string
+	stdin          io.WriteCloser
+	lines          chan []byte
+	done, exited   chan struct{}
+	cancel         context.CancelFunc
+	once           sync.Once
+	idle           *time.Timer
+	idleGeneration uint64
+	users          int // protected by claude.mu
+	turns          int // protected by the session gate
+}
+
+// The full effective environment and process owner are security boundaries.
+// In particular, a new task must never inherit an old MYCO_MESSAGE_ID.
+func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfig, error) {
+	cfg := liveConfig{}
+	env := map[string]string{}
+	unset := map[string]bool{}
+	for _, k := range inheritedSessionEnv(os.Environ()) {
+		if runtime.GOOS == "windows" {
+			k = strings.ToUpper(k)
+		}
+		unset[k] = true
+	}
+	for _, kv := range os.Environ() {
+		k, v, ok := strings.Cut(kv, "=")
+		if runtime.GOOS == "windows" {
+			k = strings.ToUpper(k)
+		}
+		if ok && !unset[k] {
+			env[k] = v
+		}
+	}
+	for _, kv := range req.Env {
+		k, v, ok := strings.Cut(kv, "=")
+		if runtime.GOOS == "windows" {
+			k = strings.ToUpper(k)
+		}
+		if ok {
+			env[k] = v
+		}
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		cfg.env = append(cfg.env, k+"="+env[k])
+	}
+	dir := req.Workdir
+	if dir == "" {
+		var err error
+		dir, err = os.Getwd()
+		if err != nil {
+			return cfg, err
+		}
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return cfg, err
+	}
+	binary := c.opts.Binary
+	if p, err := exec.LookPath(binary); err == nil {
+		binary = p
+	}
+	manager, owner := processwatch.FromContext(ctx)
+	// JSON tags deliberately hide credentials. Include private values explicitly
+	// in the in-memory hash, never in logs, error messages, or persisted metadata.
+	private := []any{}
+	for _, s := range req.MCP {
+		private = append(private, []any{s.Definition, s.Headers, s.Env})
+	}
+	var provider any
+	if req.Provider != nil {
+		provider = []any{req.Provider.Model, req.Provider.Env, req.Provider.ConfigArgs}
+	}
+	data, err := json.Marshal([]any{binary, dir, c.opts.Args, firstOf(req.Model, c.opts.Model), req.Effort, req.AccessOr(c.opts.Access), req.MCPTools, req.ExtraDirs, cfg.env, provider, private, owner, fmt.Sprintf("%p", manager)})
+	if err != nil {
+		return cfg, err
+	}
+	sum := sha256.New()
+	_, _ = sum.Write(data)
+	fingerprint := func(path string) {
+		b, e := os.ReadFile(path)
+		fmt.Fprintf(sum, "%s:%t:", path, e == nil)
+		if e == nil {
+			_, _ = sum.Write(b)
+		}
+	}
+	if st, e := os.Stat(binary); e == nil {
+		fmt.Fprintf(sum, "%d:%d", st.Size(), st.ModTime().UnixNano())
+	}
+	home := env["CLAUDE_CONFIG_DIR"]
+	if home == "" {
+		userHome := env["HOME"]
+		if userHome == "" {
+			userHome = env["USERPROFILE"]
+		}
+		if userHome == "" {
+			userHome, _ = os.UserHomeDir()
+		}
+		home = filepath.Join(userHome, ".claude")
+	}
+	fingerprint(filepath.Join(home, "settings.json"))
+	fingerprint(filepath.Join(home, ".credentials.json"))
+	fingerprint(filepath.Join(home, "managed-settings.json"))
+	// Device policies are launch configuration as well as user/project files.
+	policyDir := "/etc/claude-code"
+	switch runtime.GOOS {
+	case "darwin":
+		policyDir = "/Library/Application Support/ClaudeCode"
+	case "windows":
+		policyDir = filepath.Join(firstOf(env["PROGRAMFILES"], `C:\Program Files`), "ClaudeCode")
+	}
+	for _, name := range []string{"managed-settings.json", "managed-mcp.json"} {
+		fingerprint(filepath.Join(policyDir, name))
+	}
+	dropins, _ := filepath.Glob(filepath.Join(policyDir, "managed-settings.d", "*.json"))
+	for _, path := range dropins {
+		fingerprint(path)
+	}
+
+	// Only configuration fields: the CLI rewrites unrelated UI/session counters.
+	global := filepath.Join(home, ".claude.json")
+	if env["CLAUDE_CONFIG_DIR"] == "" {
+		global = filepath.Join(filepath.Dir(home), ".claude.json")
+	}
+	if b, e := os.ReadFile(global); e == nil {
+		var doc map[string]json.RawMessage
+		if json.Unmarshal(b, &doc) == nil {
+			settings := map[string]json.RawMessage{"mcpServers": doc["mcpServers"], "oauthAccount": doc["oauthAccount"]}
+			var projects map[string]map[string]json.RawMessage
+			_ = json.Unmarshal(doc["projects"], &projects)
+			for _, key := range []string{"mcpServers", "enabledMcpjsonServers", "disabledMcpjsonServers", "enableAllProjectMcpServers", "disabledMcpServers", "allowedTools", "hasTrustDialogAccepted"} {
+				settings["project:"+key] = projects[dir][key]
+			}
+			b, _ = json.Marshal(settings)
+			_, _ = sum.Write(b)
+		} else {
+			_, _ = sum.Write(b)
+		}
+	}
+	for path := dir; path != ""; {
+		for _, name := range []string{".claude/settings.json", ".claude/settings.local.json", ".mcp.json"} {
+			fingerprint(filepath.Join(path, name))
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			break
+		}
+		path = parent
+	}
+	cfg.key = hex.EncodeToString(sum.Sum(nil))
+	cfg.slot = req.SessionID
+	if cfg.slot == "" {
+		cfg.slot = "new:" + cfg.key
+	}
+	return cfg, nil
+}
+
+// Callers hold the session gate, never the pool lock while starting or reaping.
+func (c *claude) acquireLive(ctx context.Context, req harness.Request) (*liveProcess, func(), error) {
+	cfg, err := c.liveConfig(ctx, req)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, func() {}, errLiveClosed
+	}
+	p := c.live[cfg.slot]
+	reused := p != nil && p.key == cfg.key
+	if p != nil {
+		if p.idle != nil {
+			p.idle.Stop()
+			p.idle = nil
+			p.idleGeneration++
+		}
+		select {
+		case <-p.done:
+			reused = false
+		default:
+		}
+	}
+	if !reused && p != nil && p.users != 0 {
+		c.mu.Unlock()
+		return nil, func() {}, harness.ErrSessionBusy
+	}
+	if reused {
+		p.users++
+	}
+	c.mu.Unlock()
+	if !reused {
+		if p != nil {
+			if !p.stop() {
+				return nil, func() {}, harness.ErrSessionBusy
+			}
+			c.mu.Lock()
+			if c.live[cfg.slot] == p {
+				delete(c.live, cfg.slot)
+			}
+			c.mu.Unlock()
+		}
+		p, err = c.startLive(ctx, req, cfg)
+		if err != nil {
+			return nil, func() {}, err
+		}
+		c.mu.Lock()
+		if c.closed {
+			c.mu.Unlock()
+			p.stop()
+			return nil, func() {}, errLiveClosed
+		}
+		c.live[cfg.slot] = p
+		p.users++
+		c.mu.Unlock()
+	}
+	release := sync.OnceFunc(func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		p.users--
+		if p.users == 0 && c.live[p.slot] == p {
+			p.idleGeneration++
+			generation := p.idleGeneration
+			p.idle = time.AfterFunc(c.idleTimeout, func() {
+				c.mu.Lock()
+				if c.live[p.slot] != p || p.users != 0 || p.idleGeneration != generation {
+					c.mu.Unlock()
+					return
+				}
+				p.close() // mark retiring before a new lease can be acquired
+				c.mu.Unlock()
+				c.dropLive(p)
+			})
+		}
+	})
+	if reused && req.OnTiming != nil {
+		req.OnTiming("claude_process_reused")
+	}
+	return p, release, nil
+}
+
+func (c *claude) sessionGate(ctx context.Context, slot string) (func(), error) {
+	c.mu.Lock()
+	g := c.gates[slot]
+	if g == nil {
+		g = &liveGate{token: make(chan struct{}, 1)}
+		g.token <- struct{}{}
+		c.gates[slot] = g
+	}
+	g.users++
+	c.mu.Unlock()
+	drop := func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		g.users--
+		if g.users == 0 {
+			delete(c.gates, slot)
+		}
+	}
+	select {
+	case <-ctx.Done():
+		drop()
+		return nil, ctx.Err()
+	case <-g.token:
+	}
+	return func() { g.token <- struct{}{}; drop() }, nil
+}
+
+func (c *claude) startLive(parent context.Context, req harness.Request, cfg liveConfig) (*liveProcess, error) {
+	if parent.Err() != nil {
+		return nil, parent.Err()
+	}
+	proc, clean, err := c.process(req, true)
+	if err != nil {
+		return nil, err
+	}
+	proc.Env = cfg.env
+	proc.CleanEnv = true
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+	stopLifetime := context.AfterFunc(c.lifetime, cancel)
+	cleanup := clean
+	clean = func() { stopLifetime(); cleanup() }
+	p := &liveProcess{key: cfg.key, slot: cfg.slot, lines: make(chan []byte, 128), done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel}
+	cmd := harness.Command(ctx, proc)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		cancel()
+		clean()
+		return nil, errLiveUnavailable
+	}
+	p.stdin = stdin
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		stdin.Close()
+		cancel()
+		clean()
+		return nil, errLiveUnavailable
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		stdin.Close()
+		stdout.Close()
+		cancel()
+		clean()
+		return nil, errLiveUnavailable
+	}
+	if err = cmd.Start(); err != nil {
+		stdin.Close()
+		stdout.Close()
+		stderr.Close()
+		cancel()
+		clean()
+		return nil, errLiveUnavailable
+	}
+	if req.OnTiming != nil {
+		req.OnTiming("process_started")
+	}
+	stderrDone := make(chan struct{})
+	go func() { defer close(stderrDone); _, _ = io.Copy(io.Discard, stderr) }() // never retain provider diagnostics containing credentials
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 64<<10), 32<<20)
+		for sc.Scan() {
+			line := append([]byte(nil), sc.Bytes()...)
+			select {
+			case p.lines <- line:
+			case <-p.done:
+				break
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+		close(p.lines)
+		// EOF wakes callers even when the child leaves its pipe open incorrectly.
+		p.close()
+		<-stderrDone
+		_ = cmd.Wait()
+		clean()
+		close(p.exited)
+	}()
+	initCtx, stop := context.WithTimeout(parent, liveStartTimeout)
+	defer stop()
+	_, err = p.send(initCtx, map[string]any{"type": "control_request", "request_id": "myco-init", "request": map[string]any{"subtype": "initialize"}})
+	if err == nil {
+		for err == nil {
+			select {
+			case <-initCtx.Done():
+				err = initCtx.Err()
+			case line, ok := <-p.lines:
+				if !ok {
+					err = errLiveUnavailable
+					break
+				}
+				var response struct {
+					Type     string `json:"type"`
+					Response struct {
+						Subtype   string `json:"subtype"`
+						RequestID string `json:"request_id"`
+					} `json:"response"`
+				}
+				if json.Unmarshal(line, &response) == nil && response.Type == "control_response" && response.Response.RequestID == "myco-init" {
+					if response.Response.Subtype != "success" {
+						err = errLiveUnavailable
+						break
+					}
+					if req.OnTiming != nil {
+						req.OnTiming("first_cli_event")
+					}
+					return p, nil
+				}
+			}
+		}
+	}
+	if !p.stop() {
+		c.mu.Lock()
+		if !c.closed {
+			c.live[cfg.slot] = p
+		}
+		c.mu.Unlock()
+		return nil, harness.ErrSessionBusy
+	}
+	if parent.Err() != nil {
+		return nil, parent.Err()
+	}
+	return nil, errLiveUnavailable
+}
+
+func (p *liveProcess) close() { p.once.Do(func() { close(p.done); p.cancel(); _ = p.stdin.Close() }) }
+func (p *liveProcess) stop() bool {
+	p.close()
+	timer := time.NewTimer(liveStopTimeout)
+	defer timer.Stop()
+	select {
+	case <-p.exited:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+func (p *liveProcess) send(ctx context.Context, v any) (int, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return 0, err
+	}
+	b = append(b, '\n')
+	type written struct {
+		n   int
+		err error
+	}
+	done := make(chan written, 1)
+	go func() {
+		n, e := p.stdin.Write(b)
+		if e == nil && n != len(b) {
+			e = io.ErrShortWrite
+		}
+		done <- written{n, e}
+	}()
+	select {
+	case w := <-done:
+		return w.n, w.err
+	case <-ctx.Done():
+		p.stop()
+		return 1, ctx.Err()
+	}
+}
+
+// Keep an unresponsive session writer in the pool as retiring until reaped.
+// A later turn must not race it by opening a replacement or one-shot process.
+func (c *claude) dropLive(p *liveProcess) bool {
+	c.mu.Lock()
+	if p.idle != nil {
+		p.idle.Stop()
+	}
+	c.mu.Unlock()
+	if !p.stop() {
+		return false
+	}
+	c.mu.Lock()
+	if c.live[p.slot] == p {
+		delete(c.live, p.slot)
+	}
+	c.mu.Unlock()
+	return true
+}
+
+// Prepare initializes the CLI without sending a user message or starting a turn.
+func (c *claude) Prepare(ctx context.Context, req harness.Request) error {
+	if req.Fork || len(c.opts.Args) > 0 {
+		return nil
+	}
+	cfg, err := c.liveConfig(ctx, req)
+	if err != nil {
+		return err
+	}
+	unlock, err := c.sessionGate(ctx, cfg.slot)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	_, release, err := c.acquireLive(ctx, req)
+	defer release()
+	return err
+}
+func (c *claude) Close() {
+	c.cancel()
+	c.mu.Lock()
+	c.closed = true
+	all := make([]*liveProcess, 0, len(c.live))
+	for key, p := range c.live {
+		delete(c.live, key)
+		if p.idle != nil {
+			p.idle.Stop()
+		}
+		all = append(all, p)
+	}
+	c.mu.Unlock()
+	for _, p := range all {
+		p.close()
+	}
+	timer := time.NewTimer(liveStopTimeout)
+	defer timer.Stop()
+	for _, p := range all {
+		select {
+		case <-p.exited:
+		case <-timer.C:
+			return
+		}
+	}
+}
+
+func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Result, bool, error) {
+	cfg, err := c.liveConfig(ctx, req)
+	if err != nil {
+		return harness.Result{}, false, err
+	}
+	// Keep generations of the same session from writing concurrently. A waiter
+	// never falls back to an overlapping one-shot process.
+	unlock, err := c.sessionGate(ctx, cfg.slot)
+	if err != nil {
+		return harness.Result{}, false, err
+	}
+	defer unlock()
+	p, release, err := c.acquireLive(ctx, req)
+	if err != nil {
+		return harness.Result{}, false, err
+	}
+	defer release()
+	select {
+	case <-p.done:
+		if !c.dropLive(p) {
+			return harness.Result{}, false, harness.ErrSessionBusy
+		}
+		return harness.Result{}, false, errLiveUnavailable
+	default:
+	}
+	if ctx.Err() != nil {
+		return harness.Result{}, false, ctx.Err()
+	}
+	n, err := p.send(ctx, map[string]any{"type": "user", "session_id": req.SessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": req.Prompt}})
+	if err != nil {
+		if !c.dropLive(p) {
+			return harness.Result{}, n > 0, harness.ErrSessionBusy
+		}
+		if ctx.Err() != nil {
+			return harness.Result{}, n > 0, ctx.Err()
+		}
+		return harness.Result{}, n > 0, errLiveUnavailable
+	}
+	// From this point every error is final for this invocation, never replayed.
+	var out bytes.Buffer
+	var live liveParser
+	firstTurn := p.turns == 0
+	timingReq := req
+	timingReq.OnTiming = func(stage string) {
+		if stage != "process_started" && (stage != "first_cli_event" || !firstTurn) && req.OnTiming != nil {
+			req.OnTiming(stage)
+		}
+	}
+	var observe harness.Process
+	// Use a fresh observer with an already-open process-start barrier each turn.
+	observe = harness.Process{OnStdoutLine: func(line []byte) {
+		if req.OnEvent != nil {
+			for _, ev := range live.events(line) {
+				req.OnEvent(ev)
+			}
+		}
+	}}
+	harness.ObserveProcess(&observe, timingReq, Name)
+	if observe.OnStarted != nil {
+		observe.OnStarted()
+	}
+	if p.turns > 0 && req.SessionID != "" && req.OnTiming != nil {
+		req.OnTiming("session_announced")
+	}
+	p.turns++
+	timer := time.NewTimer(SilentStart)
+	defer timer.Stop()
+	var silent <-chan time.Time = timer.C
+	for {
+		select {
+		case <-ctx.Done():
+			interruptCtx, stop := context.WithTimeout(context.Background(), time.Second)
+			_, _ = p.send(interruptCtx, map[string]any{"type": "control_request", "request_id": "myco-interrupt", "request": map[string]any{"subtype": "interrupt"}})
+			stop()
+			c.dropLive(p)
+			res, _, _ := parseStream(out.String())
+			return res, true, ctx.Err()
+		case <-silent:
+			c.dropLive(p)
+			return harness.Result{SessionID: req.SessionID}, true, harness.ErrSilentStart
+		case line, ok := <-p.lines:
+			if !ok {
+				c.dropLive(p)
+				res, _, _ := parseStream(out.String())
+				return res, true, errors.New("claude exited before its result; turn was not replayed")
+			}
+			if silent != nil {
+				timer.Stop()
+				silent = nil
+			}
+			var ev event
+			if json.Unmarshal(line, &ev) != nil {
+				continue
+			}
+			if observe.OnStdoutLine != nil {
+				observe.OnStdoutLine(line)
+			}
+			if out.Len()+len(line) > 8<<20 {
+				out.Reset()
+			}
+			out.Write(line)
+			out.WriteByte('\n')
+			if ev.Type == "result" {
+				res, e := finish(req, out.String(), nil)
+				if req.SessionID != "" && res.SessionID != req.SessionID && e == nil {
+					e = errors.New("claude returned a different session")
+				}
+				if e != nil || res.SessionID == "" {
+					c.dropLive(p)
+					if e == nil {
+						e = errors.New("claude result did not identify its session")
+					}
+					return res, true, e
+				}
+				c.mu.Lock()
+				if c.live[p.slot] == p && req.SessionID == "" {
+					delete(c.live, p.slot)
+					p.slot = res.SessionID
+					c.live[p.slot] = p
+				}
+				c.mu.Unlock()
+				return res, true, nil
+			}
+		}
+	}
+}

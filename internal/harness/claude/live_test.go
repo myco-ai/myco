@@ -1,0 +1,477 @@
+package claude
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/myco-ai/myco/internal/domain"
+	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
+	"github.com/myco-ai/myco/internal/processwatch"
+)
+
+// A CLI fixture, not a model: it understands the same newline protocol and
+// reports every user delivery separately from process starts/control messages.
+func liveFixture(t *testing.T) (*claude, harness.Request, string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX CLI fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("MYCO_TRACE_DIR", "")
+	binary := filepath.Join(dir, "claude")
+	script := `#!/bin/sh
+stream=0
+sid=session-one
+prev=
+for arg in "$@"; do
+ case "$prev" in --input-format) [ "$arg" = stream-json ] && stream=1;; --resume) sid="$arg";; --settings|--mcp-config) printf 'file:%s\n' "$arg" >> "$TEST_LOG";; esac
+ prev="$arg"
+done
+printf 'start:%s:%s\n' "$$" "$stream" >> "$TEST_LOG"
+if [ "$stream" = 0 ]; then
+ cat >/dev/null
+ printf 'oneshot\n' >> "$TEST_LOG"
+ printf '{"type":"result","session_id":"%s","result":"fallback"}\n' "$sid"
+ exit
+fi
+count=0
+while IFS= read -r line; do
+ case "$line" in
+ *'"subtype":"initialize"'*)
+  [ "$TEST_MODE" = unsupported ] && exit 2
+  printf '{"type":"control_response","response":{"subtype":"success","request_id":"myco-init","response":{}}}\n'
+  ;;
+ *'"subtype":"interrupt"'*) printf 'interrupt\n' >> "$TEST_LOG"; exit;;
+ *'"type":"user"'*)
+  printf 'user:%s\n' "$MYCO_MESSAGE_ID" >> "$TEST_LOG"
+  if [ "$TEST_MODE" = crash ]; then exit 3; fi
+  if [ "$TEST_MODE" = secret ]; then
+   printf '{"type":"assistant","session_id":"%s","message":{"content":[{"type":"text","text":"private-access"}]}}\n' "$sid"
+   printf '{"type":"result","result":"private-access","session_id":"%s"}\n' "$sid"
+   continue
+  fi
+  if [ "$TEST_MODE" = wait ]; then printf 'waiting\n' >> "$TEST_LOG"; continue; fi
+  if [ "$count" = 0 ]; then printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$sid"; fi
+  count=$((count + 1))
+  printf '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m%s"}}}\n' "$count"
+  printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answer%s"}}}\n' "$count"
+  printf '{"type":"assistant","session_id":"%s","message":{"content":[{"type":"text","text":"answer%s"}]}}\n' "$sid" "$count"
+  if [ "$TEST_MODE" = error ]; then printf '{"type":"result","is_error":true,"result":"failure","session_id":"%s"}\n' "$sid"; else printf '{"type":"result","result":"answer%s","session_id":"%s"}\n' "$count" "$sid"; fi
+  ;;
+ esac
+done
+`
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(harness.Options{Binary: binary})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := h.(*claude)
+	t.Cleanup(c.Close)
+	log := filepath.Join(dir, "log")
+	return c, harness.Request{Workdir: dir, Prompt: "first\nsecond", Access: harness.AccessWorkspace, Env: []string{"TEST_LOG=" + log, "MYCO_MESSAGE_ID=task-one"}}, log
+}
+func logText(t *testing.T, path string) string {
+	t.Helper()
+	b, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return string(b)
+}
+func fixtureRun(t *testing.T, c *claude, req harness.Request) harness.Result {
+	t.Helper()
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	r, e := c.Run(ctx, req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return r
+}
+
+func TestLivePrepareReusesAcrossTwoTurns(t *testing.T) {
+	c, req, log := liveFixture(t)
+	var stages []string
+	var events []harness.Event
+	req.OnTiming = func(s string) { stages = append(stages, s) }
+	req.OnEvent = func(e harness.Event) { events = append(events, e) }
+	ctx, cancel := context.WithCancel(context.Background())
+	if e := c.Prepare(ctx, req); e != nil {
+		t.Fatal(e)
+	}
+	cancel()
+	if strings.Contains(logText(t, log), "user:") {
+		t.Fatal("preparation started a turn")
+	}
+	r := fixtureRun(t, c, req)
+	if r.Output != "answer1" {
+		t.Fatal(r)
+	}
+	req.SessionID = r.SessionID
+	r = fixtureRun(t, c, req)
+	if r.Output != "answer2" {
+		t.Fatal(r)
+	}
+	text := logText(t, log)
+	if strings.Count(text, "start:") != 1 || strings.Count(text, "user:") != 2 {
+		t.Fatal(text)
+	}
+	counts := map[string]int{}
+	for _, s := range stages {
+		counts[s]++
+	}
+	if counts["process_started"] != 1 || counts["first_cli_event"] != 2 || counts["claude_process_reused"] != 2 || counts["first_model_event"] != 2 || counts["session_announced"] != 2 {
+		t.Fatal(counts)
+	}
+	if len(events) == 0 || events[0].Kind != "delta" || events[0].Text != "answer1" {
+		t.Fatal(events)
+	}
+	c.mu.Lock()
+	p := c.live[r.SessionID]
+	gates := len(c.gates)
+	c.mu.Unlock()
+	if p == nil || gates != 0 {
+		t.Fatal("session/gate lifecycle")
+	}
+	c.Close()
+	select {
+	case <-p.exited:
+	default:
+		t.Fatal("Close returned before process exit")
+	}
+	if _, e := c.Run(context.Background(), req); !errors.Is(e, errLiveClosed) {
+		t.Fatal("closed harness ran again", e)
+	}
+}
+
+func TestLiveConfigurationChangesReplaceSessionWriter(t *testing.T) {
+	for _, change := range []string{"environment", "provider", "model", "effort", "access", "directories", "mcp", "settings", "mcp-file", "global-mcp", "project-mcp", "owner"} {
+		t.Run(change, func(t *testing.T) {
+			c, req, log := liveFixture(t)
+			req.SessionID = "existing"
+			req.Provider = &harness.ProviderSettings{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "private-before"}}
+			req.MCP = []mcp.Server{{Definition: domain.MCPDefinition{Name: "test", Transport: "http", URL: "https://example.invalid/mcp", Auth: "none"}, Headers: map[string]string{"Authorization": "private-before"}}}
+			fixtureRun(t, c, req)
+			c.mu.Lock()
+			old := c.live[req.SessionID]
+			c.mu.Unlock()
+			ctx := context.Background()
+			switch change {
+			case "environment":
+				req.Env = append(req.Env, "MYCO_MESSAGE_ID=task-two")
+			case "provider":
+				req.Provider.Env["ANTHROPIC_AUTH_TOKEN"] = "private-after"
+			case "model":
+				req.Model = "test-selection"
+			case "effort":
+				req.Effort = "high"
+			case "access":
+				req.Access = harness.AccessReadonly
+			case "directories":
+				req.ExtraDirs = []string{t.TempDir()}
+			case "mcp":
+				req.MCP[0].Headers["Authorization"] = "private-after"
+			case "settings":
+				if e := os.WriteFile(filepath.Join(req.Workdir, "settings.json"), []byte(`{"env":{"SETTING":"changed"}}`), 0600); e != nil {
+					t.Fatal(e)
+				}
+			case "mcp-file":
+				if e := os.WriteFile(filepath.Join(req.Workdir, ".mcp.json"), []byte(`{"mcpServers":{"changed":{}}}`), 0600); e != nil {
+					t.Fatal(e)
+				}
+			case "global-mcp":
+				if e := os.WriteFile(filepath.Join(req.Workdir, ".claude.json"), []byte(`{"mcpServers":{"changed":{"command":"test"}}}`), 0600); e != nil {
+					t.Fatal(e)
+				}
+			case "project-mcp":
+				b, _ := json.Marshal(map[string]any{"projects": map[string]any{req.Workdir: map[string]any{"mcpServers": map[string]any{"changed": map[string]any{"command": "test"}}}}})
+				if e := os.WriteFile(filepath.Join(req.Workdir, ".claude.json"), b, 0600); e != nil {
+					t.Fatal(e)
+				}
+			case "owner":
+				ctx = processwatch.WithOwner(ctx, nil, processwatch.Owner{Agent: "different"})
+			}
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			r, e := c.Run(ctx, req)
+			if e != nil || r.Output != "answer1" {
+				t.Fatal(r, e)
+			}
+			select {
+			case <-old.exited:
+			default:
+				t.Fatal("replacement overlapped old writer")
+			}
+			text := logText(t, log)
+			if strings.Count(text, "start:") != 2 {
+				t.Fatal(text)
+			}
+			if strings.Contains(text, "private-") {
+				t.Fatal("credential in diagnostic log")
+			}
+		})
+	}
+}
+
+func TestLiveProviderFilesLastUntilProcessExit(t *testing.T) {
+	c, req, log := liveFixture(t)
+	req.Provider = &harness.ProviderSettings{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "private"}}
+	req.MCP = []mcp.Server{{Definition: domain.MCPDefinition{Name: "test", Transport: "http", URL: "https://example.invalid/mcp", Auth: "none"}}}
+	r := fixtureRun(t, c, req)
+	req.SessionID = r.SessionID
+	fixtureRun(t, c, req)
+	var files []string
+	for _, line := range strings.Split(logText(t, log), "\n") {
+		if path, ok := strings.CutPrefix(line, "file:"); ok {
+			files = append(files, path)
+			if _, e := os.Stat(path); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	if len(files) != 2 {
+		t.Fatal(files)
+	}
+	c.Close()
+	for _, p := range files {
+		if _, e := os.Stat(p); !os.IsNotExist(e) {
+			t.Fatal("configuration not cleaned", e)
+		}
+	}
+}
+func TestLiveIdleExpiryDoesNotStopAnActiveTurn(t *testing.T) {
+	c, req, _ := liveFixture(t)
+	c.idleTimeout = 20 * time.Millisecond
+	r := fixtureRun(t, c, req)
+	c.mu.Lock()
+	p := c.live[r.SessionID]
+	c.mu.Unlock()
+	select {
+	case <-p.exited:
+	case <-time.After(2 * time.Second):
+		t.Fatal("idle process retained")
+	}
+	// Explicitly invoke a stale timer callback's condition while a turn is leased.
+	req.SessionID = r.SessionID
+	if e := c.Prepare(context.Background(), req); e != nil {
+		t.Fatal(e)
+	}
+	unlock, e := c.sessionGate(context.Background(), req.SessionID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer unlock()
+	p, release, e := c.acquireLive(context.Background(), req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer release()
+	select {
+	case <-p.done:
+		t.Fatal("leased process was expired")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+func TestLiveDoesNotReplayAfterDispatch(t *testing.T) {
+	for _, mode := range []string{"crash", "error", "wait"} {
+		t.Run(mode, func(t *testing.T) {
+			c, req, log := liveFixture(t)
+			req.Env = append(req.Env, "TEST_MODE="+mode)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { _, err := c.Run(ctx, req); done <- err }()
+			if mode == "wait" {
+				deadline := time.NewTimer(3 * time.Second)
+				defer deadline.Stop()
+				tick := time.NewTicker(time.Millisecond)
+				defer tick.Stop()
+				waiting := false
+				for !waiting {
+					select {
+					case <-deadline.C:
+						t.Fatal("CLI did not receive turn")
+					case <-tick.C:
+						b, _ := os.ReadFile(log)
+						waiting = strings.Contains(string(b), "waiting")
+					}
+				}
+				cancel()
+			}
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("failed turn succeeded")
+				}
+				if mode == "wait" && !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			case <-time.After(8 * time.Second):
+				t.Fatal("turn did not stop")
+			}
+			text := logText(t, log)
+			if strings.Count(text, "user:") != 1 || strings.Count(text, "start:") != 1 || strings.Contains(text, "oneshot") {
+				t.Fatal(text)
+			}
+			c.mu.Lock()
+			n := len(c.live)
+			c.mu.Unlock()
+			if n != 0 {
+				t.Fatal("failed process retained")
+			}
+		})
+	}
+}
+func TestLiveUnsupportedFallsBackBeforeUserDelivery(t *testing.T) {
+	c, req, log := liveFixture(t)
+	req.Env = append(req.Env, "TEST_MODE=unsupported")
+	r := fixtureRun(t, c, req)
+	if r.Output != "fallback" {
+		t.Fatal(r)
+	}
+	text := logText(t, log)
+	if strings.Contains(text, "user:") || strings.Count(text, "oneshot") != 1 {
+		t.Fatal(text)
+	}
+}
+func TestLiveForkAndCustomArgsStayOneShot(t *testing.T) {
+	for _, kind := range []string{"fork", "args"} {
+		t.Run(kind, func(t *testing.T) {
+			c, req, log := liveFixture(t)
+			if kind == "fork" {
+				req.Fork = true
+				req.SessionID = "parent"
+			} else {
+				c.opts.Args = []string{"--custom-profile"}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = c.Prepare(ctx, req)
+			_, _ = c.Run(ctx, req)
+			text := logText(t, log)
+			if !strings.Contains(text, "oneshot") || strings.Contains(text, "start:") && strings.HasSuffix(strings.Split(text, "\n")[0], ":1") {
+				t.Fatal(text)
+			}
+		})
+	}
+}
+func TestLiveSerializesConcurrentTurns(t *testing.T) {
+	c, req, log := liveFixture(t)
+	req.SessionID = "existing"
+	var wg sync.WaitGroup
+	results := make(chan string, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			r, e := c.Run(ctx, req)
+			if e != nil {
+				results <- e.Error()
+			} else {
+				results <- r.Output
+			}
+		}()
+	}
+	wg.Wait()
+	close(results)
+	seen := map[string]bool{}
+	for r := range results {
+		seen[r] = true
+	}
+	if !seen["answer1"] || !seen["answer2"] {
+		t.Fatal(seen)
+	}
+	if strings.Count(logText(t, log), "start:") != 1 {
+		t.Fatal("concurrent process starts")
+	}
+}
+
+func TestLiveEffectiveEnvironmentAndObserverChangesDoNotRestart(t *testing.T) {
+	c, req, log := liveFixture(t)
+	req.Env = append(req.Env, "TEST_EFFECTIVE=old", "TEST_EFFECTIVE=final")
+	r := fixtureRun(t, c, req)
+	req.SessionID = r.SessionID
+	req.Env = []string{req.Env[1], req.Env[0], "TEST_EFFECTIVE=final"}
+	req.OnEvent = func(harness.Event) {}
+	r = fixtureRun(t, c, req)
+	if r.Output != "answer2" || strings.Count(logText(t, log), "start:") != 1 {
+		t.Fatal("effective environment not reused")
+	}
+}
+func TestLiveChangedInheritedEnvironmentRebuilds(t *testing.T) {
+	c, req, log := liveFixture(t)
+	r := fixtureRun(t, c, req)
+	req.SessionID = r.SessionID
+	t.Setenv("MYCO_LIVE_TEST_CONTEXT", "changed")
+	fixtureRun(t, c, req)
+	if strings.Count(logText(t, log), "start:") != 2 {
+		t.Fatal("inherited environment ignored")
+	}
+}
+func TestLiveCancelledPrepareDoesNotPoisonLaterRun(t *testing.T) {
+	c, req, log := liveFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if e := c.Prepare(ctx, req); !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+	fixtureRun(t, c, req)
+	if strings.Count(logText(t, log), "start:") != 1 {
+		t.Fatal("cancelled Prepare started a process")
+	}
+}
+
+func TestLiveRedactsPrivateOverlayFromResultsAndEvents(t *testing.T) {
+	c, req, _ := liveFixture(t)
+	req.Env = append(req.Env, "TEST_MODE=secret")
+	req.MCP = []mcp.Server{{Definition: domain.MCPDefinition{Name: "test", Transport: "http", URL: "https://example.invalid/mcp", Auth: "oauth"}, Headers: map[string]string{"Authorization": "Bearer private-access"}}}
+	var events []harness.Event
+	req.OnEvent = func(e harness.Event) { events = append(events, e) }
+	r := fixtureRun(t, c, req)
+	if r.Output != "[redacted]" {
+		t.Fatal("result not scrubbed")
+	}
+	for _, e := range events {
+		if strings.Contains(e.Text, "private-access") {
+			t.Fatal("private credential in live event")
+		}
+	}
+}
+func TestLiveForkReapsCachedParentBeforeOneShot(t *testing.T) {
+	c, req, log := liveFixture(t)
+	r := fixtureRun(t, c, req)
+	req.SessionID = r.SessionID
+	req.Fork = true
+	c.mu.Lock()
+	parent := c.live[req.SessionID]
+	c.mu.Unlock()
+	// The fixture intentionally returns its parent ID, which the fork guard rejects.
+	_, err := c.Run(context.Background(), req)
+	if err == nil {
+		t.Fatal("fork guard missing")
+	}
+	select {
+	case <-parent.exited:
+	default:
+		t.Fatal("parent writer overlapped fork")
+	}
+	if strings.Count(logText(t, log), "oneshot") != 1 {
+		t.Fatal("fork did not use one-shot path")
+	}
+}
