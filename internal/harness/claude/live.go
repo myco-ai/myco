@@ -13,10 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
@@ -34,6 +34,12 @@ var errLiveUnavailable = errors.New("claude streaming input unavailable")
 
 const liveStartTimeout = 12 * time.Second
 const liveStopTimeout = 7 * time.Second
+const livePipeGrace = 250 * time.Millisecond
+
+type liveLine struct {
+	data       []byte
+	beforeTurn bool
+}
 
 type liveConfig struct {
 	key, slot string
@@ -42,15 +48,15 @@ type liveConfig struct {
 type liveProcess struct {
 	key, slot      string
 	stdin          io.WriteCloser
-	lines          chan []byte
+	lines          chan liveLine
 	done, exited   chan struct{}
+	processDone    chan struct{}
 	cancel         context.CancelFunc
 	once           sync.Once
 	idle           *time.Timer
 	idleGeneration uint64
-	users          int     // protected by claude.mu
-	turns          int     // protected by the session gate
-	totalCostUSD   float64 // running CLI total; usage tokens are already per turn
+	users          int // protected by claude.mu
+	dispatched     atomic.Bool
 }
 
 // The full effective environment and process owner are security boundaries.
@@ -60,25 +66,19 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 	env := map[string]string{}
 	unset := map[string]bool{}
 	for _, k := range inheritedSessionEnv(os.Environ()) {
-		if runtime.GOOS == "windows" {
-			k = strings.ToUpper(k)
-		}
+		k = liveEnvKey(k)
 		unset[k] = true
 	}
 	for _, kv := range os.Environ() {
 		k, v, ok := strings.Cut(kv, "=")
-		if runtime.GOOS == "windows" {
-			k = strings.ToUpper(k)
-		}
+		k = liveEnvKey(k)
 		if ok && !unset[k] {
 			env[k] = v
 		}
 	}
 	for _, kv := range req.Env {
 		k, v, ok := strings.Cut(kv, "=")
-		if runtime.GOOS == "windows" {
-			k = strings.ToUpper(k)
-		}
+		k = liveEnvKey(k)
 		if ok {
 			env[k] = v
 		}
@@ -149,13 +149,7 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 	fingerprint(filepath.Join(home, ".credentials.json"))
 	fingerprint(filepath.Join(home, "managed-settings.json"))
 	// Device policies are launch configuration as well as user/project files.
-	policyDir := "/etc/claude-code"
-	switch runtime.GOOS {
-	case "darwin":
-		policyDir = "/Library/Application Support/ClaudeCode"
-	case "windows":
-		policyDir = filepath.Join(firstOf(env["PROGRAMFILES"], `C:\Program Files`), "ClaudeCode")
-	}
+	policyDir := livePolicyDir(env)
 	for _, name := range []string{"managed-settings.json", "managed-mcp.json"} {
 		fingerprint(filepath.Join(policyDir, name))
 	}
@@ -264,7 +258,7 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 		if p.users == 0 && c.live[p.slot] == p {
 			p.idleGeneration++
 			generation := p.idleGeneration
-			p.idle = time.AfterFunc(c.idleTimeout, func() {
+			p.idle = time.AfterFunc(c.prepareIdleTimeout, func() {
 				c.mu.Lock()
 				if c.live[p.slot] != p || p.users != 0 || p.idleGeneration != generation {
 					c.mu.Unlock()
@@ -323,7 +317,7 @@ func (c *claude) startLive(parent context.Context, req harness.Request, cfg live
 	stopLifetime := context.AfterFunc(c.lifetime, cancel)
 	cleanup := clean
 	clean = func() { stopLifetime(); cleanup() }
-	p := &liveProcess{key: cfg.key, slot: cfg.slot, lines: make(chan []byte, 128), done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel}
+	p := &liveProcess{key: cfg.key, slot: cfg.slot, lines: make(chan liveLine, 128), done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel}
 	cmd := harness.Command(ctx, proc)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -332,53 +326,86 @@ func (c *claude) startLive(parent context.Context, req harness.Request, cfg live
 		return nil, errLiveUnavailable
 	}
 	p.stdin = stdin
-	stdout, err := cmd.StdoutPipe()
+	// Own the read ends instead of StdoutPipe/StderrPipe: Wait must reap
+	// the root independently of EOF on descriptors inherited by descendants.
+	stdout, stdoutChild, err := os.Pipe()
 	if err != nil {
 		stdin.Close()
 		cancel()
 		clean()
 		return nil, errLiveUnavailable
 	}
-	stderr, err := cmd.StderrPipe()
+	stderr, stderrChild, err := os.Pipe()
 	if err != nil {
 		stdin.Close()
 		stdout.Close()
+		stdoutChild.Close()
 		cancel()
 		clean()
 		return nil, errLiveUnavailable
 	}
+	cmd.Stdout = stdoutChild
+	cmd.Stderr = stderrChild
 	if err = cmd.Start(); err != nil {
 		stdin.Close()
 		stdout.Close()
+		stdoutChild.Close()
 		stderr.Close()
+		stderrChild.Close()
 		cancel()
 		clean()
 		return nil, errLiveUnavailable
 	}
+	_ = stdoutChild.Close()
+	_ = stderrChild.Close()
 	if req.OnTiming != nil {
 		req.OnTiming("process_started")
 	}
 	stderrDone := make(chan struct{})
-	go func() { defer close(stderrDone); _, _ = io.Copy(io.Discard, stderr) }() // never retain provider diagnostics containing credentials
+	stdoutDone := make(chan struct{})
+	processDone := make(chan struct{})
+	p.processDone = processDone
+	go func() { defer close(stderrDone); _, _ = io.Copy(io.Discard, stderr) }()
 	go func() {
+		defer close(stdoutDone)
+		defer close(p.lines)
+		defer p.close()
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 64<<10), 32<<20)
 		for sc.Scan() {
-			line := append([]byte(nil), sc.Bytes()...)
+			line := liveLine{data: append([]byte(nil), sc.Bytes()...), beforeTurn: !p.dispatched.Load()}
+			if line.beforeTurn {
+				// Initialization control replies are needed by Prepare. Hooks, system
+				// notices and model-shaped output before dispatch belong to no turn.
+				var meta struct {
+					Type string `json:"type"`
+				}
+				if json.Unmarshal(line.data, &meta) != nil || meta.Type != "control_response" {
+					continue
+				}
+			}
 			select {
 			case p.lines <- line:
 			case <-p.done:
-				break
-			}
-			if ctx.Err() != nil {
-				break
+				return
 			}
 		}
-		close(p.lines)
-		// EOF wakes callers even when the child leaves its pipe open incorrectly.
-		p.close()
+	}()
+	go func() { _ = cmd.Wait(); close(processDone) }()
+	go func() {
+		// A daemon can outlive both the root and its process group while holding
+		// either pipe. Bound reader lifetime after close OR root exit, then reap.
+		select {
+		case <-p.done:
+		case <-processDone:
+		}
+		timer := time.AfterFunc(livePipeGrace, func() { _ = stdout.Close(); _ = stderr.Close() })
+		<-stdoutDone
 		<-stderrDone
-		_ = cmd.Wait()
+		timer.Stop()
+		_ = stdout.Close()
+		_ = stderr.Close()
+		<-processDone
 		clean()
 		close(p.exited)
 	}()
@@ -402,7 +429,7 @@ func (c *claude) startLive(parent context.Context, req harness.Request, cfg live
 						RequestID string `json:"request_id"`
 					} `json:"response"`
 				}
-				if json.Unmarshal(line, &response) == nil && response.Type == "control_response" && response.Response.RequestID == "myco-init" {
+				if json.Unmarshal(line.data, &response) == nil && response.Type == "control_response" && response.Response.RequestID == "myco-init" {
 					if response.Response.Subtype != "success" {
 						err = errLiveUnavailable
 						break
@@ -442,6 +469,12 @@ func (p *liveProcess) stop() bool {
 	}
 }
 func (p *liveProcess) send(ctx context.Context, v any) (int, error) {
+	return p.writeLine(ctx, v, false)
+}
+func (p *liveProcess) sendTurn(ctx context.Context, v any) (int, error) {
+	return p.writeLine(ctx, v, true)
+}
+func (p *liveProcess) writeLine(ctx context.Context, v any, dispatch bool) (int, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return 0, err
@@ -453,6 +486,11 @@ func (p *liveProcess) send(ctx context.Context, v any) (int, error) {
 	}
 	done := make(chan written, 1)
 	go func() {
+		// Arm at the write attempt, after serialization. Responses can arrive
+		// before Write returns; pre-turn lines keep their receipt-time tag.
+		if dispatch {
+			p.dispatched.Store(true)
+		}
 		n, e := p.stdin.Write(b)
 		if e == nil && n != len(b) {
 			e = io.ErrShortWrite
@@ -488,6 +526,7 @@ func (c *claude) dropLive(p *liveProcess) bool {
 }
 
 // Prepare initializes the CLI without sending a user message or starting a turn.
+// Only this preparation is cached; Run retires it at the end of its turn.
 func (c *claude) Prepare(ctx context.Context, req harness.Request) error {
 	if req.Fork || len(c.opts.Args) > 0 {
 		return nil
@@ -549,6 +588,23 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 		return harness.Result{}, false, err
 	}
 	defer release()
+	// Task-specific launch context cannot be reused by a later task. A
+	// completed turn first gets EOF to flush session state; cancellation still
+	// stops immediately. Reap before releasing the session gate.
+	completed := false
+	defer func() {
+		if completed {
+			_ = p.stdin.Close()
+			grace := time.NewTimer(livePipeGrace)
+			select {
+			case <-p.processDone:
+			case <-p.done:
+			case <-grace.C:
+			}
+			grace.Stop()
+		}
+		c.dropLive(p)
+	}()
 	select {
 	case <-p.done:
 		if !c.dropLive(p) {
@@ -560,7 +616,19 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 	if ctx.Err() != nil {
 		return harness.Result{}, false, ctx.Err()
 	}
-	n, err := p.send(ctx, map[string]any{"type": "user", "session_id": req.SessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": req.Prompt}})
+	// Discard protocol replies already queued during preparation. The reader
+	// also tags receipt before dispatch, so a racing pre-turn line is ignored.
+	for i := 0; i < cap(p.lines); i++ {
+		select {
+		case _, ok := <-p.lines:
+			if !ok {
+				return harness.Result{}, false, errLiveUnavailable
+			}
+		default:
+			i = cap(p.lines)
+		}
+	}
+	n, err := p.sendTurn(ctx, map[string]any{"type": "user", "session_id": req.SessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": req.Prompt}})
 	if err != nil {
 		if !c.dropLive(p) {
 			return harness.Result{}, n > 0, harness.ErrSessionBusy
@@ -573,11 +641,9 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 	// From this point every error is final for this invocation, never replayed.
 	var out bytes.Buffer
 	var live liveParser
-	firstTurn := p.turns == 0
-	costBaseline := p.totalCostUSD
 	timingReq := req
 	timingReq.OnTiming = func(stage string) {
-		if stage != "process_started" && (stage != "first_cli_event" || !firstTurn) && req.OnTiming != nil {
+		if stage != "process_started" && stage != "first_cli_event" && req.OnTiming != nil {
 			req.OnTiming(stage)
 		}
 	}
@@ -586,13 +652,6 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 	observe = harness.Process{OnStdoutLine: func(line []byte) {
 		if req.OnEvent != nil {
 			for _, ev := range live.events(line) {
-				if ev.Kind == "usage" {
-					if ev.CostUSD >= costBaseline {
-						ev.CostUSD -= costBaseline
-					} else {
-						ev.CostUSD = 0
-					}
-				}
 				req.OnEvent(ev)
 			}
 		}
@@ -601,10 +660,6 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 	if observe.OnStarted != nil {
 		observe.OnStarted()
 	}
-	if p.turns > 0 && req.SessionID != "" && req.OnTiming != nil {
-		req.OnTiming("session_announced")
-	}
-	p.turns++
 	timer := time.NewTimer(SilentStart)
 	defer timer.Stop()
 	var silent <-chan time.Time = timer.C
@@ -626,24 +681,27 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 				res, _, _ := parseStream(out.String())
 				return res, true, errors.New("claude exited before its result; turn was not replayed")
 			}
+			if line.beforeTurn {
+				continue
+			}
+			data := line.data
+			var ev event
+			if json.Unmarshal(data, &ev) != nil || ev.Type == "" || strings.HasPrefix(ev.Type, "control_") {
+				continue
+			}
 			if silent != nil {
 				timer.Stop()
 				silent = nil
 			}
-			var ev event
-			if json.Unmarshal(line, &ev) != nil {
-				continue
-			}
 			if observe.OnStdoutLine != nil {
-				observe.OnStdoutLine(line)
+				observe.OnStdoutLine(data)
 			}
-			if out.Len()+len(line) > 8<<20 {
+			if out.Len()+len(data) > 8<<20 {
 				out.Reset()
 			}
-			out.Write(line)
+			out.Write(data)
 			out.WriteByte('\n')
 			if ev.Type == "result" {
-				p.totalCostUSD = ev.TotalCostUSD
 				res, e := finish(req, out.String(), nil)
 				if req.SessionID != "" && res.SessionID != req.SessionID && e == nil {
 					e = errors.New("claude returned a different session")
@@ -655,13 +713,7 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 					}
 					return res, true, e
 				}
-				c.mu.Lock()
-				if c.live[p.slot] == p && req.SessionID == "" {
-					delete(c.live, p.slot)
-					p.slot = res.SessionID
-					c.live[p.slot] = p
-				}
-				c.mu.Unlock()
+				completed = true
 				return res, true, nil
 			}
 		}

@@ -357,30 +357,33 @@ Only normalized numbers, window times and safe status codes are uploaded; tokens
 account IDs, emails and credential file paths remain on the computer. No reminder,
 automatic account switch, credit purchase, or quota-based scheduling is performed.
 
-### Claude Code transport reuse
+### Claude Code prepared transports
 
-The local Claude Code harness prepares a streaming-input process while the runner
-builds the prompt. It waits for each turn's `result` before accepting the next
-turn in that session. An idle process is released after two minutes; stopping
-the runner also closes its retained transports. Cancelling a turn sends an
-interrupt request, then retires the process. A dispatched turn is never replayed
-through the one-shot fallback.
+The local Claude Code harness prepares a streaming-input process while the
+runner builds the prompt. Run reuses that prepared process and reads the current
+turn through its `result`. The process and its private settings/MCP files are
+released before Run returns, including on failure or cancellation. A prepared
+process that is never used expires after two minutes. Stopping the runner also
+closes its prepared transports.
 
-Reuse requires the same session, working directory, effective environment,
-process owner, provider, model, effort, permissions, additional directories,
-settings, and MCP configuration. A change starts a replacement process after
-the old session writer exits. Task context variables such as `MYCO_MESSAGE_ID`
-are part of that environment: a new task still starts a new process. Forks and
-profiles with extra CLI arguments use the one-shot path. CLIs that reject the
-streaming initialization protocol fall back before any user turn is sent.
+There is no cross-task process reuse. Task environment variables such as
+`MYCO_MESSAGE_ID` and process ownership are isolation boundaries. Prepare and
+Run must agree on the session, working directory, effective environment,
+provider, model, effort, permissions, additional directories, settings and MCP
+configuration. A changed configuration reaps the old process before launching
+its replacement. Forks and profiles with extra CLI arguments use the one-shot
+path. Initialization failures can fall back before any user turn is sent;
+a dispatched turn is never replayed.
 
-The `claude_process_reused` timing stage records reuse. `process_started` is
-reported only for an actual launch, including launches during preparation.
-`session_announced` reports CLI session metadata or an already loaded session;
+Cancelling a turn sends an interrupt request and retires the process. Output
+pipes are closed after a bounded grace on root exit or shutdown, so an escaped
+background descendant holding a descriptor cannot prevent reaping the CLI.
+Pre-dispatch output is discarded and cannot supply a turn's model events,
+text, or silent-start activity.
+
+The `claude_process_reused` timing stage records Prepare-to-Run handoff, not
+cross-task reuse. `process_started` is reported for each actual launch, including
+launches during preparation. `session_announced` reports CLI session metadata;
 it does not imply a model response. `first_model_event` and `first_text` measure
-the subsequent response separately.
-
-Within a retained process, result costs are cumulative while token usage is
-per turn. The harness emits the cost difference after each result so later
-turns do not count earlier turns again. Restored cost history on the first
-result of a resumed process follows the existing one-shot accounting behavior.
+the subsequent response separately. Restored cost history on the first result
+of a resumed process follows the existing one-shot accounting behavior.

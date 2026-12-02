@@ -50,14 +50,14 @@ func inheritedSessionEnv(environ []string) []string {
 }
 
 type claude struct {
-	opts        harness.Options
-	mu          sync.Mutex
-	live        map[string]*liveProcess
-	gates       map[string]*liveGate
-	closed      bool
-	idleTimeout time.Duration
-	lifetime    context.Context
-	cancel      context.CancelFunc
+	opts               harness.Options
+	mu                 sync.Mutex
+	live               map[string]*liveProcess
+	gates              map[string]*liveGate
+	closed             bool
+	prepareIdleTimeout time.Duration
+	lifetime           context.Context
+	cancel             context.CancelFunc
 	*harness.TranscriptFinder
 }
 
@@ -67,7 +67,7 @@ func New(opts harness.Options) (harness.Harness, error) {
 		opts.Binary = "claude"
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
-	return &claude{lifetime: lifetime, cancel: cancel, opts: opts, live: map[string]*liveProcess{}, gates: map[string]*liveGate{}, idleTimeout: 2 * time.Minute, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
+	return &claude{lifetime: lifetime, cancel: cancel, opts: opts, live: map[string]*liveProcess{}, gates: map[string]*liveGate{}, prepareIdleTimeout: 2 * time.Minute, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
 }
 
 // transcriptPatterns: ~/.claude/projects/<project>/<session>.jsonl

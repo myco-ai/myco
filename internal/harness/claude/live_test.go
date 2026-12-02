@@ -52,17 +52,22 @@ while IFS= read -r line; do
  *'"subtype":"initialize"'*)
   [ "$TEST_MODE" = unsupported ] && exit 2
   printf '{"type":"control_response","response":{"subtype":"success","request_id":"myco-init","response":{}}}\n'
+  if [ "$TEST_MODE" = stale ]; then
+   printf '%s\n' '{"type":"assistant","session_id":"stale-session","message":{"content":[{"type":"text","text":"stale hook output"}]}}'
+   printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"prepared-marker","response":{}}}'
+  fi
   ;;
  *'"subtype":"interrupt"'*) printf 'interrupt\n' >> "$TEST_LOG"; exit;;
  *'"type":"user"'*)
   printf 'user:%s\n' "$MYCO_MESSAGE_ID" >> "$TEST_LOG"
   if [ "$TEST_MODE" = crash ]; then exit 3; fi
+  if [ "$TEST_MODE" = escaped ]; then "$TEST_HELPER_BIN" -test.run=^TestLiveEscapedPipeHelper$; fi
   if [ "$TEST_MODE" = secret ]; then
    printf '{"type":"assistant","session_id":"%s","message":{"content":[{"type":"text","text":"private-access"}]}}\n' "$sid"
    printf '{"type":"result","result":"private-access","session_id":"%s"}\n' "$sid"
    continue
   fi
-  if [ "$TEST_MODE" = wait ]; then printf 'waiting\n' >> "$TEST_LOG"; continue; fi
+  if [ "$TEST_MODE" = wait ] || [ "$TEST_MODE" = stale ]; then printf 'waiting\n' >> "$TEST_LOG"; continue; fi
   if [ "$count" = 0 ]; then printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$sid"; fi
   count=$((count + 1))
   printf '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m%s"}}}\n' "$count"
@@ -106,7 +111,22 @@ func fixtureRun(t *testing.T, c *claude, req harness.Request) harness.Result {
 	return r
 }
 
-func TestLivePrepareReusesAcrossTwoTurns(t *testing.T) {
+func preparedProcess(t *testing.T, c *claude, req harness.Request) *liveProcess {
+	t.Helper()
+	cfg, err := c.liveConfig(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	p := c.live[cfg.slot]
+	c.mu.Unlock()
+	if p == nil {
+		t.Fatal("prepared process missing")
+	}
+	return p
+}
+
+func TestLivePrepareHandoffAndTurnExit(t *testing.T) {
 	c, req, log := liveFixture(t)
 	var stages []string
 	var events []harness.Event
@@ -117,6 +137,7 @@ func TestLivePrepareReusesAcrossTwoTurns(t *testing.T) {
 		t.Fatal(e)
 	}
 	cancel()
+	first := preparedProcess(t, c, req)
 	if strings.Contains(logText(t, log), "user:") {
 		t.Fatal("preparation started a turn")
 	}
@@ -124,38 +145,38 @@ func TestLivePrepareReusesAcrossTwoTurns(t *testing.T) {
 	if r.Output != "answer1" {
 		t.Fatal(r)
 	}
+	select {
+	case <-first.exited:
+	default:
+		t.Fatal("successful turn returned before reaping")
+	}
+	c.mu.Lock()
+	retained := len(c.live)
+	gates := len(c.gates)
+	c.mu.Unlock()
+	if retained != 0 || gates != 0 {
+		t.Fatal("turn retained its transport or gate")
+	}
 	req.SessionID = r.SessionID
 	r = fixtureRun(t, c, req)
-	if r.Output != "answer2" {
-		t.Fatal(r)
+	if r.Output != "answer1" {
+		t.Fatal("later turn reused a finished process", r)
 	}
 	text := logText(t, log)
-	if strings.Count(text, "start:") != 1 || strings.Count(text, "user:") != 2 {
+	if strings.Count(text, "start:") != 2 || strings.Count(text, "user:") != 2 {
 		t.Fatal(text)
 	}
 	counts := map[string]int{}
 	for _, s := range stages {
 		counts[s]++
 	}
-	if counts["process_started"] != 1 || counts["first_cli_event"] != 2 || counts["claude_process_reused"] != 2 || counts["first_model_event"] != 2 || counts["session_announced"] != 2 {
+	if counts["process_started"] != 2 || counts["first_cli_event"] != 2 || counts["claude_process_reused"] != 1 || counts["first_model_event"] != 2 || counts["session_announced"] != 2 {
 		t.Fatal(counts)
 	}
 	if len(events) == 0 || events[0].Kind != "delta" || events[0].Text != "answer1" {
 		t.Fatal(events)
 	}
-	c.mu.Lock()
-	p := c.live[r.SessionID]
-	gates := len(c.gates)
-	c.mu.Unlock()
-	if p == nil || gates != 0 {
-		t.Fatal("session/gate lifecycle")
-	}
 	c.Close()
-	select {
-	case <-p.exited:
-	default:
-		t.Fatal("Close returned before process exit")
-	}
 	if _, e := c.Run(context.Background(), req); !errors.Is(e, errLiveClosed) {
 		t.Fatal("closed harness ran again", e)
 	}
@@ -168,7 +189,9 @@ func TestLiveConfigurationChangesReplaceSessionWriter(t *testing.T) {
 			req.SessionID = "existing"
 			req.Provider = &harness.ProviderSettings{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "private-before"}}
 			req.MCP = []mcp.Server{{Definition: domain.MCPDefinition{Name: "test", Transport: "http", URL: "https://example.invalid/mcp", Auth: "none"}, Headers: map[string]string{"Authorization": "private-before"}}}
-			fixtureRun(t, c, req)
+			if e := c.Prepare(context.Background(), req); e != nil {
+				t.Fatal(e)
+			}
 			c.mu.Lock()
 			old := c.live[req.SessionID]
 			c.mu.Unlock()
@@ -230,18 +253,18 @@ func TestLiveConfigurationChangesReplaceSessionWriter(t *testing.T) {
 	}
 }
 
-func TestLiveProviderFilesLastUntilProcessExit(t *testing.T) {
+func TestLiveProviderFilesLastUntilTurnExit(t *testing.T) {
 	c, req, log := liveFixture(t)
 	req.Provider = &harness.ProviderSettings{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "private"}}
 	req.MCP = []mcp.Server{{Definition: domain.MCPDefinition{Name: "test", Transport: "http", URL: "https://example.invalid/mcp", Auth: "none"}}}
-	r := fixtureRun(t, c, req)
-	req.SessionID = r.SessionID
-	fixtureRun(t, c, req)
+	if e := c.Prepare(context.Background(), req); e != nil {
+		t.Fatal(e)
+	}
 	var files []string
 	for _, line := range strings.Split(logText(t, log), "\n") {
-		if path, ok := strings.CutPrefix(line, "file:"); ok {
-			files = append(files, path)
-			if _, e := os.Stat(path); e != nil {
+		if p, ok := strings.CutPrefix(line, "file:"); ok {
+			files = append(files, p)
+			if _, e := os.Stat(p); e != nil {
 				t.Fatal(e)
 			}
 		}
@@ -249,27 +272,30 @@ func TestLiveProviderFilesLastUntilProcessExit(t *testing.T) {
 	if len(files) != 2 {
 		t.Fatal(files)
 	}
-	c.Close()
+	fixtureRun(t, c, req)
+	if strings.Count(logText(t, log), "file:") != 2 {
+		t.Fatal("Prepare to Run rewrote configuration")
+	}
 	for _, p := range files {
 		if _, e := os.Stat(p); !os.IsNotExist(e) {
-			t.Fatal("configuration not cleaned", e)
+			t.Fatal("private configuration survived its turn", e)
 		}
 	}
 }
-func TestLiveIdleExpiryDoesNotStopAnActiveTurn(t *testing.T) {
+
+func TestLiveAbandonedPrepareExpiresButLeaseStaysAlive(t *testing.T) {
 	c, req, _ := liveFixture(t)
-	c.idleTimeout = 20 * time.Millisecond
-	r := fixtureRun(t, c, req)
-	c.mu.Lock()
-	p := c.live[r.SessionID]
-	c.mu.Unlock()
+	c.prepareIdleTimeout = 20 * time.Millisecond
+	req.SessionID = "existing"
+	if e := c.Prepare(context.Background(), req); e != nil {
+		t.Fatal(e)
+	}
+	p := preparedProcess(t, c, req)
 	select {
 	case <-p.exited:
 	case <-time.After(2 * time.Second):
-		t.Fatal("idle process retained")
+		t.Fatal("unused preparation retained")
 	}
-	// Explicitly invoke a stale timer callback's condition while a turn is leased.
-	req.SessionID = r.SessionID
 	if e := c.Prepare(context.Background(), req); e != nil {
 		t.Fatal(e)
 	}
@@ -289,10 +315,11 @@ func TestLiveIdleExpiryDoesNotStopAnActiveTurn(t *testing.T) {
 	defer release()
 	select {
 	case <-p.done:
-		t.Fatal("leased process was expired")
+		t.Fatal("leased preparation was expired")
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
 func TestLiveDoesNotReplayAfterDispatch(t *testing.T) {
 	for _, mode := range []string{"crash", "error", "wait"} {
 		t.Run(mode, func(t *testing.T) {
@@ -401,30 +428,33 @@ func TestLiveSerializesConcurrentTurns(t *testing.T) {
 	for r := range results {
 		seen[r] = true
 	}
-	if !seen["answer1"] || !seen["answer2"] {
+	if len(seen) != 1 || !seen["answer1"] {
 		t.Fatal(seen)
 	}
-	if strings.Count(logText(t, log), "start:") != 1 {
-		t.Fatal("concurrent process starts")
+	if strings.Count(logText(t, log), "start:") != 2 {
+		t.Fatal("each serialized turn needs its own process")
 	}
 }
 
-func TestLiveEffectiveEnvironmentAndObserverChangesDoNotRestart(t *testing.T) {
+func TestLiveEquivalentEnvironmentAndObserversKeepPreparation(t *testing.T) {
 	c, req, log := liveFixture(t)
 	req.Env = append(req.Env, "TEST_EFFECTIVE=old", "TEST_EFFECTIVE=final")
-	r := fixtureRun(t, c, req)
-	req.SessionID = r.SessionID
+	if e := c.Prepare(context.Background(), req); e != nil {
+		t.Fatal(e)
+	}
 	req.Env = []string{req.Env[1], req.Env[0], "TEST_EFFECTIVE=final"}
 	req.OnEvent = func(harness.Event) {}
-	r = fixtureRun(t, c, req)
-	if r.Output != "answer2" || strings.Count(logText(t, log), "start:") != 1 {
-		t.Fatal("effective environment not reused")
+	r := fixtureRun(t, c, req)
+	if r.Output != "answer1" || strings.Count(logText(t, log), "start:") != 1 {
+		t.Fatal("equivalent preparation not reused")
 	}
 }
+
 func TestLiveChangedInheritedEnvironmentRebuilds(t *testing.T) {
 	c, req, log := liveFixture(t)
-	r := fixtureRun(t, c, req)
-	req.SessionID = r.SessionID
+	if e := c.Prepare(context.Background(), req); e != nil {
+		t.Fatal(e)
+	}
 	t.Setenv("MYCO_LIVE_TEST_CONTEXT", "changed")
 	fixtureRun(t, c, req)
 	if strings.Count(logText(t, log), "start:") != 2 {
@@ -462,8 +492,10 @@ func TestLiveRedactsPrivateOverlayFromResultsAndEvents(t *testing.T) {
 }
 func TestLiveForkReapsCachedParentBeforeOneShot(t *testing.T) {
 	c, req, log := liveFixture(t)
-	r := fixtureRun(t, c, req)
-	req.SessionID = r.SessionID
+	req.SessionID = "parent"
+	if e := c.Prepare(context.Background(), req); e != nil {
+		t.Fatal(e)
+	}
 	req.Fork = true
 	c.mu.Lock()
 	parent := c.live[req.SessionID]
@@ -483,7 +515,7 @@ func TestLiveForkReapsCachedParentBeforeOneShot(t *testing.T) {
 	}
 }
 
-func TestLiveCostUsesTurnDeltaWhileTokensStayPerTurn(t *testing.T) {
+func TestLiveFreshTurnCostsAndTokensAreNotCombined(t *testing.T) {
 	for _, observeFirst := range []bool{true, false} {
 		t.Run(fmt.Sprint(observeFirst), func(t *testing.T) {
 			c, req, _ := liveFixture(t)
@@ -510,9 +542,68 @@ func TestLiveCostUsesTurnDeltaWhileTokensStayPerTurn(t *testing.T) {
 			}
 			for _, e := range usage {
 				if e.CostUSD != 0.25 || e.InputTokens != 5 || e.OutputTokens != 3 {
-					t.Fatalf("running cost was double counted or per-turn tokens were subtracted: %+v", e)
+					t.Fatalf("fresh process cost or per-turn token accounting changed: %+v", e)
 				}
 			}
 		})
+	}
+}
+
+func TestLiveIgnoresPreparedOutput(t *testing.T) {
+	c, req, _ := liveFixture(t)
+	req.Env = append(req.Env, "TEST_MODE=stale")
+	old := SilentStart
+	SilentStart = 40 * time.Millisecond
+	t.Cleanup(func() { SilentStart = old })
+	if err := c.Prepare(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := c.liveConfig(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	p := c.live[cfg.slot]
+	c.mu.Unlock()
+	// A protocol marker after the hook line confirms the reader has seen the
+	// fixture's pre-turn output without using a fixed sleep.
+	deadline := time.NewTimer(time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for len(p.lines) == 0 {
+		select {
+		case <-deadline.C:
+			t.Fatal("prepared output not received")
+		case <-tick.C:
+		}
+	}
+	var events []harness.Event
+	var stages []string
+	req.OnEvent = func(e harness.Event) { events = append(events, e) }
+	req.OnTiming = func(s string) { stages = append(stages, s) }
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = c.Run(ctx, req)
+	t.Logf("direct harness / fake CLI: error=%v elapsed_ms=%d observed_events=%d", err, time.Since(start).Milliseconds(), len(events))
+	if path := os.Getenv("CLAUDE_STALE_MEASURE_FILE"); path != "" {
+		sample := map[string]any{"elapsed_ms": time.Since(start).Milliseconds(), "silent_start": errors.Is(err, harness.ErrSilentStart), "observer_events": len(events), "source": "direct harness; fake CLI"}
+		b, _ := json.MarshalIndent(sample, "", "  ")
+		if e := os.WriteFile(path, b, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+
+	if !errors.Is(err, harness.ErrSilentStart) {
+		t.Fatalf("stale output disabled the silent-start deadline: %v", err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("pre-turn events reached the turn observer: %+v", events)
+	}
+	for _, s := range stages {
+		if s == "first_model_event" || s == "session_announced" {
+			t.Fatalf("pre-turn output supplied milestone %s", s)
+		}
 	}
 }
