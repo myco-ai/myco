@@ -261,7 +261,7 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 		return nil, func() {}, errLiveClosed
 	}
 	p := c.live[cfg.slot]
-	reused := p != nil && p.key == cfg.key && p.executable != nil && cfg.executable != nil && os.SameFile(p.executable, cfg.executable) && (p.turns == 0 || p.reusable && (p.message != cfg.message || p.pending))
+	reused := p != nil && p.key == cfg.key && p.executable != nil && cfg.executable != nil && os.SameFile(p.executable, cfg.executable) && (p.turns == 0 && p.message == cfg.message || p.reusable && (p.message != cfg.message || p.pending))
 	if p != nil {
 		if p.idle != nil {
 			p.idle.Stop()

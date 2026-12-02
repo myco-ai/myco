@@ -473,3 +473,25 @@ func TestColdSettingsPinRealTaskEnvironment(t *testing.T) {
 		t.Fatal("cold settings lost routing or provider")
 	}
 }
+
+func TestLiveUnqualifiedPreparationDoesNotCrossMessages(t *testing.T) {
+	c, req, log := environmentFixture(t, "")
+	if err := c.Prepare(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	old := preparedProcess(t, c, req)
+	// A prepared process may lose reuse qualification without having run a turn
+	// (for example, an unavailable credential-generation check). Same-task handoff
+	// is allowed; another message must launch with its own immutable environment.
+	old.reusable = false
+	req.Env = append(req.Env, "MYCO_MESSAGE_ID=task-two")
+	second := fixtureRun(t, c, req)
+	if second.Output != "task-two" || strings.Count(logText(t, log), "start\n") != 2 {
+		t.Fatal("unqualified preparation crossed a message boundary")
+	}
+	select {
+	case <-old.exited:
+	default:
+		t.Fatal("unqualified preparation was not reaped")
+	}
+}
