@@ -251,7 +251,7 @@ func (s *Store) Publish(ctx context.Context, session string, data Data, source .
 			r.Active = false
 			if write(path, r) == nil {
 				delete(s.active, path)
-			} else if removeErr := os.Remove(path); removeErr == nil || os.IsNotExist(removeErr) {
+			} else if removeErr := removeRecord(path); removeErr == nil || os.IsNotExist(removeErr) {
 				delete(s.active, path)
 			} // otherwise retain it for shutdown's invalidation retry
 			return err
@@ -294,7 +294,7 @@ func (s *Store) end(path string, r record) error {
 		r = current
 		r.Active = false
 		if err := write(path, r); err != nil {
-			if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+			if removeErr := removeRecord(path); removeErr != nil && !os.IsNotExist(removeErr) {
 				return errors.New("cannot invalidate runner task context")
 			}
 		}
@@ -328,7 +328,7 @@ func writeBytes(path string, b []byte) error {
 		return err
 	}
 	tmp := f.Name()
-	defer os.Remove(tmp)
+	defer removeRecord(tmp)
 	if err = f.Chmod(0600); err == nil {
 		_, err = f.Write(b)
 	}
@@ -342,7 +342,7 @@ func writeBytes(path string, b []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(tmp, path)
+	return replaceRecord(tmp, path)
 }
 
 // Legacy clears inherited context indirection before setting fresh task values.

@@ -418,7 +418,9 @@ A root PID whose birth identity changed is never accepted.
 A rejected background invocation must pass the original task explicitly:
 `--id`, or the command's `--task`, `--message` or `--parent`. That invocation
 receives **no** implicit task/thread/sender/type/project defaults or active-turn
-snapshot; ordinary Hub authorization still applies. Verified foreground invocations
+snapshot; ordinary Hub authorization still applies. A non-ID runner-presence
+marker is preserved for credential and privilege checks, so explicit background
+commands cannot borrow the local owner credential. Verified foreground invocations
 still enforce their current goal/grant binding. Parsed help
 and version requests need no task context, but help-looking flag values do.
 
@@ -429,7 +431,9 @@ Returning from a turn invalidates that generation. Binding/generation checks
 under a retained namespace lock prevent old cleanup from invalidating a newer
 turn. Missing/inactive/corrupt records never fall back to stale environment IDs.
 Windows record readers share delete access so atomic replacement can complete
-while a reader holds the old file open.
+while a reader holds the old file open. Transient access/share/lock denials on
+replacement or removal also get a bounded 350 ms Windows backoff; permanently
+held readers or permissions failures still fail closed.
 
 CLI copies are content addressed; selection retains the current and previous
 versions and collects older copies. Cancelled probes are retryable. Inactive

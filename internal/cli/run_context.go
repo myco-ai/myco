@@ -33,8 +33,19 @@ func bindCLIContext(ctx context.Context, getenv func(string) string, stderr io.W
 	}
 	return ctx, get, true
 }
+
+type explicitTaskContextKey struct{}
+
+func explicitTaskContext(ctx context.Context) bool {
+	v, _ := ctx.Value(explicitTaskContextKey{}).(bool)
+	return v
+}
+
 func resolveContextFlags(ctx context.Context, cmd *Command, values map[string][]string, getenv func(string) string) error {
 	for _, f := range cmd.AllFlags() {
+		if explicitTaskContext(ctx) && runcontext.Reserved(f.Env) && len(values[f.Name]) == 0 {
+			values[f.Name] = []string{""}
+		}
 		for i, v := range values[f.Name] {
 			if v != runcontext.Sentinel {
 				continue
@@ -74,7 +85,10 @@ func prepareCLIContext(ctx context.Context, cmd *Command, values map[string][]st
 		// Explicit task selection is allowed, but never mix it with defaults from
 		// a generation this launching process does not belong to.
 		if explicitContextTask(cmd, values) {
-			return ctx, func(k string) string {
+			return context.WithValue(ctx, explicitTaskContextKey{}, true), func(k string) string {
+				if k == "MYCO_MESSAGE_ID" {
+					return runcontext.Sentinel
+				} // runner identity, never a routing default
 				if runcontext.Reserved(k) {
 					return ""
 				}

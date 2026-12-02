@@ -39,7 +39,7 @@ func (s *Store) pruneContexts(now time.Time) {
 				if _, err := os.Lstat(recordPath); !os.IsNotExist(err) {
 					continue
 				}
-				_ = os.Remove(path)
+				_ = removeRecord(path)
 				continue
 			}
 			f, err := openRecord(path)
@@ -67,9 +67,9 @@ func (s *Store) pruneContexts(now time.Time) {
 					continue
 				}
 			}
-			if os.Remove(path) == nil {
-				_ = os.Remove(path + ".lock")
-				_ = os.Remove(path + ".epoch")
+			if removeRecord(path) == nil {
+				_ = removeRecord(path + ".lock")
+				_ = removeRecord(path + ".epoch")
 			}
 		}
 		return nil
@@ -110,7 +110,7 @@ func pruneCLIs(cache, current string) {
 		if closeErr != nil {
 			return closeErr
 		}
-		if err = os.Rename(name, indexPath); err != nil {
+		if err = replaceRecord(name, indexPath); err != nil {
 			return err
 		}
 		entries, err := os.ReadDir(cache)

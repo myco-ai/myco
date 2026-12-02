@@ -249,7 +249,9 @@ func (e *env) agentClient() (*client.Client, error) {
 	}
 	// Why, for what a superagent's owner has to approve.
 	c.Reason = strings.TrimSpace(e.in.Getenv(EnvApprovalReason))
-	c.ParentMessage = strings.TrimSpace(e.in.Getenv("MYCO_MESSAGE_ID"))
+	if !explicitTaskContext(e.in.Ctx) {
+		c.ParentMessage = strings.TrimSpace(e.in.Getenv("MYCO_MESSAGE_ID"))
+	}
 	return e.withSealer(c, e.cfgPath, e.cfg), nil
 }
 
@@ -378,9 +380,7 @@ func (e *env) adminClient() (*client.Client, error) {
 	// decides what it may do as its owner, and holds what needs approval.
 	// Never a person's credential that happens to be on this computer.
 	if e.in.Getenv("MYCO_MESSAGE_ID") != "" && e.in.Getenv(config.EnvAdminToken) == "" && e.in.String("admin-token-file") == "" {
-		if c, err := e.agentClient(); err == nil {
-			return c, nil
-		}
+		return e.agentClient()
 	}
 	hub, tok, err := e.adminCredentials()
 	if err != nil {

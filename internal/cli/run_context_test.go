@@ -12,8 +12,11 @@ import (
 	"testing"
 
 	"github.com/myco-ai/myco/internal/api"
+	"github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/config"
 	"github.com/myco-ai/myco/internal/runcontext"
+	"io"
 )
 
 func TestReusedEnvironmentBindsSecondTaskAndRejectsStaleGrants(t *testing.T) {
@@ -197,4 +200,55 @@ func TestHelpValuesCannotBypassContextBinding(t *testing.T) {
 	if code, _, _ := h.run("message", "reply", "--help"); code != 0 {
 		t.Fatal("parsed help should not require active context")
 	}
+}
+
+func TestExplicitBackgroundTaskKeepsAgentCredentialIsolation(t *testing.T) {
+	var auth, parent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		parent = r.Header.Get("X-Myco-Parent-Message")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	hubdir := filepath.Join(dir, "hub")
+	if err := os.Mkdir(hubdir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hubdir, "hub.env"), []byte("MYCO_ADMIN_TOKEN=fixture-owner-token\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw := map[string]string{runcontext.PathEnv: filepath.Join(dir, "missing"), runcontext.BindingEnv: "fixture", "MYCO_MESSAGE_ID": runcontext.Sentinel, "MYCO_THREAD_ID": runcontext.Sentinel, "MYCO_AGENT": "fixture"}
+	cmd, values, pos, err := cmdkit.Resolve(Root(), []string{"message", "reply", "--id", "msg_first", "--body", "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, get, ok := prepareCLIContext(t.Context(), cmd, values, func(k string) string { return raw[k] }, io.Discard)
+	if !ok {
+		t.Fatal("explicit task rejected")
+	}
+	if get("MYCO_MESSAGE_ID") == "" || !explicitTaskContext(ctx) {
+		t.Fatal("background agent lost runner identity")
+	}
+	if err := resolveContextFlags(ctx, cmd, values, get); err != nil {
+		t.Fatal(err)
+	}
+	inv := cmdkit.NewInvocation(ctx, cmd, values, pos, strings.NewReader(""), io.Discard, io.Discard, get)
+	e := &env{in: inv, p: &Printer{Out: io.Discard, Err: io.Discard}, cfg: &config.Config{Hub: srv.URL, Token: "fixture-agent-token", Agent: "fixture"}, cfgPath: filepath.Join(dir, "agent.yaml"), defaultPath: filepath.Join(dir, "config.yaml"), explicitConfig: true}
+	c, err := e.adminClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if auth != "Bearer fixture-agent-token" || parent != "" || c.ParentMessage != "" {
+		t.Fatal("background invocation borrowed owner credentials or routing defaults", auth, parent, c.ParentMessage)
+	}
+	e.cfg.Token = ""
+	if _, err := e.adminClient(); err == nil {
+		t.Fatal("missing agent credentials fell back to local owner credentials")
+	}
+
 }
