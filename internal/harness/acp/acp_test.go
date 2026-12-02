@@ -478,6 +478,7 @@ func TestClientVersionIsPerHarness(t *testing.T) {
 	type check struct {
 		harness harness.Harness
 		log     string
+		workdir string
 		version string
 	}
 	var checks []check
@@ -495,14 +496,19 @@ func TestClientVersionIsPerHarness(t *testing.T) {
 		if version == "" {
 			version = "dev"
 		}
-		checks = append(checks, check{h, filepath.Join(t.TempDir(), "initialize.log"), version})
+		checks = append(checks, check{h, filepath.Join(t.TempDir(), "initialize.log"), t.TempDir(), version})
+	}
+	// Retained agents keep the log open and the workdir as their cwd. Register
+	// Close after every TempDir so it runs first; Windows cannot delete them otherwise.
+	for _, item := range checks {
+		t.Cleanup(item.harness.(*agent).Close)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	results := make(chan error, len(checks))
 	for _, item := range checks {
 		go func(item check) {
-			_, err := item.harness.Run(ctx, harness.Request{Prompt: "check", Workdir: t.TempDir(), Env: []string{"MYCO_FAKE_LOG=" + item.log}})
+			_, err := item.harness.Run(ctx, harness.Request{Prompt: "check", Workdir: item.workdir, Env: []string{"MYCO_FAKE_LOG=" + item.log}})
 			results <- err
 		}(item)
 	}
