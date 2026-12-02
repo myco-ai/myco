@@ -4,35 +4,56 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.2
+## v0.24.3
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Runner: ` Bound prepared transport lifetime and unblock inherited pipes ` (047f7a73)
-- App: ` Show active startup phases in conversations ` (5baa3f45)
-- Runner: ` Account for streamed turn costs and update CLI fixtures ` (bf811af8)
-- Runner, Hub: ` Report bounded startup phases through harness traces ` (b2af8b28)
-- Runner: ` Acquire session transports with the serialized configuration ` (9b70ab64)
-- Runner: ` Reuse headless session processes and prepare transports ` (bad50502)
-- Runner: ` Request reasoning summaries and measure first visible output ` (f3504381)
-- Runner: ` Reuse isolated ACP connections and loaded sessions ` (567e1832)
-- App: ` Handoff cards: a note says where it got to, not "备注" ` (20bada93)
-- App: ` Keep what you send an agent out of its conversation with another agent ` (4f51a4b6)
+- App: ` Progress outside a run: rendered, the same row as inside one ` (65e22b81)
+- Runner: ` Qualify only absolute Codex launcher paths ` (982b1194)
+- Runner: ` Fence prepared transports to a single task ` (689cdebd)
+- Runner: ` Join prepared Codex spill transports during initialization ` (9d243acf)
+- Runner: ` Discard cancelled Codex setup and preserve environment policy ` (b8988c4b)
+- Runner: ` Keep unqualified preparation within its original message ` (76aba183)
+- Runner: ` Reuse conversation processes with fresh task environments ` (f1992b11)
+- Runner: ` Limit native environment reuse to qualified platform versions ` (c951cfa0)
+- Runner: ` Preserve configured shell variables in native thread overrides ` (e8cc795e)
+- Runner: ` Keep unqualified fork launches on immutable environments ` (92c48cb9)
+- Runner: ` Reuse Codex transports with native thread environments ` (118ac17f)
+- Runner, CLI: ` Preserve task environment compatibility before agent launch ` (95a1f23f)
+
+3 additional production commits are listed in the comparison below.
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 任务执行器：` Bound prepared transport lifetime and unblock inherited pipes ` (047f7a73)
-- 桌面应用：` Show active startup phases in conversations ` (5baa3f45)
-- 任务执行器：` Account for streamed turn costs and update CLI fixtures ` (bf811af8)
-- 任务执行器、Hub：` Report bounded startup phases through harness traces ` (b2af8b28)
-- 任务执行器：` Acquire session transports with the serialized configuration ` (9b70ab64)
-- 任务执行器：` Reuse headless session processes and prepare transports ` (bad50502)
-- 任务执行器：` Request reasoning summaries and measure first visible output ` (f3504381)
-- 任务执行器：` Reuse isolated ACP connections and loaded sessions ` (567e1832)
-- 桌面应用：` Handoff cards: a note says where it got to, not "备注" ` (20bada93)
-- 桌面应用：` Keep what you send an agent out of its conversation with another agent ` (4f51a4b6)
+- 桌面应用：` Progress outside a run: rendered, the same row as inside one ` (65e22b81)
+- 任务执行器：` Qualify only absolute Codex launcher paths ` (982b1194)
+- 任务执行器：` Fence prepared transports to a single task ` (689cdebd)
+- 任务执行器：` Join prepared Codex spill transports during initialization ` (9d243acf)
+- 任务执行器：` Discard cancelled Codex setup and preserve environment policy ` (b8988c4b)
+- 任务执行器：` Keep unqualified preparation within its original message ` (76aba183)
+- 任务执行器：` Reuse conversation processes with fresh task environments ` (f1992b11)
+- 任务执行器：` Limit native environment reuse to qualified platform versions ` (c951cfa0)
+- 任务执行器：` Preserve configured shell variables in native thread overrides ` (e8cc795e)
+- 任务执行器：` Keep unqualified fork launches on immutable environments ` (92c48cb9)
+- 任务执行器：` Reuse Codex transports with native thread environments ` (118ac17f)
+- 任务执行器、命令行：` Preserve task environment compatibility before agent launch ` (95a1f23f)
 
-https://github.com/myco-ai/myco/compare/fb72fbac4d0f5e8488781c5772ac4d3ffc2e04a8...047f7a73f1b57b12151465c020ad6055c2cea752
+另有 3 条生产提交，见下方完整比较。
+
+https://github.com/myco-ai/myco/compare/047f7a73f1b57b12151465c020ad6055c2cea752...65e22b8102358b91076efb4a2cb8e0d21b277a2b
+
+## v0.24.2
+
+
+- App: an acknowledged task can show its current startup stage in chat. The stage clears when run content arrives, and queue information takes priority.
+- App: agent handoff cards show whether a note is queued, delivered, or replied to; task cards keep their work status.
+- App: a message you are sending to an agent no longer appears in the read-only conversation between that agent and another agent.
+
+**中文**
+
+- 桌面应用：已接手的任务可在聊天中显示当前启动阶段。运行内容出现后，阶段提示会消失；排队信息优先显示。
+- 桌面应用：Agent 交接卡片会显示备注是排队中、已送达还是已回复；任务卡片仍显示工作状态。
+- 桌面应用：你正在发给某个 Agent 的消息，不再出现在该 Agent 与另一位 Agent 的只读会话中。
 
 ## v0.24.1
 
