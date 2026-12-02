@@ -4,6 +4,44 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.24.3
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Progress outside a run: rendered, the same row as inside one ` (65e22b81)
+- Runner: ` Qualify only absolute Codex launcher paths ` (982b1194)
+- Runner: ` Fence prepared transports to a single task ` (689cdebd)
+- Runner: ` Join prepared Codex spill transports during initialization ` (9d243acf)
+- Runner: ` Discard cancelled Codex setup and preserve environment policy ` (b8988c4b)
+- Runner: ` Keep unqualified preparation within its original message ` (76aba183)
+- Runner: ` Reuse conversation processes with fresh task environments ` (f1992b11)
+- Runner: ` Limit native environment reuse to qualified platform versions ` (c951cfa0)
+- Runner: ` Preserve configured shell variables in native thread overrides ` (e8cc795e)
+- Runner: ` Keep unqualified fork launches on immutable environments ` (92c48cb9)
+- Runner: ` Reuse Codex transports with native thread environments ` (118ac17f)
+- Runner, CLI: ` Preserve task environment compatibility before agent launch ` (95a1f23f)
+
+3 additional production commits are listed in the comparison below.
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Progress outside a run: rendered, the same row as inside one ` (65e22b81)
+- 任务执行器：` Qualify only absolute Codex launcher paths ` (982b1194)
+- 任务执行器：` Fence prepared transports to a single task ` (689cdebd)
+- 任务执行器：` Join prepared Codex spill transports during initialization ` (9d243acf)
+- 任务执行器：` Discard cancelled Codex setup and preserve environment policy ` (b8988c4b)
+- 任务执行器：` Keep unqualified preparation within its original message ` (76aba183)
+- 任务执行器：` Reuse conversation processes with fresh task environments ` (f1992b11)
+- 任务执行器：` Limit native environment reuse to qualified platform versions ` (c951cfa0)
+- 任务执行器：` Preserve configured shell variables in native thread overrides ` (e8cc795e)
+- 任务执行器：` Keep unqualified fork launches on immutable environments ` (92c48cb9)
+- 任务执行器：` Reuse Codex transports with native thread environments ` (118ac17f)
+- 任务执行器、命令行：` Preserve task environment compatibility before agent launch ` (95a1f23f)
+
+另有 3 条生产提交，见下方完整比较。
+
+https://github.com/myco-ai/myco/compare/047f7a73f1b57b12151465c020ad6055c2cea752...65e22b8102358b91076efb4a2cb8e0d21b277a2b
+
 ## v0.24.2
 
 Brief release notes, generated from commit titles. Formal notes will follow.
