@@ -17,6 +17,7 @@ import (
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/config"
 	"github.com/myco-ai/myco/internal/release"
+	"github.com/myco-ai/myco/internal/runcontext"
 	"github.com/myco-ai/myco/internal/service"
 )
 
@@ -179,7 +180,7 @@ func upgradeTarget(getenv func(string) string) (string, error) {
 	if t := strings.TrimSpace(getenv(EnvUpgradeTarget)); t != "" {
 		return filepath.Abs(t)
 	}
-	self, err := os.Executable()
+	self, err := runcontext.Executable(getenv)
 	if err != nil {
 		return "", err
 	}

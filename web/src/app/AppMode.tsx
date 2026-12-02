@@ -1,6 +1,6 @@
 import { localPreferences, PREFERENCES_CHANGED, PREFERENCES_ERROR, preferencesProblem, flushPreferences } from "@/lib/localPreferences";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, MoreHorizontal, Pin, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { MessageSquare, AlertCircle, ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, MoreHorizontal, Pin, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
 import { ComputerSettings } from "@/app/ComputerSettings";
 import { UsagePage } from "@/app/Usage";
 import { AutomationsPage } from "@/app/Automations";
@@ -10,6 +10,8 @@ import "@/app/app.css";
 import "@/app/space.css";
 import { AGENT_UPDATED, PROJECT_UPDATED, appApi, errorMessage, type AgentUpdated, type ProjectUpdated, type AppInfo, type AppOverview, type Hub, type LocalState, type WorkspaceState } from "@/appapi";
 import type { AgentRow } from "@/app/types";
+import { byState } from "@/app/memberArrange";
+import { useSet } from "@/app/MemberGroups";
 import type { Project } from "@/api";
 import { ConnectHubDialog } from "@/app/ConnectHubDialog";
 import { NamePrompt } from "@/app/NamePrompt";
@@ -29,6 +31,9 @@ import { Checklist, startOnboarding, type ChecklistStep } from "@/app/Onboard";
 import { ProjectSpace, isLoose, looseRowsOf, type SpaceRef } from "@/app/ProjectSpace";
 import { dragAgent } from "@/app/Panes";
 import { AddAgentDialog, AddWorkspaceDialog, NewProjectDialog } from "@/app/AddToProject";
+import { DraftConversation } from "@/app/DraftConversation";
+import { primeNewConversation } from "@/app/ConversationDetail";
+import { newConversationKey, setNewConversation, useNewConversations, type NewConversation } from "@/app/newConversation";
 import { MemberSheet, MembersPage } from "@/app/Members";
 import { HubSwitcher } from "@/app/HubSwitcher";
 import { useSimpleMode } from "@/app/simpleMode";
@@ -36,7 +41,7 @@ import { isLocalUrl, localWorkspaces } from "@/app/localHubs";
 import { NewWorkspaceDialog } from "@/app/NewWorkspaceDialog";
 import { ComputersPage } from "@/app/Computers";
 import { Avatar, isWorkspace, rememberAgentHubs, rememberWorkspaceFaces, rememberMachines, whereOf } from "@/app/persona";
-import { agentKind, isMe, machinesOfHub, nodeName, stuckCounts } from "@/app/nodes";
+import { agentKind, asksYou, machinesOfHub, nodeName, stuckCounts } from "@/app/nodes";
 import { setAgentNames } from "@/lib/agentNames";
 import { prefetchMachineInfos } from "@/app/machineInfoCache";
 import { LogoWordmark } from "@/components/brand";
@@ -275,6 +280,10 @@ export default function AppMode({ initialHubs, initialInfo }: {
   const [serverWs, setServerWs] = useState<WorkspaceState | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [addAgent, setAddAgent] = useState<SpaceRef | null>(null);
+  // Where a new conversation opens and the computer requested for it.
+  const [draft, setDraft] = useState<{ space: SpaceRef; machine?: string; n: number } | null>(null);
+  // (one brought in from the dialog: a project's draft panes close)
+  const [draftsDone, setDraftsDone] = useState(0);
   // Where adding an agent begins (the computers page: a computer, or connecting one).
   const [addAgentStart, setAddAgentStart] = useState<string | undefined>();
   // A computer to open a terminal on (the computers page).
@@ -320,7 +329,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
     return () => window.removeEventListener("myco-fork", on);
   }, []);
   // Members open a chat: the space to show it in, and with whom.
-  const [chatWith, setChatWith] = useState<{ space: SpaceRef; agent: string; n: number; focus?: string; reveal?: boolean } | null>(null);
+  const [chatWith, setChatWith] = useState<{ space: SpaceRef; agent: string; n: number; focus?: string; reveal?: boolean; peer?: string } | null>(null);
   // ⌘K / Ctrl+K: find anything (CommandPalette).
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [projectReload, setProjectReload] = useState(0);
@@ -584,6 +593,11 @@ export default function AppMode({ initialHubs, initialInfo }: {
     try { const v = localPreferences.getItem(CHAT_SORT_KEY); return v === "busy" || v === "name" ? v : "recent"; } catch { return "recent"; }
   });
   const pickChatSort = (v: ChatSort) => { setChatSort(v); try { localPreferences.setItem(CHAT_SORT_KEY, v); } catch { /* not kept */ } };
+  // Grouped by state (as a project's list can be): pinned ones on top, then
+  // a heading for each state that has anyone (kept on this computer).
+  const [chatByState, setChatByState] = useState(() => { try { return localPreferences.getItem(CHAT_GROUP_KEY) === "state"; } catch { return false; } });
+  const pickChatByState = (on: boolean) => { setChatByState(on); try { localPreferences.setItem(CHAT_GROUP_KEY, on ? "state" : "none"); } catch { /* not kept */ } };
+  const [chatStatesFolded, foldChatState] = useSet("myco-nav-states-folded");
   const [navChat, setNavChat] = useState<string | null>(null);
   // Pinned conversations stay on top whatever the order (per workspace,
   // kept on this computer).
@@ -600,16 +614,18 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // reached from that menu (and ⌘⇧Space).
   const sa = useSuperagent(hubId || undefined);
   const saName = sa?.state?.agent?.name;
+  const newConversations = useNewConversations();
   const chatRows = useMemo(() => {
     const at = new Map(recentChats().filter((c) => c.hubId === hubId).map((c) => [c.agent, c.at]));
     const name = (r: AgentRow) => nodeName(r.st.agent, r.hub);
     const busy = (r: AgentRow) => ((r.st.asking || 0) > 0 ? 0 : r.st.state === "working" ? 1 : r.st.state === "offline" ? 3 : 2);
     const pin = (r: AgentRow) => { const i = pinned.indexOf(r.st.agent.name); return i < 0 ? Infinity : i; };
-    return people.filter((r) => r.st.agent.name !== saName).sort((a, b) => (pin(a) === pin(b) ? 0 : pin(a) < pin(b) ? -1 : 1) || (chatSort === "name" ? name(a).localeCompare(name(b))
+    const pending = new Set([...newConversations.values()].filter((job) => job.hubId === hubId).map((job) => job.agent));
+    return people.filter((r) => r.st.agent.name !== saName && !pending.has(r.st.agent.name)).sort((a, b) => (pin(a) === pin(b) ? 0 : pin(a) < pin(b) ? -1 : 1) || (chatSort === "name" ? name(a).localeCompare(name(b))
       : chatSort === "busy" ? busy(a) - busy(b) || name(a).localeCompare(name(b))
       : (at.get(b.st.agent.name) || 0) - (at.get(a.st.agent.name) || 0) || busy(a) - busy(b) || name(a).localeCompare(name(b))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people.map((r) => `${r.st.agent.name}:${r.st.state}:${r.st.asking || 0}`).join(","), chatSort, hubId, navChat, pinned.join(","), saName]);
+  }, [people.map((r) => `${r.st.agent.name}:${r.st.state}:${r.st.asking || 0}`).join(","), chatSort, hubId, navChat, pinned.join(","), saName, newConversations]);
   useEffect(() => { if (page !== "space") setNavChat(null); }, [page]);
   // The sidebar's lists fold (kept on this computer).
   const [pcFolded, foldPcs] = useFold(PC_FOLD_KEY);
@@ -663,6 +679,15 @@ export default function AppMode({ initialHubs, initialInfo }: {
       setAddAgent(at);
     });
   };
+  // 新建会话: a draft in the project (or among the loose), no dialog.
+  const startDraft = (ref: SpaceRef, machine?: string) => {
+    // (not openSpace: picking a space again sends it home, closing the
+    // panes beside, where a project's draft goes)
+    setSpace(ref);
+    setPage("space");
+    setChatWith(null);
+    setDraft({ space: ref, machine, n: Date.now() });
+  };
   // A member's chat opens in a project it is in (else among the loose).
   const chatWithMember = (r: AgentRow, where?: SpaceRef, reveal?: boolean) => {
     const p = liveProjects.find((x) => x.hubId === r.hub.id && x.p.members.some((m) => m.name === r.st.agent.name));
@@ -672,6 +697,20 @@ export default function AppMode({ initialHubs, initialInfo }: {
     setPage("space");
     setChatWith({ space: s, agent: r.st.agent.name, n: Date.now(), reveal });
   };
+  // Close the draft view when navigating away. An in-flight draft remains in the sidebar.
+  useEffect(() => {
+    if (!draft) return;
+    if (page !== "space" || (shown && spaceKey(shown) !== spaceKey(draft.space)) || (chatWith && chatWith.n > draft.n)) setDraft(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, shown ? spaceKey(shown) : "", chatWith?.n]);
+  const awaitingNewRow = [...newConversations.values()].some((job) =>
+    job.hubId === hubId && job.done && !rows.some((r) => r.st.agent.name === job.agent));
+  useEffect(() => {
+    if (!awaitingNewRow) return;
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => window.clearInterval(timer);
+  }, [awaitingNewRow, refresh]);
   // ← → (nav.ts): where you are, recorded on each move; going back or
   // forward puts it back. The chat is the one opened from the sidebar, or
   // else the one asked for (a search, a workflow's step) in what is shown.
@@ -1198,9 +1237,19 @@ export default function AppMode({ initialHubs, initialInfo }: {
   ];
 
   const profileRow = profile ? rows.find((r) => r.hub.id === profile.hubId && r.st.agent.name === profile.name) || null : null;
+  const pendingRow = (job: NewConversation, ref: SpaceRef) => (
+    <button key={newConversationKey(job.hubId, job.project)} type="button" className="app-nav-item sp-nav sp-nav-person"
+      data-testid="new-conversation-row" onClick={() => startDraft(ref, job.machine)}>
+      <MessageSquare aria-hidden />
+      <span className="app-nav-label">{job.title}</span>
+      {job.busy || job.done ? <span className="sp-nav-busy" aria-label={L("处理中", "Working")} /> : <AlertCircle aria-label={L("重试", "Retry")} />}
+    </button>
+  );
+  const draftSpace = draft?.space;
+  const draftProject = draftSpace && !isLoose(draftSpace) ? liveProjects.find((x) => x.hubId === draftSpace.hubId && x.p.name === draftSpace.name)?.p : undefined;
   const addAgentProject = addAgent && !isLoose(addAgent) ? liveProjects.find((x) => x.hubId === addAgent.hubId && x.p.name === addAgent.name)?.p : undefined;
   const addWsProject = addWorkspace && !isLoose(addWorkspace) ? liveProjects.find((x) => x.hubId === addWorkspace.hubId && x.p.name === addWorkspace.name)?.p : undefined;
-  const title = page === "members" ? L("成员", "Members")
+  const title = page === "members" ? L("所有会话", "All conversations")
     : page === "computers" ? L("电脑", "Computers")
     : page === "usage" ? L("用量", "Usage")
     : page === "automations" ? L("自动化", "Automations")
@@ -1218,13 +1267,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // Tasks left open with no life in them (the hub says so: stale) only get a
   // quiet ring: nothing is running; their chat says which and offers to
   // close them.
-  const askingYou = (r: AgentRow): boolean => {
-    if (!(r.st.asking || 0)) return false;
-    const held = (r.st.current || []).filter((m) => m.status === "held" && !!m.asking);
-    // Not told which (a member who cannot see its messages): as before.
-    if (held.length === 0) return true;
-    return held.some((m) => isMe(m.from, r.hub));
-  };
+  const askingYou = asksYou;
   const workDot = (rs: AgentRow[]): "asking" | "busy" | "stuck" | "open" | null => {
     // Amber "needs your decision" only for a question to you: a task you
     // gave it, held on a question back to you. One to another agent (it
@@ -1315,12 +1358,14 @@ export default function AppMode({ initialHubs, initialInfo }: {
                 // Only its agents: a workspace (shell node) running commands
                 // for them is not the project at work.
                 const dot = workDot(rows.filter((r) => r.hub.id === x.hubId && names.has(r.st.agent.name) && agentKind(r.st.agent) === "agent"));
+                const pending = newConversations.get(newConversationKey(x.hubId, x.p.name));
                 return (
-                  <button key={`${x.hubId}/${x.p.name}`} type="button" {...projectSort.bind(x.p.name)}
+                  <Fragment key={`${x.hubId}/${x.p.name}`}>
+                  <button type="button" {...projectSort.bind(x.p.name)}
                     className={cn("app-nav-item sp-nav", active && "active", projectSort.dragging === x.p.name && "is-dragging")}
                     aria-current={active ? "page" : undefined} onClick={() => openSpace(ref)} data-nav-key={`p:${x.hubId}/${x.p.name}`}
                     onContextMenu={(e) => navMenu.open(e, [
-                      { label: L("添加 agent", "Add an agent"), onSelect: () => { openSpace(ref); setAddAgent(ref); } },
+                      { label: L("新建会话", "New conversation"), onSelect: () => startDraft(ref) },
                       { label: L("加一个终端", "Add a terminal"), onSelect: () => { openSpace(ref); setAddWorkspace(ref); } },
                       { label: L("项目资料", "Project notes"), onSelect: () => { setSpace(ref); setPage("about"); } },
                     ])}
@@ -1328,9 +1373,11 @@ export default function AppMode({ initialHubs, initialInfo }: {
                     <span className="app-nav-label">{x.p.title || x.p.name}</span>
                     {dot && (
                       <span className={cn("sp-nav-busy", dot === "stuck" && "is-stuck", dot === "asking" && "is-asking", dot === "open" && "is-open")}
-                        title={dot === "asking" ? L("有 agent 在等你决定", "Someone needs your decision") : dot === "stuck" ? L("有成员可能卡住", "Someone may be stuck") : dot === "open" ? L("有任务没收尾", "Some tasks were left open") : L("有成员在干活", "Someone is at work")} />
+                        title={dot === "asking" ? L("有 agent 在等你决定", "Someone needs your decision") : dot === "stuck" ? L("有会话可能卡住", "A conversation may be stuck") : dot === "open" ? L("有任务没收尾", "Some tasks were left open") : L("有会话在跑", "A conversation is running")} />
                     )}
                   </button>
+                  {pending && pendingRow(pending, ref)}
+                  </Fragment>
                 );
               })}
               {!projFolded && projects !== null && liveProjects.length === 0 && (
@@ -1352,20 +1399,26 @@ export default function AppMode({ initialHubs, initialInfo }: {
                   <NavHead key={`${id}/*`} label={L("会话", "Conversations")} className="sp-nav-chat" active={active}
                     title={L("不在项目里的 agent：直接找它们聊", "Agents in no project: talk to them directly")}
                     onOpen={() => { setNavChat(null); openSpace(ref); }} folded={chatFolded} onFold={() => foldChats(!chatFolded)} count={chatRows.length}>
-                    <button type="button" className="app-nav-add sp-nav-chat-sort" aria-label={L("排序和成员", "Order and members")} title={L("排序方式、管理成员", "How to order, manage members")}
+                    <button type="button" className="app-nav-add sp-nav-chat-sort" aria-label={L("排序和所有会话", "Order and all conversations")} title={L("排序方式、所有会话", "How to order, all conversations")}
                       onClick={(e) => navMenu.openUnder(e.currentTarget, [
+                        { header: L("分组", "Group") },
+                        { label: L("不分组", "No groups"), checked: !chatByState, onSelect: () => pickChatByState(false) },
+                        { label: L("按状态", "By state"), checked: chatByState, onSelect: () => pickChatByState(true) },
+                        "sep",
                         { header: L("排序（置顶的总在最上面）", "Order (pinned ones stay on top)") },
                         ...sorts.map((x) => ({ label: x.label, checked: chatSort === x.v, onSelect: () => pickChatSort(x.v) })),
                         "sep",
-                        { label: L("管理成员", "Manage members"), onSelect: () => { setNavChat(null); setPage("members"); } },
+                        { label: L("所有会话", "All conversations"), onSelect: () => { setNavChat(null); setPage("members"); } },
                       ])}><ArrowUpDown /></button>
-                    <button type="button" className="app-nav-add sp-nav-chat-add" aria-label={L("添加 agent", "Add an agent")} title={L("添加 agent：多一个能聊的", "Add an agent: one more to talk to")}
-                      onClick={() => hub && setAddAgent({ hubId: hub.id, loose: true })}><Plus /></button>
+                    <button type="button" className="app-nav-add sp-nav-chat-add" aria-label={L("新建会话", "New conversation")} title={L("新建会话：多一个能聊的", "New conversation: one more to talk to")}
+                      onClick={() => hub && startDraft({ hubId: hub.id, loose: true })}><Plus /></button>
                   </NavHead>
                 );
               })}
               {!chatFolded && <div className="sp-nav-chat-list">
-                {chatRows.map((r) => {
+                {[...newConversations.values()].filter((job) => job.hubId === hubId && !job.project).map((job) => pendingRow(job, { hubId, loose: true }))}
+                {(() => {
+                  const navRow = (r: AgentRow) => {
                   const key = `${r.hub.id}\u0000${r.st.agent.name}`;
                   const dot = workDot([r]);
                   const isPinned = pinned.includes(r.st.agent.name);
@@ -1390,10 +1443,32 @@ export default function AppMode({ initialHubs, initialInfo }: {
                       ) : isPinned && <Pin className="sp-nav-pinned" aria-label={L("已置顶", "Pinned")} />}
                     </button>
                   );
-                })}
+                  };
+                  if (!chatByState) return chatRows.map(navRow);
+                  // (pinned ones stay on top, out of the states)
+                  const top = chatRows.filter((r) => pinned.includes(r.st.agent.name));
+                  const rest = chatRows.filter((r) => !pinned.includes(r.st.agent.name));
+                  return <>
+                    {top.map(navRow)}
+                    {byState(rest).map((g) => {
+                      const open = !chatStatesFolded.has(g.state);
+                      return (
+                        <div key={g.state} className={cn("sp-nav-state", open && "is-open")} data-state={g.state}>
+                          <button type="button" className="sp-nav-state-head" aria-expanded={open} onClick={() => foldChatState(g.state)}>
+                            <ChevronRight className="mg-chev" />
+                            <span className={cn("mg-state-dot", `is-${g.state}`)} aria-hidden />
+                            <span className="sp-nav-state-name">{g.name}</span>
+                            <span className="mg-count">{g.rows.length}</span>
+                          </button>
+                          {open && g.rows.map(navRow)}
+                        </div>
+                      );
+                    })}
+                  </>;
+                })()}
                 {rows.length > 0 && chatRows.length === 0 && (
-                  <button type="button" className="app-nav-item sp-nav muted" onClick={() => hub && setAddAgent({ hubId: hub.id, loose: true })}>
-                    <Plus /><span className="app-nav-label">{L("添加 agent", "Add an agent")}</span>
+                  <button type="button" className={cn("app-nav-item sp-nav muted", draft && "active")} onClick={() => hub && startDraft({ hubId: hub.id, loose: true })}>
+                    <Plus /><span className="app-nav-label">{L("新建会话", "New conversation")}</span>
                   </button>
                 )}
               </div>}
@@ -1495,7 +1570,28 @@ export default function AppMode({ initialHubs, initialInfo }: {
           </div>
         )}
 
-        {page === "space" && (shown ? (
+        {page === "space" && draft && shown && isLoose(draft.space) && spaceKey(draft.space) === spaceKey(shown) ? (
+          <DraftConversation
+            key={draft.n}
+            hubId={draft.space.hubId}
+            hub={namedOv?.hubs.find((h) => h.id === draft.space.hubId)}
+            project={draftProject}
+            rows={rows}
+            machineId={draft.machine}
+            onClose={() => setDraft(null)}
+            onCreated={(message) => {
+              const ref = draft.space;
+              primeNewConversation(ref.hubId, message);
+              setNavChat(`${ref.hubId}\u0000${message.to}`);
+              setChatWith({ space: ref, agent: message.to, peer: message.from, n: Date.now() });
+              setNewConversation(newConversationKey(ref.hubId));
+              setDraft(null);
+              setProjectReload((n) => n + 1);
+              void refresh();
+            }}
+            onImport={(start) => { setAddAgentStart(start); setAddAgent(draft.space); }}
+          />
+        ) : page === "space" && (shown ? (
           <ProjectSpace
             focus={focusMode}
             key={spaceKey(shown)}
@@ -1506,9 +1602,14 @@ export default function AppMode({ initialHubs, initialInfo }: {
             rows={rows}
             now={now}
             me={meOn(shown.hubId)}
-            openChat={chatWith && spaceKey(chatWith.space) === spaceKey(shown) ? { agent: chatWith.agent, n: chatWith.n, focus: chatWith.focus, reveal: chatWith.reveal } : undefined}
+            openChat={chatWith && spaceKey(chatWith.space) === spaceKey(shown) ? { agent: chatWith.agent, n: chatWith.n, focus: chatWith.focus, reveal: chatWith.reveal, peer: chatWith.peer } : undefined}
             home={spaceTap[spaceKey(shown)] || 0}
-            onAddAgent={() => setAddAgent(shown)}
+            onAddAgent={() => startDraft(shown)}
+            // (in a project the draft is a pane beside the coordinator)
+            draft={draft && !isLoose(draft.space) && spaceKey(draft.space) === spaceKey(shown) ? draft : undefined}
+            onDraftTaken={() => setDraft(null)}
+            draftsDone={draftsDone}
+            onImport={(start) => { setAddAgentStart(start); setAddAgent(shown); }}
             onAddWorkspace={() => setAddWorkspace(shown)}
             onOpenMember={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
             onAbout={shownProject ? () => setPage("about") : undefined}
@@ -1593,10 +1694,12 @@ export default function AppMode({ initialHubs, initialInfo }: {
               target={{ hubId: shown.hubId, name: shownProject.name }}
               reloadKey={projectReload}
               hubName={hubName(shown.hubId)}
+              hubOverview={namedOv?.hubs.find((entry) => entry.id === shown.hubId)}
+              localMachineNodes={local?.machine_nodes}
               rows={rows}
               now={now}
               onOpenNode={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
-              onNewNode={() => { setPage("space"); setAddAgent(shown); }}
+              onNewNode={() => startDraft(shown)}
               onChanged={() => void loadProjects(hubs.map((h) => h.id))}
               onOpenConversation={() => setPage("space")}
               onAllConversations={() => setPage("space")}
@@ -1612,6 +1715,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
               titleId="settings-title"
               hubs={namedHubs}
               hubsOv={namedOv?.hubs}
+              activeHubId={hubId}
               info={info}
               theme={theme}
               onTheme={setTheme}
@@ -1653,7 +1757,9 @@ export default function AppMode({ initialHubs, initialInfo }: {
 
       <NewProjectDialog open={newProjectOpen} hubs={hub ? [hub] : []} onClose={() => setNewProjectOpen(false)} onCreated={projectCreated} />
       <AddAgentDialog open={!!addAgent} hub={namedHubs.find((h) => h.id === addAgent?.hubId)} project={addAgentProject} projects={hubProjects.map((x) => x.p)} rows={rows}
-        start={addAgentStart} onClose={() => { setAddAgent(null); setAddAgentStart(undefined); }} onAdded={() => { setProjectReload((n) => n + 1); void refresh(); }} />
+        start={addAgentStart} onClose={() => { setAddAgent(null); setAddAgentStart(undefined); }}
+        // (one brought in from a draft's 导入已有会话: the draft is done)
+        onAdded={() => { setDraft(null); setDraftsDone((n) => n + 1); setProjectReload((n) => n + 1); void refresh(); }} />
       <AddWorkspaceDialog open={!!addWorkspace} hub={namedHubs.find((h) => h.id === addWorkspace?.hubId)} project={addWsProject} rows={rows}
         workspace={namedOv?.hubs.find((h) => h.id === addWorkspace?.hubId)} pick={addWorkspacePick}
         onClose={() => { setAddWorkspace(null); setAddWorkspacePick(undefined); }} onAdded={() => void refresh()} />
@@ -1696,6 +1802,7 @@ const NOTICES_LIST = false;
 const NAV_COMPUTERS = 6;
 type ChatSort = "recent" | "busy" | "name";
 const CHAT_SORT_KEY = "myco-nav-chat-sort";
+const CHAT_GROUP_KEY = "myco-nav-chat-group";
 const PC_FOLD_KEY = "myco-nav-pcs-folded";
 const HUB_KEY = "myco-app-hub";
 const PLACES_KEY = "myco-app-places";

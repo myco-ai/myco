@@ -5,8 +5,8 @@ import (
 	"github.com/myco-ai/myco/internal/harness/acp"
 )
 
-// Presets are TemplateSpecs for CLIs without a dedicated adapter. pi and
-// kiro follow formats used in production by chenhg5/bot-connect. Any field
+// Presets are TemplateSpecs for CLIs without a dedicated adapter. Pi
+// follows the CLI's JSON event format. Any field
 // can be overridden per agent with runner.template in its config.
 var Presets = map[string]harness.TemplateSpec{
 	"pi": {
@@ -19,26 +19,21 @@ var Presets = map[string]harness.TemplateSpec{
 		Session:    &harness.Extract{Path: "id", When: map[string]string{"type": "session"}},
 		Error:      &harness.Extract{Path: "message.errorMessage", When: map[string]string{"type": "message_end"}},
 	},
-	"kiro": {
-		Binary:     "kiro-acp",
-		Args:       []string{"prompt", "--output", "json", "--cwd", "{workdir}", "{prompt}"},
-		ResumeArgs: []string{"prompt", "--output", "json", "--cwd", "{workdir}", "--session", "{session}", "{prompt}"},
-		ModelArgs:  []string{"--model", "{model}"},
-		AccessArgs: map[harness.Access][]string{
-			harness.AccessWorkspace: {"--permissions", "allow-all"},
-			harness.AccessFull:      {"--permissions", "allow-all"},
-		},
-		Output:      "jsonl",
-		Text:        &harness.Extract{Path: "text", When: map[string]string{"type": "content"}, Append: true},
-		Session:     &harness.Extract{Path: "session_id"},
-		Error:       &harness.Extract{Path: "message", When: map[string]string{"type": "error"}},
-		Transcripts: []string{"~/.kiro/sessions/sess_%s/messages.jsonl"},
-	},
 }
 
 // ACPPresets are CLIs driven over the Agent Client Protocol, which reports
 // every step of a run (the live view in the app).
 var ACPPresets = map[string]acp.Spec{
+	"kiro": {
+		Binary: "kiro-cli",
+		// Pin V2: its --model flag is supported on both CLI 2.x and 3.x.
+		Args:      []string{"acp", "--agent-engine", "v2"},
+		ModelArgs: []string{"--model", "{model}"},
+		AccessArgs: map[harness.Access][]string{
+			harness.AccessFull: {"--trust-all-tools"},
+		},
+		Login: "run kiro-cli login on this machine",
+	},
 	"gemini": {
 		Binary:    "gemini",
 		Args:      []string{"--acp"},
@@ -87,20 +82,17 @@ var ACPPresets = map[string]acp.Spec{
 	"cline":     {Binary: "cline", Args: []string{"--acp"}, Login: "run cline on this machine and sign in"},
 	"grok":      {Binary: "grok", Args: []string{"agent", "stdio"}, Login: "run grok on this machine and sign in"},
 	"atomcode":  {Binary: "atomcode", Args: []string{"acp"}, Login: "run atomcode on this machine and sign in"},
-	// Google Antigravity through the community google-antigravity-acp
-	// adapter, which drives the agy CLI. It does not pass permission
-	// requests on over ACP: it either lets agy approve everything (full
-	// access) or leaves agy's own approvals on, which a headless run cannot
-	// grant.
+	// The official CLI includes ACP. Model selection is a session config
+	// option; the ACP subcommand does not accept the TUI's --model flag.
 	"antigravity": {
-		Binary:    "google-antigravity-acp",
-		ModelArgs: []string{"-m", "{model}"},
+		Binary:      "agy",
+		Args:        []string{"acp"},
+		ModelConfig: "model",
 		AccessArgs: map[harness.Access][]string{
-			harness.AccessDefault:   {"--no-skip-permissions"},
-			harness.AccessReadonly:  {"--no-skip-permissions"},
-			harness.AccessWorkspace: {"--no-skip-permissions"},
+			harness.AccessFull: {"--dangerously-skip-permissions"},
 		},
-		Login: "install agy and sign in on this machine (an AI Studio or Vertex AI key is safer than a personal Antigravity login)",
+		DirArgs: []string{"--add-dir", "{dir}"},
+		Login:   "run agy on this machine and sign in, or run agy acp --login",
 	},
 }
 
@@ -110,6 +102,22 @@ const opencodeAsk = `OPENCODE_CONFIG_CONTENT={"permission":{"bash":"ask","edit":
 // legacyTemplates are how ACP presets were driven before ACP: an agent whose
 // config has runner.template still runs this way, its fields over these.
 var legacyTemplates = map[string]harness.TemplateSpec{
+	"kiro": {
+		Binary:     "kiro-acp",
+		Args:       []string{"prompt", "--output", "json", "--cwd", "{workdir}", "{prompt}"},
+		ResumeArgs: []string{"prompt", "--output", "json", "--cwd", "{workdir}", "--session", "{session}", "{prompt}"},
+		ModelArgs:  []string{"--model", "{model}"},
+		AccessArgs: map[harness.Access][]string{
+			harness.AccessWorkspace: {"--permissions", "allow-all"},
+			harness.AccessFull:      {"--permissions", "allow-all"},
+		},
+		Output:      "jsonl",
+		Text:        &harness.Extract{Path: "text", When: map[string]string{"type": "content"}, Append: true},
+		Session:     &harness.Extract{Path: "session_id"},
+		Error:       &harness.Extract{Path: "message", When: map[string]string{"type": "error"}},
+		Transcripts: []string{"~/.kiro/sessions/sess_%s/messages.jsonl"},
+	},
+
 	"cursor": {
 		Binary:     "cursor-agent",
 		Args:       []string{"-p", "--output-format", "json", "{prompt}"},

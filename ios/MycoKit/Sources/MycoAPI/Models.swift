@@ -140,6 +140,9 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable {
     public var runtime: Runtime?
     /// What was chosen for its runner; absent when nothing was.
     public var runSettings: RunSettings?
+    /// When its status line last changed, and when it was last seen.
+    public var statusAt: Date?
+    public var lastSeenAt: Date?
     @LossyList public var labels: [String]
 
     public init(
@@ -1034,14 +1037,25 @@ public struct SpawnRequest: Codable, Sendable, Hashable {
     public var access: String?
     /// For `upgrade`: the version (empty: the latest).
     public var version: String?
+    /// A session already on that computer (of the same CLI) that the new
+    /// one starts as a copy of, with its context; the original is left
+    /// as it is.
+    public var forkFrom: String?
 
-    public init(cli: String, dir: String = "", displayName: String? = nil, access: String? = nil, version: String? = nil) {
+    public init(
+        cli: String, dir: String = "", displayName: String? = nil, access: String? = nil, version: String? = nil,
+        forkFrom: String? = nil
+    ) {
         self.cli = cli
         self.dir = dir
         self.displayName = displayName
         self.access = access
         self.version = version
+        self.forkFrom = forkFrom
     }
+
+    /// Asks a computer what it allows and has (`MachineInfo`).
+    public static let info = SpawnRequest(cli: "info")
 }
 
 public struct SpawnResult: Codable, Sendable, Hashable {
@@ -1065,11 +1079,21 @@ public struct SpawnResult: Codable, Sendable, Hashable {
     public var denied: Bool?
     public var error: String?
     public var upgrade: Upgrade?
+    /// What the computer allows and has, asked with `SpawnRequest.info`.
+    public var info: MachineInfo?
+    /// The same as JSON text, from hubs older than `info`; else the new
+    /// session's first words, from older runners.
+    public var reply: String?
 
-    public init(agent: String? = nil, denied: Bool? = nil, error: String? = nil, upgrade: Upgrade? = nil) {
+    public init(
+        agent: String? = nil, denied: Bool? = nil, error: String? = nil, upgrade: Upgrade? = nil, info: MachineInfo? = nil,
+        reply: String? = nil
+    ) {
         self.agent = agent
         self.denied = denied
         self.error = error
         self.upgrade = upgrade
+        self.info = info
+        self.reply = reply
     }
 }

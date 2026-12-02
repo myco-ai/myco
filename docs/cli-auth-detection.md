@@ -81,7 +81,7 @@ API, network history query or task-body copy is needed for this fallback.
 The following official packages were installed in an isolated macOS prefix and
 checked with version/help commands: Kimi Code **2.7.3**, GitHub Copilot
 **1.0.115**, Auggie **1.2.3**, Kilo **7.8.32**, Cline **3.0.75**, Grok Build
-**1.0.92**, Google Antigravity CLI **1.5.17**, and Goose **1.61.0**. No sign-in
+**1.0.92**, Google Antigravity CLI **1.5.20**, and Goose **1.61.0**. No sign-in
 or model request was made. Paths and formats were checked against the installed
 packages and their first-party documentation/source. This is a format audit,
 not a live Windows or Linux account test.
@@ -101,7 +101,7 @@ TOML/YAML/JSON reads are bounded; errors and credential values are not logged.
 | Kilo | `~/.local/share/kilo/kilo.db` by default, including on macOS | `%USERPROFILE%\.local\share\kilo\kilo.db` | `XDG_DATA_HOME` changes the base; `KILO_DB` changes the DB filename (relative to data dir) or absolute path. Read-only SQL checks active account token presence or an active model integration credential |
 | Cline | `~/.cline/data/settings/providers.json` | `%USERPROFILE%\.cline\data\settings\providers.json` | `CLINE_DIR`, then `CLINE_DATA_DIR`, then `CLINE_PROVIDER_SETTINGS_PATH`; version 1 `providers.*.settings.apiKey` or `auth.apiKey`/`accessToken`/`refreshToken` |
 | Grok Build | `~/.grok/auth.json`; sibling `config.toml` | `%USERPROFILE%\.grok\auth.json`; sibling `config.toml` | `GROK_HOME`, `GROK_AUTH_PATH`; `xai::api_key` scope with `auth_mode=api_key` and a nonempty `key`, or `XAI_API_KEY`, respecting detected API-key disable/team/OIDC pins |
-| Antigravity | Native secure store; `~/.gemini/antigravity-cli/settings.json` | Windows Credential Manager; `%USERPROFILE%\.gemini\antigravity-cli\settings.json` | A populated `GEMINI_API_KEY` counts only with `modelProvider: "gemini"`. No verified settings-directory override. Wrapper `AGY_PATH` selects an executable, not a credential directory |
+| Antigravity | Native secure store; `~/.gemini/antigravity-cli/settings.json` | Windows Credential Manager; `%USERPROFILE%\.gemini\antigravity-cli\settings.json` | A populated `GEMINI_API_KEY` counts only with `modelProvider: "gemini"`. No verified settings-directory override |
 | Goose | `${XDG_CONFIG_HOME:-~/.config}/goose/config.yaml` on both macOS/Linux | `%APPDATA%\Block\goose\config\config.yaml` (roaming) | Absolute `GOOSE_PATH_ROOT` changes this to `<root>/config/config.yaml`; selected provider must have `enabled: true`, `configured: true`, and a model. `GOOSE_PROVIDER` overrides the selection |
 
 ### Deliberately unresolved cases
@@ -136,13 +136,18 @@ TOML/YAML/JSON reads are bounded; errors and credential values are not logged.
   layers, and per-model BYOK are not resolved. Finding a token for a different
   issuer is not proof that the selected configuration can use it. The check
   never calls `grok login` or its auth-manager/refresh functions.
-- **Antigravity:** The catalog's `google-antigravity-acp` **2.0.1** is a
-  third-party wrapper, not Google's own package. Its source was inspected
-  without running it; it delegates to `agy` (or `AGY_PATH`) and can download a
-  binary on first run. The separately installed Google CLI's version/help were
-  verified. Account keyring profiles, ADC/workforce identity, custom binaries,
-  and session-only `--settings` overrides remain unknown. A settings file alone
-  is not account sign-in evidence.
+- **Antigravity:** The catalog detects the official `agy` executable and the
+  runner uses its built-in `agy acp` server, not the legacy third-party
+  `google-antigravity-acp` npm wrapper. Version/help and an isolated-home ACP
+  initialize exchange were verified with **1.5.20**, without signing in or
+  sending a model prompt. The official installer places the Mac/Linux binary
+  in `~/.local/bin` (Windows: `%USERPROFILE%\AppData\Local\agy\bin`);
+  the App searches these default locations without requiring a shell PATH entry.
+  ACP selects the model through session configuration, supports extra
+  directories with `--add-dir`, and keeps permission requests enabled unless
+  the agent has full access. Account keyring profiles, ADC/workforce identity,
+  custom binaries, and session-only settings overrides remain unknown. A
+  settings file alone is not account sign-in evidence.
 - **Goose:** A selected, explicitly configured provider is configuration
   evidence, including local providers that need no key. This does not decrypt
   or validate its secret. Older flat-key configs, a keyring item alone,
@@ -152,15 +157,16 @@ TOML/YAML/JSON reads are bounded; errors and credential values are not logged.
 
 ### Windows path audit
 
-The current catalog has 15 CLIs. The rows below distinguish possible path
-misses from opaque authentication; **unknown does not mean signed out**. The
-24-hour local-success fallback described above applies to all of them.
+The current catalog covers all 19 CLIs in the new-session picker. The rows
+below distinguish possible path misses from opaque authentication;
+**unknown does not mean signed out**. The 24-hour local-success fallback described above applies to all of them.
 
 | CLI | Windows path risk / current behavior |
 | --- | --- |
 | Claude | Existing home credential/settings and directory probes; macOS keychain lookup is platform-only. Unrecognized Windows credential arrangements can still yield signed out in that existing detector. This audit did not replace it. |
 | Codex | Uses the resolved CLI's `login status` and `CODEX_HOME` handling, rather than guessing `%APPDATA%`. Provider configurations can remain unknown. |
 | Gemini | Existing home-based `.gemini` probe; custom homes/ambient API credentials can be missed. This audit leaves that existing detector unchanged. |
+| Cursor / Kiro / Pi | Included in the inventory; unverified account stores remain unknown. Official installation commands are available. |
 | OpenCode | Existing `%USERPROFILE%\.local\share\opencode\auth.json` probe; an `XDG_DATA_HOME` override can be missed. Existing detector unchanged. |
 | CodeBuddy | Fixed: platform auth is under home-based `AppData\Local\CodeBuddyExtension`, not roaming `%APPDATA%`; auth-file override supported. |
 | Qoder | Fixed: home `.qoder`, not `%APPDATA%`; `QODER_CONFIG_DIR` supported. |
@@ -182,3 +188,60 @@ Sources: [Kimi configuration](https://github.com/MoonshotAI/kimi-code/blob/main/
 [Grok login storage](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-login/src/storage.rs),
 [Antigravity authentication](https://antigravity.google/docs/install?tab=cli),
 [Goose configuration](https://block.github.io/goose/docs/guides/config-files/).
+
+## Installation and command audit
+
+All 19 new-session CLIs were installed and checked on macOS with version/help
+commands. Missing tools used official distributions in user-owned directories;
+no login or model request was made. This checks executable discovery and CLI
+entry points, not authenticated task execution or Windows installations.
+
+| CLI | Checked version | Executable |
+| --- | --- | --- |
+| Claude Code | 2.1.314 | `claude` |
+| Codex | 0.166.0 | `codex` |
+| Gemini CLI | 0.71.1 | `gemini` |
+| Cursor | 2026.10.01-e373342 | `cursor-agent` / `agent` |
+| Kiro | 2.37.1 | `kiro-cli` |
+| Pi | 1.7.0 | `pi` |
+| OpenCode | 1.19.6 | `opencode` |
+| Qoder CLI | 1.1.101 | `qodercli` / `qoder` |
+| Qwen Code | 0.29.0 | `qwen` |
+| Kimi Code | 2.8.1 | `kimi` |
+| Goose | 1.61.1 | `goose` |
+| GitHub Copilot | 1.0.117 | `copilot` |
+| Auggie | 1.2.3 | `auggie` |
+| CodeBuddy Code | 2.187.0 | `codebuddy` |
+| Kilo Code | 7.8.40 | `kilo` |
+| Cline | 3.0.76 | `cline` |
+| Grok Build | 1.0.92 | `grok` |
+| Antigravity | 1.5.20 | `agy` |
+| AtomCode | 5.2.9 | `atomcode` |
+
+Discovery includes the official OpenCode `~/.opencode/bin` directory and Cursor
+aliases, even without a login-shell PATH. Runner resolution uses the same
+executable aliases and native directories. Qoder's newer native `qoder` name
+is accepted alongside `qodercli`. Installation and account state remain separate;
+an opaque sign-in store is **Installed**, not **Not installed**.
+
+Kiro now starts its native `kiro-cli acp` server, without the community gateway.
+It pins the V2 engine to preserve `--model` semantics across CLI 2.x and 3.x;
+only full access passes `--trust-all-tools`. Existing explicit `runner.template`
+configurations retain the old gateway template. Native Kiro and Antigravity
+answered isolated ACP `initialize` requests successfully, as did the other
+13 stdio ACP presets. Qoder accepts `--acp` although it hides that flag from
+its main help. CodeBuddy's HTTP transport was not part of this stdio probe.
+Model selection and
+live task execution still require the user's own account and were not tested.
+
+Version extraction prefers the actual version line over trailing update hints
+(Copilot) or commit/build metadata (Auggie). Regression tests cover the inventory
+against the machine's spawnable CLI list, official native directories, command
+aliases, explicit overrides, version formats, and native ACP permission flags.
+
+References: [Antigravity ACP](https://antigravity.google/docs/cli/acp/),
+[Kiro ACP](https://kiro.dev/docs/cli/acp/),
+[Cursor installation](https://cursor.com/docs/cli/installation),
+[OpenCode installation](https://opencode.ai/docs/),
+[Qoder installation](https://docs.qoder.com/cli/installation), and
+[Pi installation](https://pi.dev/).

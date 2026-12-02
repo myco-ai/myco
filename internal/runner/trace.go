@@ -94,7 +94,7 @@ func (t *tracer) add(ev harness.Event) {
 	}
 	if t.mode == TraceSummary {
 		ev.Input, ev.Output = "", ""
-		if ev.Kind == "thinking" || ev.Kind == "text" {
+		if ev.Kind == "thinking" || ev.Kind == "text" || ev.Kind == "status" {
 			ev.Text = ""
 		}
 	}

@@ -19,7 +19,9 @@ public struct RunWindows: Sendable, Hashable {
         /// Its own steps show up to here: my next message.
         public var until: Date?
         /// The earlier tasks still open whose steps show here, from `since`
-        /// (when this one was sent) to `borrowedUntil` (my next message).
+        /// (when this one was sent) to `borrowedUntil` (my next message, or
+        /// this one's answer if that came first: after it, what they do
+        /// goes on in the chat, in time, not above this answer).
         public var lenders: [String] = []
         public var since: Date?
         public var borrowedUntil: Date?
@@ -38,8 +40,9 @@ public struct RunWindows: Sendable, Hashable {
     ///     (other messages came between): the steps since go on under it,
     ///     as the desktop app's steer windows.
     ///   - answered: the tasks it has replied to.
+    ///   - answeredAt: when it replied to each, where known.
     ///   - reported: the tasks it has sent an update on.
-    public init(tasks: [Message], additions: [Message] = [], answered: Set<String>, reported: Set<String>) {
+    public init(tasks: [Message], additions: [Message] = [], answered: Set<String>, answeredAt: [String: Date] = [:], reported: Set<String>) {
         let mine = (tasks + additions).sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         for (i, task) in mine.enumerated() {
             // (only tasks lend their steps: an addition has none of its own)
@@ -51,7 +54,10 @@ public struct RunWindows: Sendable, Hashable {
             var window = windows[task.id] ?? Window()
             window.lenders = earlier.map(\.id)
             window.since = task.createdAt
-            window.borrowedUntil = i + 1 < mine.count ? mine[i + 1].createdAt : nil
+            let next = i + 1 < mine.count ? mine[i + 1].createdAt : nil
+            // (an addition's run ends with the answer to its task)
+            let answer = answeredAt[task.type == "steer" ? (task.replyTo ?? task.id) : task.id]
+            window.borrowedUntil = [next, answer].compactMap { $0 }.min()
             window.carrying = taken ? nil : Self.title(of: last)
             windows[task.id] = window
             for id in window.lenders where windows[id]?.until == nil {
@@ -100,12 +106,21 @@ public struct RunWindows: Sendable, Hashable {
     /// The task under which something filed under `taskID` at a time
     /// shows: that task, or my later message that had been taken up by then.
     public func home(of taskID: String, at: Date) -> String {
+        run(of: taskID, at: at) ?? taskID
+    }
+
+    /// The run that shows something filed under `taskID` at a time: its
+    /// own up to my next message, then my later message's while that one
+    /// is not answered. Nil when no run shows it any more (the later one
+    /// was answered first): it goes in the chat, in time. The desktop
+    /// app's `drawnInRun`.
+    public func run(of taskID: String, at: Date) -> String? {
         guard let until = windows[taskID]?.until, at >= until else { return taskID }
         let takers = windows.filter { _, window in
             guard window.lenders.contains(taskID), let since = window.since, at >= since else { return false }
             return window.borrowedUntil.map { at < $0 } ?? true
         }
-        return takers.max { ($0.value.since ?? .distantPast) < ($1.value.since ?? .distantPast) }?.key ?? taskID
+        return takers.max { ($0.value.since ?? .distantPast) < ($1.value.since ?? .distantPast) }?.key
     }
 
     private func borrowed(by taskID: String, traces: [String: [TraceEvent]], until: Date? = nil) -> [TraceEvent] {

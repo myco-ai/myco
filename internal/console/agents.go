@@ -54,18 +54,24 @@ var agentCLIs = []agentCLI{
 		npm: "npm install -g @anthropic-ai/claude-code", login: "claude"},
 	{cli: "codex", name: "Codex", binary: "codex", npm: "npm install -g @openai/codex", login: "codex login"},
 	{cli: "gemini", name: "Gemini CLI", binary: "gemini", npm: "npm install -g @google/gemini-cli", login: "gemini"},
+	{cli: "cursor", name: "Cursor", binary: "cursor-agent",
+		install: "curl -fsSL https://cursor.com/install | bash", installWin: "irm 'https://cursor.com/install?win32=true' | iex", login: "cursor-agent login"},
+	{cli: "kiro", name: "Kiro", binary: "kiro-cli",
+		install: "curl -fsSL https://cli.kiro.dev/install | bash", installWin: "irm https://cli.kiro.dev/install.ps1 | iex", login: "kiro-cli login"},
+	{cli: "pi", name: "Pi", binary: "pi", npm: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", login: "pi"},
 	{cli: "opencode", name: "opencode", binary: "opencode",
 		install: "curl -fsSL https://opencode.ai/install | bash", npm: "npm install -g opencode-ai", login: "opencode auth login"},
 	{cli: "qoder", name: "Qoder CLI", binary: "qodercli", npm: "npm install -g @qoder-ai/qodercli", login: "qodercli"},
 	{cli: "qwen", name: "Qwen Code", binary: "qwen", npm: "npm install -g @qwen-code/qwen-code", login: "qwen"},
 	{cli: "kimi", name: "Kimi Code", binary: "kimi", npm: "npm install -g @moonshot-ai/kimi-code", login: "kimi"},
 	{cli: "copilot", name: "GitHub Copilot", binary: "copilot", npm: "npm install -g @github/copilot", login: "copilot"},
-	{cli: "auggie", name: "Auggie", binary: "auggie", npm: "npm install -g @augmentcode/auggie", login: "auggie"},
+	{cli: "auggie", name: "Auggie", binary: "auggie", npm: "npm install -g @augmentcode/auggie", login: "auggie auth login"},
 	{cli: "codebuddy", name: "CodeBuddy Code", binary: "codebuddy", npm: "npm install -g @tencent-ai/codebuddy-code", login: "codebuddy"},
 	{cli: "kilo", name: "Kilo Code", binary: "kilo", npm: "npm install -g @kilocode/cli", login: "kilo"},
 	{cli: "cline", name: "Cline", binary: "cline", npm: "npm install -g cline", login: "cline"},
 	{cli: "grok", name: "Grok", binary: "grok", npm: "npm install -g @xai-official/grok", login: "grok"},
-	{cli: "antigravity", name: "Antigravity", binary: "google-antigravity-acp", npm: "npm install -g google-antigravity-acp", login: "agy"},
+	{cli: "antigravity", name: "Antigravity", binary: "agy",
+		install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", installWin: "irm https://antigravity.google/cli/install.ps1 | iex", login: "agy"},
 	{cli: "atomcode", name: "AtomCode", binary: "atomcode", npm: "npm install -g @atomgit.com/atomcode", login: "atomcode"},
 	{cli: "goose", name: "goose", binary: "goose", install: "curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash", login: "goose configure"},
 }
@@ -125,6 +131,11 @@ func (l *Local) localAgent(ctx context.Context, a agentCLI) LocalAgent {
 	}
 	if a.cli == "codebuddy" && filepath.IsAbs(la.Path) {
 		la.Login = bundledAgentLogin(la.Path)
+	} else if len(harness.AgentBinaryNames(a.binary)) > 1 {
+		// An alias-only install must also use that executable for sign-in.
+		if suffix, ok := strings.CutPrefix(a.login, a.binary); ok {
+			la.Login = bundledAgentLogin(la.Path) + suffix
+		}
 	}
 	la.Version = l.version(ctx, la.Path)
 	la.State = l.signedIn(ctx, a.cli, la.Path)
@@ -184,6 +195,15 @@ func (l *Local) version(ctx context.Context, path string) string {
 // findAgent looks for an agent CLI on PATH, in the login shell's PATH and
 // in the places installers put them.
 func (l *Local) findAgent(binary string) string {
+	for _, name := range harness.AgentBinaryNames(binary) {
+		if p := l.findAgentNamed(name); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+func (l *Local) findAgentNamed(binary string) string {
 	var dirs []string
 	if sp := l.loginShellPath(); sp != "" {
 		dirs = append(dirs, filepath.SplitList(sp)...)
@@ -224,10 +244,9 @@ func (l *Local) runAgent(ctx context.Context, bin string, args ...string) ([]byt
 	return run(ctx, l.env(), bin, args...)
 }
 
-// versionLine is the version a CLI printed: its last non-empty line, short.
+// Prefer the version over trailing update hints or build metadata.
 func versionLine(out []byte) string {
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	v := strings.TrimSpace(lines[len(lines)-1])
+	v := harness.VersionLine(out)
 	if len(v) > 60 {
 		v = v[:60]
 	}

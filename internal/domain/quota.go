@@ -13,6 +13,12 @@ type QuotaRepository interface {
 	GetQuota(context.Context, string, string, string, string) (*Quota, error)
 }
 
+var regexpAccountHash = regexp.MustCompile(`^qa_[a-f0-9]{64}$`)
+
+type AccountQuotaRepository interface {
+	GetAccountQuota(context.Context, string, *Agent) (*Quota, error)
+}
+
 var quotaRef = regexp.MustCompile(`^qp_[a-f0-9]{64}$`)
 
 func (q *Quota) Validate() error {
@@ -32,7 +38,7 @@ func (q *Quota) Validate() error {
 			return Errf(CodeInvalidArgument, "invalid quota profile reference")
 		}
 		switch q.Provider {
-		case "codex", "claude", "opencode_go", "minimax", "unknown":
+		case "codex", "claude", "opencode_go", "minimax", "glm", "kimi", "openrouter", "unknown":
 		default:
 			return Errf(CodeInvalidArgument, "invalid quota provider")
 		}
@@ -46,6 +52,25 @@ func (q *Quota) Validate() error {
 		}
 	}
 	for _, w := range q.Windows {
+		if b := w.Balance; b != nil {
+			valid := b.Currency == "USD" && w.DurationSec == 0 && w.ResetsAt == nil
+			if b.Unlimited {
+				valid = valid && b.Limit == nil && b.Remaining == nil && w.Used == 0
+			} else {
+				valid = valid && b.Limit != nil && b.Remaining != nil
+				if valid {
+					valid = !math.IsNaN(*b.Limit) && !math.IsInf(*b.Limit, 0) && *b.Limit >= 0 && !math.IsNaN(*b.Remaining) && !math.IsInf(*b.Remaining, 0) && *b.Remaining >= 0 && *b.Remaining <= *b.Limit
+					expected := 1.0
+					if *b.Limit > 0 {
+						expected = 1 - *b.Remaining / *b.Limit
+					}
+					valid = valid && math.Abs(w.Used-expected) <= 1e-9
+				}
+			}
+			if !valid {
+				return Errf(CodeInvalidArgument, "invalid quota balance")
+			}
+		}
 		if math.IsNaN(w.Used) || math.IsInf(w.Used, 0) || w.Used < 0 || w.Used > 1 || w.DurationSec < 0 || len(w.Name) > 80 || len(w.Label) > 80 || len(w.ModelScope) > 80 || len(w.Status) > 80 || strings.ContainsAny(w.Name+w.Label+w.ModelScope+w.Status, "\r\n\x00") {
 			return Errf(CodeInvalidArgument, "invalid quota window")
 		}

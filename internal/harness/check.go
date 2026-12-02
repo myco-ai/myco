@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -35,10 +36,22 @@ func CheckBinary(ctx context.Context, binary string, versionArgs ...string) Chec
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, path, versionArgs...).CombinedOutput()
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	c.Version = strings.TrimSpace(lines[len(lines)-1])
+	c.Version = VersionLine(out)
 	if err != nil {
 		c.Error = "version check failed: " + err.Error()
 	}
 	return c
+}
+
+var cliVersionLine = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9 ._-]* )?[vV]?[0-9]+\.[0-9]+\.[0-9]+`)
+
+// VersionLine prefers the version over trailing update hints or build metadata.
+func VersionLine(out []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for _, line := range lines {
+		if line = strings.TrimSpace(line); cliVersionLine.MatchString(line) {
+			return line
+		}
+	}
+	return strings.TrimSpace(lines[len(lines)-1])
 }

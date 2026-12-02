@@ -139,6 +139,10 @@ func lineEvents(line []byte) []harness.Event {
 				out = append(out, harness.Event{Kind: "tool_result", ID: c.ToolUseID, Output: resultText(c.Content), Failed: c.IsError})
 			}
 		}
+	case "system":
+		if ev, ok := taskEvent(line); ok {
+			out = append(out, ev)
+		}
 	case "rate_limit_event":
 		if q := l.RateLimitInfo.quota(); q != nil {
 			out = append(out, harness.Event{Kind: "quota", Quota: q})
@@ -330,4 +334,63 @@ func TranscriptPath(sessionID string) string {
 		}
 	}
 	return ""
+}
+
+// taskEvent reads a background task's start, progress or end (system lines
+// task_started, task_progress, task_updated, task_notification): a helper
+// agent or a command the agent left running. While one runs the agent may
+// say nothing for minutes; with these the app can say what it waits for.
+// A progress line without a summary says nothing new and is left out.
+func taskEvent(line []byte) (harness.Event, bool) {
+	var t struct {
+		Subtype     string `json:"subtype"`
+		TaskID      string `json:"task_id"`
+		Description string `json:"description"`
+		TaskType    string `json:"task_type"`
+		Status      string `json:"status"`
+		Summary     string `json:"summary"`
+		Patch       struct {
+			Status      string `json:"status"`
+			Description string `json:"description"`
+		} `json:"patch"`
+	}
+	if json.Unmarshal(line, &t) != nil || t.TaskID == "" {
+		return harness.Event{}, false
+	}
+	ev := harness.Event{Kind: "task", ID: t.TaskID, Tool: t.TaskType, Input: t.Description}
+	switch t.Subtype {
+	case "task_started":
+		ev.Status = "running"
+	case "task_progress":
+		if strings.TrimSpace(t.Summary) == "" {
+			return harness.Event{}, false
+		}
+		ev.Status, ev.Output = "running", t.Summary
+	case "task_notification":
+		ev.Status, ev.Output = taskEnd(t.Status), t.Summary
+	case "task_updated":
+		if t.Patch.Status == "" || taskEnd(t.Patch.Status) == "running" {
+			return harness.Event{}, false
+		}
+		ev.Status = taskEnd(t.Patch.Status)
+		if ev.Input == "" {
+			ev.Input = t.Patch.Description
+		}
+	default:
+		return harness.Event{}, false
+	}
+	return ev, true
+}
+
+// taskEnd names how a task stands: running, completed, failed or stopped.
+func taskEnd(status string) string {
+	switch status {
+	case "completed", "failed":
+		return status
+	case "stopped", "killed", "cancelled", "canceled":
+		return "stopped"
+	case "error":
+		return "failed"
+	}
+	return "running"
 }

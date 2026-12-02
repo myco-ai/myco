@@ -99,8 +99,9 @@ def ancestor(a, b):
 
 def compatible(sha):
     workflow = git('show', f'{sha}:.github/workflows/release.yml')
-    # Never dispatch an old workflow that predates Environment isolation.
-    return '# actions-release-v1' in workflow
+    # New plans must retain Environment isolation and the required Android
+    # artifact. Already-frozen older runs keep their own workflow snapshot.
+    return '# actions-release-v1' in workflow and '# android-release-v1:' in workflow
 
 
 def environment_policy(api):

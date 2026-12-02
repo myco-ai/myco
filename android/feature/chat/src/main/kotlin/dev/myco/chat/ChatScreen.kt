@@ -251,17 +251,20 @@ fun ChatScreen(
                     }
                     if (
                         open?.status == "acked" &&
-                            !ConversationRules.paused(state.traces[open.id].orEmpty())
+                            (!ConversationRules.paused(state.traces[open.id].orEmpty()) ||
+                                ConversationRules.hubSaysStale(open, state, System.currentTimeMillis()))
                     )
                         item("working") {
+                            val stuck = ConversationRules.possiblyStuck(open, state, System.currentTimeMillis())
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(vertical = 4.dp),
                             ) {
-                                Mushroom(controller.agent, Modifier.size(28.dp), working = true)
+                                Mushroom(controller.agent, Modifier.size(28.dp), working = !stuck)
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    words("正在处理", "Working"),
+                                    if (stuck) words("长时间没动静，可能卡住了", "No activity for a while; it may be stuck")
+                                    else words("正在处理", "Working"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -435,6 +438,12 @@ fun ChatScreen(
                         IconButton(onClick = { picker.launch(arrayOf("*/*")) }) {
                             Icon(Icons.Outlined.Add, words("添加照片或文件", "Add photos or files"))
                         }
+                        VoiceInputButton(
+                            draft = { controller.state.value.draft },
+                            write = controller::setDraft,
+                            report = { scope.launch { snackbar.showSnackbar(it) } },
+                            enabled = !state.sending,
+                        )
                         Spacer(Modifier.weight(1f))
                         if (action == ComposerAction.Steer && state.draft.isNotBlank())
                             TextButton(

@@ -10,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/myco-ai/myco/internal/console"
+	"github.com/myco-ai/myco/internal/harness/machinenode"
 )
 
 // fakeAgents makes a home with the given agent CLIs installed in ~/bin and a
@@ -44,6 +46,49 @@ func byCLI(as []console.LocalAgent) map[string]console.LocalAgent {
 		m[a.CLI] = a
 	}
 	return m
+}
+
+// The machine's session picker must not offer CLIs that its inventory omits.
+func TestLocalAgentCatalogCoversSpawnableCLIs(t *testing.T) {
+	l, _ := fakeAgents(t, nil, func(string, ...string) ([]byte, error) { return nil, errors.New("not installed") })
+	got := byCLI(l.LocalAgents(context.Background()))
+	for _, cli := range machinenode.SpawnableCLIs {
+		a, ok := got[cli]
+		if !ok || a.Install == "" || a.Login == "" || a.State != "missing" {
+			t.Errorf("%s has no usable inventory entry: %+v", cli, a)
+		}
+	}
+}
+
+func TestOfficialCLIPathsAndAliases(t *testing.T) {
+	for _, tc := range []struct{ cli, dir, binary string }{
+		{"opencode", ".opencode/bin", "opencode"},
+		{"cursor", ".cursor/bin", "agent"},
+		{"qoder", ".local/bin", "qoder"},
+		{"kiro", ".local/bin", "kiro-cli"},
+		{"pi", ".local/bin", "pi"},
+	} {
+		t.Run(tc.cli, func(t *testing.T) {
+			l, home := fakeAgents(t, nil, func(_ string, args ...string) ([]byte, error) {
+				if len(args) == 1 && args[0] == "--version" {
+					return []byte("1.2.3"), nil
+				}
+				return nil, errors.New("unexpected probe")
+			})
+			bin := filepath.Join(home, filepath.FromSlash(tc.dir), tc.binary)
+			l.Dirs = append(l.Dirs, filepath.Join(home, ".local", "bin"))
+			if err := os.MkdirAll(filepath.Dir(bin), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(bin, []byte("fixture executable"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			a := byCLI(l.LocalAgents(context.Background()))[tc.cli]
+			if a.State == "missing" || a.Path != bin || a.Version != "1.2.3" {
+				t.Fatalf("native install not detected: %+v", a)
+			}
+		})
+	}
 }
 
 func TestLocalAgents(t *testing.T) {
@@ -228,5 +273,58 @@ func TestWorkBuddyBundleFallback(t *testing.T) {
 	}
 	if got := byCLI(l.LocalAgents(context.Background()))["codebuddy"]; got.Path == bundled {
 		t.Fatal("bundle shadowed PATH")
+	}
+}
+
+// Installing the official CLI must be sufficient; a community wrapper is not
+// evidence that the official program is installed or signed in.
+func TestAntigravityOfficialCLI(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "")
+	for _, installed := range []string{"agy", "google-antigravity-acp", "windows-native"} {
+		t.Run(installed, func(t *testing.T) {
+			if installed == "windows-native" && runtime.GOOS != "windows" {
+				t.Skip("Windows installer location")
+			}
+			home := t.TempDir()
+			bin := filepath.Join(home, ".local", "bin")
+			name := installed
+			if installed == "windows-native" {
+				bin = filepath.Join(home, "AppData", "Local", "agy", "bin")
+				name = "agy"
+			}
+			if runtime.GOOS == "windows" {
+				name += ".exe"
+			}
+			if err := os.MkdirAll(bin, 0755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(bin, name)
+			if err := os.WriteFile(path, []byte("fixture executable"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			l := &console.Local{Home: home, Dirs: []string{filepath.Join(home, ".local", "bin")}, BundledAgentPaths: func(string) []string { return nil },
+				LookPath: func(string) (string, error) { return "", errors.New("not on PATH") },
+				Run: func(_ context.Context, _ []string, got string, args ...string) ([]byte, error) {
+					if got == path && len(args) == 1 && args[0] == "--version" {
+						return []byte("1.5.20\n"), nil
+					}
+					return nil, errors.New("unexpected probe")
+				}}
+			a := byCLI(l.LocalAgents(context.Background()))["antigravity"]
+			if installed != "google-antigravity-acp" {
+				if a.State != "unknown" || a.Path != path || a.Version != "1.5.20" {
+					t.Fatalf("official CLI: %+v", a)
+				}
+			} else if a.State != "missing" {
+				t.Fatalf("wrapper alone must not count: %+v", a)
+			}
+			script := "https://antigravity.google/cli/install.sh"
+			if runtime.GOOS == "windows" {
+				script = "https://antigravity.google/cli/install.ps1"
+			}
+			if a.Needs != "" || a.InstallMirror != "" || a.Login != "agy" || !strings.Contains(a.Install, script) {
+				t.Fatalf("official commands: %+v", a)
+			}
+		})
 	}
 }

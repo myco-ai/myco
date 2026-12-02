@@ -753,8 +753,14 @@ type WorkflowRun struct {
 // RunState is the engine's bookkeeping: how often each edge was taken, and
 // which steps have arrived at each join.
 type RunState struct {
-	Edges map[string]int      `json:"edges,omitempty"`
-	Joins map[string][]string `json:"joins,omitempty"`
+	// StatusTracked distinguishes persisted blocking facts from legacy runs.
+	StatusTracked bool `json:"status_tracked,omitempty"`
+	// Blocked remembers terminal failures and work cancelled by a run ending.
+	// Handled error routes do not add a blocker. Manual retry replaces only
+	// the facts within its graph scope.
+	Blocked map[string]string   `json:"blocked,omitempty"`
+	Edges   map[string]int      `json:"edges,omitempty"`
+	Joins   map[string][]string `json:"joins,omitempty"`
 	// JoinIn is what each step that arrived at a join carried, by step.
 	JoinIn map[string]map[string]any `json:"join_in,omitempty"`
 }

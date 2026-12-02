@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 )
 
 // Name is the registry key.
@@ -48,7 +50,14 @@ func inheritedSessionEnv(environ []string) []string {
 }
 
 type claude struct {
-	opts harness.Options
+	opts               harness.Options
+	mu                 sync.Mutex
+	live               map[string]*liveProcess
+	gates              map[string]*liveGate
+	closed             bool
+	prepareIdleTimeout time.Duration
+	lifetime           context.Context
+	cancel             context.CancelFunc
 	*harness.TranscriptFinder
 }
 
@@ -57,13 +66,16 @@ func New(opts harness.Options) (harness.Harness, error) {
 	if opts.Binary == "" {
 		opts.Binary = "claude"
 	}
-	return &claude{opts: opts, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
+	lifetime, cancel := context.WithCancel(context.Background())
+	return &claude{lifetime: lifetime, cancel: cancel, opts: opts, live: map[string]*liveProcess{}, gates: map[string]*liveGate{}, prepareIdleTimeout: 2 * time.Minute, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
 }
 
 // transcriptPatterns: ~/.claude/projects/<project>/<session>.jsonl
 func transcriptPatterns(id string) []string {
 	return []string{filepath.Join(harness.HomeDir("CLAUDE_CONFIG_DIR", ".claude"), "projects", "*", id+".jsonl")}
 }
+
+func (*claude) UnifiedMCP() {}
 
 func (c *claude) Name() string { return Name }
 
@@ -159,12 +171,13 @@ func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...
 
 // event is the subset of `--output-format stream-json` events we use.
 type event struct {
-	Type      string `json:"type"`
-	Subtype   string `json:"subtype"`
-	SessionID string `json:"session_id"`
-	Result    string `json:"result"`
-	IsError   bool   `json:"is_error"`
-	Message   struct {
+	Type         string  `json:"type"`
+	Subtype      string  `json:"subtype"`
+	SessionID    string  `json:"session_id"`
+	Result       string  `json:"result"`
+	IsError      bool    `json:"is_error"`
+	TotalCostUSD float64 `json:"total_cost_usd"`
+	Message      struct {
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
@@ -172,7 +185,42 @@ type event struct {
 	} `json:"message"`
 }
 
-func (c *claude) Run(ctx context.Context, req harness.Request) (harness.Result, error) {
+func (c *claude) Run(ctx context.Context, req harness.Request) (result harness.Result, runError error) {
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	if closed {
+		return harness.Result{}, errLiveClosed
+	}
+	req, scrub := harness.PrivateMCP(req)
+	defer scrub(&result, &runError)
+	if !req.Fork && len(c.opts.Args) == 0 {
+		res, dispatched, err := c.runLive(ctx, req)
+		if dispatched || err == nil || ctx.Err() != nil || errors.Is(err, harness.ErrSessionBusy) || errors.Is(err, errLiveClosed) {
+			return res, err
+		}
+	}
+	c.mu.Lock()
+	closed = c.closed
+	c.mu.Unlock()
+	if closed {
+		return harness.Result{}, errLiveClosed
+	}
+	return c.runOnce(ctx, req)
+}
+
+func (c *claude) process(req harness.Request, streaming bool) (proc harness.Process, clean func(), err error) {
+	var cleanups []func()
+	clean = func() {
+		for _, f := range cleanups {
+			f()
+		}
+	}
+	defer func() {
+		if err != nil {
+			clean()
+		}
+	}()
 	// Prompt goes through stdin (no argv limits, no flag injection).
 	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
 	if req.SessionID != "" {
@@ -195,12 +243,17 @@ func (c *claude) Run(ctx context.Context, req harness.Request) (harness.Result, 
 	if req.MCPTools && req.AccessOr(c.opts.Access) != harness.AccessFull {
 		allowed = append(allowed, mcpAllowRules(req.Workdir, req.Env)...)
 	}
+	if req.AccessOr(c.opts.Access) != harness.AccessReadonly {
+		for _, server := range req.MCP {
+			allowed = append(allowed, "mcp__"+toolName(server.Definition.Name))
+		}
+	}
 	args = append(args, "--allowedTools")
 	args = append(args, allowed...)
 	for _, d := range req.ExtraDirs {
 		args = append(args, "--add-dir", d)
 	}
-	if req.OnEvent != nil {
+	if streaming || req.OnEvent != nil {
 		// Text and thinking as they are written, for the live view.
 		args = append(args, "--include-partial-messages")
 	}
@@ -208,18 +261,56 @@ func (c *claude) Run(ctx context.Context, req harness.Request) (harness.Result, 
 	if req.Provider != nil {
 		file, err := providerSettingsFile(req.Provider, configDir(req.Env), append(os.Environ(), req.Env...)...)
 		if err != nil {
-			return harness.Result{}, err
+			return proc, clean, err
 		}
-		defer os.Remove(file)
+		cleanups = append(cleanups, func() { _ = os.Remove(file) })
 		args = append(args, "--settings", file)
 	}
-	proc := harness.Process{
+	if len(req.MCP) > 0 {
+		file, cleanMCP, e := mcp.ClaudeFile(req.MCP)
+		if e != nil {
+			return proc, clean, e
+		}
+		cleanups = append(cleanups, cleanMCP)
+		args = append(args, "--mcp-config", file)
+	}
+	proc = harness.Process{
 		Binary: c.opts.Binary, Args: args, Stdin: req.Prompt, Workdir: req.Workdir,
 		Env: req.Env, UnsetEnv: inheritedSessionEnv(os.Environ()),
 		// stream-json starts with its init event at once: nothing at all
 		// for minutes means it is stuck before the turn.
 		SilentStart: SilentStart,
 	}
+	if streaming {
+		proc.Args = append(proc.Args, "--input-format", "stream-json")
+	}
+	return proc, clean, nil
+}
+
+func (c *claude) runOnce(ctx context.Context, req harness.Request) (harness.Result, error) {
+	if req.SessionID != "" {
+		unlock, err := c.sessionGate(ctx, req.SessionID)
+		if err != nil {
+			return harness.Result{}, err
+		}
+		defer unlock()
+		c.mu.Lock()
+		old := c.live[req.SessionID]
+		busy := old != nil && old.users != 0
+		c.mu.Unlock()
+		if busy {
+			return harness.Result{}, harness.ErrSessionBusy
+		}
+		if old != nil && !c.dropLive(old) {
+			return harness.Result{}, harness.ErrSessionBusy
+		}
+	}
+
+	proc, clean, err := c.process(req, false)
+	if err != nil {
+		return harness.Result{}, err
+	}
+	defer clean()
 	if req.OnEvent != nil {
 		var live liveParser
 		proc.OnStdoutLine = func(line []byte) {
@@ -230,8 +321,12 @@ func (c *claude) Run(ctx context.Context, req harness.Request) (harness.Result, 
 	}
 	harness.ObserveProcess(&proc, req, Name)
 	out, runErr := harness.Exec(ctx, proc)
-	traceEvents("claude", out.Stdout)
-	res, final, ok := parseStream(out.Stdout)
+	return finish(req, out.Stdout, runErr)
+}
+
+func finish(req harness.Request, stdout string, runErr error) (harness.Result, error) {
+	traceEvents("claude", mcp.Redact(stdout, mcp.SecretValues(req.MCP)))
+	res, final, ok := parseStream(stdout)
 	if req.Fork && res.SessionID == req.SessionID && runErr == nil {
 		return res, fmt.Errorf("claude did not create a copy of session %s", req.SessionID)
 	}

@@ -4,11 +4,11 @@ import { appApi, isOldHub } from "@/appapi";
 import type { RunSettings, Runtime, RuntimeAccess, RuntimeModel } from "@/api";
 import type { AgentRow } from "@/app/types";
 import { accessLabel, agentKind, canManage, isCloud, isInbox, machineOfRow, machinesOfHub, modelSourceLabel, nodeName } from "@/app/nodes";
-import { ChevronDown, ChevronRight, Shield, ShieldOff, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, Shield, ShieldCheck, ShieldOff, TriangleAlert } from "lucide-react";
 import { hubAfter0194 } from "@/app/hubVersion";
 import { ConfirmDialog, ErrorText } from "@/app/dialogs";
 import { LocalShellAccess } from "@/app/LocalShellAccess";
-import { quotaHasNumbers, quotaLiveWindows, quotaSourceText, quotaSpent, quotaStaleNote, quotaStatusText, quotaTight, quotaWindowLabel, quotaWindowText } from "@/app/quota";
+import { quotaSharedNote, quotaHasNumbers, quotaLiveWindows, quotaSourceText, quotaSpent, quotaStaleNote, quotaStatusText, quotaTight, quotaUnreadable, quotaWindowLabel, quotaWindowText } from "@/app/quota";
 import { cn, timeAgo } from "@/lib/utils";
 import { L, E } from "@/lib/i18n";
 
@@ -428,7 +428,7 @@ export function modelShort(model?: string): string {
  * receives there, or runs in the cloud) decides itself: shown, and where it
  * is switched said. Nothing known, nothing shown.
  */
-export function RunPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Promise<void> }) {
+export function RunPill({ row, onRefresh, onAccess }: { row: AgentRow; onRefresh: () => Promise<void>; onAccess?: () => void }) {
   const ag = row.st.agent;
   const rt = ag.runtime;
   const cli = rt?.cli || ag.binding.harness || "";
@@ -446,8 +446,9 @@ export function RunPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Pr
   // In its own session and not said yet: shown as unknown, and how it comes to be known.
   const unknown = !model && !editable && (isInbox(ag) || isCloud(ag));
   if (agentKind(ag) !== "agent" || (!model && !editable && !unknown)) return null;
-  const label = unknown ? L("模型未知", "Model unknown")
-    : [modelName(model, rt) || L("默认模型", "Default model"), effort ? effortLabel(effort) : ""].filter(Boolean).join(" · ");
+  const name = unknown ? L("模型未知", "Model unknown") : modelName(model, rt) || L("默认模型", "Default model");
+  const effortText = !unknown && effort ? effortLabel(effort) : "";
+  const label = [name, effortText].filter(Boolean).join(" · ");
   const save = async (next: { model: string; effort: string }) => {
     setBusy(true); setError(null);
     setOpen(false);
@@ -468,7 +469,9 @@ export function RunPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Pr
     <span className="run-pill-wrap">
       <button type="button" className={cn("run-pill", editable && "is-editable", pending && "is-pending", unknown && "is-unknown")} title={title} aria-label={title}
         aria-expanded={open} onClick={() => setOpen((o) => !o)} onMouseDown={(e) => e.preventDefault()}>
-        <span className="run-pill-text">{label}</span>
+        {/* (the model's name whole; its effort beside it gives way first) */}
+        <span className="run-pill-text">{name}</span>
+        {effortText && <span className="run-pill-effort">{`\u00a0· ${effortText}`}</span>}
         {editable && <ChevronDown className="run-pill-chev" aria-hidden />}
       </button>
       {open && (
@@ -515,12 +518,30 @@ export function RunPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Pr
                   : L("只有管理它的人能在这里切换。", "Only those who manage it can switch it here.")}
               </p>
             )}
+            {onAccess && runner && rt && (
+              <>
+                <div className="run-pill-group">{L("权限", "Access")}</div>
+                <button type="button" role="menuitem" className="run-pill-item run-pill-more" data-testid="run-pill-access"
+                  onClick={() => { setOpen(false); onAccess(); }}>
+                  <span>{accessText(rs?.access || "", rt.access)}</span>
+                  <ChevronRight className="run-pill-chev" aria-hidden />
+                </button>
+              </>
+            )}
             <ErrorText error={error} />
           </div>
         </>
       )}
     </span>
   );
+}
+
+/** "工作区权限（跟随电脑设置）": the access an agent runs with, and whether it
+ *  is its own choice or its computer's. */
+function accessText(chosen: RuntimeAccess | "", inUse?: string): string {
+  if (chosen) return accessLabel(chosen);
+  const used = inUse ? accessLabel(inUse as RuntimeAccess) : L("CLI 默认", "CLI default");
+  return L(E`${used}（跟随电脑设置）`, E`${used} (follows this computer)`);
 }
 
 const ACCESS_SAYS: Record<RuntimeAccess, [string, string]> = {
@@ -538,11 +559,21 @@ const ACCESS_SAYS: Record<RuntimeAccess, [string, string]> = {
  * with its CLI's own default, shown as such, and can be switched too: for
  * Codex that default is a sandbox without network, where myco itself fails.
  */
-export function AccessPill({ row, onRefresh }: { row: AgentRow; onRefresh: () => Promise<void> }) {
+export function AccessPill({ row, onRefresh, open: openProp, onOpenChange }: {
+  row: AgentRow; onRefresh: () => Promise<void>;
+  /** (opened from elsewhere too: the model menu's 权限 entry) */
+  open?: boolean; onOpenChange?: (open: boolean) => void;
+}) {
   const ag = row.st.agent;
   const rt = ag.runtime;
   const cli = rt?.cli || ag.binding.harness || "";
-  const [open, setOpen] = useState(false);
+  const [openOwn, setOpenOwn] = useState(false);
+  const open = openProp ?? openOwn;
+  const setOpen = (next: boolean | ((o: boolean) => boolean)) => {
+    const v = typeof next === "function" ? next(open) : next;
+    setOpenOwn(v);
+    onOpenChange?.(v);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [old, setOld] = useState(false);
@@ -591,12 +622,16 @@ export function AccessPill({ row, onRefresh }: { row: AgentRow; onRefresh: () =>
   };
   return (
     <span className="run-pill-wrap">
-      <button type="button" className={cn("run-pill", editable && "is-editable", pending && "is-pending", shown === "full" && "is-full")} title={title} aria-label={title}
+      {/* Nothing while it follows its computer (as t3code hides the default
+          mode; the model menu's 权限 entry opens this menu). Otherwise just
+          its icon: read-only an eye, full access amber; the words in its
+          title (and for screen readers). A computer that sets no level
+          (its CLI's default) still shows: for Codex that has no network. */}
+      {(chosen || !rt.access) && <button type="button" className={cn("run-pill is-icon", editable && "is-editable", pending && "is-pending", shown === "full" && "is-full", !shown && "is-default")} title={title} aria-label={title}
         aria-expanded={open} onClick={() => setOpen((o) => !o)} onMouseDown={(e) => e.preventDefault()} data-testid="access-pill">
-        {shown === "full" ? <ShieldOff className="run-pill-icon" aria-hidden /> : <Shield className="run-pill-icon" aria-hidden />}
-        <span className="run-pill-text">{label}</span>
-        {editable && <ChevronDown className="run-pill-chev" aria-hidden />}
-      </button>
+        {shown === "full" ? <ShieldOff className="run-pill-icon" aria-hidden /> : shown === "readonly" ? <Eye className="run-pill-icon" aria-hidden /> : shown === "workspace" ? <ShieldCheck className="run-pill-icon" aria-hidden /> : <Shield className="run-pill-icon" aria-hidden />}
+        <span className="app-sr-only">{label}</span>
+      </button>}
       {open && (
         <>
           <span className="run-pill-scrim" onClick={() => setOpen(false)} />
@@ -664,6 +699,7 @@ function QuotaRows({ quota, row, now }: { quota: NonNullable<Runtime["quota"]>; 
   const has = quotaHasNumbers(quota, now);
   const status = quotaStatusText(quota, now);
   const stale = quotaStaleNote(quota, now);
+  const unreadable = quotaUnreadable(quota);
   const source = quotaSourceText(quota, machinesOfHub(row.hub));
   const windows = has ? quotaLiveWindows(quota, now) : [];
   const main = windows.filter((w) => !w.model_scope);
@@ -683,10 +719,17 @@ function QuotaRows({ quota, row, now }: { quota: NonNullable<Runtime["quota"]>; 
           <span className="app-kv-value">{source}</span>
         </div>
       )}
+      {quotaSharedNote(quota, now) && <div className="app-quota-stale">{quotaSharedNote(quota, now)}</div>}
       {(status || !has) && (
         <div className={cn("app-quota-status", action && "is-action")} role="status">
           <TriangleAlert aria-hidden />
-          <span>{status || L("还没有额度数据", "No usage yet")}{has ? L("，下面是上次取到的。", "; below is the last read.") : L("，所以不显示数字。", ", so no numbers are shown.")}</span>
+          <span>
+            {has
+              ? <>{status || L("还没有额度数据", "No usage yet")}{L("，下面是上次取到的。", "; below is the last read.")}</>
+              : unreadable || action
+                ? <>{status || L("还没有额度数据", "No usage yet")}{L("，所以不显示数字。", ", so no numbers are shown.")}</>
+                : <>{L("额度未知", "Usage unknown")}{status ? L(E`：${status}`, E`: ${status}`) : ""}{L("，没有可显示的数字。", "; no numbers to show.")}</>}
+          </span>
         </div>
       )}
       {(main.length ? main : scoped).map(one)}

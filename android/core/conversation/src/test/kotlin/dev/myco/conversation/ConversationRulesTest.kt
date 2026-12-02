@@ -7,6 +7,20 @@ import org.junit.Test
 class ConversationRulesTest {
     private val me = "@console:person"
 
+    @Test
+    fun oldTaskOnlyLooksStuckAfterAFreshHubRead() {
+        val task = task().copy(updatedAt = "2026-11-22T00:00:00Z", activeAt = "2026-11-22T00:10:00Z")
+        val now = java.time.Instant.parse("2026-11-22T00:31:00Z").toEpochMilli()
+        assertTrue(ConversationRules.possiblyStuck(task, ConversationState(messages = listOf(task), observedAtMs = now), now))
+        assertFalse(ConversationRules.possiblyStuck(task, ConversationState(messages = listOf(task), observedAtMs = now - 120_000), now))
+        assertFalse(ConversationRules.possiblyStuck(task, ConversationState(messages = listOf(task), observedAtMs = now, stale = true), now))
+        val report = Message("progress", "agent", me, task.id, task.id, type = "progress", createdAt = "2026-11-22T00:30:00Z")
+        assertFalse(ConversationRules.possiblyStuck(task, ConversationState(messages = listOf(task, report), observedAtMs = now), now))
+        assertFalse(ConversationRules.possiblyStuck(task.copy(status = "done"), ConversationState(observedAtMs = now), now))
+        assertTrue(ConversationRules.possiblyStuck(task.copy(activeAt = "2026-11-22T00:30:00Z"),
+            ConversationState(observedAtMs = now, overviewAtMs = now, hubStaleTasks = setOf(task.id)), now))
+    }
+
     private fun task(
         id: String = "task",
         status: String = "acked",

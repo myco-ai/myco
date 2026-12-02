@@ -15,7 +15,7 @@ import (
 )
 
 var idFlag = Flag{Name: "id", Kind: String, Required: true, Env: "MYCO_MESSAGE_ID",
-	Help: "Message ID (defaults to $MYCO_MESSAGE_ID inside a runner)"}
+	Help: "Message ID (defaults to the current runner message)"}
 
 func messageCommands() *Command {
 	send := &Command{
@@ -156,11 +156,12 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 
 	reply := &Command{
 		Name:     "reply",
+		Long:     "Claude cloud sessions receive a quota_hint in JSON when their session quota is missing or over 30 minutes old.",
 		Summary:  "Answer a task (closes it)",
 		Mutating: true,
 		Examples: []string{
 			`myco message reply --id msg_abc123 --body "Done: PR #42 opened"`,
-			"myco message reply --body-file result.md   # inside a runner, --id defaults to $MYCO_MESSAGE_ID",
+			"myco message reply --body-file result.md   # inside a runner, --id defaults to the current runner message",
 			`myco message reply --body "审完了" --result result.json   # a workflow step's structured result`,
 			`myco message reply --body "Three tests pass." --ui tests.json   # tests.json: {"type":"TestResults","props":{"passed":3,"failed":0}}`,
 		},
@@ -217,7 +218,7 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 			if dry {
 				return e.dryRun(map[string]any{"action": "reply", "reply": m})
 			}
-			return e.p.Print(map[string]any{"reply": m}, func(w io.Writer) { fmt.Fprintf(w, "replied %s -> %s\n", m.ID, m.To) })
+			return e.p.Print(e.withQuotaHint(c, map[string]any{"reply": m}), func(w io.Writer) { fmt.Fprintf(w, "replied %s -> %s\n", m.ID, m.To) })
 		}),
 	}
 
@@ -229,7 +230,7 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 			"the app shows it in the empty input and Tab fills it in. They can change it or ignore it. Give none when there is no clear next step. " +
 			"Usually given with myco message reply --suggest; this sets it on its own (also while still working). An empty --text clears it.",
 		Examples: []string{
-			`myco message suggest --text "Also add the same check to the signup page"   # inside a runner, --id is $MYCO_MESSAGE_ID`,
+			`myco message suggest --text "Also add the same check to the signup page"   # inside a runner, --id is the current runner message`,
 			`myco message reply --body "Fixed the login page." --suggest "Run the full test suite"`,
 		},
 		Flags: []Flag{idFlag, {Name: "text", Kind: String, Help: "The suggested next message, in the sender's language: one short line, at most 80 characters (cut beyond)"}},
@@ -310,11 +311,15 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 
 	transition := func(verb, summary, example string) *Command {
 		flags := []Flag{idFlag}
+		long := ""
+		if verb == "done" {
+			long = "Claude cloud sessions receive a quota_hint in JSON when their session quota is missing or over 30 minutes old."
+		}
 		if verb == "hold" {
 			flags = append(flags, Flag{Name: "until", Kind: String, Help: "Task you sent to another agent; resume when it ends"})
 		}
 		return &Command{
-			Name: verb, Summary: summary, Mutating: true, Examples: []string{example}, Flags: flags,
+			Name: verb, Summary: summary, Long: long, Mutating: true, Examples: []string{example}, Flags: flags,
 			Run: handler(func(e *env) error {
 				if err := e.in.Require("id"); err != nil {
 					return err
@@ -372,7 +377,11 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 						}
 					})
 				}
-				return e.p.Print(map[string]any{"message": m}, func(w io.Writer) { fmt.Fprintf(w, "%s is now %s\n", m.ID, m.Status) })
+				out := map[string]any{"message": m}
+				if verb == "done" {
+					out = e.withQuotaHint(c, out)
+				}
+				return e.p.Print(out, func(w io.Writer) { fmt.Fprintf(w, "%s is now %s\n", m.ID, m.Status) })
 			}),
 		}
 	}
@@ -385,7 +394,7 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 wait) and in the thread, but is not woken up by it. Finish with myco message reply as usual. For a
 status everyone can see, use myco agent status set.`,
 		Examples: []string{
-			`myco message progress --body "tests pass; now updating the docs (2/3)"   # inside a runner, --id is $MYCO_MESSAGE_ID`,
+			`myco message progress --body "tests pass; now updating the docs (2/3)"   # inside a runner, --id is the current runner message`,
 			`myco message progress --id msg_abc123 --body "found the cause: a race in the lease check"`,
 			`myco message progress --body "the new home page so far" --attach home.png   # a screenshot shows in the app`,
 			`myco message progress --body "Updated the handler." --ui changes.json   # changes.json: {"type":"FileChange","props":{"path":"handler.go","status":"modified"}}`,
@@ -497,7 +506,7 @@ the question shows in their app as a card with the choices to click, or they can
 The task waits (held) until they answer. End your turn after asking: the answer comes back to
 this session as a new message, and you go on with the task and reply as usual.`,
 		Examples: []string{
-			`myco message ask --question "Which opening?" --option "Result first — show the finished cut" --option "Steps first"   # inside a runner, --id is $MYCO_MESSAGE_ID`,
+			`myco message ask --question "Which opening?" --option "Result first — show the finished cut" --option "Steps first"   # inside a runner, --id is the current runner message`,
 			`myco message ask --id msg_abc123 --question "Delete the old table now or after the migration?"`,
 			`myco message ask --question "Which layout?" --option "A" --option "B" --attach a.png --attach b.png`,
 		},
@@ -663,7 +672,9 @@ Claude Code (claude or claude-cloud) and 10m for other or unknown harnesses; use
 MYCO_WAIT_TIMEOUT or --timeout to override. Claude Code's background command limit is 2h,
 and its prompt cache lasts about 1h, so 55m lets the wait end on its own while the cache is
 warm. Exit 0 means messages are pending; exit 7 means the wait timed out or was interrupted.
-After every exit, process the inbox and run myco inbox wait again.`,
+After every exit, process the inbox and run myco inbox wait again.
+For a Claude cloud session, JSON includes quota_hint when its session quota is missing or
+over 30 minutes old; follow it to report the newest rate_limit_event.`,
 		Examples: []string{
 			"myco inbox wait",
 			"myco inbox wait --timeout 30m --format json",
@@ -705,12 +716,12 @@ After every exit, process the inbox and run myco inbox wait again.`,
 				return err
 			}
 			if len(msgs) == 0 {
-				return &Error{Code: "timeout", Message: "no messages arrived", Retryable: true, Exit: ExitTimeout}
+				return &Error{Code: "timeout", Message: "no messages arrived", Retryable: true, Exit: ExitTimeout, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath)}
 			}
 			if usage != nil {
 				usage.remember(cfg.Hub, cfg.Agent, msgs)
 			}
-			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxWaitHint(inboxTaskHint(msgs)), Timeout: raw}
+			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxWaitHint(inboxTaskHint(msgs)), Timeout: raw, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath)}
 			return e.p.Print(out, func(w io.Writer) {
 				fmt.Fprintf(w, "%d message(s) waiting; run: myco inbox pull\n", len(msgs))
 				if taskHint := inboxTaskHint(msgs); taskHint != "" {
@@ -725,9 +736,10 @@ After every exit, process the inbox and run myco inbox wait again.`,
 
 // inboxResult adds a CLI-only hint without changing the Hub's message-list API.
 type inboxResult struct {
-	Messages []api.Message `json:"messages"`
-	Hint     string        `json:"hint,omitempty"`
-	Timeout  string        `json:"timeout,omitempty"`
+	QuotaHint string        `json:"quota_hint,omitempty"`
+	Messages  []api.Message `json:"messages"`
+	Hint      string        `json:"hint,omitempty"`
+	Timeout   string        `json:"timeout,omitempty"`
 	// Open are tasks this agent acked earlier and has not closed (not the
 	// ones just pulled): until it replies, fails or marks them done, the
 	// people who sent them see them as unfinished.

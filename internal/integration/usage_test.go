@@ -32,9 +32,17 @@ func TestUsageRunnerFakeClaudeAndSessionDedup(t *testing.T) {
 	}
 	script := filepath.Join(t.TempDir(), "claude")
 	body := `#!/bin/sh
-cat >/dev/null
+respond() {
 printf '%s\n' '{"type":"assistant","message":{"id":"fixture","model":"claude-fixture","content":[]}}'
 printf '%s\n' '{"type":"result","subtype":"success","result":"ok","session_id":"fixture-session","total_cost_usd":0.25,"usage":{"input_tokens":11,"cache_read_input_tokens":40,"cache_creation_input_tokens":7,"output_tokens":9}}'
+}
+while IFS= read -r line; do
+ case "$line" in
+ *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"myco-init","response":{}}}';;
+ *'"type":"user"'*) respond;;
+ *'"subtype":"interrupt"'*) exit;;
+ esac
+done
 `
 	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
 		t.Fatal(err)

@@ -136,7 +136,7 @@ func TestAModelProviderTheHubKeepsWithEncryptionOff(t *testing.T) {
 	}
 
 	// From the PC: a Claude Code + MiniMax agent on WSL. Its first turn
-	// already runs on the provider the node fetched with the spawn's grant.
+	// uses the provider the node fetched with the spawn's grant when real work arrives.
 	link, err := h.client(macPair.Token).CreatePairing(c)
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +154,23 @@ func TestAModelProviderTheHubKeepsWithEncryptionOff(t *testing.T) {
 	if code != 200 || m["agent"] != "wsl-mm" || strings.Contains(string(raw), key1) {
 		t.Fatalf("spawn: %d %s", code, raw)
 	}
+	if b, _ := os.ReadFile(claudeLog); len(b) != 0 {
+		t.Fatalf("spawn ran a warm-up: %s", b)
+	}
+	// A message runs on it.
+	sender := h.client(h.register(api.RegisterRequest{Name: "lead"}))
+	runTask := func(body string) {
+		t.Helper()
+		sent, err := sender.Send(c, api.SendRequest{To: "wsl-mm", Type: "task", Body: body}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitUntil(t, 30*time.Second, func() bool {
+			got, err := sender.GetMessage(c, sent.Message.ID)
+			return err == nil && got.Status == "done"
+		})
+	}
+	runTask("first real task")
 	want := "base=" + vendor.URL + "/anthropic key=" + key1 + " model=MiniMax-M2"
 	if first := logLines(t, claudeLog); len(first) != 1 || !strings.HasPrefix(first[0], want) {
 		t.Fatalf("the first turn did not run with the provider: %q", first)
@@ -172,19 +189,7 @@ func TestAModelProviderTheHubKeepsWithEncryptionOff(t *testing.T) {
 		t.Fatal("a made-up grant was taken")
 	}
 
-	// A message runs on it.
-	sender := h.client(h.register(api.RegisterRequest{Name: "lead"}))
-	runTask := func(body string) {
-		t.Helper()
-		sent, err := sender.Send(c, api.SendRequest{To: "wsl-mm", Type: "task", Body: body}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		waitUntil(t, 30*time.Second, func() bool {
-			got, err := sender.GetMessage(c, sent.Message.ID)
-			return err == nil && got.Status == "done"
-		})
-	}
+	// A later message resumes with the same provider.
 	runTask("say hi")
 	if runs := logLines(t, claudeLog); len(runs) != 2 || !strings.HasPrefix(runs[1], want) {
 		t.Fatalf("the message's run: %q", runs)

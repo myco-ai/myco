@@ -46,12 +46,13 @@ func TestLocalPreferencesSurviveRestartAndImportOnce(t *testing.T) {
 	b := &Backend{Store: NewStore(path)}
 	preferenceCall(t, b, "GET", "/app/preferences", nil, 200)
 	preferenceCall(t, b, "POST", "/app/preferences/import", map[string]any{"values": map[string]any{"myco-theme": "dark", "myco-usage-days": "30"}}, 200)
-	preferenceCall(t, b, "PATCH", "/app/preferences", map[string]any{"values": map[string]any{"myco-theme": "light", "myco-usage-days": nil}}, 200)
+	preferenceCall(t, b, "PATCH", "/app/preferences", map[string]any{"values": map[string]any{"myco-theme": "light", "myco-usage-days": nil, "myco-conversation-import-done": "1"}}, 200)
 	// A restarted App / another WebView origin reads the same profile. Its stale
 	// browser migration cannot replace either a saved value or a deletion.
 	b = &Backend{Store: NewStore(path)}
 	out := preferenceCall(t, b, "POST", "/app/preferences/import", map[string]any{"values": map[string]any{"myco-theme": "dark", "myco-usage-days": "90", "myco-lang": "en"}}, 200)
 	preferenceValue(t, out, "myco-theme", "light")
+	preferenceValue(t, out, "myco-conversation-import-done", "1")
 	preferenceValue(t, out, "myco-lang", "en")
 	if v, ok := out.Values["myco-usage-days"]; !ok || v != nil {
 		t.Fatal("missing deletion tombstone")

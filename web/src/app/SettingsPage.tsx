@@ -1,3 +1,7 @@
+import { ManagedMcp } from "@/app/ManagedMcp";
+import { ConversationImportSetting } from "@/app/ConversationImport";
+import { voiceModelPresets, voicePresetForURL, applyVoicePreset } from "@/lib/voice-presets";
+import { ConnectAccess } from "@/app/ConnectAccess";
 import { LanguageSelect } from "@/app/LanguageSelect";
 import { localPreferences, saveWorkspaceAppearance } from "@/lib/localPreferences";
 import { clearAll, forgetHub, recall, remember } from "@/lib/memo";
@@ -8,10 +12,10 @@ import { TailscaleSetup } from "@/app/TailscaleSetup";
 import { IntroCard, introOf, noteDone } from "@/app/Onboard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowUpRight, AudioLines, BookOpen, Bot, Check, Cloud, Globe, Info, Keyboard, Languages, Palette, Pencil, Plus, RotateCcw, ScrollText, Search, Server, ShieldCheck, Terminal, Users, KeyRound, HardDrive,
+  AlertTriangle, ArrowUpRight, AudioLines, BookOpen, Bot, Check, Cloud, Globe, Info, Keyboard, Languages, Palette, Pencil, Plus, RotateCcw, ScrollText, Search, Server, ShieldCheck, Terminal, Users, KeyRound, HardDrive, Plug,
 } from "lucide-react";
 import {
-  appApi, ApiError, type AppInfo, type CacheStats, type AppUpdate, type Hub, type HubOverview, type LocalState,
+  appApi, ApiError, markHubRemoved, type AppInfo, type CacheStats, type AppUpdate, type Hub, type HubOverview, type LocalState,
   type LocalTunnel, type StartLocalHubResult, type VoiceInfo, type VoiceTTSProvider, type TTSVoice, type ProxySetting, type ProxyInput, type OsGrantRow,
 } from "@/appapi";
 import { ver } from "@/app/nodes";
@@ -40,7 +44,7 @@ import { HubUpgrade, useLatestRelease } from "@/app/MycoUpgrade";
 import { ProjectStorageSettings } from "@/app/ProjectStorageSettings";
 import { BackupRow } from "@/app/Backups";
 
-type Section = "hubs" | "agents" | "members" | "providers" | "storage" | "audit" | "appearance" | "translate" | "voice" | "network" | "apps" | "shortcuts" | "about";
+type Section = "hubs" | "agents" | "members" | "providers" | "storage" | "mcp" | "audit" | "appearance" | "translate" | "voice" | "network" | "apps" | "shortcuts" | "about";
 
 type UpdateState =
   | { step: "checking" }
@@ -191,6 +195,7 @@ const SECTIONS: { key: Section; label: string; icon: typeof Server }[] = [
   { key: "agents", get label() { return L("本机 agent", "Agents"); }, icon: Bot },
   { key: "members", get label() { return L("成员", "People"); }, icon: Users },
   { key: "providers", get label() { return L("模型供应商", "Model providers"); }, icon: KeyRound },
+  { key: "mcp", get label() { return L("工具（MCP）", "Tools (MCP)"); }, icon: Plug },
   { key: "storage", get label() { return L("项目文件", "Project files"); }, icon: HardDrive },
   { key: "audit", get label() { return L("审计", "Audit"); }, icon: ScrollText },
   { key: "appearance", get label() { return L("外观", "Appearance"); }, icon: Palette },
@@ -206,7 +211,7 @@ const SECTIONS: { key: Section; label: string; icon: typeof Server }[] = [
  *  workspace (shared with the others in it), and About. */
 const GROUPS: { title: () => string; keys: Section[] }[] = [
   { title: () => L("这台电脑", "This computer"), keys: ["appearance", "voice", "translate", "network", "apps", "agents"] },
-  { title: () => L("工作区", "Workspace"), keys: ["hubs", "members", "providers", "storage", "audit"] },
+  { title: () => L("工作区", "Workspace"), keys: ["hubs", "members", "providers", "mcp", "storage", "audit"] },
   { title: () => "", keys: ["shortcuts", "about"] },
 ];
 
@@ -216,6 +221,7 @@ const SECTION_ABOUT: Record<Section, () => string> = {
   agents: () => L("这台电脑上装了哪些 AI 命令行，能不能用，怎么装、怎么登录。", "The AI command lines on this computer: whether they work, and how to install or sign in."),
   members: () => L("谁在这个工作区里、能做什么；邀请新的人。", "Who is in this workspace and what they may do; invite someone."),
   providers: () => L("你用 API key 接的模型供应商：存在工作区里，在哪台电脑上新增 agent 都能直接选。", "The model vendors you use with an API key: kept in the workspace, to pick when you add an agent on any computer."),
+  mcp: () => L("为工作区添加 MCP 服务，在每台电脑上登录或填写密钥。", "Add MCP servers for this workspace, then sign in or enter a key on each computer."),
   storage: () => L("每个项目最多能放多少文件、占多大空间。只有工作区的所有者和管理员能改。", "How many files each project may keep, and how much space. Only a workspace's owner and admins can change it."),
   audit: () => L("工作区里谁在什么时候做了什么。", "Who did what in this workspace, and when."),
   appearance: () => L("主题、文字大小、语言，以及对话怎么显示。", "Theme, text size, language, and how chats look."),
@@ -245,8 +251,10 @@ const FINDABLE: { section: Section; key?: string; title: () => string; words: st
   { section: "network", key: "proxy", title: () => L("代理", "Proxy"), words: "代理 网络 http socks proxy network" },
   { section: "apps", key: "app-permissions", title: () => L("应用权限", "App permissions"), words: "应用权限 授权 允许 收回 文件 麦克风 录音 命令 联网 app permissions allow revoke files microphone commands network" },
   { section: "agents", key: "local-agents", title: () => L("这台电脑上的 agent", "Agents on this computer"), words: "本机 agent claude code codex gemini 安装 登录 cli install sign in" },
+  { section: "agents", key: "conversation-import", title: () => L("导入已有会话", "Import existing conversations"), words: "导入 会话 迁移 t3code orca import conversations migration" },
   { section: "hubs", title: () => L("工作区", "Workspaces"), words: "工作区 服务器 连接 加入 新建 停止 公网 cloudflare tailscale workspace hub server" },
   { section: "members", title: () => L("成员", "People"), words: "成员 邀请 角色 管理员 权限 people invite role admin member" },
+  { section: "mcp", title: () => L("工具（MCP）", "Tools (MCP)"), words: "工具 登录 密钥 tools mcp OAuth" },
   { section: "storage", title: () => L("项目文件", "Project files"), words: "项目文件 额度 文件数 空间 容量 上下文文档 附件 project files quota storage space capacity attachments" },
   { section: "providers", title: () => L("模型供应商", "Model providers"), words: "模型供应商 服务商 供应商 密钥 key minimax deepseek kimi opencode 智谱 通义 豆包 openrouter model provider api key" },
   { section: "audit", title: () => L("审计", "Audit"), words: "审计 日志 记录 操作 audit log" },
@@ -322,9 +330,10 @@ const TUNNELS: { key: LocalTunnel; title: string; desc: string; needsDomain?: bo
 type TunnelChoice = 0 | 1 | 2;
 
 /** Settings: hubs (including the local one), appearance and about. */
-export function SettingsPage({ hubs, hubsOv, info, theme, onTheme, textSize, onTextSize, langChoice, onLangChoice, refreshKey, sectionRequest, onRefresh, onRemoved, onAddHub, titleId }: {
+export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, textSize, onTextSize, langChoice, onLangChoice, refreshKey, sectionRequest, onRefresh, onRemoved, onAddHub, titleId }: {
   hubs: Hub[];
   hubsOv?: HubOverview[];
+  activeHubId?: string;
   info: AppInfo | null;
   theme: ThemeMode;
   onTheme: (mode: ThemeMode) => void;
@@ -519,6 +528,8 @@ export function SettingsPage({ hubs, hubsOv, info, theme, onTheme, textSize, onT
       if ((e as { status?: number })?.status !== 404) { setActionError(e); setRemoving(false); return; }
     }
     forgetHub(id);
+    // (anything still about to ask it stops here, before it goes out)
+    markHubRemoved(id);
     setRemoveTarget(null);
     setRemoving(false);
     if (onRemoved) onRemoved(id); else void onRefresh();
@@ -842,7 +853,7 @@ export function SettingsPage({ hubs, hubsOv, info, theme, onTheme, textSize, onT
         )}
 
         {section === "translate" && <TranslateSection />}
-        {section === "agents" && <LocalAgentsSection />}
+        {section === "agents" && <><ConversationImportSetting hubId={activeHubId || ""} onAdded={onRefresh} /><LocalAgentsSection /></>}
         {section === "voice" && <VoiceSection />}
         {section === "network" && <ProxySection hubsOv={hubsOv} />}
         {section === "apps" && <AppPermissionsSection hubs={hubs} />}
@@ -855,6 +866,11 @@ export function SettingsPage({ hubs, hubsOv, info, theme, onTheme, textSize, onT
           return managed.length
             ? managed.map((h) => <ProjectStorageSettings key={h.id} hub={h} />)
             : <div className="app-empty-note">{L("你不是任何工作区的所有者或管理员，这里没有能改的。", "You don't own or administer a workspace, so there is nothing to change here.")}</div>;
+        })()}
+        {section === "mcp" && (() => {
+          const selected = activeHubId ? hubsOv?.find((hub) => hub.id === activeHubId) : hubsOv?.[0];
+          return selected ? <ManagedMcp key={selected.id} hub={selected} localNodes={local?.machine_nodes} /> :
+            <div className="app-empty-note">{L("请先连接工作区。", "Connect to a workspace first.")}</div>;
         })()}
         {section === "providers" && <ModelProvidersSection hubsOv={hubsOv} onRefresh={onRefresh} onOpenWorkspaces={() => setSection("hubs")} />}
       </div>
@@ -952,6 +968,8 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
   const [choice, setChoice] = useState<TunnelChoice>(0);
   const [hostname, setHostname] = useState("");
   const [busy, setBusy] = useState(false);
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [connectEnabled, setConnectEnabled] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<StartLocalHubResult | null>(null);
 
@@ -1035,6 +1053,9 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
       description={L("让不在同一局域网的电脑也能连上这台电脑上的工作区。", "Let machines outside your local network reach the Hub on this computer.")}
       className="pub-modal"
     >
+      <ConnectAccess name={name} onChanged={onDone} onBusyChange={setConnectBusy} externalBusy={connectBusy || busy} onStateChange={setConnectEnabled} />
+      {connectEnabled && <div className="app-modal-actions"><button className="app-btn" onClick={close}>{L("关闭", "Close")}</button></div>}
+      {!connectEnabled && <fieldset disabled={connectBusy} className="contents">
       {result ? (
         <>
           <div className="pub-done" data-testid="opened">
@@ -1091,7 +1112,7 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
                     <input type="radio" name="tunnel" className="app-sr-only" checked={on} disabled={off}
                       onChange={() => setChoice(i as TunnelChoice)} />
                     <span className="pub-option-text">
-                      <span className="t">{t.title}<em className="pub-badge">{i === 0 ? L("推荐", "Recommended") : L("地址固定", "Fixed address")}</em></span>
+                      <span className="t">{t.title}<em className="pub-badge">{i === 0 ? L("临时地址", "Temporary address") : L("地址固定", "Fixed address")}</em></span>
                       <span className="d">{off || (i === 0 && !cf) || (i === 2 && !ts) ? t.missing : t.desc}</span>
                       {i === 1 && on && (
                         <input className="app-input mono pub-domain" value={hostname} onChange={(e) => setHostname(e.target.value)}
@@ -1128,6 +1149,7 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
           </div>
         </>
       )}
+      </fieldset>}
     </Modal>
   );
 }
@@ -1198,7 +1220,7 @@ function IslandLine() {
     <div data-setting="island" className="app-setting-line">
       <div className="app-setting-line-text">
         <b>{L("灵动岛", "Notch island")}</b>
-        <span>{L("有成员在干活时，屏幕顶部的刘海会长出一小截：小蘑菇在走，旁边是几个在干活；指上去看是谁在做什么。不喜欢可以关掉。", "While members work, the notch at the top of the screen grows a little: a walking mushroom and how many are at work; point at it to see who is doing what. Turn it off if you'd rather not.")}</span>
+        <span>{L("有会话在跑时，屏幕顶部的刘海会长出一小截：小蘑菇在走，旁边是几个在跑；指上去看是谁在做什么。不喜欢可以关掉。", "While conversations run, the notch at the top of the screen grows a little: a walking mushroom and how many are at work; point at it to see who is doing what. Turn it off if you'd rather not.")}</span>
       </div>
       <div className="seg" role="tablist" aria-label={L("灵动岛", "Notch island")}>
         <button type="button" role="tab" aria-selected={on} className={cn("seg-btn", on && "active")} onClick={() => set(true)}>{L("开", "On")}</button>
@@ -1493,6 +1515,9 @@ function VoiceSection() {
   const [model, setModel] = useState("");
   const [llmKey, setLlmKey] = useState("");
   const [provider, setProvider] = useState("doubao");
+  const [ttsModel, setTtsModel] = useState("");
+  const [ttsRegion, setTtsRegion] = useState("mainland");
+  const [preset, setPreset] = useState("custom");
   const [speaker, setSpeaker] = useState("");
   const [rate, setRate] = useState(0);
   const [words, setWords] = useState("");
@@ -1509,6 +1534,8 @@ function VoiceSection() {
     setBaseUrl(v.config.llm_base_url || ""); setModel(v.config.llm_model || "");
     const pid = v.config.tts_provider || "doubao";
     setProvider(pid);
+    setPreset(voicePresetForURL(v.config.llm_base_url || ""));
+    setTtsModel(v.config.tts_model || ""); setTtsRegion(v.config.tts_region || "mainland");
     const sp = v.config.tts_speaker || "";
     setSpeaker(sp); setRate(v.config.tts_rate || 0);
     setWords((v.config.words || []).join("\n"));
@@ -1519,7 +1546,7 @@ function VoiceSection() {
   const tryVoice = async () => {
     setTrying(true); setError(null);
     try {
-      const wav = await appApi.previewVoice({ tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, lang: lang(), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}) });
+      const wav = await appApi.previewVoice({ tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, tts_model: ttsModel, tts_region: ttsRegion, lang: lang(), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}) });
       audio.current?.pause();
       const url = URL.createObjectURL(wav);
       const a = new Audio(url);
@@ -1543,9 +1570,9 @@ function VoiceSection() {
     setBusy(true); setError(null); setSaved(false);
     try {
       const v = await appApi.putVoiceConfig({
-        llm_base_url: baseUrl.trim(), llm_model: model.trim(), tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate,
+        llm_base_url: baseUrl.trim(), llm_model: model.trim(), tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, tts_model: ttsModel, tts_region: ttsRegion,
         words: words.split("\n").map((w) => w.trim()).filter(Boolean),
-        ...(llmKey.trim() ? { llm_key: llmKey.trim() } : {}), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}), ...extra,
+        ...(llmKey.trim() ? { llm_key: llmKey.trim() } : baseUrl.trim() !== (info?.config.llm_base_url || "") ? { clear_llm_key: true } : {}), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}), ...extra,
       });
       load(v); setLlmKey(""); setTtsKey(""); setSaved(true);
       window.dispatchEvent(new Event("myco-voice-changed")); // the chats' round buttons
@@ -1587,13 +1614,25 @@ function VoiceSection() {
             "Any OpenAI-compatible API (OpenAI, DeepSeek, Doubao, OpenRouter…). Pick a fast model; it need not be clever: it only speaks for the agent on the call, while the agent does the real work in its own session. Left empty, the one set up under Translation is used.")}</p>
         </div>
         <div className="app-setting-line tr-fields">
-          <label>{L("地址", "Address")}<input className="app-input mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.deepseek.com/v1" spellCheck={false} /></label>
-          <label>{L("模型", "Model")}<input className="app-input mono" value={model} onChange={(e) => setModel(e.target.value)} placeholder="deepseek-chat" spellCheck={false} /></label>
+          <label>{L("模型服务", "Model service")}
+            <select className="app-select-field" data-testid="voice-model-preset" value={preset} onChange={(e) => {
+              const id = e.target.value; const next = applyVoicePreset(id, baseUrl, model);
+              setPreset(id); setBaseUrl(next.base); setModel(next.model); setLlmKey(""); setSaved(false);
+            }}>
+              {voiceModelPresets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              <option value="custom">{L("自定义", "Custom")}</option>
+            </select>
+          </label>
+          <datalist id="voice-model-suggestions">{voiceModelPresets.find((p) => p.id === preset)?.models.map((m) => <option key={m} value={m} />)}</datalist>
+        </div>
+        <div className="app-setting-line tr-fields">
+          <label>{L("地址", "Address")}<input className="app-input mono" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); setPreset(voicePresetForURL(e.target.value)); }} placeholder="https://api.deepseek.com/v1" spellCheck={false} /></label>
+          <label>{L("模型", "Model")}<input className="app-input mono" list="voice-model-suggestions" value={model} onChange={(e) => setModel(e.target.value)} placeholder="deepseek-chat" spellCheck={false} /></label>
         </div>
         <div className="app-setting-line tr-fields">
           <label>{L("密钥", "Key")}
             <input className="app-input mono" type="password" value={llmKey} onChange={(e) => setLlmKey(e.target.value)} autoComplete="off" spellCheck={false}
-              placeholder={info.has_llm_key ? L("已保存在系统钥匙串里（不显示）", "Kept in the system keychain (not shown)") : L("粘贴 API 密钥", "Paste the API key")} />
+              placeholder={info.has_llm_key && baseUrl.trim() === (info.config.llm_base_url || "") ? L("已保存在系统钥匙串里（不显示）", "Kept in the system keychain (not shown)") : L("粘贴 API 密钥", "Paste the API key")} />
           </label>
           {info.has_llm_key && <button type="button" className="app-btn app-btn-quiet" disabled={busy} onClick={() => void save({ clear_llm_key: true })}>{L("删掉密钥", "Remove the key")}</button>}
         </div>
@@ -1604,13 +1643,22 @@ function VoiceSection() {
           <div className="seg vs-services" role="tablist" aria-label={L("语音合成服务", "Speech service")}>
             {providers.map((p) => (
               <button key={p.id} type="button" role="tab" aria-selected={svc.id === p.id} className={cn("seg-btn", svc.id === p.id && "active")}
-                onClick={() => { setProvider(p.id); setTtsKey(""); setSpeaker(""); setTyping(false); setSaved(false); setError(null); }}>
+                onClick={() => { setProvider(p.id); setTtsModel(""); setTtsKey(""); setSpeaker(""); setTyping(false); setSaved(false); setError(null); }}>
                 {L(p.name, p.name_en)}
               </button>
             ))}
           </div>
           <p className="tr-note">{svcHelp || L("它把 agent 在电话里的话说出来。", "It says the agent's words out loud on the call.")}</p>
         </div>
+        {provider !== "doubao" && <div className="app-setting-line tr-fields">
+          <label>{L("模型", "Model")}<select className="app-select-field" data-testid="voice-tts-model" value={ttsModel || (provider === "minimax" ? "speech-02-turbo" : "gpt-4o-mini-tts")} onChange={(e) => { setTtsModel(e.target.value); setSaved(false); }}>
+            {(provider === "minimax" ? ["speech-02-turbo", "speech-02-hd"] : ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]).map((m) => <option key={m} value={m}>{m}</option>)}
+          </select></label>
+          {provider === "minimax" && <label>{L("服务地区", "Service region")}<select className="app-select-field" data-testid="voice-tts-region" value={ttsRegion} onChange={(e) => { setTtsRegion(e.target.value); setSaved(false); }}>
+            <option value="mainland">{L("中国大陆", "Mainland China")}</option>
+            <option value="international">{L("国际", "International")}</option>
+          </select></label>}
+        </div>}
         <div className="app-setting-line tr-fields">
           {voices.length > 0 && (
             <label className="vs-voice">{L("音色", "Voice")}
@@ -1618,7 +1666,7 @@ function VoiceSection() {
                 onChange={(e) => { const other = e.target.value === OTHER; setTyping(other); setSpeaker(other ? "" : e.target.value); setSaved(false); }}>
                 {voiceGroups(voices).map(([lg, vs]) => (
                   <optgroup key={lg} label={voiceLangName(lg)}>
-                    {vs.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.gender === "female" ? L("女", "female") : L("男", "male")}</option>)}
+                    {vs.map((v) => <option key={v.id} value={v.id}>{L(v.name, v.name_en || v.name)} · {v.gender === "female" ? L("女", "female") : L("男", "male")}</option>)}
                   </optgroup>
                 ))}
                 <option value={OTHER}>{L("其他（填音色 ID）", "Other (type a voice ID)")}</option>
@@ -1627,7 +1675,7 @@ function VoiceSection() {
           )}
           {(typing || voices.length === 0) && (
             <label>{voices.length ? L("音色 ID", "Voice ID") : L("音色", "Voice")}
-              <input className="app-input mono" value={speaker} onChange={(e) => setSpeaker(e.target.value)} placeholder={voices.length ? "S_…" : svc.default_speaker || ""} spellCheck={false} />
+              <input className="app-input mono" value={speaker} onChange={(e) => setSpeaker(e.target.value)} placeholder={voices.length && provider === "doubao" ? "S_…" : svc.default_speaker || ""} spellCheck={false} />
             </label>
           )}
           <label className="vs-rate">{L("语速", "Speed")}

@@ -17,6 +17,14 @@ on:
         description: "Exact source SHA (empty uses the workflow commit)"
         type: string
         default: ""
+      baseline_source:
+        description: "Optional exact baseline SHA for integration repetitions"
+        type: string
+        default: ""
+      flake_repetitions:
+        description: "Repeat the reported integration and application contracts (1 disables the extra integration job)"
+        type: string
+        default: "1"
       force_full:
         description: "Run the complete UI matrix"
         type: boolean
@@ -191,6 +199,41 @@ jobs:
             --source "$RACE_SOURCE" --tools "$RACE_TOOLS" \
             --run-id "$RACE_RUN" --reports race-reports
 
+  integration-repeat:
+    # Reusable CI inherits the caller's event, but has no repetition input.
+    # Missing counts use the same disabled default as a manual run.
+    if: github.event_name == 'workflow_dispatch' && (inputs.flake_repetitions || '1') != '1'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        revision: ${{ fromJSON(inputs.baseline_source != '' && '["baseline","current"]' || '["current"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ matrix.revision == 'baseline' && inputs.baseline_source || inputs.source_sha || github.sha }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Repeat every reported integration case without retries
+        shell: bash
+        env:
+          REPETITIONS: ${{ inputs.flake_repetitions || '1' }}
+          GOMAXPROCS: "2"
+        run: |
+          [[ "$REPETITIONS" =~ ^([1-9]|[1-9][0-9]|100)$ ]]
+          git rev-parse HEAD
+          go test -p 1 -race -count="$REPETITIONS" -v ./internal/integration \
+            -run '^(TestHubDatabaseFixturesAreIndependent|TestConcurrentPullsNeverDoubleDeliver|TestCleanupOfflineNodes|TestAutomations|TestBroadcastFansOutAndCollectsReplies|TestAgentForkRetireWorktreeEndToEnd)$' 2>&1 | tee integration-repeat.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: integration-repeat-${{ matrix.os }}-${{ matrix.revision }}-${{ github.run_attempt }}
+          path: integration-repeat.log
+
   windows:
     permissions:
       contents: read
@@ -242,6 +285,42 @@ jobs:
           go-version-file: go.mod
       - name: vet and test the app
         run: go vet ./cmd/myco-app/ ./internal/console/ && go test ./cmd/myco-app/ ./internal/console/
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - id: language-apps
+        run: printf 'commit=%s\n' "$(node -p 'require("./apps.lock.json").commit')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: myco-ai/apps
+          ref: ${{ steps.language-apps.outputs.commit }}
+          path: .cache/apps-source
+          persist-credentials: false
+      - name: Prepare pinned language fixtures
+        run: python3 scripts/prepare-apps.py --apps-dir .cache/apps-source/dist/official
+      - name: Language gate dependencies
+        timeout-minutes: 5
+        run: |
+          npm ci --prefix web
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --prefix web --no-save --no-package-lock --no-audit --no-fund playwright@1.57.0
+          web/node_modules/.bin/playwright install webkit
+      # This is inside the release-required app-macos job, never a skipped
+      # or advisory UI shard. Any first failure prevents a green release source.
+      - name: Language switching gate (macOS WebKit)
+        timeout-minutes: 8
+        run: node web/scripts/ui-smoke.mjs --language-gate --browser webkit
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: language-gate-macos
+          path: |
+            web/ui-smoke/language-gate.json
+            web/ui-smoke/timings.json
+            web/ui-smoke/flakes.json
+            web/ui-smoke/failed-*.png
+          retention-days: 14
       - name: build myco.app
         run: make app
       - name: the app binary runs
@@ -364,6 +443,9 @@ jobs:
           path: |
             web/ui-smoke/flakes.json
             web/ui-smoke/timings.json
+            web/ui-smoke/*import-t3code-*.png
+            web/ui-smoke/*import-onboarding-*.png
+            web/ui-smoke/*import-settings-*.png
             web/ui-smoke/*workflow-catalog-*.png
             web/ui-smoke/*member-account*.png
             web/ui-smoke/*settings-idle-restart*.png
@@ -415,6 +497,7 @@ jobs:
           sparse-checkout: |
             scripts/ci-contracts.py
             scripts/ci-contracts.test.py
+            .github/workflows/ci.yml
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Pull the pinned browser runtime
@@ -431,9 +514,11 @@ jobs:
       - name: Real Hub, native adapters and application contracts
         env:
           APPS_TEST_ROOT: ${{ github.workspace }}/.cache/apps-source
+          CONTRACT_REPETITIONS: ${{ inputs.flake_repetitions || '1' }}
         run: |
           python3 .contract-tools/scripts/ci-contracts.py --image "$PLAYWRIGHT_IMAGE" \
-            --playwright-prefix "$RUNNER_TEMP/contract-node" --out "$RUNNER_TEMP/app-contract-results"
+            --playwright-prefix "$RUNNER_TEMP/contract-node" --out "$RUNNER_TEMP/app-contract-results" \
+            --repeat "$CONTRACT_REPETITIONS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

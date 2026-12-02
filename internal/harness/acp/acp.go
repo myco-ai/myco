@@ -1,8 +1,7 @@
 // Package acp drives agent CLIs that speak the Agent Client Protocol
 // (https://agentclientprotocol.com): JSON-RPC over the CLI's stdin and
-// stdout (or CodeBuddy-compatible streamable HTTP). One process per run:
-// initialize, load (or start) the session, send the prompt, follow its updates,
-// then shut the process down. Gemini CLI
+// stdout (or CodeBuddy-compatible streamable HTTP). Processes and loaded
+// sessions are retained between compatible turns. Gemini CLI
 // (`gemini --acp`) is a preset; any other ACP agent works with
 // harness: acp, binary and args.
 package acp
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 )
 
 // Name is the registry key of the generic ACP harness.
@@ -57,9 +57,14 @@ type Spec struct {
 }
 
 type agent struct {
-	name string
-	spec Spec
-	opts harness.Options
+	name       string
+	spec       Spec
+	opts       harness.Options
+	mu         sync.Mutex
+	transports map[string]*transport
+	retiring   []*transport
+	closed     bool
+	turns      map[string]chan struct{}
 }
 
 // New is the factory of the generic ACP harness: runner.binary is the
@@ -94,6 +99,8 @@ func Preset(name string, spec Spec) harness.Factory {
 	}
 }
 
+func (*agent) UnifiedMCP() {}
+
 func (a *agent) Name() string { return a.name }
 
 // Check implements harness.Checker.
@@ -110,9 +117,9 @@ func (a *agent) Check(ctx context.Context) harness.Check {
 
 func (a *agent) args(req harness.Request) []string {
 	args := append([]string{}, a.spec.Args...)
-	if a.opts.Model != "" && a.spec.ModelConfig == "" {
+	if model := a.model(req); model != "" && a.spec.ModelConfig == "" {
 		for _, s := range a.spec.ModelArgs {
-			args = append(args, strings.ReplaceAll(s, "{model}", a.opts.Model))
+			args = append(args, strings.ReplaceAll(s, "{model}", model))
 		}
 	}
 	args = append(args, a.spec.AccessArgs[req.AccessOr(a.opts.Access)]...)
@@ -131,7 +138,9 @@ const (
 	exitTimeout   = 3 * time.Second
 )
 
-func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, error) {
+func (a *agent) Run(ctx context.Context, req harness.Request) (result harness.Result, runError error) {
+	req, scrub := harness.PrivateMCP(req)
+	defer scrub(&result, &runError)
 	if req.Fork {
 		return harness.Result{}, harness.ErrForkUnsupported
 	}
@@ -143,32 +152,35 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 		cwd = abs
 	}
 
-	// The process outlives ctx by a little: a cancelled run is cancelled
-	// over the protocol first, so the agent can save its session.
-	procCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
-	defer kill()
-	env := append(append([]string{}, a.spec.AccessEnv[req.AccessOr(a.opts.Access)]...), req.Env...)
-	c, stderr, cleanup, err := a.startConnection(ctx, procCtx, kill, req, env)
+	unlock, err := a.lockTurn(ctx, req.SessionID)
 	if err != nil {
 		return harness.Result{}, err
 	}
-	defer cleanup()
+	defer unlock()
+	t, release, err := a.acquire(ctx, req)
+	if err != nil {
+		return harness.Result{}, err
+	}
+	defer release()
+	c, stderr := t.c, t.stderr
 
 	st := newStream(req.OnEvent, cwd)
 	var refused []string // read after the turn (the reader is done by then)
-	pol := policy{access: a.opts.Access, dirs: append([]string{cwd}, req.ExtraDirs...), refused: &refused}
-	c.onNotify = func(method string, params json.RawMessage) {
+	activeSession := req.SessionID
+	pol := policy{access: req.AccessOr(a.opts.Access), dirs: append([]string{cwd}, req.ExtraDirs...), refused: &refused}
+	notify := func(method string, params json.RawMessage) {
 		if method != "session/update" {
 			return
 		}
 		var p struct {
-			Update json.RawMessage `json:"update"`
+			SessionID string          `json:"sessionId"`
+			Update    json.RawMessage `json:"update"`
 		}
-		if json.Unmarshal(params, &p) == nil {
+		if json.Unmarshal(params, &p) == nil && (p.SessionID == "" || p.SessionID == activeSession || activeSession == "") {
 			st.update(p.Update)
 		}
 	}
-	c.onRequest = func(method string, params json.RawMessage) (any, *rpcError) {
+	request := func(method string, params json.RawMessage) (any, *rpcError) {
 		if method == "session/request_permission" {
 			var p permissionRequest
 			_ = json.Unmarshal(params, &p)
@@ -180,8 +192,11 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 		return nil, &rpcError{Code: codeMethodNotFound, Message: "myco does not provide " + method}
 	}
 
-	sessionID := ""
+	c.handlers(notify, request)
+	defer c.handlers(nil, nil)
+	sessionID := t.sessionID
 	fail := func(err error) (harness.Result, error) {
+		t.stop(true) // an uncertain protocol state is never reused or replayed
 		msg := a.explain(err, stderr.String())
 		st.failed(msg)
 		res := harness.Result{SessionID: sessionID}
@@ -191,42 +206,41 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 		return res, errors.New(msg)
 	}
 
-	// initialize
 	startCtx, cancelStart := context.WithTimeout(ctx, startTimeout)
 	defer cancelStart()
-	var init struct {
-		ProtocolVersion   int `json:"protocolVersion"`
-		AgentCapabilities struct {
-			LoadSession         bool `json:"loadSession"`
-			SessionCapabilities struct {
-				Resume json.RawMessage `json:"resume"`
-			} `json:"sessionCapabilities"`
-		} `json:"agentCapabilities"`
-	}
-	version := a.opts.ClientVersion
-	if version == "" {
-		version = "dev"
-	}
-	err = c.call(startCtx, "initialize", map[string]any{
-		"protocolVersion": protocolVersion,
-		"clientCapabilities": map[string]any{
-			"fs":       map[string]bool{"readTextFile": false, "writeTextFile": false},
-			"terminal": false,
-		},
-		"clientInfo": map[string]string{"name": "myco", "title": "myco", "version": version},
-	}, &init)
-	if err != nil {
-		return fail(err)
-	}
+	init := t.init
 
+	if !init.AgentCapabilities.MCPCapabilities.HTTP && req.OnEvent != nil {
+		for _, server := range req.MCP {
+			if server.Definition.Transport == "http" {
+				st := mcp.Status{Name: server.Definition.Name, Status: "unreachable", Reason: "unsupported"}
+				req.OnEvent(harness.Event{Kind: "mcp_status", MCPStatus: &st})
+				req.OnEvent(harness.Event{Kind: "error", Text: "MCP " + server.Definition.Name + ": agent does not support HTTP MCP; skipped."})
+			}
+		}
+	}
+	if sessionID == "" {
+		if req.SessionID != "" {
+			harness.Startup(req, "resuming_session")
+		} else {
+			harness.Startup(req, "opening_session")
+		}
+		if len(req.MCP) > 0 {
+			harness.Startup(req, "connecting_tools")
+		}
+	}
 	// The session: continue it if the agent can, else a new one.
-	if req.SessionID != "" {
-		params := map[string]any{"sessionId": req.SessionID, "cwd": cwd, "mcpServers": []any{}}
+	if sessionID == "" && req.SessionID != "" {
+		params := map[string]any{"sessionId": req.SessionID, "cwd": cwd, "mcpServers": mcp.ACPServers(req.MCP, init.AgentCapabilities.MCPCapabilities.HTTP)}
 		switch caps := init.AgentCapabilities; {
+		case supportsResume(caps.SessionCapabilities.Resume):
+			err = c.call(startCtx, "session/resume", params, nil)
+			var unsupported *rpcError
+			if errors.As(err, &unsupported) && unsupported.Code == codeMethodNotFound && caps.LoadSession {
+				err = c.call(startCtx, "session/load", params, nil)
+			}
 		case caps.LoadSession:
 			err = c.call(startCtx, "session/load", params, nil)
-		case len(caps.SessionCapabilities.Resume) > 0 && string(caps.SessionCapabilities.Resume) != "null":
-			err = c.call(startCtx, "session/resume", params, nil)
 		default:
 			err = errors.New("the agent cannot continue sessions")
 		}
@@ -242,7 +256,7 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 		var ns struct {
 			SessionID string `json:"sessionId"`
 		}
-		if err := c.call(startCtx, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &ns); err != nil {
+		if err := c.call(startCtx, "session/new", map[string]any{"cwd": cwd, "mcpServers": mcp.ACPServers(req.MCP, init.AgentCapabilities.MCPCapabilities.HTTP)}, &ns); err != nil {
 			return fail(err)
 		}
 		if ns.SessionID == "" {
@@ -250,15 +264,20 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 		}
 		sessionID = ns.SessionID
 	}
-	if a.opts.Model != "" && a.spec.ModelConfig != "" {
-		err := c.call(startCtx, "session/set_config_option", map[string]any{"sessionId": sessionID, "configId": a.spec.ModelConfig, "value": a.opts.Model}, nil)
+	if model := a.model(req); t.sessionID == "" && model != "" && a.spec.ModelConfig != "" {
+		err := c.call(startCtx, "session/set_config_option", map[string]any{"sessionId": sessionID, "configId": a.spec.ModelConfig, "value": model}, nil)
 		if err != nil {
-			return fail(fmt.Errorf("model %s: %w", a.opts.Model, err))
+			return fail(fmt.Errorf("model selection: %w", err))
 		}
 	}
 	cancelStart()
+	a.remember(t, sessionID)
+	c.hmu.Lock()
+	activeSession = sessionID
+	c.hmu.Unlock()
 	res := harness.Result{SessionID: sessionID}
 
+	harness.Startup(req, "waiting_for_response")
 	// The prompt turn.
 	st.begin()
 	type answer struct {
@@ -283,7 +302,10 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 		select {
 		case <-done:
 		case <-time.After(cancelTimeout):
+			t.stop(true)
+			<-done // join the reader before releasing the stream
 		}
+		c.handlers(nil, nil)
 		st.finish(nil)
 		res.Output = st.output()
 		return res, fmt.Errorf("%s: %w", a.spec.Binary, context.Cause(ctx))
@@ -291,12 +313,13 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (harness.Result, e
 	if ans.err != nil {
 		return fail(ans.err)
 	}
+	c.handlers(nil, nil)
 	st.finish(&ans.resp)
 	res.Output = st.output()
 	if res.Output == "" && len(refused) > 0 {
 		// Some agents end the turn when a call is refused: say why.
 		res.Output = fmt.Sprintf("Stopped: myco refused %s. This node's access (%s) does not allow it; give the node more access to let it run.",
-			strings.Join(refused, ", "), accessName(a.opts.Access))
+			strings.Join(refused, ", "), accessName(req.AccessOr(a.opts.Access)))
 	}
 	switch ans.resp.StopReason {
 	case "refusal":
@@ -404,7 +427,7 @@ func (a *agent) startConnection(ctx, procCtx context.Context, kill context.Cance
 	if a.spec.Transport == "streamable-http" {
 		return a.startHTTP(ctx, procCtx, kill, req, env)
 	}
-	cmd := harness.Command(procCtx, harness.Process{Binary: a.spec.Binary, Args: a.args(req), Workdir: req.Workdir, Env: env})
+	cmd := harness.Command(procCtx, harness.Process{Binary: a.spec.Binary, Args: a.args(req), Workdir: req.Workdir, Env: env, CleanEnv: true})
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, nil, nil, err
@@ -416,7 +439,12 @@ func (a *agent) startConnection(ctx, procCtx context.Context, kill context.Cance
 	stderr := &tailBuffer{max: 64 << 10}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
+		stdin.Close()
+		stdout.Close()
 		return nil, nil, nil, fmt.Errorf("%s: %w", a.spec.Binary, err)
+	}
+	if req.OnTiming != nil {
+		req.OnTiming("process_started")
 	}
 	exited := make(chan struct{})
 	c := newConn(stdin)
@@ -430,7 +458,7 @@ func (a *agent) startConnection(ctx, procCtx context.Context, kill context.Cance
 		select {
 		case <-exited:
 		case <-time.After(exitTimeout):
-			if ctx.Err() != nil {
+			if procCtx.Err() != nil {
 				kill() // explicit cancellation cleans the complete owned scope
 			} else {
 				_ = cmd.StopForeground() // normal turn preserves owned background children

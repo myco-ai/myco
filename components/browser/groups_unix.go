@@ -231,7 +231,7 @@ func snapshotGroup(dir string, r *browserGroup) error {
 // The caller holds the profile lease. Never remove a record or release the
 // lease until the kernel confirms that the recorded group no longer exists.
 func terminateBrowserGroup(dir string, r browserGroup, reapLeader bool) error {
-	done, hung, err := stopBrowserLeader(dir, r, reapLeader)
+	done, hung, err := stopBrowserLeader(dir, &r, reapLeader)
 	if done || err != nil {
 		return err
 	}
@@ -299,7 +299,7 @@ func terminateBrowserGroup(dir string, r browserGroup, reapLeader bool) error {
 // crash: macOS then shows "Google Chrome quit unexpectedly". Reports whether
 // the group is gone; when Chrome is not identified or does not finish in
 // time, the group phases follow.
-func stopBrowserLeader(dir string, r browserGroup, reapLeader bool) (done, hung bool, err error) {
+func stopBrowserLeader(dir string, r *browserGroup, reapLeader bool) (done, hung bool, err error) {
 	if r.Profile != filepath.Base(dir) {
 		return false, false, nil
 	}
@@ -319,6 +319,13 @@ func stopBrowserLeader(dir string, r browserGroup, reapLeader bool) (done, hung 
 	if !leader { // (gone, or not the process recorded)
 		return false, false, nil
 	}
+	// The launch record may contain only Chrome itself: helpers can start
+	// before the first periodic snapshot. Preserve their verified identities
+	// while the leader still proves ownership, before it exits and leaves
+	// helpers/zombies that no longer carry the profile argument.
+	if err := snapshotGroup(dir, r); err != nil {
+		return false, false, err
+	}
 	if syscall.Kill(r.PGID, syscall.SIGTERM) != nil {
 		return false, false, nil
 	}
@@ -328,7 +335,7 @@ func stopBrowserLeader(dir string, r browserGroup, reapLeader bool) (done, hung 
 	for time.Now().Before(until) {
 		current, scanErr := groupProcesses(r.PGID)
 		if scanErr == nil {
-			reapKnownBrowserChildren(r, current, reapLeader)
+			reapKnownBrowserChildren(*r, current, reapLeader)
 		}
 		gone, goneErr := groupGone(r.PGID)
 		if goneErr != nil {
@@ -337,7 +344,7 @@ func stopBrowserLeader(dir string, r browserGroup, reapLeader bool) (done, hung 
 		if gone {
 			return true, false, removeBrowserGroup(dir)
 		}
-		if scanErr == nil && !leaderRunning(r, current) {
+		if scanErr == nil && !leaderRunning(*r, current) {
 			time.Sleep(100 * time.Millisecond) // (its helpers' last moment)
 			return false, false, nil
 		}

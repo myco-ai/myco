@@ -222,12 +222,12 @@ type Backend struct {
 	steady  steady
 
 	// translating messages (translate.go): settings, keys in Secrets
-	translateOnce sync.Once
-	translate     *translator
-	codeHostOnce  sync.Once
-	codeHost      *codeHostState
-	proxyOnce     sync.Once
-	proxy         *proxyState
+	translateOnce  sync.Once
+	translate      *translator
+	credentialOnce sync.Once
+	credential     *credentialState
+	proxyOnce      sync.Once
+	proxy          *proxyState
 	// pages opened in the App's panel (pages.go)
 	pagesOnce sync.Once
 	pages     *pageServer
@@ -286,6 +286,8 @@ func (b *Backend) Handler() http.Handler {
 	}
 	if b.Local != nil {
 		m.HandleFunc("GET /app/local/sessions", b.listLocalSessions)
+		m.HandleFunc("GET /app/local/import-sources", b.listImportSources)
+		m.HandleFunc("GET /app/local/import-sessions", b.listImportSessions)
 		m.HandleFunc("POST /app/hubs/{id}/local-join", b.withHubAndHubTimeout(6*time.Minute, b.localJoin))
 		m.HandleFunc("GET /app/local", b.getLocal)
 		m.HandleFunc("POST /app/local/myco", b.installMyco)
@@ -294,6 +296,7 @@ func (b *Backend) Handler() http.Handler {
 		m.HandleFunc("POST /app/local/upgrade", b.postLocalUpgrade)
 		m.HandleFunc("POST /app/local/upgrade/restart", b.postIdleRestart)
 		m.HandleFunc("POST /app/local/hub", b.startLocal)
+		b.connectRoutes(m)
 		m.HandleFunc("POST /app/local/hub/stop", b.stopLocal)
 		m.HandleFunc("POST /app/local/runner", b.postLocalRunner)
 		m.HandleFunc("POST /app/local/shell-access", b.postShellAccess)
@@ -301,7 +304,7 @@ func (b *Backend) Handler() http.Handler {
 		m.HandleFunc("POST /app/local/concurrency", b.postLocalConcurrency)
 		// (pages using this computer: only an App on it)
 		b.osRoutes(m)
-		b.codeHostRoutes(m)
+		b.credentialRoutes(m)
 		b.browserRoutes(m)
 		b.grantRoutes(m)
 		b.installRoutes(m)
@@ -851,6 +854,7 @@ func (b *Backend) Handler() http.Handler {
 		revealExport(path)
 		writeJSON(w, http.StatusOK, map[string]string{"path": path})
 	})
+	b.registerManagedMCP(m)
 	m.HandleFunc("GET /app/hubs/{id}/projects/{name}/storage", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		out, err := c.ProjectStorage(r.Context(), r.PathValue("name"))
 		if err != nil {

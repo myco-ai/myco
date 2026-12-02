@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -48,7 +49,8 @@ type voiceDeps struct {
 	polish *speechPolish
 	// greet: the agent speaks first once the call is on, as one does
 	// picking up the phone (off in tests unless they ask for it).
-	greet bool
+	greet        bool
+	backchannels bool
 }
 
 type voiceCall struct {
@@ -64,15 +66,29 @@ type voiceCall struct {
 	once sync.Once
 
 	// Loop state (only the loop goroutine touches these).
-	history   []chatMsg
-	partial   string
-	partialAt time.Time
-	endTimer  *time.Timer
-	turn      *voiceTurn
-	speaking  bool // audio queued and not yet played
-	lastSound time.Time
-	notices   []string
-	watched   map[string]*watchedTask
+	history                   []chatMsg
+	partial                   string
+	utterancePrefix           string
+	committed                 string
+	committedAt               time.Time
+	quietAt                   time.Time
+	partialAt                 time.Time
+	endTimer                  *time.Timer
+	turn                      *voiceTurn
+	audioMu                   sync.Mutex // serializes cancellation/Flush with late provider frames
+	cueMu                     sync.Mutex
+	cues                      map[string]voiceCue
+	cueTimer                  *time.Timer
+	cuePlaying                bool
+	quietSeq                  uint64
+	listeningCues             int
+	userSpeaking, hasActivity bool
+	lastCue                   time.Time
+	lastAck                   atomic.Pointer[voiceAck]
+	speaking                  bool // audio queued and not yet played
+	lastSound                 time.Time
+	notices                   []string
+	watched                   map[string]*watchedTask
 
 	// The conversation with the agent as last read, so a turn need not
 	// wait for the hub: read again when the person starts talking.
@@ -83,10 +99,14 @@ type voiceCall struct {
 }
 
 type voiceTurn struct {
-	cancel context.CancelFunc
-	id     int // the assistant line being said
-	said   *strings.Builder
-	done   chan struct{}
+	cancel  context.CancelFunc
+	id      int // the assistant line being said
+	said    *speechText
+	audible atomic.Bool
+	playing atomic.Bool
+	waiting atomic.Bool
+	cues    int
+	done    chan struct{}
 }
 
 type watchedTask struct {
@@ -112,7 +132,7 @@ func newVoiceCall(v *voice, d voiceDeps) *voiceCall {
 		d.stillWorkingEvery = 2 * time.Minute
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	return &voiceCall{v: v, d: d, ctx: ctx, stop: stop, in: make(chan func(), 64), watched: map[string]*watchedTask{}}
+	return &voiceCall{v: v, d: d, ctx: ctx, stop: stop, in: make(chan func(), 64), watched: map[string]*watchedTask{}, cues: map[string]voiceCue{}}
 }
 
 // begin starts the loop and the watcher; the microphone is already on.
@@ -120,6 +140,9 @@ func (c *voiceCall) begin() {
 	c.v.setState(stListening)
 	go c.loop()
 	go c.watch()
+	if c.d.backchannels {
+		go c.warmCues()
+	}
 	if c.d.greet {
 		c.do(c.greetTurn)
 	}
@@ -159,9 +182,11 @@ func (c *voiceCall) loop() {
 // hangUp ends the call.
 func (c *voiceCall) hangUp() {
 	c.once.Do(func() {
+		c.audioMu.Lock()
+		c.stop()
 		c.d.audio.Flush()
 		c.d.audio.Stop()
-		c.stop()
+		c.audioMu.Unlock()
 		v := c.v
 		v.mu.Lock()
 		if v.call == c {
@@ -185,6 +210,10 @@ func (c *voiceCall) Hints() []string { return c.d.hints }
 func (c *voiceCall) Played() {
 	c.do(func() {
 		c.speaking = false
+		if c.turn != nil {
+			c.turn.playing.Store(false)
+		}
+		c.cuePlaying = false
 		c.lastSound = time.Now()
 		if c.turn == nil {
 			c.v.setState(stListening)
@@ -230,35 +259,37 @@ func (c *voiceCall) heard(text string, final bool) {
 	if muted || text == "" {
 		return
 	}
-	if (c.turn != nil || c.speaking) && !c.interrupts(text) {
+	if c.hasActivity && !c.userSpeaking && c.partial == "" && final && time.Since(c.committedAt) < 2*time.Second && normalizeSpeech(text) == normalizeSpeech(c.committed) {
 		return
 	}
-	if c.turn != nil || c.speaking {
+	if c.cuePlaying && (!c.hasActivity || c.userSpeaking) {
+		c.interrupt()
+	}
+	if (c.turn != nil || (c.speaking && !c.cuePlaying)) && !c.interrupts(text) {
+		return
+	}
+	if c.turn != nil || (c.speaking && !c.cuePlaying) {
 		c.interrupt()
 	}
 	if c.partial == "" {
 		c.readConvo() // ready by the time they finish
 	}
+	if c.utterancePrefix != "" && !strings.HasPrefix(text, c.utterancePrefix) {
+		text = c.utterancePrefix + " " + text
+	}
 	c.partial, c.partialAt = text, time.Now()
+	if final && c.hasActivity && c.userSpeaking {
+		c.utterancePrefix = text
+	}
 	c.lastSound = c.partialAt
 	c.v.mu.Lock()
 	c.v.add(VoiceEvent{Kind: vHearing, Text: text})
 	c.v.mu.Unlock()
-	if c.endTimer != nil {
-		c.endTimer.Stop()
-	}
-	if final {
+	if final && (!c.hasActivity || !c.userSpeaking) {
 		c.finishUtterance()
 		return
 	}
-	at := c.partialAt
-	c.endTimer = time.AfterFunc(c.d.endOfSpeech, func() {
-		c.do(func() {
-			if c.partialAt.Equal(at) {
-				c.finishUtterance()
-			}
-		})
-	})
+	c.armUtterance()
 }
 
 // backchannel: what people say to show they listen; not a turn.
@@ -290,20 +321,27 @@ func normalizeSpeech(s string) string {
 	return b.String()
 }
 
-// interrupt stops the assistant: nothing more is said, and what it got to
-// say is kept as said.
+// interrupt stops the assistant and records the interruption without treating
+// queued text as confirmed speech.
 func (c *voiceCall) interrupt() {
+	c.audioMu.Lock()
+	if c.turn != nil {
+		c.turn.cancel()
+	}
 	c.d.audio.Flush()
+	c.audioMu.Unlock()
+	c.cuePlaying = false
 	c.speaking = false
 	if t := c.turn; t != nil {
-		t.cancel()
 		c.turn = nil
 		said := strings.TrimSpace(t.said.String())
 		c.v.mu.Lock()
 		c.v.update(t.id, said, true)
 		c.v.mu.Unlock()
 		if said != "" {
-			c.history = append(c.history, chatMsg{Role: "assistant", Content: said + c.say("（被打断了）", " (cut off)")})
+			// Native playback does not expose word alignment. Do not claim the
+			// queued/generated remainder was heard; retain only the interruption.
+			c.history = append(c.history, chatMsg{Role: "system", Content: c.say("（上一条语音被打断，未确认播完的内容已省略；需要时重新说明。）", "(The previous voice response was interrupted. Its unconfirmed audio/text was omitted; explain again if needed.)")})
 		}
 	}
 	c.v.setState(stListening)
@@ -311,6 +349,11 @@ func (c *voiceCall) interrupt() {
 
 // finishUtterance: the person has finished; the assistant answers.
 func (c *voiceCall) finishUtterance() {
+	if c.userSpeaking {
+		return
+	}
+	c.utterancePrefix = ""
+	c.listeningCues = 0
 	text := strings.TrimSpace(c.partial)
 	c.partial = ""
 	if c.endTimer != nil {
@@ -329,6 +372,8 @@ func (c *voiceCall) finishUtterance() {
 	c.v.mu.Lock()
 	line := c.v.add(VoiceEvent{Kind: vUser, Text: text})
 	c.v.mu.Unlock()
+	c.committed = text
+	c.committedAt = time.Now()
 	c.history = append(c.history, chatMsg{Role: "user", Content: text})
 	c.startTurn()
 	c.polishLine(line.ID, text)
@@ -338,7 +383,7 @@ func (c *voiceCall) finishUtterance() {
 // and mentions what it has at work or is waiting on, if anything. The
 // person speaking first cuts it off like any other turn.
 func (c *voiceCall) greetTurn() {
-	if c.turn != nil || c.partial != "" || len(c.history) > 0 {
+	if c.turn != nil || c.partial != "" || c.userSpeaking || len(c.history) > 0 {
 		return // they spoke first
 	}
 	lead := "（系统消息，不是对方说的）电话刚接通，你先开口：用一句很短的话打招呼，像接起电话那样，用第一人称（比如「我在，有什么要我做的？」）。你手上有活在做、或者在等对方回答，就顺带用半句话提一下；没有就不提。别说你是语音助手，别念对话原文。"
@@ -378,7 +423,7 @@ func (c *voiceCall) polishLine(id int, heard string) {
 // maybeTellNews: in a quiet moment, news about handed-out tasks becomes a
 // turn of its own.
 func (c *voiceCall) maybeTellNews() {
-	if len(c.notices) == 0 || c.turn != nil || c.speaking || c.partial != "" {
+	if len(c.notices) == 0 || c.turn != nil || c.speaking || c.partial != "" || c.userSpeaking {
 		return
 	}
 	if time.Since(c.lastSound) < c.d.quietBeforeNotice {
@@ -400,9 +445,14 @@ func (c *voiceCall) startTurn() {
 	c.v.mu.Lock()
 	ev := c.v.add(VoiceEvent{Kind: vAssistant, Text: ""})
 	c.v.mu.Unlock()
-	t := &voiceTurn{cancel: cancel, id: ev.ID, said: &strings.Builder{}, done: make(chan struct{})}
+	t := &voiceTurn{cancel: cancel, id: ev.ID, said: &speechText{}, done: make(chan struct{})}
 	c.turn = t
+	if previous := c.lastAck.Load(); previous != nil && previous.turn == nil && time.Since(previous.at) < 3*time.Second {
+		c.lastAck.Store(&voiceAck{text: previous.text, at: previous.at, turn: t})
+	}
 	c.v.setState(stThinking)
+	t.waiting.Store(true)
+	c.waitingCue(t)
 	// (a copy: a correction can change a line on the loop meanwhile)
 	go c.runTurn(ctx, t, append([]chatMsg(nil), trimHistory(c.history)...))
 }
@@ -436,15 +486,24 @@ func (c *voiceCall) runTurn(ctx context.Context, t *voiceTurn, history []chatMsg
 			if ctx.Err() != nil {
 				continue
 			}
-			c.do(func() {
-				if c.turn == t {
-					c.speaking = true
-					c.v.setState(stSpeaking)
-				}
-			})
-			err := c.d.tts.Speak(ctx, s, func(pcm []byte, rate int) {
-				if ctx.Err() == nil {
+
+			err := c.saySentence(ctx, t, s, func(pcm []byte, rate int) {
+				c.audioMu.Lock()
+				active := ctx.Err() == nil
+				if active {
+					t.audible.Store(true)
+					t.playing.Store(true)
 					c.d.audio.Play(pcm, rate)
+				}
+				c.audioMu.Unlock()
+				if active {
+					c.do(func() {
+						if c.turn == t && t.playing.Load() {
+							c.cuePlaying = false
+							c.speaking = true
+							c.v.setState(stSpeaking)
+						}
+					})
 				}
 			})
 			if err != nil && ctx.Err() == nil {
@@ -467,7 +526,10 @@ func (c *voiceCall) runTurn(ctx context.Context, t *voiceTurn, history []chatMsg
 				c.v.mu.Unlock()
 			}
 		})
-		sentences <- s
+		select {
+		case sentences <- s:
+		case <-ctx.Done():
+		}
 	}
 	var failed error
 	// About to act with nothing said yet: a few words first, so the person
@@ -483,11 +545,13 @@ func (c *voiceCall) runTurn(ctx context.Context, t *voiceTurn, history []chatMsg
 		emit(toolAck(c.d.lang, name))
 	}
 	for round := 0; round < 5 && ctx.Err() == nil; round++ {
+		t.waiting.Store(true)
 		reply, err := c.d.model.Stream(ctx, msgs, voiceTools, func(delta string) {
 			for _, s := range split.add(delta) {
 				emit(s)
 			}
 		}, onTool)
+		t.waiting.Store(false)
 		if err != nil {
 			failed = err
 			break
@@ -505,7 +569,9 @@ func (c *voiceCall) runTurn(ctx context.Context, t *voiceTurn, history []chatMsg
 		c.convoAt = time.Time{}
 		c.convoMu.Unlock()
 		for _, call := range reply.ToolCalls {
+			t.waiting.Store(true)
 			out := c.runTool(ctx, call)
+			t.waiting.Store(false)
 			res := chatMsg{Role: "tool", ToolCallID: call.ID, Content: out}
 			msgs = append(msgs, res)
 			added = append(added, res)
@@ -551,7 +617,10 @@ func (c *voiceCall) notice(text string) {
 
 // sentenceSplitter cuts streamed text into pieces worth saying on their
 // own: at the end of a sentence, or at a comma once a piece is long.
-type sentenceSplitter struct{ buf strings.Builder }
+type sentenceSplitter struct {
+	buf     strings.Builder
+	started bool
+}
 
 func (s *sentenceSplitter) add(delta string) []string {
 	var out []string
@@ -561,7 +630,9 @@ func (s *sentenceSplitter) add(delta string) []string {
 		switch {
 		case strings.ContainsRune("。！？!?；;\n", r):
 			out = append(out, s.take())
-		case strings.ContainsRune("，,、：:", r) && n >= 18:
+		case strings.ContainsRune("，,、：:", r) && (n >= 18 || (!s.started && n >= 6)):
+			out = append(out, s.take())
+		case !s.started && n >= 24 && (r > 127 || unicode.IsSpace(r)):
 			out = append(out, s.take())
 		case r == '.' && n >= 2:
 			out = append(out, s.take())
@@ -571,6 +642,7 @@ func (s *sentenceSplitter) add(delta string) []string {
 }
 
 func (s *sentenceSplitter) take() string {
+	s.started = true
 	t := s.buf.String()
 	s.buf.Reset()
 	return t

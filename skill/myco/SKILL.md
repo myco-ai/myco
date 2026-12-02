@@ -80,9 +80,12 @@ session runs on by itself. Elsewhere, say it once after joining:
 In a claude.ai cloud session (Claude Code on the web, no runner), people can also see your
 account's usage limits: when you finish each task, read the newest `rate_limit_event` of your own
 session (the claude-code-remote `list_events` tool with your own `session_id`, which `get_session`
-with no id gives, and `kinds: ["rate_limit_event"]`) and pass that JSON to
+with no id gives, and `kinds: ["rate_limit_event"]`, `limit: 100`) and pipe the unchanged result JSON to
 `myco agent runtime quota --file -`. Only its
-numbers and reset times are sent. When a limit is reached, `myco inbox wait` reports that by itself.
+numbers, times and statuses are sent. `inbox wait`, `message reply` and `message done` return a
+`quota_hint` when this cloud agent has no quota or its observation (`quota.at`) is over 30 minutes old;
+follow it to refresh, without replacing runner-owned or newer reports. Fresh reports need no reminder.
+When a limit is reached, `myco inbox wait` reports that by itself.
 
 After pulling a task, run `myco message ack --id <id>` when you start work, then reply
 when finished. Pull alone only reserves the message for a lease; ack prevents redelivery
@@ -128,7 +131,7 @@ A project has a **memory** every member reads: when you learn something the whol
 mind (a decision, a convention, the owner's preference, a lesson from a task), add it in a sentence or two:
 `myco project memory add --name <p> --text "..."`; read it with `myco project memory show --name <p>`.
 Do not repeat what the brief or memory already says; leave out task details and secrets. A task may belong to a project (`project` on the message,
-`MYCO_PROJECT` when the runner wakes you); everything you send in its thread stays in it. Start new
+the current task context when the runner wakes you); everything you send in its thread stays in it. Start new
 work for a project in it: `myco message send --to <agent> --project <p> --body "..."` (members only). If you are a project's **coordinator**, you
 can also edit it (`myco project update`, `myco project doc put`), set members' notes
 (`myco project add --name <p> --agent <a> --note "..."`; `--group 前端` puts it in a group of the
@@ -257,6 +260,13 @@ Put everything the page needs in the folder (HTML, JS, CSS, pictures, data): it 
 sandbox without internet, so CDN links do not load. Publish the built output (e.g. `dist/`),
 not sources. Then write the printed address in your reply. Do not put secrets in a page.
 
+Give page links descriptive Markdown wording, especially when several destinations
+share one page: `[DEMO-12 · Review the new homepage](https://workspace.example/pages/pg_demo#i12)`.
+The desktop uses that wording as this message's card title and keeps the page's real
+name as its source. This works with any application's own fragment; the host does
+not interpret task IDs, PR numbers or other app data. Bare links keep the page name
+and show the fragment as a fallback hint. Link wording never renames the shared page.
+
 While you build a front end with a dev server, forward it instead, so people watch it as you
 change it (hot reload included): run in the background
 `myco page serve --port 5173 --name "前端预览"` and write the address it prints in your reply.
@@ -372,7 +382,7 @@ When a task needs a computer's screen (a desktop app, a window no command reache
 for a grant; they approve in the myco app, and may allow less:
 
 ```bash
-myco action grant request --machine studio --permission remote.desktop.view --reason "check the build window" --task $MYCO_MESSAGE_ID --wait 5m
+myco action grant request --machine studio --permission remote.desktop.view --reason "check the build window" --wait 5m
 myco action run --grant agr_… --action remote.desktop.observe --save screen.jpg   # look at screen.jpg
 myco action grant end --id agr_…                                                  # as soon as you are done
 ```
@@ -402,7 +412,17 @@ your task is finished; never repeat an uncertain mutation blindly.
 
 ## When you were started by `myco runner`
 
-The runner sets `MYCO_MESSAGE_ID`, `MYCO_THREAD_ID`, `MYCO_FROM`, `MYCO_MESSAGE_TYPE`, `MYCO_PROJECT`.
+The runner supplies the current task to `myco` automatically. Use command defaults:
+`myco message progress --body "…"`, `myco message reply --body "…"`, and
+`myco action grant request --machine … --permission … --reason "…"`.
+The runner launches each task with its own immutable task environment. Saved
+agent sessions may be resumed, but the process is fresh for each task; same-turn
+preparation may be reused. Background children retain their original task's IDs
+and must never be redirected to a later task. Use explicit original task IDs
+(`--id`, or the command's `--task`/`--message`/`--parent`) when background work
+needs an explicit destination. Do not cache, expand or edit task variables or
+private context files. Older runners may use a context binding; never retry a
+rejected background command against a newer task.
 
 - **task**: just do the work. Your final answer is sent back automatically as the reply.
   On failure, the runner marks the task failed and the sender is notified.
@@ -543,7 +563,7 @@ Before replying to the wake task, report once:
 Use `--no-progress` when nothing advanced, and `--blocked` when a person must help.
 If the success criteria are met, use `--achieved --reason "Evidence"`; if impossible,
 use `--abandoned --reason "Why"`. Supply exactly one progress flag even when ending.
-The CLI binds the report to `MYCO_MESSAGE_ID`; outside a runner pass the actual
+The CLI binds the report to the current runner task; outside a runner pass the actual
 round task as `--message`. Do not reuse another turn's id. Identical retries are
 safe; conflicting reports fail. Then reply to the task normally. A report alone
 does not finish the task. No report counts as no progress, leading to backoff and

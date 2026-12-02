@@ -16,6 +16,7 @@ import { runnerQueueText, waitsOnLimit } from "@/app/RunnerQueue";
 import { RaiseLimit, ownsMachine } from "@/app/Concurrency";
 import { TraceView, type PlanItem } from "@/app/TraceView";
 import { AskCard } from "@/app/AskCard";
+import { currentWorkStatus } from "@/app/run-state";
 import { WorkingLine } from "@/app/Working";
 import { AccessPill, RunPill } from "@/app/RunSettings";
 import { QuotaPill } from "@/app/QuotaTag";
@@ -52,6 +53,8 @@ import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pi
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
+import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
+import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
 import { useContextMenu, type MenuItem } from "@/app/ContextMenu";
 import { isPicture } from "@/app/attachments";
 
@@ -60,6 +63,7 @@ import { isPicture } from "@/app/attachments";
 const revealed = new Set<string>();
 const firstSeen = new Map<string, number>();
 import { chatDraftKey, draftOf, keepDraft } from "@/app/drafts";
+import { landPendingSend, setPendingSend, usePendingSend } from "@/app/pendingSends";
 import { chatQueueKey, keepQueue, queueOf, queuedId, type Queued } from "@/app/queued";
 import { hubAtLeast, hubHasHandover } from "@/app/hubVersion";
 import { HandoverDivider, handoverEntry, openHandover, useHandovers } from "@/app/Handover";
@@ -177,6 +181,9 @@ const cacheKey = (t: ConversationTarget) => ["conv", t.hubId, t.threadId || "", 
 /** Where each conversation was left in this window: how far above its
  *  bottom (0 = at the bottom). Coming back puts you there again. */
 const leftAt = new Map<string, number>();
+export function primeNewConversation(hubId: string, message: Message) {
+  remember(["conv", hubId, "", message.to, message.from].join("\u0000"), [message], false);
+}
 function remember(key: string, messages: Message[], more: boolean) {
   rememberMemo<SeenConversation>(key, { messages, more });
 }
@@ -247,11 +254,11 @@ const STARTERS_AGENT: [string, string][] = [
 ];
 const STARTERS_PROJECT: [string, string][] = [
   ["把这个项目要做的事拆成几步，分给大家", "Break this project into steps and hand them out"],
-  ["让每个成员说说自己现在在做什么", "Ask each member what they are working on"],
+  ["让项目里每个 agent 说说自己现在在做什么", "Ask each agent in the project what it is working on"],
   ["定一个这周的目标，排好谁先做什么", "Set a goal for this week and who does what first"],
   ["看看大家的进展，有卡住的就帮一把", "Check everyone's progress and help whoever is stuck"],
   ["整理一份这个项目的现状，发我看", "Write up where this project stands"],
-  ["找出成员之间重复或冲突的工作", "Find work members are duplicating or clashing on"],
+  ["找出 agent 之间重复或冲突的工作", "Find work the agents are duplicating or clashing on"],
 ];
 const STARTERS_OFF = "myco-starters-off";
 const startersOff = () => { try { return localPreferences.getItem(STARTERS_OFF) === "1"; } catch { return false; } };
@@ -446,13 +453,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // with 发送中, and the box empty again; the hub's copy takes its place.
   // (One put after the running round, ⌘↩, shows in the queue above the box
   // at once instead: it is queued, not sending.)
-  const [pending, setPending] = useState<{ body: string; files: { id: string; name: string; size: number; preview?: string }[]; queued?: boolean; at?: number } | null>(null);
+  // (kept by chat outside this view: a chat taken down while it is on its
+  // way, another workspace picked and this one again, still shows it)
+  // Not in a conversation between two others (read only, opened on one of
+  // them): what you send that one is yours, not theirs (both views share
+  // the agent, so the draft key).
+  const hubHere = rows.find((r) => r.hub.id === target.hubId)?.hub;
+  const theirs = !!target.peer && !isMe(target.peer, hubHere) && !isMe(target.agent, hubHere);
+  const pending = usePendingSend(theirs ? "" : draftKey, (m) => setMessages((prev) => mergeById(prev || [], [m])));
   // The queued message the hub just took: a click on its row while it is
   // still on its way acts on that one once it is there (a files-only
   // message is worded differently once sent, so its words do not find it).
   const queuedLanded = useRef<Message | null>(null);
   // Files going with the next message (pasted, dropped or picked).
   const att = useAttachments(target.hubId, draftKey);
+  // (the access menu opens from its own icon, or from the model menu while
+  // the icon is hidden: it follows its computer)
+  const [accessOpen, setAccessOpen] = useState(false);
   // Messages put after the running one, while the workspace cannot hold
   // them (older hubs): kept here, like drafts, and sent when the round ends.
   const queueKey = chatQueueKey(target.hubId, target.agent);
@@ -788,7 +805,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     void setHidden(target.hubId, [m.id], true).catch((e) => { setUndo(null); setSendError(e); });
   };
   // What each run's trace says (TraceView's pausedRun): stopped (turn over,
-  // set aside, silent) or at work. Not known until its trace is read.
+  // set aside) or at work. Not known until its trace is read.
   // Kept while the App is open (knownActivity): back in a chat, a task that
   // was at work a moment ago is not shown as quiet (可能卡住) for the second
   // its trace takes to be read again.
@@ -809,6 +826,24 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       if (!plan) { if (!o) return s; const n = new Map(s); n.delete(key); return n; }
       if (o && o.at === plan.at && JSON.stringify(o.items) === JSON.stringify(plan.items)) return s;
       return new Map(s).set(key, { taskId, ...plan });
+    }), []);
+  // What each run waits for (its helpers, background commands), from its
+  // steps (TraceView), for the working line at the foot.
+  const [runWaiting, setRunWaiting] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const onWaiting = useCallback((taskId: string, line: string | undefined) =>
+    setRunWaiting((s) => {
+      if (s.get(taskId) === line) return s;
+      const n = new Map(s);
+      if (line) n.set(taskId, line); else n.delete(taskId);
+      return n;
+    }), []);
+  const [runStartup, setRunStartup] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const onStartup = useCallback((taskId: string, line: string | undefined) =>
+    setRunStartup((s) => {
+      if (s.get(taskId) === line) return s;
+      const next = new Map(s);
+      if (line) next.set(taskId, line); else next.delete(taskId);
+      return next;
     }), []);
   const [runPaused, setRunPaused] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const onPaused = useCallback((taskId: string, paused: boolean) =>
@@ -1414,7 +1449,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       queued: task.status !== "acked",
       behind: open.filter((m) => m !== task && m.to === task.to).length,
       // what it last said about this task, else what it says it is doing
-      status: said?.length ? said[said.length - 1].body.split("\n")[0] : rowOf(task.to)?.st.agent.status_text,
+      status: currentWorkStatus(task, said || [], rowOf(task.to)?.st.agent, now),
     };
   })();
 
@@ -1644,7 +1679,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     // for an older hub) shows in the queue instead.
     const files = att.take();
     const localQueued = queuedNext && !queueOnHub;
-    if (!localQueued && !shellMode) setPending({ body: typed, files, queued: queuedNext, at: startedAt });
+    // (by the chat it was sent in, whatever this view shows by the time it ends)
+    const sendKey = draftKey;
+    if (!localQueued && !shellMode) setPendingSend(sendKey, { body: typed, files, queued: queuedNext, at: startedAt });
     writeDraft("");
     histPos.current = -1;
     atBottom.current = true;
@@ -1715,6 +1752,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         return;
       }
       setMessages((prev) => mergeById(prev || [], [m]));
+      landPendingSend(sendKey, m);
       chatHistory.reset();
       atBottom.current = true;
       inputRef.current?.focus();
@@ -1725,6 +1763,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         const got = await landed(body, startedAt).catch(() => null);
         if (got) {
           setMessages((prev) => mergeById(prev || [], [got]));
+          landPendingSend(sendKey, got);
           chatHistory.reset();
           return;
         }
@@ -1734,7 +1773,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     } finally {
       // Sent: the pictures' previews are not needed any more.
       if (!putBackDone) files.forEach((f) => f.preview?.startsWith("blob:") && URL.revokeObjectURL(f.preview));
-      setPending(null);
+      setPendingSend(sendKey, null);
       setSending(false);
     }
   };
@@ -2436,8 +2475,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       const wfNote = m.workflow && m.type === "note" && !m.unreadable ? parseWorkflowNote(m.body) : null;
       // A step it gave an agent: what to do, the rest folded.
       const wfStep = m.workflow && m.type === "task" && !m.unreadable ? parseWorkflowStep(m.body) : null;
-      // Sent by a workflow in your name: the workspace's, shown as such.
-      const bySystem = !!(wfNote || wfStep) && isMe(m.from, row?.hub);
+      // A goal's round (the hub's task in your name) and how it ended (its
+      // note to you): cards in the App's language.
+      const goalTurn = !m.workflow && m.type === "task" && !m.unreadable ? parseGoalTurn(m.body) : null;
+      const goalNote = !m.workflow && m.type === "note" && !m.unreadable ? parseGoalNote(m.body) : null;
+      // Sent by a workflow or a goal in your name: the workspace's, shown as such.
+      const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub);
       return (
         <Fragment key={m.id}>
         <div className={cn("conv-msg", mine ? "is-me" : "is-agent", bySystem && "is-system", (fromOther || toOther || (alsoSet.size > 0 && showName && isMe(m.from, row?.hub))) && "is-other")} data-msg={m.id} data-turn={turnIds.has(m.id) ? m.id : undefined}>
@@ -2458,9 +2501,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             ) : (
               <span className="conv-quote is-gone">{L("回复更早的一条消息", "Replying to an earlier message")}</span>
             ))}
-            {m.type === "note" && !wfNote && <span className="conv-tag neutral">{L("备注", "Note")}</span>}
+            {m.type === "note" && !wfNote && !goalNote && <span className="conv-tag neutral">{L("备注", "Note")}</span>}
             {mine && voiced && <VoiceMark heard={voiced.heard} />}
-            {wfNote ? <WorkflowNoteCard hubId={target.hubId} note={wfNote} />
+            {goalTurn ? <GoalTurnCard turn={goalTurn} />
+              : goalNote ? <GoalNoteCard note={goalNote} />
+              : wfNote ? <WorkflowNoteCard hubId={target.hubId} note={wfNote} />
               : wfStep && m.workflow ? <WorkflowStepCard hubId={target.hubId} runId={m.workflow} step={wfStep}
                 failed={m.status === "failed" && m.error && m.error !== STOPPED ? m.error : ""} />
               : m.unreadable
@@ -2561,8 +2606,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           return (
             <TraceView hubId={target.hubId} task={t} cli={rowOf(t.to)?.st.agent.runtime?.cli} onStatus={live ? onTraceStatus : undefined} onGrow={followBottom} onPlan={onPlan}
               answered={answerOf.has(t.id)} quiet={!live || (t.id !== liveId && also?.id !== liveId)} footed={live && (t.id === liveId || also?.id === liveId) && liveFoot}
-              onPaused={live ? onPaused : undefined} onActivity={live ? onActivity : undefined}
-              from={w.from} until={w.until} said={said.length ? said : undefined}
+              onPaused={live ? onPaused : undefined} onActivity={live ? onActivity : undefined} onWaiting={live ? onWaiting : undefined} onStartup={onStartup}
+              from={w.from} until={w.until} said={said.length ? said : undefined} activityReports={progressOf.get(t.id)}
               borrow={also ? { ids: [also.id], since: w.from } : undefined}
               answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={also ? [also] : undefined} />
           );
@@ -2571,7 +2616,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           <>
             {/* (its run stays: what it did and said; the line about being
                 stuck goes under it) */}
-            <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
+            <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} onWaiting={goesOnBelow(m.id) ? undefined : onWaiting} onStartup={onStartup} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
           answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={othersIn(m.id)} />
             {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
             <span className="dot pending" aria-hidden />
@@ -2599,7 +2644,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         )}
         {/* What it did for a task someone else gave it, the same way. */}
         {m.type === "task" && !m.e2e && fromOther && m.to === target.agent && (
-          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} />
+          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} />
         )}
         </Fragment>
       );
@@ -2937,15 +2982,14 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               // it is doing, or a word); the clock from the latest thing in
               // the chat.
               const by = liveRun.to;
-              const newest = (pred: (m: Message) => boolean) => (shown || []).filter(pred).reduce<Message | null>((x, m) => (!x || m.created_at > x.created_at ? m : x), null);
-              const said = newest((m) => m.type === "progress" && m.from === by);
-              const answered = newest((m) => (m.type === "reply" || m.type === "event") && m.from === by);
-              const status = said && (!answered || said.created_at > answered.created_at) ? said.body.split("\n")[0]
-                : rowOf(by)?.st.agent.status_text || undefined;
               const since = [liveRun.created_at, ...(runSteers.get(liveRun.id) || []).map((x) => x.created_at),
                 ...(visible || []).filter((m) => m.type !== "progress").map((m) => m.created_at)]
                 .reduce((a, c) => (new Date(c).getTime() > new Date(a).getTime() ? c : a));
-              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} side="left" />;
+              const reports = [liveRun.id, ...(borrowOf.get(liveRun.id)?.ids || [])].flatMap((id) => progressOf.get(id) || []);
+              // (else what it waits for: helpers it started, which may take
+              // minutes with nothing said)
+              const status = currentWorkStatus(liveRun, reports, rowOf(by)?.st.agent, now, since) || runWaiting.get(liveRun.id);
+              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" />;
             })()}
             {working && footLive && (
               <WorkingLine key={working.task.id} name={nameOf(working.task.to)} since={working.task.created_at}
@@ -3134,8 +3178,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             <div className="conv-compose-tools">
               <AttachButton onFiles={att.add} disabled={busy} />
               {/* its model and effort, small (RunSettings) */}
-              {!shellMode && !observed && row && <RunPill row={row} onRefresh={async () => { await onRefresh?.(); }} />}
-              {!shellMode && !observed && row && <AccessPill row={row} onRefresh={async () => { await onRefresh?.(); }} />}
+              {!shellMode && !observed && row && <RunPill row={row} onRefresh={async () => { await onRefresh?.(); }} onAccess={() => setAccessOpen(true)} />}
+              {!shellMode && !observed && row && <AccessPill row={row} onRefresh={async () => { await onRefresh?.(); }} open={accessOpen} onOpenChange={setAccessOpen} />}
               {/* its account's tightest quota window (owner only) */}
               {!shellMode && !observed && row && <QuotaPill row={row} now={now} />}
             </div>

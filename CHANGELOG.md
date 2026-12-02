@@ -4,57 +4,352 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.23.11
+## v0.24.2
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, CLI, Hub: ` Quota older than an hour reads as unknown, not ok ` (5cd636e3)
-- CLI: ` Status line keeps Claude Code's usage limits for quota ` (7f0ab0a4)
+- Runner: ` Bound prepared transport lifetime and unblock inherited pipes ` (047f7a73)
+- App: ` Show active startup phases in conversations ` (5baa3f45)
+- Runner: ` Account for streamed turn costs and update CLI fixtures ` (bf811af8)
+- Runner, Hub: ` Report bounded startup phases through harness traces ` (b2af8b28)
+- Runner: ` Acquire session transports with the serialized configuration ` (9b70ab64)
+- Runner: ` Reuse headless session processes and prepare transports ` (bad50502)
+- Runner: ` Request reasoning summaries and measure first visible output ` (f3504381)
+- Runner: ` Reuse isolated ACP connections and loaded sessions ` (567e1832)
+- App: ` Handoff cards: a note says where it got to, not "备注" ` (20bada93)
+- App: ` Keep what you send an agent out of its conversation with another agent ` (4f51a4b6)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、命令行、Hub：` Quota older than an hour reads as unknown, not ok ` (5cd636e3)
-- 命令行：` Status line keeps Claude Code's usage limits for quota ` (7f0ab0a4)
+- 任务执行器：` Bound prepared transport lifetime and unblock inherited pipes ` (047f7a73)
+- 桌面应用：` Show active startup phases in conversations ` (5baa3f45)
+- 任务执行器：` Account for streamed turn costs and update CLI fixtures ` (bf811af8)
+- 任务执行器、Hub：` Report bounded startup phases through harness traces ` (b2af8b28)
+- 任务执行器：` Acquire session transports with the serialized configuration ` (9b70ab64)
+- 任务执行器：` Reuse headless session processes and prepare transports ` (bad50502)
+- 任务执行器：` Request reasoning summaries and measure first visible output ` (f3504381)
+- 任务执行器：` Reuse isolated ACP connections and loaded sessions ` (567e1832)
+- 桌面应用：` Handoff cards: a note says where it got to, not "备注" ` (20bada93)
+- 桌面应用：` Keep what you send an agent out of its conversation with another agent ` (4f51a4b6)
 
-https://github.com/myco-ai/myco/compare/fb680da6831d8d75ec670e9b2186cfa3f72d6d61...6e3f68e266a54d8b42f6b150eda6477c0e8f2eec
+https://github.com/myco-ai/myco/compare/fb72fbac4d0f5e8488781c5772ac4d3ffc2e04a8...047f7a73f1b57b12151465c020ad6055c2cea752
+
+## v0.24.1
+
+
+- App: project conversation grouping and sorting choices are saved in the App's local preferences and stay in sync across open lists.
+- App: a new conversation appears in the sidebar while its agent is being created or its first message is being sent; a failed attempt shows a retry indicator.
+- CLI: spawning a new agent with first instructions sends them as its first task; the agent's native session is created on that first turn.
+
+**中文**
+
+- 桌面应用：项目会话的分组和排序选择会保存在应用的本机设置中，并同步到已打开的列表。
+- 桌面应用：创建 Agent 或发送首条消息期间，新会话会显示在侧边栏；操作失败时会显示重试提示。
+- 命令行：创建新 Agent 时提供的首条指令会作为它的第一个任务发送；原生会话在首轮运行时创建。
+
+## v0.24.0
+
+
+- Voice calls speak replies in segments as text streams in. When the chat front desk uses a streaming model, it updates one reply message as text arrives.
+- Hub: retrying a workflow branch keeps failures and join inputs from other branches, so unresolved branches still affect the run's final status.
+- App: the workspace connection dialog fills in a supplied link before the dialog appears.
+
+**中文**
+
+- 语音通话会随回复文字流入分段发声。聊天接待层使用流式模型时，会随文字到达更新同一条回复消息。
+- Hub：重试工作流中的一个分支时，会保留其他分支的失败状态和汇合输入；未解决的分支仍会影响运行的最终状态。
+- 桌面应用：连接工作区弹窗会在显示前填入传入的连接链接。
+
+## v0.23.27
+
+
+- App: during computer setup, found Claude Code and Codex sessions appear before CLI details. When t3code or Orca data is found, a compact import link appears beneath the sessions and opens a width-limited picker.
+- App: when local import sources are found, Settings > Agents offers a later import entry. Skipping or using the setup offer dismisses it on this computer; the picker selects importing copies by default.
+- App: reopening the conversation import dialog reloads the current list from the selected local source.
+
+**中文**
+
+- 桌面应用：准备电脑时，找到的 Claude Code 和 Codex 会话会排在命令行信息之前。找到 t3code 或 Orca 数据时，会话下方会显示简洁的导入入口，打开宽度受限的选择弹窗。
+- 桌面应用：找到本机导入来源时，可在“设置 > 本机 Agent”中稍后导入。跳过或使用首次引导中的导入入口后，本机会记住不再提示；选择弹窗默认导入副本。
+- 桌面应用：重新打开会话导入弹窗时，会重新读取所选本机来源的会话列表。
+
+## v0.23.26
+
+
+- App: when choosing conversations to import, the list scrolls while the import options and button stay in view.
+- App and CLI: verified local t3code conversations backed by Claude Code or Codex sessions can be joined as myco agents, with an option to fork a copy.
+- App: the conversation sidebar can group chats by status. Pinned chats stay above collapsible status groups, and the grouping choice is saved on this computer.
+- MCP settings: a Slack preset supports an existing OAuth app. Enter its client ID and registered local callback, then save the client secret on each agent computer before signing in.
+- App: a Figma desktop MCP preset points to Figma's local server and shows how to enable it in Dev Mode on the agent's computer.
+
+**中文**
+
+- 桌面应用：选择要导入的会话时，列表可滚动，导入选项和按钮仍留在视野中。
+- 桌面应用与命令行：经本机原生会话核实的 t3code Claude Code 或 Codex 对话可接入为 myco Agent，也可选择从副本接入。
+- 桌面应用：会话侧边栏可按状态分组。置顶会话位于可折叠的状态分组之上，分组选择保存在本机。
+- MCP 设置：Slack 预设可使用已有的 OAuth 应用。填写客户端 ID 和已注册的本机回调地址后，需在运行 Agent 的每台电脑上保存客户端密钥，再登录。
+- 桌面应用：新增指向 Figma 本机服务的桌面 MCP 预设，并提示如何在运行 Agent 的电脑上通过 Dev Mode 启用它。
+
+## v0.23.25
+
+
+- App and Hub: users with edit access can add MCP services in workspace or project settings. Project settings can also turn workspace services on or off; service definitions are saved for their scope.
+
+**中文**
+
+- 桌面应用与 Hub：有编辑权限的用户可在工作区或项目设置中添加 MCP 服务。项目设置还可启用或停用工作区服务；服务定义按所属范围保存。
+
+## v0.23.24
+
+
+- App: Voice settings now offer MiniMax and OpenAI speech services with voice previews. When configured, voice calls use the selected service to speak.
+- Hub: after account quota figures expire, the latest sample remains available as a historical reference. Expired figures do not restore an available status, and connection errors retain their status.
+- App: project pages now separate member conversations from chat history. The history tab shows recent project threads and their task status.
+
+**中文**
+
+- 桌面应用：语音设置新增 MiniMax 和 OpenAI 语音合成服务，并支持试听；配置完成后，语音通话会使用所选服务发声。
+- Hub：账户额度数据过期后，仍保留最新样本供参考；过期数据不会恢复可用状态，连接错误也保留原有状态。
+- 桌面应用：项目页面现在将成员会话与对话记录分开；对话记录页显示项目近期的对话及任务状态。
+
+## v0.23.23
+
+
+- App: a project's conversation list can be grouped by status or project groups and sorted by activity or name. The coordinator stays first, and the layout choice is saved on this computer.
+- App: notices above a new conversation's message box, including local agent setup prompts, now align with the box's column.
+
+**中文**
+
+- 桌面应用：项目会话列表可按状态或项目分组，也可按活跃情况或名称排序。协调者始终排在最前，布局选择保存在本机。
+- 桌面应用：新会话消息框上方的提示，包括本机 Agent 安装或登录提示，现在与消息框所在的内容列对齐。
+
+## v0.23.22
+
+
+- App and runner: local CLI detection recognizes Kiro (`kiro-cli`) and Antigravity (`agy`). Without a custom runner template, they start through their native ACP commands; configured templates still take precedence.
+
+**中文**
+
+- 桌面应用与任务执行器：本机 CLI 检测可识别 Kiro（`kiro-cli`）和 Antigravity（`agy`）。未配置自定义执行模板时，两者通过各自的原生 ACP 命令启动；已配置的模板仍优先使用。
+
+## v0.23.21
+
+
+- App: a goal outcome note still appears as a goal card when its final reason is empty, instead of appearing as a generic note.
+
+**中文**
+
+- 桌面应用：目标结果通知即使最后的原因留空，仍会显示为目标卡片，而不会显示成普通备注。
+
+## v0.23.20
+
+
+- Hub: new member names cannot collide with agent names or aliases, ignoring case. Removed members keep their names reserved; existing collisions are reported at startup.
+- App: Hub-generated goal turn tasks and outcome notes appear as cards in chat, showing the objective, progress and next step. Agent instructions remain folded.
+- App: turning off Connect while its QR code loads prevents a late response from showing the QR code again.
+- App: Connect settings refresh their enabled state after a background public-access operation finishes.
+- CLI: before starting a Connect tunnel, myco reports a missing or incompatible cloudflared installation with installation or upgrade guidance.
+- App and CLI: manage Connect for a local Hub from public-access settings or `myco hub connect` commands. When enabled, the App shows its public address; the QR code opens on request.
+- App: page cards in chat and Files and apps use a Markdown link's descriptive text as the title and show the page's own name beneath it.
+
+**中文**
+
+- Hub：新成员名称不能与 Agent 名称或别名重名，且不区分大小写。已移除成员的名称仍会保留；已有的重名会在启动时提示。
+- 桌面应用：Hub 生成的目标轮次任务和结果通知会在聊天中显示为卡片，列出目标、进展和下一步；给 Agent 的说明默认折叠。
+- 桌面应用：Connect 二维码加载期间关闭访问后，迟到的响应不会让二维码重新出现。
+- 桌面应用：后台公网访问操作结束后，Connect 设置会重新读取启用状态。
+- 命令行：启动 Connect 隧道前，若 cloudflared 缺失或版本不兼容，myco 会给出安装或升级提示。
+- 桌面应用与命令行：可通过公网访问设置或 `myco hub connect` 命令管理本机 Hub 的 Connect。启用后，App 显示公网地址；点击按钮后可打开二维码。
+- 桌面应用：聊天及“文件和应用”中的页面卡片会以 Markdown 链接文字作标题，并在下方显示页面原名。
+
+## v0.23.19
+
+
+- App: the new-conversation draft is centred in the space above the message box.
+- App: the draft puts local sessions before cloud AIs and keeps each card's description to one line. The conversation dialog reserves space for loading content and keeps its buttons at the bottom.
+
+**中文**
+
+- 桌面应用：新会话草稿在消息框上方的区域居中显示。
+- 桌面应用：草稿先显示本机会话，再显示云端 AI；卡片说明各占一行。会话弹窗为加载中的内容预留空间，操作按钮保持在底部。
+
+## v0.23.18
+
+
+- App: after a workspace is removed, pending workspace requests return a local removed notice. If a later overview lists that workspace again, requests can resume.
+- App: visible quota tags in a project's conversation list align at the same right edge, regardless of name length.
+- App: a new conversation draft uses the project's right pane, restoring its previous panes if discarded. Recent sessions on this computer appear from the last loaded list while it refreshes.
+- Android: the chat composer can use the phone's speech recognizer. Recognized words are added to the draft for review before sending.
+- App: the chat composer gives the model name space before shortcut hints; hints use the room left in the bar.
+- App: the new-conversation draft offers entries to bring in cloud AIs or existing local sessions. Its AI menu shows common and installed choices first, with more choices behind “More”.
+
+**中文**
+
+- 桌面应用：移除工作区后，尚未发出的工作区请求会在本地返回已移除提示；若之后的总览再次列出该工作区，请求可恢复。
+- 桌面应用：项目会话列表中显示的额度标签会对齐到同一右边缘，不受会话名称长短影响。
+- 桌面应用：新会话草稿占用项目右侧窗格；放弃草稿后会恢复原有窗格。这台电脑上的近期会话会先显示上次载入的列表，再更新内容。
+- 安卓客户端：聊天输入框可调用手机的语音识别；识别出的文字会加入草稿，供发送前检查和修改。
+- 桌面应用：聊天输入框优先为模型名称留出空间；快捷键提示使用工具栏剩余的宽度。
+- 桌面应用：新会话草稿提供接入云端 AI 或本机已有会话的入口；AI 菜单先显示常用和已安装选项，其余选项可从“更多”展开。
+
+## v0.23.17
+
+
+- Hub: correcting a legacy cloud session’s CLI label keeps its stored quota when the account, provider, host and underlying CLI family remain the same.
+- CLI: inbox wait skips a session runtime report when its visible account, CLI, model, effort and their sources match the previous values.
+- Hub: metadata-only runtime reports during inbox waits retain stored quota when account identity, provider, host and CLI family have not changed; valid windows remain available to the account owner.
+
+**中文**
+
+- Hub：旧版云端会话修正 CLI 标记时，只要账户、提供方、主机和实际 CLI 类别未变，已存储的额度数据就会保留。
+- 命令行：收件箱等待时，若会话可见的账户、CLI、模型、推理强度及其来源都与先前一致，就会跳过重复的运行信息上报。
+- Hub：收件箱等待期间仅更新运行信息时，若账户身份、提供方、主机和 CLI 类别未变，已存储的额度会保留；账户所有者仍可查看有效的额度窗口。
+
+## v0.23.16
+
+
+- Hub and App: when a due goal waits for an earlier turn or queued work, its view shows the reason and waiting time. A scheduling error on one goal does not stop checks for others.
+- App: chat loading follows run and hold signals rather than output silence; activity captions from earlier work or more than two minutes old expire.
+- App: the composer hides the access icon while an agent follows its computer’s access setting. The model menu still opens access settings; an agent using its CLI default keeps the icon.
+- App: account setup shows the server and allowed paths for confirmation, with an additional choice for private-network servers. Credential-backed responses identify whether their body is text or base64.
+- App: local audit entries for credential-backed requests record the destination origin, method, allowed path pattern and response status.
+- App: only one account-connection confirmation opens at a time; a concurrent request is asked to finish the current one. A selected CLI credential source is checked against the confirmed destination before use.
+- App: page-scoped account connections support authenticated GET and HEAD requests on allowed paths. These requests pass both credential and network permission checks; old code-host bridge calls return an upgrade message.
+
+**中文**
+
+- Hub 与桌面应用：到期目标因上一轮或排队任务而等待时，目标页面会显示原因和等待时长。单个目标的调度错误不会中止其他目标的检查。
+- 桌面应用：聊天加载状态依据运行和挂起信号判断，不再仅凭输出静默判断；属于较早任务或超过两分钟的活动提示会过期。
+- 桌面应用：Agent 跟随电脑权限设置时，输入框会隐藏权限图标；仍可从模型菜单打开权限设置。使用 CLI 默认权限的 Agent 仍显示图标。
+- 桌面应用：连接账户时会展示服务器和允许访问的路径供确认；内网服务器还需单独选择。带凭证请求的响应会标明正文是文本还是 Base64。
+- 桌面应用：带凭证请求的本地审计记录会写入目标来源、请求方法、获准的路径模式和响应状态。
+- 桌面应用：同一时间只打开一个账户连接确认框；并发请求会提示先完成当前确认。选中的 CLI 凭证来源在使用前会与已确认的目标地址核对。
+- 桌面应用：页面专属账户连接支持对获准路径发起带凭证的 GET 和 HEAD 请求。请求须通过凭证与网络权限检查；旧代码托管桥接调用会返回升级提示。
+
+## v0.23.15
+
+
+- Hub: availability checks use a readable shared quota window observed within the last hour even if the agent's local check is older; blocked statuses and windows still apply.
+- App: when shared quota numbers are readable, sign-in and missing-key prompts still take priority in quota badges and the composer pill; live windows remain in expanded details.
+- Hub: legacy Claude cloud records marked unsupported can use fresh usage from a matching subscription account; a receiving connection's sign-in or missing-credential status remains visible.
+- Hub and App: agents owned by the same member can share a matching Claude or Codex subscription quota across computers when it has a live window observed within an hour. The owner can see when another agent reported it; API-key allowances are excluded.
+
+**中文**
+
+- Hub：可读取的共享配额窗口在一小时内有观测时，即使 Agent 的本机查询更早，可用性检查仍会使用该窗口；阻止状态和窗口仍会生效。
+- 桌面应用：共享配额数字可读取时，配额标签和输入框提示仍优先显示重新登录或缺少密钥的提醒；展开明细仍列出有效窗口。
+- Hub：标为不支持读取额度的旧版 Claude 云端记录可使用匹配订阅账户的新鲜用量；接收端需要重新登录或缺少凭证的状态仍会保留。
+- Hub 与桌面应用：同一成员拥有的 Agent，若 Claude 或 Codex 订阅账户匹配，且配额包含一小时内观测的有效窗口，就可跨电脑共享该配额。账户所有者可看到其他 Agent 的上报时间；API 密钥限额不参与共享。
+
+## v0.23.14
+
+
+- Hub: a recent quota window marked warning or allowed_warning does not by itself block an agent from coordinator selection, even when reported usage is full; other blocked statuses or windows still apply.
+- CLI: Claude cloud sessions without a profile-backed quota can receive a quota_hint in reply and inbox-wait JSON when their session usage is missing or over 30 minutes old.
+- App: while the language menu is open, Escape closes the menu and consumes that key event.
+
+**中文**
+
+- Hub：近期配额窗口标为 warning 或 allowed_warning 时，即使用量报告已满，也不会仅因此阻止协调者选择该 Agent；其他被阻止的状态或窗口仍会生效。
+- 命令行：没有基于本机连接配额的 Claude 云端会话，若缺少会话用量或数据已超过 30 分钟，可在回复和收件箱等待的 JSON 结果中收到 quota_hint 提醒。
+- 桌面应用：语言菜单打开时，按 Escape 会关闭菜单并拦截这次按键事件。
+
+## v0.23.13
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` App: a computer card still says when an agent must sign in again ` (82cdab82)
+- App: ` Keep language menus open through scroll and keyboard checks ` (aaf1caac)
+- App: ` Fix native language picker crash and fill recent app rows ` (c3c9c14b)
+- Hub: ` Add server-side code-host filters and repository history ` (4d93c58d)
+- Hub: ` Keep workflow projections scoped to GET responses ` (5b2d53c3)
+- CLI, Hub: ` Add compact workflow run and selected-step reads ` (6f255ba0)
+- Hub: ` Keep failed quota queries eligible for agent selection ` (66400426)
+- App: ` App: an hour-old quota keeps its last numbers, greyed ` (2dd13a8d)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` App: a computer card still says when an agent must sign in again ` (82cdab82)
+- 桌面应用：` Keep language menus open through scroll and keyboard checks ` (aaf1caac)
+- 桌面应用：` Fix native language picker crash and fill recent app rows ` (c3c9c14b)
+- Hub：` Add server-side code-host filters and repository history ` (4d93c58d)
+- Hub：` Keep workflow projections scoped to GET responses ` (5b2d53c3)
+- 命令行、Hub：` Add compact workflow run and selected-step reads ` (6f255ba0)
+- Hub：` Keep failed quota queries eligible for agent selection ` (66400426)
+- 桌面应用：` App: an hour-old quota keeps its last numbers, greyed ` (2dd13a8d)
+
+https://github.com/myco-ai/myco/compare/dd1daf374e3730a288039c770b0fd36325fbca1a...9dc9e2f7444c62002ff6facac8474ed23387726d
+
+## v0.23.12
+
+
+- Runner: a concurrency setting wins a same-tick tie with the startup flag, and slot changes receive a trailing write to the local status file.
+- App: runner update notices show a pending restart and explain that tasks already in progress finish first, with translated notice text.
+- App: project file and space limits now have a searchable Project files entry in Settings; people who manage no workspace see that there is nothing to change.
+- App: About explains that App updates also upgrade the local command-line tool; on macOS, it explains that the runner restarts after tasks finish.
+- App: after opening two members' exchange in a project's right pane, you can return to the conversation previously shown there; chat names brighten on hover.
+- App: an answer directly below your message keeps clear of that message's time and copy button.
+- Hub: copying an agent session checks the source's quota at the time of the resource check, so an old OK reading is no longer accepted as current.
+- App: people who may manage an agent can use its Channels tab to see connected chat services as rows and the remaining services as tiles to add.
+
+**中文**
+
+- 任务执行器：并发设置与启动参数时间相同时以设置为准；名额变化结束后会补写本机状态文件。
+- 桌面应用：任务执行器更新提示会显示待重启状态，并以翻译后的文案说明进行中的任务会先完成。
+- 桌面应用：项目文件与空间上限现可从“设置”中可搜索的“项目文件”入口管理；未管理任何工作区时会提示没有可修改的内容。
+- 桌面应用：“关于”页面说明更新应用时也会升级本机命令行工具；在 macOS 上还说明任务结束后执行器会重启。
+- 桌面应用：在项目右侧栏打开两位成员的对话后，可以返回此前显示的对话；鼠标悬停时聊天名称会变亮。
+- 桌面应用：紧接在自己消息下方的回复会避开该消息的时间和复制按钮。
+- Hub：复制 Agent 会话时会按资源检查当时的时间判断来源配额，不再把过期的正常读数当作当前状态。
+- 桌面应用：有权管理 Agent 的用户可在其“渠道”标签页按列表查看已接入的聊天服务，并从卡片添加其余服务。
+
+## v0.23.11
+
+
+- Hub: a quota snapshot previously marked OK becomes unknown when its observation is over an hour old; usage windows are omitted after their reset time passes.
+- App: list and composer indicators stop showing stale quota usage, while quota details identify old observations and omit windows whose reset time has passed.
+- CLI and runner: a healthy runner-collected quota remains the reported value when status-line data is available, even if its weekly window has an older observation time.
+- CLI: joining myco configures Claude Code's status line to collect account usage limits when it runs, for inbox wait or the runner to report to the Hub; an existing status line keeps working.
+- CLI: uninstalling myco's Claude Code status line restores the previously configured line.
+
+**中文**
+
+- Hub：原本标为正常的配额快照，若观测时间已超过一小时，会按未知处理；用量窗口的重置时间过后不再展示该窗口。
+- 桌面应用：列表和输入区提示不再展示过期配额用量；配额详情会指出观测数据已过期，并隐藏重置时间已过的用量窗口。
+- 命令行和任务执行器：即使每周用量窗口的观测时间较早，只要执行器采集的配额数据仍有效，就不会被状态栏数据替换。
+- 命令行：加入 myco 时会配置 Claude Code 状态栏，在其运行时采集账号用量限制，供 inbox wait 或任务执行器上报至 Hub；原有状态栏命令仍可运行。
+- 命令行：卸载 myco 的 Claude Code 状态栏配置后，会恢复此前配置的状态栏命令。
 
 ## v0.23.10
 
-Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Runner, CLI, Hub: ` Runner concurrency: default 10, changed live from the App or CLI ` (fb680da6)
-- App: ` App: a question is answered for the task it was asked on, and shows in time ` (7d7b9e6d)
-- App: ` App: help pictures load in the desktop App; English names; loading kept ` (e287db29)
-- App: ` Docs: a machine's access limit applies to running agents within seconds; web dist ` (f18eda55)
-- App: ` App: after Allow, Full is selectable once the runner says so; older runners say restart ` (2335385c)
-- Runner, CLI: ` Runner: the machine's access limit is read live, every run ` (84d50621)
-- App: ` Remove ellipsis from the set-goal menu label ` (4ee01acc)
-- Hub: ` Preserve original console sender permissions during reassignment ` (c0ffcb0b)
-- Hub: ` Prevent forwarding hidden private tasks through reassignment ` (a2869836)
-- App, Runner, CLI, Hub: ` Add task trees and atomic queued-task reassignment ` (187b7bcc)
-- CLI: ` Preserve fork batch recovery keys on network errors ` (7becf2ad)
-- App, Runner, CLI, Hub: ` Add managed agent session forks and safe retirement ` (6b1c727f)
 
-2 additional production commits are listed in the comparison below.
+- App and CLI: runner start --all and new service installs default to 10 concurrent agent sessions, up from 3; computer owners can change the limit live, and raising it starts waiting tasks without restarting the runner.
+- App: questions from an earlier task that is still open appear in time and can be answered on the task that asked them.
+- Desktop App: Help pictures load, and the “answer on its way” indicator stays visible longer after a run ends while its reply arrives.
+- App: Zhipu GLM, Qwen and Doubao show English names in the English interface; a new workspace without a custom name uses the App's language.
+- App and runner: with a newer runner, a changed computer access limit applies on the next agent turn; older runners require a restart.
+- App: “Set a goal” in the conversation menu no longer has an ellipsis.
+- Hub: task reassignment checks the original sender's access to private recipients and whether the coordinator can see the task.
+- CLI: view a task's delegated work and dependencies as a task tree.
+- CLI: when session copying fails, the error provides the batch key for retrying the same request.
+- CLI and Hub: create managed copies of a bound agent session on its computer.
+- CLI: view unfinished sent tasks on a board, with stale tasks first, and configure coordinator alerts.
+- CLI: view task outcomes and timings for a selected agent or project and time window.
 
 **中文**
 
-简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、任务执行器、命令行、Hub：` Runner concurrency: default 10, changed live from the App or CLI ` (fb680da6)
-- 桌面应用：` App: a question is answered for the task it was asked on, and shows in time ` (7d7b9e6d)
-- 桌面应用：` App: help pictures load in the desktop App; English names; loading kept ` (e287db29)
-- 桌面应用：` Docs: a machine's access limit applies to running agents within seconds; web dist ` (f18eda55)
-- 桌面应用：` App: after Allow, Full is selectable once the runner says so; older runners say restart ` (2335385c)
-- 任务执行器、命令行：` Runner: the machine's access limit is read live, every run ` (84d50621)
-- 桌面应用：` Remove ellipsis from the set-goal menu label ` (4ee01acc)
-- Hub：` Preserve original console sender permissions during reassignment ` (c0ffcb0b)
-- Hub：` Prevent forwarding hidden private tasks through reassignment ` (a2869836)
-- 桌面应用、任务执行器、命令行、Hub：` Add task trees and atomic queued-task reassignment ` (187b7bcc)
-- 命令行：` Preserve fork batch recovery keys on network errors ` (7becf2ad)
-- 桌面应用、任务执行器、命令行、Hub：` Add managed agent session forks and safe retirement ` (6b1c727f)
-
-另有 2 条生产提交，见下方完整比较。
-
-https://github.com/myco-ai/myco/compare/a1d7e27440a5abd4415cafc884d9e403d51b4dce...fb680da6831d8d75ec670e9b2186cfa3f72d6d61
+- 桌面应用和命令行：runner start --all 和新安装的后台服务默认可同时运行 10 个 Agent 会话，此前为 3 个；电脑所有者可实时调整上限，提高后等待的任务无需重启执行器即可开始。
+- 桌面应用：较早且仍未结束的任务所提出的问题会按时间显示，并可在发问的任务上作答。
+- 桌面应用：帮助图片可正常显示；执行结束后等待回复送达期间，“正在回复”提示会显示更久。
+- 桌面应用：英文界面中的智谱、通义和豆包显示英文名称；未自定义名称的新工作区会使用应用当前语言命名。
+- 桌面应用和任务执行器：使用新版执行器时，电脑访问权限上限的变更会在下一轮 Agent 执行时生效；旧版执行器仍需重启。
+- 桌面应用：对话菜单中的“设定目标”不再带省略号。
+- Hub：任务改派会核对原发送者对私有接收方的权限，以及协调者是否有权查看该任务。
+- 命令行：可用任务树查看任务派生的工作及其依赖关系。
+- 命令行：复制会话失败时，错误信息会给出批次标识，供重试同一请求。
+- 命令行和 Hub：可在原电脑上创建已绑定 Agent 会话的受管副本。
+- 命令行：可在看板查看尚未完成的已发送任务，过久未活动的任务排在前面，并可设置协调者提醒。
+- 命令行：可按选定的 Agent、项目和时间范围查看任务结果与耗时。
 
 ## v0.23.9
 

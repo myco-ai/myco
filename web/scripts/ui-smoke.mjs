@@ -9,6 +9,8 @@
 //   cd web && npm run test:ui
 //   npm run test:ui -- --only 单聊            # just the steps whose name has 单聊
 //   npm run test:ui -- --combo 1200-light     # one size and theme (or 760-dark, ...)
+//   npm run test:ui -- --language-gate      # required macOS WebKit language checks, no retry
+//   npm run test:ui -- --browser webkit       # use WebKit for selected UI steps
 //   npm run test:ui -- --serial               # one after another (easier to read)
 //   npm run test:ui -- --shard 2/3            # the second third of the steps (CI runs the parts in parallel)
 //   npm run test:ui -- --write-weights        # after a full run, save each step's time for balancing the parts
@@ -38,9 +40,16 @@ import { mkdir, access, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { reloadCancellation } from "./language-gate-reload.mjs";
 
+execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
+// (the hub's goal messages read as the App's cards: their parser, on its own)
+execFileSync(process.execPath,[fileURLToPath(new URL("./goal-text.test.mjs",import.meta.url))],{stdio:"inherit"});
+if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 const pageRouteScript = ts.transpileModule(await readFile(appsPath("templates", "src", "_lib", "page-route.ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^export /gm,"") + "\nwindow.__routeModule={subscribeAppRoute};";
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,7 +78,12 @@ function flag(name) {
   });
   return out.flatMap((x) => x.split(",")).map((x) => x.trim()).filter(Boolean);
 }
-const ONLY = flag("only");
+const LANGUAGE_GATE = process.argv.includes("--language-gate");
+const LANGUAGE_STEPS = ["七种语言 · 首次使用和连接", "设置 · 七种语言核心流程"];
+const ONLY = LANGUAGE_GATE ? LANGUAGE_STEPS : flag("only");
+const BROWSER = flag("browser")[0] || (LANGUAGE_GATE ? "webkit" : "chromium");
+if (!["chromium", "webkit"].includes(BROWSER)) throw Error(`Unsupported UI browser: ${BROWSER}`);
+const NO_RETRY = LANGUAGE_GATE || process.argv.includes("--no-retry");
 // --shard i/n: the i-th of n consecutive parts of each window's steps (steps
 // build on the ones before them, so a part keeps its run of them in order).
 const SHARD = (() => {
@@ -81,6 +95,9 @@ const SHARD = (() => {
 })();
 const COMBOS = flag("combo");
 const SERIAL = process.argv.includes("--serial");
+if (LANGUAGE_GATE && (process.platform !== "darwin" || BROWSER !== "webkit" || SHARD || COMBOS.length || flag("only").length)) {
+  throw Error("The language gate requires macOS WebKit, both language steps and all four size/theme combinations");
+}
 
 // What each running size and theme has of its own: its mock backend, the
 // App's address, its log and the step it is on.
@@ -96,7 +113,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ends, so four at once do not interleave.
 function log(...args) {
   const r = run();
-  if (r) r.lines.push(args.join(" "));
+  if (r && LANGUAGE_GATE) console.log(`[${r.matrix}]`, ...args);
+  else if (r) r.lines.push(args.join(" "));
   else console.log(...args);
 }
 
@@ -191,7 +209,7 @@ async function loadPlaywright() {
   const tryImport = async (specifier, label) => {
     try {
       const mod = await import(specifier);
-      return { label, chromium: mod.chromium ?? mod.default?.chromium };
+      return { label, browserType: mod[BROWSER] ?? mod.default?.[BROWSER] };
     } catch (err) {
       attempts.push(`${label}: ${err.code || err.message}`);
       return null;
@@ -218,7 +236,7 @@ async function loadPlaywright() {
       try {
         const resolved = fromRoot.resolve(pkg);
         const mod = await import(pathToFileURL(resolved).href);
-        return { label: `${pkg} (${resolved})`, chromium: mod.chromium ?? mod.default?.chromium };
+        return { label: `${pkg} (${resolved})`, browserType: mod[BROWSER] ?? mod.default?.[BROWSER] };
       } catch (err) {
         attempts.push(`${pkg} under ${root}: ${err.code || err.message}`);
       }
@@ -246,7 +264,7 @@ function addProblem(r, kind, text, where) {
 
 function reportProblems() {
   if (problems.length === 0) {
-    log("✓ 没有 console error 或 pageerror。");
+    log("✓ 没有非预期 console error 或 pageerror。");
     return;
   }
   console.error(`\n✖ 发现 ${problems.length} 个页面错误：`);
@@ -260,6 +278,8 @@ function reportProblems() {
 const intentionalPublicNotReady = new WeakSet();
 const intentionalPageOriginBusy = new WeakSet();
 const intentionalUpgradeAckLoss = new WeakSet();
+const intentionalDraftSendFailure = new WeakSet();
+const intentionalImportUnsupported = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
 const intentionalTemplatesFail = new WeakSet();
 
@@ -279,6 +299,10 @@ function watchPage(page, size, scheme) {
     // On purpose: Bench Linux's myco is too old to say how many agents it
     // runs at once (单聊 · 等待电脑名额: the App says to upgrade it).
     if (msg.text().includes("409") && where.includes("/machines/m_bench/concurrency")) return;
+    // On purpose: 这台电脑 · 一键修复 turns off starting sessions here; a
+    // draft opened before the App hears of it asks what this computer has
+    // and is told it cannot say (409), and the dialog says how to fix it.
+    if (msg.text().includes("409") && where.includes("/machines/m_studio/info")) return;
     // On purpose: 设置 · 模型供应商 tests a wrong key (the vendor says 401).
     if (msg.text().includes("502") && /\/providers\/test$/.test(where.replace(/:\d+:\d+$/, ""))) return;
     // On purpose: 单聊 · 网络不好 cuts the chat's polls off.
@@ -293,6 +317,9 @@ function watchPage(page, size, scheme) {
     if (intentionalPageOriginBusy.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/pages\/pg_release\/open:/.test(where)) return;
     // The receipt test records success before deliberately losing the POST acknowledgement.
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
+    if (intentionalDraftSendFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/messages:\d/.test(where)) return;
+    // Only the Orca unsupported-source fixture deliberately returns this 400.
+    if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
   page.on("pageerror", (err) => {
@@ -485,7 +512,7 @@ async function go(page, label, narrow) {
   // members are managed from the chat list's menu.
   if (label === "成员" || label === "Members") {
     await clickVisible(page, page.locator(".sp-nav-chat-sort"));
-    await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: label === "成员" ? "管理成员" : "Manage members" }));
+    await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: label === "成员" ? "所有会话" : "All conversations" }));
   } else {
     const item = label === "电脑" ? page.locator(".sp-nav-pcs-head:visible")
       : label === "聊天" ? page.locator(".sp-nav-chat:visible")
@@ -523,6 +550,34 @@ async function pcTab(page, name) {
 async function pcMore(page, item) {
   await clickVisible(page, page.locator("[data-testid=computer-more]"));
   await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: item, exact: true }));
+}
+
+// Pointer events must exercise the real control. selectOption skips the native
+// WebKit popup lifecycle that crashed when a language remount removed it.
+async function languageClick(page, locator) {
+  if (await locator.isDisabled()) throw Error("Language control unexpectedly disabled");
+  const box = await locator.boundingBox();
+  if (!box) throw Error("Language control is not visible");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+async function openLanguageMenu(page) {
+  const picker = page.getByTestId("language-select");
+  await picker.waitFor({state:"visible"});
+  if (await picker.evaluate(el => el.tagName === "SELECT")) {
+    throw Error("Native language select is forbidden: WebKit popup callbacks can outlive the language remount");
+  }
+  await picker.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await languageClick(page, picker);
+  const items = page.locator(".language-menu [role=menuitem]");
+  await items.last().waitFor();
+  if (await items.count() !== 8) throw Error("Expected System plus seven languages");
+  return items;
+}
+async function selectLanguage(page, language) {
+  const names = { zh: "简体中文", "zh-Hant": "繁體中文", en: "English", ja: "日本語", ko: "한국어", es: "Español", "pt-BR": "Português (Brasil)" };
+  const items = await openLanguageMenu(page);
+  await languageClick(page, language === "system" ? items.first() : page.locator(".language-menu").getByRole("menuitem", {name:names[language],exact:true}));
 }
 
 async function menuPick(page, row, item) {
@@ -607,6 +662,10 @@ async function runMatrix(browser, size, scheme) {
     try {
       await fn();
     } catch (first) {
+      if (NO_RETRY || label === "会话导入 · t3code" || label === "项目 · 添加 agent") {
+        await page.screenshot({ path: path.join(OUT, `failed-${size.width}x${size.height}-${scheme}-${no}.png`) }).catch(() => undefined);
+        throw first;
+      }
       // Once more from a freshly loaded App: a pass then is a flake, noted
       // but not failing the run; a second failure is the real thing.
       const where = String(first?.stack || "").split("\n").find((l) => l.includes("ui-smoke.mjs:"))?.trim().replace(/^at\s+/, "") || "";
@@ -639,6 +698,12 @@ async function runMatrix(browser, size, scheme) {
         const preview=await browser.newContext({viewport:size,colorScheme:scheme,deviceScaleFactor:Number(process.env.UI_SMOKE_SCALE)||1});
         const check=await preview.newPage();const errors=[];
         check.on("pageerror",error=>errors.push(error.stack||String(error)));
+        check.on("crash",()=>errors.push("Language page crashed"));
+        check.on("console",message=>{
+          // An older host can omit preferences; browser storage is the supported fallback.
+          const legacyPreferences404=/\/app\/preferences$/.test(message.location().url||"") && message.text().includes("404");
+          if(message.type()==="error" && !legacyPreferences404)errors.push(`${message.text()} (${message.location().url||"unknown resource"})`);
+        });
         await preview.route("**/app/hubs",route=>route.fulfill({status:200,contentType:"application/json",body:"[]"}));
         await preview.addInitScript(({scheme})=>localStorage.setItem("myco-theme",scheme),{scheme});
         try {
@@ -648,27 +713,77 @@ async function runMatrix(browser, size, scheme) {
           // Traditional spellings are catalog-authored, not inferred from glyph rules.
           const wanted=language==="zh-Hant"?catalog["在这台电脑上开始"]:start;
           if(await check.locator(".wl-start").innerText()!==wanted)throw new Error(`Welcome action is not localized: ${language}`);
-          if(await check.getByTestId("language-select").locator("option").count()!==8)throw new Error("Missing language options on Welcome");
+          await openLanguageMenu(check);
+          await check.keyboard.press("Escape");
           await settle(check);
           await shot(check,size,scheme,`welcome-language-${language}`);
           await clickVisible(check,check.locator(".wl-way").first());await check.locator(".app-modal").waitFor();
           const input=check.locator(".app-modal input").first();
           const example="https://example.com/c/myco_console_demo";
-          await input.fill(example);if(await input.inputValue()!==example)throw new Error("Connection input was translated");
+          await input.fill(example);
+          const actual=await input.inputValue();
+          if(actual!==example)throw new Error(`Connection input changed in ${language}: expected ${JSON.stringify(example)}, got ${JSON.stringify(actual)}`);
+          await input.press("Tab");
+          if(await input.inputValue()!==example)throw new Error(`Connection input was lost after blur in ${language}`);
           await check.keyboard.press("Escape");
           if(await check.evaluate(w=>document.documentElement.scrollWidth>w+1,size.width))throw new Error(`Welcome overflow in ${language}`);
           if(errors.length)throw new Error(errors.join("\n"));
+        } catch (error) {
+          await check.screenshot({path:path.join(OUT,`failed-${size.width}x${size.height}-${scheme}-language-${language}.png`)}).catch(()=>undefined);
+          throw error;
         } finally {await preview.close();}
       }
     });
 
     await step("设置 · 七种语言核心流程", async () => {
       const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "ja-JP", deviceScaleFactor: Number(process.env.UI_SMOKE_SCALE) || 1 });
-      const check = await preview.newPage();
+      let check = await preview.newPage();
       const errors = [], nativeLanguages = [], outbound = [];
       const durable = {"myco-lang":"zh", "myco-theme":scheme};
-      check.on("pageerror", error => errors.push(error.stack || String(error)));
-      check.on("request", request => { if (!request.url().startsWith(r.base) && !request.url().startsWith("data:")) outbound.push(request.url()); });
+      const hostWrites = new Set();
+      let hostWriteActivity = Date.now();
+      const observePage = page => {
+        const life={retiring:false};
+        page.on("pageerror", error => errors.push(error.stack || String(error)));
+        page.on("crash", () => errors.push("Language page crashed"));
+        page.on("console",message=>{
+          if(message.type()!=="error") return;
+          // Bind retirement to this Page, not a timing window shared with the
+          // new document: WebKit can deliver the old page's console messages late.
+          const resource=reloadCancellation(message.text(),r.base,life.retiring);
+          if(resource) {
+            r.reloadCancellations.push(resource);
+            return;
+          }
+          const expectedPack503=/\/assets\/ko-[^/]+\.json$/.test(message.location().url||"") && message.text().includes("503");
+          if(!expectedPack503)errors.push(`${message.text()} (${message.location().url||"unknown resource"})`);
+        });
+        page.on("request", request => {
+          if (!request.url().startsWith(r.base) && !request.url().startsWith("data:")) outbound.push(request.url());
+          if(request.method()!=="GET" && /\/app\/(?:preferences(?:\/import)?|ui-lang)$/.test(request.url())) {
+            hostWrites.add(request);hostWriteActivity=Date.now();
+          }
+        });
+        const hostWriteFinished = request => { if(hostWrites.delete(request))hostWriteActivity=Date.now(); };
+        page.on("requestfinished",hostWriteFinished);
+        page.on("requestfailed",hostWriteFinished);
+        return life;
+      };
+      let pageLife=observePage(check);
+      // Exercise durable language preferences independently of the optional
+      // conversation cache, whose unload writes WebKit can cancel noisily.
+      await preview.route(/\/app\/cache\?kind=(?:pages|traces)$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({enabled:false,entries:[]})}));
+      // Focus reporting is unrelated to localization. WebKit blocks a fetch
+      // started by unload blur even with route.fulfill; stub only that bridge
+      // so deliberate reloads do not produce unload-policy console errors.
+      await preview.addInitScript(()=>{
+        const fetch=window.fetch.bind(window);
+        window.fetch=(input,init)=>{
+          const url=new URL(input instanceof Request ? input.url : String(input),location.href);
+          return url.origin===location.origin && url.pathname==="/app/notices/focus"
+            ? Promise.resolve(new Response(null,{status:204})) : fetch(input,init);
+        };
+      });
       await preview.route(/\/app\/preferences(?:\/import)?$/, async route => {
         if (route.request().method() !== "GET") Object.assign(durable,route.request().postDataJSON().values);
         await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({version:1,values:durable})});
@@ -684,6 +799,23 @@ async function runMatrix(browser, size, scheme) {
           await check.waitForTimeout(20);
         }
       };
+      const reloadSavedPage = async () => {
+        // A route's durable map updates before the browser receives its ACK.
+        // Also allow the host's 80ms preference debounce to dispatch. Reloading
+        // first cancels a genuine pending write and WebKit logs an unload error.
+        const began=Date.now(), deadline=began+5000;
+        while(hostWrites.size || Date.now()-Math.max(began,hostWriteActivity)<200) {
+          if(Date.now()>deadline)throw Error("Language preference/bridge writes did not finish before reload");
+          await check.waitForTimeout(20);
+        }
+        // A fresh Page is a real cold start. Its strict error collector cannot
+        // accidentally consume delayed cancellation messages from the old Page.
+        pageLife.retiring=true;
+        await check.close();
+        check=await preview.newPage();
+        pageLife=observePage(check);
+        await check.goto(r.base);await check.locator(".app-shell").waitFor();
+      };
       const expected = {zh:"外观", "zh-Hant":"外觀", en:"Appearance", ja:"外観", ko:"모양", es:"Apariencia", "pt-BR":"Aparência"};
       try {
         await check.goto(r.base); await check.locator(".app-shell").waitFor();
@@ -693,24 +825,57 @@ async function runMatrix(browser, size, scheme) {
           // Start from Chinese navigation, then retain the open settings section.
           await go(check,"设置",narrow);
           await clickVisible(check,check.locator(".app-settings-tab",{hasText:"外观"}));
-          const picker=check.getByTestId("language-select");
-          if(await picker.locator("option").count()!==8) throw new Error("Expected System plus seven languages");
-          await picker.selectOption(language);
+          let navigatedToLanguage = false;
+          const onLanguageNavigate = frame => { if(frame === check.mainFrame()) navigatedToLanguage = true; };
+          check.on("framenavigated", onLanguageNavigate);
+          await selectLanguage(check,language);
           await check.waitForFunction(l=>document.documentElement.lang===l, language==="zh"?"zh-CN":language);
           await check.locator(".app-settings-tab.active").filter({hasText:expected[language]}).waitFor();
-          if(await check.getByTestId("language-select").inputValue()!==language) throw new Error("The selected language was not retained");
+          // The global HTML language updates before React commits the field.
+          // Wait for the actual selected state, without repeating the action.
+          await check.waitForFunction(l=>document.querySelector('[data-testid="language-select"]')?.getAttribute("data-value")===l,language);
           await check.waitForFunction(l=>localStorage.getItem("myco-lang")===l,language);
-          const overflow=await check.evaluate(w=>document.documentElement.scrollWidth>w+1,size.width);
-          if(overflow) throw new Error(`Horizontal overflow in ${language}`);
+          // WebKit includes clipped screen-reader text behind the dialog in
+          // document.scrollWidth. Check the visible translated pane itself.
+          const overflow=await check.evaluate(w=>{
+            const dialog=document.querySelector('[data-testid="settings-dialog"]');
+            const body=document.querySelector(".app-settings-body");
+            const rect=dialog.getBoundingClientRect();
+            return rect.left < -1 || rect.right > w+1 || body.scrollWidth > body.clientWidth+1;
+          },size.width);
+          if(overflow) throw new Error(`Settings overflow in ${language}`);
           await saved(language);
+          check.off("framenavigated", onLanguageNavigate);
+          if(navigatedToLanguage)throw Error("Selecting a language reloaded the page");
           await shot(check,size,scheme,`language-${language}`);
           await closeSettings(check);
           if(await check.locator(".conv-detail .md").first().innerText()!==original) throw new Error("Language selection changed the original message");
-          await check.reload();await check.locator(".app-shell").waitFor();
+          await reloadSavedPage();
           if(await check.locator("html").getAttribute("lang")!==(language==="zh"?"zh-CN":language))throw new Error("Language was lost after reload");
-          // Reset only this isolated profile before the next scenario.
-          durable["myco-lang"]="zh";
-          await check.reload();await check.locator(".app-shell").waitFor();
+          // Return through the UI, without replacing the profile or reloading
+          // first: cached packs must work in both directions too.
+          await check.keyboard.press(process.platform === "darwin" ? "Meta+," : "Control+,");
+          await clickVisible(check,check.locator(".app-settings-tab",{hasText:expected[language]}));
+          let navigated = false;
+          const onNavigate = frame => { if(frame === check.mainFrame()) navigated = true; };
+          check.on("framenavigated", onNavigate);
+          try {
+            if(language === "zh-Hant") {
+              await openLanguageMenu(check);
+              await check.keyboard.press("Escape");
+              if(!await check.getByTestId("settings-dialog").isVisible())throw Error("Escape from the language menu closed Settings");
+              await openLanguageMenu(check);
+              await check.keyboard.press("ArrowDown");
+              await check.keyboard.press("Enter");
+            } else await selectLanguage(check,"zh");
+            await check.waitForFunction(()=>document.documentElement.lang==="zh-CN");
+            await check.locator(".app-settings-tab.active").filter({hasText:"外观"}).waitFor();
+            await saved("zh");
+            if(navigated)throw Error("Returning to Chinese reloaded the page");
+          } finally {check.off("framenavigated", onNavigate);}
+          await closeSettings(check);
+          await reloadSavedPage();
+          if(await check.locator("html").getAttribute("lang")!=="zh-CN")throw Error("Returning to Chinese was not saved");
         }
         let failPack = true;
         await check.route(/\/assets\/ko-[^/]+\.json$/, async route => {
@@ -718,7 +883,7 @@ async function runMatrix(browser, size, scheme) {
         });
         await go(check,"设置",narrow);
         await clickVisible(check,check.locator(".app-settings-tab",{hasText:"外观"}));
-        await check.getByTestId("language-select").selectOption("ko");
+        await selectLanguage(check,"ko");
         await check.getByTestId("language-error").waitFor();
         if(await check.locator("html").getAttribute("lang")!=="zh-CN")throw new Error("Failed pack replaced a working language");
         failPack=false;
@@ -726,16 +891,22 @@ async function runMatrix(browser, size, scheme) {
         await check.waitForFunction(()=>document.documentElement.lang==="ko");
         await saved("ko");
         durable["myco-lang"]="zh";
-        await check.reload();await check.locator(".app-shell").waitFor();
+        await reloadSavedPage();
         await go(check,"设置",narrow);
         await clickVisible(check,check.locator(".app-settings-tab",{hasText:"外观"}));
-        await check.getByTestId("language-select").selectOption("system");
+        await selectLanguage(check,"system");
         await check.waitForFunction(()=>document.documentElement.lang==="ja");
-        if(await check.getByTestId("language-select").inputValue()!=="system")throw new Error("System selection lost");
+        await check.waitForFunction(()=>document.querySelector('[data-testid="language-select"]')?.getAttribute("data-value")==="system");
+        await saved("system");
+        await reloadSavedPage();
+        if(await check.locator("html").getAttribute("lang")!=="ja" || await check.evaluate(()=>localStorage.getItem("myco-lang"))!=="system")throw new Error("System selection lost after reload");
         for(const l of Object.keys(expected)) if(!nativeLanguages.includes(l))throw new Error(`Native bridge missed ${l}`);
         if(errors.length)throw new Error(errors.join("\n"));
         if(outbound.length)throw new Error("UI localization made an external request: "+outbound.join(","));
-      } finally {await preview.close();}
+      } catch (error) {
+        await check.screenshot({path:path.join(OUT,`failed-${size.width}x${size.height}-${scheme}-language-settings.png`)}).catch(()=>undefined);
+        throw error;
+      } finally {pageLife.retiring=true;await preview.close();}
     });
 
     // A project opens on your chat with its coordinator; the tasks it hands
@@ -866,20 +1037,27 @@ async function runMatrix(browser, size, scheme) {
       await pill.click();
       await page.locator(".sp-home .run-pill-menu").getByRole("menuitemradio", { name: "高", exact: true }).click();
       await page.waitForFunction(() => /高/.test(document.querySelector(".sp-home .conv-compose .run-pill:not([data-testid=access-pill])")?.textContent || ""), null, { timeout: 10_000 });
-      // Its access beside it (what it may touch), switched there by its owner.
+      // Its access: no icon while it follows its computer (as t3code hides
+      // the default mode); the model menu's 权限 entry opens its menu, and a
+      // level of its own shows as an icon beside the model.
       const access = page.locator(".sp-home .conv-compose [data-testid=access-pill]");
-      await access.waitFor({ timeout: 10_000 });
-      if (compactText(await access.innerText()) !== "工作区权限") throw new Error(`输入框旁应写着权限，实际「${compactText(await access.innerText())}」`);
-      await access.click();
+      if (await access.count()) throw new Error(`权限跟随电脑设置时不该显示图标，实际有「${compactText(await access.textContent())}」`);
+      await pill.click();
+      const entry = page.locator(".sp-home .run-pill-menu [data-testid=run-pill-access]");
+      await entry.waitFor({ timeout: 5_000 });
+      if (!compactText(await entry.innerText()).includes("工作区（跟随电脑设置）")) throw new Error(`模型菜单里应写着现在的权限，实际「${compactText(await entry.innerText())}」`);
+      await entry.click();
       const accessMenu = page.locator(".sp-home .run-pill-menu");
       await accessMenu.getByRole("menuitemradio", { name: /^只读/ }).waitFor({ timeout: 5_000 });
       await settle(page, 150);
       await shot(page, size, scheme, "composer-access");
       await accessMenu.getByRole("menuitemradio", { name: /^只读/ }).click();
+      await access.waitFor({ timeout: 10_000 });
       await page.waitForFunction(() => /只读/.test(document.querySelector(".sp-home [data-testid=access-pill]")?.textContent || ""), null, { timeout: 10_000 });
+      if ((await access.boundingBox()).width > 30) throw new Error(`权限应只是一个图标，实际宽 ${(await access.boundingBox()).width}px`);
       await access.click();
       await page.locator(".sp-home .run-pill-menu").getByRole("menuitemradio", { name: /^跟随电脑设置/ }).click();
-      await page.waitForFunction(() => /工作区权限/.test(document.querySelector(".sp-home [data-testid=access-pill]")?.textContent || ""), null, { timeout: 10_000 });
+      await access.waitFor({ state: "detached", timeout: 10_000 });
       // In its own session and not said yet: 模型未知, and how it comes to be known.
       if (narrow) await clickVisible(page, page.locator('.sp-strip-face[title="Release (Claude 云端)"]'));
       else await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
@@ -973,6 +1151,11 @@ async function runMatrix(browser, size, scheme) {
       const chat = page.locator(".sp-pane-right"), panel = page.locator(".pg-panel");
       const first = chat.locator(".conv-msg", {hasText:"直达链接一"}).first();
       const second = chat.locator(".conv-msg", {hasText:"直达链接二"}).first();
+      await first.locator('.pg-card-name').getByText('示例影片 · 第 01 集',{exact:true}).waitFor();
+      await second.locator('.pg-card-name').getByText('示例影片 · 第 02 集 & extras',{exact:true}).waitFor();
+      await first.locator('.pg-card-source').getByText('应用内路由测试',{exact:true}).waitFor();
+      await chat.locator('.conv-msg',{hasText:'直达链接三'}).first().locator('.pg-card-source').getByText('#i12',{exact:true}).waitFor();
+      await shot(page,size,scheme,"page-link-titles");
       // A route card must retain the link, rather than opening only the page ID.
       const navigation = fragment => page.waitForEvent("framenavigated",{predicate:f=>f.url().includes("#watch") && f.url().includes(fragment),timeout:15000});
       const firstNavigation = navigation("%E7%AC%AC01%E9%9B%86");
@@ -1928,7 +2111,7 @@ async function runMatrix(browser, size, scheme) {
     });
 
     if (!narrow) await step("项目 · 成员栏收起", async () => {
-      await page.getByRole("button", { name: "收起成员" }).click();
+      await page.getByRole("button", { name: "收起会话栏" }).click();
       await page.locator(".sp-side.is-folded").waitFor({ timeout: 5_000 });
       const faces = await page.locator(".sp-side.is-folded .sp-face:not(.is-add)").count();
       if (faces < 2) throw new Error(`收起后应只留头像，实际 ${faces} 个`);
@@ -1936,7 +2119,7 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "project-members-folded");
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.locator(".sp-side.is-folded").waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: "展开成员" }).click();
+      await page.getByRole("button", { name: "展开会话栏" }).click();
       await page.locator(".sp-side:not(.is-folded) .sp-member").first().waitFor({ timeout: 5_000 });
     });
 
@@ -2017,6 +2200,10 @@ async function runMatrix(browser, size, scheme) {
       await note.waitFor({ timeout: 20_000 });
       const line = compactText(await note.innerText());
       if (!line.startsWith("发给")) throw new Error(`它发给别人的应写「发给 X」，实际是「${line}」`);
+      // A note has no work state: it says whether it got there and was
+      // answered, not a bare 备注.
+      const pill = compactText(await note.locator(".handoff-state").innerText());
+      if (!/^(排队中|已送达|已回复)$/.test(pill)) throw new Error(`发给别人的备注应写「已送达」「已回复」或「排队中」，实际是「${pill}」`);
       await right.locator(".handoff.is-in", { hasText: "升级注意事项" }).waitFor({ timeout: 10_000 });
       if (await right.locator(".conv-msg", { hasText: "先别让 release 装" }).count()) throw new Error("成员之间的往来不该画成你对话里的气泡");
       if (await right.locator(".conv-msg", { hasText: "升级注意事项" }).count()) throw new Error("别人派给它的活不该画成你对话里的气泡");
@@ -2205,12 +2392,349 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".pg-pane.sp-pane-right").first().waitFor({ state: "detached", timeout: 5_000 });
     });
 
+    // 新建会话 is a draft, no dialog (as t3code and Claude Code): its
+    // computer, AI and folder under the box, picked already; the session
+    // starts with the first message, named after it, and its chat opens.
+    // Bringing in a session that exists is a step aside (the computer's
+    // menu, the header).
+    await step("新建会话 · 草稿", async () => {
+      await sidebar(page, true);
+      await clickVisible(page, page.locator(".sp-nav-chat-add"));
+      if (narrow) await sidebar(page, false);
+      const draft = page.locator("[data-testid=draft-conversation]");
+      await draft.waitFor({ timeout: 5_000 });
+      if (await page.locator(".app-modal").count()) throw new Error("新建会话不该先弹框");
+      const input = draft.locator(".conv-compose-input");
+      // (narrow: closing the sidebar moves focus to its button)
+      if (!narrow && !(await input.evaluate((el) => el === document.activeElement))) throw new Error("草稿打开后光标应在输入框里");
+      const machine = compactText(await draft.locator("[data-testid=draft-machine]").innerText());
+      const dir = compactText(await draft.locator("[data-testid=draft-dir]").innerText());
+      if (machine !== "这台电脑" || dir !== "新文件夹") throw new Error(`默认应是这台电脑、新文件夹，实际「${machine}」「${dir}」`);
+      // What to ask sits in the middle of the room above the box.
+      const mid = await draft.evaluate((el) => {
+        const room = el.querySelector(".draft-body").getBoundingClientRect();
+        const block = el.querySelector(".draft-body > .conv-empty").getBoundingClientRect();
+        return { above: Math.round(block.top - room.top), below: Math.round(room.bottom - block.bottom) };
+      });
+      if (Math.abs(mid.above - mid.below) > 2) throw new Error(`草稿中间的内容应上下居中，上面 ${mid.above}px，下面 ${mid.below}px`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "draft-new");
+      // The computer's menu: computers, then bringing one in.
+      await clickVisible(page, draft.locator("[data-testid=draft-machine]"));
+      const menu = draft.locator(".run-pill-menu");
+      await menu.getByRole("menuitem", { name: /导入已有会话/ }).waitFor({ timeout: 5_000 });
+      await settle(page, 150);
+      await shot(page, size, scheme, "draft-machine-menu");
+      await page.keyboard.press("Escape");
+      await draft.locator(".run-pill-scrim").click({ force: true }).catch(() => {});
+      // Cloud AIs, myco's own, said in the middle (one click to join one).
+      if (!(await draft.locator("[data-testid=draft-cloud]").innerText()).includes("claude.ai")) throw new Error("草稿中间应提示可以拉云端的 AI");
+      // Which AI: the common ones, the rest behind 更多.
+      await clickVisible(page, draft.locator("[data-testid=draft-cli]"));
+      const aiMenu = draft.locator(".run-pill-menu");
+      const few = await aiMenu.getByRole("menuitemradio").count();
+      await clickVisible(page, aiMenu.locator("[data-testid=draft-cli-more]"));
+      if ((await aiMenu.getByRole("menuitemradio").count()) <= few) throw new Error("「更多」应列出全部 AI");
+      await aiMenu.getByRole("menuitemradio", { name: /^Kimi Code/ }).waitFor({ timeout: 5_000 });
+      await settle(page, 150);
+      await shot(page, size, scheme, "draft-ai-menu");
+      await page.keyboard.press("Escape");
+      await draft.locator(".run-pill-scrim").click({ force: true }).catch(() => {});
+      // Codex, a message, Enter: made, named after it, its chat open.
+      await clickVisible(page, draft.locator("[data-testid=draft-cli]"));
+      await clickVisible(page, draft.locator(".run-pill-menu").getByRole("menuitemradio", { name: /^Codex/ }));
+      if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("选了 Codex 应显示 Codex");
+      // What this computer says about it (not signed in here) sits in the
+      // box's column, its edges on the box's.
+      const agents = draft.locator(".draft-agents");
+      await agents.waitFor({ timeout: 10_000 });
+      const edges = await draft.evaluate((el) => {
+        const a = el.querySelector(".draft-agents").getBoundingClientRect();
+        const b = el.querySelector(".conv-compose-box").getBoundingClientRect();
+        return { al: Math.round(a.left), ar: Math.round(a.right), bl: Math.round(b.left), br: Math.round(b.right) };
+      });
+      if (Math.abs(edges.al - edges.bl) > 1 || Math.abs(edges.ar - edges.br) > 1) throw new Error(`草稿里电脑上 AI 的提示应和输入框对齐，提示 ${edges.al}–${edges.ar}，输入框 ${edges.bl}–${edges.br}`);
+      await settle(page, 150);
+      await shot(page, size, scheme, "draft-agent-note");
+      await input.fill("检查一下首页在手机上的样式");
+      await draft.locator('input[type="file"]').setInputFiles({ name: "layout.txt", mimeType: "text/plain", buffer: Buffer.from("Responsive layout fixture") });
+      await draft.locator(".att-chip:not(.is-busy):not(.is-error)").getByText("layout.txt").waitFor();
+      const spawnPath = "**/app/hubs/*/machines/*/spawn";
+      let releaseSpawn;
+      const waitForPreview = new Promise((resolve) => { releaseSpawn = resolve; });
+      const pauseSpawn = async (route) => {
+        await waitForPreview;
+        await route.continue().catch(() => undefined);
+      };
+      await page.route(spawnPath, pauseSpawn);
+      const accepted = page.waitForResponse((response) => response.request().method() === "POST" &&
+        /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.ok()).then(() => performance.now(), () => NaN);
+      const clicked = performance.now();
+      try {
+        await input.press("Enter");
+        const optimistic = page.getByTestId("new-conversation-message");
+        await optimistic.getByText("检查一下首页在手机上的样式", { exact: true }).waitFor({ timeout: 1000 });
+        const visible = performance.now() - clicked;
+        if (visible > 1000) throw new Error(`新会话应在一秒内出现，实际 ${Math.round(visible)} ms`);
+        if (narrow) await sidebar(page, true);
+        if (await page.getByTestId("new-conversation-row").count() !== 1) throw new Error("侧栏应恰好出现一条新会话");
+        if (narrow) await sidebar(page, false);
+        if (await optimistic.getByRole("status").innerText({ timeout: 2000 }) !== "处理中") throw new Error("应显示处理中");
+        await optimistic.getByText("layout.txt", { exact: true }).waitFor({ timeout: 3000 });
+        await shot(page, size, scheme, "draft-starting");
+        releaseSpawn();
+        log(`    new conversation visible ${Math.round(visible)} ms, mock accepted ${Math.round(await accepted - clicked)} ms (spawn held for screenshot)`);
+      } finally {
+        releaseSpawn();
+        await page.unroute(spawnPath, pauseSpawn);
+      }
+      await draft.waitFor({ state: "detached", timeout: 30_000 });
+      const head = page.locator(".conv-detail .conv-head-name").last();
+      await head.waitFor({ timeout: 10_000 });
+      if (!compactText(await head.innerText()).includes("检查一下首页在手机上的样式")) throw new Error(`新会话应以第一条消息起名，实际「${compactText(await head.innerText())}」`);
+      await page.locator(".conv-detail", { hasText: "检查一下首页在手机上的样式" }).locator(".conv-msg").first().waitFor({ timeout: 10_000 });
+      await page.locator(".conv-detail .conv-msg").getByText("layout.txt", { exact: true }).waitFor({ timeout: 5000 });
+      // The next draft starts where this one did (Codex).
+      await sidebar(page, true);
+      await clickVisible(page, page.locator(".sp-nav-chat-add"));
+      if (narrow) await sidebar(page, false);
+      await draft.waitFor({ timeout: 5_000 });
+      if (compactText(await draft.locator("[data-testid=draft-cli]").innerText()) !== "Codex") throw new Error("下一个草稿应记得上次选的 Codex");
+      const keptText = "检查错误后能不能继续发送";
+      await input.fill(keptText);
+      const messagePath = "**/app/hubs/*/messages";
+      let sendKey;
+      let sends = 0;
+      const rejectFirst = async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const request = route.request().postDataJSON();
+        sends++;
+        if (sends > 1) {
+          if (!sendKey || request.idempotency_key !== sendKey) throw new Error("重试应复用幂等键");
+          return route.continue();
+        }
+        sendKey = request.idempotency_key;
+        intentionalDraftSendFailure.add(page);
+        await route.fulfill({ status: 503, json: { error: "unavailable", message: "发送暂时失败，请重试" } });
+      };
+      let spawns = 0;
+      const countSpawn = (request) => { if (request.url().endsWith("/spawn")) spawns++; };
+      page.on("request", countSpawn);
+      await page.route(messagePath, rejectFirst);
+      try {
+        await input.press("Enter");
+        await draft.getByRole("alert").getByText(/暂时连不上/).waitFor({ timeout: 12_000 });
+        if (await input.inputValue() !== keptText) throw new Error("发不出去时应保留原文");
+        await shot(page, size, scheme, "draft-send-error");
+        await clickVisible(page, draft.getByRole("button", { name: "重试" }));
+        await draft.waitFor({ state: "detached", timeout: 30_000 });
+        if (spawns !== 1 || sends !== 2) throw new Error(`重试只应重新发消息，创建 ${spawns} 次，发送 ${sends} 次`);
+        await page.locator(".conv-detail .conv-msg").getByText(keptText, { exact: true }).waitFor();
+      } finally {
+        intentionalDraftSendFailure.delete(page);
+        page.off("request", countSpawn);
+        await page.unroute(messagePath, rejectFirst);
+      }
+      // In a project: the whole right side, the coordinator still on the
+      // left; a member open there makes way, and is back when the draft
+      // is left.
+      await go(page, "官网改版", narrow);
+      if (!narrow) {
+        await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
+        await page.locator(".pg-pane.sp-pane-right .conv-detail").first().waitFor({ timeout: 10_000 });
+      }
+      // (with a pane open beside, the members column may fold into faces)
+      await clickVisible(page, page.locator(".sp-side .sp-side-add:visible, .sp-strip-face.is-add:visible"));
+      const pane = page.locator(".sp-pane-right [data-testid=draft-conversation], .pg-pane:not(.is-hidden) [data-testid=draft-conversation]").first();
+      await pane.waitFor({ timeout: 5_000 });
+      if (!narrow && !(await page.locator(".sp-home").first().isVisible())) throw new Error("项目里新建会话应在右边一栏，左边仍是协调者");
+      const midP = await pane.evaluate((el) => {
+        const room = el.querySelector(".draft-body").getBoundingClientRect();
+        const block = el.querySelector(".draft-body > .conv-empty").getBoundingClientRect();
+        return { above: Math.round(block.top - room.top), below: Math.round(room.bottom - block.bottom) };
+      });
+      if (midP.above >= 0 && midP.below >= 0 && Math.abs(midP.above - midP.below) > 2) throw new Error(`项目里的草稿也应上下居中，上面 ${midP.above}px，下面 ${midP.below}px`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "draft-in-project");
+      if (!narrow && (await page.locator(".pg-pane.sp-pane-right").count()) !== 1) throw new Error("项目里新建会话应占整个右边，原来的分屏先让开");
+      await pane.locator(".conv-compose-input").press("Escape");
+      await pane.waitFor({ state: "detached", timeout: 5_000 });
+      if (!narrow) {
+        await page.locator(".pg-pane.sp-pane-right .conv-head", { hasText: "Release (Claude 云端)" }).first().waitFor({ timeout: 5_000 });
+        // (closed again: the next steps start with the coordinator alone)
+        await clickVisible(page, page.locator(".pg-pane.sp-pane-right").getByRole("button", { name: "关掉这一栏" }));
+        await page.locator(".pg-pane.sp-pane-right").first().waitFor({ state: "detached", timeout: 5_000 });
+      }
+      await clickVisible(page, page.locator(".sp-side .sp-side-add:visible, .sp-strip-face.is-add:visible"));
+      await pane.locator(".conv-compose-input").fill("检查项目的移动端排版");
+      const member = page.waitForResponse((response) => response.request().method() === "PUT" &&
+        /\/projects\/[^/]+\/members\//.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).catch(() => null);
+      const message = page.waitForResponse((response) => response.request().method() === "POST" &&
+        /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).then(async (response) => ({
+        at: performance.now(), item: await response.json(),
+      }), () => null);
+      const start = performance.now();
+      await pane.locator(".conv-compose-input").press("Enter");
+      const [receipt, membership] = await Promise.all([message, member]);
+      if (!receipt || !membership) throw new Error(`项目发送应加入成员并发送：${(await pane.innerText().catch(() => "")).slice(-500)}`);
+      const { at, item } = receipt;
+      if (!item.project) throw new Error("第一条消息应归入项目");
+      log(`    project conversation mock accepted ${Math.round(at - start)} ms (no artificial delay)`);
+      await pane.waitFor({ state: "detached", timeout: 30_000 });
+      const projectChat = page.locator(".conv-detail", { hasText: "检查项目的移动端排版" });
+      await projectChat.locator(".conv-msg").getByText("检查项目的移动端排版", { exact: true }).waitFor();
+      await clickVisible(page, projectChat.getByRole("button", { name: "关掉这一栏" }));
+    });
+
+    await step("会话导入 · t3code", async () => {
+      // The first-run offer can be put away, including across a reload.
+      await page.evaluate(() => { localStorage.removeItem("myco-conversation-import-done"); localStorage.setItem("myco-prepare","hub_studio"); });
+      await page.reload();
+      const offer=page.getByTestId("prepare-conversation-import"); await offer.waitFor();
+      await offer.getByRole("button",{name:"不用了",exact:true}).click();
+      await page.reload(); await page.getByTestId("prepare").waitFor();
+      if(await offer.count())throw Error("Skipped import offer must stay dismissed after reload");
+      await page.getByRole("button",{name:"先跳过",exact:true}).click();
+      await page.locator(".sp-home, .sp-group, .sp-first").first().waitFor();
+      const openImport = async (p, english = false) => {
+        await go(p,english?"Settings":"设置",narrow);
+        await p.evaluate(()=>window.dispatchEvent(new CustomEvent("myco-open-settings",{detail:{section:"agents"}})));
+        const entry=p.getByTestId("settings-conversation-import");await entry.waitFor();
+        await clickVisible(p,entry.getByRole("button",{name:english?"Open":"打开",exact:true}));
+        const d=p.locator(".app-modal-import");await d.locator(".import-row").nth(2).waitFor();
+        return d;
+      };
+      const dialog = await openImport(page);
+      const pane = dialog.getByTestId("import-conversations");
+      const boxes = pane.locator(".import-row input");
+      if (await boxes.count() !== 3 || !await boxes.nth(2).isDisabled()) throw Error("Unsupported provider must be visible and disabled");
+      if (!await pane.locator(".import-copy input").isChecked()) throw Error("Import must default to a copy");
+      await pane.locator(".import-row").first().click();
+      await pane.locator(".import-copy").click();
+      if(await boxes.first().isChecked())throw Error("Changing copy mode must clear the earlier selection");
+      await pane.locator(".import-copy").click();
+      await pane.locator("input.add-search").fill("no-such-conversation");
+      await pane.getByText("没找到。", {exact:true}).waitFor();
+      await pane.locator("input.add-search").fill("");
+      await pane.locator(".import-row").nth(0).click();
+      await pane.locator(".import-row").nth(1).click();
+      await pane.getByText("已选择 2 个会话", {exact:true}).waitFor();
+      const fit=await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
+      if(!fit)throw Error("Import dialog overflows horizontally");
+      await shot(page, size, scheme, "import-t3code-zh");
+      const sent=[];const observe=req=>{if(req.method()==="POST"&&req.url().endsWith("/local-join"))sent.push(req.postDataJSON());};
+      page.on("request",observe);
+      try {
+        await pane.getByRole("button",{name:"导入会话",exact:true}).click();
+        await pane.locator(".import-row input:disabled").nth(2).waitFor();
+        await pane.getByText("已导入",{exact:true}).nth(1).waitFor();
+        if(sent.length!==2 || sent.some(x=>x.import_source!=="t3code" || !x.import_id || x.fork!==true))throw Error("Batch import must use verified source IDs and fork each selected session");
+      } finally {page.off("request",observe);}
+      intentionalImportUnsupported.add(page);
+      try {
+        await clickVisible(page,dialog.getByRole("tab",{name:"Orca",exact:true}));
+        await pane.getByText(/Orca.*not supported/).waitFor();
+      } finally { intentionalImportUnsupported.delete(page); }
+      if(!await pane.getByRole("button",{name:"导入会话",exact:true}).isDisabled())throw Error("Orca import must remain unavailable");
+      await page.route("**/app/local/import-sessions?from=t3code",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({conversations:[]})}));
+      await clickVisible(page,dialog.getByRole("tab",{name:"t3code",exact:true}));
+      await pane.getByText("没有可显示的会话。",{exact:true}).waitFor();
+      await page.unroute("**/app/local/import-sessions?from=t3code");
+      await dialog.getByRole("button",{name:"完成",exact:true}).click();
+      await closeSettings(page);
+      for (const language of ["zh","en"]) {
+        const preview=await browser.newContext({viewport:size,colorScheme:scheme,locale:language==="en"?"en-US":"zh-CN",deviceScaleFactor:2});
+        await preview.addInitScript(({scheme,language})=>{localStorage.setItem("myco-lang",language);localStorage.setItem("myco-theme",scheme);},{scheme,language});
+        await preview.route("**/app/local/sessions",route=>route.fulfill({json:{sessions:[{cli:"codex",session_id:"demo-codex",workdir:"/Users/alice/projects/dashboard",title:"Improve the dashboard",last_active:new Date().toISOString()}]}}));
+        const ep=await preview.newPage();watchPage(ep,size,scheme);
+        try {
+          await ep.goto(`${r.base}/?lang=${language}`);await ep.locator(".app-shell").waitFor();
+          await ep.evaluate(()=>{localStorage.removeItem("myco-conversation-import-done");localStorage.setItem("myco-prepare","hub_studio");});
+          await ep.reload();
+          const card=ep.getByTestId("prepare-conversation-import");await card.waitFor();
+          await card.scrollIntoViewIfNeeded();
+          // One quiet line right under the sessions it is another way to
+          // (no card of its own), on the page's left edge, and what the
+          // page's button acts on (the sessions) before the workspace.
+          const layout=await card.evaluate(el=>{
+            const list=document.querySelector('[data-testid=prepare-sessions]')?.closest('.wl-card');
+            const intro=document.querySelector('.wl-prep .wl-lead');
+            const ws=document.querySelector('[data-testid=prepare-workspace]');
+            const box=el.getBoundingClientRect(),own=getComputedStyle(el);
+            const scale=box.width/el.offsetWidth;
+            const actions=el.querySelector('.wl-import-actions').getBoundingClientRect();
+            return {card:own.boxShadow!=="none"||own.backgroundColor!=="rgba(0, 0, 0, 0)"||own.borderTopWidth!=="0px",
+              afterList:list?(box.top-list.getBoundingClientRect().bottom)/scale:-1,
+              left:(box.left-intro.getBoundingClientRect().left)/scale,
+              sessionsFirst:!!list&&!!ws&&list.getBoundingClientRect().top<ws.getBoundingClientRect().top,
+              lines:Math.round(box.height/scale/(parseFloat(own.lineHeight)||20)),
+              inside:actions.right<=box.right+1,overflow:el.scrollWidth-el.clientWidth};
+          });
+          if(layout.card || layout.afterList<6 || layout.afterList>16 || Math.abs(layout.left)>3 || !layout.sessionsFirst || !layout.inside || layout.overflow>1)throw Error(`Import offer must be one quiet line under the sessions, before the workspace: ${JSON.stringify(layout)}`);
+          if(!narrow && layout.lines>1)throw Error(`Import offer must fit one line at this width: ${JSON.stringify(layout)}`);
+          await ep.getByTestId("prepare").evaluate((el)=>el.querySelector(".wl-left")?.scrollTo(0,0));
+          await shot(ep,size,scheme,`import-onboarding-${language}`);
+          await card.getByRole("button",{name:language==="en"?"Import":"选择会话",exact:true}).click();
+          const previewDialog=ep.locator(".app-modal-import");await previewDialog.locator(".import-row").nth(2).waitFor();
+          await previewDialog.locator(".import-row").first().click();
+          const importButton=previewDialog.getByRole("button",{name:language==="en"?"Import conversations":"导入会话",exact:true});
+          const box=await importButton.boundingBox();
+          if(!box || box.y<0 || box.y+box.height>size.height)throw Error("Import action must stay inside the viewport");
+          await shot(ep,size,scheme,`import-t3code-${language}`);
+          if(language==="zh") {
+            await importButton.click();
+            await previewDialog.getByText("已导入",{exact:true}).waitFor();
+            if(await ep.evaluate(()=>localStorage.getItem("myco-conversation-import-done"))!=="1")throw Error("Import completion must dismiss the first-run offer");
+          }
+          await previewDialog.getByRole("button",{name:language==="en"?"Done":"完成",exact:true}).click();
+          if(await card.count())throw Error("Closing the import step must dismiss its card");
+          if(language==="zh" && await ep.getByTestId("prepare-session").count())throw Error("An imported session must not stay selected for another copy in the setup guide");
+          await ep.reload();await ep.getByTestId("prepare").waitFor();
+          if(await card.count())throw Error("Completed import offer must stay dismissed after reload");
+          await ep.getByRole("button",{name:language==="en"?"Skip for now":"先跳过",exact:true}).click();
+          await go(ep,language==="en"?"Settings":"设置",narrow);
+          await ep.evaluate(()=>window.dispatchEvent(new CustomEvent("myco-open-settings",{detail:{section:"agents"}})));
+          const entry=ep.getByTestId("settings-conversation-import");await entry.waitFor();
+          await entry.scrollIntoViewIfNeeded();
+          await shot(ep,size,scheme,`import-settings-${language}`);
+          await entry.getByRole("button",{name:language==="en"?"Open":"打开",exact:true}).click();
+          await ep.locator(".app-modal-import .import-row").nth(2).waitFor();
+        } finally {await preview.close();}
+      }
+      const absent=await browser.newContext({viewport:size,colorScheme:scheme});
+      await absent.addInitScript(()=>{localStorage.setItem("myco-lang","zh");localStorage.setItem("myco-prepare","hub_studio");});
+      let detected=[];
+      await absent.route("**/app/local/import-sources",route=>route.fulfill({json:{sources:detected}}));
+      const ap=await absent.newPage();watchPage(ap,size,scheme);
+      try {
+        await ap.goto(`${r.base}/?lang=zh`);await ap.getByTestId("prepare").waitFor();
+        if(await ap.getByTestId("prepare-conversation-import").count())throw Error("No source data must mean no import offer");
+        await ap.getByRole("button",{name:"先跳过",exact:true}).click();
+        if(await ap.evaluate(()=>localStorage.getItem("myco-conversation-import-done"))!=="1")throw Error("Skipping the guide must dismiss import too");
+        detected=[{source:"orca",path:"/Users/alice/Library/Application Support/Orca",unsupported:"Orca import is not supported yet."}];
+        await ap.evaluate(()=>localStorage.removeItem("myco-conversation-import-done"));
+        await ap.reload();
+        const orcaCard=ap.getByTestId("prepare-conversation-import");await orcaCard.getByRole("heading",{name:/^来自 Orca？/}).waitFor();
+        intentionalImportUnsupported.add(ap);
+        try {
+          await orcaCard.getByRole("button",{name:"选择会话",exact:true}).click();
+          await ap.locator(".app-modal-import").getByText(/Orca.*not supported/).waitFor();
+          if(!await ap.locator(".app-modal-import").getByRole("button",{name:"导入会话",exact:true}).isDisabled())throw Error("Detected Orca must remain explicitly unsupported");
+        } finally {intentionalImportUnsupported.delete(ap);}
+
+      } finally {await absent.close();}
+      await go(page,"官网改版",narrow);
+
+    });
+
     // First where the agent is: one already in the workspace, this computer,
     // another computer (a VPS), one to connect, or an AI elsewhere; on a
     // computer, a session already there or a new one. Each shows up at once.
     await step("项目 · 添加 agent", async () => {
       if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
       else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+      // (+ opens a draft; the dialog is its 导入已有会话)
+      await clickVisible(page, page.locator("[data-testid=draft-import]"));
       const dialog = page.locator(".app-modal-add");
       await dialog.waitFor();
       // Members of the workspace not in the project come first.
@@ -2222,6 +2746,7 @@ async function runMatrix(browser, size, scheme) {
       await dialog.locator(".add-arrived").first().waitFor({ timeout: 20_000 });
 
       await clickVisible(page, dialog.getByRole("tab", { name: "这台电脑" }));
+      if(await dialog.locator(".add-tabs [role=tab]").count()!==2 || await dialog.getByRole("tab",{name:/t3code|Orca/}).count())throw Error("New conversation must have only existing/new choices");
       await clickVisible(page, dialog.getByRole("tab", { name: "用上面已有的会话" }));
       await dialog.locator(".add-local-row button", { hasText: "加入" }).first().waitFor({ timeout: 10_000 });
       // A session that joined two workspaces names both.
@@ -2369,6 +2894,9 @@ async function runMatrix(browser, size, scheme) {
         const t = document.querySelector(".add-sentence-text")?.textContent || "";
         return /\/j\/\S+\/\S+ \| bash/.test(t) && t.includes("最后的输出") && !t.includes("inbox wait");
       }, null, { timeout: 10_000 });
+      // The cloud AIs that join this way, named.
+      const tiles = compactText(await dialog.locator(".add-cloud").innerText());
+      for (const n of ["claude.ai agent", "Grok bot", "Muse", "OpenAI Dots", "Claude Duet"]) if (!tiles.includes(compactText(n))) throw new Error(`云端 AI 里应提到 ${n}，实际「${tiles}」`);
       await settle(page, 300);
       await shot(page, size, scheme, "add-agent-link");
 
@@ -2443,6 +2971,8 @@ async function runMatrix(browser, size, scheme) {
       try {
         if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
         else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+        // (+ opens a draft; the dialog is its 导入已有会话)
+        await clickVisible(page, page.locator("[data-testid=draft-import]"));
         const dialog = page.locator(".app-modal-add");
         await dialog.waitFor();
         await clickVisible(page, dialog.getByRole("tab", { name: "这台电脑" }));
@@ -2458,6 +2988,9 @@ async function runMatrix(browser, size, scheme) {
         await dialog.locator(".app-field-label", { hasText: "文件夹干活" }).waitFor({ timeout: 30_000 });
         await clickVisible(page, dialog.getByRole("button", { name: "取消" }));
         await page.locator(".app-modal").waitFor({ state: "hidden" });
+        // (nothing brought in: the draft it was opened from is still there)
+        await page.locator("[data-testid=draft-conversation] .conv-compose-input").press("Escape");
+        await page.locator("[data-testid=draft-conversation]").waitFor({ state: "detached", timeout: 5_000 });
       } finally {
         await page.evaluate(async () => { await fetch("/app/mock/no-spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: false }) }); });
       }
@@ -2547,6 +3080,25 @@ async function runMatrix(browser, size, scheme) {
     await step("项目资料", async () => {
       await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
       await page.locator(".app-page").first().waitFor({ timeout: 20_000 });
+      const tabs = page.getByTestId("project-tabs");
+      await tabs.getByRole("tab", { name: /^会话/ }).waitFor();
+      await tabs.getByRole("tab", { name: /^对话记录/ }).click();
+      await page.locator(".app-project-progress").waitFor();
+      await tabs.getByRole("tab", { name: "资料", exact: true }).click();
+
+      // English must distinguish the agent roster from the recent chat list too.
+      const english = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "en-US" });
+      try {
+        await english.addInitScript(() => localStorage.setItem("myco-lang", "en"));
+        const englishPage = await english.newPage();
+        await englishPage.goto(`${r.base}/?lang=en`);
+        await clickVisible(englishPage, englishPage.locator(".sp-head").getByRole("button", { name: "Project notes", exact: true }));
+        const englishTabs = englishPage.getByTestId("project-tabs");
+        await englishTabs.getByRole("tab", { name: /^Conversations(?: \d+)?$/ }).waitFor();
+        await englishTabs.getByRole("tab", { name: /^Chat history(?: \d+)?$/ }).click();
+        await englishPage.locator(".app-project-progress").waitFor();
+      } finally { await english.close(); }
+
       // The project's memory: its own section (not a row among the files),
       // and you add to it here.
       const memory = page.locator("[data-testid=project-memory]");
@@ -2585,7 +3137,7 @@ async function runMatrix(browser, size, scheme) {
     await step("项目 · 邀请 agent", async () => {
       await go(page, "官网改版", narrow);
       await clickVisible(page, page.locator(".sp-head").getByRole("button", {name:"项目资料"}));
-      await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", {name:/^成员/}));
+      await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", {name:/^会话/}));
       const section=page.locator("[data-testid=project-agent-invites]");
       await section.waitFor({timeout:20000});
       const toggle=section.getByRole("switch");
@@ -2605,7 +3157,7 @@ async function runMatrix(browser, size, scheme) {
       const card=page.locator(".sp-home [data-testid=approvals] .sa-approval");
       await request();await card.waitFor({timeout:25000});
       const text=await card.innerText();
-      if(!text.includes("文档助手")||!text.includes("普通成员")||!text.includes("24 小时"))throw new Error("Approval must show invitee and limited permissions");
+      if(!text.includes("文档助手")||!text.includes("普通会话")||!text.includes("24 小时"))throw new Error("Approval must show invitee and limited permissions");
       await settle(page,200);await shot(page,size,scheme,"project-invite-request");
       await clickVisible(page,card.getByRole("button",{name:"不同意",exact:true}));await card.waitFor({state:"hidden"});
       await request();await card.waitFor({timeout:25000});
@@ -2619,7 +3171,7 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "官网改版", narrow);
       await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
       // (the computers are under 成员; the page opens on 资料)
-      await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", { name: /^成员/ }));
+      await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", { name: /^会话/ }));
       const section = page.locator("[data-testid=project-machines]");
       await section.waitFor({ timeout: 20_000 });
       const studio = section.locator(".app-row", { hasText: "Studio Mac" }).getByRole("switch");
@@ -2647,7 +3199,7 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, card.getByRole("button", { name: "同意", exact: true }));
       await card.waitFor({ state: "hidden", timeout: 10_000 });
       await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
-      await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", { name: /^成员/ }));
+      await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", { name: /^会话/ }));
       const office = page.locator("[data-testid=project-machines] .app-row", { hasText: "Office PC" }).getByRole("switch");
       await page.waitForFunction(() => [...document.querySelectorAll("[data-testid=project-machines] .app-row")]
         .some((r) => r.textContent?.includes("Office PC") && r.querySelector("[role=switch]")?.getAttribute("aria-checked") === "true"), null, { timeout: 15_000 });
@@ -2885,10 +3437,12 @@ async function runMatrix(browser, size, scheme) {
       await menuPick(page, last, "置顶");
       await page.waitForFunction((n) => (document.querySelector(".sp-nav-chat-list .sp-nav-person")?.textContent || "").includes(n), lastName, { timeout: 5_000 });
       await menuPick(page, page.locator(".sp-nav-chat-list .sp-nav-person").first(), "取消置顶");
-      // + adds an agent to talk to.
+      // + starts a new conversation: a draft, no dialog; Esc leaves it.
       await clickVisible(page, page.locator(".sp-nav-chat-add"));
-      await page.locator(".app-modal", { hasText: "添加 agent" }).waitFor({ timeout: 5_000 });
-      await closeDialog(page);
+      await page.locator("[data-testid=draft-conversation]").waitFor({ timeout: 5_000 });
+      if (await page.locator(".app-modal").count()) throw new Error("新建会话不该先弹框");
+      await page.locator("[data-testid=draft-conversation] .conv-compose-input").press("Escape");
+      await page.locator("[data-testid=draft-conversation]").waitFor({ state: "detached", timeout: 5_000 });
       // One click into a chat with one of them (a coordinator's is its
       // project's home).
       const who = "Release (Claude 云端)";
@@ -2966,8 +3520,16 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".sp-home .conv-detail").waitFor({ timeout: 20_000 });
       const pill = page.locator(".sp-home .conv-detail [data-testid=quota-pill]");
       await pill.waitFor({ timeout: 10_000 });
+      // The conversation list's quota tags end at one edge, whatever the
+      // name and status above them.
+      if (!narrow) {
+        const edges = await page.evaluate(() => [...document.querySelectorAll(".sp-side .sp-member-quota")].filter((x) => x.getClientRects().length).map((x) => Math.round(x.getBoundingClientRect().right)));
+        if (edges.length > 1 && Math.max(...edges) - Math.min(...edges) > 1) throw new Error(`会话列表里的额度应右对齐，实际右边在 ${edges.join("、")}`);
+      }
       const text = compactText(await pill.innerText());
-      if (text !== "5h 剩 5%") throw new Error(`输入框的额度应写最紧的窗口「5h 剩 5%」，实际是「${text}」`);
+      if (text !== "5%") throw new Error(`输入框的额度应只写最紧窗口剩的「5%」，实际是「${text}」`);
+      if (!(await pill.getAttribute("title") || "").includes("剩 5%")) throw new Error(`额度的悬停提示应写出窗口和剩多少，实际「${await pill.getAttribute("title")}」`);
+      if (!(await pill.locator(".quota-ring-fill").count())) throw new Error("额度前应是按剩余填满的小圆环");
       if (!(await pill.getAttribute("class") || "").includes("is-low")) throw new Error("剩不到 20% 应变黄");
       await pill.click();
       const menu = page.locator(".sp-home .quota-pill-menu");
@@ -3068,6 +3630,103 @@ async function runMatrix(browser, size, scheme) {
       await page.unroute("**/app/hubs/*/messages", slowSend);
     });
 
+    // Still on its way when you go elsewhere (another workspace, another
+    // page) and back: it is still there, faint, then the hub's copy.
+    await step("单聊 · 发送中离开再回来", async () => {
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      await page.waitForFunction(() => !/排到下一条/.test(document.querySelector(".conv-detail .conv-compose-input")?.getAttribute("placeholder") || ""), null, { timeout: 60_000 });
+      const text = `离开再回来还在 ${size.width} ${scheme}`;
+      // (held before the hub has it, as a slow network does)
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      const holdSend = async (route) => {
+        if (route.request().method() !== "POST" || !route.request().postData()?.includes(text)) return route.continue();
+        await held;
+        await route.continue().catch(() => {});
+      };
+      await page.route("**/app/hubs/*/messages", holdSend);
+      try {
+        const box = page.locator(".conv-detail .conv-compose-input");
+        await box.fill(text);
+        await box.press("Enter");
+        await page.locator(".conv-detail [data-testid=chat-sending]", { hasText: text }).waitFor({ timeout: 5_000 });
+        await go(page, "自动化", narrow);
+        await page.locator(".conv-detail").first().waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+        await openMember(page, narrow, "聊天", "MCP Claude");
+        await page.locator(".conv-detail [data-testid=chat-sending]", { hasText: text }).waitFor({ timeout: 5_000 });
+        release();
+        await page.locator(".conv-detail .conv-msg.is-me", { hasText: text }).first().waitFor({ timeout: 15_000 });
+        await page.waitForFunction(() => !document.querySelector(".conv-detail [data-testid=chat-sending]"), null, { timeout: 15_000 });
+        if ((await page.locator(".conv-detail .conv-msg", { hasText: text }).count()) !== 1) throw new Error("回来后这条消息应只出现一次");
+      } finally {
+        release?.();
+        await page.unroute("**/app/hubs/*/messages", holdSend);
+      }
+    });
+
+    await step("单聊 · 启动阶段随首个内容清除", async () => {
+      await sidebar(page, true);
+      await clickVisible(page, page.locator(".sp-nav-chat-add"));
+      if (narrow) await sidebar(page, false);
+      const draft = page.getByTestId("draft-conversation");
+      const cli = draft.getByTestId("draft-cli");
+      if (compactText(await cli.innerText()) !== "Codex") {
+        await clickVisible(page, cli);
+        await clickVisible(page, draft.getByRole("menuitemradio", { name: /Codex/ }));
+      }
+      // Hold only the registration read. Spawn, message send, and trace all
+      // go to the mock Hub, so the first trace must also work in the draft.
+      const overview = "**/app/overview**";
+      const beforeSpawn = await (await fetch(`http://${HOST}:${mockPort()}/app/overview`)).json();
+      const holdRegistration = async (route) => route.fulfill({ json: beforeSpawn });
+      await page.route(overview, holdRegistration);
+      const phase = page.getByTestId("run-startup");
+      try {
+        const input = draft.locator(".conv-compose-input");
+        await input.fill("启动阶段演示");
+        await input.press("Enter");
+        await draft.getByTestId("run-startup").getByText("正在打开会话…", { exact: true }).waitFor({ timeout: 20_000 });
+        await shot(page, size, scheme, "startup-phase-zh");
+      } finally {
+        await page.unroute(overview, holdRegistration);
+      }
+      await draft.waitFor({ state: "detached", timeout: 15_000 });
+      const chat = page.locator(".conv-detail").last();
+      await chat.locator(".trace-say").getByText("我已看过首页，先调整手机端的导航。", { exact: true }).waitFor({ timeout: 10_000 });
+      if (await phase.count()) throw new Error("正文出现时应清除阶段");
+      await shot(page, size, scheme, "startup-first-text-zh");
+      await noRound(page);
+
+      const box = chat.locator(".conv-compose-input");
+      await box.fill("启动阶段演示 · thinking");
+      await box.press("Enter");
+      await phase.getByText("正在等待模型回复…", { exact: true }).waitFor({ timeout: 15_000 });
+      if (await phase.count() !== 1) throw new Error("每轮只显示一条启动阶段");
+      const thinking = chat.locator(".trace-group.is-live", { hasText: "正在想…" }).last();
+      await thinking.waitFor({ timeout: 12_000 });
+      if (await phase.count()) throw new Error("推理摘要出现时应清除阶段");
+      await thinking.locator("button.trace-head").click();
+      await thinking.locator(".trace-row.is-thinking").getByText("先核对手机端的导航和布局。").waitFor({ timeout: 3000 });
+      await noRound(page);
+
+      await box.fill("启动阶段演示 · tool");
+      await box.press("Enter");
+      await phase.getByText("正在等待模型回复…", { exact: true }).waitFor({ timeout: 15_000 });
+      await phase.waitFor({ state: "detached", timeout: 12_000 });
+      await chat.locator(".trace-group.is-live").getByText("读取 index.html", { exact: true }).waitFor({ timeout: 8000 });
+      await noRound(page);
+
+      const prompt = "启动阶段演示 · thinking";
+      await box.fill(prompt);
+      await box.press("Enter");
+      await phase.waitFor({ timeout: 15_000 });
+      const taskId = await chat.locator(".conv-msg.is-me", { hasText: prompt }).last().getAttribute("data-msg");
+      const stopped = await fetch(`http://${HOST}:${mockPort()}/app/hubs/hub_studio/messages/${taskId}/stop`, { method: "POST" });
+      if (!stopped.ok) throw new Error(`停止阶段演示失败：HTTP ${stopped.status}`);
+      await phase.waitFor({ state: "detached", timeout: 10_000 });
+      await noRound(page);
+    });
+
     await step("单聊 · 首字计时不含内容", async () => {
       await openMember(page, narrow, "聊天", "MCP Claude");
       await noRound(page);
@@ -3129,7 +3788,7 @@ async function runMatrix(browser, size, scheme) {
 
     // Files: one picked with the paperclip, one pasted; sent alone, the
     // message says what they are and carries both.
-    await step("单聊 · 接手后正在启动", async () => {
+    await step("单聊 · 接手后正在处理", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await noRound(page);
       // Keep the conversation snapshot queued: only the trace poll may
@@ -3147,7 +3806,7 @@ async function runMatrix(browser, size, scheme) {
         const box = page.locator(".conv-detail .conv-compose-input");
         await box.fill("启动预览");
         await box.press("Enter");
-        const startup = page.locator(".conv-detail .trace.is-live", { hasText: "已接手，正在启动" }).last();
+        const startup = page.locator(".conv-detail .trace.is-live", { hasText: "已接手，正在处理" }).last();
         await startup.waitFor({ timeout: 5000 });
         if (await startup.locator(".work-sprite.is-idle").count()) throw new Error("已接手时蘑菇应该走动");
         await shot(page, size, scheme, "conversation-starting");
@@ -3203,6 +3862,33 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".conv-detail .conv-send.is-stop").click();
       await noRound(page);
       await clickVisible(page,page.locator(".conv-head button").first());
+    });
+
+    await step("单聊 · 在等助手", async () => {
+      // It hands work to helpers in the background, says so, then says
+      // nothing for minutes: its working line says what it waits for (not
+      // a playful verb), and counts down as they finish.
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("派助手并行改三个仓库");
+      await box.press("Enter");
+      const waitText = (n) => page.locator(".conv-detail", { hasText: `在等 ${n} 个助手做完：` });
+      await waitText(3).waitFor({ timeout: 15000 });
+      const line = await page.evaluate(() => {
+        const el = [...document.querySelectorAll(".conv-detail .work-verb, .conv-detail .trace-title.is-verb")].find((x) => /在等 3 个助手/.test(x.textContent || ""));
+        if (!el) return null;
+        const r = el.getBoundingClientRect(), box = el.closest(".conv-detail").getBoundingClientRect();
+        return { text: el.textContent, inside: r.right <= box.right + 1 && r.left >= box.left - 1 };
+      });
+      if (!line) throw new Error("在等助手时，工作行应写明在等几个助手");
+      if (!line.text.includes("canvas-service 改动") || !line.text.includes("前端改动")) throw new Error(`工作行应列出助手在做什么：${line.text}`);
+      if (!line.inside) throw new Error("工作行不能超出会话宽度");
+      await shot(page, size, scheme, "conversation-waiting-helpers");
+      await waitText(2).waitFor({ timeout: 8000 });
+      if (await page.locator(".conv-detail", { hasText: "在等 2 个助手做完：canvas-service 改动、agent-worker 改动" }).count() !== 1) throw new Error("做完的助手应从工作行去掉");
+      await page.locator(".conv-detail .conv-send.is-stop").click();
+      await noRound(page);
     });
 
     await step("单聊 · delta 正在长出来", async () => {
@@ -3581,6 +4267,87 @@ async function runMatrix(browser, size, scheme) {
       await page.waitForTimeout(2500);
       if (await page.locator(".conv-detail [data-testid=plan-bar]").count()) throw new Error("关掉的计划不该再置顶回来");
       await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
+    // Execution survives quiet output and presentation cuts. Captions must
+    // come from this task and remain fresh, never from a previous release.
+    await step("单聊 · 运行提示持续且状态不过期", async () => {
+      const base = Date.now();
+      const stamp = (age) => new Date(base - age).toISOString();
+      const tid = `loading-${size.width}-${scheme}`;
+      let phase = "inline", freshStatus = false, endedAt = "";
+      const task = { id: tid, thread_id: tid, from: "@console:alice-mac", to: "review-cloud", type: "task", status: "acked",
+        body: "核对最新下载链接", created_at: stamp(300_000), updated_at: stamp(1_000), active_at: stamp(1_000) };
+      const note = { ...task, id: `${tid}-note`, from: "review-cloud", to: task.from, type: "note", status: "done", body: "后台检查仍在继续", created_at: stamp(150_000) };
+      const progress = { ...note, id: `${tid}-progress`, type: "progress", reply_to: tid, body: "正在核对最新的校验和", created_at: stamp(1_000) };
+      const old = { ...progress, id: `${tid}-old`, body: "旧任务的过时状态", created_at: stamp(180_000) };
+      const newer = { ...task, id: `${tid}-newer`, status: "done", body: "另一件已完成的小事", created_at: stamp(120_000) };
+      const answer = { ...note, id: `${tid}-answer`, reply_to: newer.id, type: "reply", body: "另一件已完成", created_at: stamp(90_000) };
+      const polls = /\/app\/hubs\/hub_studio\/exchanges(\?|$)/;
+      const trace = `**/app/hubs/hub_studio/messages/${tid}*/trace*`;
+      const overview = /\/app\/overview(\?|$)/;
+      const messages = async (route) => {
+        const q = new URL(route.request().url()).searchParams;
+        const pair = [q.get("a"), q.get("b")];
+        const owner = pair.find((x) => x?.startsWith("@console:"));
+        if (!pair.includes("review-cloud") || !owner) return route.continue();
+        task.from = newer.from = owner;
+        note.to = progress.to = old.to = answer.to = owner;
+        const list = [task];
+        if (phase === "split") list.push(newer, answer);
+        else if (phase !== "inline") list.push(old, note);
+        if (phase === "fresh") list.push(progress);
+        return route.fulfill({ json: { messages: list.sort((a, b) => b.created_at.localeCompare(a.created_at)), more: false } });
+      };
+      const traces = async (route) => {
+        if (!new URL(route.request().url()).pathname.endsWith(`/messages/${tid}/trace`)) return route.fulfill({ json: { message: newer.id, status: "done", events: [] } });
+        const events = [{ seq: 1, kind: "step", at: stamp(180_000), data: { kind: "text", text: "检查请求已发出" } }];
+        if (phase === "split") events.push(
+          { seq: 2, kind: "step", at: stamp(170_000), data: { kind: "turn_end" } },
+          { seq: 3, kind: "step", at: stamp(60_000), data: { kind: "tool", tool: "Bash", id: "resumed", input: "make test" } });
+        if (phase === "ended") events.push({ seq: 4, kind: "step", at: endedAt, data: { kind: "turn_end" } });
+        return route.fulfill({ json: { message: tid, status: "acked", events } });
+      };
+      const status = async (route) => {
+        const response = await route.fetch(); const json = await response.json();
+        for (const hub of json.hubs || []) for (const st of hub.overview?.agents || []) if (st.agent.name === "review-cloud") {
+          st.agent.status_text = freshStatus ? "刚刚报告的当前工作" : "旧版本很久之前已发布";
+          st.agent.status_at = freshStatus ? stamp(1_000) : stamp(3600_000);
+        }
+        await route.fulfill({ response, json });
+      };
+      await page.route(polls, messages); await page.route(trace, traces); await page.route(overview, status);
+      try {
+        await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+        await page.locator(`[data-msg="${tid}"]`).waitFor({ timeout: 15_000 });
+        // Let trace lifecycle feedback propagate: the old heuristic removes it.
+        await page.waitForTimeout(2500);
+        if (await page.locator(".conv-detail .work-sprite").count() !== 1) throw Error("静默三分钟但仍执行时应有且仅有一个 loading");
+        phase = "foot";
+        await page.locator(`[data-msg="${note.id}"]`).waitFor({ timeout: 15_000 });
+        const line = page.locator(".conv-detail .work-line");
+        await line.waitFor({ timeout: 10_000 });
+        if (/旧版本|过时状态/.test(await line.innerText())) throw Error("不能把过时进展或长期状态当作当前工作");
+        await shot(page, size, scheme, "chat-working-no-stale-caption");
+        freshStatus = true;
+        await page.waitForFunction(() => document.querySelector(".conv-detail .work-line")?.textContent.includes("刚刚报告的当前工作"), null, { timeout: 15_000 });
+        phase = "fresh";
+        await page.waitForFunction(() => document.querySelector(".conv-detail .work-line")?.textContent.includes("正在核对最新的校验和"), null, { timeout: 15_000 });
+        await shot(page, size, scheme, "chat-working-current-caption");
+        // Close and reopen so all independently numbered trace windows start
+        // from sequence zero, as when returning to a long conversation.
+        await clickVisible(page, page.locator(".conv-head button").first());
+        phase = "split";
+        await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+        await page.locator(`[data-msg="${answer.id}"]`).waitFor({ timeout: 15_000 });
+        await page.waitForTimeout(2500);
+        if (await page.locator(".conv-detail .work-sprite").count() !== 1) throw Error("旧任务在较新回复后继续执行时，不能用被裁切的历史过程判定暂停");
+        phase = "ended"; endedAt = new Date().toISOString();
+        await page.waitForFunction(() => !document.querySelector(".conv-detail .work-sprite"), null, { timeout: 20_000 });
+      } finally {
+        await page.unroute(polls, messages); await page.unroute(trace, traces); await page.unroute(overview, status);
+        await clickVisible(page, page.locator(".conv-head button").first());
+      }
     });
 
     // A poor network: the chat's polls get no answer. After a few polls
@@ -5390,6 +6157,41 @@ async function runMatrix(browser, size, scheme) {
       if (!(await bar.locator(".goal-round.is-stuck", { hasText: "没进展" }).count())) throw new Error("没进展的那轮应标出来");
       await settle(page, 300);
       await shot(page, size, scheme, "chat-goal");
+      const waiting = async (reason) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/goals-waiting`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) });
+        if (!r.ok) throw new Error(`目标等待状态更新失败：HTTP ${r.status}`);
+      };
+      await waiting("agent busy: 2 open tasks");
+      await bar.getByTestId("goal-waiting").filter({ hasText: "正忙于 2 项任务" }).waitFor({ timeout: 15_000 });
+      if (!(await bar.getByTestId("goal-waiting").innerText()).includes("已等待 40 分钟")) throw new Error("目标等待原因应显示持续时长");
+      await shot(page, size, scheme, "chat-goal-waiting");
+      await waiting("scheduling error: internal");
+      await bar.getByTestId("goal-waiting").filter({ hasText: "调度出错（internal）" }).waitFor({ timeout: 15_000 });
+      await waiting("");
+      await bar.getByTestId("goal-waiting").waitFor({ state: "detached", timeout: 15_000 });
+      // A goal's round and how it ended, in the chat: cards in the App's
+      // language, not the hub's English text; the agent's instructions folded.
+      const turn = page.locator(".conv-detail [data-testid=goal-turn]").first();
+      await turn.waitFor({ timeout: 10_000 });
+      const turnText = (await turn.innerText()).replace(/\s+/g, "");
+      for (const t of ["目标·第4/16轮", "把runner的启动脚本改成能重入", "完成标准", "重复启动不会起两个进程", "上一轮", "下一步"]) if (!turnText.includes(t)) throw new Error(`目标那一轮应写着「${t}」，实际「${turnText}」`);
+      if (/READ-ONLY|DONEWHEN|Advancethisgoal/.test(turnText)) throw new Error(`目标那一轮不该露出给 agent 的英文说明，实际「${turnText}」`);
+      await turn.getByTestId("goal-turn-more").click();
+      await turn.locator(".wfn-rest", { hasText: "myco goal report" }).waitFor({ timeout: 5_000 });
+      const ended = page.locator(".conv-detail [data-testid=goal-note]").first();
+      const endedText = (await ended.innerText()).replace(/\s+/g, "");
+      if (!endedText.includes("目标达成") || !endedText.includes("重复启动只会留一个进程") || /Goalgol_|Objective:/.test(endedText)) throw new Error(`目标结束的消息应写成卡片，实际「${endedText}」`);
+      if (!(await turn.locator(".wfn-rest").innerText()).includes("--summary <summary>")) throw new Error("给 agent 的说明应原样显示");
+      // (the goal bar folded for the picture, then open again)
+      await bar.locator(".watch-toggle").click();
+      await turn.scrollIntoViewIfNeeded();
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-goal-messages");
+      await turn.getByTestId("goal-turn-more").click();
+      await ended.scrollIntoViewIfNeeded();
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-goal-ended-note");
+      await bar.locator(".watch-toggle").click();
       // An earlier goal, achieved: a grey line that opens to how it ended.
       const done = page.locator(".conv-detail .goal-ended", { hasText: "目标达成：把 runner 的启动脚本改成能重入" });
       await done.waitFor({ timeout: 5_000 });
@@ -5427,7 +6229,8 @@ async function runMatrix(browser, size, scheme) {
       await bar.locator(".watch-what", { hasText: "目标：把第三种日志格式也整理进去" }).waitFor({ timeout: 10_000 });
       // Paused to ask you, and waiting longer after rounds without progress.
       await openMember(page, narrow, "聊天", "Myco (Grok)");
-      await page.locator(".conv-detail [data-testid=goal-bar] .goal-note.is-paused", { hasText: "等你决定" }).waitFor({ timeout: 10_000 });
+      // (the hub's reason, in its own English, said in the App's language)
+      await page.locator(".conv-detail [data-testid=goal-bar] .goal-note.is-paused", { hasText: "等你决定：卡住了，或连续 4 轮没有进展" }).waitFor({ timeout: 10_000 });
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await page.locator(".conv-detail [data-testid=goal-bar] .goal-note.is-backoff", { hasText: "间隔放宽到 1 小时" }).waitFor({ timeout: 10_000 });
       if (!narrow) {
@@ -5857,6 +6660,8 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "官网改版", narrow);
       if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
       else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+      // (+ opens a draft; the dialog is its 导入已有会话)
+      await clickVisible(page, page.locator("[data-testid=draft-import]"));
       const dialog = page.locator(".app-modal-add");
       await dialog.waitFor();
       await clickVisible(page, dialog.getByRole("tab", { name: "VPS 东京" }));
@@ -5900,6 +6705,116 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".app-modal").waitFor({ state: "hidden" });
       // (the settings step counts on none: gone again)
       await clear();
+    });
+
+    await step("设置 · MCP 工具", async () => {
+      await go(page, "设置", narrow);
+      await clickVisible(page, page.getByRole("tab", { name: "工具（MCP）" }));
+      const panel = page.getByTestId("managed-mcp");
+      await panel.waitFor({ timeout: 10_000 });
+      const linear = panel.getByTestId("mcp-server-linear");
+      const local = linear.getByTestId("mcp-machine-m_studio");
+      const remote = linear.getByTestId("mcp-machine-m_office");
+      await local.getByText("已连接").waitFor();
+      await remote.getByText("需要登录").waitFor();
+      await shot(page, size, scheme, "settings-mcp");
+      await clickVisible(page, remote.getByRole("button", { name: "登录" }));
+      const signin = page.getByRole("dialog", { name: "登录 MCP 服务" });
+      await clickVisible(page, signin.getByRole("button", { name: "打开浏览器", exact: true }));
+      const callback = signin.getByRole("textbox", { name: "完整回调地址" });
+      await callback.waitFor({ timeout: 10_000 });
+      await shot(page, size, scheme, "settings-mcp-callback");
+      await callback.fill("http://127.0.0.1:8787/oauth/callback?code=demo&state=demo");
+      await clickVisible(page, signin.getByRole("button", { name: "完成登录" }));
+      await remote.getByText("已连接").waitFor();
+      await clickVisible(page, remote.getByRole("button", { name: "测试" }));
+      await panel.getByRole("status").getByText(/11/).waitFor();
+      const githubRemote = panel.getByTestId("mcp-server-github").getByTestId("mcp-machine-m_office");
+      await clickVisible(page, githubRemote.getByRole("button", { name: "填写密钥" }));
+      const remoteKey = page.getByRole("dialog", { name: "填写密钥" });
+      await remoteKey.getByText(/myco mcp login github --file -/).waitFor();
+      if (await remoteKey.locator("input").count()) throw new Error("远程电脑不应显示密钥输入框");
+      await remoteKey.getByRole("button", { name: "取消" }).click();
+      const github = panel.getByTestId("mcp-server-github").getByTestId("mcp-machine-m_studio");
+      await clickVisible(page, github.getByRole("button", { name: "填写密钥" }));
+      const key = page.getByRole("dialog", { name: "填写密钥" });
+      await key.getByLabel("Authorization").fill("Bearer demo-only");
+      await clickVisible(page, key.getByRole("button", { name: "保存", exact: true }));
+      await github.getByText("已连接").waitFor();
+      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
+      const add = page.getByRole("dialog", { name: "添加工具" });
+      await add.getByLabel("预设").selectOption("figma-desktop");
+      await add.getByText("http://127.0.0.1:3845/mcp", { exact: true }).waitFor();
+      await add.getByText(/Dev Mode.*启用桌面 MCP 服务器/).waitFor();
+      await shot(page, size, scheme, "settings-mcp-figma");
+      const savedPreset = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/mcp/servers"));
+      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      const { url, transport, auth } = (await savedPreset).postDataJSON();
+      if (url !== "http://127.0.0.1:3845/mcp" || transport !== "http" || auth !== "none") {
+        throw new Error("Figma 桌面预设应保存本机 HTTP 地址，无需认证");
+      }
+      const figma = panel.getByTestId("mcp-server-figma-desktop").getByTestId("mcp-machine-m_studio");
+      await figma.getByRole("button", { name: "测试", exact: true }).waitFor();
+      if (await figma.getByRole("button", { name: /登录|填写密钥/ }).count()) throw new Error("Figma 桌面服务不应要求登录或密钥");
+      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
+      await add.getByLabel("预设").selectOption("slack");
+      const callbackURL = "http://127.0.0.1:8787/oauth/callback";
+      const scopes = add.getByLabel("OAuth 权限范围（以空格分隔）");
+      if (await scopes.inputValue() !== "search:read.public" || await add.locator('input[type="password"]').count()) {
+        throw new Error("Slack 预设应预填最小读取权限，定义表单不应收集客户端密钥");
+      }
+      await shot(page, size, scheme, "settings-mcp-slack");
+      await add.getByLabel("OAuth 客户端 ID").fill("mock-client");
+      await add.getByLabel("OAuth 回调地址").fill("https://example.com/oauth/callback");
+      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      await add.getByRole("alert").getByText(/本机 HTTP 回调地址/).waitFor();
+      await add.getByLabel("OAuth 回调地址").fill(callbackURL);
+      const savedSlack = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/mcp/servers"));
+      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      const slack = (await savedSlack).postDataJSON();
+      if (slack.url !== "https://mcp.slack.com/mcp" || slack.transport !== "http" || slack.auth !== "oauth" ||
+          slack.client_id !== "mock-client" || !slack.client_id_required || !slack.client_secret_required ||
+          slack.oauth_redirect_uri !== callbackURL || slack.oauth_scopes.join(" ") !== "search:read.public" ||
+          "client_secret" in slack) throw new Error("Slack 预设应只保存公开 OAuth 配置");
+      const slackServer = panel.getByTestId("mcp-server-slack");
+      const slackRemote = slackServer.getByTestId("mcp-machine-m_office");
+      await clickVisible(page, slackRemote.getByRole("button", { name: "填写密钥" }));
+      await remoteKey.getByText(/myco mcp login slack --file -/).waitFor();
+      if (await remoteKey.locator("input").count()) throw new Error("不应在当前电脑填写远程 OAuth 客户端密钥");
+      await remoteKey.getByRole("button", { name: "取消" }).click();
+      const slackLocal = slackServer.getByTestId("mcp-machine-m_studio");
+      await slackLocal.getByText("需要密钥").waitFor();
+      await clickVisible(page, slackLocal.getByRole("button", { name: "填写密钥" }));
+      const secret = "fixture-only-secret";
+      await key.getByLabel("OAuth 客户端密钥").fill(secret);
+      const localSecret = page.waitForRequest((req) => req.method() === "POST" && req.url().includes("/machines/m_studio/mcp"));
+      await clickVisible(page, key.getByRole("button", { name: "保存", exact: true }));
+      const write = await localSecret;
+      const input = write.postDataJSON();
+      if (!write.url().endsWith("/mcp/key") || input.client_secret !== secret || input.name !== "slack" ||
+          "header_value" in input || "env_values" in input) throw new Error("客户端密钥只能发给本机密钥接口");
+      await slackLocal.getByText("需要登录").waitFor();
+      await page.getByRole("button", { name: "关闭设置" }).click();
+    });
+
+    await step("项目设置 · MCP 工具", async () => {
+      await go(page, "官网改版", narrow);
+      await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
+      await clickVisible(page, page.locator(".app-page").getByRole("button", { name: "项目设置" }));
+      const settings = page.getByRole("dialog", { name: "项目设置" });
+      const panel = settings.getByTestId("managed-mcp");
+      const linear = panel.getByRole("switch", { name: "Linear" });
+      await clickVisible(page, linear);
+      await panel.getByRole("switch", { name: "Linear", checked: false }).waitFor();
+      await clickVisible(page, panel.getByRole("button", { name: "添加工具" }));
+      const add = page.getByRole("dialog", { name: "添加工具" });
+      await add.getByLabel("服务名称").fill("docs-tool");
+      await add.getByLabel("服务地址").fill("https://tools.example.com/mcp");
+      await clickVisible(page, add.getByRole("button", { name: "添加", exact: true }));
+      await panel.getByTestId("mcp-server-docs-tool").getByText("仅此项目").waitFor();
+      await page.keyboard.press("Escape");
+      await settings.waitFor({ state: "hidden" });
+      await navBackClick(page);
     });
 
     await step("设置 · 模型供应商", async () => {
@@ -6487,22 +7402,36 @@ async function runMatrix(browser, size, scheme) {
     // A narrow box you write in (a side pane, a small window): the model,
     // access and quota pills give way; the mic and Send never leave the box.
     await step("单聊 · 窄的输入框", async () => {
-      // (the coordinator's box has all three: model, access, quota; with a
-      // long model name, as a provider's can be)
+      // (the coordinator's box: its model and quota, its access hidden while
+      // it follows its computer; with a long model name, as a provider's
+      // can be)
       await go(page, "官网改版", narrow);
       const box = page.locator(".sp-home .conv-compose-box").first();
       await box.waitFor({ timeout: 10_000 });
-      await box.locator(".conv-compose-tools .run-pill .run-pill-icon").first().waitFor({ timeout: 10_000 });
+      await box.locator(".conv-compose-tools .run-pill").first().waitFor({ timeout: 10_000 });
       await box.locator(".conv-compose-tools .quota-pill").first().waitFor({ timeout: 10_000 });
       const model = box.locator(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text").first();
       const modelWas = await model.innerText();
+      const input = box.locator(".conv-compose-input");
+      const disabledWas = await input.evaluate((el) => el.disabled);
+      // This layout fixture can be reached while the mock session is busy.
+      // Exercise actual focus in both states rather than focusing a disabled field.
+      await input.evaluate((el) => { el.disabled = false; });
+      const hint = box.locator(".conv-compose-hint");
+      const hintWas = await hint.textContent();
       try {
-        for (const w of [560, 440, 380, 320]) {
-          const out = await box.evaluate((el, w) => {
-            const m = el.querySelector(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text");
-            if (m) m.textContent = "MiniMax M3.1 Flash · 高";
-            el.style.width = `${w}px`;
-            el.style.maxWidth = `${w}px`;
+        // A running task keeps the supplement shortcut here even while the
+        // box is blurred. Invisible hint text must not steal model space.
+        for (const name of ["Opus 4.6", "MiniMax M3.1 Flash"]) for (const focused of [false, true]) for (const w of [560, 440, 380, 320]) {
+          await box.evaluate((el, { name, w }) => {
+            el.querySelector(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text").textContent = name;
+            el.querySelector(".conv-compose-hint").textContent = "Enter 补充 · ⌘↩ 排到下一条";
+            el.style.width = `${w}px`; el.style.maxWidth = `${w}px`;
+          }, { name, w });
+          if (focused) await input.focus();
+          else await input.evaluate((el) => el.blur());
+          if (await input.evaluate((el) => document.activeElement === el) !== focused) throw Error("输入框聚焦前置条件不成立");
+          const out = await box.evaluate((el) => {
             const r = el.getBoundingClientRect();
             const bar = el.querySelector(".conv-compose-bar");
             const items = [...bar.querySelectorAll(":scope > *, :scope > .conv-compose-tools > *")].filter((x) => x.getClientRects().length);
@@ -6510,18 +7439,147 @@ async function runMatrix(browser, size, scheme) {
               .map((x) => x.className || x.tagName);
             const send = bar.querySelector(":scope > .conv-send, :scope > button:last-child");
             return { outside, sendIn: !!send && send.getBoundingClientRect().right <= r.right + 0.5 };
-          }, w);
+          });
           if (out.outside.length || !out.sendIn) throw new Error(`输入框 ${w}px 宽时按钮跑到框外：${out.outside.join("、") || "发送"}`);
           const quota = box.locator(".conv-compose-tools .quota-pill-text").first();
           if (await quota.evaluate((x) => x.scrollWidth > x.clientWidth + 1)) throw new Error(`输入框 ${w}px 宽时额度的数字不该被截断`);
-          if (w === 380) { await settle(page, 150); await shot(page, size, scheme, "chat-compose-narrow"); }
+          if (w >= 380 && await model.evaluate((x) => x.scrollWidth > x.clientWidth + 1)) throw new Error(`输入框 ${w}px 宽、${focused ? "聚焦" : "未聚焦"}时模型 ${name} 不该被提示文字挤掉`);
+          if (w === 440 && !focused && name === "Opus 4.6") { await settle(page, 150); await shot(page, size, scheme, "chat-compose-model-space"); }
+          if (w === 380 && focused && name === "MiniMax M3.1 Flash") { await settle(page, 150); await shot(page, size, scheme, "chat-compose-narrow"); }
         }
       } finally {
         await box.evaluate((el, was) => {
           el.style.width = ""; el.style.maxWidth = "";
+          el.querySelector(".conv-compose-hint").textContent = "";
           const m = el.querySelector(".conv-compose-tools .run-pill:not(:has(.run-pill-icon)) .run-pill-text");
           if (m) m.textContent = was;
         }, modelWas);
+        await hint.evaluate((el, text) => { el.textContent = text; }, hintWas);
+        await input.evaluate((el, disabled) => { el.blur(); el.disabled = disabled; }, disabledWas);
+      }
+    });
+
+    await step("成员 · 同账号共享额度", async () => {
+      const at = new Date(Date.now() - 5 * 60e3).toISOString();
+      const quota = { source: "claude", provider: "claude", plan: "claude_subscription", source_kind: "cloud_session", status: "ok", at, checked_at: at, shared: true, shared_at: at,
+        windows: [{ name: "five_hour", duration_sec: 18000, used: .37, resets_at: new Date(Date.now() + 3 * 3600e3).toISOString() }] };
+      const put = (v) => {
+        if (Array.isArray(v)) { v.forEach(put); return; }
+        if (!v || typeof v !== "object") return;
+        if (v.name === "release-cloud" && v.runtime) v.runtime = { ...v.runtime, quota };
+        if (v.name === "mcp-claude" && v.runtime) v.runtime = { ...v.runtime, quota: { ...quota, status: "auth_required", source_kind: "cache", checked_at: new Date(Date.now() - 2 * 3600e3).toISOString() } };
+        for (const x of Object.values(v)) put(x);
+      };
+      const routeURL = /\/app\/overview(\?|$)/;
+      const handler = async (route) => { const response = await route.fetch(); const json = await response.json(); put(json); await route.fulfill({ response, json }); };
+      try {
+        await page.route(routeURL, handler); await page.reload({ waitUntil: "domcontentloaded" }); await page.locator(".app-shell").waitFor();
+        await go(page, "成员", narrow);
+        const card = page.locator(".mb-card", { hasText: "Release (Claude 云端)" });
+        await card.locator(".app-quota-tag", { hasText: "剩 63%" }).waitFor({ timeout: 15_000 });
+        if (!(await card.locator(".app-quota-tag").getAttribute("title")).includes("同账号的另一个 agent")) throw Error("共享额度 tooltip 缺少匿名来源");
+        await page.locator(".mb-card", { hasText: "MCP Claude" }).locator(".app-quota-tag", { hasText: "需重新登录" }).waitFor();
+        await card.click(); await page.locator(".ms").waitFor(); await clickVisible(page, page.locator(".ms .ms-fold"));
+        const note = page.locator(".ms .app-quota-stale", { hasText: "同账号的另一个 agent" }); await note.waitFor(); await note.scrollIntoViewIfNeeded();
+        await shot(page, size, scheme, "member-account-quota-shared");
+        if (size.width === 1200) {
+          for (const language of ["zh", "en"]) {
+            const preview = await browser.newContext({ viewport: size, colorScheme: scheme, deviceScaleFactor: 2, storageState: await context.storageState() });
+            try {
+              await preview.addInitScript(({ language, scheme }) => { localStorage.setItem("myco-lang", language); localStorage.setItem("myco-theme", scheme); }, { language, scheme });
+              const capture = await preview.newPage(); await capture.route(routeURL, handler);
+              const url = new URL(page.url()); url.searchParams.set("lang", language);
+              await capture.goto(url.href); await capture.locator(".app-shell").waitFor(); await go(capture, language === "zh" ? "成员" : "Members", false);
+              await clickVisible(capture, capture.locator(".mb-card", { hasText: "Release (Claude 云端)" }));
+              await capture.locator(".ms").waitFor(); await clickVisible(capture, capture.locator(".ms .ms-fold"));
+              const shared = capture.locator(".ms .app-quota-stale", { hasText: language === "zh" ? "同账号的另一个 agent" : "another agent on the same account" });
+              await shared.waitFor(); await shared.scrollIntoViewIfNeeded(); await settle(capture, 200);
+              await shot(capture, size, scheme, `member-account-quota-shared-${language}-2x`);
+            } finally { await preview.close(); }
+          }
+        }
+        await page.keyboard.press("Escape"); await page.locator(".ms").waitFor({ state: "hidden" });
+        // Project members can be a column, faces, or a narrow strip; openMember
+        // waits for the loose-chat group and is not the project navigation helper.
+        await go(page, "官网改版", narrow);
+        await page.locator(".sp-home .conv-detail").waitFor({ timeout: 20_000 });
+        const member = page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" })
+          .or(page.locator('.sp-side .sp-face:visible[aria-label="Release (Claude 云端)"]'))
+          .or(page.locator('.sp-strip-face:visible[title="Release (Claude 云端)"]'));
+        await clickVisible(page, member);
+        const pane = page.locator(".conv-detail", { has: page.locator(".conv-head", { hasText: "Release (Claude 云端)" }) }).last();
+        const pill = pane.locator("[data-testid=quota-pill]"); await pill.waitFor();
+        if (!(await pill.getAttribute("title")).includes("同账号的另一个 agent")) throw Error("输入框额度 tooltip 缺少匿名共享来源");
+        await openMember(page, narrow, "聊天", "MCP Claude");
+        const authPane = page.locator(".conv-detail", { has: page.locator(".conv-head", { hasText: "MCP Claude" }) }).last();
+        const authPill = authPane.locator("[data-testid=quota-pill]");
+        await authPill.filter({ hasText: "需重新登录" }).waitFor();
+        if (!(await authPill.getAttribute("title")).includes("同账号的另一个 agent")) throw Error("登录问题不得隐藏共享用量来源");
+      } finally { await page.unroute(routeURL, handler); await page.reload({ waitUntil: "domcontentloaded" }); await page.locator(".app-shell").waitFor(); }
+    });
+
+    await step("成员 · OpenRouter 余额额度", async () => {
+      const at = new Date().toISOString();
+      const quota = { source: "openrouter", provider: "openrouter", plan: "api_balance", source_kind: "official_api", status: "ok", at, checked_at: at,
+        windows: [{ name: "balance", used: .65, balance: { currency: "USD", limit: 50, remaining: 17.5 } }] };
+      const put = (v) => {
+        if (Array.isArray(v)) { v.forEach(put); return; }
+        if (!v || typeof v !== "object") return;
+        if (v.name === "grok-agent-7c2e" && v.runtime) v.runtime = { ...v.runtime, quota };
+        for (const x of Object.values(v)) put(x);
+      };
+      const routeURL = /\/app\/overview(\?|$)/;
+      const handler = async (route) => {
+        const response = await route.fetch(); const json = await response.json(); put(json); await route.fulfill({ response, json });
+      };
+      try {
+        await page.route(routeURL, handler);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor();
+        await go(page, "成员", narrow);
+        const card = page.locator(".mb-card", { hasText: "Myco (Grok)" });
+        await card.locator(".app-quota-tag", { hasText: "剩 $17.50" }).waitFor({ timeout: 15_000 });
+        await card.click(); await page.locator(".ms").waitFor();
+        await clickVisible(page, page.locator(".ms .ms-fold"));
+        const body = page.locator(".ms .ms-fold-body");
+        await body.locator(".app-quota", { hasText: "$17.50 / $50.00" }).waitFor();
+        if ((await body.innerText()).includes("重置")) throw Error("余额不该显示重置倒计时");
+        await body.locator(".app-quota", { hasText: "$17.50 / $50.00" }).scrollIntoViewIfNeeded();
+        await shot(page, size, scheme, "member-account-quota-balance");
+        if (size.width === 1200) {
+          for (const language of ["zh", "en"]) {
+            const preview = await browser.newContext({ viewport: size, colorScheme: scheme, deviceScaleFactor: 2, storageState: await context.storageState() });
+            try {
+              await preview.addInitScript(({ language, scheme }) => { localStorage.setItem("myco-lang", language); localStorage.setItem("myco-theme", scheme); }, { language, scheme });
+              const capture = await preview.newPage();
+              await capture.route(routeURL, handler);
+              const url = new URL(page.url()); url.searchParams.set("lang", language);
+              await capture.goto(url.href); await capture.locator(".app-shell").waitFor();
+              await go(capture, language === "zh" ? "成员" : "Members", false);
+              await clickVisible(capture, capture.locator(".mb-card", { hasText: "Myco (Grok)" }));
+              await capture.locator(".ms").waitFor(); await clickVisible(capture, capture.locator(".ms .ms-fold"));
+              const rows = capture.locator(".ms .ms-fold-body");
+              await rows.locator(".app-quota", { hasText: "$17.50 / $50.00" }).waitFor();
+              await rows.getByText(language === "zh" ? "余额" : "Balance", { exact: true }).waitFor();
+              await rows.locator(".app-quota", { hasText: "$17.50 / $50.00" }).scrollIntoViewIfNeeded();
+              if (/重置|resets in/i.test(await rows.innerText())) throw Error("balance must not invent a reset");
+              await settle(capture, 200);
+              await shot(capture, size, scheme, `member-account-quota-balance-${language}-2x`);
+            } finally { await preview.close(); }
+          }
+        }
+        await page.keyboard.press("Escape"); await page.locator(".ms").waitFor({ state: "hidden" });
+        await openMember(page, narrow, "聊天", "Myco (Grok)");
+        const pill = page.locator(".conv-detail [data-testid=quota-pill]");
+        await pill.filter({ hasText: "$17.50" }).waitFor();
+        quota.windows = [{ name: "balance", used: 0, balance: { currency: "USD", unlimited: true } }];
+        await page.reload({ waitUntil: "domcontentloaded" }); await page.locator(".app-shell").waitFor();
+        await go(page, "成员", narrow);
+        await page.locator(".mb-card", { hasText: "Myco (Grok)" }).locator(".app-quota-tag", { hasText: "不限额" }).waitFor();
+        await shot(page, size, scheme, "member-account-quota-unlimited");
+      } finally {
+        await page.unroute(routeURL, handler);
+        await page.reload({ waitUntil: "domcontentloaded" }); await page.locator(".app-shell").waitFor();
       }
     });
 
@@ -6531,7 +7589,7 @@ async function runMatrix(browser, size, scheme) {
         source: "claude", provider: "claude", source_kind: "cloud_session", status: "ok", at, checked_at: at,
         windows: [
           { name: "five_hour", used: 0.17, status: "allowed", duration_sec: 18000, resets_at: new Date(Date.now() + 3 * 3600e3).toISOString() },
-          { name: "seven_day", used: 0.48, status: "allowed", duration_sec: 604800, resets_at: new Date(Date.now() + 4 * 86400e3).toISOString() },
+          { name: "seven_day", used: 0.81, status: "warning", duration_sec: 604800, resets_at: new Date(Date.now() + 4 * 86400e3).toISOString() },
         ],
       };
       const put = (v) => {
@@ -6552,25 +7610,83 @@ async function runMatrix(browser, size, scheme) {
         const card = page.locator(".mb-card", { hasText: "Myco (Grok)" });
         const tag = card.locator(".app-quota-tag");
         await tag.waitFor({ timeout: 15_000 });
-        if (!compactText(await tag.innerText()).includes("剩 52%")) throw new Error(`会话上报的额度应在成员卡上显示最紧的窗口「剩 52%」，实际「${await tag.innerText()}」`);
+        if (!compactText(await tag.innerText()).includes("剩 19%")) throw new Error(`会话上报的额度应在成员卡上显示最紧的窗口「剩 19%」，实际「${await tag.innerText()}」`);
         if (!(await tag.getAttribute("title")).includes("会话上报")) throw new Error(`额度应说明是会话上报的，实际「${await tag.getAttribute("title")}」`);
+        if (await tag.getAttribute("data-quota") !== "tight" || !(await tag.getAttribute("title")).includes("接近上限")) throw new Error("warning 应显示接近上限，不应显示额度用完");
         await card.click();
         await page.locator(".ms").waitFor({ timeout: 10_000 });
         await clickVisible(page, page.locator(".ms .ms-fold"));
         const body = page.locator(".ms .ms-fold-body");
         await body.getByText("模型由它自己的会话管理，myco 改不了；额度是它的会话上报的。").waitFor({ timeout: 5_000 });
         const rows = compactText(await body.locator(".app-quota").allInnerTexts().then((x) => x.join(" | ")));
-        if (!rows.includes("剩 83%") || !rows.includes("剩 52%")) throw new Error(`卡片的额度应列出两个窗口，实际「${rows}」`);
+        if (!rows.includes("剩 83%") || !rows.includes("剩 19%")) throw new Error(`卡片的额度应列出两个窗口，实际「${rows}」`);
+        if (!rows.includes("接近上限") || rows.includes("额度用完")) throw new Error(`warning 仍可使用，应说接近上限：${rows}`);
         await settle(page, 200);
+        await body.locator(".app-quota").last().scrollIntoViewIfNeeded();
         await shot(page, size, scheme, "member-quota-session");
         await page.keyboard.press("Escape");
         await page.locator(".ms").waitFor({ state: "hidden" });
         await openMember(page, narrow, "聊天", "Myco (Grok)");
         const pill = page.locator(".conv-detail [data-testid=quota-pill]");
         await pill.waitFor({ timeout: 10_000 });
-        if (!compactText(await pill.innerText()).includes("剩 52%")) throw new Error(`输入框的额度应是「剩 52%」，实际「${await pill.innerText()}」`);
+        if (compactText(await pill.innerText()) !== "19%") throw new Error(`输入框的额度应是「19%」，实际「${await pill.innerText()}」`);
+
+        // A cloud session cannot auto-report its usage (claude.ai never runs
+        // a status line), so its last numbers are usually over an hour old.
+        // They stay: greyed, with their age, never as the account's current
+        // use (never ok, and no "used up" line above the box).
+        const old = new Date(Date.now() - 3 * 3600e3).toISOString();
+        quota.at = old;
+        quota.checked_at = old;
+        // (the App keeps the overview it already loaded: reload to read it
+        // again, as a later visit would)
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor({ timeout: 20_000 });
+        await settle(page);
+        await go(page, "成员", narrow);
+        const oldTag = page.locator(".mb-card", { hasText: "Myco (Grok)" }).locator(".app-quota-tag");
+        await oldTag.waitFor({ timeout: 15_000 });
+        const oldTagText = compactText(await oldTag.innerText());
+        if (!oldTagText.includes("剩 19%") || !oldTagText.includes("小时前")) throw new Error(`一小时前的额度应灰显并写年龄，实际「${oldTagText}」`);
+        if ((await oldTag.getAttribute("data-quota")) !== "old") throw new Error(`一小时前的额度不该显示为当前额度，实际 data-quota=${await oldTag.getAttribute("data-quota")}`);
+        await openMember(page, narrow, "聊天", "Myco (Grok)");
+        const oldPill = page.locator(".conv-detail [data-testid=quota-pill]");
+        await oldPill.waitFor({ timeout: 10_000 });
+        const oldPillText = compactText(await oldPill.innerText());
+        if (oldPillText !== "19%") throw new Error(`输入框应保留一小时前的额度（年龄在悬停里），实际「${oldPillText}」`);
+        if (!(await oldPill.getAttribute("class") || "").includes("is-old")) throw new Error("一小时前的额度不该显示成当前额度");
+        if (await page.locator(".conv-detail .conv-quota-out").count()) throw new Error("一小时前的额度不该按当前额度提示用完");
+        const oldTitle = await oldPill.getAttribute("title") || "";
+        if (!oldTitle.includes("小时前") || !oldTitle.includes("可能已过时")) throw new Error(`悬停应写观察时间和可能过时，实际「${oldTitle}」`);
+        await settle(page, 200);
+        await shot(page, size, scheme, "member-quota-old");
+        await oldPill.click();
+        const oldMenu = page.locator(".conv-detail .quota-pill-menu");
+        await oldMenu.waitFor({ timeout: 5_000 });
+        if (!compactText(await oldMenu.innerText()).includes("超过一小时没更新")) throw new Error(`打开应说明额度已超过一小时没更新，实际「${await oldMenu.innerText()}」`);
+        await page.keyboard.press("Escape");
+        await page.locator(".conv-detail .quota-pill-scrim").click({ force: true }).catch(() => {});
+        // The warning has the same meaning in English, including the
+        // remaining percentage. Capture the same details in both languages.
+        quota.at = at;
+        quota.checked_at = at;
+        await page.goto(`${r.base}/?lang=en`, { waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor();
+        await go(page, "Members", narrow);
+        const englishCard = page.locator(".mb-card", { hasText: "Myco (Grok)" });
+        await englishCard.scrollIntoViewIfNeeded();
+        await englishCard.click();
+        await page.locator(".ms").waitFor();
+        await clickVisible(page, page.locator(".ms .ms-fold"));
+        const englishWindow = page.locator(".ms .app-quota", { hasText: "Weekly" });
+        await englishWindow.scrollIntoViewIfNeeded();
+        const englishText = await englishWindow.innerText();
+        if (!englishText.includes("19% left") || !englishText.includes("Near limit") || englishText.includes("Out of quota")) throw Error(`English warning: ${englishText}`);
+        await shot(page, size, scheme, "member-quota-session-en");
       } finally {
         await page.unroute(routeURL);
+        await page.goto(`${r.base}/?lang=zh`, { waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor();
       }
       // (back where the next step starts: the members page)
       await go(page, "成员", narrow);
@@ -7191,7 +8307,7 @@ async function runMatrix(browser, size, scheme) {
     await step("项目 · 协调者定时任务", async () => {
       await go(page,"官网改版",narrow);
       await clickVisible(page,page.locator(".sp-head").getByRole("button",{name:"项目资料"}));
-      await clickVisible(page,page.locator("[data-testid=project-tabs]").getByRole("tab",{name:/^成员/}));
+      await clickVisible(page,page.locator("[data-testid=project-tabs]").getByRole("tab",{name:/^会话/}));
       const group=page.locator("[data-testid=coordinator-permissions]");
       const permission=group.locator("[data-testid=project-automation-permission]");await permission.waitFor();
       if(!await group.locator("[data-testid=project-agent-invites]").count()||!await group.locator("[data-testid=project-machines]").count())throw Error("Coordinator permissions must be grouped together");
@@ -8492,6 +9608,92 @@ async function runMatrix(browser, size, scheme) {
     // a new group, a member moved in from its menu and one dragged in;
     // folded, its faces and who is at work stay on its heading; the other
     // two ways to show them; renamed, then deleted (all back in one list).
+    // The sidebar's conversations by state too: pinned ones on top, a
+    // heading per state; back to no groups after.
+    await step("会话 · 侧栏按状态分组", async () => {
+      await sidebar(page, true);
+      const pick = async (name) => {
+        await clickVisible(page, page.locator(".sp-nav-chat-sort"));
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name }).first());
+      };
+      try {
+        await pick("按状态");
+        const list = page.locator(".sp-nav-chat-list");
+        await list.locator(".sp-nav-state").first().waitFor({ timeout: 5_000 });
+        const heads = (await list.locator(".sp-nav-state-name").allInnerTexts()).map((t) => t.trim());
+        if (!heads.includes("在干活")) throw new Error(`侧栏按状态分组应有「在干活」，实际 ${heads.join("、")}`);
+        const working = list.locator(".sp-nav-state[data-state=working]");
+        const n = await working.locator(".sp-nav-person").count();
+        if (!n) throw new Error("「在干活」下应列出会话");
+        await settle(page, 200);
+        await shot(page, size, scheme, "nav-chats-by-state");
+        await working.locator(".sp-nav-state-head").click();
+        if (await working.locator(".sp-nav-person").count()) throw new Error("收起后不该再列出会话");
+        await working.locator(".sp-nav-state-head").click();
+      } finally {
+        await pick("不分组").catch(() => {});
+        if (narrow) await sidebar(page, false);
+      }
+    });
+
+    // The project's conversation list, by state (as Claude Code's project
+    // list): a heading for each state that has anyone, the coordinator on
+    // top; or by name. Kept on this computer; back as it was after.
+    if (!narrow) await step("项目 · 会话按状态分组", async () => {
+      await go(page, "官网改版", narrow);
+      const side = page.locator(".sp-side").first();
+      await side.locator(".sp-member").first().waitFor({ timeout: 10_000 });
+      const pick = async (name) => {
+        await clickVisible(page, side.locator("[data-testid=member-arrange]"));
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitemcheckbox", { name }).or(page.locator(".conv-menu").getByRole("menuitem", { name })).first());
+      };
+      try {
+        await pick("按状态");
+        const states = side.locator("[data-testid=member-states]");
+        await states.waitFor({ timeout: 5_000 });
+        const heads = (await states.locator(".mg-head .mg-name").allInnerTexts()).map((t) => t.trim());
+        if (!heads.includes("在干活") || !heads.includes("不在线")) throw new Error(`按状态分组应有「在干活」「不在线」，实际 ${heads.join("、")}`);
+        if (!compactText(await states.locator(".sp-member").first().innerText()).includes("协调者")) throw new Error("按状态分组时协调者仍在最上面");
+        const working = states.locator(".mg-group[data-state=working]");
+        if (!compactText(await working.innerText()).includes("Release")) throw new Error("在干活的 Release 应在「在干活」下");
+        await settle(page, 200);
+        await shot(page, size, scheme, "project-members-by-state");
+        // Kept: to another workspace and back, still by state.
+        await clickVisible(page, page.locator(".sp-switch .app-hub-trigger"));
+        await page.locator(".app-hub-menu").waitFor();
+        const hubs = await page.locator(".app-hub-menu-item[role=menuitemradio]").evaluateAll((els) => els.map((e) => ({
+          on: e.getAttribute("aria-checked") === "true", ok: !!e.querySelector(".dot.working"), name: e.querySelector(".app-hub-menu-name")?.textContent || "" })));
+        await page.keyboard.press("Escape");
+        const here = hubs.findIndex((h) => h.on), other = hubs.findIndex((h, i) => i !== here && h.ok);
+        if (here >= 0 && other >= 0) {
+          await page.keyboard.press(`Control+${other + 1}`);
+          await page.locator(".sp-switch .app-hub-name", { hasText: hubs[other].name }).waitFor({ timeout: 10_000 });
+          await settle(page, 300);
+          await page.keyboard.press(`Control+${here + 1}`);
+          await page.locator(".sp-switch .app-hub-name", { hasText: hubs[here].name }).waitFor({ timeout: 10_000 });
+          await go(page, "官网改版", narrow);
+          await side.locator(".sp-member").first().waitFor({ timeout: 10_000 });
+          if (!(await side.locator("[data-testid=member-states]").count())) {
+            await settle(page, 1500);
+            if (!(await side.locator("[data-testid=member-states]").count())) throw new Error("切到别的工作区再回来，项目会话列表应仍按状态分组");
+          }
+        }
+        // Folded: the heading stays, its rows go.
+        await working.locator(".mg-head").click();
+        if (await working.locator(".sp-member").count()) throw new Error("收起的状态分组不该再列出会话");
+        await working.locator(".mg-head").click();
+        // By name, no groups.
+        await pick("不分组");
+        await pick("按名字");
+        const names = (await side.locator(".sp-member .sp-member-name-text").allInnerTexts()).map((t) => t.trim()).slice(1, 3);
+        if (names.length === 2 && names[0].localeCompare(names[1]) > 0) throw new Error(`按名字排序应按名字排，实际 ${names.join("、")}`);
+      } finally {
+        await page.evaluate(() => localStorage.removeItem("myco-members-arrange"));
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      }
+    });
+
     if (!narrow) await step("项目 · 成员分组", async () => {
       await go(page, "官网改版", narrow);
       // (from wherever the steps before left it: one pane, the members column open)
@@ -8646,7 +9848,7 @@ async function runMatrix(browser, size, scheme) {
       await side.locator(".mg").waitFor({ state: "detached", timeout: 10_000 });
       if ((await side.locator(".sp-member", { hasText: "docs-claude" }).count()) !== 1) throw new Error("删掉分组后成员应回到一列里");
       // Folded to faces, the column still offers groups (its own ⋯).
-      await side.locator(".sp-side-tools button[aria-label='收起成员']").click();
+      await side.locator(".sp-side-tools button[aria-label='收起会话栏']").click();
       const foldedSide = page.locator(".sp-side.is-folded");
       await clickVisible(page, foldedSide.locator("[data-testid=member-groups-menu-folded]"));
       await page.locator(".conv-menu").getByRole("menuitem", { name: "新建分组" }).waitFor({ timeout: 5_000 });
@@ -8953,6 +10155,32 @@ async function runMatrix(browser, size, scheme) {
       const services = page.locator(".vs-services .seg-btn");
       if ((await services.count()) < 1 || !(await services.first().innerText()).includes("豆包语音")) throw new Error("语音合成服务应来自后端的列表");
       if (await page.locator("input[type=password]").evaluateAll((els) => els.some((e) => e.value))) throw new Error("密钥不应显示出来");
+      if ((await services.count()) !== 3) throw new Error("Expected all three speech providers");
+      const preset = page.getByTestId("voice-model-preset");
+      if (await preset.locator("option").count() !== 7) throw new Error("Missing chat presets");
+      await preset.selectOption("deepseek");
+      const base = page.locator("input[placeholder='https://api.deepseek.com/v1']");
+      if (await base.inputValue() !== "https://api.deepseek.com") throw new Error("Preset URL not applied");
+      await base.fill("https://example.com/voice-proxy");
+      if (await preset.inputValue() !== "custom") throw new Error("Edited URL must remain custom");
+      await preset.selectOption("custom");
+      if (await base.inputValue() !== "https://example.com/voice-proxy") throw new Error("Custom URL overwritten");
+      await clickVisible(page, services.filter({hasText:"MiniMax"}));
+      await page.getByTestId("voice-tts-region").selectOption("international");
+      await page.getByTestId("voice-tts-model").selectOption("speech-02-hd");
+      await page.locator("input[placeholder='粘贴MiniMax的 API Key']").fill("fixture-unsaved-key");
+      await clickVisible(page, services.filter({hasText:"OpenAI"}));
+      if (await page.locator("input[type=password]").evaluateAll((els) => els.some((e) => e.value))) throw new Error("Unsaved key crossed providers");
+      if (await page.getByTestId("voice-speaker").inputValue() !== "alloy") throw new Error("OpenAI default voice missing");
+      await page.locator("input[placeholder='粘贴OpenAI的 API Key']").fill("fixture-preview-key");
+      await page.getByTestId("voice-tts-model").selectOption("tts-1");
+      await clickVisible(page,page.getByTestId("voice-try"));
+      await page.getByTestId("voice-try").filter({hasText:"试听"}).waitFor();
+      await shot(page,size,scheme,"settings-voice-providers");
+      await clickVisible(page,services.filter({hasText:"MiniMax"}));
+      if (await page.getByTestId("voice-tts-region").inputValue() !== "international") throw new Error("MiniMax region lost when switching providers");
+      await clickVisible(page,services.first());
+
       // Kept on the workspaces for the person's other devices, and it says
       // where: one hub has them, one is too old to.
       const where = page.locator("[data-testid=voice-sync]");
@@ -9244,6 +10472,106 @@ async function runMatrix(browser, size, scheme) {
       if (await usage.locator(".usage-day").count() !== 30) throw new Error("返回用量页应记住时间范围");
     });
 
+    await step("设置 · myco Connect", async () => {
+      await go(page, "设置", narrow);
+      await page.locator(".app-settings").waitFor();
+      await clickVisible(page, page.locator(".app-settings-tab", { hasText: "工作区" }).first());
+      await clickVisible(page, page.getByRole("button", { name: "开放到公网" }).first());
+      const press = async (locator) => {
+        await locator.scrollIntoViewIfNeeded();
+        const box = await locator.boundingBox();
+        if (!box) throw new Error("Connect control is not visible");
+        await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+      };
+      const panel = page.getByTestId("connect-access");
+      const toggle = panel.getByRole("switch", {name:"myco Connect",exact:true});
+      await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b && !b.disabled;});
+      const pattern = /\/app\/local\/connect(?:\?.*)?$/;
+      let release, entered, completed;
+      const gate = new Promise((resolve) => { release = resolve; });
+      const ready = new Promise((resolve) => { entered = resolve; });
+      const drained = new Promise((resolve) => { completed = resolve; });
+      const hold = async (route) => {
+        if (route.request().method() !== "POST") { await route.continue(); return; }
+        entered();
+        try { await gate; await route.continue(); } finally { completed(); }
+      };
+      const bounded = async (promise, label) => {
+        let timer;
+        try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 15000); })]); }
+        finally { clearTimeout(timer); }
+      };
+      let primary;
+      try {
+        await page.route(pattern, hold);
+        await press(toggle);
+        await bounded(ready, "Connect registration did not reach route");
+        await page.keyboard.press("Escape");
+        await panel.waitFor({state:"hidden"});
+        await clickVisible(page, page.getByRole("button", { name: "开放到公网" }).first());
+        await panel.waitFor();
+        if (!(await toggle.isDisabled())) throw new Error("Reopened dialog lost pending Connect operation");
+        release();
+        await bounded(drained, "Connect registration handler did not drain");
+        await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked") === "true" && !b.disabled;},null,{timeout:20000});
+      } catch (error) { primary = error; throw error; }
+      finally {
+        release();
+        let cleanup;
+        try { await bounded(drained, "Connect registration cleanup did not drain"); } catch (error) { cleanup = error; }
+        try { await bounded(page.unroute(pattern, hold), "Connect route cleanup timed out"); } catch (error) { cleanup ||= error; }
+        if (cleanup && !primary) throw cleanup;
+      }
+      await panel.locator(".pub-link code", {hasText:"https://c-demo-mac.example.com"}).waitFor();
+      await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
+      await panel.locator("img").waitFor();
+      if(await panel.locator(".app-error-text").count()) throw new Error("Connect enable failed");
+      const width=await page.evaluate(() => document.documentElement.scrollWidth);
+      if(width>size.width) throw new Error(`Connect overflow: ${width} > ${size.width}`);
+      await shot(page,size,scheme,"connect-public-access");
+      await page.waitForFunction(() => !document.querySelector('[data-testid="connect-access"] [role="switch"]').disabled);
+      await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
+      await panel.locator("img").waitFor({state:"hidden"});
+      const qrPattern = /\/app\/local\/connect\/qr(?:\?.*)?$/;
+      let releaseQR, capturedQR, drainedQR;
+      const qrGate = new Promise((resolve) => { releaseQR = resolve; });
+      const qrReady = new Promise((resolve) => { capturedQR = resolve; });
+      const qrDone = new Promise((resolve) => { drainedQR = resolve; });
+      let qrHandlerError;
+      const oldQR = async (route) => {
+        try {
+          const response = await route.fetch({timeout:10000});
+          if (!response.ok()) throw new Error("QR snapshot HTTP failure");
+          capturedQR(); await qrGate; await route.fulfill({response});
+        } catch (error) { qrHandlerError=error; capturedQR(); await route.abort().catch(() => {}); }
+        finally { drainedQR(); }
+      };
+      let qrFailure;
+      try {
+        await page.route(qrPattern,oldQR);
+        await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
+        await bounded(qrReady,"QR snapshot was not captured");
+        if (qrHandlerError) throw qrHandlerError;
+        await press(toggle);
+        await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
+        const delivered = page.waitForResponse((response) => qrPattern.test(response.url()));
+        releaseQR();
+        const lateResponse = await bounded(delivered,"Old QR response did not reach the page");
+        await bounded(lateResponse.finished(),"Old QR response body did not finish");
+        await bounded(qrDone,"Old QR response was not released");
+        if (qrHandlerError) throw qrHandlerError;
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        if(await panel.locator(".pub-link, img").count()) throw new Error("Late QR restored a disabled Connect address");
+      } catch (error) { qrFailure=error;throw error; }
+      finally {
+        releaseQR();let cleanup;
+        try {await bounded(qrDone,"QR cleanup did not drain");}catch(error){cleanup=error;}
+        try {await bounded(page.unroute(qrPattern,oldQR),"QR route cleanup timed out");}catch(error){cleanup ||= error;}
+        if(cleanup&&!qrFailure)throw cleanup;
+      }
+      await page.keyboard.press("Escape");
+    });
+
     await step("设置", async () => {
       await go(page, "设置", narrow);
       await page.locator(".app-settings").waitFor({ timeout: 20_000 });
@@ -9374,6 +10702,7 @@ async function runMatrix(browser, size, scheme) {
       const check = await preview.newPage();
       const errors = [];
       check.on("pageerror", error => errors.push(error.stack || String(error)));
+      check.on("crash", () => errors.push("Language page crashed"));
       await preview.addInitScript(() => {
         // A full WebView cache must never discard an avatar that the App saved.
         const set = Storage.prototype.setItem;
@@ -9663,12 +10992,12 @@ async function main() {
   const mockEntry = path.join(WEB, "mock", "app-server.mjs");
   await access(mockEntry);
 
-  const { label, chromium } = await loadPlaywright();
-  log(`  Playwright ${label}`);
+  const { label, browserType } = await loadPlaywright();
+  log(`  Playwright ${BROWSER}: ${label}${NO_RETRY ? "; retry disabled" : ""}`);
 
   let browser;
   try {
-    browser = await chromium.launch({
+    browser = await browserType.launch({
       headless: true,
       ...(process.env.UI_SMOKE_EXECUTABLE ? { executablePath: process.env.UI_SMOKE_EXECUTABLE } : {}),
     });
@@ -9695,7 +11024,7 @@ async function main() {
 
     const go = (c, i) => {
       const r = {
-        matrix: `${c.size.width}×${c.size.height} ${c.scheme}`, step: "启动", lines: [], timings: [], flakes: [],
+        matrix: `${c.size.width}×${c.size.height} ${c.scheme}`, step: "启动", lines: [], timings: [], flakes: [], reloadCancellations: [],
         mockPort: MOCK_PORT + i, base: `http://${HOST}:${APP_PORT + i}`, ok: false, error: null, ms: 0,
       };
       runs.push(r);
@@ -9721,6 +11050,17 @@ async function main() {
   }
 
   const failed = runs.filter((r) => !r.ok);
+  if (LANGUAGE_GATE) {
+    const complete = runs.length === 4 && runs.every(r => r.ok && r.flakes.length === 0 && LANGUAGE_STEPS.every(label => r.timings.some(t => t.label === label)));
+    const report = { version:1, platform:process.platform, browser:BROWSER, retry:false,
+      source_sha:execFileSync("git",["rev-parse","HEAD"],{cwd:WEB,encoding:"utf8"}).trim(),
+      ok:complete && problems.length === 0, languages:["zh","zh-Hant","en","ja","ko","es","pt-BR"],
+      expected_reload_cancellations:runs.reduce((n,r)=>n+r.reloadCancellations.length,0),
+      matrices:runs.map(r=>({matrix:r.matrix,ok:r.ok,steps:r.timings.map(t=>t.label),reload_cancellations:r.reloadCancellations})) };
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(path.join(OUT,"language-gate.json"),JSON.stringify(report,null,2)+"\n");
+    if(!complete) { process.exitCode=1; log("Language gate failed or did not cover every required matrix/step"); }
+  }
   // The slowest steps, to know where the time goes.
   const slow = runs.flatMap((r) => r.timings.map((t) => ({ ...t, matrix: r.matrix }))).sort((a, b) => b.ms - a.ms).slice(0, 6);
   if (slow.length) {
@@ -9751,6 +11091,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  if(LANGUAGE_GATE && process.exitCode === 1) return;
   log("全部页面截图完成。");
   reportProblems();
 }

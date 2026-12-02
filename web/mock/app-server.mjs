@@ -445,6 +445,20 @@ const stoppedAfterTask = makeMessage({
   updated_at: iso(2 * 60 * 60),
 });
 
+// An earlier goal of legacy-codex's (gol_old, achieved): its last round, the
+// task the hub sends in your name, and the note it sent you when it ended,
+// in the hub's own words (internal/app/goals.go).
+const goalOldTurn = makeMessage({
+  id: "msg_goal_old_turn", thread_id: "th_goal_old", from: CONSOLE, to: "legacy-codex", type: "task", status: "done",
+  body: "Goal turn 4/16 · gol_old\nREAD-ONLY OBJECTIVE: 把 runner 的启动脚本改成能重入\nDONE WHEN: 重复启动不会起两个进程\nDeadline: 2026-11-29T13:38:14Z\nPrevious summary: 加了锁文件，还没写测试\nNext step: 补一个重复启动的测试\nAdvance this goal while respecting the owner's permissions. Important actions still require human approval. Before finishing this turn, run myco goal report --id gol_old --summary <summary> --progressed (or --no-progress). For success use --achieved --reason <reason>; if impossible use --abandoned --reason <reason>; if blocked use --blocked. Do not wait for another user message. Report is bound to MYCO_MESSAGE_ID; do not report on behalf of another turn.",
+  created_at: iso(9 * 60 * 60), updated_at: iso(8 * 60 * 60 + 40 * 60),
+});
+const goalOldNote = makeMessage({
+  id: "msg_goal_old_note", thread_id: "th_goal_old", from: "legacy-codex", to: CONSOLE, type: "note", status: "done",
+  body: "Goal gol_old: achieved\nObjective: 把 runner 的启动脚本改成能重入\nRounds: 4/16\nProgress: 加了锁文件和测试\nNext step: \nReason: 第 4 轮：重复启动只会留一个进程",
+  created_at: iso(8 * 60 * 60), updated_at: iso(8 * 60 * 60),
+});
+
 // Pulled by the inbox node but not acknowledged: it has the task, it has not
 // started it. Working means acknowledged only.
 const grokPulledTask = makeMessage({
@@ -700,8 +714,9 @@ const consoleThreads = {
   // shows as a card and opens in the page panel.
   th_console_page: [
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达普通入口：http://192.168.1.20:7780/pages/pg_routes", created_at: iso(19600), updated_at: iso(19600) }),
-    makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接一：http://192.168.1.20:7780/pages/pg_routes#watch?source=fixture&movie=1&line=HD&episode=%E7%AC%AC01%E9%9B%86", created_at: iso(19500), updated_at: iso(19500) }),
-    makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接二：http://192.168.1.20:7780/pages/pg_routes#watch?source=fixture&movie=1&line=HD&episode=%E7%AC%AC02%E9%9B%86", created_at: iso(19400), updated_at: iso(19400) }),
+    makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接一：[示例影片 · 第 01 集](http://192.168.1.20:7780/pages/pg_routes#watch?source=fixture&movie=1&line=HD&episode=%E7%AC%AC01%E9%9B%86)", created_at: iso(19500), updated_at: iso(19500) }),
+    makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接二：[示例影片 · 第 **02** 集 &amp; extras](http://192.168.1.20:7780/pages/pg_routes#watch?source=fixture&amp;movie=1&amp;line=HD&amp;episode=%E7%AC%AC02%E9%9B%86)", created_at: iso(19400), updated_at: iso(19400) }),
+    makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接三：http://192.168.1.20:7780/pages/pg_routes#i12", created_at: iso(19300), updated_at: iso(19300) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: CONSOLE, to: "release-cloud", type: "task", status: "done", body: "把 v0.16.8 的发布说明做成一页网页，带上每类改动的数量。", created_at: iso(20000), updated_at: iso(20000) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "下载页的改动在我电脑上跑着，实时预览（改了会自己刷新）：http://192.168.1.20:7780/pages/pg_live", created_at: iso(18200), updated_at: iso(18200) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "上线前的检查也做成了一页清单，大家可以在上面勾：http://192.168.1.20:7780/pages/pg_checklist\n\n勾完了点页面下面的「交给 agent」，我接着往下做。", created_at: iso(18500), updated_at: iso(18500) }),
@@ -733,6 +748,8 @@ const consoleThreads = {
   // An older task stuck behind a newer one the sender stopped: it still has
   // its own stop and resend in the chat.
   th_console_stuck_stopped: [stuckOlderTask, stoppedAfterTask],
+  // An earlier goal's last round and how it ended: cards in the chat.
+  th_goal_old: [goalOldTurn, goalOldNote],
   // An inbox node pulled this task but never acknowledged it: still queued.
   th_grok_pull: [grokPulledTask],
   // An earlier one it took several times and never started on: given up on.
@@ -793,7 +810,7 @@ const state = {
       threads: { th_release: studioThread, th_coord: coordThread, th_dispatch_docs: dispatchDocs, th_dispatch_release: dispatchRelease, th_member_note: memberNote, ...consoleThreads, ...longChatThreads },
       machines: [
         {
-          id: "m_studio", name: "Studio Mac", hostname: "studio.local", os: "darwin", arch: "arm64",
+          id: "m_studio", name: "Studio Mac", hostname: "studio.local", os: "darwin", arch: "arm64", node: "studio-mac-machine", owner_id: "mem_alice",
           myco_version: "0.20.14", online: true, last_seen_at: iso(5), can_spawn: true,
         },
         {
@@ -801,7 +818,7 @@ const state = {
           myco_version: "0.9.4", online: true, last_seen_at: iso(30), can_spawn: false,
         },
         {
-          id: "m_office", name: "Office PC", hostname: "office-pc", os: "windows", arch: "amd64",
+          id: "m_office", name: "Office PC", hostname: "office-pc", os: "windows", arch: "amd64", node: "office-machine", owner_id: "mem_alice",
           myco_version: "0.16.6", online: true, last_seen_at: iso(90), can_spawn: true,
         },
         vpsMachine(),
@@ -1423,6 +1440,54 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
     });
     return;
   }
+  // Hands its work to three helpers in the background, says so, then says
+  // nothing while they work (the App says what it waits for: the UI smoke
+  // "单聊 · 在等助手"). One helper finishes a second after it goes quiet.
+  if (preview && /派助手并行/.test(preview.body)) {
+    const t0 = Date.parse(preview.created_at);
+    const helpers = [["h1", "canvas-service 改动"], ["h2", "agent-worker 改动"], ["h3", "前端改动"]];
+    const steps = [
+      ...helpers.flatMap(([id, what]) => [
+        { kind: "tool", tool: "Agent", id: `call-${id}`, input: what },
+        { kind: "task", id, tool: "local_agent", input: what, status: "running" },
+        { kind: "tool_result", id: `call-${id}`, output: "Async agent launched successfully." },
+      ]),
+      { kind: "text", text: "三个仓库的改动正在并行做，各一个助手。做完我核对接口契约，再告诉你。" },
+      { kind: "task", id: "h3", status: "completed", output: "前端改好了，测试通过" },
+      { kind: "usage", input_tokens: 900, output_tokens: 120, duration_ms: 60000 },
+    ];
+    preview.trace_pace = 1000;
+    preview.trace = steps.map((d, i) => ({ ...d, at: new Date(t0 + (i + 1) * 1000).toISOString() }));
+    later(300, () => { if (["queued", "delivered"].includes(preview.status)) Object.assign(preview, { status: "acked", updated_at: iso(0) }); });
+    return;
+  }
+  const startupPreview = preview?.body?.match(/^(启动阶段演示|Startup phase demo)(?: · (thinking|tool))?$/);
+  if (startupPreview) {
+    const language = startupPreview[1] === "启动阶段演示" ? "zh" : "en";
+    const body = language === "zh" ? "我已看过首页，先调整手机端的导航。" : "I reviewed the home page. I’ll start with the mobile navigation.";
+    const first = startupPreview[2] === "thinking" ? { kind: "delta", stream: "thinking", id: "preview-summary", text: "先核对手机端的导航和布局。" }
+      : startupPreview[2] === "tool" ? { kind: "tool", id: "preview-tool", tool: "Read", input: "index.html" }
+      : { kind: "text", text: body };
+    const steps = [
+      { kind: "status", status: "processing", text: "Processing" },
+      { kind: "status", status: "opening_session", text: "Processing · opening the conversation" },
+      { kind: "status", status: "waiting_for_response", text: "Processing · waiting for the model" },
+      first,
+      { kind: "usage", input_tokens: 90, output_tokens: 20, duration_ms: 10000 },
+    ];
+    preview.trace_pace = 2200;
+    const start = Date.parse(preview.created_at);
+    preview.trace = steps.map((step, i) => ({ ...step, at: new Date(start + (i + 1) * preview.trace_pace).toISOString() }));
+    later(300, () => { if (["queued", "delivered"].includes(preview.status)) Object.assign(preview, { status: "acked", updated_at: iso() }); });
+    later(12000, () => {
+      replyTimers.delete(taskId);
+      if (preview.status !== "acked") return;
+      hub.threads[threadId].push(makeMessage({ thread_id: threadId, from: agent, to: asker, type: "reply", status: "done", reply_to: taskId, body, created_at: iso(), updated_at: iso() }));
+      Object.assign(preview, { status: "done", updated_at: iso() });
+      releaseAfter(hub, threadId, taskId);
+    });
+    return;
+  }
   if (preview && /逐字预览|启动预览|保留任务/.test(preview.body)) {
     const thinking = "先检查消息是否已经接手，再核对正在写出的文字和完整步骤之间的替换。";
     const text = "消息已经接手，正文正在逐字写出。每次收到的新片段会接在原来的文字后面，";
@@ -1787,6 +1852,7 @@ const local = {
   },
   device: "alice-mac",
   machines: ["Studio Mac"],
+  machine_nodes: ["studio-mac-machine"],
   shell_allowed: false,
 };
 if (SHOWCASE) {
@@ -1916,7 +1982,7 @@ function goalsOf(h) {
           last_summary: "整理了前两种格式和示例", next_step: "补第三种（带时间戳前缀的）",
           rounds: [round("gol_tests", 1, 80, "列出了 3 种日志格式"), round("gol_tests", 2, 50, "没找到第三种的样本，先跳过", false), round("gol_tests", 3, 20, "整理了前两种格式和示例")] }),
         base({ id: "gol_old", agent: "legacy-codex", objective: "把 runner 的启动脚本改成能重入", done_when: "重复启动不会起两个进程", round: 4, state: "achieved", started_at: iso(min(600)), ended_at: iso(min(480)), outcome: "第 4 轮：重复启动只会留一个进程", last_summary: "加了锁文件和测试" }),
-        base({ id: "gol_ios", agent: "grok-agent-7c2e", objective: "让 iOS 端的 UI 测试在 CI 里跑通", done_when: "CI 的 iOS 任务连续两次通过", round: 4, no_progress: 4, state: "paused", started_at: iso(min(150)), outcome: "连续 4 轮没有进展：CI 里没有可用的 macOS 构建机", last_summary: "还是排不到 macOS 构建机",
+        base({ id: "gol_ios", agent: "grok-agent-7c2e", objective: "让 iOS 端的 UI 测试在 CI 里跑通", done_when: "CI 的 iOS 任务连续两次通过", round: 4, no_progress: 4, state: "paused", started_at: iso(min(150)), outcome: "blocked or four rounds without progress", last_summary: "还是排不到 macOS 构建机",
           rounds: [round("gol_ios", 1, 150, "找出了失败的 3 个用例"), round("gol_ios", 2, 120, "排不到 macOS 构建机", false), round("gol_ios", 3, 90, "排不到 macOS 构建机", false, { blocked: true })] }),
         base({ id: "gol_review", agent: "review-cloud", objective: "把积压的审查意见处理完", done_when: "没有超过一天没回复的审查意见", round: 5, no_progress: 2, every_sec: 3600, state: "active", started_at: iso(min(240)), next_wake_at: soon(41), last_summary: "剩下的两条都在等作者改" }),
       ];
@@ -2316,10 +2382,11 @@ const server = http.createServer(async (req, res) => {
     hub.threads.th_console_stuck_stopped = keep("th_console_stuck_stopped", [stuckOlderTask, stoppedAfterTask]);
     // The task it never started on, without what was sent again since.
     hub.threads.th_grok_exhausted = [grokExhaustedTask];
+    hub.threads.th_goal_old = [goalOldTurn, goalOldNote];
     // What the previous pass sent legacy-codex (resends, the text-only and
     // tool-call tasks) goes too, so each window size starts the same.
     for (const [id, msgs] of Object.entries(hub.threads || {})) {
-      if (id === "th_console_stuck" || id === "th_console_stuck_stopped") continue;
+      if (id === "th_console_stuck" || id === "th_console_stuck_stopped" || id === "th_goal_old") continue;
       if (msgs.some((m) => m.from === "legacy-codex" || m.to === "legacy-codex")) delete hub.threads[id];
       // Your chats with review-cloud: the empty-chat step needs it empty.
       else if (msgs.some((m) => (m.from === "review-cloud" && m.to.startsWith("@console:")) || (m.to === "review-cloud" && m.from.startsWith("@console:")))) delete hub.threads[id];
@@ -2466,6 +2533,16 @@ const server = http.createServer(async (req, res) => {
       type: "reply", status: "done", body: String(b.body || ""), reply_to: thread[0].id, created_at: iso(0), updated_at: iso(0) });
     thread.push(m); hub.recent.unshift(m);
     return send(res, 201, m);
+  }
+
+  // Simulate scheduler diagnostics for the real goal-card UI regression.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "goals-waiting" && method === "POST") {
+    const input = await readBody(req);
+    const h = state.hubs.find((h) => h.id === "hub_studio");
+    const goal = goalsOf(h).find((g) => g.id === "gol_tests");
+    if (input.reason) { goal.waiting_reason = input.reason; goal.waiting_since = iso(40 * 60); goal.next_wake_at = iso(40 * 60); }
+    else { delete goal.waiting_reason; delete goal.waiting_since; goal.next_wake_at = new Date(Date.now() + 12 * 60_000).toISOString(); }
+    return send(res, 200, { ok: true });
   }
 
   // /app/mock/goals-reset — seeds the goals again from now (as watches-reset).
@@ -3101,7 +3178,7 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === "app" && parts[1] === "ui-lang" && parts.length === 2) {
     if (method === "PUT") {
       const b = await readBody(req);
-      if (b?.lang !== "zh" && b?.lang !== "en") return fail(res, 400, "invalid_argument", "lang is zh or en");
+      if (!["zh", "zh-Hant", "en", "ja", "ko", "es", "pt-BR"].includes(b?.lang)) return fail(res, 400, "invalid_argument", "lang must be a supported UI language");
       state.uiLang = b.lang;
     }
     return send(res, 200, { lang: state.uiLang || "" });
@@ -3117,10 +3194,13 @@ const server = http.createServer(async (req, res) => {
     const providers = () => [{ id: "doubao", name: "豆包语音", name_en: "Doubao Speech", default_speaker: "zh_male_wennuanahu_uranus_bigtts",
       help: "在火山引擎控制台「豆包语音」里开通语音合成 2.0、创建 API Key。音色从列表里选，选好点「试听」；复刻的声音选「其他」，填 S_ 开头的 ID。",
       help_en: "Turn on speech synthesis 2.0 under Doubao Speech in the Volcengine console and create an API key. Pick a voice from the list and try it; for a cloned voice choose Other and type its ID (it starts with S_).",
-      voices: doubaoVoices(), has_key: !!v.ttsKey }];
+      voices: doubaoVoices(), has_key: !!v.ttsKey },
+      {id:"minimax",name:"MiniMax",name_en:"MiniMax",default_speaker:"male-qn-qingse",help:"在 MiniMax 开放平台创建 API Key，选择与账户对应的服务地区。",help_en:"Create a MiniMax Open Platform API key and select your account region.",has_key:!!v.providerKeys?.minimax,voices:[{id:"male-qn-qingse",name:"青涩青年",name_en:"Young Man",lang:"zh",gender:"male"}]},
+      {id:"openai",name:"OpenAI",name_en:"OpenAI",default_speaker:"alloy",help:"在 OpenAI 开发者平台创建 API Key，开通 API 计费。声音由 AI 生成。",help_en:"Create an OpenAI developer platform API key and enable API billing. The voice is AI-generated.",has_key:!!v.providerKeys?.openai,voices:[{id:"alloy",name:"Alloy",lang:"en",gender:"female"},{id:"nova",name:"Nova",lang:"en",gender:"female"}]}];
     if (parts[2] === "tried" && method === "GET") return send(res, 200, { speaker: v.tried || "" });
     const sync = () => (v.share === false ? [] : state.hubs.map((h, i) => ({ id: h.id, name: h.name, state: i === 1 ? "unsupported" : "synced" })));
-    const info = () => ({ available: true, ready: v.llmKey && v.ttsKey, config: { tts_provider: "doubao", ...v.cfg }, has_llm_key: v.llmKey, has_tts_key: v.ttsKey,
+    const speechKey = (id = v.cfg.tts_provider || "doubao") => id === "doubao" ? v.ttsKey : !!v.providerKeys?.[id];
+    const info = () => ({ available: true, ready: v.llmKey && speechKey(), config: { tts_provider: "doubao", ...v.cfg }, has_llm_key: v.llmKey, has_tts_key: speechKey(),
       tts_providers: providers(), share: v.share !== false, sync: sync(),
       session: { on: v.on, state: v.on ? v.st : "idle", muted: v.muted, ...(v.on ? { hub_id: v.hubId, agent: v.agent } : {}) } });
     const line = (kind, text, extra = {}) => {
@@ -3134,13 +3214,13 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 2 && method === "GET") return send(res, 200, info());
     if (parts[2] === "config" && method === "PUT") {
       const b = await readBody(req);
-      if (b?.tts_provider && b.tts_provider !== "doubao") return fail(res, 400, "invalid_argument", "unknown speech service " + b.tts_provider);
-      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
+      if (b?.tts_provider && !["doubao","minimax","openai"].includes(b.tts_provider)) return fail(res, 400, "invalid_argument", "unknown speech service " + b.tts_provider);
+      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "tts_model", "tts_region", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
       if (typeof b?.share === "boolean") v.share = b.share;
       if (b?.llm_key) v.llmKey = true;
-      if (b?.tts_key) v.ttsKey = true;
+      if (b?.tts_key) { if (!b.tts_provider || b.tts_provider === "doubao") v.ttsKey = true; else (v.providerKeys ||= {})[b.tts_provider] = true; }
       if (b?.clear_llm_key) v.llmKey = false;
-      if (b?.clear_tts_key) v.ttsKey = false;
+      if (b?.clear_tts_key) { if (!b.tts_provider || b.tts_provider === "doubao") v.ttsKey = false; else (v.providerKeys ||= {})[b.tts_provider] = false; }
       return send(res, 200, info());
     }
     if (parts[2] === "sync" && method === "POST") return send(res, 200, info());
@@ -3148,7 +3228,7 @@ const server = http.createServer(async (req, res) => {
     // tried is kept for the UI smoke to check).
     if (parts[2] === "preview" && method === "POST") {
       const b = await readBody(req);
-      if (!v.ttsKey && !b?.tts_key) return fail(res, 400, "no_key", "no API key for Doubao Speech", "type the speech service's API key first");
+      if (!speechKey(b?.tts_provider || "doubao") && !b?.tts_key) return fail(res, 400, "no_key", "no API key for speech service", "type the speech service's API key first");
       v.tried = b?.tts_speaker || "zh_male_wennuanahu_uranus_bigtts";
       res.writeHead(200, { "Content-Type": "audio/wav", "Cache-Control": "no-store" });
       return res.end(toneWav());
@@ -3328,6 +3408,22 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (parts[0] === "app" && parts[1] === "local") {
+    if (parts[2] === "connect") {
+      if (parts[3] === "accounts") return send(res, 200, { accounts: [{id:"hub_studio", name:"Demo account"}] });
+      const name = url.searchParams.get("name") || "";
+      local.connect ||= {};
+      const host = {id:"cnh_demo",owner:"demo",label:"demo-mac",url:"https://c-demo-mac.example.com",state:"ready",port:7777,created_at:new Date().toISOString(),last_seen_at:new Date().toISOString()};
+      if (parts[3] === "qr") return send(res,200,{image:MOCK_QR});
+      if (method === "POST") {
+        const body = await readBody(req);
+        if (Object.keys(body).join() !== "account" || body.account !== "hub_studio") return fail(res,400,"invalid_argument","invalid account");
+        local.connect[name] = {enabled:true,host};
+        return send(res,200,host);
+      }
+      if (method === "DELETE") { local.connect[name] = {enabled:false,host:{...host,state:"inactive"}}; return send(res,200,{...host,state:"inactive"}); }
+      return send(res,200,local.connect[name] || {enabled:false});
+    }
+
     if (parts.length === 2 && method === "GET") return send(res, 200, local);
     if (parts.length === 3 && parts[2] === "concurrency") {
       if (method === "POST") {
@@ -3435,6 +3531,16 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, localProviderAgents.get(name));
     }
 
+    if (parts.length === 3 && parts[2] === "import-sources" && method === "GET") return send(res, 200, { sources: [{ source: "t3code", path: "/Users/alice/.t3/userdata/statev2.sqlite" }, {source:"orca",path:"/Users/alice/Library/Application Support/Orca",unsupported:"Orca import is not supported yet."}] });
+    if (parts.length === 3 && parts[2] === "import-sessions" && method === "GET") {
+      if (url.searchParams.get("from") === "orca") return fail(res, 400, "unsupported_source", "Orca import is not supported yet; use local session discovery.");
+      return send(res, 200, { conversations: [
+        {id:"statev2.sqlite:demo:demo-codex",source:"t3code",title:"Improve the dashboard",provider:"codex",harness:"codex",session_id:"demo-codex",workdir:"/Users/alice/projects/dashboard",last_active:iso(300),forkable:true},
+        {id:"state.sqlite:docs:demo-claude",source:"t3code",title:"Review the onboarding guide",provider:"claude",harness:"claude",session_id:"demo-claude",workdir:"/Users/alice/projects/docs",last_active:iso(1800),forkable:true},
+        {id:"state.sqlite:other:",source:"t3code",title:"Try a different provider",provider:"custom-acp",workdir:"/Users/alice/projects/playground",last_active:iso(3600),forkable:false,unsupported:"This provider does not have a verified importer."}
+      ] });
+    }
+
     // /app/local/sessions — Claude Code / Codex transcripts on this computer.
     if (parts.length === 3 && parts[2] === "sessions" && method === "GET") {
       return send(res, 200, { sessions: localSessions });
@@ -3464,7 +3570,7 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 3 && parts[2] === "hub" && method === "POST") {
       const body = await readBody(req);
       const tunnel = body?.tunnel;
-      if (!["cloudflare", "tailscale", "none"].includes(tunnel)) {
+      if (!["cloudflare", "tailscale", "none", "connect"].includes(tunnel)) {
         return fail(res, 400, "invalid_request", "tunnel 必须是 cloudflare、tailscale 或 none。");
       }
       if (!local.myco) {
@@ -3491,7 +3597,7 @@ const server = http.createServer(async (req, res) => {
 
       await sleep(tunnel === "none" ? 2000 : 4000);
 
-      const publicUrl = tunnel === "none"
+      const publicUrl = tunnel === "connect" ? "https://c-demo-mac.example.com" : tunnel === "none"
         ? null
         : tunnel === "tailscale"
           ? "https://alice-mac.tail1a2b.ts.net"
@@ -3585,6 +3691,13 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 4 && parts[3] === "local-join" && method === "POST") {
       if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");
       const body = await readBody(req);
+      if (body?.import_source) {
+        if (body.import_source !== "t3code" || !["statev2.sqlite:demo:demo-codex", "state.sqlite:docs:demo-claude"].includes(body.import_id)) return fail(res, 400, "unsupported_session", "Pick a supported conversation.");
+        const name = `import-${body.import_id.includes(":docs:") ? "docs" : "dashboard"}`;
+        const agent = makeAgent({ name, display_name: body.import_id.includes(":docs:") ? "Review the onboarding guide" : "Improve the dashboard", kind: "agent", binding: {harness:body.cli,session_id:body.fork ? `copy-${body.session_id}` : body.session_id,workdir:body.workdir} });
+        if (!hub.agents.some((a) => a.name === name)) hub.agents.push(agent);
+        return send(res, 200, {agent:name,created:true,runner:"running"});
+      }
       const s = localSessions.find((x) => x.cli === body?.cli && x.session_id === body?.session_id);
       if (!s) {
         return fail(res, 400, "invalid_argument", "pick a session from the list (its directory must exist)");
@@ -4428,6 +4541,72 @@ const server = http.createServer(async (req, res) => {
         .sort((x, y) => new Date(y.created_at) - new Date(x.created_at))
         .filter((m) => !before || new Date(m.created_at).getTime() < before);
       return send(res, 200, { messages: all.slice(0, 4), more: all.length > 4 });
+    }
+    const workspaceMcp = parts[3] === "mcp" && parts[4] === "servers";
+    const projectMcp = parts[3] === "projects" && parts[5] === "mcp";
+    const machineMcp = parts[3] === "machines" && parts[5] === "mcp";
+    if (workspaceMcp || projectMcp || machineMcp) {
+      if (process.env.MOCK_OLD_HUB || hub.id !== "hub_studio") return fail(res, 404, "not_found", "No MCP routes");
+      hub.mcp ||= {
+        servers: [
+          { name: "linear", title: "Linear", transport: "http", url: "https://mcp.linear.app/mcp", auth: "oauth", enabled: true, preset: "linear" },
+          { name: "github", title: "GitHub", transport: "http", url: "https://api.githubcopilot.com/mcp/", auth: "header", header: "Authorization", enabled: true, preset: "github" },
+        ],
+        status: {
+          m_studio: { linear: "ok", github: "needs_key" },
+          m_office: { linear: "needs_sign_in", github: "expired" },
+        },
+        projects: {},
+      };
+      const mcp = hub.mcp;
+      const workspace = { servers: mcp.servers };
+      if (workspaceMcp) {
+        if (method === "GET") return send(res, 200, workspace);
+        if (method === "PUT") {
+          if (!whoami(hub)?.can_manage) return fail(res, 403, "permission_denied", "Cannot manage MCP servers");
+          const body = await readBody(req);
+          mcp.servers = [...mcp.servers.filter((server) => server.name !== body.name), body];
+          return send(res, 200, { servers: mcp.servers });
+        }
+      }
+      if (projectMcp) {
+        const project = parts[4];
+        if (method === "GET") return send(res, 200, mcp.projects[project] || {});
+        if (method === "PUT") {
+          mcp.projects[project] = await readBody(req);
+          return send(res, 200, mcp.projects[project]);
+        }
+      }
+      if (machineMcp) {
+        const machine = parts[4];
+        const statuses = mcp.status[machine] ||= {};
+        if (method === "GET") {
+          const defaults = Object.fromEntries(mcp.servers.map((server) => [
+            server.name, server.auth === "none" ? "ok" : server.auth === "oauth" && !server.client_secret_required ? "needs_sign_in" : "needs_key",
+          ]));
+          const servers = Object.entries({ ...defaults, ...statuses }).map(([name, status]) => ({ name, status }));
+          return send(res, 200, { machine, servers });
+        }
+        if (method === "POST") {
+          const body = await readBody(req);
+          if (parts[6] === "key") {
+            if (machine !== "m_studio") return fail(res, 403, "permission_denied", "Keys can be entered only on the local computer");
+            if (!body.client_secret && !body.header_value && !Object.keys(body.env_values || {}).length) return fail(res, 400, "invalid_argument", "A key is required");
+            statuses[body.name] = body.client_secret ? "needs_sign_in" : "ok";
+            return send(res, 200, null);
+          }
+          if (body.action === "status") return send(res, 200, { name: body.name, status: statuses[body.name] || "unreachable" });
+          if (body.action === "login") return send(res, 200, {
+            name: body.name, status: "needs_sign_in", authorization_url: "https://example.com/oauth/authorize",
+            flow_id: "mock-login", redirect_uri: "http://127.0.0.1:8787/oauth/callback",
+          });
+          if (body.action === "complete" && (body.flow_id !== "mock-login" || !body.redirect)) {
+            return fail(res, 400, "invalid_argument", "Invalid callback");
+          }
+          statuses[body.name] = "ok";
+          return send(res, 200, { name: body.name, status: "ok", ...(body.action === "test" && { tools_count: 11 }) });
+        }
+      }
     }
     // /app/hubs/{id}/projects…
     if (parts[3] === "projects") {

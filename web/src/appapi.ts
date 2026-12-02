@@ -1,3 +1,5 @@
+import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
+import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
 import type { PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
@@ -43,6 +45,8 @@ export interface VoiceConfig {
   tts_speaker?: string;
   /** how fast it talks, -50..100 (0 = normal) */
   tts_rate?: number;
+  tts_model?: string;
+  tts_region?: string;
   /** words speech recognition should listen for (calls and dictation), one
    *  per line, optionally with how they are misheard: "Claude = 克劳德, cloud" */
   words?: string[];
@@ -63,7 +67,7 @@ export interface VoiceTTSProvider {
   has_key: boolean;
 }
 /** One voice on a speech service's list. lang: zh, en, ja, … (mx = Mexican Spanish, tl = Filipino). */
-export interface TTSVoice { id: string; name: string; lang: string; gender: "female" | "male" }
+export interface TTSVoice { id: string; name: string; name_en?: string; lang: string; gender: "female" | "male" }
 /** How one workspace's hub stands with the voice settings kept on it. */
 export interface VoiceSyncHub { id: string; name: string; state: "synced" | "unsupported" | "unreachable" }
 export type VoiceState = "idle" | "listening" | "thinking" | "speaking";
@@ -334,7 +338,14 @@ export interface LocalSession {
   /** a program ran it (claude -p, codex exec, myco), not a person */
   auto?: boolean;
 }
+export interface ImportConversation {
+  id: string; source: string; title: string; provider: string; harness?: string;
+  session_id?: string; workdir?: string; last_active: string; unsupported?: string; forkable: boolean;
+}
+export interface ImportSource { source: string; path: string; unsupported?: string }
 export interface LocalJoinInput {
+  import_source?: string;
+  import_id?: string;
   cli: string;
   session_id: string;
   workdir: string;
@@ -402,6 +413,7 @@ export interface RecentQuery {
 /** fallback: the hub predates the recent list; use its conversations. */
 export interface RecentList { items: RecentItem[]; more: boolean; fallback?: boolean }
 export interface SendMessageInput {
+  idempotency_key?: string;
   to: string;
   body: string;
   /** Omit to start a new conversation. */
@@ -487,7 +499,7 @@ export interface LocalState {
   /** this computer's own IP addresses (LAN, Tailscale…), loopback left out */
   addrs?: string[];
 }
-export type LocalTunnel = "cloudflare" | "tailscale" | "none";
+export type LocalTunnel = "cloudflare" | "tailscale" | "none" | "connect";
 export interface StartLocalHubInput { tunnel: LocalTunnel; hostname?: string; /** Another hub on this computer (`myco hub up --name`); omit for the default one. */ name?: string;
   /** what to call it in the App, in the App's language (newer consoles; older ones name the first "我的工作区") */
   display?: string }
@@ -507,7 +519,9 @@ export interface OsList {
 /** The page that uses them (for the App's log). */
 export interface OsPage { hub: string; id: string; name: string }
 /** A page asking for a group of the computer's capabilities the person has not allowed (consent_required). */
-export interface CodeHostConfirmation { confirmation: string; provider: string; host: string; source: string; private_network: boolean }
+export interface CredentialDescriptor {name:string;origin:string;authentication:"bearer"|"token"|"private-token";paths:{path:string;prefix?:boolean}[]}
+export interface CredentialConfirmation extends CredentialDescriptor {confirmation:string;private_network:boolean;verified:boolean;sources:{id:string;cli:string;host:string;login:string;origin:string;base_path:string}[]}
+
 export interface OsConsent { group: string; host?: string; declared: boolean; once_only: boolean }
 export type OsAnswer = "once" | "always" | "deny";
 /** What the person allowed a page: always (kept), once (this run), denied, and hosts beyond its declared ones. */
@@ -651,7 +665,24 @@ function newRequestId(): string {
   return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/** Workspaces removed from this App, and when. Nothing asks one again
+ *  afterwards (a poll already scheduled, a view on its way out): the
+ *  request fails here, as the hub would answer it (404), without going
+ *  out. An overview asked for after the removal that lists it again (it
+ *  was added back) lifts this. */
+const removedHubs = new Map<string, number>();
+export function markHubRemoved(hubId: string) {
+  removedHubs.set(hubId, Date.now());
+}
+function removedHubOf(path: string): string | undefined {
+  const m = /^app\/hubs\/([^/?#]+)/.exec(path);
+  const id = m ? decodeURIComponent(m[1]) : "";
+  return id && removedHubs.has(id) ? id : undefined;
+}
+
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, timeoutMs?: number, extraHeaders?: Record<string, string>): Promise<T> {
+  const gone = removedHubOf(path);
+  if (gone) throw new ApiError(L("这个工作区已经从 App 里移除了", "This workspace was removed from the App"), 404, "not_found");
   const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders };
   const raw = body instanceof Blob;
   if (body !== undefined) headers["Content-Type"] = raw ? (body.type || "application/octet-stream") : "application/json";
@@ -755,7 +786,32 @@ export interface LocalUpgrade {
 /** GET /app/cache/stats: the saved page data. */
 export interface CacheStats { enabled: boolean; entries: number; bytes: number }
 
+function mcpPath(hub: string, project?: string) {
+  const base = `app/hubs/${enc(hub)}`;
+  if (project) return `${base}/projects/${enc(project)}/mcp`;
+  return `${base}/mcp/servers`;
+}
+
+function machineMcpPath(hub: string, machine: string) {
+  return `app/hubs/${enc(hub)}/machines/${enc(machine)}/mcp`;
+}
+
 export const appApi = {
+  mcpServers: (hub: string, signal?: AbortSignal) =>
+    request<McpServers>("GET", mcpPath(hub), undefined, signal),
+  putMcpServer: (hub: string, server: ManagedMcpServer) =>
+    request<McpServers>("PUT", mcpPath(hub), server),
+  projectMcp: (hub: string, project: string, signal?: AbortSignal) =>
+    request<ProjectMcpSettings>("GET", mcpPath(hub, project), undefined, signal),
+  putProjectMcp: (hub: string, project: string, settings: ProjectMcpSettings) =>
+    request<ProjectMcpSettings>("PUT", mcpPath(hub, project), settings),
+  machineMcp: (hub: string, machine: string, signal?: AbortSignal) =>
+    request<McpMachineStatus>("GET", machineMcpPath(hub, machine), undefined, signal),
+  machineMcpAction: (hub: string, machine: string, action: McpAction) =>
+    request<McpActionResult>("POST", machineMcpPath(hub, machine), action, undefined, 65_000),
+  setLocalMcpKey: (hub: string, machine: string, input: { name: string; project?: string; header_value?: string; env_values?: Record<string, string>; client_secret?: string }) =>
+    request<void>("POST", `${machineMcpPath(hub, machine)}/key`, input),
+
   usage: (hubId: string, range: { from: string; to: string; project?: string }, signal?: AbortSignal) => {
     const query = new URLSearchParams({ from: range.from, to: range.to });
     if (range.project) query.set("project", range.project);
@@ -799,7 +855,13 @@ export const appApi = {
   /** A console link the App was opened with, consumed once. */
   pendingLink: () => request<PendingLink>("GET", "app/pending-link"),
   removeHub: (id: string) => request<void>("DELETE", `app/hubs/${enc(id)}`),
-  overview: () => request<AppOverview>("GET", "app/overview"),
+  overview: async () => {
+    const asked = Date.now();
+    const ov = await request<AppOverview>("GET", "app/overview");
+    // (listed by an overview asked for after its removal: added back)
+    for (const h of ov.hubs || []) if ((removedHubs.get(h.id) ?? Infinity) < asked) removedHubs.delete(h.id);
+    return ov;
+  },
   /** A thread; with since (unix ms), only what changed after it. since in
    *  the answer says the hub did that (hubs from v0.18.35); without it the
    *  messages are the whole thread. */
@@ -822,6 +884,8 @@ export const appApi = {
     request<{ agents: Agent[]; removed: boolean; dry_run?: boolean }>("POST", `app/hubs/${enc(hubId)}/agents/cleanup`, { offline_days: offlineDays, dry_run: dryRun }),
 
   /** Claude Code / Codex sessions on this computer, newest first. */
+  importSources: () => request<{ sources: ImportSource[] }>("GET", "app/local/import-sources"),
+  importSessions: (source: string) => request<{ conversations: ImportConversation[] }>("GET", `app/local/import-sessions?from=${encodeURIComponent(source)}`),
   localSessions: () => request<{ sessions: LocalSession[] }>("GET", "app/local/sessions"),
   /** Makes one of those sessions an agent of the hub. */
   localJoin: (hubId: string, input: LocalJoinInput) =>
@@ -1211,10 +1275,10 @@ export const appApi = {
     request<T>("POST", `app/hubs/${enc(hubId)}/browser`, { page, instance, action, args, confirmation }, undefined, (action === "install" || action === "approvals.request") ? 600_000 : action === "pick" ? 150_000 : 45_000),
   remoteCall: <T = unknown>(hubId: string, page: string, action: string, args: unknown = {}, instance: string = "") =>
     request<T>("POST", `app/hubs/${enc(hubId)}/remote`, {page, instance, action, args}, undefined, action === "install" ? 600_000 : 30_000),
-  codeHostPrepare: (page: OsPage, input: {provider: string; host: string; source: string; name: string}) =>
-    request<CodeHostConfirmation>("POST", "app/codehost/prepare", {...input, page}, undefined, 15000, {"X-Myco-Codehost-Owner": "1"}),
-  codeHostConnect: (confirmation: string, token: string, allowPrivate: boolean) =>
-    request<unknown>("POST", "app/codehost/connect", {confirmation, token, allow_private: allowPrivate}, undefined, 45000, {"X-Myco-Codehost-Owner": "1"}),
+  credentialPrepare: (page: OsPage, descriptor: CredentialDescriptor) =>
+    request<CredentialConfirmation>("POST", "app/credentials/prepare", {descriptor, page}, undefined, 45000, {"X-Myco-Credential-Owner": "1"}),
+  credentialConnect: (confirmation: string, token: string, source:string, allowPrivate: boolean) =>
+    request<unknown>("POST", "app/credentials/connect", {confirmation, token, source, allow_private: allowPrivate}, undefined, 45000, {"X-Myco-Credential-Owner": "1"}),
   osList: () => request<OsList>("GET", "app/os"),
   osCall: (name: string, args: unknown, page: OsPage) =>
     request<{ value: unknown }>("POST", "app/os/call", { name, args, page }).then((r) => r.value),
@@ -1358,7 +1422,7 @@ export const appApi = {
   /** Saves a conversation the app rendered (.md or .jsonl) to Downloads and shows it. */
   saveExport: (name: string, content: string) => request<{ path: string }>("POST", "app/export", { name, content }),
   /** One line in that voice, as WAV audio, to try it before saving (the key typed, else the one kept). */
-  previewVoice: async (input: { tts_provider: string; tts_speaker: string; tts_rate: number; tts_key?: string; lang: string }): Promise<Blob> => {
+  previewVoice: async (input: { tts_provider: string; tts_speaker: string; tts_rate: number; tts_model?: string; tts_region?: string; tts_key?: string; lang: string }): Promise<Blob> => {
     const r = await fetch("app/voice/preview", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "audio/wav, application/json" }, body: JSON.stringify(input),
@@ -1402,6 +1466,11 @@ export const appApi = {
   addMachineFrom: (hubId: string, fromHub: string, machineId: string) =>
     request<{ joined: string; machine_node?: string }>("POST", `app/hubs/${enc(hubId)}/machines/add-from`, { from_hub: fromHub, machine_id: machineId }),
   /** signal: cancelling stops it on this computer too (the request ends). */
+  connectAccounts: () => request<{ accounts: { id: string; name: string }[] }>("GET", "app/local/connect/accounts"),
+  localConnect: (name = "") => request<LocalConnectStatus>("GET", `app/local/connect?${new URLSearchParams({ name })}`),
+  enableConnect: (account: string, name = "", signal?: AbortSignal) => request("POST", `app/local/connect?${new URLSearchParams({ name })}`, { account }, signal),
+  disableConnect: (name = "") => request("DELETE", `app/local/connect?${new URLSearchParams({ name })}`),
+  connectQR: (name = "") => request<{ image: string }>("GET", `app/local/connect/qr?${new URLSearchParams({ name })}`),
   startLocalHub: (input: StartLocalHubInput, signal?: AbortSignal) =>
     request<StartLocalHubResult>("POST", "app/local/hub", input, signal),
   stopLocalHub: (name?: string) =>

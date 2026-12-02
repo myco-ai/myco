@@ -79,7 +79,9 @@ type VoiceConfig struct {
 	TTSProvider string `json:"tts_provider,omitempty"`
 	TTSSpeaker  string `json:"tts_speaker,omitempty"`
 	// TTSRate: how fast it talks, -50..100 (0 = normal).
-	TTSRate int `json:"tts_rate,omitempty"`
+	TTSRate   int    `json:"tts_rate,omitempty"`
+	TTSModel  string `json:"tts_model,omitempty"`
+	TTSRegion string `json:"tts_region,omitempty"`
 	// Words: what speech recognition should listen for (voice calls and
 	// dictation), one per line, optionally with how it is misheard:
 	// "Claude = 克劳德, cloud" (speech_words.go).
@@ -437,6 +439,10 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	c := in.VoiceConfig
 	trimVoiceConfig(&c)
+	if err := validateSpeechConfig(c); err != nil {
+		writeErr(w, &client.Error{Status: 400, Code: "invalid_argument", Message: err.Error()})
+		return
+	}
 	if c.TTSRate < -50 || c.TTSRate > 100 {
 		writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "speech rate must be between -50 and 100"})
 		return
@@ -578,17 +584,18 @@ func (b *Backend) startVoice(w http.ResponseWriter, r *http.Request) {
 	// What recognition listens for, and corrects to.
 	words, aliases := b.speechVocab(r.Context())
 	call := newVoiceCall(v, voiceDeps{
-		audio:  b.Voice,
-		model:  &openAIModel{base: c.LLMBaseURL, model: c.LLMModel, key: llmKey, session: "myco-voice-" + requestID()},
-		tts:    provider.speech(ttsKey, c),
-		hub:    &hubActions{hubID: hub.ID, agent: in.Agent, peer: peer, c: hc, en: strings.HasPrefix(lang, "en")},
-		lang:   lang,
-		greet:  true,
-		hints:  words,
-		fix:    newSpeechFixer(lang, words, aliases),
-		polish: b.speechPolisher(lang, words),
-		memo:   memoPrompt(lang, v.memo(memoKey(hub.ID, in.Agent))),
-		ended:  func(history []chatMsg) { v.keepMemo(memoKey(hub.ID, in.Agent), history) },
+		audio:        b.Voice,
+		model:        &openAIModel{base: c.LLMBaseURL, model: c.LLMModel, key: llmKey, session: "myco-voice-" + requestID()},
+		tts:          provider.speech(ttsKey, c),
+		hub:          &hubActions{hubID: hub.ID, agent: in.Agent, peer: peer, c: hc, en: strings.HasPrefix(lang, "en")},
+		lang:         lang,
+		greet:        true,
+		backchannels: true,
+		hints:        words,
+		fix:          newSpeechFixer(lang, words, aliases),
+		polish:       b.speechPolisher(lang, words),
+		memo:         memoPrompt(lang, v.memo(memoKey(hub.ID, in.Agent))),
+		ended:        func(history []chatMsg) { v.keepMemo(memoKey(hub.ID, in.Agent), history) },
 	})
 	v.call = call
 	v.with = voiceWith{HubID: hub.ID, Agent: in.Agent}
@@ -640,11 +647,28 @@ func (b *Backend) muteVoice(w http.ResponseWriter, r *http.Request) {
 	}
 	v := b.voiceState()
 	v.mu.Lock()
+	call := v.call
 	if v.call != nil {
 		v.call.muted = in.Muted
 	}
 	v.wakeLocked()
 	v.mu.Unlock()
+	if call != nil && in.Muted {
+		call.do(func() {
+			call.userSpeaking = false
+			call.hasActivity = false
+			if call.partial != "" {
+				call.armUtterance()
+			}
+			if call.cuePlaying {
+				call.audioMu.Lock()
+				call.d.audio.Flush()
+				call.audioMu.Unlock()
+				call.cuePlaying = false
+				call.speaking = false
+			}
+		})
+	}
 	b.voiceResponse(w, r)
 }
 

@@ -23,6 +23,8 @@
 
 可选的「网页自动化」应用使用本机专用 Chrome 资料（Windows 无 Chrome 时使用 Edge）。在桌面 App 内打开应用并点「安装浏览器组件」，App 确认后才下载单独组件并校验 SHA256；不会访问日常 Chrome 资料，也不会下载浏览器。详见[浏览器组件的安装与限制](docs/browser-component.md)。
 
+已有会话可参考[从 t3code / Orca 迁移](docs/session-import.zh-CN.md)。
+
 ---
 
 ## 推荐：先装 App（Mac / Windows / Linux）
@@ -128,6 +130,31 @@ sudo bash install-hub.sh                 # 会问你用哪种方式
   - 都没有，就先用 HTTP（`http://<域名>`）。装好 certbot（`apt-get install -y certbot python3-certbot-nginx`）后重跑同一条命令，就会申请证书并切到 HTTPS。
 - `--behind panel`（宝塔、aaPanel、1Panel）、`--behind caddy`、`--behind other`：脚本不改任何东西，打印要填的反向代理设置：目标 `http://127.0.0.1:7777`、超时 360 秒、关闭缓存、上传上限 64 MB、保留原来的 Host；附带可以直接粘贴的 nginx（Caddy、Apache）配置片段。在面板里给这个站点开启 HTTPS（一键申请 Let's Encrypt 证书）。在终端里运行时，填好后按回车就会自检；也可以之后运行 `sudo bash install-hub.sh --check`。
 - 命名 Hub 的站点文件是 `myco-named-<名字>.conf`。
+
+### myco Connect：登录后获得稳定公网地址
+
+在桌面 App 中登录一个已由管理员启用 Connect 的账号工作区，然后打开
+**设置 › 工作区 › 公网访问 › myco Connect**。开启后即可获得稳定的 HTTPS
+地址和二维码，无需注册 Cloudflare；缺少 `cloudflared` 时 App 会帮助安装（私密令牌文件需要 2025.4.0 或更新版本）。
+流量经 Cloudflare 直接到达本机 Hub，访客仍需正常配对或设备批准。每个账号
+可连接两台主机。关闭开关会删除隧道和 DNS 记录；清理失败会保留提示，可重试。
+连续离线 30 天的主机会被回收。
+
+CLI 管理的本机 Hub 可用个人账号工作区的控制台令牌完成一次授权。令牌放在
+私密文件中，不要直接写进命令参数：
+
+```bash
+myco hub connect enable --account-url https://hub.example.com --account-token-file ./console-token --label demo-mac
+myco hub connect status
+myco hub connect disable
+```
+
+`enable`、`disable` 支持 `--dry-run`，`--name` 选择具名本机 Hub。
+仅在自行管理 Hub 进程时使用 `--no-start`。在原有 `myco hub serve` 命令中加入
+`--tunnel connect`，保留已授权的本机回环 `--addr` 和管理员认证参数；`--db`
+所在目录必须是含有 `connect.json` 的主机状态目录。
+账号工作区必须支持 Connect。管理员所需环境变量见[API 文档](docs/api.md#myco-connect)。
+下方其他隧道方式仍可使用。
 
 **C 隧道**：Hub 只听本机端口，不开任何端口、不装 Caddy 或 nginx，由隧道把它发布到公网 HTTPS 地址。
 - `--tunnel cloudflare --hostname hub.example.com`：地址固定。要先有免费的 Cloudflare 账号，域名托管在 Cloudflare 上；在服务器上装好 `cloudflared`，运行一次 `cloudflared tunnel login`（选这个域名所在的 zone）。脚本会建一个叫 `myco` 的隧道（命名 Hub 是 `myco-<名字>`，可以用 `--tunnel-name` 改），在 zone 里加一条指向它的 DNS 记录，再装一个 `myco-cloudflared` 服务运行它。隧道凭据放在 `/etc/myco/cloudflared/`（权限 600）。
@@ -425,7 +452,8 @@ myco harness list
 |---|---|---|
 | `claude` / `codex` | Claude Code / Codex | 原生适配，支持会话续接和"会话是否在用"检测 |
 | `inbox` | 任意能运行 myco 的 agent | 只靠 `myco inbox wait` 在会话里收消息；runner 不唤醒 |
-| `pi` / `kiro` | pi / kiro-acp | 预设，输出格式参照 chenhg5/bot-connect 的实际用法 |
+| `pi` | pi | 使用 CLI JSON 事件流的预设 |
+| `kiro` | kiro-cli acp | 原生 ACP，需要 CLI 2.37 及以上；使用 V2 引擎兼容模型参数 |
 | `gemini` | gemini（`gemini --acp`） | 通过 ACP 驱动，**实验性**：App 里能实时看到过程；需要先在这台机器上运行一次 `gemini` 登录，或设置 `GEMINI_API_KEY` |
 | `cursor` | cursor-agent（`cursor-agent acp`） | 通过 ACP 驱动，**实验性**；先在这台机器上 `cursor-agent login`，或设置 `CURSOR_API_KEY` |
 | `opencode` | opencode（`opencode acp`） | 通过 ACP 驱动，**实验性**；先 `opencode auth login`（不登录也能用它的免费模型）。opencode 默认什么都不问就执行；`full` 以下的权限级别，myco 让它执行命令和改文件前先问，由 myco 按权限级别回答。注意 opencode 被拒绝后会直接结束这一轮，回复里会写明被拒绝的是哪一步 |
@@ -1134,7 +1162,7 @@ sudo myco hub restore --from myco-backup-hub-20261121-093000.tar.gz --db /var/li
   - **本机的 agent**：App 列出这台电脑上最近的 Claude Code 和 Codex 会话（目录、第一句话、最后活动时间），点一下就加入当前 Hub，并自动启动本机的 runner 服务。
   - **其他电脑上的 agent**：生成一条邀请链接，以及一句可以直接发给那边 agent 的话。
   - **在已加入的机器上开新会话**：见下文。
-- **项目**：左边栏「项目」里新建项目，写上目标、项目说明（仓库、规则、怎么测试）、共享文档和资料链接，再把节点加进来（在项目页「添加节点」「新建节点」，或在节点详情的「项目」里加入）。agent 用 `myco project list/show` 查看自己加入的项目，`myco project pull --name <项目>` 把说明和文档拉到本地 `.myco/projects/<项目>/`。用 App：左边是你的项目。一个项目就是一件要做成的事：点「添加 agent」，把弹出的那句话发给任何 AI 会话（Claude Code、Codex 都行），它会自己加入、写上分工，并出现在项目里；也可以直接选这台电脑上最近的会话。点项目右边「电脑」旁的 +，可以把你某台电脑上的一个文件夹交给项目里的 agent 跑命令（打开就是终端）。项目页中间是群聊：每个任务一张卡片，写着谁派给谁、做到哪了；在底部选「发给」谁，就能给某个成员派活（只有它会收到）。点右边的成员进入和它的单聊。「成员」页是所有 agent 的通讯录，「电脑」页是交给 agent 用的电脑。左下角是工作区（底层叫 Hub）：切换、加入别人的工作区、或进入设置。看 agent 做了什么：在单聊或项目里给 runner 唤醒的 Claude Code、Codex、Gemini、Cursor 或 OpenCode（以及其他通过 ACP 接入的）节点发任务，任务下面会实时显示它的过程：思考、读了哪些文件、跑了哪些命令（带输出）、改了哪些文件，做完折叠成一行摘要和用时、token、费用，点开能看细节（只有思考、工具调用这些才算过程：只回了一句话的任务不显示过程）；给 Shell 节点的命令，输出会边跑边显示。运行中的任务可以点「停止」（Shell 终端里也可以按 Ctrl+C），runner 几秒内结束这次运行（v0.18.32 起，Hub 和 runner 都要升级）。过程只有发任务的人和节点的主人能看，保留 7 天，端到端加密的任务不记录；不想上传的话 runner 用 `myco runner start --all --trace summary`（只记用了哪些工具）或 `--trace off`。项目文件：在项目页「文件」里点「上传」或直接把文件拖进去（设计稿、约定、截图都可以，20 MB 以内），点开可以预览（Markdown、图片）和下载（保存到「下载」文件夹）；成员 agent 用 `myco project file put --name <项目> --path <文件>` 上传，`myco project pull` 会把文件一起拉到本地（v0.18.29 起）。项目里的对话：在项目页「发任务」，或在新对话里选项目；agent 用 `myco message send --project <项目>` 发（只有成员能把新对话放进项目），后续回复和派下去的子任务都留在这个项目里。runner 唤醒 agent 处理项目里的消息时，会把项目的目标、成员分工、说明（16000 字以内）和项目记忆放进提示词（每个会话一次，有变化时再给一次），agent 不用每次自己去查。**项目记忆**（v0.21.10 起，Hub 要升级）：成员在干活中学到、大家都该记住的事，比如定下的决定、约定、你的偏好。成员 agent 用 `myco project memory add --name <项目> --text "..."` 添加；你在项目资料的「项目记忆」里添加、编辑或整理。项目页显示进展（处理中、排队、失败、已完成）、每个成员手上的活和最近对话；对话列表也能按项目筛选（v0.18.26 起）。默认只有参与者可见，可改为团队可见。项目里可以把一个节点设为**协调者**（只有项目的创建者和管理员能设）：它能改项目内容，改其他成员节点的显示名、介绍、分组标签和擅长，加入同一主人的节点；改不了可见范围、谁能派活和主人（v0.18.25 起，取代 v0.18.24 的节点协调者）。
+- **项目**：左边栏「项目」里新建项目，写上目标、项目说明（仓库、规则、怎么测试）、共享文档和资料链接，再把节点加进来（在项目页「添加节点」「新建节点」，或在节点详情的「项目」里加入）。agent 用 `myco project list/show` 查看自己加入的项目，`myco project pull --name <项目>` 把说明和文档拉到本地 `.myco/projects/<项目>/`。用 App：左边是你的项目。一个项目就是一件要做成的事：点「添加 agent」，把弹出的那句话发给任何 AI 会话（Claude Code、Codex 都行），它会自己加入、写上分工，并出现在项目里；也可以直接选这台电脑上最近的会话。想新开一个会话：点左边「会话」旁的 +（或项目里的「新建会话」），直接出现一个新会话的草稿，光标在输入框里；在哪台电脑、用哪个 AI、在哪个文件夹干活都在输入框下面，已按上次的选择填好，点一下能改；发出第一条消息时会话才真正开起来，名字取自这条消息。要把已有的会话接进来、连一台电脑或接云端的 AI，在草稿右上角点「导入已有会话」，或在电脑菜单里选。点项目右边「电脑」旁的 +，可以把你某台电脑上的一个文件夹交给项目里的 agent 跑命令（打开就是终端）。项目页中间是群聊：每个任务一张卡片，写着谁派给谁、做到哪了；在底部选「发给」谁，就能给某个成员派活（只有它会收到）。点右边的成员进入和它的单聊。「成员」页是所有 agent 的通讯录，「电脑」页是交给 agent 用的电脑。左下角是工作区（底层叫 Hub）：切换、加入别人的工作区、或进入设置。看 agent 做了什么：在单聊或项目里给 runner 唤醒的 Claude Code、Codex、Gemini、Cursor 或 OpenCode（以及其他通过 ACP 接入的）节点发任务，任务下面会实时显示它的过程：思考、读了哪些文件、跑了哪些命令（带输出）、改了哪些文件，做完折叠成一行摘要和用时、token、费用，点开能看细节（只有思考、工具调用这些才算过程：只回了一句话的任务不显示过程）；给 Shell 节点的命令，输出会边跑边显示。运行中的任务可以点「停止」（Shell 终端里也可以按 Ctrl+C），runner 几秒内结束这次运行（v0.18.32 起，Hub 和 runner 都要升级）。过程只有发任务的人和节点的主人能看，保留 7 天，端到端加密的任务不记录；不想上传的话 runner 用 `myco runner start --all --trace summary`（只记用了哪些工具）或 `--trace off`。项目文件：在项目页「文件」里点「上传」或直接把文件拖进去（设计稿、约定、截图都可以，20 MB 以内），点开可以预览（Markdown、图片）和下载（保存到「下载」文件夹）；成员 agent 用 `myco project file put --name <项目> --path <文件>` 上传，`myco project pull` 会把文件一起拉到本地（v0.18.29 起）。项目里的对话：在项目页「发任务」，或在新对话里选项目；agent 用 `myco message send --project <项目>` 发（只有成员能把新对话放进项目），后续回复和派下去的子任务都留在这个项目里。runner 唤醒 agent 处理项目里的消息时，会把项目的目标、成员分工、说明（16000 字以内）和项目记忆放进提示词（每个会话一次，有变化时再给一次），agent 不用每次自己去查。**项目记忆**（v0.21.10 起，Hub 要升级）：成员在干活中学到、大家都该记住的事，比如定下的决定、约定、你的偏好。成员 agent 用 `myco project memory add --name <项目> --text "..."` 添加；你在项目资料的「项目记忆」里添加、编辑或整理。项目页显示进展（处理中、排队、失败、已完成）、每个成员手上的活和最近对话；对话列表也能按项目筛选（v0.18.26 起）。默认只有参与者可见，可改为团队可见。项目里可以把一个节点设为**协调者**（只有项目的创建者和管理员能设）：它能改项目内容，改其他成员节点的显示名、介绍、分组标签和擅长，加入同一主人的节点；改不了可见范围、谁能派活和主人（v0.18.25 起，取代 v0.18.24 的节点协调者）。
 - **修改记录**：节点详情最下面的「修改记录」列出谁（agent 自己、你或管理员）在什么时候改了显示名、介绍、分组和标签、擅长、可见范围，改动都是立即生效的，这里只是记下来。只有节点的主人和管理员能看到（v0.18.23 起）。
 - **允许 MCP 工具**：节点主人可在运行设置里打开，默认关闭。打开后，Claude Code 在工作区或只读权限下也能用这台电脑已配置的 MCP 工具；MCP 的操作不受工作目录限制。完全权限本来就会放行。旧 runner 不显示开关。
 - **擅长**：节点详情的「介绍与擅长」里列出它擅长的事（短名字、一句话说明、例子），别的 agent 按擅长的事挑人派活（`myco agent list --skill <名字>`）。主人或管理员点「编辑擅长」修改；agent 自己用 `myco agent skills add/remove/set` 修改，都立即生效（v0.18.21 起；以前的「能力」标签自动变成同名的擅长项）。
@@ -1159,6 +1187,10 @@ sudo myco hub restore --from myco-backup-hub-20261121-093000.tar.gz --db /var/li
 - **在机器上开新会话**：App 里选机器 → 类型（某个 CLI，或 Shell 节点）→ 目录。以管理员身份发起，不受那台机器节点 allow-from 的限制；目录范围和权限上限仍由那台机器的 `machine.yaml` 决定。需要那台机器是用入网链接接入的、myco 是 v0.16.5 以上，且 runner 在运行。
 
 ## MCP, skills, and plugins in the App
+
+在**设置 → 工具（MCP）**里添加工作区服务，并在运行 agent 的各台电脑上连接。在**项目设置 → 工具**里，可以开关工作区工具，或添加项目专用服务。请在运行 agent 的电脑上填写密钥。登录凭据保存在所选电脑上。为远程电脑登录时，请在浏览器中完成授权，然后把地址栏里的完整地址粘贴回 App。「测试」会显示有多少工具可用，无需调用工具。
+
+**Slack** 预设使用 Slack 内部应用或 Marketplace 应用。请填写客户端 ID 和在 Slack 注册的完整本机回调地址，再在运行 agent 的各台电脑上点**填写密钥**保存客户端密钥，然后登录。详见 [Slack MCP 服务设置指南](https://docs.slack.dev/ai/slack-mcp-server/)。
 
 The computer details show the MCP servers, CLI skills, and plugins installed for Claude Code and Codex. An agent's profile also shows tools from its work directory. These lists are read only and contain names and public metadata, never MCP keys, headers, command arguments, or URL queries. Older runners do not report a list until upgraded.
 
@@ -1360,3 +1392,33 @@ App 自动化编辑器按本机时间填写起止时间，并在列表显示有�
 设置默认额度；项目上传的磁盘剩余空间保护也适用于页面附件。
 附件权限跟随页面，删除页面时清理，不进入 project pull 或 agent 的项目上下文。
 迁移和 CLI 命令见[页面附件 API](docs/api.md#page-owned-files)。
+
+
+账号额度采集还支持当前连接使用的 GLM Coding Plan、Kimi Coding Plan 和 OpenRouter。OpenRouter 显示 key 的美元可用额度或「不限额」，不显示重置倒计时。识别地址和限制见[支持的额度来源](docs/quota-sources.md)。
+
+
+Claude 和 Codex 订阅额度可以在账号标识匹配的 agent 与电脑间共享；本机登录失败仍单独显示。详见[同账号订阅额度共享](docs/quota-sources.md#shared-subscription-usage-across-agents)。
+
+### 配置语音服务
+
+在 **设置 › 语音** 中选择聊天模型预设：豆包 / 火山方舟、DeepSeek、Kimi、GLM、OpenRouter、OpenAI 或自定义。预设填写可编辑的接口地址并建议模型；已有自定义地址不会被替换。填写对应平台的 API 密钥，确认账户已开通所选模型。方舟的模型栏也可填写已部署推理接入点 ID。不同地区的密钥不可混用，其他地区可自行修改地址。
+
+在 **语音合成** 中独立选择服务，填写该服务的密钥、模型与音色，先 **试听** 再 **保存**，重新开始语音聊天后生效：
+
+- **豆包**：在 [火山引擎控制台](https://console.volcengine.com/) 开通语音合成 2.0 并创建 API Key。已有配置继续可用。
+- **MiniMax**：在 [国内开放平台](https://platform.minimax.cn/) 或 [国际开放平台](https://platform.minimax.io/) 的账户设置创建 API Key，并选择对应服务地区。现行 [T2A v2 接口](https://platform.minimax.io/docs/api-reference/speech-t2a-http) 使用 Bearer 鉴权，无需 GroupId。可选 `speech-02-turbo` 或 `speech-02-hd`，也可输入自定义音色 ID。
+- **OpenAI**：在 [API keys 页面](https://platform.openai.com/api-keys) 创建密钥并开通 API 计费。可选 `gpt-4o-mini-tts`、`tts-1` 或 `tts-1-hd`，以及 Alloy、Nova 等音色。[这些语音模型](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create) 的官方下线日期为 2027 年 1 月 6 日，请先确认可用性。声音由 AI 生成。
+
+各语音服务密钥分别存入系统钥匙串。是否随设置共享到工作区仍由现有开关控制（包含密钥）；不希望离开本机可关闭。App 与 Hub 一起升级才能共享新增的语音模型、地区设置。旧 App 可能不提供这些服务；本次未新增手机原生语音适配器。
+
+预设地址依据 [方舟](https://docs.volcengine.com/docs/ark/APICallGuide?lang=zh)、[DeepSeek](https://api-docs.deepseek.com/)、[Kimi](https://platform.kimi.com/docs/get-api-key)、[GLM](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction)、[OpenRouter](https://openrouter.ai/docs/quickstart) 和 [OpenAI](https://platform.openai.com/docs/api-reference/chat) 官方文档。
+
+统一 MCP 工具支持按工作区配置、按项目开关；OAuth 与密钥保存在每台电脑。命令、登录与支持范围见 [Shared MCP tools](docs/mcp.md)。
+
+### 自然语音和聊天前台
+
+语音先说短分句，不等完整回答。Mac App 会在静音间隙或模型、工具等待较久时，按当前音色播放简短、中性的回应。每通电话开始时，会通过普通 TTS 请求在内存预热两句短语；它们不是录音，通话结束后丢弃。短回应有 8 秒冷却和每轮次数限制，不表示已经核实某个说法，也不代表已经开始任务。
+
+Mac 的回声消除麦克风活动检测启用时，续说会在识别文本返回前取消回复、清空待播音频；其他识别器回退到文本打断。被打断后，未确认播完的文字不进入模型历史。OpenAI PCM 音频逐块播放，豆包流式播放，MiniMax 按短分句尽早合成。设计目标是暖缓存下在检测到静音后约一秒内回应；实际答案速度仍取决于识别、模型、网络和语音服务。冷启动或预热失败时不能保证一秒，语气词不算实际答案。
+
+查询结果会交给已配置的聊天模型处理。前台可直接查询当前任务进度、agent 忙闲、Hub 最新已知发布版本、项目记忆/文本文档和已上报额度，不为普通查询派任务；数据缺失或过期就明确表示未知。飞书/Lark/Slack 的项目文档和额度仅在桥主人私聊开放，并限制在桥配置的项目；群聊和其他用户不会获得额外访问权限。流式回复限频更新同一条状态消息；配置了流式前台但模型失败时，不会把尚未判断意图的内容悄悄派成任务。真正的工作和决定仍走原有任务流程。见[聊天软件接入](docs/im.md)。

@@ -4491,6 +4491,9 @@ html.fp-docked .app-main .sp-side {
 .vc-bar,
 .conv-compose > .sa-approvals,
 .conv-compose > .app-error-text,
+.conv-compose > .draft-agents,
+.conv-compose > .draft-note,
+.conv-compose > .draft-fix,
 .conv-compose-box {
   max-width: calc(var(--conv-col) - var(--conv-pad) - var(--conv-pad-l));
   margin-left: auto;
@@ -4618,6 +4621,12 @@ html.fp-docked .app-main .sp-side {
 }
 /* What it is doing, fading in when it changes, with a slow sheen. */
 .work-verb {
+  /* (a long one, what it waits for: one line, cut, whole on hover) */
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--fg) 50%, var(--muted) 65%, var(--muted) 100%);
   background-size: 250% 100%;
   -webkit-background-clip: text;
@@ -4809,21 +4818,22 @@ html.fp-docked .app-main .sp-side {
 .conv-compose-tools { flex: 0 1 auto; min-width: 0; }
 .conv-compose-tools > * { flex-shrink: 0; }
 .conv-compose-tools > :is(.run-pill-wrap, .quota-pill-wrap) { display: inline-flex; flex: 0 1 auto; min-width: 0; }
-/* (the quota's number and the access shield stay whole: the model's name
-   is what gets cut) */
+/* (the access shield and the quota's ring and number are small and stay
+   whole, so the model's name has the room; it is cut only when nothing
+   else is left, after its effort has gone) */
 .conv-compose-tools > .quota-pill-wrap,
 .conv-compose-tools > .run-pill-wrap:has(.run-pill-icon) { flex-shrink: 0; }
 .conv-compose-tools :is(.run-pill, .quota-pill) { min-width: 0; max-width: 100%; }
+.conv-compose-tools .run-pill:not(.is-icon) { max-width: 300px; }
+/* (the access icon hidden while it follows its computer: no gap for it) */
+.conv-compose-tools > .run-pill-wrap:empty { display: none; }
 .conv-compose-bar > :not(.conv-compose-tools):not(.conv-compose-hint) { flex-shrink: 0; }
-/* (narrower still: the access pill is its shield, its words in its title;
-   the quota keeps its number) */
-@container compose (max-width: 520px) {
-  .conv-compose-tools .run-pill:has(.run-pill-icon) .run-pill-text { display: none; }
-  .conv-compose-tools .run-pill:has(.run-pill-icon) .run-pill-icon { margin-right: 0; }
+@container compose (max-width: 400px) {
+  .conv-compose-tools .run-pill-effort { display: none; }
 }
-@container compose (max-width: 420px) {
-  .conv-compose-tools .quota-pill-icon { display: none; }
-}
+/* The shortcut uses only spare room. Its hidden text still participates in
+   flex layout, so an intrinsic basis would shrink the model unnecessarily. */
+.conv-compose-bar > .conv-compose-hint { flex: 1 1 0; }
 /* How to send, shown only while the box has the caret. */
 .conv-compose-hint {
   visibility: hidden;
@@ -7094,6 +7104,8 @@ body.is-resizing {
 .app-quota-tag.is-spent { color: var(--red); }
 .app-quota-tag.is-action { color: var(--amber); }
 .app-quota-tag.is-stale:not(.is-action) { opacity: .75; }
+/* Last known numbers, too old to be current: grey, never amber or red. */
+.app-quota-tag.is-old { color: var(--muted); }
 .sp-member-meta:has(.sp-member-quota) { display: flex; align-items: center; gap: 6px; }
 .sp-member-meta .sp-member-quota { margin-left: auto; }
 .sp-member-meta-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -8318,6 +8330,37 @@ body.is-resizing {
   height: 12px;
   margin-right: 3px;
 }
+/* The model's effort after its name: the first to go when room is short. */
+.run-pill-effort {
+  flex: none;
+  white-space: nowrap;
+}
+/* The access pill is its icon alone (shield, eye for read-only), the
+   words in its title. */
+.run-pill.is-icon {
+  position: relative;
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+}
+.run-pill.is-icon .run-pill-icon {
+  width: 14px;
+  height: 14px;
+  margin-right: 0;
+}
+.run-pill.is-icon.is-default:not([aria-expanded="true"]):not(:hover) {
+  opacity: 0.7;
+}
+.run-pill.is-icon.is-pending::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--amber);
+}
 /* Full access (no sandbox): said in amber. */
 .run-pill.is-full {
   color: var(--amber);
@@ -8360,8 +8403,16 @@ body.is-resizing {
    amber under 20% left, red under 5% or spent; old data a little faded. */
 .quota-pill { gap: 4px; font-variant-numeric: tabular-nums; }
 .quota-pill-icon { width: 12px; height: 12px; flex: none; }
+/* (the ring: a faint track, filled with what is left) */
+.quota-ring { overflow: visible; }
+.quota-ring circle { fill: none; stroke: currentColor; stroke-width: 2; }
+.quota-ring-track { opacity: .25; }
+.quota-ring-fill { stroke-linecap: round; }
 .quota-pill.is-low { color: var(--amber); }
 .quota-pill.is-out { color: var(--red); }
+/* Last known numbers (with their age) or none to show: quiet, never amber. */
+.quota-pill.is-old { color: var(--muted); opacity: .8; }
+.quota-pill.is-unknown { color: var(--muted); opacity: .8; }
 .quota-pill.is-stale { opacity: .75; }
 .quota-pill-row {
   display: flex;
@@ -8375,6 +8426,7 @@ body.is-resizing {
 .quota-pill-row.is-low > span:last-child { color: var(--amber); }
 .quota-pill-row.is-out > span:last-child { color: var(--red); }
 .quota-pill-status { color: var(--amber); }
+.quota-pill-status.is-quiet { color: var(--muted); }
 /* Out of quota: said above the box before a send (it is not stopped). */
 .dot.over { background: var(--red); }
 .run-pill-menu,
@@ -8429,6 +8481,17 @@ body.is-resizing {
 }
 .run-pill-item.is-on::before {
   content: "✓";
+}
+/* (an entry that opens another menu: the access one from the model's) */
+.run-pill-item.run-pill-more {
+  align-items: center;
+}
+.run-pill-item.run-pill-more > span {
+  flex: 1;
+  min-width: 0;
+}
+.run-pill-item.run-pill-more .run-pill-chev {
+  color: var(--muted);
 }
 .run-pill-efforts {
   display: flex;
@@ -8514,6 +8577,7 @@ body.is-resizing {
 .pg-card-icon svg { width: 16px; height: 16px; }
 .pg-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .pg-card-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-card-source { font-size: 12px; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pg-card-about { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pg-card-open {
   flex: none;
@@ -11098,10 +11162,84 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 
 /* Seven native language names use a compact picker at both window widths. */
 .language-control { display: grid; gap: 4px; min-width: 0; }
-.app-language-select { width: 13rem; max-width: 100%; }
+.app-language-select { width: 13rem; max-width: 100%; text-align: left; }
 
 /* Localized sentences and controls share space without squeezing prose. */
 .app-setting-line { flex-wrap: wrap; }
 .app-setting-line-text { flex: 1 1 200px; }
 .nav-show-chips { flex: 1 1 320px; }
 .app-setting-line .seg { max-width: 100%; flex-wrap: wrap; }
+
+/* 目标 in a chat (GoalMessages.tsx): a round's task and how a goal ended,
+   as cards in the workflow cards' look: a grey head with the round, the
+   goal in the text's colour, the facts in two columns, the agent's
+   instructions folded. A paused goal asks you in amber. */
+.goalm-head { gap: 6px; }
+.goalm-icon { flex: none; width: 13px; height: 13px; color: var(--accent); }
+.goalm-objective { color: var(--fg); font-weight: 500; overflow-wrap: anywhere; }
+.goalm-outcome { color: var(--fg); overflow-wrap: anywhere; }
+.goalm-note.is-achieved .goalm-outcome b { color: var(--green); font-weight: 600; }
+.goalm-note.is-paused .goalm-outcome b { color: var(--amber); font-weight: 600; }
+.goalm-note:not(.is-achieved):not(.is-paused) .goalm-outcome b { font-weight: 600; }
+.goalm-facts { margin: 0; font-size: 12.5px; }
+.goalm-fact { display: contents; }
+.goalm-ask { margin: 2px 0 0; }
+.goalm-rest { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* (how a goal ended is the workspace's word too, though sent in the
+   agent's name: framed and centred as the round's card, not the agent's
+   own words) */
+.conv-msg.is-agent:has(> .conv-bubble .goalm-note) { align-self: center; align-items: center; width: 100%; max-width: min(640px, 100%); }
+.conv-msg.is-agent > .conv-bubble:has(.goalm-note) { align-self: stretch; max-width: 100%; padding: 10px 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); border-radius: 12px; }
+
+/* Workspace and project MCP tools. */
+.app-mcp { display: grid; gap: 12px; min-width: 0; }
+.app-mcp .app-setting-card { margin: 0; min-width: 0; }
+.app-mcp-machine { flex-wrap: wrap; }
+.app-mcp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.app-mcp-form { display: grid; gap: 12px; min-width: 0; }
+.app-mcp-form > p { margin: 0; }
+.app-mcp-form .app-modal-actions { margin-top: 2px; flex-wrap: wrap; }
+.app-mcp-url { overflow-wrap: anywhere; }
+.app-mcp .app-setting-line > .titles { flex: 1 1 150px; min-width: 0; }
+.app-mcp .titles p { color: var(--muted); margin: 2px 0 0; }
+.app-mcp-machine-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.app-mcp-machine-summary b { min-width: 0; overflow-wrap: anywhere; }
+.app-mcp-machine-summary [data-status="ok"] { background: var(--green-soft); color: var(--fg); }
+.app-mcp-machine-summary [data-status="needs_sign_in"],
+.app-mcp-machine-summary [data-status="needs_key"],
+.app-mcp-machine-summary [data-status="expired"] { background: var(--amber-soft); color: var(--amber); }
+
+/* Conversations imported from other coding apps. */
+.import-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: 8px; }
+.import-row:hover, .import-row.is-on { background: var(--pill); }
+.import-row.is-unavailable { color: var(--muted); }
+.import-row input, .import-copy input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.import-check { display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; margin-top: 2px; border: 1px solid var(--line-2); border-radius: 4px; align-items: center; justify-content: center; }
+.import-check svg { width: 13px; height: 13px; }
+.import-row input:checked + .import-check, .import-copy input:checked + .import-check { background: var(--btn); color: var(--btn-fg); }
+.import-row:focus-within, .import-copy:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.import-row:active { background: var(--pill-hover); }
+.import-details { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
+.import-details b { font-weight: 500; overflow-wrap: anywhere; }
+.import-details small { color: var(--muted); overflow-wrap: anywhere; }
+.import-copy { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.import-conversations .add-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 16px; }
+
+/* Keep import actions in view while the conversation list takes the remaining room. */
+.app-modal-import { max-width: 520px; height: min(760px, calc(100dvh - 60px)); }
+.app-modal-import > * { flex-shrink: 0; }
+.app-modal-import .import-conversations { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.import-conversations > * { flex-shrink: 0; }
+.import-conversations .add-sessions { flex: 1 1 auto; min-height: 60px; }
+/* 准备这台电脑's t3code / Orca offer: one line under the sessions, in the
+   section's small type, two text buttons at its end; no card. */
+.wl-import { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 10px 2px 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.wl-import-text { flex: 1 1 auto; min-width: 0; }
+.wl-import-text b { font-weight: 500; color: var(--fg-2); }
+.wl-import-actions { display: inline-flex; align-items: baseline; gap: 6px; flex: none; }
+.wl-import-dot { color: var(--faint); }
+.wl-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--fg); cursor: default; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 30%, transparent); text-underline-offset: 3px; }
+.wl-link:hover { text-decoration-color: currentColor; }
+.wl-link.is-quiet { font-weight: 400; color: var(--muted); text-decoration: none; }
+.wl-link.is-quiet:hover { color: var(--fg-2); }
+.wl-link:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }

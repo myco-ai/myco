@@ -26,6 +26,9 @@ public enum Scenario: Sendable {
     /// The team, with 运维 answering in structured parts: code, a
     /// diagram, a myco-ui block and pictures placed in its text.
     case rich
+    /// The team, with 运维's chat holding the workspace's own messages: a
+    /// goal's round and how it ended, a workflow's step and its end.
+    case cards
     /// Joined, but nobody is here yet.
     case empty
 
@@ -91,7 +94,7 @@ public enum Scenario: Sendable {
 
         var world = World()
         world.machines = [
-            Machine(id: "mach_studio", name: "Studio Mac", hostname: "studio", os: "darwin", canSpawn: true, mycoVersion: "v0.19.25"),
+            Machine(id: "mach_studio", name: "Studio Mac", hostname: "studio", os: "darwin", canSpawn: true, mycoVersion: "v0.24.2"),
         ]
         world.agents = [
             AgentStatus(agent: lead, state: "idle", receiving: "session"),
@@ -140,7 +143,7 @@ public enum Scenario: Sendable {
             // Me and the coordinator: a finished round.
             Message(id: "m1", from: me, to: lead.name, body: "把 iOS 第一版的导航定下来，然后分给大家做。", status: "done", project: project, createdAt: ago(3_000)),
             Message(id: "m2", from: lead.name, to: me, threadId: "m1", replyTo: "m1", type: "reply",
-                    body: "定了：底部三个 Tab（**聊天、项目、成员**）。\n\n我已经把活分下去了：\n\n1. 后端工程师：推送接口的设计\n2. 前端工程师：对话页\n3. 测试：真机清单\n\n有进展我再告诉你。",
+                    body: "定了：底部三个 Tab（**聊天、项目、会话**）。\n\n我已经把活分下去了：\n\n1. 后端工程师：推送接口的设计\n2. 前端工程师：对话页\n3. 测试：真机清单\n\n有进展我再告诉你。",
                     status: "done", project: project, createdAt: ago(2_700), attachments: [sketch1, sketch2, sketch3]),
             // The coordinator's dispatches, in every state.
             Message(id: "d1", from: lead.name, to: backend.name, body: "设计 Hub 的推送接口：设备登记推送令牌、哪些事件要推。\n先出设计，不要直接改。",
@@ -340,6 +343,49 @@ public enum Scenario: Sendable {
                 id: "pgm", from: tester.name, to: me, type: "note",
                 body: "清单做成了一个网页，可以直接勾：\(FakeHub.demoAddress.absoluteString)/pages/pg_checklist\n\n有改动我会再发一版。", status: "done",
                 createdAt: ago(1_050)))
+        }
+        if self == .cards {
+            let deadline = Date.ISO8601FormatStyle().format(ago(-6 * 3_600))
+            world.messages += [
+                Message(id: "goal1", from: me, to: ops.name, body: """
+                    Goal turn 4/16 · gol_demo
+                    READ-ONLY OBJECTIVE: 让 Hub 的磁盘一直留出 20% 以上
+                    DONE WHEN: 连续三天磁盘用量低于 80%
+                    Deadline: \(deadline)
+                    Previous summary: 清掉了旧的构建缓存，用量从 91% 降到 76%
+                    Next step: 给日志加上按天轮转
+                    Advance this goal while respecting the owner's permissions. Before finishing this turn, run myco goal report --id gol_demo --summary <summary> --progressed (or --no-progress).
+                    """, status: "done", createdAt: ago(5_400), updatedAt: ago(4_900)),
+                Message(id: "goal1r", from: ops.name, to: me, threadId: "goal1", replyTo: "goal1", type: "reply",
+                        body: "日志按天轮转加好了，保留 7 天。", status: "done", createdAt: ago(4_900)),
+                Message(id: "goal2", from: ops.name, to: me, type: "note", body: """
+                    Goal gol_demo: achieved
+                    Objective: 让 Hub 的磁盘一直留出 20% 以上
+                    Rounds: 4/16
+                    Progress: 清了缓存、加了日志轮转，三天都在 75% 以下
+                    Next step: 
+                    Reason: 连续三天低于 80%
+                    """, status: "done", createdAt: ago(4_800)),
+                Message(id: "wf1", from: me, to: ops.name, body: """
+                    [工作流「发版检查」· 第 2 步 测试]
+
+                    在 Hub 上跑一遍冒烟测试，把失败的列出来。
+
+                    ---
+                    这是工作流里的一步：只做这一步，不要自己安排下一步，工作流会接着走。
+                    做完照常 myco message reply 回复，第一行写一句话总结。
+                    """, status: "done", createdAt: ago(4_000), updatedAt: ago(3_700)),
+                Message(id: "wf1r", from: ops.name, to: me, threadId: "wf1", replyTo: "wf1", type: "reply",
+                        body: "冒烟测试 23 项全过。", status: "done", createdAt: ago(3_700)),
+                Message(id: "wf2", from: me, to: ops.name, type: "note", body: """
+                    [工作流「发版检查」失败了：发布 超时了]
+                    运行 run_demo
+                    - 构建（studio-mac）：构建好了 v1.4.0
+                    - 测试（vps-codex-90aa）：冒烟测试 23 项全过
+                    - 发布（studio-mac）：超时了
+                    详情：myco workflow run show --id run_demo
+                    """, status: "done", createdAt: ago(3_600)),
+            ]
         }
         if self == .rich {
             let screen = file("f_screen", "首页.png", "image/png", SamplePicture.png(hue: 0.52, width: 750, height: 1000))

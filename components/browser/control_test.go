@@ -695,6 +695,14 @@ func TestNativeChromeControlOperationsAndReplay(t *testing.T) {
 	}
 	defer e.close()
 	diagnose := nativeDiagnostics(t, e)
+	var lookaheads atomic.Uint64
+	trace := e.trace
+	e.trace = func(sid, method string, done bool) {
+		if method == "control:navigation-lookahead" {
+			lookaheads.Add(1)
+		}
+		trace(sid, method, done)
+	}
 	call := func(path string, in any) (int, map[string]any) {
 		t.Helper()
 		raw, _ := json.Marshal(in)
@@ -745,15 +753,30 @@ func TestNativeChromeControlOperationsAndReplay(t *testing.T) {
 		return out
 	}
 	public := find("textbox", "Title")
-	started := time.Now()
-	act("type", map[string]any{"ref": public, "value": "Demo", "timeout_ms": 500})
-	if time.Since(started) >= 500*time.Millisecond {
-		t.Fatal("typing waited for navigation window")
+	// Keep the 500ms request budget, but assert the navigation decision
+	// itself: elapsed HTTP time also includes the snapshot and scheduling.
+	for _, action := range []struct {
+		op     string
+		fields map[string]any
+	}{
+		{"type", map[string]any{"ref": public, "value": "Demo", "timeout_ms": 500}},
+		{"scroll", map[string]any{"dy": 1, "timeout_ms": 500}},
+	} {
+		before := lookaheads.Load()
+		act(action.op, action.fields)
+		if lookaheads.Load() != before {
+			t.Fatal(action.op, "waited for navigation window")
+		}
 	}
-	started = time.Now()
-	act("scroll", map[string]any{"dy": 1, "timeout_ms": 500})
-	if time.Since(started) >= 500*time.Millisecond {
-		t.Fatal("scroll waited for navigation window")
+	e.mu.Lock()
+	browser := e.controls[session].browser
+	e.mu.Unlock()
+	page, err := browser.page()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = page.Context(ctx).Wait(rod.Eval(`()=>document.querySelector('#title').value==='Demo'&&window.scrollY>0`)); err != nil {
+		t.Fatal("type/scroll did not change the fixture", err)
 	}
 	act("press", map[string]any{"ref": public, "key": "End"})
 	act("select", map[string]any{"ref": find("combobox", "Priority"), "value": "high"})

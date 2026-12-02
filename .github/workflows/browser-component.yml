@@ -5,6 +5,11 @@ on:
   pull_request:
     paths: ['components/browser/**', '.github/workflows/browser-component.yml', 'internal/console/pagebridge.js', 'web/scripts/browser-bridge.test.mjs']
   workflow_dispatch:
+    inputs:
+      evidence_repetitions:
+        description: "Native evidence and close/reopen repetitions, without retrying failures"
+        type: string
+        default: "1"
 permissions:
   contents: read
 jobs:
@@ -55,6 +60,34 @@ jobs:
           go test -v -timeout 7m ./... -args -browser-smoke
           go build -trimpath -ldflags='-s -w' -o "../../component-out/myco-browser${suffix}" .
           python scripts/licenses.py ../../component-out/NOTICE-dependencies.txt
+      - name: Repeat native evidence and close/reopen
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.evidence_repetitions != '1'
+        working-directory: components/browser
+        shell: bash
+        env:
+          REPETITIONS: ${{ inputs.evidence_repetitions }}
+          GOMAXPROCS: "2"
+        run: |
+          [[ "$REPETITIONS" =~ ^([1-9]|[1-9][0-9]|100)$ ]]
+          failed=0
+          tests=(TestNativeChromePassiveEvidenceRetainsNestedTargetAndPrivacy TestNativeChromeReplayUsesUnchangedCloseGraph TestNativeChromeReplayCancellationAndPrivateOutput)
+          if [[ "$RUNNER_OS" != Windows ]]; then tests+=(TestBrowserGroupStopsLeaderFirst); fi
+          # Each reported case gets its own repetition cohort and unchanged
+          # case deadline. Never retry a failed case or hide its exit status.
+          for test in "${tests[@]}"; do
+            go test -p 1 -race -v -count="$REPETITIONS" -run "^${test}$" ./... -args -browser-smoke || failed=1
+          done
+          exit "$failed"
+      - name: Repeat native operation readiness
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.evidence_repetitions != '1'
+        working-directory: components/browser
+        shell: bash
+        env:
+          REPETITIONS: ${{ inputs.evidence_repetitions }}
+          GOMAXPROCS: "2"
+        run: |
+          [[ "$REPETITIONS" =~ ^([1-9]|[1-9][0-9]|100)$ ]]
+          go test -p 1 -race -v -count="$REPETITIONS" -run '^TestNativeChromeControlOperationsAndReplay$' ./... -args -browser-smoke
       - name: Package
         shell: bash
         env:

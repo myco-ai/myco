@@ -150,3 +150,23 @@ func TestCompletedResultIsSavedBeforeNetworkDelivery(t *testing.T) {
 		t.Fatal("delivered result not cleared")
 	}
 }
+
+// A harness may retain an idle transport after its last Run returned.
+type closingHarness struct {
+	fakeHarness
+	closed chan struct{}
+}
+
+func (h closingHarness) Close() { close(h.closed) }
+func TestShutdownClosesIdleHarnessTransport(t *testing.T) {
+	h := closingHarness{fakeHarness: fakeHarness{}, closed: make(chan struct{})}
+	r := New(newFakeHub(), h, NewMemorySessions(), nil, Options{Once: true, StatePath: filepath.Join(t.TempDir(), "state.json")}, quiet())
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.closed:
+	default:
+		t.Fatal("runner retained its idle harness transport")
+	}
+}

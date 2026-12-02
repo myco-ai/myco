@@ -13,7 +13,7 @@ import { cn, timeAgo } from "@/lib/utils";
  *  who sent it and when. */
 export type ChatFile = { a: Attachment; msg: string; from: string; at: string };
 /** An app (a page) linked in this chat, with the message it came in. */
-export type ChatApp = { hubId: string; id: string; url: string; msg: string; from: string; at: string };
+export type ChatApp = { hubId: string; id: string; url: string; label?: string; msg: string; from: string; at: string };
 
 /*
  * 文件和应用: everything sent in a chat, in one place. The apps (pages)
@@ -82,7 +82,7 @@ export function ChatFiles({ open, onOpenChange, hubId, items, apps = [], nameOf,
           <div className="cf-apps" data-testid="chat-files-apps">
             {appList.map((a) => (
               <div key={a.id} className="cf-app">
-                <PageCard hubId={a.hubId} id={a.id} url={a.url} />
+                <PageCard hubId={a.hubId} id={a.id} url={a.url} label={a.label} />
                 <div className="cf-file-meta is-app">
                   <button type="button" className="cf-locate" onClick={() => jump(a)} title={L("回到对话里这条消息", "Go to its message in the chat")}>
                     <LocateFixed />{L("在对话中查看", "Show in chat")}

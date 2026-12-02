@@ -436,6 +436,34 @@ public struct HubClient: HubAPI {
         _ = try await call("PUT", "/v1/projects/\(Self.segment(project))/members/\(Self.segment(agent))", body: Data("{}".utf8))
     }
 
+    public func createProject(name: String, title: String, goal: String?) async throws -> Project {
+        struct Request: Encodable {
+            var name: String
+            var title: String
+            var goal: String?
+        }
+        let data = try await call("POST", "/v1/projects", body: HubJSON.encoder().encode(Request(name: name, title: title, goal: goal)))
+        return try Self.decode(Project.self, from: data)
+    }
+
+    public func uploadProjectFile(_ data: Data, name: String, contentType: String, to project: String) async throws {
+        _ = try await call(
+            "PUT", "/v1/projects/\(Self.segment(project))/files/\(Self.segment(name))", body: data,
+            contentType: contentType.isEmpty ? "application/octet-stream" : contentType, timeout: Self.transferTimeout)
+    }
+
+    public func setProjectMember(_ agent: String, in project: String, role: String?) async throws -> Project {
+        struct Request: Encodable { var role: String? }
+        let data = try await call(
+            "PUT", "/v1/projects/\(Self.segment(project))/members/\(Self.segment(agent))", body: HubJSON.encoder().encode(Request(role: role)))
+        return try Self.decode(Project.self, from: data)
+    }
+
+    public func allowSenders(_ senders: [String], to agent: String) async throws {
+        struct Request: Encodable { var allowAdd: [String] }
+        _ = try await call("PUT", "/v1/agents/\(Self.segment(agent))/profile", body: HubJSON.encoder().encode(Request(allowAdd: senders)))
+    }
+
     public func automations() async throws -> [Automation] {
         let envelope: AutomationsEnvelope = try await get("/v1/console/automations", timeout: Self.pollTimeout)
         return envelope.automations

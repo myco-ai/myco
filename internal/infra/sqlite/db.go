@@ -496,7 +496,7 @@ func open(path string, t *Timing) (*sql.DB, error) {
 	// A single writer connection serializes transactions and keeps
 	// ":memory:" databases shared across the pool.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + agentForkSchema + usageSchema + projectInvitationSchema + pageAttachmentSchema + watchSchema + goalSchema + modelProviderSchema); err != nil {
+	if _, err := db.Exec(schema + agentForkSchema + usageSchema + projectInvitationSchema + pageAttachmentSchema + watchSchema + goalSchema + modelProviderSchema + connectSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -574,6 +574,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 			return nil, fmt.Errorf("migrate: %w", err)
 		}
 	}
+	if err := migrateQuotaAccounts(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate quota accounts: %w", err)
+	}
 	if err := migrateMessageCoordination(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
@@ -611,6 +615,14 @@ func open(path string, t *Timing) (*sql.DB, error) {
 	if err := migrateTaskMonitor(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate task monitor: %w", err)
+	}
+	if _, err := db.Exec(mcpSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate MCP: %w", err)
+	}
+	if _, err := db.Exec(identityNamesSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate identity names: %w", err)
 	}
 	if t != nil {
 		t.live.Store(true) // (from here on: the migrations are not timed)
@@ -702,6 +714,9 @@ func isUniqueViolation(err error) bool {
 func internal(err error) error {
 	if err == nil {
 		return nil
+	}
+	if strings.Contains(err.Error(), identityNameConflictMarker) {
+		return domain.IdentityNameConflict()
 	}
 	return domain.Errf(domain.CodeInternal, "storage: %v", err)
 }

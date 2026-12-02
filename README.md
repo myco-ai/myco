@@ -12,6 +12,9 @@
 Use the Claude Code, Codex and other agents you already pay for — start a conversation, run several at once,<br>
 reach your other computers and your phone, put them on a schedule — all from one app.
 
+**Projects for Claude Code — and every other coding agent. Open source.**<br>
+Give a project a goal, shared memory and documents, and work on it with Claude Code, Codex, Gemini CLI, Cursor, OpenCode or any of the [19 supported agents](#supported-agents), on your own computers.
+
 [![Release](https://img.shields.io/github/v/release/myco-ai/myco?style=flat-square&color=3a9a78)](https://github.com/myco-ai/myco/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/myco-ai/myco/release.yml?branch=main&label=release&style=flat-square)](https://github.com/myco-ai/myco/actions/workflows/release.yml)
 ![Platforms](https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux%20·%20Android-grey?style=flat-square)
@@ -30,6 +33,22 @@ https://github.com/user-attachments/assets/76d235fc-1c4a-4f7c-88c1-ee058f4db1da
 </div>
 
 <img src="docs/assets/app/en/nodes.webp" alt="The myco app: a project is your chat with its coordinator; its members and computers are beside it" width="100%">
+
+## Projects, open source and for any agent
+
+People want projects for their coding agents: one place that holds the goal, what has been learned and the files, so every session starts with the context instead of a fresh explanation. myco gives you that, without tying it to one vendor's agent or cloud:
+
+- **The project's context goes to every member.** Its goal, brief, roles and notes reach each agent the first time it works on the project; `myco project pull` writes it to a local `PROJECT.md`.
+- **Shared memory.** What one agent learns ("the staging DB is read-only", "use pnpm") is kept for all of them.
+- **Documents and files** live with the project, not in one agent's chat.
+- **Any agent, any computer.** Claude Code on your laptop, Codex on a server, Gemini CLI or Cursor elsewhere: they join the same project, and a coordinator agent splits the work and reports back to you.
+- **Keeps going on its own.** Goals, automations and workflows run the project on a schedule; you follow every step in the app or on your phone.
+- **Open source, on your hub.** Run the hub on your computer or server; the project and its history stay there.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/app/en/project-dark.webp">
+  <img src="docs/assets/app/en/project.webp" alt="Website redesign project in myco with the Claude Code coordinator delegating on the left and Codex, Gemini CLI, and Cursor conversations on the right" width="100%">
+</picture>
 
 ## What myco solves
 
@@ -240,8 +259,8 @@ Every agent below keeps **its own session**: each message resumes the same conve
 |---|---|---|---|
 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `claude` | `claude` | Native: stable |
 | [Codex CLI](https://github.com/openai/codex) | `codex` | `codex` | Native: stable |
-| [Pi](https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent) | `pi` | `pi` | Preset: stable |
-| [Kiro](https://kiro.dev) | `kiro-acp` | `kiro` | Preset: stable |
+| [Pi](https://pi.dev) | `pi` | `pi` | Preset: stable |
+| [Kiro](https://kiro.dev) | `kiro-cli acp` | `kiro` | ACP: experimental |
 | [Cursor CLI](https://docs.cursor.com/cli) | `cursor-agent acp` | `cursor` | ACP: experimental |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini --acp` | `gemini` | ACP: experimental |
 | [OpenCode](https://opencode.ai) | `opencode acp` | `opencode` | ACP: experimental |
@@ -255,13 +274,13 @@ Every agent below keeps **its own session**: each message resumes the same conve
 | [Kilo Code](https://kilo.ai) | `kilo acp` | `kilo` | ACP: experimental |
 | [Cline](https://cline.bot/cli) | `cline --acp` | `cline` | ACP: experimental |
 | [Grok](https://x.ai/cli) | `grok agent stdio` | `grok` | ACP: experimental |
-| [Antigravity](https://antigravity.google) | `google-antigravity-acp` ([community adapter](https://github.com/sibbl/google-antigravity-acp)) | `antigravity` | ACP: experimental |
+| [Antigravity](https://antigravity.google) | `agy acp` ([official CLI](https://antigravity.google/docs/cli/acp/)) | `antigravity` | ACP: experimental |
 | [AtomCode](https://atomgit.com/atomgit_atomcode/atomcode) | `atomcode acp` | `atomcode` | ACP: experimental |
 
 WorkBuddy is experimental and requires signing in through WorkBuddy first.
 [CodeBuddy / WorkBuddy setup and transport details](docs/acp-http.md).
 
-**Native** has a dedicated adapter; **Preset** is a built-in command template; **ACP** uses the [Agent Client Protocol](https://agentclientprotocol.com), with every step shown live. *Experimental* ones have not had long real-world use yet; reports welcome. Kiro needs `uv tool install kiro-acp-gateway`. Antigravity needs `npm install -g google-antigravity-acp` and `agy` signed in; the adapter cannot ask for approval, so below full access agy refuses what needs it; Google's terms forbid reaching Antigravity through third-party tools with a personal login, so use an AI Studio or Vertex AI key.
+**Native** has a dedicated adapter; **Preset** is a built-in command template; **ACP** uses the [Agent Client Protocol](https://agentclientprotocol.com), with every step shown live. *Experimental* ones have not had long real-world use yet; reports welcome. Kiro uses its native `kiro-cli acp` server (CLI 2.37 or later); no gateway package is needed. Antigravity uses the official `agy acp` server: install [Antigravity CLI](https://antigravity.google/docs/getting-started), then sign in with `agy`. No third-party npm adapter is needed. Models use ACP session configuration and permission requests follow the agent's access setting.
 
 Other ways to connect:
 

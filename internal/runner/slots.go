@@ -27,6 +27,8 @@ type SlotTicket struct {
 	workspace, owner, message string
 	Ready                     chan struct{}
 	granted, ended            bool
+	// queued is immutable after Request returns, unlike granted.
+	queued bool
 }
 
 // SlotOwner namespaces agent names: independent workspaces may reuse them.
@@ -82,6 +84,7 @@ func (p *SlotPool) Request(workspace, owner, message string) *SlotTicket {
 	t := &SlotTicket{pool: p, workspace: WorkspaceKey(workspace), owner: owner, message: message, Ready: make(chan struct{})}
 	p.queue = append(p.queue, t)
 	p.dispatch()
+	t.queued = !t.granted
 	p.changed()
 	return t
 }

@@ -21,6 +21,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/requestid"
+	"github.com/myco-ai/myco/internal/runcontext"
 )
 
 // Error is a structured API or transport error.
@@ -957,6 +958,15 @@ func (c *Client) ReportMachine(ctx context.Context, r api.MachineReport) error {
 
 // ReportRuntime tells the hub the caller's CLI and model.
 func (c *Client) ReportRuntime(ctx context.Context, r api.Runtime) error {
+	if r.Quota != nil && (r.Quota.Shared || !r.Quota.SharedAt.IsZero()) {
+		q := *r.Quota
+		q.Shared = false
+		q.SharedAt = time.Time{}
+		// Effective shared numbers are a read projection, not a new observation.
+		q.At = time.Time{}
+		q.Windows = nil
+		r.Quota = &q
+	}
 	if c.Sealer != nil && c.Sealer.ID != nil {
 		for _, f := range r.Features {
 			if f == "remote_provider" || f == "sealed_spawn" {
@@ -966,17 +976,25 @@ func (c *Client) ReportRuntime(ctx context.Context, r api.Runtime) error {
 		}
 	}
 	var err error
-	for attempt := 0; attempt < 8; attempt++ {
+	for attempt := 0; attempt < 16; attempt++ {
 		err = c.do(ctx, http.MethodPut, "/v1/me/runtime", nil, r, nil)
 		// Older hubs reject unknown JSON fields. Retry only that specific schema
 		// rejection, leaving authentication and other validation failures intact.
 		var apiErr *Error
+		if r.AccountIDHash != "" && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && strings.Contains(apiErr.Message, `unknown field "account_id_hash"`) {
+			r.AccountIDHash = ""
+			continue
+		}
 		if r.Account != "" && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && strings.Contains(apiErr.Message, `unknown field "account"`) {
 			r.Account = ""
 			continue
 		}
+		if r.Quota != nil && r.Quota.ProfileRef != "" && (r.Quota.Provider == "glm" || r.Quota.Provider == "kimi" || r.Quota.Provider == "openrouter") && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && apiErr.Code == "invalid_argument" && apiErr.Message == "invalid quota provider" {
+			r.Quota = nil
+			continue
+		}
 		if r.Quota != nil && r.Quota.ProfileRef != "" && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest {
-			for _, field := range []string{"profile_ref", "machine_id", "source_kind", "status", "checked_at", "error_code", "plan", "duration_sec", "model_scope", "provider"} {
+			for _, field := range []string{"profile_ref", "machine_id", "source_kind", "status", "checked_at", "error_code", "plan", "duration_sec", "model_scope", "provider", "balance"} {
 				if strings.Contains(apiErr.Message, `unknown field "`+field+`"`) {
 					// Do not downgrade private account data to a public legacy runtime.
 					r.Quota = nil
@@ -1418,6 +1436,11 @@ func (c *Client) Perf(ctx context.Context, minutes, limit int) (*api.PerfReport,
 type withRequestID struct{ base http.RoundTripper }
 
 func (t withRequestID) RoundTrip(req *http.Request) (*http.Response, error) {
+	if s := runcontext.FromContext(req.Context()); s != nil {
+		if err := s.Check(); err != nil {
+			return nil, &Error{Code: "run_context_invalid", Status: 403, Message: "runner task context was superseded or ended", Suggestion: "run the command only during its active turn"}
+		}
+	}
 	if req.Header.Get(requestid.Header) == "" {
 		id := requestid.From(req.Context())
 		if id == "" {

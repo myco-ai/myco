@@ -51,6 +51,7 @@ func (c *controlSession) waitEffects(ctx context.Context, p *rod.Page, after uin
 		var clock <-chan time.Time
 		var timer *time.Timer
 		if time.Now().Before(until) {
+			c.browser.trace("control:navigation-lookahead", "", false)
 			timer = time.NewTimer(time.Until(until))
 			clock = timer.C
 		}

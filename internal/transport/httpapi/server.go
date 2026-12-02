@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -30,7 +31,10 @@ import (
 
 // Server is the hub's HTTP adapter.
 type Server struct {
-	taskMonitor *app.TaskMonitorService
+	mcp            *app.MCPService
+	connect        *app.ConnectService
+	connectProxies []netip.Prefix
+	taskMonitor    *app.TaskMonitorService
 
 	forks         *app.ForkService
 	databaseStats func() api.DatabasePoolStats
@@ -198,10 +202,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/me/agent-forks/{id}", s.agent(s.machineForkPlan))
 	s.mux.HandleFunc("POST /v1/me/agent-forks/{id}", s.agent(s.completeAgentFork))
 	m := s.mux
+	s.mcpRoutes(m)
 	s.usageRoutes(m)
 	s.taskMonitorRoutes(m)
 	m.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		h := api.Health{OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
+		h := api.Health{Connect: s.connect != nil, OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
 		if h.PublicURL != "" {
 			h.PublicURL += s.prefix
 		}
@@ -281,6 +286,7 @@ func (s *Server) routes() {
 	s.workflowRoutes(m)
 	s.watchRoutes(m)
 	s.goalRoutes(m)
+	s.connectRoutes(m)
 	s.superagentRoutes(m)
 	s.actionRoutes(m)
 	s.pageRoutes(m)
@@ -1268,6 +1274,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		viewer, v = a, api.Viewer{Kind: "agent", Name: string(a.Name)}
+		// This route authenticates directly rather than through withAgent;
+		// DTO privacy must receive the same caller identity as detail/list.
+		r = r.WithContext(context.WithValue(r.Context(), callerAgentKey{}, a))
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("recent"))
 	if limit <= 0 || limit > 500 {
@@ -1834,6 +1843,10 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if in.CLI == api.MCPCLI || in.MCP != nil {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "use /v1/machines/{id}/mcp for MCP operations"))
+		return
+	}
 	in.EnrollToken, in.ProviderGrant = "", ""
 	if !s.mayOwnMachine(w, r, r.PathValue("id"), "start sessions on") {
 		return
@@ -2046,7 +2059,7 @@ func (s *Server) reportRuntime(w http.ResponseWriter, r *http.Request, a *domain
 		b, _ := json.Marshal(v)
 		slots = string(b)
 	}
-	if err := s.machines.SetRuntime(r.Context(), a, domain.Runtime{MachineHealth: health, Account: in.Account, RunnerInstance: in.RunnerInstance, RestartingUntil: in.RestartingUntil, RunnerSlots: slots, CLI: in.CLI, CLIVersion: in.CLIVersion, Model: in.Model,
+	if err := s.machines.SetRuntime(r.Context(), a, domain.Runtime{MachineHealth: health, Account: in.Account, AccountIDHash: in.AccountIDHash, RunnerInstance: in.RunnerInstance, RestartingUntil: in.RestartingUntil, RunnerSlots: slots, CLI: in.CLI, CLIVersion: in.CLIVersion, Model: in.Model,
 		ModelSource: in.ModelSource, Access: in.Access, Provider: in.Provider, ProviderSource: in.ProviderSource, ProviderHost: in.ProviderHost, Providers: encodeProviderOptions(in.Providers),
 		Effort: in.Effort, EffortSource: in.EffortSource, MaxAccess: in.MaxAccess, Quota: quotaFromAPI(in.Quota),
 		Features: domain.JoinFeatures(in.Features), Away: in.Away, Env: in.Env, Models: domain.EncodeModels(modelsFromAPI(in.Models)), ModelsFrom: modelsFrom(in.ModelsFrom, in.Models), ModelsAt: modelsAt(in.ModelsAt, in.Models), Tools: string(toolJSON)}); err != nil {
@@ -2054,6 +2067,7 @@ func (s *Server) reportRuntime(w http.ResponseWriter, r *http.Request, a *domain
 		return
 	}
 	in.RunnerInstance, in.RestartingUntil, in.Away = a.Runtime.RunnerInstance, a.Runtime.RestartingUntil, a.Runtime.Away
+	in.AccountIDHash = ""
 	in.Account = s.visibleAccount(r, a)
 	in.Quota = s.visibleQuota(r, a)
 	writeJSON(w, http.StatusOK, in)

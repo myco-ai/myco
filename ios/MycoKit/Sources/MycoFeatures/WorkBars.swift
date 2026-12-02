@@ -192,29 +192,55 @@ struct WorkBars: View {
 
 /// Beside the send button: the account's tightest window ("5h 剩 38%"),
 /// grey, amber under 20% left, red under 5%; a tap shows every window.
+/// A sign-in to fix comes first ("需重新登录"), even when numbers shared
+/// from another agent on the account are there: they stay in its menu.
 struct QuotaPill: View {
     let quota: Quota
 
     var body: some View {
-        if QuotaWords.hasNumbers(quota), let worst = QuotaWords.worst(quota) {
+        if QuotaWords.needsAction(quota) {
+            Menu {
+                if QuotaWords.hasNumbers(quota) {
+                    Section(QuotaWords.source(quota)) {
+                        ForEach(QuotaWords.liveWindows(quota), id: \.self) { window in
+                            Text(QuotaWords.label(window) + "：" + QuotaWords.row(window))
+                        }
+                    }
+                }
+                if let note = QuotaWords.sharedNote(quota) { Text(note) }
+                if let status = QuotaWords.status(quota) { Text(status) }
+            } label: {
+                Text(QuotaWords.actionShort(quota))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(MycoColor.amber)
+                    .padding(.horizontal, 8).frame(minHeight: 28)
+                    .background(MycoColor.amberSoft, in: Capsule())
+            }
+            .accessibilityLabel(L("额度：", "Usage: ") + QuotaWords.actionShort(quota))
+            .accessibilityIdentifier("composer.quota")
+        } else if QuotaWords.hasNumbers(quota), let worst = QuotaWords.worst(quota) {
             let level = QuotaWords.level(worst)
+            let stale = QuotaWords.staleNote(quota) != nil
             Menu {
                 Section(QuotaWords.source(quota)) {
-                    ForEach(quota.windows, id: \.self) { window in
+                    ForEach(QuotaWords.liveWindows(quota), id: \.self) { window in
                         Text(QuotaWords.label(window) + "：" + QuotaWords.row(window))
                     }
                 }
-                if let at = quota.at {
-                    Text(L("\(RelativeTime.short(at))取到的数据", "Read \(RelativeTime.short(at))"))
+                if let note = QuotaWords.staleNote(quota) {
+                    Text(note)
+                }
+                if let note = QuotaWords.sharedNote(quota) {
+                    Text(note)
                 }
             } label: {
-                Text(QuotaWords.pill(worst))
+                Text(QuotaWords.pill(worst) + (stale ? " · " + (quota.at.map { RelativeTime.short($0) } ?? "") : ""))
                     .font(.caption.weight(.medium).monospacedDigit())
-                    .foregroundStyle(level == .out ? MycoColor.red : level == .low ? MycoColor.amber : MycoColor.muted)
+                    .foregroundStyle(stale ? MycoColor.muted : level == .out ? MycoColor.red : level == .low ? MycoColor.amber : MycoColor.muted)
                     .padding(.horizontal, 8).frame(minHeight: 28)
-                    .background(level == .ok ? MycoColor.pill : (level == .out ? MycoColor.redSoft : MycoColor.amberSoft), in: Capsule())
+                    .background(stale || level == .ok ? MycoColor.pill : (level == .out ? MycoColor.redSoft : MycoColor.amberSoft), in: Capsule())
             }
-            .accessibilityLabel(L("额度：", "Usage: ") + QuotaWords.pill(worst))
+            .accessibilityLabel(L("额度：", "Usage: ") + QuotaWords.pill(worst) + (QuotaWords.staleNote(quota).map { " · " + $0 } ?? ""))
             .accessibilityIdentifier("composer.quota")
         }
     }
@@ -228,12 +254,12 @@ struct QuotaSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L("来源：", "Source: ") + QuotaWords.source(quota)).font(.footnote).foregroundStyle(MycoColor.muted)
             if QuotaWords.hasNumbers(quota) {
-                ForEach(quota.windows, id: \.self) { window in
+                ForEach(QuotaWords.liveWindows(quota), id: \.self) { window in
                     HStack {
                         Text(QuotaWords.label(window)).font(.subheadline)
                         Spacer()
                         Text(QuotaWords.row(window)).font(.subheadline.monospacedDigit())
-                            .foregroundStyle(QuotaWords.level(window) == .out ? MycoColor.red : QuotaWords.level(window) == .low ? MycoColor.amber : MycoColor.fg2)
+                            .foregroundStyle(QuotaWords.staleNote(quota) != nil ? MycoColor.muted : QuotaWords.level(window) == .out ? MycoColor.red : QuotaWords.level(window) == .low ? MycoColor.amber : MycoColor.fg2)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("member.quota.window")
@@ -241,6 +267,13 @@ struct QuotaSection: View {
             }
             if let status = QuotaWords.status(quota) {
                 Text(status).font(.footnote).foregroundStyle(MycoColor.amber)
+            }
+            if let note = QuotaWords.staleNote(quota) {
+                Text(note).font(.footnote).foregroundStyle(MycoColor.muted)
+            }
+            if let note = QuotaWords.sharedNote(quota) {
+                Text(note).font(.footnote).foregroundStyle(MycoColor.muted)
+                    .accessibilityIdentifier("member.quota.shared")
             }
         }
     }

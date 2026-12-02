@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/myco-ai/myco/internal/api"
+	"github.com/myco-ai/myco/internal/runcontext"
 	"github.com/myco-ai/myco/internal/service"
 )
 
@@ -24,7 +25,7 @@ var restartAfter = 4 * time.Second
 // runner service restarted a few seconds later (detached: the restart
 // stops this process), so everything here runs the new release.
 func (e *env) upgradeThisMachine(ctx context.Context, version string) (api.MachineUpgrade, error) {
-	exe, err := os.Executable()
+	exe, err := runcontext.Executable(e.in.Getenv)
 	if err != nil {
 		return api.MachineUpgrade{}, err
 	}

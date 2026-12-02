@@ -47,7 +47,6 @@ func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 	}
 	root := Root()
 	cmd, values, pos, err := cmdkit.Resolve(root, args)
-	p := &Printer{Format: resolveFormat(values, getenv, tty), Out: stdout, Err: stderr}
 
 	var help cmdkit.HelpRequest
 	if errors.As(err, &help) {
@@ -58,6 +57,7 @@ func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		cmdkit.WriteHelp(stdout, help.Command, footer)
 		return ExitOK
 	}
+	p := &Printer{Format: resolveFormat(values, getenv, tty), Out: stdout, Err: stderr}
 	if err != nil {
 		e := toError(err, cmd.Path())
 		if cmd.Path() == "myco inbox wait" {
@@ -69,6 +69,16 @@ func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 				e.Suggestion += "; " + hint
 			}
 		}
+		p.PrintError(e)
+		return e.Exit
+	}
+	var ok bool
+	ctx, getenv, ok = prepareCLIContext(ctx, cmd, values, getenv, stderr)
+	if !ok {
+		return ExitPermission
+	}
+	if err := resolveContextFlags(ctx, cmd, values, getenv); err != nil {
+		e := toError(err, cmd.Path())
 		p.PrintError(e)
 		return e.Exit
 	}
@@ -239,7 +249,9 @@ func (e *env) agentClient() (*client.Client, error) {
 	}
 	// Why, for what a superagent's owner has to approve.
 	c.Reason = strings.TrimSpace(e.in.Getenv(EnvApprovalReason))
-	c.ParentMessage = strings.TrimSpace(e.in.Getenv("MYCO_MESSAGE_ID"))
+	if !explicitTaskContext(e.in.Ctx) {
+		c.ParentMessage = strings.TrimSpace(e.in.Getenv("MYCO_MESSAGE_ID"))
+	}
 	return e.withSealer(c, e.cfgPath, e.cfg), nil
 }
 
@@ -368,9 +380,7 @@ func (e *env) adminClient() (*client.Client, error) {
 	// decides what it may do as its owner, and holds what needs approval.
 	// Never a person's credential that happens to be on this computer.
 	if e.in.Getenv("MYCO_MESSAGE_ID") != "" && e.in.Getenv(config.EnvAdminToken) == "" && e.in.String("admin-token-file") == "" {
-		if c, err := e.agentClient(); err == nil {
-			return c, nil
-		}
+		return e.agentClient()
 	}
 	hub, tok, err := e.adminCredentials()
 	if err != nil {

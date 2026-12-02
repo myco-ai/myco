@@ -25,7 +25,9 @@ struct RunStateTests {
 
     @Test func quietTooLongIsPossiblyStuck() {
         let elevenMinutes: TimeInterval = 11 * 60
-        #expect(RunState.of(task("acked", quietFor: elevenMinutes), recipient: coder(), now: now) == .maybeStuck(quietSince: now.addingTimeInterval(-elevenMinutes)))
+        let twentyOneMinutes: TimeInterval = 21 * 60
+        #expect(RunState.of(task("acked", quietFor: elevenMinutes), recipient: coder(), now: now) == .working(since: now.addingTimeInterval(-elevenMinutes)))
+        #expect(RunState.of(task("acked", quietFor: twentyOneMinutes), recipient: coder(), now: now) == .maybeStuck(quietSince: now.addingTimeInterval(-twentyOneMinutes)))
         // A node that only receives in its own session gets half an hour.
         guard case .working = RunState.of(task("acked", quietFor: elevenMinutes), recipient: coder(receiving: "session"), now: now) else {
             Issue.record("a session node quiet for 11 minutes is still working")
@@ -47,6 +49,20 @@ struct RunStateTests {
             Issue.record("an acked task on a node that is away may be stuck")
             return
         }
+    }
+
+    @Test func staleTaskFromHubOverridesAWorkingCardButAnOldOverviewDoesNot() {
+        let task = Message(id: "sent", from: "lead", to: "coder", body: "ship it", status: "acked",
+                           createdAt: now.addingTimeInterval(-90), updatedAt: now.addingTimeInterval(-30))
+        let card = ConversationBuilder.handoffs(between: [task], and: "lead")
+        let coder = AgentStatus(agent: Agent(id: "a", name: "coder"), state: "working", staleTasks: [task.id])
+        #expect(card.first?.state == .working)
+        #expect(ConversationBuilder.withStale(card, agent: "lead", status: { $0 == "coder" ? coder : nil }).first?.state == .stale)
+        let fresh = ConversationBuilder.items(me: "me", agent: "coder", messages: [task], status: { _ in coder }, now: now)
+        #expect(fresh.contains { if case .status(.maybeStuck, _) = $0.kind { return true }; return false })
+        let old = ConversationBuilder.items(me: "me", agent: "coder", messages: [task], status: { _ in coder },
+                                            now: now, seenAt: now.addingTimeInterval(-60), statusFresh: false)
+        #expect(!old.contains { if case .status(.maybeStuck, _) = $0.kind { return true }; return false })
     }
 
     @Test func aTaskISToppedIsNotAFailure() {
@@ -564,6 +580,16 @@ struct ConversationBuilderTests {
         #expect(items.map(\.id) == ["t1", "t1.plan", "p3", "t1.status"])
         #expect(items[1].kind == .plan(items: [PlanItem(text: "hub", state: .done), PlanItem(text: "app", state: .doing), PlanItem(text: "docs", state: .todo)], live: true))
         #expect(items[2].kind == .progress(text: "- [x] hub pushed\nnotifications come later", latest: true))
+    }
+
+    @Test func pinnedPlanFollowsPlanUpdatesNotTaskOrder() {
+        let olderTaskNewPlan = ConversationItem(id: "old.plan", at: at(-500),
+            kind: .plan(items: [PlanItem(text: "latest", state: .doing)], live: true), planAt: at(-30))
+        let newerTaskOldPlan = ConversationItem(id: "new.plan", at: at(-100),
+            kind: .plan(items: [PlanItem(text: "older", state: .doing)], live: true), planAt: at(-80))
+        let plans = [olderTaskNewPlan, newerTaskOldPlan]
+        #expect(ConversationModel.latestPlan(in: plans, activeTaskID: nil)?.id == "old.plan")
+        #expect(ConversationModel.latestPlan(in: plans, activeTaskID: "new")?.id == "new.plan")
     }
 
     @Test func aFirstLineIsPlainText() {

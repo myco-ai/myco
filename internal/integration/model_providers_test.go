@@ -35,12 +35,12 @@ import (
 // test to check. It sends nothing anywhere.
 const fakeClaude = `#!/bin/sh
 case " $* " in *" --version "*) echo "2.1.300 (Claude Code)"; exit 0;; esac
-settings=""; model=""; resume=""; prev=""
+settings=""; model=""; resume=""; prev=""; stream=0
 for a in "$@"; do
-  case "$prev" in --settings) settings="$a";; --model) model="$a";; --resume) resume="$a";; esac
+  case "$prev" in --input-format) [ "$a" = stream-json ] && stream=1;; --settings) settings="$a";; --model) model="$a";; --resume) resume="$a";; esac
   prev="$a"
 done
-cat >/dev/null
+respond() {
 base="$ANTHROPIC_BASE_URL"; key="${ANTHROPIC_AUTH_TOKEN:-$ANTHROPIC_API_KEY}"; small=""
 if [ -n "$settings" ]; then
   b=$(sed -n 's/.*"ANTHROPIC_BASE_URL":"\([^"]*\)".*/\1/p' "$settings"); [ -n "$b" ] && base="$b"
@@ -51,6 +51,15 @@ sess="${resume:-cl-sess-$$}"
 printf 'base=%s key=%s model=%s small=%s resume=%s\n' "$base" "$key" "$model" "$small" "$resume" >> "$FAKE_CLAUDE_LOG"
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$sess"
 printf '{"type":"result","subtype":"success","is_error":false,"result":"done via %s","session_id":"%s"}\n' "$base" "$sess"
+}
+if [ "$stream" = 0 ]; then cat >/dev/null; respond; exit; fi
+while IFS= read -r line; do
+ case "$line" in
+ *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"myco-init","response":{}}}';;
+ *'"type":"user"'*) respond;;
+ *'"subtype":"interrupt"'*) exit;;
+ esac
+done
 `
 
 type memSecrets struct {
@@ -366,6 +375,20 @@ func TestModelProviderFromTheMacOntoAnAgentOnWSL(t *testing.T) {
 	if code != 200 || m["agent"] != "wsl-mm" || strings.Contains(string(raw), key1) {
 		t.Fatalf("spawn: %d %s", code, raw)
 	}
+	// Enrollment itself does not run a model; the actual first task must
+	// receive exactly the same sealed provider as all subsequent tasks.
+	if b, _ := os.ReadFile(claudeLog); len(b) != 0 {
+		t.Fatalf("spawn ran a warm-up: %s", b)
+	}
+	sender := h.client(h.register(api.RegisterRequest{Name: "lead"}))
+	initial, err := sender.Send(c, api.SendRequest{To: "wsl-mm", Type: "task", Body: "first real task"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 30*time.Second, func() bool {
+		got, e := sender.GetMessage(c, initial.Message.ID)
+		return e == nil && got.Status == "done"
+	})
 	first := logLines(t, claudeLog)
 	want := "base=" + vendor.URL + "/anthropic key=" + key1 + " model=MiniMax-M2"
 	if len(first) != 1 || !strings.HasPrefix(first[0], want) {
@@ -382,7 +405,6 @@ func TestModelProviderFromTheMacOntoAnAgentOnWSL(t *testing.T) {
 	}
 
 	// A message runs on it, with the same provider.
-	sender := h.client(h.register(api.RegisterRequest{Name: "lead"}))
 	sent, err := sender.Send(c, api.SendRequest{To: "wsl-mm", Type: "task", Body: "say hi"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -457,10 +479,10 @@ func TestModelProviderFromTheMacOntoAnAgentOnWSL(t *testing.T) {
 	if code != 200 || m["agent"] != "wsl-mm2" {
 		t.Fatalf("spawn on an older machine: %d %s", code, raw)
 	}
-	// its first turn (a new session) is the one line since
-	waitUntil(t, 30*time.Second, func() bool { return len(logLines(t, claudeLog)) > before })
-	if runs := logLines(t, claudeLog)[before:]; len(runs) != 1 || strings.Contains(runs[0], vendor.URL) || !strings.Contains(runs[0], "model=MiniMax-M2") || !strings.HasSuffix(runs[0], "resume=") {
-		t.Fatalf("an older machine's first turn got a provider it cannot take: %q", runs)
+	// This simulates the old provider capability, not an old session
+	// initializer: the current runner still defers work until a task arrives.
+	if len(logLines(t, claudeLog)) != before {
+		t.Fatal("a warm-up ran while enrolling the fallback provider agent")
 	}
 	a, err = admin.GetAgent(c, "wsl-mm2")
 	if err != nil || a.RunSettings == nil || a.RunSettings.ProviderEncrypted == nil || a.RunSettings.ProviderRef == nil || a.RunSettings.ProviderRef.KeyVersion != 2 {

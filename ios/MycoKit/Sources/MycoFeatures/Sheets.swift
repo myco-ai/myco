@@ -98,7 +98,7 @@ struct MemberCardSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
             } else {
-                EmptyState(symbol: "person.crop.circle.badge.questionmark", title: L("找不到这个成员", "This member is gone"))
+                EmptyState(symbol: "person.crop.circle.badge.questionmark", title: L("找不到这个会话", "This conversation is gone"))
                     .padding(.top, 60)
             }
         }
@@ -117,19 +117,36 @@ struct MemberCardSheet: View {
 }
 
 /// A titled card of rows.
-struct CardSection<Content: View>: View {
+struct CardSection<Content: View, Trailing: View>: View {
     let title: String
-    @ViewBuilder let content: Content
+    let trailing: Trailing
+    let content: Content
+
+    init(title: String, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.trailing = trailing()
+        self.content = content()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.footnote).foregroundStyle(MycoColor.muted).padding(.leading, 4)
+            HStack {
+                Text(title).font(.footnote).foregroundStyle(MycoColor.muted).padding(.leading, 4)
+                Spacer()
+                trailing
+            }
             VStack(spacing: 0) { content }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
                 .background(MycoColor.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension CardSection where Trailing == EmptyView {
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, trailing: { EmptyView() }, content: content)
     }
 }
 
@@ -160,6 +177,7 @@ struct ProjectInfoScreen: View {
     @Environment(WorkspaceSession.self) private var session
     @Environment(Router.self) private var router
     @Environment(\.openURL) private var openURL
+    @State private var arrange = MemberArrange.load()
 
     var body: some View {
         ScrollView {
@@ -176,11 +194,22 @@ struct ProjectInfoScreen: View {
                             ReplyText(brief).font(.subheadline).padding(.vertical, 10)
                         }
                     }
-                    CardSection(title: L("成员", "Members")) {
-                        // In the project's groups, as on the desktop.
-                        ForEach(Array(session.memberSections(of: project).enumerated()), id: \.offset) { _, section in
-                        if let group = section.group {
+                    let hasCustom = !(project.groups ?? []).isEmpty
+                    CardSection(title: L("会话", "Conversations"), trailing: {
+                        ArrangeMenu(
+                            arrange: $arrange, groups: hasCustom ? [.plain, .state, .custom] : [.plain, .state],
+                            current: arrange.group(hasCustom: hasCustom), all: false)
+                    }) {
+                        // The coordinator on top, then as picked (⇅): one
+                        // list, by state, or in the project's own groups.
+                        ForEach(session.arrangedSections(of: project, arrange: arrange)) { section in
+                        if let state = section.state {
+                            StateHeading(state: state, count: section.members.count)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 6)
+                        } else if let group = section.title {
                             Text(group).font(.caption.weight(.semibold)).foregroundStyle(MycoColor.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.top, 6)
                                 .accessibilityIdentifier("project.group")
                         }
@@ -1076,6 +1105,8 @@ struct VoicePickerScreen: View {
 
 /// Adding an agent from the phone: one sentence to send to any AI session.
 struct AddAgentSheet: View {
+    /// The project it joins, when brought in from one.
+    var project: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(WorkspaceSession.self) private var session
     @State private var copied = false
@@ -1087,19 +1118,23 @@ struct AddAgentSheet: View {
     /// guides agents itself, the steps spelled out for older ones.
     private var sentence: String {
         guard let link else { return "" }
-        let command = "curl -fsSL \(link.joinUrl) | bash"
         if link.agentGuide == true {
+            // (the workspace's guide puts it in the project itself)
+            let command = "curl -fsSL \(link.joinUrl)\(project.map { "/" + $0 } ?? "") | bash"
             return L("加入 myco：在终端运行 \(command) ，再照它最后的输出做完。",
                      "Join myco: run \(command) in a terminal, then do what its last lines say.")
         }
-        return L("加入 myco：在终端运行 \(command) ，然后在你这个会话里运行 myco join --display-name \"你的分工\" --description \"一句话说你负责什么\"，再照它的输出接收消息。",
-                 "Join myco: run \(command) in a terminal, then in this session run myco join --display-name \"your role\" --description \"one line on what you do\", and receive messages as its output says.")
+        let command = "curl -fsSL \(link.joinUrl) | bash"
+        let into = project.map { " --project " + $0 } ?? ""
+        return L("加入 myco：在终端运行 \(command) ，然后在你这个会话里运行 myco join\(into) --display-name \"你的分工\" --description \"一句话说你负责什么\"，再照它的输出接收消息。",
+                 "Join myco: run \(command) in a terminal, then in this session run myco join\(into) --display-name \"your role\" --description \"one line on what you do\", and receive messages as its output says.")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             HStack {
-                Text(L("添加 agent", "Add an agent")).font(.title3.weight(.semibold)).foregroundStyle(MycoColor.fg)
+                Text(project == nil ? L("把云端的 AI 拉进来", "Bring in an AI from the cloud") : L("把云端的 AI 拉进项目", "Bring an AI from the cloud into the project"))
+                    .font(.title3.weight(.semibold)).foregroundStyle(MycoColor.fg)
                 Spacer()
                 Button {
                     dismiss()

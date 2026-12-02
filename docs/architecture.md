@@ -68,7 +68,8 @@ Built-in harnesses (`myco harness list` shows which are installed on this machin
 |---|---|---|
 | `claude` | `claude -p --output-format stream-json --verbose [--resume <id>]` | ✅ |
 | `codex` | `codex exec --json -o <f> [resume <id>] -` | ✅ |
-| `pi`, `kiro` | Presets (JSONL) | ✅ |
+| `pi` | Preset (JSONL) | ✅ |
+| `kiro` | `kiro-cli acp --agent-engine v2` (ACP, experimental) | ✅ |
 | `gemini` | `gemini --acp` (ACP, experimental) | ✅ |
 | `cursor`, `opencode` | `cursor-agent acp`, `opencode acp` (ACP, experimental) | ✅ |
 | `acp` | Any ACP agent: `runner.binary` + `runner.args` | ✅ when it can resume |

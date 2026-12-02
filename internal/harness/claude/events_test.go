@@ -108,3 +108,35 @@ func TestUsageCacheSplitKeepsTraceTotal(t *testing.T) {
 		t.Fatalf("trace/cache semantics %+v", events)
 	}
 }
+
+// A background helper's start and end become task steps; a progress line
+// with nothing new, and system lines that are not about a task, do not.
+func TestTaskEvents(t *testing.T) {
+	lines := []string{
+		`{"type":"system","subtype":"task_started","task_id":"a1","description":"canvas-service changes","task_type":"local_agent","is_backgrounded":true}`,
+		`{"type":"system","subtype":"task_progress","task_id":"a1","description":"canvas-service changes","last_tool_name":"Bash"}`,
+		`{"type":"system","subtype":"task_progress","task_id":"a1","description":"canvas-service changes","summary":"Running the tests"}`,
+		`{"type":"system","subtype":"task_updated","task_id":"a1","patch":{"end_time":1}}`,
+		`{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed","summary":"Done, 12 tests pass"}`,
+		`{"type":"system","subtype":"task_updated","task_id":"b2","patch":{"status":"killed","description":"dev server"}}`,
+		`{"type":"system","subtype":"init","session_id":"s"}`,
+	}
+	var got []harness.Event
+	for _, l := range lines {
+		got = append(got, lineEvents([]byte(l))...)
+	}
+	want := []harness.Event{
+		{Kind: "task", ID: "a1", Tool: "local_agent", Input: "canvas-service changes", Status: "running"},
+		{Kind: "task", ID: "a1", Input: "canvas-service changes", Status: "running", Output: "Running the tests"},
+		{Kind: "task", ID: "a1", Status: "completed", Output: "Done, 12 tests pass"},
+		{Kind: "task", ID: "b2", Input: "dev server", Status: "stopped"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d events: %+v", len(got), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("event %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}

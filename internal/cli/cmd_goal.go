@@ -131,13 +131,16 @@ func goalCommands() *Command {
 		g, err := c.UpdateGoal(e.in.Ctx, e.in.String("id"), in, e.in.Bool("dry-run"))
 		return goalPrint(e, g, err)
 	})})
-	root.Add(&Command{Name: "report", Summary: "Report this goal turn before replying to its wake task", Mutating: true, Flags: []Flag{id, {Name: "message", Kind: String, Help: "Round task id (default MYCO_MESSAGE_ID)"}, {Name: "summary", Kind: String, Required: true, Help: "Progress summary, up to 4000 characters"}, {Name: "next", Kind: String, Help: "Next step"}, {Name: "progressed", Kind: Bool, Help: "Made progress"}, {Name: "no-progress", Kind: Bool, Help: "Made no progress"}, {Name: "blocked", Kind: Bool, Help: "Pause and ask the creator for help"}, {Name: "achieved", Kind: Bool, Help: "Goal achieved"}, {Name: "abandoned", Kind: Bool, Help: "Goal cannot be achieved"}, {Name: "reason", Kind: String, Help: "Required for achieved or abandoned"}}, Run: handler(func(e *env) error {
+	root.Add(&Command{Name: "report", Summary: "Report this goal turn before replying to its wake task", Mutating: true, Flags: []Flag{id, {Name: "message", Kind: String, Env: "MYCO_MESSAGE_ID", Help: "Round task id (defaults to the current runner task)"}, {Name: "summary", Kind: String, Required: true, Help: "Progress summary, up to 4000 characters"}, {Name: "next", Kind: String, Help: "Next step"}, {Name: "progressed", Kind: Bool, Help: "Made progress"}, {Name: "no-progress", Kind: Bool, Help: "Made no progress"}, {Name: "blocked", Kind: Bool, Help: "Pause and ask the creator for help"}, {Name: "achieved", Kind: Bool, Help: "Goal achieved"}, {Name: "abandoned", Kind: Bool, Help: "Goal cannot be achieved"}, {Name: "reason", Kind: String, Help: "Required for achieved or abandoned"}}, Run: handler(func(e *env) error {
 		if e.in.Bool("progressed") == e.in.Bool("no-progress") {
 			return errorf("invalid_argument", ExitUsage, "choose --progressed or --no-progress", "one progress outcome is required")
 		}
 		m := e.in.String("message")
 		if m == "" {
 			m = e.in.Getenv("MYCO_MESSAGE_ID")
+		}
+		if err := checkBoundTask(e, m); err != nil {
+			return err
 		}
 		if m == "" {
 			return errorf("invalid_argument", ExitUsage, "supply --message <round-task-id> outside a runner turn", "no goal round message")

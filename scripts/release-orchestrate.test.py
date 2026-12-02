@@ -45,6 +45,13 @@ def plan():
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_new_plan_cannot_choose_a_workflow_without_required_android_asset(self):
+        for text,expected in [('# actions-release-v1',False),('# android-release-v1:',False),
+                              ('# actions-release-v1\n# android-release-v1:',True)]:
+            with patch.object(o,'git',return_value=text) as git:
+                self.assertEqual(o.compatible(A),expected)
+                git.assert_called_once_with('show',A+':.github/workflows/release.yml')
+
     def test_dry_run_makes_no_api_mutations(self):
         api=Fake()
         with patch.object(o,'metadata',return_value=B):

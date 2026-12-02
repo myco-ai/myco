@@ -114,8 +114,9 @@ struct ProjectScreen: View {
                     }
                 } else {
                     EmptyState(
-                        face: .mushroom(MushroomLook(seed: name)), title: L("项目建好了，拉几个 agent 进来吧", "The project is ready. Bring some agents in."),
-                        buttonTitle: L("添加 agent", "Add an agent")) { router.sheet = .addAgent }
+                        face: .mushroom(MushroomLook(seed: name)), title: L("项目建好了，拉几个会话进来吧", "The project is ready. Bring some conversations in."),
+                        note: L("第一个加入的会话来协调这个项目。", "The first conversation in leads the project."),
+                        buttonTitle: L("添加会话", "Add conversations")) { router.sheet = .addToProject(name) }
                 }
             } else if session.loadedAt != nil {
                 EmptyState(symbol: "questionmark.folder", title: L("找不到这个项目", "This project is gone"))
@@ -134,6 +135,8 @@ struct ProjectScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button(L("添加会话", "Add conversations"), systemImage: "person.badge.plus") { router.sheet = .addToProject(name) }
+                    Button(L("在项目里新建会话", "New conversation in the project"), systemImage: "plus.bubble") { router.push(.draft(project: name)) }
                     Button(L("项目资料", "About this project"), systemImage: "doc.text") { router.push(.projectInfo(name)) }
                     Button(L("给项目加一台电脑", "Add a computer to the project"), systemImage: "desktopcomputer") {
                         router.sheet = .addComputer(project: name)
@@ -920,7 +923,7 @@ struct ConversationBody: View {
         }
     }
 
-    private static func dismissKeyboard() {
+    static func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
@@ -964,6 +967,11 @@ struct ConversationBody: View {
             // Another session answers from here on: a line, not a message.
             TimeBreak(Self.timeText(item.at) + " · " + text)
                 .accessibilityIdentifier("conversation.handover")
+        case .mine(let text, _, _) where SystemMessageCard.isOne(text):
+            // A goal's round or a workflow's step, sent in my name: the
+            // workspace's, not my words. A card, in the app's language.
+            SystemMessageCard(text: text)
+                .contextMenu { copyButton(text) }
         case .mine(let text, let steer, let by):
             // A colleague's task carries their name; mine needs none.
             VStack(alignment: .trailing, spacing: Space.s) {
@@ -1007,6 +1015,10 @@ struct ConversationBody: View {
                         .accessibilityIdentifier("message.receipt")
                 }
             }
+        case .reply(let text, _, _) where SystemMessageCard.isOne(text):
+            // How a goal ended (the agent's goal tells me): a card.
+            SystemMessageCard(text: text)
+                .contextMenu { copyButton(text) }
         case .reply(let text, let taskID, let to):
             VStack(alignment: .leading, spacing: Space.s) {
                 // Not right under what it answers: which one, quoted on top.
@@ -1117,6 +1129,8 @@ struct ConversationBody: View {
         case .note: return L("备注", "Note")
         case .queued: return L("排队中", "Queued")
         case .working: return L("在做", "Working")
+        case .waiting: return L("等着", "Waiting")
+        case .stale: return L("没动静", "No activity")
         case .failed: return L("没做成", "Didn't work")
         case .done: return handoff.outgoing ? L("交回了", "Handed back") : L("做完了", "Done")
         }
@@ -1125,8 +1139,9 @@ struct ConversationBody: View {
     static func tone(of handoff: Handoff) -> StatusTone {
         switch handoff.state {
         case .working: return .working
+        case .stale: return .attention
         case .failed: return .failed
-        case .queued: return .away
+        case .queued, .waiting: return .away
         case .done, .note: return .idle
         }
     }
@@ -1531,7 +1546,7 @@ struct ProcessView: View {
 }
 
 /// The camera, to take one photo and hand it over.
-private struct CameraPicker: UIViewControllerRepresentable {
+struct CameraPicker: UIViewControllerRepresentable {
     let onImage: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 

@@ -30,7 +30,7 @@ type Tunnel interface {
 
 // Options selects and configures a tunnel.
 type Options struct {
-	// Kind is "cloudflare" or "tailscale".
+	// Kind is "connect", "cloudflare", or "tailscale".
 	Kind string
 	// Hostname (Cloudflare): a hostname in a zone on your Cloudflare
 	// account, e.g. hub.example.com. Empty = a quick tunnel with a random
@@ -44,7 +44,7 @@ type Options struct {
 }
 
 // Kinds lists the supported tunnels.
-var Kinds = []string{"cloudflare", "tailscale"}
+var Kinds = []string{"cloudflare", "tailscale", "connect"}
 
 // New builds the tunnel named by o.Kind.
 func New(o Options) (Tunnel, error) {
@@ -57,6 +57,8 @@ func New(o Options) (Tunnel, error) {
 			o.Name = "myco"
 		}
 		return &Cloudflare{o: o}, nil
+	case "connect":
+		return &Connect{o: o}, nil
 	case "tailscale":
 		return &Tailscale{o: o}, nil
 	}

@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,12 +43,18 @@ import (
 
 // Options configures the hub.
 type Options struct {
-	Addr         string
-	DBPath       string
-	AdminToken   string
-	Policy       app.MessagePolicy
-	OnlineWindow time.Duration
-	Dispatch     app.DispatchPolicy
+	ConnectProvider domain.ConnectProvider
+	ConnectDomain   string
+	ConnectProxies  []netip.Prefix
+	Addr            string
+	DBPath          string
+	AdminToken      string
+	Policy          app.MessagePolicy
+	OnlineWindow    time.Duration
+	// Clock overrides service time for deterministic in-process harnesses.
+	// Production callers leave it nil to use the system clock.
+	Clock    app.Clock
+	Dispatch app.DispatchPolicy
 	// FilesDir stores attachment contents (default: <db dir>/files).
 	FilesDir string
 	// Files bounds uploads (zero value: DefaultFilePolicy).
@@ -109,6 +116,7 @@ const WorkflowTick = app.WorkflowTick
 
 // Hub is an assembled hub: the HTTP handler plus background workers.
 type Hub struct {
+	Connect     *app.ConnectService
 	TaskMonitor *app.TaskMonitorService
 
 	Forks           *app.ForkService
@@ -167,7 +175,11 @@ func Build(o Options) (*Hub, error) {
 	// react to others (notices) without their code calling them.
 	bus := app.NewEventBus()
 	msgRepo := app.ObserveMessages(sqlite.NewMessageRepo(db), bus)
-	ids, clock := security.IDs{}, app.SystemClock{}
+	ids := security.IDs{}
+	var clock app.Clock = o.Clock
+	if clock == nil {
+		clock = app.SystemClock{}
+	}
 	wakers := DefaultWakers()
 	agents := app.NewAgentService(agentsRepo, security.Tokens{}, ids, clock, o.OnlineWindow, wakers)
 	agents.SetAvatarStore(agentsRepo)
@@ -250,6 +262,7 @@ func Build(o Options) (*Hub, error) {
 	// owns everything already there.
 	audit := app.NewAuditService(sqlite.NewAuditRepo(db), ids, clock, o.Log)
 	members := app.NewMemberService(sqlite.NewMemberRepo(db), consoleSvc, audit, ids, clock)
+	sqlite.WarnIdentityNameCollisions(context.Background(), db, o.Log)
 	if _, err := members.Bootstrap(context.Background(), o.Log); err != nil {
 		db.Close()
 		return nil, err
@@ -287,6 +300,7 @@ func Build(o Options) (*Hub, error) {
 		return err == nil && m != nil
 	})
 	srv.SetProjects(projectSvc)
+	srv.SetMCP(app.NewMCPService(sqlite.NewMCPRepo(db), projectSvc))
 	taskMonitor := app.NewTaskMonitorService(sqlite.NewTaskMonitorRepo(db), projectSvc, messages, bus, ids, clock, agents.OnlineWindow())
 	srv.SetTaskMonitor(taskMonitor)
 	projectInvites := app.NewProjectInvitationService(sqlite.NewProjectInvitationRepo(db), projectSvc, sqlite.NewMemberRepo(db), superagents, enroll, audit, ids, clock)
@@ -346,6 +360,17 @@ func Build(o Options) (*Hub, error) {
 	srv.SetWatches(watches)
 	goals := app.NewGoalService(sqlite.NewGoalRepo(db), agentsRepo, messages, projectSvc, audit, bus, ids, clock)
 	srv.SetGoals(goals)
+	var connect *app.ConnectService
+	if o.ConnectProvider != nil && o.PathPrefix == "" {
+		var err error
+		connect, err = app.NewConnectService(sqlite.NewConnectRepo(db), o.ConnectProvider, sqlite.NewMemberRepo(db), clock, app.ConnectOptions{Domain: o.ConnectDomain, Log: o.Log})
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		srv.SetConnect(connect, o.ConnectProxies)
+	}
+
 	overview.SetGoals(sqlite.NewGoalRepo(db))
 	// Notices: what each person should hear about. Sources read the
 	// features' events; sinks (a push relay, chat apps) are added here.
@@ -435,7 +460,7 @@ func Build(o Options) (*Hub, error) {
 		return nil, fmt.Errorf("open private browser screenshots: %w", err)
 	}
 	actionSvc.SetBrowserScreenshots(screenshots)
-	h := &Hub{TaskMonitor: taskMonitor, Forks: forkSvc, PageAttachments: pageAttachments, Actions: actionSvc, Handler: srv, Server: srv, Dispatcher: dispatcher, Files: files, Traces: traces, Automations: automations, Workflows: workflows, Watches: watches, Goals: goals,
+	h := &Hub{Connect: connect, TaskMonitor: taskMonitor, Forks: forkSvc, PageAttachments: pageAttachments, Actions: actionSvc, Handler: srv, Server: srv, Dispatcher: dispatcher, Files: files, Traces: traces, Automations: automations, Workflows: workflows, Watches: watches, Goals: goals,
 		browserScreenshotsPath: screenshotPath, Close: func() error { return errors.Join(screenshots.Close(), db.Close()) }, SetPublicURL: srv.SetPublicURL, SetLAN: srv.SetLAN}
 	if bk != nil {
 		// The first a few minutes after start, spread so that the
@@ -475,6 +500,9 @@ func Run(ctx context.Context, o Options) error {
 	go hub.TaskMonitor.Run(ctx)
 	go hub.Watches.Run(ctx)
 	go hub.Goals.Run(ctx)
+	if hub.Connect != nil {
+		go hub.Connect.Run(ctx)
+	}
 	go hub.Forks.Run(ctx)
 	if hub.RunBackups != nil {
 		go hub.RunBackups(ctx)

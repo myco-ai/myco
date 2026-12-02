@@ -225,10 +225,12 @@ func LoginShellPath() string {
 func (l *Local) agentDirs() []string {
 	h := l.Home
 	dirs := []string{
+		filepath.Join(h, ".opencode", "bin"), filepath.Join(h, ".cursor", "bin"),
 		filepath.Join(h, ".claude", "local"), filepath.Join(h, ".npm-global", "bin"),
 		filepath.Join(h, ".volta", "bin"), filepath.Join(h, ".bun", "bin"),
 		filepath.Join(h, ".asdf", "shims"), filepath.Join(h, ".local", "share", "mise", "shims"),
 		filepath.Join(h, "Library", "pnpm"),
+		filepath.Join(h, "AppData", "Local", "agy", "bin"),
 	}
 	if nodes, _ := filepath.Glob(filepath.Join(h, ".nvm", "versions", "node", "*", "bin")); len(nodes) > 0 {
 		sort.Strings(nodes)
@@ -628,9 +630,9 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch in.Tunnel {
-	case "cloudflare", "tailscale", "none":
+	case "cloudflare", "tailscale", "none", "connect":
 	default:
-		writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "tunnel must be cloudflare, tailscale or none"})
+		writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "tunnel must be connect, cloudflare, tailscale or none"})
 		return
 	}
 	in.Hostname = strings.TrimSpace(in.Hostname)
@@ -655,7 +657,7 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 	}
 	// The temporary Cloudflare address needs only cloudflared: get it now
 	// rather than send the person off to install it.
-	if in.Tunnel == "cloudflare" && l.cloudflaredPath() == "" {
+	if (in.Tunnel == "cloudflare" || in.Tunnel == "connect") && l.cloudflaredPath() == "" {
 		ensure := l.EnsureTool
 		if ensure == nil {
 			ensure = l.EnsureCloudflared

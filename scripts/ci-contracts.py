@@ -4,6 +4,7 @@ import argparse
 from collections import deque
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -16,19 +17,36 @@ SUITES = {
 }
 
 
-def verify(events, expected, code):
+def verify(events, expected, code, repetitions=1):
+    if not 1 <= repetitions <= 100:
+        raise ValueError("Invalid repetition count")
     results = {}
+    counts = {name: 0 for name in expected}
     for event in events:
         name, action = event.get("Test"), event.get("Action")
         if name in expected and action in ("pass", "fail", "skip"):
-            if name in results:
+            if action != "pass":
+                raise ValueError("Contract fixture did not pass: " + name)
+            counts[name] += 1
+            if counts[name] > repetitions:
                 raise ValueError("Duplicate contract outcome: " + name)
             results[name] = action
         if action == "fail":
             raise ValueError("Contract fixture failed: " + (name or event.get("Package", "unknown")))
-    if code or set(results) != set(expected) or any(v != "pass" for v in results.values()):
+    if code or set(results) != set(expected) or any(v != "pass" for v in results.values()) or any(n != repetitions for n in counts.values()):
         raise ValueError("Contract fixtures must all execute and pass, with no skips: " + json.dumps(results))
     return results
+
+
+def verify_repeat_workflow(workflow):
+    """Keep optional manual repetitions disabled when reusable CI omits the input."""
+    job = re.search(r"^  integration-repeat:\n(.*?)(?=^  [\w-]+:|\Z)", workflow, re.M | re.S)
+    condition = re.search(r"^    if: (.+)$", job.group(1), re.M) if job else None
+    expected = "github.event_name == 'workflow_dispatch' && (inputs.flake_repetitions || '1') != '1'"
+    if not condition or condition.group(1).strip() != expected:
+        raise ValueError("Optional integration repetitions must treat an absent input as disabled (1)")
+    if "REPETITIONS: ${{ inputs.flake_repetitions || '1' }}" not in job.group(1):
+        raise ValueError("Integration repetition execution must use the same default count (1)")
 
 
 def clean_env():
@@ -40,8 +58,10 @@ def main():
     parser.add_argument("--image", required=True)
     parser.add_argument("--playwright-prefix", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--repeat", type=int, default=1, choices=range(1, 101), metavar="1..100")
     args = parser.parse_args()
     root = Path.cwd().resolve()
+    verify_repeat_workflow((Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text())
     apps = Path(os.environ["APPS_TEST_ROOT"]).resolve()
     prefix = args.playwright_prefix.resolve()
     args.out = args.out.resolve()
@@ -70,7 +90,7 @@ def main():
         execution = [str(executable)] if package == "internal/sshcap" else [
             *docker, "--workdir", str(root / package), args.image, str(executable)]
         command = ["go", "tool", "test2json", "-p", module + "/" + package, "-t", *execution,
-                   "-test.v=test2json", "-test.count=1", "-test.timeout=10m", "-test.run=^(" + "|".join(expected) + ")$"]
+                   "-test.v=test2json", f"-test.count={args.repeat}", "-test.timeout=10m", "-test.run=^(" + "|".join(expected) + ")$"]
         path = args.out / (package.replace("/", "-") + ".jsonl")
         tail = deque(maxlen=20)
         process = subprocess.Popen(command, env=env, cwd=root / package, stdout=subprocess.PIPE, text=True)
@@ -85,14 +105,15 @@ def main():
                     pass  # The final verifier below fails malformed output.
         code = process.wait()
         try:
-            results = verify([json.loads(line) for line in path.read_text().splitlines()], expected, code)
+            results = verify([json.loads(line) for line in path.read_text().splitlines()], expected, code, args.repeat)
         except (ValueError, json.JSONDecodeError):
             print("\n".join(tail), file=sys.stderr)
             raise
         all_results.update(results)
         print(package + ": " + ", ".join(results), flush=True)
     (args.out / "results.json").write_text(json.dumps(all_results, indent=2) + "\n")
-    print(f"All {len(all_results)} native/application contract fixtures executed and passed; no apt or browser download.")
+    (args.out / "repetitions.json").write_text(json.dumps({"repetitions": args.repeat, "passed": {name: args.repeat for name in all_results}}, indent=2) + "\n")
+    print(f"All {len(all_results)} native/application contract fixtures executed and passed {args.repeat} time(s); no apt or browser download.")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
             stream.write("## Native/application contracts\n\n" + "\n".join("- PASS `" + name + "`" for name in all_results) + "\n")

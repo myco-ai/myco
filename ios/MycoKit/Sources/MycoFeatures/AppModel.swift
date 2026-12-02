@@ -816,6 +816,10 @@ struct RootView: View {
             case .workspace: WorkspaceSheet()
             case .memberCard(let name): MemberCardSheet(name: name)
             case .addAgent: AddAgentSheet()
+            case .invite(let project): AddAgentSheet(project: project)
+            case .newProject: NewProjectSheet()
+            case .addToProject(let project): AddToProjectSheet(project: project)
+            case .importSession(let project): ImportSessionSheet(project: project)
             case .addComputer(let project): AddComputerSheet(project: project)
             case .superagent: SuperagentSetupSheet()
             case .superagentChat(let name):
@@ -1000,6 +1004,7 @@ extension View {
                 case .workflows: WorkflowsScreen()
                 case .workflow(let id): WorkflowScreen(id: id)
                 case .workflowRun(let id): WorkflowRunScreen(id: id)
+                case .draft(let project): DraftConversationScreen(project: project)
                 }
             }
             // A pushed page takes the whole screen: no tab bar under its input.

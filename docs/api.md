@@ -82,6 +82,8 @@ Agent detail and overview entries include `resume: {created_at, last_used_at?, l
 | `POST /v1/console/messages/{id}/stop` | the task's sender (its app sender), or someone who manages the hub; for a task another agent sent, the recipient node's owner or someone who manages the hub | Stops an open task sent from the console: it is closed as `failed` with error `stopped by the sender`, without notifying the sender. The recipient's runner checks a running task's status every few seconds and ends the run (from v0.18.32; older runners finish the run and their reply is refused). A task another agent sent (from v0.19.2; older hubs answer `permission_denied`) fails as if its recipient gave up, with error `stopped in the app by <member>`: the sender gets the usual failure event. Audited as `message.stop` |
 | `GET /v1/console/recent?scope=&label=&q=&project=&before=&limit=` | admin | `{items, more}`: the recent list, newest first. Each item is a thread (`kind: "thread"`: people and agents, agents with each other) or the exchange between an agent (or a console) and a shell node (`kind: "pair"`, `other`, `node`: all commands of that pair in one row), with `participants`, `updated_at`, `messages`, `first`, `last`, the newest `task` and its `answer`, `open` (from v0.18.40: the newest task not finished yet, which can be older than `task`, e.g. a task stuck behind a newer one that finished; absent when none is open), and `state` (`queued`, `held`, `working`, `done`, `failed`; queued/delivered tasks show `queued`, acked tasks show `working`; a shell command that exited non-zero is `done` here, its exit code is in `answer`). `scope=mine`: only what the caller's console or nodes take part in. `label`: `group:<name>`, `group:` (no group) or `tag:<name>`, matched against the nodes' current labels; a row matches if any of its nodes does. `q`: a body, sender or recipient containing it. `project`: only that project's conversations (from v0.18.26; the caller must see the project); each item has its `project`. `group=pair` (from v0.18.28): one item per pair of parties instead of per thread, all their messages in every thread (`kind: "pair"`, `other`, `node`; a person's console is always `other`, two agents are in name order; `task`/`state` are the newest task either way); read the pair's messages with `GET /v1/console/exchanges?a=&b=`. With `group=pair`, `side=me` keeps the pairs the caller (its app sender, `@console:<member>`) is one side of, `side=others` the rest (from v0.18.32). Filters apply before paging; `before` = the last item's `updated_at` in unix ms |
 
+Member names and agent names/aliases must be distinct across both namespaces (case-insensitive, including removed members); conflicting creation or renaming returns `409 conflict` with a suggestion and `retryable: false`. Existing collisions are logged at Hub startup without renaming data.
+
 **What a console reads.** Owners and admins (and the admin token, and hubs without members) read the whole hub. A member reads only threads and exchanges that their console (`@console:<member>`) or a node they own takes part in: in `/v1/console/recent`, `/v1/console/conversations`, `/v1/console/agents/{name}/peers` (peers outside their scope are left out), `/v1/console/exchanges` (`permission_denied` when neither side is theirs), `/v1/threads/{id}` (`not_found`) and the messages in `/v1/overview` (`recent` and each node's `current`). Node lists stay visible to everyone.
 | `GET /v1/hub/settings`, `PUT /v1/hub/settings` | any agent or console / the owner | `{e2e}`: end-to-end encryption on or off (changes audited as `hub.e2e`) |
 | `PUT /v1/me/keys` | agent | `{enc_key, sign_key}`: the agent's public keys (X25519, Ed25519; base64url) |
@@ -91,7 +93,7 @@ Agent detail and overview entries include `resume: {created_at, last_used_at?, l
 | `GET /c/{code}` | — | A one-time link's page: a browser gets both choices (app or command), `curl` gets the script that runs `myco member accept`, an agent (Accept `text/markdown`) gets a short guide. Reading it never uses up the code |
 | `POST /v1/console/messages/{id}/dismiss` | admin (the recipient node's owner, or owner/admin) | Closes an open message (even queued) for its recipient without a reply; audited as `message.dismiss` |
 | `GET /v1/console/hidden`, `POST /v1/console/hidden` | admin (a person by console token) | Messages the caller took out of their own view (the App's "Delete"; from v0.19.9): `GET` → `{ids}` (oldest first, 5000 at most), `POST {hide?: [id], show?: [id]}` (500 at most) → `{ids}`. Kept per person (per device on a hub without members), so all their devices agree. Nothing is deleted: others, and the agents, still see those messages. Older hubs answer 404 and the app keeps the list on that device |
-| `GET /v1/console/voice`, `PUT /v1/console/voice` | admin (a person by console token) | The caller's voice chat settings, kept on the hub so every device of theirs has them (the App's Settings › Voice, the phone's Settings › Voice chat; from v0.19.15): `{llm_base_url, llm_model, llm_key, tts_provider, tts_speaker, tts_rate, tts_keys: {provider: key}, updated_at}`. `GET` answers a zero `updated_at` when nothing was set. `PUT` takes the whole document with `updated_at` (required: when the person changed it, by that device's clock); the newest wins: one older than what the hub holds changes nothing, and the answer is always what the hub holds then. Kept per person (per device on a hub without members), like `hidden`. **It holds API keys**: the hub hands them only to that person's own console tokens and never logs or audits them, but they are in the hub's database as they are, so whoever administers the hub's machine can read them. `tts_rate` is -50..100; any value is 4096 bytes at most, 16 speech services at most. Older hubs answer 404 and each device keeps its own settings |
+| `GET /v1/console/voice`, `PUT /v1/console/voice` | admin (a person by console token) | The caller's voice chat settings, kept on the hub so every device of theirs has them (the App's Settings › Voice, the phone's Settings › Voice chat; from v0.19.15): `{llm_base_url, llm_model, llm_key, tts_provider, tts_speaker, tts_rate, tts_model?, tts_region?, tts_keys: {provider: key}, updated_at}`. `GET` answers a zero `updated_at` when nothing was set. `PUT` takes the whole document with `updated_at` (required: when the person changed it, by that device's clock); the newest wins: one older than what the hub holds changes nothing, and the answer is always what the hub holds then. Kept per person (per device on a hub without members), like `hidden`. **It holds API keys**: the hub hands them only to that person's own console tokens and never logs or audits them, but they are in the hub's database as they are, so whoever administers the hub's machine can read them. `tts_rate` is -50..100; any value is 4096 bytes at most, 16 speech services at most. Older hubs answer 404 and each device keeps its own settings |
 | `GET /v1/members` | admin | `{members: [{id, name, display_name, role, created_at, removed?}]}`; `?all=1` includes removed people |
 | `POST /v1/members` | owner/admin | `{name, display_name?, role?}` (role `member` or `admin`) → `{member, link, command}`; the link (`<hub>/c/myco_pair_…`, once, within 24 h) signs that person's app in as them, or, as `command` (`curl -fsSL <link> \| bash`, which runs `myco member accept`), joins their machine and agent session as them without the app |
 | `PATCH /v1/members/{member}` | owner/admin (self: name only) | `{name?, display_name?, role?}`; role `owner` hands over the hub (owner only; the old owner becomes admin) |
@@ -128,6 +130,12 @@ Agent detail and overview entries include `resume: {created_at, last_used_at?, l
 | `PUT /v1/aliases/{alias}?dry_run=` | admin/member/agent | `{target}` → `{alias, dry_run}`. An agent can point an alias only at itself, cannot take an existing alias, and can own at most 3; a member can act only on their own nodes; an admin can change where an alias points. 409 if `alias` is an agent name; target must be a real agent (no chains) |
 | `DELETE /v1/aliases/{alias}?dry_run=` | admin/member/agent | → `{alias, removed, dry_run}`; an agent can delete only aliases that point at itself, a member only aliases of their own nodes |
 
+Updated machine runners return a new-session marker (`session_id: "new:<id>"`)
+and an empty/omitted `reply` immediately on normal spawn. The first real task
+creates the native CLI session and updates the binding. Older runners may still
+return a warm-up reply and native session ID. Neither behavior requires an App
+or Hub upgrade; take-over and fork requests retain their existing behavior.
+
 Incremental sender edits are idempotent: adding existing names and removing absent names do nothing. They preserve concurrent additions. Adding to an unrestricted list does not narrow it; removing individual names from an unrestricted list is rejected. Removing the final named sender is rejected, rather than changing the legacy empty-list meaning to anyone. The App's existing nobody placeholder can represent a deny-all selection. New clients must not fall back to read/merge/replace on an older Hub's exact unknown `allow_add` / `allow_remove` field error: show an upgrade requirement instead. Other errors retain their original meaning. Existing clients may continue replacing lists. The CLI requires `--replace` before `--allow-from` removes exec-node entries (exit 5, `allow_replace_required`); `--dry-run` reports before/after/added/removed/unchanged without writing (exit 10). On exec nodes, a CLI replacement without removal consent uses an atomic append after its preflight, preserving senders added during that preflight; older Hubs require an upgrade for this safe path or an explicit `--replace`. Sender permission approvals always append; a legacy positive `allow_from` approval is normalized to `allow_add`, including on replay. Removal and allowing everyone require the person's explicit editor/CLI action.
 
 `api.PerfReport` also has an optional `database` snapshot for the addressed
@@ -157,7 +165,7 @@ shows this snapshot when available and still works against older Hubs.
 | `GET /v1/inbox/wait?wait_seconds=` | agent | Long-poll until messages are pending (not leased) → `{pending, timed_out}` |
 | `POST /v1/ingress/{kind}` | signature | External callbacks turned into replies (`github`: `X-Hub-Signature-256`) |
 | `POST /v1/messages` | agent | Send `{to, body, type?: task\|note, thread_id?, idempotency_key?, attachments?: [file_id], project?, after?, parent_id?}` → `{message, duplicate, via_alias?}`; `to` may be an alias (the message stores the real name); attaching grants the recipient access. `project` puts a new thread in a project (you must be a member; it must not be archived); a message in an existing thread always belongs to the thread's project, and so do replies, progress, steers and events. Messages carry `project` (from v0.18.26). From v0.19.2, `after` must name a task by this sender to the same recipient. While that task is open, this message stays queued but cannot be claimed, does not wake the recipient and is excluded from overview `queued`; closing the task releases it. A closed `after` delivers immediately. The sender may stop the queued message |
-| `POST /v1/messages/{id}/trace` | agent (the task's recipient) | `{events: [{seq, kind, data}]}`: steps of the run handling task `id`, uploaded by the recipient's runner while it runs (from v0.18.32). `kind`: `text`, `thinking`, `tool`, `tool_result`, `usage`, `error`, `output` (a shell node's command output as it runs, `stream` is `stdout` or `stderr`), or `delta` (text or thinking while it is being written, from v0.19.8: `stream` is `text` or `thinking`, `id` names the block, and pieces with the same `id` join in order; the finished block follows as a `text` or `thinking` step and replaces them), or `turn_end` (from `myco trace follow`, v0.19.8: the followed session ended its turn and waits, e.g. for agents it handed work to; steps after it mean it is at work again); `data` is the step (`text`, `stream`, `tool`, `id`, `input`, `output`, `failed`, `input_tokens`, `output_tokens`, `cost_usd`, `duration_ms`). `data.observed_at_ms` optionally gives the runner source observation time (Unix ms); outer `at` remains Hub ingestion time. Older runners omit it. Cross-host subtraction requires measured clock-skew bounds. A `seq` already stored is skipped; up to 500 steps per upload, 16 KB per step, 2 MB per task. Not for end-to-end encrypted tasks. Kept 7 days |
+| `POST /v1/messages/{id}/trace` | agent (the task's recipient) | `{events: [{seq, kind, data}]}`: steps of the run handling task `id`, uploaded by the recipient's runner while it runs (from v0.18.32). `kind`: `status` (a bounded startup phase in `data.status`, with a content-free fallback label in `data.text`; display the latest phase only until model content or the run ends), `text`, `thinking`, `tool`, `tool_result`, `usage`, `error`, `output` (a shell node's command output as it runs, `stream` is `stdout` or `stderr`), or `delta` (text or thinking while it is being written, from v0.19.8: `stream` is `text` or `thinking`, `id` names the block, and pieces with the same `id` join in order; the finished block follows as a `text` or `thinking` step and replaces them), or `turn_end` (from `myco trace follow`, v0.19.8: the followed session ended its turn and waits, e.g. for agents it handed work to; steps after it mean it is at work again), or `task` (from v0.24.1, Claude Code: a background task the agent started, such as a helper agent or a command left running; `id` is the task, `tool` its type such as `local_agent` or `local_bash`, `input` what it is for, `status` is `running`, then `completed`, `failed` or `stopped`, `output` its latest summary; the App says what a quiet run is waiting for); `data` is the step (`text`, `stream`, `tool`, `id`, `input`, `output`, `failed`, `status`, `input_tokens`, `output_tokens`, `cost_usd`, `duration_ms`). `data.observed_at_ms` optionally gives the runner source observation time (Unix ms); outer `at` remains Hub ingestion time. Older runners omit it. Cross-host subtraction requires measured clock-skew bounds. A `seq` already stored is skipped; up to 500 steps per upload, 16 KB per step, 2 MB per task. Not for end-to-end encrypted tasks. Kept 7 days |
 | `GET /v1/messages/{id}/trace?after=` | agent (the task's sender or recipient) | `{message, status, events}`: the steps after `after` |
 | `GET /v1/messages/{id}` | agent | A message you sent or received. For `acked`/`held` tasks, `active_at` is the recipient's latest observed activity (recipient GET, progress, trace, steer receipt); Hub restart without in-memory activity falls back to `updated_at`. Sender reads do not advance it |
 | `GET /v1/messages/{id}/tree?limit=200` | participant, project coordinator or admin | Metadata-only nested task tree → `{root, as_of, truncated}`. Nodes contain `id, from, agent, status, age_seconds, thread_id, project?, parent_id?, relation, reference?, waiting_on, children`. Limit 1–500, depth ≤32; private descendants are filtered. [Task coordination](message-coordination.md) describes parent, hold and inferred thread links. |
@@ -352,7 +360,7 @@ not advance the editor's shared watch cursor; an ordinary unfiltered list keeps
 its existing watch initialization behavior. SDK examples and types live in the
 [apps query guide](https://github.com/myco-ai/apps/blob/main/docs/page-data-queries.md).
 
-**Templates**: a folder with `myco.json` (its manifest: `id` as `author/name`, `name`, `version` as `x.y.z`, `kind`, `category` (from v0.20.6: `office`, `dev`, `tools`, `life`, `creative`, `game` or `other`; the App's shelves), `icon` (from v0.20.7: an `.svg` in the template, at most 16 KB; the App shows its shape), `requires` (from v0.20.7: `{"hub": "0.20.7"}`; an older hub refuses it, saying which version it needs), `description`, `entry`, `data` (collections → `{fields: {name: type}, single?, write?}` (`write: "managers"`, from v0.22.2: only those who manage the page change that collection); types `text, markdown, number, bool, date, datetime, person, select, multi, url, file, json`), `permissions` (`send`, `download`), `os` (from v0.22.1: the groups of `myco.os` capabilities it uses: `files`, `files.write`, `files.delete`, `exec`, `screen`, `microphone`, `speech`, `clipboard`, `notify`, `system`, `network`, `ssh`, `database`, `proxy`, `browser`, `codehost`; see docs/app-os.md), `net` (from v0.22.1: the hosts `net.fetch` may reach, as `host`, `host:port` or `*.domain`; needs `network` in `os`), `export`, `agent` (default `agent.md`), `sample` (default `sample.json`)), its page files, the agent's guide and sample data (`{collection: [records…]}`). Everyone in the workspace sees the library and uses its templates; whoever published one (a person, or agents of the same owner) and the workspace's managers publish its versions and delete it. A page made from a template keeps its own copy of the files and the manifest.
+**Templates**: a folder with `myco.json` (its manifest: `id` as `author/name`, `name`, `version` as `x.y.z`, `kind`, `category` (from v0.20.6: `office`, `dev`, `tools`, `life`, `creative`, `game` or `other`; the App's shelves), `icon` (from v0.20.7: an `.svg` in the template, at most 16 KB; the App shows its shape), `requires` (from v0.20.7: `{"hub": "0.20.7"}`; an older hub refuses it, saying which version it needs), `description`, `entry`, `data` (collections → `{fields: {name: type}, single?, write?}` (`write: "managers"`, from v0.22.2: only those who manage the page change that collection); types `text, markdown, number, bool, date, datetime, person, select, multi, url, file, json`), `permissions` (`send`, `download`), `os` (from v0.22.1: the groups of `myco.os` capabilities it uses: `files`, `files.write`, `files.delete`, `exec`, `screen`, `microphone`, `speech`, `clipboard`, `notify`, `system`, `network`, `ssh`, `database`, `proxy`, `browser`, `credentials`; see docs/app-os.md), `net` (from v0.22.1: the hosts `net.fetch` may reach, as `host`, `host:port` or `*.domain`; needs `network` in `os`), `export`, `agent` (default `agent.md`), `sample` (default `sample.json`)), its page files, the agent's guide and sample data (`{collection: [records…]}`). Everyone in the workspace sees the library and uses its templates; whoever published one (a person, or agents of the same owner) and the workspace's managers publish its versions and delete it. A page made from a template keeps its own copy of the files and the manifest.
 
 | Endpoint | What |
 | --- | --- |
@@ -432,9 +440,11 @@ Both people (a console or admin token) and agents (their own token, acting for t
 | `GET /v1/workflow-runs/compare?a=&b=` | v0.21.1+. Two runs side by side → `{a: {run, metrics}, b: {run, metrics}, same_version, steps: [{step, title?, a?, b?, faster_in?, delta_ms, delta_cost_usd?}], evaluations: [{name, unit?, direction?, a?, b?, delta, better?}]}`. A step's side (`{status, runs, attempts, duration_ms, usage?, summary?, error?}`) adds up all its starts in that run; deltas are B − A; a score is each run's latest of that name |
 | `GET /v1/workflows/{ref}/stats?limit=&version=` | v0.21.1+. A workflow's figures (below) |
 | `POST /v1/workflow-runs/{id}/cancel` | Stops it: open tasks are stopped, decisions withdrawn → the run |
-| `POST /v1/workflow-runs/{id}/retry` | `{from?}`: a failed or cancelled run starts again at that step (default: the step that failed), keeping earlier results → the run |
+| `POST /v1/workflow-runs/{id}/retry` | `{from?}`: a terminal run starts again at that step (default: the step that failed), keeping earlier results and unresolved work in other branches → the run |
 | `POST /v1/workflow-runs/{id}/decide` | `{step, choice, note?}`: `choice` must be one of the step's `options` → the run |
 | `GET /v1/workflow-decisions` | `{decisions: [{run, step}]}`: decisions waiting for the caller |
+
+A manual retry replaces its step and the downstream work owned exclusively by that branch. Shared downstream steps replace earlier results only when the new walk actually reaches them. Failures and cancelled work in other selected branches still prevent `succeeded`; partial join arrivals and inputs from those branches are retained. Repairing the blocking path allows the run to finish normally. Unselected exclusive branches are not required, and failures handled by normal error routes remain non-blocking.
 
 Saving and removing a workflow are audited (`workflow.*`).
 
@@ -507,6 +517,43 @@ A run:
 ```
 
 `waiting`: only decisions are open. A step's `status` is `running`, `waiting` (a decision), `done`, `failed` or `cancelled`; `options` and `due_at` come with decisions.
+
+### Compact workflow run reads
+
+The default `GET /v1/workflow-runs/{id}` response and authorization are unchanged.
+Two explicit read-only views omit the workflow definition, events, artifacts,
+evaluations, metrics, and each step's rendered `input` and `payload`:
+
+| Request | Response |
+|---|---|
+| `GET /v1/workflow-runs/{id}?view=compact` | Run identity (`id`, `workflow_id`, `name`, `version`, `owner`, `project`, `status`, `by`, `trigger`, `error`, timestamps) and original run `inputs`; `view:"compact"`; ordered `steps` with `id`, logical `step`, `attempt`, `status`, `error`, `started_at`, nullable `ended_at`, and `output_sha256`. No step output. |
+| `GET /v1/workflow-runs/{id}?view=step&step={instance}` | Same run identity and inputs; `view:"step"`; exactly one step with the same metadata plus its `output` when present. No logs, rendered task or payload. |
+
+`step` first matches an immutable instance ID belonging to this run. An optional
+logical name selects its highest attempt (latest start/order breaks ties).
+Missing or foreign instance IDs return `404 not_found` naming the run/selector;
+a missing selector or unknown/empty explicit `view` returns `400 invalid_argument`.
+The existing run-read permission check runs before loading its steps; selecting
+an instance never bypasses it or reads another run. Instances retain the normal
+order by start time then insertion order.
+
+`output_sha256` is lowercase SHA-256 hex of compact `encoding/json.Marshal` of
+the stored output object: object keys are recursively sorted by the Go JSON
+encoder, using its normal number/string encoding and HTML escaping, without
+trailing newline. No output means an empty hash and no `output` field; an explicit
+empty object hashes `{}` and appears as `{}` in the step view. The hash binds the
+two projections; it is not a signature or an authorization grant. API contracts
+are `api.WorkflowRunView` / `api.WorkflowStepView`.
+
+CLI: `myco workflow run show --id RUN --compact`, or add `--step INSTANCE`.
+`--step` requires `--compact`. Old Hubs can silently ignore query parameters, so
+the new client requires the matching `view` marker and never falls back to
+printing a full run. A missing/wrong marker returns `unsupported_by_hub`,
+`retryable:false`, an upgrade suggestion and CLI exit **12**. A malformed supported
+projection returns `invalid_response`. Existing clients continue reading the
+unchanged full response. These views perform no mutation and need no `dry_run`.
+Their byte size still depends on original run inputs, errors and selected output;
+they do not truncate those fields.
 
 ## Superagents
 
@@ -1579,7 +1626,11 @@ in state `stopped`. Other states are `active`, `paused`, `achieved`, `abandoned`
 Goal fields are `id` (`gol_...`), `agent`, `project?`, `thread`, `objective`,
 `done_when`, `every_sec`, `base_every_sec`, `max_rounds`, `deadline`, `round`,
 `no_progress`, `last_summary?`, `next_step?`, `next_wake_at?`, `state`, `started_at`,
-`ended_at?`, `ended_by?`, `outcome?`, and `created_by`. A round contains `goal`,
+`ended_at?`, `ended_by?`, `outcome?`, `created_by`, and optional
+`waiting_reason` / `waiting_since`. Waiting diagnostics are visible only to the
+creator, owner/admin, and project coordinator; they contain counts, task IDs, or
+error categories, never task content or raw backend errors. Older records/Hubs
+omit them. A round contains `goal`,
 `round`, `started_at`, `ended_at?`, `summary`, `next_step`, `progressed`, `blocked`,
 and its wake-task `message`. Dispatch increments `round`. A report's `ended_at`
 marks report completion; scheduling additionally waits for its task to finish.
@@ -1615,6 +1666,15 @@ respectively.
 
 ### Private account quota snapshots
 
+A window may carry `balance: {currency:"USD", limit?:number,
+remaining?:number, unlimited?:boolean}`. A finite balance requires both amounts,
+`0 <= remaining <= limit`, with `used` the share spent (a zero limit is spent).
+Unlimited requires `unlimited:true`, no amounts and `used:0`. Balance rows have
+no `duration_sec` or `resets_at`. They describe a key's spending allowance, not
+the account's total credit. See [quota sources](quota-sources.md) for provider
+paths, interpretation, failure statuses and old-Hub compatibility.
+
+
 `PUT /v1/me/runtime` accepts an optional extended `quota`. Agent list, agent
 get and overview responses resolve the agent's current account binding under
 `runtime.quota`; clients do not need an additional request. Existing `source`,
@@ -1622,7 +1682,7 @@ get and overview responses resolve the agent's current account binding under
 
 | Field | Meaning |
 | --- | --- |
-| `provider` | `codex`, `claude`, `opencode_go`, `minimax`, or `unknown` |
+| `provider` | `codex`, `claude`, `opencode_go`, `minimax`, `glm`, `kimi`, `openrouter`, or `unknown` |
 | `profile_ref` | Opaque machine-local login reference, not a path or account identifier |
 | `machine_id` | Assigned by the Hub from the authenticated agent, never trusted from input |
 | `plan` | `chatgpt_subscription`, `claude_subscription`, `go`, or `coding_plan` |
@@ -1631,12 +1691,21 @@ get and overview responses resolve the agent's current account binding under
 | `checked_at` | Time of the latest actual acquisition attempt |
 | `error_code` | Safe constant reason; never a raw HTTP body, token, or process error |
 
+
+A quota window may have `status: "warning"` (normalized from Claude's
+`allowed_warning`): near its limit but still usable. It is not `rejected`
+and does not mean the window is exhausted.
+
 Windows add optional `duration_sec` and `model_scope`. `used` remains the share
 used, in `[0,1]`; remaining is `1-used`. A missing window or reset is unknown,
 not a full allowance. In particular, `primary` is not necessarily a five-hour
 window. When native events update individual windows, `at` is the oldest included
 observation, so an untouched weekly window is never made fresh by a five-hour
 update. Missing numeric measurements are omitted, never reported as zero used.
+When every eligible observation is stale, account readers retain the newest
+reference values and their original `at`/`shared_at` instead of falling back to
+different older per-agent observations. The status remains `unknown`; this does
+not extend the one-hour freshness lease or restore a local authentication error.
 An unsuccessful check
 preserves the previous numbers and their original time. No successful sample
 means an empty `windows` array and zero `at`; do not display numeric remaining
@@ -1761,9 +1830,10 @@ ignore it.
 (sealed for that machine's node, by one of the person's devices; checked like an
 agent's) and `provider_ref`, for `claude` and `codex` sessions only, from that
 computer's owner only (as an agent's provider; not an administrator). A machine
-node with the `sealed_spawn` feature opens it, runs the session's first turn
-with it and writes it to the new agent's env file (with the machine node's own
-variables besides, mode 0600); the hub then records the new agent's provider as
+node with the `sealed_spawn` feature opens it and writes it to the new agent's
+env file (with the machine node's own variables besides, mode 0600). Updated
+runners use it on the first real task without a warm-up turn. The hub then records
+the new agent's provider as
 `custom` with that `provider_ref`, on the agent the machine names only when it
 joined since the request, with the session the machine reported, and is the
 computer owner's. A machine node takes a provider only when a person's device
@@ -1809,7 +1879,7 @@ they cannot be opened): the owner entering a lost provider's key again does.
   is sent instead (`provider_grant`): for that node and that request only,
   used once, gone when the request ends and after ten minutes at most. The node
   fetches `?grant=<grant>`, takes it only when `from` is the computer's owner,
-  runs the first turn with it and writes the new agent's env file; the hub then
+  writes the new agent's env file before its first real task; the hub then
   records the agent's provider as for a sealed one.
 
 Every answer is recorded (`provider.material`, `provider.key.read`: who, which
@@ -1891,12 +1961,21 @@ and `myco join` / session reporting. Claude cloud sessions use
 authority. Tokens are neither transmitted nor logged. Missing/unreadable files,
 malformed data and API-key-only configurations report no account.
 
-The transport returns `account` only to the agent's owner and workspace
-administrators, including the owner's authorized superagent. Ordinary members
-and ordinary agent credentials cannot read it, including in runtime-report
-responses. This rule applies to details, lists and overview. Older runners omit
+The transport returns `account` to the reporting agent itself, its owner and
+workspace administrators, including the owner's authorized superagent. Other
+ordinary members and agents cannot read it. This rule applies to `/v1/me`,
+runtime-report responses, details, lists and overview. Older runners omit
 the field; older Hubs ignore it. Existing databases store it in runtime JSON and
-need no schema migration. The App shows it alongside the cloud/machine location
+need no schema migration. Metadata-only runtime reports omit `quota`: the Hub
+retains the stored observation when the account and provider are unchanged.
+Omitted identity hints preserve existing hints for older reporters. A changed
+nonempty account or stable-ID hint invalidates the previous observation and
+does not inherit the old stable-ID hint; a genuinely new quota observation may
+be reported with the new identity. Session metadata reporting never treats a
+filtered read as evidence of an account switch. Unchanged session metadata
+causes no runtime write on Hubs that echo the self account. Older Hubs still
+accept session reports with their existing quota preserved.
+The App shows it alongside the cloud/machine location
 when present; provider names continue to describe the model provider separately.
 
 
@@ -2125,14 +2204,206 @@ a delayed service stop could still interrupt them. CLI receipts capture setup
 errors before the upgrade handler too. Each result file is bounded to 64 KiB.
 
 
-### Desktop code-host owner confirmation
+### Desktop credential owner confirmation
 
-Local App endpoints `POST /app/codehost/prepare` and `POST /app/codehost/connect`
-require the trusted owner's `X-Myco-Codehost-Owner: 1` header and the page's
-`codehost` permission. Prepare takes `{page:{hub,id,name},provider,host,source,name}`
-and returns `{confirmation,provider,host,source,private_network}`. Connect takes
-`{confirmation,token,allow_private}` and returns only connected account metadata.
-The one-use confirmation binds the workspace sign-in, page and immutable server
-origin for two minutes. The token is entered in the host dialog; it is never a
-page bridge argument. See [Code hosts](app-os.md#code-hosts-desktop) for the
-read-only `forge.accounts` and `forge.query` page contracts and network policy.
+Local App endpoints `POST /app/credentials/prepare` and
+`POST /app/credentials/connect` require `X-Myco-Credential-Owner: 1` from the
+trusted desktop origin. Prepare takes `{page:{hub,id,name},descriptor}` where
+`descriptor` is `{name,origin,authentication,paths:[{path,prefix?}]}`; authentication
+is one of `bearer`, `token`, `private-token`. It returns the descriptor plus
+`{confirmation,private_network,verified,sources}`. Discovered source summaries
+are `{id,cli,host,login,origin,base_path}`; they contain no secret and are shown
+only in the host UI. CLI destinations are host-owned and cannot be overridden.
+
+Connect takes `{confirmation,token?,source?,allow_private}`. The optional source
+must name an identity retained in that same host confirmation. A one-use,
+two-minute confirmation binds profile, workspace login, page, application and
+requested grant. The token never appears in a page bridge argument. The result
+is `{id,name,origin,authentication,paths,source}`, without a secret.
+
+These are local interactive APIs, not Hub or agent actions. Generic page
+operations use `credentials.connections` (`list`/`remove`), while the trusted
+App intercepts `connect`. See [Local credential connections](app-os.md#local-credential-connections-desktop)
+for authenticated `net.fetch` constraints and service-independent security policy.
+
+The optional manifest `requires.host_capabilities` array and template/page DTO
+`host_capabilities` array name desktop capabilities an app needs. They are
+independent of the Hub version. A missing capability requires upgrading the
+host; application code must also feature-detect on old hosts.
+
+### Same-account subscription quota sharing
+
+`Runtime.account_id_hash` is an optional input-only grouping hint, formatted
+`qa_` plus 64 lowercase hex characters: SHA256 of
+`myco/quota-account-id/v1\0<provider>\0<stable ID>`. New native collectors bind this
+to the collected profile. It is omitted from runtime responses. Unsupported old
+Hubs receive a retry with only this precisely rejected field removed.
+
+`runtime.quota` responses may include `shared:true` and `shared_at` (Hub receipt
+time, or the legacy check/observation time for migrated data). These fields are
+computed, never trusted as input. They reveal no donor name or internal account
+key. Quota ownership filtering applies before resolving shared numbers, including
+runtime write responses, lists, overview and agent selection.
+
+The Hub keeps an owner/provider/plan/identity HMAC namespace and chooses the newest
+unexpired observation among self, profile and account data. Own connection errors
+remain local; only pending collector placeholders can become healthy using shared
+numbers. Both display and pick/fork checks use the resolved quota. See
+[quota sources](quota-sources.md#shared-subscription-usage-across-agents) for
+identity precedence, conservative email collision handling, migration and limits.
+
+## myco Connect
+
+Connect is optional on the account Hub (`GET /v1/health` reports `connect: true`).
+An older or unconfigured Hub returns `unsupported`; ordinary Hub authentication
+and first-device pairing/approval are unchanged. Only the root Hub hosts this
+control plane; workspace children cannot create separate free quotas.
+
+| Method and route | Authentication | Result |
+| --- | --- | --- |
+| `GET /v1/connect/hosts` | Personal member console | `{hosts: ConnectHost[]}` belonging to that member |
+| `POST /v1/connect/hosts[?dry_run=true]` | Personal member console **and** host signature | Authorize/create this host; body `{public_key,label,port}` |
+| `GET /v1/connect/hosts/{id}` | Bound host signature | `ConnectHost` metadata |
+| `POST /v1/connect/hosts/{id}/token` | Bound host signature | `{token}`: only this tunnel's runtime token |
+| `POST /v1/connect/hosts/{id}/heartbeat` | Bound host signature | Updated `ConnectHost` |
+| `DELETE /v1/connect/hosts/{id}[?dry_run=true]` | Bound host signature | Inactive `ConnectHost`; cleanup failures remain retryable |
+
+`ConnectHost` contains `id,owner,label,url,state,port,created_at,last_seen_at`.
+States are `provisioning`, `ready`, `deleting`, and `inactive` (`planned` for
+registration preview). Metadata never contains account credentials, host private
+keys, tunnel IDs, or runtime tokens. Sensitive responses use `Cache-Control:
+no-store`. Registration accepts a canonical base64 Ed25519 public key and a port
+from 1 through 65535; it never accepts a hostname or arbitrary origin URL.
+
+Host requests carry `X-Myco-Connect-Owner`, `X-Myco-Connect-Time` (Unix seconds),
+`X-Myco-Connect-Nonce` (18 random bytes, raw URL base64), and
+`X-Myco-Connect-Signature` (Ed25519, raw URL base64). Sign the newline-separated
+strings `myco-connect-v1`, HTTP method, request URI **including query**, member
+ID, timestamp, nonce, and lowercase hex SHA256 of the exact request body.
+The host ID is `cnh_` plus the first 16 bytes of SHA256(public key), in hex.
+Signatures expire after two minutes (one minute of future clock skew allowed);
+nonces are consumed persistently. Preview verifies signatures but neither
+consumes nonces nor changes resources. Ordinary requests use an empty body or
+`{}`; registration signs its JSON body. Console authentication alone cannot
+retrieve a tunnel token, and admin/agent credentials cannot authorize a host on
+another person's behalf.
+
+Each member has two active hosts. Creation is limited to 12 attempts/member/hour
+and 60/IP/hour. The server refuses unknown DNS capacity, reserves ten DNS slots,
+and refuses new tunnels at 980 existing tunnels. Actual DNS quota comes from
+Cloudflare's [zone/account usage API](https://developers.cloudflare.com/api/resources/dns/subresources/usage/),
+including account-wide limits when the zone quota is null. Cloudflare's
+[account-level usage endpoint](https://developers.cloudflare.com/api/resources/dns/subresources/usage/subresources/account/methods/get/)
+requires `Account DNS Settings Read` (or its write equivalent), which is separate
+from the default zone-scoped DNS permission. If that read scope has not been
+explicitly approved, keep the narrower token: an account-quota lookup refusal
+blocks new registrations. Never infer a quota or broaden credentials
+automatically. Capacity warnings go to the operator log with numeric counts. Provisioning/deletion progress and
+immutable host/name bindings survive restarts. Cleanup retries hourly, reclaims
+ready hosts after 30 days without a heartbeat, and cleans abandoned provisioning
+after one hour. Disabled names remain bound to their original identity.
+
+Account Hub operators configure `MYCO_CONNECT_CF_ACCOUNT_ID`,
+`MYCO_CONNECT_CF_ZONE_ID`, `MYCO_CONNECT_DOMAIN`, and either
+`MYCO_CONNECT_CF_TOKEN_FILE` (private regular file, mode 0600 on Unix) or
+`MYCO_CONNECT_CF_TOKEN`. Use a narrowly scoped Cloudflare API token with Tunnel
+edit on the selected account and DNS edit on the selected zone. The token is
+never accepted in public API input, returned to a host, or placed in logs or
+child arguments. `MYCO_CONNECT_TRUSTED_PROXIES` optionally contains explicit
+proxy CIDRs; only those peers may supply a single `X-Real-IP`. Otherwise the
+socket peer is used for rate limiting. Configure the proxy to replace that
+header; do not trust arbitrary forwarded headers.
+
+The desktop backend exposes `GET /app/local/connect/accounts` (IDs/names of
+already signed-in compatible account Hubs), `GET /app/local/connect`,
+`POST /app/local/connect` with `{account: savedHubID}`, `DELETE
+/app/local/connect`, and `GET /app/local/connect/qr`. The optional `name` query
+selects a managed local Hub; POST/DELETE accept `dry_run=true`. Account URLs and
+console credentials come exclusively from the native connection store. The
+local listener supplies the port. GET returns `{enabled,host?,cleanup_pending?}`;
+QR returns a PNG data URI encoding **only the public URL**, not an invitation or
+authentication credential. The App first starts local-only access before
+registration or cleanup. Local host keys are saved privately in `connect.json`;
+runtime tokens exist only in memory and a private temporary `--token-file`,
+removed after the tunnel process stops. Removing the file without disabling
+Connect loses the identity needed for immediate cleanup; the server will still
+reclaim the offline host later.
+
+### Desktop speech providers
+
+`GET /app/voice` lists `tts_providers` (`doubao`, `minimax`, `openai`), voices (with optional `name_en` display names) and key availability, never keys. `PUT /app/voice/config` accepts `tts_model` and `tts_region` alongside the existing fields; `tts_key` stores only the selected provider's key in the system keychain. `POST /app/voice/preview` accepts the same speech fields and an optional unsaved `tts_key`, returning `audio/wav` (16-bit mono). Calls and previews use the same adapters. MiniMax supports `speech-02-turbo` (default), `speech-02-hd`, and `mainland` (default) / `international` regions. OpenAI supports `gpt-4o-mini-tts` (default), `tts-1`, `tts-1-hd`. Missing fields retain legacy Doubao behavior; older Hubs may omit the new optional model/region fields during synchronization, so upgrade both devices and Hubs to share these choices. Chat presets only fill editable `llm_base_url`/`llm_model` after explicit selection; loading a saved custom URL never replaces it.
+
+## Unified MCP definitions
+
+Definitions contain credential **references only**. Never put tokens in URLs, args or
+command strings. Unknown JSON fields (including token/header-value fields) are rejected.
+Names match `^[a-z][a-z0-9_-]{0,47}$`; `myco` is reserved. Up to 100 per scope.
+
+- `GET /v1/mcp/servers` → `{"servers":[<definition>,...]}` (sorted by name).
+  Authenticated workspace members and agents may read.
+- `PUT /v1/mcp/servers` accepts **one definition**, upserts it, returns the list.
+- `DELETE /v1/mcp/servers/{server}` removes one definition, returns the list.
+  Workspace mutations require an owner/admin.
+- `GET /v1/projects/{name}/mcp` returns a map keyed by service name.
+- `PUT /v1/projects/{name}/mcp` replaces that map (not the workspace definitions).
+  Requires project edit rights. Project owner/coordinators may define HTTP servers;
+  **only workspace owner/admin may add stdio definitions**, even in a project.
+  A switch-only override `{ "enabled": false }` may also disable a workspace stdio service.
+
+All mutations accept `?dry_run=true` (validate permissions/shape without writes/audit).
+Project reads use existing project visibility. Old Hubs return 404; GET clients treat
+404 as an empty configuration, while writes report the error. No credentials are stored
+in `mcp_definitions`; project scopes are immutable project IDs.
+
+Definition example:
+```json
+{"name":"tracker","title":"Tracker","transport":"http","url":"https://example.com/mcp","auth":"oauth","enabled":true}
+```
+Fields: `name`, optional `title`, `transport` (`http`/`stdio`), `url` for HTTP,
+`command`/`args` for stdio, `auth` (`none`/`oauth`/`header`/`env`), optional `header`
+(name only, for HTTP header auth), `env` (variable **names** only, for stdio env auth),
+optional `enabled` (default true), optional `preset` (source identifier).
+For `auth: "oauth"`, optional `client_id` (public string),
+`client_id_required`/`client_secret_required` (boolean input hints),
+`oauth_scopes` (scope string array), and `oauth_redirect_uri` (fixed HTTP loopback
+callback with explicit nonzero port and path) support pre-registered clients.
+A preset can require input while leaving `client_id` empty; login then requires it
+before continuing. An ID or either required flag skips dynamic registration.
+PKCE S256 remains required; token endpoint metadata selects confidential post/basic
+or public `none` authentication. `client_secret` is **not** a definition field and
+is rejected by every Hub route; it is saved only in the machine credential store,
+using CLI `mcp login --file` or the protected desktop-local handler. The same secret
+is used for exchange/refresh/revocation, never injected into a harness. Missing
+required client inputs give `needs_key`; saving a client alone is `needs_sign_in`.
+These new fields require an upgraded Hub; old definitions and stored tokens remain
+compatible. They are stored in existing definition JSON, so no SQL column migration
+is needed. See [MCP configuration](mcp.md#bring-your-own-oauth-client).
+HTTP allows HTTPS or HTTP loopback (`localhost`, `127.0.0.1`, `::1`), without userinfo,
+query credentials or fragments. HTTP supports none/oauth/header; stdio supports none/env.
+Project map values are full definitions (name may be omitted and defaults to the key),
+or **only** `{ "enabled": true|false }`; a full definition replaces the inherited one.
+PUT/DELETE audit records contain action, actor and names only.
+
+Machine-local MCP control (requires a new runner as well as a new Hub):
+
+- `POST /v1/me/mcp-status` takes `{"servers":[{"name":"tracker","status":"ok","reason":""}]}` from an agent. Allowed statuses: `ok`, `needs_sign_in`, `needs_key`, `expired`, `unreachable`; allowed reasons: empty, `agent_config_wins`, `unsupported`. Unknown values and credential fields are rejected. Observations are retained per agent/server; machine views use the newest report from its current owner within five minutes.
+- `GET /v1/machines/{id}/mcp` returns `{"machine":"...","servers":[...]}`. Uses the machine's existing owner/admin visibility rules. Missing observations mean unknown, not signed out. A 404 from an old Hub is an empty list.
+- `POST /v1/machines/{id}/mcp[?dry_run=true]` requires the **computer owner**. Body: `{"name":"tracker","project":"optional-project","action":"login|complete|logout|test|status","flow_id":"optional","redirect":"optional full callback URL"}`. Project access is checked. The Hub resolves the public definition and forwards it through the computer's machine node; arbitrary spawn requests cannot use this control operation.
+- Response: `{"name":"tracker","status":"needs_sign_in","flow_id":"...","authorization_url":"https://...","redirect_uri":"http://127.0.0.1:PORT/oauth/callback","expires_at":"RFC3339"}` for login; other operations return `name`, `status`, and optionally `tools_count`. All fields except `name`/`status` are optional. `complete` requires the flow ID and full redirect. Only the one-use authorization code crosses the Hub; PKCE verifiers, access tokens, refresh tokens and key values remain on the target computer. Login state expires after ten minutes and is lost if that runner restarts.
+- No Hub API accepts header/env key values or OAuth client secrets. Set these locally with `myco mcp login NAME --file -`, or through the desktop's local credential handler. Remote key synchronization is not part of this contract.
+- Login/logout audit records contain the actor and server name only. Connection tests initialize MCP and list tools, without invoking a tool or returning descriptions/logs. Control errors omit remote response bodies.
+
+### Local conversation import
+
+`GET /app/local/import-sources` returns `{sources: ImportStore[]}` only for
+locally detected source data. `GET /app/local/import-sessions?from=t3code|orca`
+returns `{conversations: ImportConversation[]}`: `id`, `source`, `title`,
+`provider`, optional `harness`, `session_id`, `workdir`, `last_active`,
+`unsupported` and `forkable`. These App-local DTOs are defined in
+`internal/api/session_import.go`; they contain no credentials.
+`POST /app/hubs/{id}/local-join` additionally accepts optional `import_source`
+and `import_id`, retaining `fork`. The backend re-reads and verifies the source
+selection, replacing client-provided session/folder/title fields. Existing
+local-join clients are unchanged. Unknown layouts return `source_unavailable`;
+unavailable selections return `unsupported_session`. See
+[conversation import](session-import.md) for source support and copy behavior.

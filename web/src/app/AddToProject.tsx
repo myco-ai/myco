@@ -19,6 +19,7 @@ import { EFFORTS, MODELS, effortChoices, effortLabel, modelChoices, modelName } 
 import { machineMakesFolders, machineTellsInfo } from "@/app/hubVersion";
 import { ComputerFix } from "@/app/ComputerFix";
 import { askable, cachedMachineInfo, fetchMachineInfo, forgetMachineInfo } from "@/app/machineInfoCache";
+import { knownLocalSessions, loadLocalSessions } from "@/app/localSessions";
 import { PublicAccessDialog } from "@/app/SettingsPage";
 import { localWorkspaceOf } from "@/app/localHubs";
 import type { RuntimeAccess } from "@/api";
@@ -58,11 +59,15 @@ export function isNobody(name: string): boolean {
 /** Puts an agent in a project, and lets it use the project's workspaces. */
 export async function addToProject(hubId: string, project: Project | undefined, rows: AgentRow[], agent: string) {
   if (!project) return;
-  let p = await appApi.putProjectMember(hubId, project.name, agent);
+  const added = await appApi.putProjectMember(hubId, project.name, agent);
+  await finishProjectMembership(hubId, added, rows, agent);
+}
+
+export async function finishProjectMembership(hubId: string, p: Project, rows: AgentRow[], agent: string) {
   // The first agent in a project is its coordinator (there is always one).
   const isAgent = (n: string) => rows.some((r) => r.hub.id === hubId && r.st.agent.name === n && agentKind(r.st.agent) === "agent");
   if (isAgent(agent) && !p.members.some((m) => m.role === "coordinator" && isAgent(m.name))) {
-    p = await appApi.putProjectMember(hubId, project.name, agent, { role: "coordinator" }).catch(() => p);
+    p = await appApi.putProjectMember(hubId, p.name, agent, { role: "coordinator" }).catch(() => p);
   }
   await shareWorkspaces(hubId, p, rows, agent);
 }
@@ -83,7 +88,7 @@ export function joinSentence(link: JoinLink, project?: string): string {
   );
 }
 
-const NEW_CLIS: { value: SpawnCli; label: string }[] = [
+export const NEW_CLIS: { value: SpawnCli; label: string }[] = [
   { value: "claude", label: "Claude Code" },
   { value: "codex", label: "Codex" },
   { value: "gemini", label: "Gemini CLI" },
@@ -107,7 +112,10 @@ const NEW_CLIS: { value: SpawnCli; label: string }[] = [
 
 /** The AIs shown at once in a new agent's "用哪个 AI"; the rest wait
  *  behind "更多" unless the computer has them installed (or one is picked). */
-const COMMON_CLIS: SpawnCli[] = ["claude", "codex", "gemini", "cursor"];
+/** AIs in the cloud that join with the sentence (named in the dialog). */
+const CLOUD_AIS = ["claude.ai agent", "Grok bot", "Muse", "OpenAI Dots", "Claude Duet"];
+
+export const COMMON_CLIS: SpawnCli[] = ["claude", "codex", "gemini", "cursor"];
 
 /** What a computer told about itself, as the dialog keeps it. */
 type InfoState = { info?: MachineInfo; error?: unknown; loading?: boolean };
@@ -186,7 +194,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
     adding.current = new Set();
     touched.current = false;
     // Someone already here who is not in the project: that is the easy way.
-    setWhere(start === "connect" || start?.startsWith("m:") ? start as Where : project && others().length > 0 ? "members" : "here");
+    setWhere(start === "connect" || start === "elsewhere" || start?.startsWith("m:") ? start as Where : project && others().length > 0 ? "members" : "here");
     setHow("existing");
     setJoined([]);
     setLink(null);
@@ -199,10 +207,16 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
     appApi.local().then(setLocal).catch(() => setLocal(null));
     if (!hubId) return;
     makeLink();
-    appApi.localSessions().then((r) => {
-      setSessions(r.sessions);
+    // (the last list at once, if read before; the fresh one replaces it)
+    const known = knownLocalSessions();
+    if (known) {
+      setSessions(known);
+      if (!touched.current && !known.some((s) => !s.joined)) setHow("new");
+    }
+    loadLocalSessions().then((list) => {
+      setSessions(list);
       // Nothing on this computer to add: starting one is the way.
-      if (!touched.current && !r.sessions.some((s) => !s.joined)) setHow("new");
+      if (!touched.current && !list.some((s) => !s.joined)) setHow("new");
     }).catch((e) => {
       setSessionsError(e);
       if (!touched.current) setHow("new");
@@ -231,7 +245,9 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
   // answer from memory), so picking one shows its sessions at once.
   useEffect(() => {
     if (!open) return;
-    for (const m of machines) if (askable(m) && !infos[m.id]) loadInfo(m);
+    // Opening resets infos above. Do not skip loads using the previous open's
+    // state; fetchMachineInfo already reuses fresh and in-flight answers.
+    for (const m of machines) if (askable(m)) loadInfo(m);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, machines.map((m) => `${m.id}:${m.online}`).join(",")]);
 
@@ -326,9 +342,9 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
   const showMembers = !!project && (others().length > 0 || where === "members");
 
   return (
-    <Modal open={open} onOpenChange={(o) => !o && !joining && onClose()} title={L("添加 agent", "Add an agent")}
-      description={L(E`给${place}加一个 AI 同事。先选它在哪。`, E`Bring an AI teammate into ${place}. First, where is it?`)}
-      className="app-modal-add">
+    <Modal open={open} onOpenChange={(o) => !o && !joining && onClose()} title={L("新建会话", "New conversation")}
+      description={L(E`在${place}新建一个会话。先选它在哪台电脑上。`, E`Start a conversation in ${place}. First, which computer is it on?`)}
+      className="app-modal-add app-modal-steady">
       <div className="app-field">
         <span className="app-field-label">{L("它在哪", "Where it is")}</span>
         <div className="ws-computers" role="tablist" aria-label={L("它在哪", "Where it is")} data-testid="add-where">
@@ -458,7 +474,14 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
 
       {where === "elsewhere" && (
         <div className="add-pane">
-          <div className="add-note">{L("把这句话发给你的 agent，它会自己装好 myco 加入。claude.ai、云端的会话，或任何会跑命令的 AI 都行，可以发给好几个。", "Send this to your agent; it installs myco and joins by itself. claude.ai, a cloud session, or any AI that runs commands; send it to as many as you like.")}</div>
+          <div className="add-note">{L("把下面这句话发给云端的 AI，它会自己装好 myco、加入这个工作区，之后就和别的会话一样能聊、能派活。可以发给好几个。", "Send the sentence below to an AI in the cloud: it installs myco, joins this workspace, and from then on you talk to it and hand it work like any other conversation. Send it to as many as you like.")}</div>
+          {/* Which ones (myco's own: one sentence and they are in). */}
+          <div className="add-cloud" aria-label={L("可以这样加入的 AI", "AIs that can join this way")}>
+            {CLOUD_AIS.map((name) => (
+              <span key={name} className="add-cloud-tile"><Cloud aria-hidden />{name}</span>
+            ))}
+            <span className="add-cloud-tile is-more">{L("任何会跑命令的 AI", "Any AI that runs commands")}</span>
+          </div>
           {link && <ReachNote url={link.join_url} hubUrl={hub?.url || ""} local={local} onOpened={() => setLink(null)} onRelink={makeLink} />}
           <div className="add-sentence">
             {link ? (
@@ -1422,7 +1445,7 @@ export function NewProjectDialog({ open, hubs, defaultHubId, onClose, onCreated 
 }) {
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={L("新建项目", "New project")} className="np-modal"
-      description={L("一个项目就是一件事，和一起做这件事的 agent。写清楚目标、放上资料，协调者和成员一开始就知道要做什么。", "A project is one thing to get done, and the agents doing it together. A clear goal and its files tell the coordinator and members what to do from the start.")}>
+      description={L("一个项目就是一件事，和一起做这件事的 agent。写清楚目标、放上资料，协调者和项目里的会话一开始就知道要做什么。", "A project is one thing to get done, and the agents doing it together. A clear goal and its files tell the coordinator and the project's conversations what to do from the start.")}>
       <NewProjectForm hubs={hubs} defaultHubId={defaultHubId} onCreated={onCreated} onCancel={onClose} />
     </Modal>
   );
@@ -1511,7 +1534,7 @@ export function NewProjectForm({ hubs, defaultHubId, onCreated, onCancel, big }:
         <textarea className="app-input np-goal" rows={3} value={goal} onChange={(e) => setGoal(e.target.value)} maxLength={2000}
           placeholder={L("想做成什么、什么时候、做到什么程度算完成。比如：11 月底前上线新版官网：首页、文档站和下载页，中英双语。", "What should come out of it, by when, and what counts as done. E.g. ship the new website by the end of November: home, docs and downloads, in Chinese and English.")}
           aria-label={L("目标", "Goal")} />
-        <span className="app-small-note">{L("协调者和成员都会看到；以后在「项目资料」里随时能改。", "The coordinator and members all see it; change it any time in Project notes.")}</span>
+        <span className="app-small-note">{L("项目里的会话都会看到；以后在「项目资料」里随时能改。", "Every conversation in the project sees it; change it any time in Project notes.")}</span>
       </label>
       <div className="app-field">
         <span className="app-field-label">{L("项目资料", "Files")}<small className="np-optional">{L("选填", "optional")}</small></span>
@@ -1522,7 +1545,7 @@ export function NewProjectForm({ hubs, defaultHubId, onCreated, onCancel, big }:
           data-testid="new-project-drop">
           <Upload />
           <span><b>{L("把文件拖到这里，或点一下选择", "Drop files here, or click to choose")}</b>
-            <small>{L("需求文档、设计稿、约定、截图都可以，每个 20 MB 以内；成员 agent 能读到。", "Specs, designs, conventions, screenshots: up to 20 MB each; member agents can read them.")}</small></span>
+            <small>{L("需求文档、设计稿、约定、截图都可以，每个 20 MB 以内；项目里的会话都能读到。", "Specs, designs, conventions, screenshots: up to 20 MB each; the project's conversations can read them.")}</small></span>
         </div>
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
         {files.length > 0 && (

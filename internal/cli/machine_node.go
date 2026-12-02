@@ -22,6 +22,7 @@ import (
 	"github.com/myco-ai/myco/internal/harness/builtin"
 	"github.com/myco-ai/myco/internal/harness/execnode"
 	"github.com/myco-ai/myco/internal/harness/machinenode"
+	"github.com/myco-ai/myco/internal/mcp"
 	"github.com/myco-ai/myco/internal/osutil"
 	"github.com/myco-ai/myco/internal/provider"
 	"github.com/myco-ai/myco/internal/runner"
@@ -268,6 +269,19 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 		},
 		Senders: me.AllowFrom, CurrentSenders: cachedAllowFrom(e.in.Ctx, c, 30*time.Second),
 		Deps: machinenode.Deps{
+			MCP: func(ctx context.Context, d api.MCPDefinition, in api.MCPMachineRequest) (*api.MCPMachineResult, error) {
+				current, e := c.Me(ctx)
+				if e != nil || !processOwnerCurrent(current, me) {
+					return nil, errors.New("machine ownership changed")
+				}
+				manager := localMCPManager()
+				manager.Observe(hub, func(st mcp.Status) { reportMCPResult(c, &api.MCPMachineResult{Name: st.Name, Status: st.Status}) })
+				out, e := mcpControl(ctx, manager, hub, d, in)
+				if e == nil {
+					reportMCPResult(c, out)
+				}
+				return out, e
+			},
 			StopProcess: func(ctx context.Context, ref string) (*api.MachineProcess, error) {
 				if sh.processes == nil {
 					return nil, fmt.Errorf("process monitoring unavailable")
@@ -321,7 +335,7 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 				// with `myco runner env capture --agent <machine node>`); later
 				// turns need the same, or the session cannot log in.
 				rc := config.Runner{Harness: p.CLI, Workdir: p.Workdir, Access: string(p.Access), Model: sr.Model,
-					EnvFile: machineEnvFile(e.defaultPath, me.Name), Provider: machineProvider(e.defaultPath, me.Name, p.CLI)}
+					EnvFile: machineEnvFile(e.defaultPath, me.Name), Provider: machineProvider(e.defaultPath, me.Name, p.CLI), InitialContext: p.InitialContext}
 				if p.CLI == machinenode.ExecCLI {
 					rc = config.Runner{Harness: p.CLI, Workdir: p.Workdir}
 				}

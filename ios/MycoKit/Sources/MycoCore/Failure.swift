@@ -39,6 +39,7 @@ public struct Failure: Sendable, Hashable {
 
     /// - Parameter canRetry: the page offers a button to try again.
     public static func of(_ error: any Error, canRetry: Bool = false) -> Failure {
+        if let refused = error as? ConversationStart.Refused { return Failure(refused.words, detail: refused.detail) }
         guard let hub = error as? HubError else { return Failure(error.localizedDescription) }
         if isTooOld(hub) {
             return Failure(

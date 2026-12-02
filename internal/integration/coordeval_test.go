@@ -20,7 +20,7 @@ import (
 // result but nothing in parallel; what matters here is the way there.
 const fakeCoordinator = `#!/bin/sh
 case " $* " in *" --version "*) echo "2.1.300 (Claude Code)"; exit 0;; esac
-prompt=$(cat)
+respond() {
 myco agent list --format json >/dev/null || exit 1
 answer=$(printf '%s' "$prompt" | myco message send --to counter-a --type task --project drill --body-file - --wait 60s --format json |
   python3 -c 'import json,sys; d=json.load(sys.stdin); r=d.get("reply") or {}; print(r.get("body",""))')
@@ -29,6 +29,17 @@ import json, sys
 print(json.dumps({"type": "system", "subtype": "init", "session_id": "coord-sess-1"}))
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": sys.argv[1], "session_id": "coord-sess-1"}))
 PY
+}
+stream=0; prev=
+for arg in "$@"; do [ "$prev" = --input-format ] && [ "$arg" = stream-json ] && stream=1; prev="$arg"; done
+if [ "$stream" = 0 ]; then prompt=$(cat); respond; exit; fi
+while IFS= read -r line; do
+ case "$line" in
+ *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"myco-init","response":{}}}';;
+ *'"type":"user"'*) prompt=$(printf '%s\n' "$line" | python3 -c 'import json,sys;print(json.load(sys.stdin)["message"]["content"])'); respond;;
+ *'"subtype":"interrupt"'*) exit;;
+ esac
+done
 `
 
 // The coordination test drives a real agent CLI the way `make coord-eval`

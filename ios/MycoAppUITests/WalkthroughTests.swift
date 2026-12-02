@@ -332,7 +332,7 @@ final class WalkthroughTests: XCTestCase {
     @MainActor
     func testAnEmptyWorkspaceOffersToAddAnAgent() {
         let app = launch(["-myco-start", "empty"])
-        XCTAssertTrue(app.staticTexts["Add an agent and start talking"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Start a conversation and talk"].waitForExistence(timeout: 15))
         app.buttons["workspace.button"].tap()
         XCTAssertTrue(app.buttons["Join another workspace"].waitForExistence(timeout: 5), "the workspace panel opens")
     }
@@ -444,12 +444,106 @@ final class WalkthroughTests: XCTestCase {
     func testAddingAnAgentGivesASentenceWithARealLink() {
         let app = launch()
         XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 15))
-        // (the plus offers an agent, or a computer)
+        // (the plus offers a conversation, a project, an AI from elsewhere, or a computer)
         app.buttons["chrome.add"].firstMatch.tap()
-        app.buttons["Add an agent"].firstMatch.tap()
+        app.buttons["Bring in an AI from the cloud"].firstMatch.tap()
         let sentence = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "curl -fsSL https://demo.myco.example/j/")).firstMatch
         XCTAssertTrue(sentence.waitForExistence(timeout: 5), "the sentence carries the workspace's join link")
         XCTAssertTrue(app.buttons["Copy"].isEnabled)
+    }
+
+    /// A new conversation is a draft: where it runs is picked, and the
+    /// first message starts it and opens its conversation.
+    @MainActor
+    func testANewConversationStartsWithItsFirstMessage() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 15))
+        app.buttons["chrome.add"].firstMatch.tap()
+        app.buttons["New conversation"].firstMatch.tap()
+        let machine = app.buttons["draft.machine"]
+        XCTAssertTrue(machine.waitForExistence(timeout: 5), "the draft opens with its computer picked")
+        XCTAssertTrue(machine.label.contains("Studio Mac"), machine.label)
+        XCTAssertTrue(app.buttons["draft.recent"].exists, "and offers the sessions already on it")
+        let submit = app.buttons["composer.submit"]
+        XCTAssertFalse(submit.isEnabled, "nothing typed: nothing to start")
+        let input = app.descendants(matching: .any)["composer.input"]
+        input.tap()
+        input.typeText("Fix the download button")
+        shot("draft-light")
+        XCTAssertTrue(submit.isEnabled)
+        submit.tap()
+        let title = app.buttons["conversation.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "its conversation takes the draft's place")
+        XCTAssertTrue(app.staticTexts["Fix the download button"].waitForExistence(timeout: 5), "with the first message in it")
+        back(app)
+        XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 5), "back leads to Chats, not the draft")
+    }
+
+    /// A session already on a computer is brought in from the draft.
+    @MainActor
+    func testASessionOnAComputerIsBroughtIn() {
+        let app = launch(["-myco-route", "draft:"])
+        let recent = app.buttons["draft.recent"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 15))
+        recent.tap()
+        let join = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "import.join.")).firstMatch
+        XCTAssertTrue(join.waitForExistence(timeout: 10), "the computer lists its sessions")
+        shot("import-light")
+        join.tap()
+        XCTAssertTrue(app.buttons["conversation.title"].waitForExistence(timeout: 15), "it opens as a conversation here")
+    }
+
+    /// A project is made with what it is for, then conversations are brought in.
+    @MainActor
+    func testAProjectIsMadeAndConversationsBroughtIn() {
+        let app = launch(["-myco-route", "tab:projects"])
+        let add = app.buttons["chrome.add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
+        add.tap()
+        app.buttons["New project"].firstMatch.tap()
+        let name = app.textFields["newProject.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        let make = app.buttons["newProject.make"]
+        XCTAssertFalse(make.isEnabled, "a project needs a name")
+        name.tap()
+        name.typeText("Website redesign")
+        let goal = app.descendants(matching: .any)["newProject.goal"]
+        goal.tap()
+        goal.typeText("Ship by the end of the month")
+        shot("new-project-light")
+        XCTAssertEqual(make.label, "Create")
+        make.tap()
+        let bring = app.buttons["Add conversations"]
+        XCTAssertTrue(bring.waitForExistence(timeout: 15), "the new project opens, asking for conversations")
+        bring.tap()
+        let one = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "addTo.add.")).firstMatch
+        XCTAssertTrue(one.waitForExistence(timeout: 5), "my conversations are offered")
+        XCTAssertTrue(app.buttons["addTo.new"].exists && app.buttons["addTo.import"].exists && app.buttons["addTo.cloud"].exists)
+        shot("add-to-project-light")
+        one.tap()
+        XCTAssertTrue(app.staticTexts["addTo.added"].waitForExistence(timeout: 10), "it is in")
+        app.buttons["sheet.close"].tap()
+        XCTAssertTrue(app.buttons["composer.submit"].waitForExistence(timeout: 10), "the first one in leads it: its conversation is the project's page")
+    }
+
+    /// The new pages in the dark, to look at.
+    @MainActor
+    func testTheNewPagesInTheDark() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-myco-lang", "zh", "-myco-appearance", "dark", "-myco-start", "demo", "-myco-route", "draft:"]
+        app.launch()
+        XCTAssertTrue(app.buttons["draft.machine"].waitForExistence(timeout: 15))
+        shot("draft-dark")
+        app.terminate()
+        app.launchArguments = ["-myco-lang", "zh", "-myco-appearance", "dark", "-myco-start", "demo", "-myco-route", "sheet:newProject"]
+        app.launch()
+        XCTAssertTrue(app.textFields["newProject.name"].waitForExistence(timeout: 15))
+        shot("new-project-dark")
+        app.terminate()
+        app.launchArguments = ["-myco-lang", "zh", "-myco-appearance", "dark", "-myco-start", "demo", "-myco-route", "addTo:myco-ios"]
+        app.launch()
+        XCTAssertTrue(app.buttons["addTo.new"].waitForExistence(timeout: 15))
+        shot("add-to-project-dark")
     }
 
     @MainActor
@@ -597,8 +691,20 @@ final class WalkthroughTests: XCTestCase {
         let app = launch(["-myco-route", "info:myco-ios"])
         let groups = app.staticTexts.matching(identifier: "project.group")
         XCTAssertTrue(groups.firstMatch.waitForExistence(timeout: 15))
-        XCTAssertEqual(groups.allElementsBoundByIndex.map(\.label), ["前端", "后端", "质量", "Ungrouped"])
+        // (the coordinator is on top, in no group)
+        XCTAssertEqual(groups.allElementsBoundByIndex.map(\.label), ["前端", "后端", "质量"])
         shot("project-groups")
+        // ⇅: by state, as Claude Code's project list.
+        app.buttons["members.arrange"].tap()
+        app.buttons["By state"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["members.state.working"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["members.state.offline"].exists, "the writer is away")
+        XCTAssertFalse(groups.firstMatch.exists)
+        shot("project-states")
+        // Kept: back to the project's groups for the next run.
+        app.buttons["members.arrange"].tap()
+        app.buttons["My groups"].tap()
+        XCTAssertTrue(groups.firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -703,7 +809,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertFalse(app.staticTexts[name].exists && app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.' AND label CONTAINS %@", name)).firstMatch.exists,
                        "its chat is not in the list")
         app.buttons["chrome.members"].tap()
-        XCTAssertTrue(app.navigationBars["Members"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["All conversations"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'member.' AND label CONTAINS %@", name)).firstMatch.exists, "nor a member")
         // A tap on the orb: its conversation again.
         back(app)
@@ -828,9 +934,9 @@ final class WalkthroughTests: XCTestCase {
         // to try again.
         let app = launch(["-myco-trouble", "links"])
         XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 15))
-        // (the plus offers an agent, or a computer)
+        // (the plus offers a conversation, a project, an AI from elsewhere, or a computer)
         app.buttons["chrome.add"].firstMatch.tap()
-        app.buttons["Add an agent"].firstMatch.tap()
+        app.buttons["Bring in an AI from the cloud"].firstMatch.tap()
         let words = app.staticTexts["failure.words"]
         XCTAssertTrue(words.waitForExistence(timeout: 5))
         XCTAssertEqual(words.label, "Cannot reach the workspace right now, or it is answering too slowly.")

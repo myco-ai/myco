@@ -89,12 +89,32 @@ func NewMemberService(repo domain.MemberRepository, console *ConsoleService, aud
 func (s *MemberService) Bootstrap(ctx context.Context, log *slog.Logger) (*domain.Member, error) {
 	owner, err := s.Owner(ctx)
 	if domain.IsCode(err, domain.CodeNotFound) {
-		owner = &domain.Member{ID: s.ids.New("mem"), Name: DefaultOwnerName, Role: domain.RoleOwner, CreatedAt: s.clock.Now()}
+		name := DefaultOwnerName
+		for suffix := 2; ; suffix++ {
+			err := s.repo.CheckName(ctx, name)
+			if err == nil {
+				_, err = s.repo.GetByName(ctx, name)
+				if domain.IsCode(err, domain.CodeNotFound) {
+					break
+				}
+				if err == nil {
+					err = domain.IdentityNameConflict()
+				}
+			}
+			if !domain.IsCode(err, domain.CodeConflict) {
+				return nil, err
+			}
+			name = fmt.Sprintf("%s-%d", DefaultOwnerName, suffix)
+		}
+		if name != DefaultOwnerName && log != nil {
+			log.Warn("default owner name is already reserved; creating owner with an unused name", "name", name)
+		}
+		owner = &domain.Member{ID: s.ids.New("mem"), Name: name, Role: domain.RoleOwner, CreatedAt: s.clock.Now()}
 		if err := s.repo.Create(ctx, owner); err != nil {
 			return nil, err
 		}
 		if log != nil {
-			log.Info("created the hub's owner member; rename it in the app or with: myco member update --name owner --new-name <you>")
+			log.Info(fmt.Sprintf("created the hub's owner member; rename it in the app or with: myco member update --name %s --new-name <you>", owner.Name))
 		}
 	} else if err != nil {
 		return nil, err
@@ -163,6 +183,9 @@ func (s *MemberService) Invite(ctx context.Context, by Actor, in InviteInput) (*
 	if role == domain.RoleAdmin && !by.IsOwner() && !by.Manages() {
 		return nil, "", domain.Errf(domain.CodePermissionDenied, "only the owner or an admin can invite admins")
 	}
+	if err := s.repo.CheckName(ctx, name); err != nil {
+		return nil, "", err
+	}
 	m := &domain.Member{ID: s.ids.New("mem"), Name: name, DisplayName: strings.TrimSpace(in.DisplayName), Role: role, CreatedAt: s.clock.Now()}
 	if err := s.repo.Create(ctx, m); err != nil {
 		return nil, "", err
@@ -207,6 +230,9 @@ func (s *MemberService) Update(ctx context.Context, by Actor, ref string, in Upd
 			return nil, err
 		}
 		if name != m.Name {
+			if err := s.repo.CheckName(ctx, name); err != nil {
+				return nil, err
+			}
 			notes = append(notes, "renamed from "+m.Name)
 			m.Name = name
 		}

@@ -169,27 +169,45 @@ func reportSessionRuntime(ctx context.Context, c *client.Client, getenv func(str
 	if me.Runtime != nil {
 		rt = *me.Runtime
 	}
-	if rt.ModelSource != "" && rt.ModelSource != "self" {
+	keepObserved := rt.ModelSource != "" && rt.ModelSource != "self"
+	if keepObserved {
 		if me.Binding.Harness != "claude-cloud" {
 			return
 		}
-		model, effort = "", rt.Effort
 	}
-	if rt.Account == account && rt.Model == model && rt.Effort == effort && rt.ModelSource == "self" {
-		return
-	}
+	previous := rt
 	rt.Account = runtimeAccount(me.Binding.Harness, accountHome(getenv), getenv)
-	if model != "" {
+	if rt.Account == "" {
+		rt.Account = account // an older binding may not identify the session CLI
+	}
+	if rt.Account == "" {
+		rt.Account = previous.Account // unreadable identity is not an account switch
+	}
+	rt.AccountIDHash = runtimeAccountIDHash(me.Binding.Harness, accountHome(getenv), getenv, rt.Account)
+	if !keepObserved && model != "" {
 		rt.Model, rt.ModelSource = model, "self"
 	}
-	rt.Effort, rt.EffortSource = effort, ""
-	if effort != "" {
-		rt.EffortSource = "self"
+	if !keepObserved && (model != "" || effort != "") {
+		rt.Effort, rt.EffortSource = effort, ""
+		if effort != "" {
+			rt.EffortSource = "self"
+		}
 	}
 	if h := me.Binding.Harness; h == "claude-cloud" || h == cli {
 		rt.CLI = h
 	} else if rt.CLI == "" {
 		rt.CLI = cli
+	}
+	if strings.EqualFold(strings.TrimSpace(previous.Account), strings.TrimSpace(rt.Account)) &&
+		previous.CLI == rt.CLI && previous.Model == rt.Model && previous.ModelSource == rt.ModelSource &&
+		previous.Effort == rt.Effort && previous.EffortSource == rt.EffortSource {
+		return
+	}
+	// Hubs that echo our own identity preserve omitted quota on metadata
+	// reports. Older Hubs hide it and replace the entire runtime: retain their
+	// observation rather than accidentally deleting it during an upgrade.
+	if previous.Account != "" {
+		rt.Quota = nil
 	}
 	_ = c.ReportRuntime(ctx, rt)
 }

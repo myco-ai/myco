@@ -27,6 +27,8 @@ function durationLabel(sec: number): string {
 /** A usage window's name for people: by its length when the source says
  *  it, else by the CLI's own window names; a model's bucket adds the model. */
 export function quotaWindowLabel(w: QuotaWindow): string {
+  if (w.balance) return L("余额", "Balance");
+  if (w.name === "monthly_mcp") return `${L("每月", "Monthly")} · MCP`;
   let base: string;
   if (w.duration_sec && w.duration_sec > 0) base = durationLabel(w.duration_sec);
   else if (w.name === "five_hour") base = L("5 小时", "5 hours");
@@ -55,12 +57,13 @@ export function quotaLeft(w: QuotaWindow): number {
 
 /** A window with no room left: its status says so, or it is 100% used. */
 export function quotaSpent(w: QuotaWindow): boolean {
-  return (!!w.status && w.status !== "allowed") || w.used >= 1;
+  if (w.balance?.unlimited) return false;
+  return (!!w.status && !["allowed", "allowed_warning", "warning"].includes(w.status)) || w.used >= 1;
 }
 
-/** A window worth a warning: 90% used or more, or spent. */
+/** Warn at the provider's threshold, 90% used, or when spent. */
 export function quotaTight(w: QuotaWindow): boolean {
-  return quotaSpent(w) || w.used >= 0.9;
+  return quotaSpent(w) || w.status === "warning" || w.status === "allowed_warning" || w.used >= 0.9;
 }
 
 /** "3:40", "周五" or "11 月 20 日": when a window resets. */
@@ -92,9 +95,13 @@ export function resetIn(iso: string | undefined, now = Date.now()): string {
 
 /** A row's value: "剩 38% · 3 小时后重置", or what a spent window says. */
 export function quotaWindowText(w: QuotaWindow, now = Date.now()): string {
+  if (w.balance) {
+    if (w.balance.unlimited) return L("不限额", "Unlimited");
+    return `${usd(w.balance.remaining)} / ${usd(w.balance.limit)}`;
+  }
   const reset = resetIn(w.resets_at, now);
   if (quotaSpent(w)) return [L("额度用完", "Out of quota"), reset].filter(Boolean).join(" · ");
-  return [L(E`剩 ${quotaLeft(w)}%`, E`${quotaLeft(w)}% left`), reset].filter(Boolean).join(" · ");
+  return [L(E`剩 ${quotaLeft(w)}%`, E`${quotaLeft(w)}% left`), quotaTight(w) ? L("接近上限", "Near limit") : "", reset].filter(Boolean).join(" · ");
 }
 
 /** The windows that still describe the account: one whose reset time has
@@ -113,19 +120,19 @@ export function quotaHasNumbers(q: Quota, now = Date.now()): boolean {
   return quotaLiveWindows(q, now).length > 0 && Number.isFinite(at) && at > Date.UTC(2000, 0, 1);
 }
 
-/** When the numbers were observed: a runner's shared snapshot may keep a
- *  weekly window's older time on purpose, so where it has a profile the
- *  collection time is the freshness signal; a session report carries the
- *  time it observed. */
-function quotaObservedAt(q: Quota): number {
-  return new Date(q.profile_ref ? q.checked_at || q.at : q.at).getTime();
+/** When the numbers were observed, as the timestamp the App shows: a
+ *  runner's shared snapshot may keep a weekly window's older time on
+ *  purpose, so where it has a profile the collection time is the freshness
+ *  signal; a session report carries the time it observed. */
+export function quotaObservedAt(q: Quota): string {
+  return q.profile_ref ? q.checked_at || q.at : q.at;
 }
 
 /** The status to show: a read nobody refreshed for an hour counts as
  *  unknown, never as ok. */
 export function quotaEffectiveStatus(q: Quota, now = Date.now()): string {
   if (q.status && q.status !== "ok") return q.status;
-  const at = quotaObservedAt(q);
+  const at = new Date(quotaObservedAt(q)).getTime();
   if (!Number.isFinite(at) || now - at > 3600e3) return "unknown";
   return q.status || "ok";
 }
@@ -168,10 +175,17 @@ export function quotaStaleNote(quota: Quota, now: number): string | undefined {
   if (!quotaHasNumbers(quota, now)) return undefined;
   const at = new Date(quota.at).getTime();
   if (!quotaFailed(quota, now) && now - at <= 3600e3) return undefined;
-  return L(E`${timeAgo(quota.at, now)}取到的数据`, E`data from ${timeAgo(quota.at, now)}`);
+  return L(E`${timeAgo(quota.at, now)}取到的数据，可能已过时`, E`data from ${timeAgo(quota.at, now)}, may be out of date`);
 }
 
-const providerNames: Record<string, string> = { codex: "Codex", claude: "Claude", opencode_go: "OpenCode Go", minimax: "MiniMax" };
+/** Last known numbers whose read is no longer current: when they were
+ *  read, and that the account may have moved on since. */
+export function quotaOldNote(q: Quota, now = Date.now()): string | undefined {
+  if (quotaEffectiveStatus(q, now) !== "unknown" || !quotaHasNumbers(q, now)) return undefined;
+  return L(E`上次更新：${timeAgo(quotaObservedAt(q), now)}，可能已过时`, E`last updated ${timeAgo(quotaObservedAt(q), now)}; may be out of date`);
+}
+
+const providerNames: Record<string, string> = { glm: "GLM", kimi: "Kimi", openrouter: "OpenRouter", codex: "Codex", claude: "Claude", opencode_go: "OpenCode Go", minimax: "MiniMax" };
 
 function planName(plan: string): string {
   switch (plan) {
@@ -179,6 +193,7 @@ function planName(plan: string): string {
     case "claude_subscription": return L("Claude 订阅", "Claude plan");
     case "go": return L("Go 套餐", "Go plan");
     case "coding_plan": return "Coding Plan";
+    case "api_balance": return L("API 额度", "API allowance");
     default: return plan;
   }
 }
@@ -207,34 +222,41 @@ export function quotaWorst(q: Quota, now = Date.now()): QuotaWindow | undefined 
   });
 }
 
-export type QuotaLevel = "ok" | "tight" | "spent" | "action" | "failed";
+export type QuotaLevel = "ok" | "tight" | "spent" | "action" | "failed" | "old";
 
 /** One line for a member: the tightest window left, whose usage, when it
  *  resets, and what is wrong. `short` fits a tag; `line` is the whole say. */
 export function quotaSummary(q: Quota, machines: Machine[] = [], now = Date.now()): { level: QuotaLevel; short: string; line: string; stale: boolean } {
   const src = quotaSourceText(q, machines);
   const status = quotaStatusText(q, now);
-  // Numbers nobody refreshed for an hour are unknown, not ok: do not show
-  // them as the account's current use.
-  const unknown = quotaEffectiveStatus(q, now) === "unknown";
-  const worst = !unknown && quotaHasNumbers(q, now) ? quotaWorst(q, now) : undefined;
+  const has = quotaHasNumbers(q, now);
+  // Numbers nobody refreshed for an hour are no longer current, but they are
+  // still the last thing anyone knows: show them greyed, with their age,
+  // never as today's use and never as ok.
+  const old = has && quotaEffectiveStatus(q, now) === "unknown";
+  const worst = has ? quotaWorst(q, now) : undefined;
   const stale = !!quotaStaleNote(q, now);
   if (!worst) {
     const why = status || L("还没有额度数据", "No usage yet");
     return { level: quotaNeedsAction(q) ? "action" : "failed", short: quotaNeedsAction(q) ? actionShort(q) : L("额度未知", "Usage unknown"), line: L(E`额度：${why}（${src}）`, E`Usage: ${why} (${src})`), stale: false };
   }
   const reset = resetIn(worst.resets_at, now);
-  const what = quotaSpent(worst) ? L("用完了", "out") : L(E`剩 ${quotaLeft(worst)}%`, E`${quotaLeft(worst)}% left`);
+  const what = worst.balance ? quotaRemainingText(worst) : quotaSpent(worst) ? L("用完了", "out") : quotaRemainingText(worst);
   const label = quotaWindowLabel(worst);
   let line = L((reset ? E`额度：${label}${what}（${src}）${"，" + reset}` : E`额度：${label}${what}（${src}）`), (reset ? E`Usage: ${label} ${what} (${src})${"; " + reset}` : E`Usage: ${label} ${what} (${src})`));
-  if (status) line += L(E`。${status}，${quotaStaleNote(q, now)}`, E`. ${status}; ${quotaStaleNote(q, now)}`);
+  if (quotaTight(worst) && !quotaSpent(worst)) line += " · " + L("接近上限", "Near limit");
+  if (old) line += L(E`。${quotaOldNote(q, now)}`, E`. ${quotaOldNote(q, now)}`);
+  else if (status) line += L(E`。${status}，${quotaStaleNote(q, now)}`, E`. ${status}; ${quotaStaleNote(q, now)}`);
   else if (stale) line += L(E`（${quotaStaleNote(q, now)}）`, E` (${quotaStaleNote(q, now)})`);
-  const level: QuotaLevel = quotaNeedsAction(q) ? "action" : quotaSpent(worst) ? "spent" : quotaTight(worst) ? "tight" : "ok";
+  const shared = quotaSharedNote(q, now);
+  if (shared) line += ` · ${shared}`;
+  const level: QuotaLevel = quotaNeedsAction(q) ? "action" : old ? "old" : quotaSpent(worst) ? "spent" : quotaTight(worst) ? "tight" : "ok";
+  const age = old ? timeAgo(quotaObservedAt(q), now) : "";
   return {
     level,
-    short: quotaNeedsAction(q) ? actionShort(q) : quotaSpent(worst) ? L("额度用完", "Out of quota") : L(E`剩 ${quotaLeft(worst)}%`, E`${quotaLeft(worst)}% left`),
+    short: quotaNeedsAction(q) ? actionShort(q) : quotaSpent(worst) ? L(E`额度用完${age ? " · " + age : ""}`, E`Out of quota${age ? " · " + age : ""}`) : quotaRemainingText(worst) + (age ? " · " + age : ""),
     line,
-    stale: stale || quotaFailed(q, now),
+    stale: stale || old || quotaFailed(q, now),
   };
 }
 
@@ -250,24 +272,17 @@ export function agentQuotaHint(a: Agent, now = Date.now()): { level: "tight" | "
   const quota = a.runtime?.quota;
   if (!quota || quotaUnreadable(quota)) return undefined;
   const s = quotaSummary(quota, [], now);
-  if (s.level === "ok" || s.level === "failed") return undefined;
+  // Only a current warning or something to do (sign in again, add a key):
+  // old numbers are not a reason to act.
+  if (s.level !== "tight" && s.level !== "spent" && s.level !== "action") return undefined;
   return { level: s.level === "tight" ? "tight" : "spent", text: s.short, title: s.line };
-}
-
-/** A window's name in a few characters for the composer: "5h", "7d", "月". */
-export function quotaWindowShort(w: QuotaWindow): string {
-  const sec = w.duration_sec || (w.name === "five_hour" ? 5 * HOUR : w.name.startsWith("seven_day") || w.name === "weekly" ? 7 * DAY : w.name === "daily" ? DAY : 0);
-  if (w.name === "monthly" || (sec >= 28 * DAY && sec <= 31 * DAY)) return L("月", "mo");
-  if (!sec) return w.label || "";
-  if (sec < 2 * DAY) return `${Math.round(sec / HOUR)}h`;
-  return `${Math.round(sec / DAY)}d`;
 }
 
 /** The composer's colour for a window: grey, amber under 20% left, red
  *  under 5% or spent. */
 export function quotaPillLevel(w: QuotaWindow): "ok" | "low" | "out" {
   if (quotaSpent(w) || quotaLeft(w) < 5) return "out";
-  return quotaLeft(w) < 20 ? "low" : "ok";
+  return quotaTight(w) || quotaLeft(w) < 20 ? "low" : "ok";
 }
 
 /** "已用完，3:40 重置": what the composer says before a send while the
@@ -276,9 +291,42 @@ export function quotaOutNote(q: Quota, now = Date.now()): string | undefined {
   if (!quotaHasNumbers(q, now)) return undefined;
   const w = quotaWorst(q, now);
   if (!w || !quotaSpent(w)) return undefined;
+  if (w.balance) return L("API 额度已用完；请检查 key 的限额或充值。", "API allowance is used up; check the key limit or add credit.");
   const at = w.resets_at ? resetLabel(w.resets_at, now) : "";
   return at && at !== "—"
     ? L(E`${quotaWindowLabel(w)}额度已用完，${at} 重置；现在发的消息可能要等到那时才会处理。`, E`${quotaWindowLabel(w)} quota is used up; resets ${at}. What you send now may wait until then.`)
     : L(E`${quotaWindowLabel(w)}额度已用完；现在发的消息可能要等重置后才会处理。`, E`${quotaWindowLabel(w)} quota is used up. What you send now may wait until it resets.`);
 }
 
+
+function usd(value: number | undefined): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(value ?? 0);
+}
+/** A compact value shared by member tags and the composer. */
+export function quotaRemainingText(w: QuotaWindow): string {
+  if (w.balance?.unlimited) return L("不限额", "Unlimited");
+  if (w.balance) return L(E`剩 ${usd(w.balance.remaining)}`, E`${usd(w.balance.remaining)} left`);
+  return L(E`剩 ${quotaLeft(w)}%`, E`${quotaLeft(w)}% left`);
+}
+
+/** The composer's few characters for a window: "38%", "$17.50", "用完";
+ *  which window, the reset and the age are in its title. */
+export function quotaCompactText(w: QuotaWindow): string {
+  if (w.balance?.unlimited) return L("不限额", "Unlimited");
+  if (quotaSpent(w)) return L("用完", "Out");
+  if (w.balance) return usd(w.balance.remaining);
+  return `${quotaLeft(w)}%`;
+}
+
+/** How full the composer's ring is (0–100): what is left of the window. */
+export function quotaRingLeft(w: QuotaWindow): number {
+  if (w.balance?.unlimited) return 100;
+  if (quotaSpent(w)) return 0;
+  return Math.max(0, Math.min(100, quotaLeft(w)));
+}
+
+export function quotaSharedNote(q: Quota, now = Date.now()): string | undefined {
+  if (!q.shared) return undefined;
+  const age = timeAgo(q.shared_at || q.at, now);
+  return L(E`同账号的另一个 agent ${age}上报`, E`Reported by another agent on the same account ${age}`);
+}

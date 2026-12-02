@@ -10,14 +10,17 @@ export type ModelSource = "app" | "self" | "configured" | "cli-config" | "observ
 /** pinned: chosen for this node; machine: the machine's current setting; env_file: entered by hand; missing: the pinned one is gone. */
 export type ProviderSource = "pinned" | "machine" | "env_file" | "missing";
 /** One usage window of a plan (5 hours, 7 days, ...). */
+export interface QuotaBalance { currency: "USD"; limit?: number; remaining?: number; unlimited?: boolean }
 export interface QuotaWindow {
+  /** Key spending allowance, not a time window or total account credit. */
+  balance?: QuotaBalance;
   name: string;
   label?: string;
   /** share used, 0..1 (remaining is 1 - used) */
   used: number;
   /** absent when the source does not say */
   resets_at?: string;
-  /** "allowed" while there is room; anything else means the window is spent. */
+  /** "allowed" or "warning" (legacy "allowed_warning") while still usable; other statuses refuse work. */
   status?: string;
   /** the window's length (5 hours: 18000; a week: 604800) */
   duration_sec?: number;
@@ -27,6 +30,9 @@ export interface QuotaWindow {
 /** Why the last read failed (or "ok"); absent from older hubs. */
 export type QuotaStatus = "ok" | "unsupported" | "no_credentials" | "auth_required" | "throttled" | "transient_error" | "schema_changed";
 export interface Quota {
+  /** Usage borrowed from the same owner/provider/plan/account; no donor name is exposed. */
+  shared?: boolean;
+  shared_at?: string;
   source: "claude" | "codex" | string;
   /** the last successful read; zero (year 1) when there never was one */
   at: string;
@@ -220,10 +226,13 @@ export interface TraceStep {
   /** Runner observation time, Unix ms; Hub event.at is later ingestion time.
    * Cross-host subtraction requires measured clock-skew bounds. */
   observed_at_ms?: number;
-  kind: "text" | "thinking" | "tool" | "tool_result" | "usage" | "error" | "output" | "delta" | string;
+  kind: "text" | "thinking" | "tool" | "tool_result" | "usage" | "error" | "output" | "delta" | "task" | string;
   /** output: stdout/stderr; delta: text/thinking (pieces share a block id). */
   stream?: string;
   text?: string; tool?: string; id?: string; input?: string; output?: string; failed?: boolean;
+  /** task: a background task (a helper agent, a command left running):
+   * running, then completed, failed or stopped; tool is its type. */
+  status?: string;
   input_tokens?: number; output_tokens?: number; cost_usd?: number; duration_ms?: number;
 }
 export interface TraceEvent { seq: number; kind: string; data: TraceStep; at?: string }
@@ -325,7 +334,7 @@ export interface Page {
   live?: boolean; port?: number; online?: boolean;
   /** the template it was made from (hubs from v0.20.5) */
   /** the app it was made from; latest: the app's newer version (hubs from v0.20.7) */
-  template?: { id: string; slug: string; name: string; version: string; permissions?: string[]; os?: string[]; net?: string[]; latest?: string; requires_isolation?: boolean;
+  template?: { id: string; slug: string; name: string; version: string; permissions?: string[]; os?: string[]; net?: string[]; latest?: string; requires_isolation?: boolean; host_capabilities?: string[];
     /** hubs from v0.22.9: permissions and os are all it declares (the App refuses the rest; not said for a page of myco's own apps kept from before declarations); official: one of myco's own */
     declares?: boolean; official?: boolean };
 }
@@ -338,7 +347,7 @@ export interface Template {
   category?: string;
   /** its icon, SVG markup (hubs from v0.20.7): shown as a mask, tinted */
   icon?: string;
-  official?: boolean; requires_isolation?: boolean; can_manage: boolean; guide?: string; permissions?: string[]; os?: string[]; net?: string[]; export?: string[];
+  official?: boolean; requires_isolation?: boolean; host_capabilities?: string[]; can_manage: boolean; guide?: string; permissions?: string[]; os?: string[]; net?: string[]; export?: string[];
   /** its screenshots (hubs from v0.21.5): paths in its folder, a dark one
    *  beside when there is one; a workspace's own list them when got alone */
   shots?: { src: string; dark?: string }[];
@@ -724,3 +733,5 @@ export type { PerfReport, PerfStat, DatabasePoolStats } from "@/lib/perf";
 
 /** Durable, device-local App profile choices. Null is a deletion tombstone. */
 export interface LocalPreferences { version: number; values: Record<string, string | null> }
+
+export type { ConnectHost, ConnectRegister, ConnectHosts, ConnectToken, LocalConnectStatus } from "@/lib/connect";

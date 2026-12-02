@@ -7,6 +7,7 @@ import (
 	"github.com/myco-ai/myco/internal/infra/sqlite"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestGoalMigrationAtomicWakeAndRollback(t *testing.T) {
@@ -27,7 +28,7 @@ func TestGoalMigrationAtomicWakeAndRollback(t *testing.T) {
 	repo := sqlite.NewGoalRepo(db)
 	g := &domain.GoalRecord{Goal: domain.Goal{ID: "gol_demo", Agent: "worker", State: "active"}, Rounds: []domain.GoalRound{}}
 	mustNoErr(t, repo.Create(ctx, g))
-	_, _, e = repo.Mutate(ctx, g.Goal.ID, func(r *domain.GoalRecord, _ *domain.Message, _ bool) ([]*domain.Message, error) {
+	_, _, e = repo.Mutate(ctx, g.Goal.ID, func(r *domain.GoalRecord, _ *domain.Message, _ domain.GoalWork) ([]*domain.Message, error) {
 		r.Goal.Round++
 		return nil, errors.New("abort")
 	})
@@ -40,7 +41,7 @@ func TestGoalMigrationAtomicWakeAndRollback(t *testing.T) {
 		t.Fatal("mutation survived rollback")
 	}
 	// Insertion failure must roll back the round as well.
-	_, _, e = repo.Mutate(ctx, g.Goal.ID, func(r *domain.GoalRecord, _ *domain.Message, _ bool) ([]*domain.Message, error) {
+	_, _, e = repo.Mutate(ctx, g.Goal.ID, func(r *domain.GoalRecord, _ *domain.Message, _ domain.GoalWork) ([]*domain.Message, error) {
 		r.Goal.Round++
 		return []*domain.Message{old}, nil
 	})
@@ -51,5 +52,44 @@ func TestGoalMigrationAtomicWakeAndRollback(t *testing.T) {
 	mustNoErr(t, e)
 	if got.Goal.Round != 0 {
 		t.Fatal("round committed without wake")
+	}
+}
+
+func TestGoalWaitingLegacyJSONAndReopen(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sqlite.Open(path)
+	mustNoErr(t, err)
+	// A real pre-diagnostic record, not marshalled from the new struct.
+	_, err = db.Exec(`INSERT INTO goals(id,agent,state,data) VALUES('gol_legacy','worker','active',?)`, `{"goal":{"id":"gol_legacy","agent":"worker","state":"active"},"rounds":[],"creator_id":"creator"}`)
+	mustNoErr(t, err)
+	mustNoErr(t, db.Close())
+	db, err = sqlite.Open(path)
+	mustNoErr(t, err)
+	repo := sqlite.NewGoalRepo(db)
+	g, err := repo.Get(ctx, "gol_legacy")
+	mustNoErr(t, err)
+	if g.Goal.WaitingReason != "" || g.Goal.WaitingSince != nil || g.WaitingNotifiedAt != nil {
+		t.Fatal(g)
+	}
+	now := time.Unix(1800000000, 0).UTC()
+	_, _, err = repo.Mutate(ctx, "gol_legacy", func(r *domain.GoalRecord, _ *domain.Message, work domain.GoalWork) ([]*domain.Message, error) {
+		if work.OpenTasks != 0 || work.QueuedTasks != 0 {
+			t.Fatal(work)
+		}
+		r.Goal.WaitingReason = "agent busy: 1 open tasks"
+		r.Goal.WaitingSince = &now
+		r.WaitingNotifiedAt = &now
+		return nil, nil
+	})
+	mustNoErr(t, err)
+	mustNoErr(t, db.Close())
+	db, err = sqlite.Open(path)
+	mustNoErr(t, err)
+	defer db.Close()
+	g, err = sqlite.NewGoalRepo(db).Get(ctx, "gol_legacy")
+	mustNoErr(t, err)
+	if g.Goal.WaitingSince == nil || !g.Goal.WaitingSince.Equal(now) || g.WaitingNotifiedAt == nil || g.CreatorID != "creator" {
+		t.Fatal(g)
 	}
 }

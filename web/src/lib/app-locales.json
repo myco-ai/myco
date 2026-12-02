@@ -49,6 +49,26 @@
       "description": "VS Code 同款的编辑器：文件树、多标签、语法高亮、查找替换、多光标、小地图；agent 直接写文件，你在里面改；HTML 和 Markdown 能直接预览，整个项目能下载成 zip。"
     }
   },
+  "myco/code-graph": {
+    "en": {
+      "name": "Code Graph",
+      "description": "Import a Graphify graph or read a local code folder to explore dependencies, source evidence, and paths between nodes."
+    },
+    "zh": {
+      "name": "代码图谱",
+      "description": "在本机导入 Graphify 图谱或读取代码文件夹，查看依赖、关系来源和节点之间的路径。"
+    }
+  },
+  "myco/code-host": {
+    "zh": {
+      "name": "代码托管",
+      "description": "连接 GitHub、GitLab 与 Gitea / Forgejo 账户，集中查看 PR、Issue、讨论和文件差异。凭证保存在本机，需要支持代码托管能力的桌面 App。"
+    },
+    "en": {
+      "name": "Code hosts",
+      "description": "Connect GitHub, GitLab and Gitea / Forgejo accounts to browse pull requests, issues, discussions and file changes. Credentials stay on this computer. Requires a desktop App with code-host support."
+    }
+  },
   "myco/dashboards": {
     "en": {
       "name": "Dashboards",
@@ -107,6 +127,16 @@
     "zh": {
       "name": "文档",
       "description": "像飞书文档一样一起写：「/」插入标题、列表、待办、表格、代码块，选中文字改格式，拖动调整段落；每段单独保存，导出 Markdown 和网页。"
+    }
+  },
+  "myco/endless-train": {
+    "en": {
+      "name": "Endless Train",
+      "description": "Ride a 3D train through snowy ridges, spruce forests and coastal inlets. Set the speed, switch between exterior, window and front views, and travel as far as you like by day or night."
+    },
+    "zh": {
+      "name": "无尽列车",
+      "description": "搭乘穿行雪岭、针叶林和海湾的 3D 列车。调整车速，切换车窗、车头与外景视角，白天或夜里都可以一路坐下去。"
     }
   },
   "myco/gomoku": {

@@ -251,14 +251,14 @@ func quotaDTO(q *domain.Quota) *api.Quota {
 		return nil
 	}
 	now := time.Now().UTC()
-	out := &api.Quota{Source: q.Source, At: q.At, Provider: q.Provider, ProfileRef: q.ProfileRef, MachineID: q.MachineID, SourceKind: q.SourceKind, Status: domain.QuotaStatusAt(q, now), CheckedAt: q.CheckedAt, ErrorCode: q.ErrorCode, Plan: q.Plan, Windows: []api.QuotaWindow{}}
+	out := &api.Quota{Shared: q.Shared, SharedAt: q.SharedAt, Source: q.Source, At: q.At, Provider: q.Provider, ProfileRef: q.ProfileRef, MachineID: q.MachineID, SourceKind: q.SourceKind, Status: domain.QuotaStatusAt(q, now), CheckedAt: q.CheckedAt, ErrorCode: q.ErrorCode, Plan: q.Plan, Windows: []api.QuotaWindow{}}
 	for _, w := range q.Windows {
 		// A window whose reset time has passed is no longer the window these
 		// numbers describe: drop it rather than show yesterday's use.
 		if w.ResetsAt != nil && !w.ResetsAt.After(now) {
 			continue
 		}
-		out.Windows = append(out.Windows, api.QuotaWindow{Name: w.Name, Label: w.Label, Used: w.Used, DurationSec: w.DurationSec, ModelScope: w.ModelScope, ResetsAt: w.ResetsAt, Status: w.Status})
+		out.Windows = append(out.Windows, api.QuotaWindow{Balance: (*api.QuotaBalance)(w.Balance), Name: w.Name, Label: w.Label, Used: w.Used, DurationSec: w.DurationSec, ModelScope: w.ModelScope, ResetsAt: w.ResetsAt, Status: w.Status})
 	}
 	if out.Status == "ok" && len(out.Windows) == 0 {
 		out.Status = "unknown"
@@ -272,7 +272,7 @@ func quotaFromAPI(q *api.Quota) *domain.Quota {
 	}
 	out := &domain.Quota{Source: q.Source, At: q.At, Provider: q.Provider, ProfileRef: q.ProfileRef, MachineID: q.MachineID, SourceKind: q.SourceKind, Status: q.Status, CheckedAt: q.CheckedAt, ErrorCode: q.ErrorCode, Plan: q.Plan}
 	for _, w := range q.Windows {
-		out.Windows = append(out.Windows, domain.QuotaWindow{Name: w.Name, Label: w.Label, Used: w.Used, DurationSec: w.DurationSec, ModelScope: w.ModelScope, ResetsAt: w.ResetsAt, Status: w.Status})
+		out.Windows = append(out.Windows, domain.QuotaWindow{Balance: (*domain.QuotaBalance)(w.Balance), Name: w.Name, Label: w.Label, Used: w.Used, DurationSec: w.DurationSec, ModelScope: w.ModelScope, ResetsAt: w.ResetsAt, Status: w.Status})
 	}
 	return out
 }
@@ -307,9 +307,6 @@ func goalBrief(g *domain.Goal) *api.GoalBrief {
 // visibleQuota deliberately does not use Actor.Owns: an administrator or
 // project coordinator is not automatically the owner of a paid account.
 func (s *Server) visibleQuota(r *http.Request, a *domain.Agent) *api.Quota {
-	if a.Runtime.Quota == nil {
-		return nil
-	}
 	owner := a.Owner
 	if s.machines != nil {
 		owner = s.machines.QuotaOwner(r.Context(), a)
@@ -359,10 +356,13 @@ func modelsAt(at *time.Time, models []api.RuntimeModel) time.Time {
 	return at.UTC()
 }
 
-// Account identity is visible only to its owner and workspace administrators.
-// Ordinary agent credentials cannot read it, even in a runtime-report reply.
+// Account identity is visible to the reporting agent itself, its owner and
+// workspace administrators. Other ordinary agents cannot read it.
 func (s *Server) visibleAccount(r *http.Request, a *domain.Agent) string {
-	if _, agent := r.Context().Value(callerAgentKey{}).(*domain.Agent); agent && superOf(r) == nil {
+	if caller, agent := r.Context().Value(callerAgentKey{}).(*domain.Agent); agent && superOf(r) == nil {
+		if caller.ID != "" && caller.ID == a.ID {
+			return a.Runtime.Account
+		}
 		return ""
 	}
 	actor := s.actorOf(r)

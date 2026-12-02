@@ -13,7 +13,7 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         applicationId = "dev.myco.android"
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = providers.gradleProperty("mycoVersion").orElse("0.1.0").get().removePrefix("v")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -42,6 +42,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     androidTestImplementation(project(":feature:pages"))
+    androidTestImplementation(project(":feature:chat"))
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)

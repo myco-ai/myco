@@ -8,6 +8,9 @@ import (
 // AgentRepository persists agents. Implementations return CodeNotFound and
 // CodeConflict domain errors where applicable.
 type AgentRepository interface {
+	// CheckName rejects names reserved by a member, ignoring case. This is
+	// a preflight check; Create must enforce the same rule atomically.
+	CheckName(ctx context.Context, name AgentName) error
 	Create(ctx context.Context, a *Agent) error
 	Save(ctx context.Context, a *Agent) error
 	// MutateProfile reads and updates profile fields under a write transaction.

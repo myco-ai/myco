@@ -12,6 +12,7 @@ import (
 
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/runcontext"
 	"github.com/myco-ai/myco/internal/runnerupdate"
 	"github.com/myco-ai/myco/internal/service"
 )
@@ -258,7 +259,7 @@ func (e *env) installService(maxConcurrent int, logLevel string, dry bool) (*ser
 	if err != nil {
 		return nil, errorf("unsupported", ExitError, "run `myco runner start --all` under your own process manager", "%v", err)
 	}
-	bin, err := os.Executable()
+	bin, err := runcontext.Executable(e.in.Getenv)
 	if err != nil {
 		return nil, err
 	}

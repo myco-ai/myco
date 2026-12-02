@@ -146,8 +146,11 @@ type RunnerQueuedTask struct {
 }
 
 type Runtime struct {
-	// Account is a private, locally reported email identity hint (not authentication).
+	// Account is a private email identity hint (not authentication), readable by
+	// the reporting agent itself, its owner and workspace administrators.
 	Account string `json:"account,omitempty"`
+	// AccountIDHash is a private SHA256 stable-ID hint; input only in the API.
+	AccountIDHash string `json:"account_id_hash,omitempty"`
 
 	MachineHealth *MachineHealth `json:"machine_health,omitempty"`
 	// RunnerInstance identifies a runner process; RestartingUntil is a
@@ -179,6 +182,7 @@ type Runtime struct {
 	// from the app (run settings); a runner that predates it leaves it empty.
 	MaxAccess string `json:"max_access,omitempty"`
 	// Quota is the account's usage limits as the CLI last reported them.
+	// Omitted in metadata reports, it is retained unless identity/provider changes.
 	Quota *Quota `json:"quota,omitempty"`
 	// Features are what the runner supports beyond the basics (e.g.
 	// "changes", "ask_access"); apps show a feature's controls only when it
@@ -242,6 +246,8 @@ type RuntimeModel struct {
 
 // Quota is a CLI account's usage limits at one moment (from v0.19.5).
 type Quota struct {
+	Shared     bool      `json:"shared,omitempty"`
+	SharedAt   time.Time `json:"shared_at,omitzero"`
 	Provider   string    `json:"provider,omitempty"`
 	ProfileRef string    `json:"profile_ref,omitempty"`
 	MachineID  string    `json:"machine_id,omitempty"`
@@ -257,16 +263,25 @@ type Quota struct {
 	Windows []QuotaWindow `json:"windows"`
 }
 
-// QuotaWindow is one limit: Used is the share used (0..1).
+// QuotaBalance is a key spending allowance, separate from timed windows.
+type QuotaBalance struct {
+	Currency  string   `json:"currency"`
+	Limit     *float64 `json:"limit,omitempty"`
+	Remaining *float64 `json:"remaining,omitempty"`
+	Unlimited bool     `json:"unlimited,omitempty"`
+}
+
+// QuotaWindow is one limit: Used is the share spent (0..1).
 type QuotaWindow struct {
-	DurationSec int    `json:"duration_sec,omitempty"`
-	ModelScope  string `json:"model_scope,omitempty"`
+	Balance     *QuotaBalance `json:"balance,omitempty"`
+	DurationSec int           `json:"duration_sec,omitempty"`
+	ModelScope  string        `json:"model_scope,omitempty"`
 	// Name: five_hour, seven_day (Claude Code), primary, secondary (Codex).
 	Name     string     `json:"name"`
 	Label    string     `json:"label,omitempty"`
 	Used     float64    `json:"used"`
 	ResetsAt *time.Time `json:"resets_at,omitempty"`
-	// Status: allowed, or why work is refused.
+	// Status: allowed, warning (near the limit but still usable), or why work is refused.
 	Status string `json:"status,omitempty"`
 }
 
@@ -845,6 +860,8 @@ type Error struct {
 
 // Health is returned by GET /v1/health.
 type Health struct {
+	// Connect advertises a configured account control plane, not an active tunnel.
+	Connect bool   `json:"connect,omitempty"`
 	OK      bool   `json:"ok"`
 	Version string `json:"version"`
 	// PublicURL is the hub's URL as clients see it (e.g. its tunnel), when known.
@@ -1008,7 +1025,9 @@ type Overview struct {
 // session in a directory on its machine and join it to the network. It is
 // sent as the body of a task; see `myco agent spawn`.
 type SpawnRequest struct {
-	ProcessRef string `json:"process_ref,omitempty"`
+	MCPDefinition *MCPDefinition     `json:"mcp_definition,omitempty"`
+	MCP           *MCPMachineRequest `json:"mcp,omitempty"`
+	ProcessRef    string             `json:"process_ref,omitempty"`
 	// CLI is the agent CLI to start: claude, codex, or a preset (pi, kiro, ...).
 	CLI string `json:"cli"`
 	// Dir is the working directory on the node's machine ("~/..." allowed).
@@ -1121,13 +1140,15 @@ type MachineUpgrade struct {
 
 // SpawnResult is a machine node's answer to a SpawnRequest.
 type SpawnResult struct {
-	StoppedProcess *MachineProcess `json:"stopped_process,omitempty"`
-	Agent          string          `json:"agent,omitempty"`
-	SessionID      string          `json:"session_id,omitempty"`
-	CLI            string          `json:"cli,omitempty"`
-	Workdir        string          `json:"workdir,omitempty"`
-	Access         string          `json:"access,omitempty"`
-	// Reply is the new session's answer to its first turn.
+	MCP            *MCPMachineResult `json:"mcp,omitempty"`
+	StoppedProcess *MachineProcess   `json:"stopped_process,omitempty"`
+	Agent          string            `json:"agent,omitempty"`
+	SessionID      string            `json:"session_id,omitempty"`
+	CLI            string            `json:"cli,omitempty"`
+	Workdir        string            `json:"workdir,omitempty"`
+	Access         string            `json:"access,omitempty"`
+	// Reply is empty when a new runner defers session creation to the first
+	// task. Older runners and take-over requests may return a first reply.
 	Reply string `json:"reply,omitempty"`
 	// Denied: the machine refused the request (policy); Error says why.
 	Denied bool   `json:"denied,omitempty"`
@@ -1355,7 +1376,8 @@ type RecentItem struct {
 
 // TraceEvent is one step of the run that handled a task: what the agent
 // said, thought and did. Data is the step (harness.Event): kind, text,
-// tool, id, input, output, failed, and usage figures.
+// tool, id, input, output, failed, and usage figures. A status step carries
+// a fixed startup phase in data.status and a content-free fallback label in text.
 // Data may also contain observed_at_ms (runner wall clock, Unix ms). At is
 // the Hub's ingestion clock; comparing the two requires clock-skew bounds.
 type TraceEvent struct {
@@ -1727,6 +1749,8 @@ type VoiceSettings struct {
 	TTSProvider string `json:"tts_provider,omitempty"`
 	TTSSpeaker  string `json:"tts_speaker,omitempty"`
 	TTSRate     int    `json:"tts_rate,omitempty"`
+	TTSModel    string `json:"tts_model,omitempty"`
+	TTSRegion   string `json:"tts_region,omitempty"`
 	// The speech services' keys, by service.
 	TTSKeys map[string]string `json:"tts_keys,omitempty"`
 	// Zero on GET when nothing was ever set.
@@ -1942,8 +1966,9 @@ type PageTemplate struct {
 	Net []string `json:"net,omitempty"`
 	// Latest is the app's newest version, when newer than the page's
 	// (hubs from v0.20.7): POST /v1/pages/{id}/upgrade takes it.
-	Latest            string `json:"latest,omitempty"`
-	RequiresIsolation bool   `json:"requires_isolation,omitempty"`
+	Latest            string   `json:"latest,omitempty"`
+	HostCapabilities  []string `json:"host_capabilities,omitempty"`
+	RequiresIsolation bool     `json:"requires_isolation,omitempty"`
 	// Declares (hubs from v0.22.9): Permissions and OS are all the app
 	// declares; Apps refuse what they leave out. Older hubs leave it out,
 	// and Apps only warn.
@@ -2131,6 +2156,7 @@ type Template struct {
 	OS                []string `json:"os,omitempty"`
 	Net               []string `json:"net,omitempty"`
 	Export            []string `json:"export,omitempty"`
+	HostCapabilities  []string `json:"host_capabilities,omitempty"`
 	RequiresIsolation bool     `json:"requires_isolation,omitempty"`
 	// Guide is its agent's guide (agent.md): how to fill its data.
 	Guide string `json:"guide,omitempty"`

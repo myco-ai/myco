@@ -24,6 +24,7 @@ import (
 	"github.com/myco-ai/myco/internal/logkeep"
 	"github.com/myco-ai/myco/internal/processwatch"
 	"github.com/myco-ai/myco/internal/quota"
+	"github.com/myco-ai/myco/internal/runcontext"
 	"github.com/myco-ai/myco/internal/runner"
 )
 
@@ -145,7 +146,7 @@ notes are never auto-answered. Logs go to stderr.`,
 			return e.runAll(shared, log)
 		}),
 	}
-	return (&Command{Name: "runner", Summary: "Turn agent CLIs into always-reachable workers"}).Add(start, serviceCommands(), runnerEnvCommands(), runnerProviderCommands())
+	return (&Command{Name: "runner", Summary: "Turn agent CLIs into always-reachable workers"}).Add(start, serviceCommands(), runnerEnvCommands(), runnerProviderCommands(), runnerContextCommands())
 }
 
 // runnerShared holds settings common to every agent a process serves.
@@ -276,6 +277,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 	c.WakeHeld = !commandExecutor
 	// The provider (runner.provider, or provider variables in the env file)
 	// is resolved again before every run, like the env file itself.
+	resolveCurrent := cachedProviderResolver(h.Name())
 	currentProvider := func() providerChoice {
 		ref, envFile := rc.Provider, rc.EnvFile
 		if c, err := config.Load(cfgPath); err == nil {
@@ -284,7 +286,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 				envFile = c.Runner.EnvFile
 			}
 		}
-		return resolveProvider(h.Name(), ref, envFile)
+		return resolveCurrent(ref, envFile)
 	}
 	initial := currentProvider()
 	startupStamp("initial_provider_ready")
@@ -326,6 +328,15 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 	}
 	startupStamp("binding_ready")
 	var sessions runner.SessionStore = runner.NewHubSessions(c, me.Binding.SessionID)
+	if sh.scope != runner.ScopeThread && harness.IsNewSession(cfg.SessionID) {
+		sessions = &spawnedSessions{SessionStore: sessions, path: cfgPath, hub: cfg.Hub, agent: cfg.Agent, token: cfg.Token, initial: cfg.SessionID, harness: cfg.Harness}
+		// Recover a crash between a successful Hub bind and its local save.
+		if me.Binding.SessionID != "" && !harness.IsNewSession(me.Binding.SessionID) {
+			if err := sessions.Put("agent", me.Binding.SessionID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if sh.scope == runner.ScopeThread {
 		if sessions, err = runner.NewFileSessions(filepath.Join(config.Dir(cfgPath), "sessions", me.Name+".json")); err != nil {
 			return nil, err
@@ -335,7 +346,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 	env := []string{config.EnvConfig + "=" + cfgAbs, config.EnvHub + "=" + cfg.Hub, config.EnvToken + "=" + cfg.Token}
 	// The agent must call the same myco as the runner (not an older copy
 	// elsewhere on PATH): put our directory first and expose MYCO_BIN.
-	if self, err := os.Executable(); err == nil {
+	if self, err := runcontext.Executable(e.in.Getenv); err == nil {
 		if real, err := filepath.EvalSymlinks(self); err == nil {
 			self = real
 		}
@@ -437,9 +448,10 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 		}
 	}
 	return runner.New(c, h, sessions, runner.DefaultPrompt{Owner: me.Owner}, runner.Options{
-		AuthorizeRun: authorizeCopy,
-		Activity:     sh.activity,
-		Processes:    sh.processes, ProcessWorkspace: cfg.Hub, ProcessMember: me.OwnerID,
+		AuthorizeRun:   authorizeCopy,
+		InitialContext: rc.InitialContext,
+		Activity:       sh.activity,
+		Processes:      sh.processes, ProcessWorkspace: cfg.Hub, ProcessMember: me.OwnerID,
 		Self: me.Name, Timeout: timeout, PollWait: pollWait, Workdir: workdir, Once: sh.once, Scope: sh.scope,
 		BusyRetry: sh.busyRetry, BusyWindow: sh.busyWindow, SlotPool: slots, OnSlots: rep.Slots, Trace: sh.trace, SessionLocks: sh.locks,
 		StatePath:      runnerStatePath(e.defaultPath, me.Name),

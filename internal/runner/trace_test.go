@@ -52,8 +52,8 @@ func runTraced(t *testing.T, mode string, msg api.Message) *traceHub {
 
 func TestRunTraceUploaded(t *testing.T) {
 	hub := runTraced(t, "", api.Message{ID: "t1", Type: "task", From: "alice", ThreadID: "th"})
-	if !hub.repliedT || hub.atReply != 4 || len(hub.events) != 4 {
-		t.Fatalf("all 4 steps must be on the hub before the reply: at reply %d, total %d", hub.atReply, len(hub.events))
+	if !hub.repliedT || hub.atReply != 6 || len(hub.events) != 6 {
+		t.Fatalf("all 6 steps must be on the hub before the reply: at reply %d, total %d", hub.atReply, len(hub.events))
 	}
 	for i, e := range hub.events {
 		if e.Seq != i+1 {
@@ -61,7 +61,16 @@ func TestRunTraceUploaded(t *testing.T) {
 		}
 	}
 	var res harness.Event
-	json.Unmarshal(hub.events[2].Data, &res)
+	for i, phase := range []string{"processing", "connecting"} {
+		var status harness.Event
+		if err := json.Unmarshal(hub.events[i].Data, &status); err != nil {
+			t.Fatal(err)
+		}
+		if status.Kind != "status" || status.Status != phase {
+			t.Fatalf("missing startup before model events: %+v", status)
+		}
+	}
+	json.Unmarshal(hub.events[4].Data, &res)
 	if len(res.Output) > traceMaxOutput+40 || !strings.HasSuffix(res.Output, "(cut short)") {
 		t.Fatalf("output not clipped: %d bytes", len(res.Output))
 	}
@@ -76,8 +85,8 @@ func TestRunTraceSummaryAndOff(t *testing.T) {
 			t.Fatalf("summary kept details: %+v", ev)
 		}
 	}
-	if len(hub.events) != 4 || !strings.Contains(string(hub.events[1].Data), `"tool":"Bash"`) {
-		t.Fatalf("summary should still say which tools ran: %s", hub.events[1].Data)
+	if len(hub.events) != 6 || !strings.Contains(string(hub.events[3].Data), `"tool":"Bash"`) {
+		t.Fatalf("summary should still say which tools ran: %s", hub.events[3].Data)
 	}
 	if hub := runTraced(t, TraceOff, api.Message{ID: "t1", Type: "task", From: "alice", ThreadID: "th"}); len(hub.events) != 0 {
 		t.Fatalf("off uploaded %d steps", len(hub.events))

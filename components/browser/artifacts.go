@@ -128,8 +128,18 @@ func (e *engine) snapshot(owner string, p *rod.Page, t *target) (string, error) 
 		findCtx, stop := context.WithTimeout(ctx, 700*time.Millisecond)
 		object, findErr := passiveSnapshotTarget(p.Context(findCtx), *t)
 		if findErr == nil {
-			data, _ = passiveElementScreenshot(p.Context(findCtx), object, quality)
+			var captureErr error
+			data, captureErr = passiveElementScreenshot(p.Context(findCtx), object, quality)
+			if captureErr != nil && e.trace != nil {
+				e.trace("", "snapshot:target-capture-failed", true)
+			}
 			_ = (proto.RuntimeReleaseObject{ObjectID: object}).Call(p.Context(findCtx))
+		}
+		if findErr != nil && e.trace != nil {
+			e.trace("", "snapshot:target-find-failed", true)
+		}
+		if findCtx.Err() != nil && e.trace != nil {
+			e.trace("", "snapshot:target-budget-exhausted", true)
 		}
 		stop()
 	}

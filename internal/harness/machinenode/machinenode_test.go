@@ -51,7 +51,7 @@ func newRig(t *testing.T) *rig {
 			},
 			Installed: func(string) bool { return true },
 			Enroll: func(_ context.Context, p Plan, _ api.SpawnRequest, sid string) (string, error) {
-				if _, copy := harness.ForkSource(sid); sid != "sess-1" && !copy {
+				if _, copy := harness.ForkSource(sid); sid != "sess-1" && !copy && !harness.IsNewSession(sid) {
 					t.Errorf("enrolled session %q", sid)
 				}
 				r.enrolled = append(r.enrolled, p)
@@ -84,14 +84,14 @@ func TestSpawnHappyPath(t *testing.T) {
 	}
 	// The resolved path (on Windows the temp dir is an 8.3 short name).
 	want, _ := filepath.EvalSymlinks(filepath.Join(r.home, "code", "app"))
-	if res.Agent != "wsl-reviewer" || res.SessionID != "sess-1" || res.Workdir != want || res.Access != "workspace" || res.Reply != "ready" {
+	if res.Agent != "wsl-reviewer" || !harness.IsNewSession(res.SessionID) || res.Workdir != want || res.Access != "workspace" || res.Reply != "" {
 		t.Fatalf("result: %+v", res)
 	}
-	if r.cli.got.Workdir != want || r.cli.opts.Access != harness.AccessWorkspace {
+	if r.cli.got.Prompt != "" || r.cli.opts.Access != harness.AccessWorkspace {
 		t.Fatalf("first turn ran with %+v / %+v", r.cli.got, r.cli.opts)
 	}
-	for _, s := range []string{`"lead"`, "wsl-reviewer", "reviews the app", "read README", "Do not start any work yet"} {
-		if !strings.Contains(r.cli.got.Prompt, s) {
+	for _, s := range []string{`"lead"`, "wsl-reviewer", "reviews the app", "read README", "Carry out the task below"} {
+		if !strings.Contains(r.enrolled[0].InitialContext, s) {
 			t.Errorf("first prompt lacks %q:\n%s", s, r.cli.got.Prompt)
 		}
 	}
@@ -272,19 +272,10 @@ func TestRefusalsAndFailuresAreResults(t *testing.T) {
 		t.Errorf("missing cli: %+v", res)
 	}
 	r.node.Deps.Installed = func(string) bool { return true }
-	r.cli.err = errors.New("auth expired")
-	if res := r.run(t, "lead", api.SpawnRequest{Dir: "~/code/app"}); res.Denied || !strings.Contains(res.Error, "auth expired") {
-		t.Errorf("first turn failure: %+v", res)
-	}
-	r.cli.err, r.cli.out = nil, harness.Result{Output: "ok"}
-	if res := r.run(t, "lead", api.SpawnRequest{Dir: "~/code/app"}); !strings.Contains(res.Error, "session id") {
-		t.Errorf("no session id: %+v", res)
-	}
-	r.cli.out = harness.Result{Output: "ok", SessionID: "sess-1"}
 	r.node.Deps.Enroll = func(context.Context, Plan, api.SpawnRequest, string) (string, error) {
 		return "", errors.New("conflict: agent wsl-app-claude already exists")
 	}
-	if res := r.run(t, "lead", api.SpawnRequest{Dir: "~/code/app"}); !strings.Contains(res.Error, "already exists") || !strings.Contains(res.Error, "sess-1") {
+	if res := r.run(t, "lead", api.SpawnRequest{Dir: "~/code/app"}); !strings.Contains(res.Error, "already exists") {
 		t.Errorf("enroll failure: %+v", res)
 	}
 	if r.spawned != 0 {
@@ -540,5 +531,27 @@ func TestConcurrencyRequest(t *testing.T) {
 	}
 	if res := r.run(t, "lead", api.SpawnRequest{CLI: api.InfoCLI}); res.Info == nil || res.Info.Concurrency == nil || res.Info.Concurrency.Limit != 12 {
 		t.Fatalf("info: %+v", res.Info)
+	}
+}
+
+func TestEverySpawnableCLIEnrollsWithoutWarmup(t *testing.T) {
+	for _, name := range SpawnableCLIs {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.cli.err = errors.New("a warm-up must never run")
+			res := r.run(t, "lead", api.SpawnRequest{CLI: name, Dir: "~/code/app"})
+			if res.Error != "" || !harness.IsNewSession(res.SessionID) || r.cli.got.Prompt != "" || len(r.enrolled) != 1 || r.spawned != 1 {
+				t.Fatalf("warm-up or missing enrollment: %+v", res)
+			}
+		})
+	}
+}
+
+func TestForkRefusesAnUnstartedNewSession(t *testing.T) {
+	r := newRig(t)
+	r.node.Deps.NewHarness = func(string, harness.Options) (harness.Harness, error) { return forkCLI{r.cli}, nil }
+	got := r.run(t, "lead", api.SpawnRequest{CLI: "codex", Dir: "~/code/app", ForkFrom: harness.NewSessionMarker()})
+	if !got.Denied || !strings.Contains(got.Error, "first task") || len(r.enrolled) != 0 {
+		t.Fatalf("forked a non-existent native session: %+v", got)
 	}
 }

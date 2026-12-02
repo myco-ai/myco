@@ -111,6 +111,14 @@ func TestProjectInvitationsApprovalOwnershipOneUse(t *testing.T) {
 	if _, err = h.client(token).Join(c, "not-a-computer", false); err == nil {
 		t.Fatal("invitation added a computer")
 	}
+	// A name conflict must leave this one-use invitation redeemable.
+	if _, err = admin.InviteMember(c, api.InviteRequest{Name: "invited-reserved"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.client(token).Enroll(c, api.EnrollRequest{Name: "invited-reserved", Binding: api.Binding{Harness: "inbox", SessionID: "reserved-session"}}, false)
+	if e, ok := client.AsError(err); !ok || e.Status != 409 || e.Suggestion == "" || e.Retryable {
+		t.Fatalf("invitation name collision: %v", err)
+	}
 	// Concurrent redeemers cannot both consume the link.
 	var wg sync.WaitGroup
 	var mu sync.Mutex

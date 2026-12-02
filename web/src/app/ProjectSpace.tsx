@@ -2,14 +2,14 @@ import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { activePaneId } from "@/app/ChatSearch";
 import { IntroCard, introOf } from "@/app/Onboard";
-import { Activity, ArrowLeft, ArrowUp, ChevronDown, AudioLines, Eye, Target, Columns2, FileText, MoreHorizontal, PanelRightClose, PanelRightOpen, Plus, Users } from "lucide-react";
+import { Activity, ArrowLeft, ArrowUp, ArrowUpDown, ChevronDown, AudioLines, Eye, Target, Columns2, FileText, MoreHorizontal, PanelRightClose, PanelRightOpen, Plus, Users } from "lucide-react";
 import { appApi, errorMessage, type RecentItem } from "@/appapi";
 import { GroupNameDialog, GroupedMembers, inGroupOrder, moveItems, useGroupStyle, type GroupStyle, type GroupsCtl } from "@/app/MemberGroups";
 import type { Message, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
 import { agentKind, heldTaskLabel, isMe, nodeName } from "@/app/nodes";
 import { QuotaTag } from "@/app/QuotaTag";
-import { SendingMark } from "@/app/ConversationDetail";
+import { primeNewConversation, SendingMark } from "@/app/ConversationDetail";
 import { quotaUnreadable } from "@/app/quota";
 import { keepSent, keptSent, useInputHistory } from "@/app/inputHistory";
 import { DictateButton } from "@/app/Dictate";
@@ -18,6 +18,9 @@ import { Avatar, AvatarStack, isWorkspace, stateWords, whereOf } from "@/app/per
 import { ConversationDetail, type ConversationTarget } from "@/app/ConversationDetail";
 import { AttachButton, AttachList, dropFiles, pastedFiles, useAttachments } from "@/app/attach";
 import { addToProject } from "@/app/AddToProject";
+import { StateGroups, byState, sortRows, useArrange, type ArrangeGroup, type ArrangeSort } from "@/app/memberArrange";
+import { DraftConversation } from "@/app/DraftConversation";
+import { newConversationKey, setNewConversation } from "@/app/newConversation";
 import { useAutoGrow } from "@/app/autogrow";
 import { draftOf, groupDraftKey, keepDraft } from "@/app/drafts";
 import { Mushroom, useVerb } from "@/app/Working";
@@ -41,6 +44,8 @@ export function isLoose(s: SpaceRef): s is { hubId: string; loose: true } {
 
 /** What the right pane shows: a member's work, or a computer's terminal. */
 type Side = { agent: string; peer?: string; focus?: string; also?: string[]; back?: Side };
+/** A pane holding a new conversation before it exists (DraftConversation). */
+const DRAFT_AGENT = "\u0000draft";
 
 /** The last request to open a chat (AppMode's openChat.n) that was done. */
 let openedChatN = 0;
@@ -96,7 +101,7 @@ const POLL_MS = 4000;
  * for looking back. The agents in no project yet have the group view: a
  * feed of their tasks and a box to give one a task.
  */
-export function ProjectSpace({ space, project, looseRows = [], hubName, rows, now, me, openChat, home, onAddAgent, onAddWorkspace, onOpenMember, onAbout, onRefresh, projects = [], onNewProject, focus = false }: {
+export function ProjectSpace({ space, project, looseRows = [], hubName, rows, now, me, openChat, home, onAddAgent, onAddWorkspace, onOpenMember, onAbout, onRefresh, projects = [], onNewProject, focus = false, draft, onDraftTaken, onImport, draftsDone }: {
   space: SpaceRef;
   /** the project (none for the agents not in a project) */
   project?: Project;
@@ -110,7 +115,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   /** open the chat with this member (n: each request anew) */
   /** reveal: from the notch's island; if that chat is on screen already,
    *  it stays (the pane is pointed out), nothing moves */
-  openChat?: { agent: string; n: number; focus?: string; reveal?: boolean };
+  openChat?: { agent: string; peer?: string; n: number; focus?: string; reveal?: boolean };
   /** bumped when the space is picked again: back to its group */
   home?: number;
   onAddAgent: () => void;
@@ -124,6 +129,14 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   onNewProject?: () => void;
   /** 专注模式 (AppMode): the chat you were in takes the whole space. */
   focus?: boolean;
+  /** 新建会话 in a project: a draft in a pane beside (the coordinator stays
+   *  on the left); n: each request anew. Taken: AppMode forgets it. */
+  draft?: { n: number };
+  onDraftTaken?: () => void;
+  /** the 新建会话 dialog (导入已有会话 and the like), where it begins */
+  onImport?: (start?: string) => void;
+  /** bumped when one was brought in from that dialog: drafts close */
+  draftsDone?: number;
 }) {
   const hubId = space.hubId;
   const loose = isLoose(space);
@@ -309,6 +322,33 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   });
   const closeSide = (id: string) => setGrid((g) => ({ sides: g.sides.filter((x) => x.id !== id), layout: removePane(g.layout, id), zoom: g.zoom === id ? "" : g.zoom }));
   const updateSide = (id: string, f: (s: PaneSide) => PaneSide) => setGrid((g) => ({ ...g, sides: g.sides.map((x) => (x.id === id ? f(x) : x)) }));
+  // A draft asked for: the whole right side (the panes there make way, so
+  // it is not squeezed among them; one open already is pointed out). Left
+  // without sending, what was there comes back.
+  const draftBack = useRef<typeof grid | null>(null);
+  useEffect(() => {
+    if (!draft) return;
+    const there = gridRef.current.sides.find((x) => x.agent === DRAFT_AGENT);
+    if (there) { setLastSide(there.id); flashPane(there.id); } else {
+      draftBack.current = gridRef.current.sides.length ? gridRef.current : null;
+      const id = paneId();
+      setLastSide(id);
+      setGrid(() => ({ sides: [{ agent: DRAFT_AGENT, id }], layout: placePane(oneLayout(), id) || oneLayout(), zoom: "" }));
+    }
+    onDraftTaken?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft?.n]);
+  const leaveDraft = (id: string) => {
+    const back = draftBack.current;
+    draftBack.current = null;
+    if (back && gridRef.current.sides.length === 1) setGrid(() => back);
+    else closeSide(id);
+  };
+  useEffect(() => {
+    if (!draftsDone) return;
+    for (const x of gridRef.current.sides) if (x.agent === DRAFT_AGENT) leaveDraft(x.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftsDone]);
   const flashPane = (id: string) => {
     window.setTimeout(() => {
       const el = spRef.current?.querySelector<HTMLElement>(`[data-pane="${id}"]`);
@@ -444,7 +484,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coordinator, hubId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Each request once: coming back to the space later (from Settings)
     // shows its home, not the chat asked for back then.
     if (!openChat || openChat.n <= openedChatN) return;
@@ -471,6 +511,10 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     }
     // At a message (found by search): that conversation, there.
     if (openChat.focus) { void chatWith(openChat.agent, openChat.focus); return; }
+    if (openChat.peer) {
+      setView({ kind: "chat", agent: openChat.agent, peer: openChat.peer });
+      return;
+    }
     const r = hubRows.find((x) => x.st.agent.name === openChat.agent);
     if (r) open(r);
     else void chatWith(openChat.agent);
@@ -584,7 +628,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
         </button>
         </Fragment>
       ))}
-      <button type="button" className="sp-strip-face is-add" onClick={onAddAgent} aria-label={L("添加 agent", "Add an agent")} title={L("添加 agent", "Add an agent")}><Plus /></button>
+      <button type="button" className="sp-strip-face is-add" onClick={onAddAgent} aria-label={L("新建会话", "New conversation")} title={L("新建会话", "New conversation")}><Plus /></button>
       {stripMenu.element}
     </div>
   );
@@ -692,8 +736,20 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     },
     ...sides.map((side): PaneSlot => ({
       key: side.id,
-      title: side.peer && !youPeer(side.peer) ? `${nameOf(side.agent)} · ${nameOf(side.peer)}` : nameOf(side.agent),
-      node: (actions) => (
+      title: side.agent === DRAFT_AGENT ? L("新会话", "New conversation") : side.peer && !youPeer(side.peer) ? `${nameOf(side.agent)} · ${nameOf(side.peer)}` : nameOf(side.agent),
+      node: (actions) => side.agent === DRAFT_AGENT ? (
+          // Made: this pane becomes its chat.
+          <DraftConversation key={side.id} hubId={hubId} project={project} rows={rows} headActions={actions}
+            onClose={() => leaveDraft(side.id)}
+            onImport={(start) => onImport?.(start)}
+            onCreated={(message) => {
+              primeNewConversation(hubId, message);
+              draftBack.current = null;
+              updateSide(side.id, (x) => ({ id: x.id, agent: message.to, peer: message.from }));
+              setNewConversation(newConversationKey(hubId, project?.name));
+              onRefresh();
+            }} />
+      ) : (
           <ConversationDetail
             key={`${side.id}\u0000${JSON.stringify({ ...side, id: undefined })}`}
             target={{ hubId, hubName, threadId: "", agent: side.agent, peer: side.peer, project: project?.name, focus: side.focus, also: side.also }}
@@ -877,7 +933,7 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
           <p>{project.goal || L("跟协调者说你想做什么，它会把活分给大家。", "Tell the coordinator what you want; it hands the work out.")}</p>
         </div>
         <span className="sp-head-tools">
-          <button type="button" className="app-btn app-btn-plain" onClick={onActivity} title={L("全部动态：成员之间的所有任务", "All activity: every task between the members")} aria-label={L("全部动态", "All activity")}>
+          <button type="button" className="app-btn app-btn-plain" onClick={onActivity} title={L("全部动态：会话之间的所有任务", "All activity: every task between the conversations")} aria-label={L("全部动态", "All activity")}>
             <Activity />
           </button>
           {onAbout && (
@@ -979,10 +1035,10 @@ function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, n
           <h2 title={!activity && !loose ? project?.goal || undefined : undefined}>{activity ? L("全部动态", "All activity") : title}</h2>
           <p>
             {activity
-              ? L(E`「${title}」里所有成员之间的任务，留着回头查。`, E`Every task between the members of ${title}, to look back at.`)
+              ? L(E`「${title}」里所有会话之间的任务，留着回头查。`, E`Every task between the conversations in ${title}, to look back at.`)
               : loose
               ? L("直接找你的 agent 聊，不用先建项目。想让几个一起做成一件事时，再建个项目把它们放进去。", "Talk to your agents directly, no project needed. When several should work on one thing, start a project and put them in it.")
-              : project?.goal || L("给一个成员派活，看它们一起干。", "Give a member a task and watch them work together.")}
+              : project?.goal || L("给一个会话派活，看它们一起干。", "Give a conversation a task and watch them work together.")}
           </p>
         </div>
         {!loose && !activity && onAbout && (
@@ -1053,7 +1109,7 @@ function EmptyProject({ loose, onAddAgent, onAddWorkspace, onNewProject }: { loo
         ? L("用这台电脑上的 Claude Code、Codex 会话，或者发一句话给任何 AI，它就会自己加入。不用先建项目。", "Use a Claude Code or Codex session on this computer, or send one sentence to any AI and it joins by itself. No project needed.")
         : L("用这台电脑上的会话，或者发一句话给任何 AI，它就会自己加入。也可以先把一台电脑交给它们用，顺序随你。", "Use a session on this computer, or send one sentence to any AI and it joins by itself. You can also hand them a computer first; any order works.")}</p>
       <div className="sp-empty-actions">
-        <button type="button" className="app-btn app-btn-primary" onClick={onAddAgent}><Plus />{L("添加 agent", "Add an agent")}</button>
+        <button type="button" className="app-btn app-btn-primary" onClick={onAddAgent}><Plus />{L("新建会话", "New conversation")}</button>
         {!loose && onAddWorkspace && <button type="button" className="app-btn" onClick={onAddWorkspace}><Plus />{L("加一个终端", "Add a terminal")}</button>}
       </div>
       {loose && onNewProject && (
@@ -1342,7 +1398,7 @@ function Composer({ hubId, project, agents, onSending, onSent, onCall }: {
                 checked: r.st.agent.name === recipient,
                 onSelect: () => pick(r.st.agent.name),
               })),
-            ])} title={rec ? L(E`只有 ${nodeName(rec.st.agent, rec.hub)} 会收到这条，其他成员看得到但不会动手。点一下换一个`, E`Only ${nodeName(rec.st.agent, rec.hub)} gets this; the others see it but won't act on it. Click to change`) : L("换一个收件人", "Change who gets it")}>
+            ])} title={rec ? L(E`只有 ${nodeName(rec.st.agent, rec.hub)} 会收到这条，其他会话看得到但不会动手。点一下换一个`, E`Only ${nodeName(rec.st.agent, rec.hub)} gets this; the other conversations see it but won't act on it. Click to change`) : L("换一个收件人", "Change who gets it")}>
               <span className="sp-to-label">{L("发给", "To")}</span>
               {rec && <Avatar agent={rec.st.agent} size={16} badge={false} />}
               <span className="sp-to-name">{rec ? nodeName(rec.st.agent, rec.hub) : ""}</span>
@@ -1413,6 +1469,19 @@ function liveLine(r: AgentRow, nameOf: (n: string) => string, now: number): { te
  *  (what it last reported, its tasks, the space's conversations it took
  *  part in, when an away one was last seen). The members column and the
  *  narrow window's row of faces alike. */
+/** When a member last did or said something (its work, its status, a chat
+ *  you had with it here; an away one: when last seen). */
+export function memberActiveAt(r: AgentRow, lastIn?: ReadonlyMap<string, number>): number {
+  const ms = (t?: string) => (t ? new Date(t).getTime() || 0 : 0);
+  const started = (r.st.current || []).filter((m) => m.to === r.st.agent.name && m.type === "task" && m.status === "acked")
+    .reduce((x, m) => Math.max(x, ms(m.updated_at || m.created_at)), 0);
+  return Math.max(
+    started, ms(r.st.agent.status_at), lastIn?.get(r.st.agent.name) || 0,
+    ...(r.st.current || []).filter((m) => m.to === r.st.agent.name || m.from === r.st.agent.name).map((m) => ms(m.updated_at || m.created_at)),
+    r.st.state === "offline" ? ms(r.st.agent.last_seen_at) : 0,
+  );
+}
+
 export function orderMembers(agents: AgentRow[], coordinator?: string, lastIn?: ReadonlyMap<string, number>): AgentRow[] {
   const startedAt = (r: AgentRow) => {
     const t = (r.st.current || []).filter((m) => m.to === r.st.agent.name && m.type === "task" && m.status === "acked")
@@ -1467,12 +1536,28 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
 }) {
   const menu = useContextMenu();
   const ordered = orderMembers(agents, coordinator, lastIn);
+  // Grouped how (none, by state, the project's own groups) and in which
+  // order within; kept on this computer.
+  const [arrange, setArrange] = useArrange();
   const [groupStyle, setGroupStyle] = useGroupStyle();
   // (a group asked a name for: a new one, maybe with a member to put in it, or one renamed)
   const [naming, setNaming] = useState<{ old?: string; with?: string } | null>(null);
   const coordRow = ordered.find((r) => r.st.agent.name === coordinator);
   const others = ordered.filter((r) => r !== coordRow);
-  const showGroups = !!groups && groups.list.length > 0;
+  const hasGroups = !!groups && groups.list.length > 0;
+  const groupBy: ArrangeGroup = arrange.group === "state" ? "state" : arrange.group === "none" ? "none" : hasGroups ? "custom" : "none";
+  const showGroups = groupBy === "custom";
+  const arranged = sortRows(others, arrange.sort, (r) => memberActiveAt(r, lastIn));
+  const arrangeMenu = (el: Element) => menu.openUnder(el, [
+    { header: L("分组", "Group") },
+    { label: L("不分组", "No groups"), checked: groupBy === "none", onSelect: () => setArrange({ ...arrange, group: "none" }) },
+    { label: L("按状态", "By state"), checked: groupBy === "state", onSelect: () => setArrange({ ...arrange, group: "state" }) },
+    ...(hasGroups ? [{ label: L("我的分组", "My groups"), checked: groupBy === "custom", onSelect: () => setArrange({ ...arrange, group: "custom" }) }] : []),
+    "sep" as const,
+    { header: L("排序", "Sort") },
+    ...([["busy", L("在忙的在前", "Busy first")], ["recent", L("最近活跃的在前", "Recently active first")], ["name", L("按名字", "By name")]] as [ArrangeSort, string][])
+      .map(([v, label]) => ({ label, checked: arrange.sort === v, onSelect: () => setArrange({ ...arrange, sort: v }) })),
+  ]);
   const nameGroup = async (name: string) => {
     if (!groups || !naming) return;
     if (naming.old) {
@@ -1534,23 +1619,23 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
   };
   if (folded) {
     return (
-      <aside className="sp-side is-folded" aria-label={L("成员", "Members")}>
-        <button type="button" className="sp-side-fold" onClick={() => onFold(false)} title={L("展开成员", "Show members")} aria-label={L("展开成员", "Show members")}>
+      <aside className="sp-side is-folded" aria-label={L("会话", "Conversations")}>
+        <button type="button" className="sp-side-fold" onClick={() => onFold(false)} title={L("展开会话栏", "Show the conversations column")} aria-label={L("展开会话栏", "Show the conversations column")}>
           <PanelRightOpen />
         </button>
         {/* (folded too: groups, and how they show) */}
-        {groups && (groups.canEdit || showGroups) && (
+        {groups && (groups.canEdit || hasGroups) && (
           <button type="button" className="sp-side-fold" data-testid="member-groups-menu-folded" onClick={(e) => styleMenu(e.currentTarget)}
-            title={L("成员分组", "Member groups")} aria-label={L("成员分组", "Member groups")}><MoreHorizontal /></button>
+            title={L("会话分组", "Conversation groups")} aria-label={L("会话分组", "Conversation groups")}><MoreHorizontal /></button>
         )}
         {coordRow && face(coordRow)}
-        {inGroupOrder(others, groups).map((g, i) => (
+        {(groupBy === "state" ? byState(arranged) : inGroupOrder(arranged, showGroups ? groups : undefined)).map((g, i) => (
           <Fragment key={g.name || i}>
-            {showGroups && <span className="sp-face-sep" title={g.name} aria-hidden />}
+            {groupBy !== "none" && <span className="sp-face-sep" title={g.name} aria-hidden />}
             {g.rows.map(face)}
           </Fragment>
         ))}
-        <button type="button" className="sp-face is-add" onClick={onAddAgent} title={L("添加 agent", "Add an agent")} aria-label={L("添加 agent", "Add an agent")}><Plus /></button>
+        <button type="button" className="sp-face is-add" onClick={onAddAgent} title={L("新建会话", "New conversation")} aria-label={L("新建会话", "New conversation")}><Plus /></button>
         <span className="sp-face-gap" aria-hidden />
         {workspaces.map(face)}
         <button type="button" className="sp-face is-add" onClick={onAddWorkspace} title={L("加一个终端", "Add a terminal")} aria-label={L("加一个终端", "Add a terminal")}><Plus /></button>
@@ -1607,37 +1692,41 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
     );
   };
   return (
-    <aside className="sp-side" aria-label={L("成员", "Members")}>
+    <aside className="sp-side" aria-label={L("会话", "Conversations")}>
       <div className="sp-side-group">
         <div className="sp-side-title">
-          <span><Users />{L(E`成员 ${agents.length}`, E`Members ${agents.length}`)}</span>
+          <span><Users />{L(E`会话 ${agents.length}`, E`Conversations ${agents.length}`)}</span>
           <span className="sp-side-tools">
-            <button type="button" className="sp-side-add" onClick={onAddAgent} title={L("添加 agent", "Add an agent")} aria-label={L("添加 agent", "Add an agent")}><Plus /></button>
+            <button type="button" className="sp-side-add" onClick={onAddAgent} title={L("新建会话", "New conversation")} aria-label={L("新建会话", "New conversation")}><Plus /></button>
+            <button type="button" className="sp-side-add" data-testid="member-arrange" onClick={(e) => arrangeMenu(e.currentTarget)}
+              title={L("分组和排序", "Group and sort")} aria-label={L("分组和排序", "Group and sort")}><ArrowUpDown /></button>
             {groupsNeedUpgrade && !groups && (
-              <button type="button" className="sp-side-add" data-testid="member-groups-menu" title={L("分组", "Groups")} aria-label={L("成员分组", "Member groups")}
+              <button type="button" className="sp-side-add" data-testid="member-groups-menu" title={L("分组", "Groups")} aria-label={L("会话分组", "Conversation groups")}
                 onClick={(e) => menu.openUnder(e.currentTarget, [
-                  { header: L("成员分组", "Member groups") },
+                  { header: L("会话分组", "Conversation groups") },
                   { label: L("要先把工作区升级到 v0.21.34 或更新", "Upgrade the workspace to v0.21.34 or later first"), disabled: true, onSelect: () => undefined },
                 ])}><MoreHorizontal /></button>
             )}
-            {groups && (groups.canEdit || showGroups) && (
+            {groups && (groups.canEdit || hasGroups) && (
               <button type="button" className="sp-side-add" data-testid="member-groups-menu" onClick={(e) => styleMenu(e.currentTarget)}
-                title={L("分组", "Groups")} aria-label={L("成员分组", "Member groups")}><MoreHorizontal /></button>
+                title={L("分组", "Groups")} aria-label={L("会话分组", "Conversation groups")}><MoreHorizontal /></button>
             )}
-            <button type="button" className="sp-side-add" onClick={() => onFold(true)} title={L("收起成员，只留头像", "Fold to faces")} aria-label={L("收起成员", "Fold members")}><PanelRightClose /></button>
+            <button type="button" className="sp-side-add" onClick={() => onFold(true)} title={L("收起会话栏，只留头像", "Fold to faces")} aria-label={L("收起会话栏", "Fold the conversations column")}><PanelRightClose /></button>
           </span>
         </div>
-        {showGroups ? (
+        {groupBy === "state" ? (
+          <StateGroups rows={arranged} row={row} lead={coordRow ? row(coordRow) : null} />
+        ) : showGroups ? (
           <>
-            <GroupedMembers rows={others} ctl={groups!} style={groupStyle} row={row} foldKey={groupsKey} lead={coordRow ? row(coordRow) : null}
+            <GroupedMembers rows={arranged} ctl={groups!} style={groupStyle} row={row} foldKey={groupsKey} lead={coordRow ? row(coordRow) : null}
               onNewGroup={() => setNaming({})} onRename={(g) => setNaming({ old: g })}
               onDelete={(g) => void groups!.save(groups!.list.filter((x) => x !== g)).catch(() => undefined)} />
           </>
-        ) : ordered.map(row)}
+        ) : [...(coordRow ? [coordRow] : []), ...arranged].map(row)}
         {agents.length === 0 && (
           <button type="button" className="sp-member is-add" onClick={onAddAgent}>
             <span className="sp-add-icon"><Plus /></span>
-            <span className="sp-member-text"><span className="sp-member-name">{L("添加 agent", "Add an agent")}</span></span>
+            <span className="sp-member-text"><span className="sp-member-name">{L("新建会话", "New conversation")}</span></span>
           </button>
         )}
       </div>

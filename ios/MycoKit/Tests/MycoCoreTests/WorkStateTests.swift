@@ -14,7 +14,7 @@ struct WorkStateTests {
         let five = QuotaWindow(name: "five_hour", durationSec: 18_000, used: 0.62, resetsAt: now.addingTimeInterval(9_000))
         let week = QuotaWindow(name: "seven_day", durationSec: 604_800, used: 0.41)
         let quota = Quota(provider: "claude", plan: "claude_subscription", at: now, windows: [week, five])
-        #expect(QuotaWords.worst(quota) == five)
+        #expect(QuotaWords.worst(quota, now: now) == five)
         #expect(QuotaWords.pill(five) == L("5h 剩 38%", "5h 38% left"))
         #expect(QuotaWords.short(week) == "7d")
         #expect(QuotaWords.label(five) == L("5 小时", "5 hours"))
@@ -27,12 +27,59 @@ struct WorkStateTests {
         // A spent window is the tightest, whatever the numbers.
         let out = QuotaWindow(name: "seven_day", durationSec: 604_800, used: 0.5, resetsAt: now.addingTimeInterval(3_600), status: "rejected")
         let spent = Quota(provider: "claude", at: now, windows: [five, out])
-        #expect(QuotaWords.worst(spent) == out)
+        #expect(QuotaWords.worst(spent, now: now) == out)
         #expect(QuotaWords.pill(out) == L("7d 用完", "7d out"))
         #expect(QuotaWords.outNote(spent, now: now)?.contains(L("额度已用完", "quota is used up")) == true)
         // A failed read with no numbers never looks like a full quota.
         #expect(!QuotaWords.hasNumbers(Quota(provider: "codex", status: "auth_required")))
         #expect(QuotaWords.status(Quota(provider: "codex", status: "auth_required")) == L("需要在 CLI 重新登录", "Sign in again in the CLI"))
+    }
+
+    @Test func aWarningAndAnOldReadingNeverClaimTheAccountIsOut() {
+        let week = QuotaWindow(name: "seven_day", durationSec: 604_800, used: 0.86,
+                               resetsAt: now.addingTimeInterval(86_400), status: "warning")
+        let quota = Quota(provider: "claude", at: now.addingTimeInterval(-86_400), windows: [week])
+        #expect(!QuotaWords.spent(week))
+        #expect(QuotaWords.tight(week))
+        #expect(QuotaWords.pill(week) == L("7d 剩 14%", "7d 14% left"))
+        #expect(QuotaWords.old(quota, now: now))
+        #expect(QuotaWords.staleNote(quota, now: now) != nil)
+        #expect(QuotaWords.outNote(quota, now: now) == nil)
+        var shared = quota
+        shared.profileRef = "profile"
+        shared.checkedAt = now
+        #expect(!QuotaWords.old(shared, now: now))
+        #expect(QuotaWords.staleNote(shared, now: now) != nil)
+        #expect(QuotaWords.outNote(shared, now: now) == nil)
+        let reset = Quota(provider: "claude", at: now, windows: [QuotaWindow(name: "seven_day", used: 1,
+                           resetsAt: now.addingTimeInterval(-1), status: "rejected")])
+        #expect(!QuotaWords.hasNumbers(reset, now: now))
+        #expect(QuotaWords.outNote(reset, now: now) == nil)
+    }
+
+    /// Numbers shared from another agent on the same account say so, with
+    /// no name; a sign-in this agent must do still comes first.
+    @Test func sharedUsageSaysWhenAndASignInStillComesFirst() throws {
+        let five = QuotaWindow(name: "five_hour", durationSec: 18_000, used: 0.3, resetsAt: now.addingTimeInterval(9_000))
+        var quota = Quota(provider: "claude", plan: "claude_subscription", at: now.addingTimeInterval(-600), windows: [five])
+        #expect(QuotaWords.sharedNote(quota, now: now) == nil)
+        quota.shared = true
+        quota.sharedAt = now.addingTimeInterval(-300)
+        #expect(QuotaWords.sharedNote(quota, now: now) == L("同账号的另一个 agent 5 分钟前上报", "Reported by another agent on the same account 5m ago"))
+        #expect(!QuotaWords.needsAction(quota))
+        // This agent must sign in again: that is what the pill says, and
+        // the shared numbers stay.
+        quota.status = "auth_required"
+        #expect(QuotaWords.needsAction(quota))
+        #expect(QuotaWords.actionShort(quota) == L("需重新登录", "Sign in again"))
+        #expect(QuotaWords.hasNumbers(quota, now: now))
+        quota.status = "no_credentials"
+        #expect(QuotaWords.actionShort(quota) == L("需配置 key", "Needs a key"))
+        // As the hub sends it.
+        let json = #"{"provider":"claude","status":"ok","at":"2026-11-30T10:00:00Z","shared":true,"shared_at":"2026-11-30T10:05:00Z","windows":[]}"#
+        let decoded = try HubJSON.decoder().decode(Quota.self, from: Data(json.utf8))
+        #expect(decoded.shared == true)
+        #expect(decoded.sharedAt == ISO8601DateFormatter().date(from: "2026-11-30T10:05:00Z"))
     }
 
     @Test func aGoalAndAWaitAreReadAndChanged() async {

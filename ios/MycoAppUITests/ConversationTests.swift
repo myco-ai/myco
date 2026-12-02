@@ -763,7 +763,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(app.buttons["pin.link"].exists)
         snap("pins")
         message.tap()
-        XCTAssertTrue(app.staticTexts["定了：底部三个 Tab（**聊天、项目、成员**）。".replacingOccurrences(of: "**", with: "")].exists
+        XCTAssertTrue(app.staticTexts["定了：底部三个 Tab（**聊天、项目、会话**）。".replacingOccurrences(of: "**", with: "")].exists
             || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "定了")).firstMatch.exists, "a tap goes to the message")
         // Pinning an address from the menu.
         app.buttons["conversation.more"].tap()
@@ -897,6 +897,39 @@ final class ConversationTests: XCTestCase {
         let again = launch(["-myco-route", "agent:studio-claude-c41f"])
         XCTAssertTrue(again.descendants(matching: .any)["composer.input"].waitForExistence(timeout: 20))
         XCTAssertFalse(again.buttons["work.plan"].waitForExistence(timeout: 3), "the closed plan came back after a restart")
+    }
+
+    @MainActor
+    func testTheWorkspacesOwnMessagesAreCards() {
+        // A goal's round and how it ended, a workflow's step and its end:
+        // cards in the app's language, not the hub's text.
+        for language in ["en", "zh"] {
+            let app = launch(["-myco-start", "cards", "-myco-route", "agent:vps-codex-90aa"], language: language)
+            let note = app.descendants(matching: .any)["workflow.note"]
+            XCTAssertTrue(note.waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "运行 run_demo")).firstMatch.exists, "not the hub's text")
+            // Its steps fold; the one that did not go well is counted.
+            let steps = app.buttons["workflow.note.steps"]
+            XCTAssertTrue(steps.exists)
+            XCTAssertTrue(steps.label.contains(language == "en" ? "1 did not go well" : "1 步没顺利完成"), steps.label)
+            steps.tap()
+            XCTAssertTrue(app.staticTexts["超时了"].waitForExistence(timeout: 5))
+            snap("cards-workflow-\(language)")
+            // Further up: the step it gave, and the goal.
+            for _ in 0..<4 where !app.descendants(matching: .any)["goal.turn"].isHittable { app.swipeDown() }
+            XCTAssertTrue(app.descendants(matching: .any)["workflow.step"].exists)
+            XCTAssertTrue(app.descendants(matching: .any)["goal.note"].exists)
+            let turn = app.descendants(matching: .any)["goal.turn"]
+            XCTAssertTrue(turn.exists)
+            XCTAssertTrue(app.staticTexts[language == "en" ? "Done when" : "完成标准"].exists)
+            XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Goal turn")).firstMatch.exists, "not the hub's text")
+            // The agent's instructions stay folded until asked for.
+            XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Advance this goal")).firstMatch.exists)
+            app.buttons["goal.turn.more"].tap()
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Advance this goal")).firstMatch.waitForExistence(timeout: 5))
+            snap("cards-goal-\(language)")
+            app.terminate()
+        }
     }
 
     @MainActor

@@ -45,6 +45,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable {
     public var id: String
     public var at: Date
     public var kind: Kind
+    /// A plan stays beside its task, but the pinned bar follows its update time.
+    public var planAt: Date? = nil
     /// The files that came with it (what was asked, or an answer).
     public var files: [Attachment] = []
     /// On a task of mine that has not started: a few words under it.
@@ -87,7 +89,7 @@ public enum TaskReceipt: Hashable, Sendable {
 /// their whole exchange. The desktop app's `Handoff.tsx`.
 public struct Handoff: Hashable, Sendable, Codable, Identifiable {
     public enum State: String, Hashable, Sendable, Codable {
-        case queued, working, done, failed, note
+        case queued, working, waiting, stale, done, failed, note
     }
 
     /// The first message of the exchange: its key, and where it opens.
@@ -150,7 +152,7 @@ public enum ConversationBuilder {
         activity: [String: Date] = [:], ended: Set<String> = [], windows: RunWindows = RunWindows(),
         takeovers: [(id: String, at: Date, text: String)] = [],
         stepWords: (text: String?, at: Date)? = nil,
-        status: (String) -> AgentStatus?, now: Date
+        status: (String) -> AgentStatus?, now: Date, seenAt: Date? = nil, statusFresh: Bool = true
     ) -> [ConversationItem] {
         var items: [ConversationItem] = []
         // What waits behind an open task is not part of the conversation
@@ -176,7 +178,11 @@ public enum ConversationBuilder {
             let last = max(task.activeAt ?? task.updatedAt, saidAt[task.id] ?? .distantPast, activity[task.id] ?? .distantPast)
             task.activeAt = last
             let recipient = status(task.to)
-            let state = RunState.of(task, recipient: recipient, now: now)
+            let observedNow = seenAt.map { now.timeIntervalSince($0) > 20 ? $0 : now } ?? now
+            if statusFresh, task.status == "acked", recipient?.staleTasks?.contains(task.id) == true {
+                return .maybeStuck(quietSince: last)
+            }
+            let state = RunState.of(task, recipient: recipient, now: observedNow)
             if case .maybeStuck = state, ended.contains(task.id) {
                 let offline = recipient.map { $0.state == "offline" || !$0.agent.online } ?? false
                 if !offline { return .working(since: last) }
@@ -310,11 +316,14 @@ public enum ConversationBuilder {
                 // Its task's run is shown: the update is in the run, after
                 // the step it came after. (In a long session that is the
                 // run under my newer message, when it came after that.)
-                if processes.contains(windows.home(of: taskID, at: m.createdAt)) { continue }
+                // When no run shows it any more (the later one was
+                // answered before it came), it goes here, in time.
+                let run = windows.run(of: taskID, at: m.createdAt)
+                if let run, processes.contains(run) { continue }
                 // A task that is not on this page counts as open: when in
                 // doubt, an update is shown, not tucked away.
                 if byID[taskID].map(\.isOpen) ?? true {
-                    owner[m.id] = windows.home(of: taskID, at: m.createdAt)
+                    owner[m.id] = run ?? taskID
                     items.append(.init(id: m.id, at: m.createdAt, kind: .progress(text: said, latest: false)))
                     if newestUpdate[taskID].map({ m.createdAt >= $0.at }) ?? true { newestUpdate[taskID] = (m.id, m.createdAt) }
                 } else {
@@ -409,7 +418,7 @@ public enum ConversationBuilder {
             // Right under what was asked, above how it was worked on.
             items.append(.init(
                 id: taskID + ".plan", at: task.createdAt.addingTimeInterval(0.0005),
-                kind: .plan(items: plan.items, live: task.isOpen)))
+                kind: .plan(items: plan.items, live: task.isOpen), planAt: plan.at))
         }
         for (taskID, updates) in past {
             let ordered = updates.sorted { $0.message.createdAt < $1.message.createdAt }
@@ -468,7 +477,8 @@ public enum ConversationBuilder {
         switch task.status {
         case "done": return .done
         case "failed": return .failed
-        case "acked", "held": return .working
+        case "acked": return task.asking?.isEmpty == false ? .waiting : .working
+        case "held": return .waiting
         default: return .queued
         }
     }
@@ -519,6 +529,19 @@ public enum ConversationBuilder {
     public static func merged(_ first: [Handoff], _ second: [Handoff]) -> [Handoff] {
         let known = Set(first.map(\.id))
         return (first + second.filter { !known.contains($0.id) }).sorted { ($0.at, $0.id) < ($1.at, $1.id) }
+    }
+
+    /// The Hub's stale task IDs take precedence over an acked card's old
+    /// working label. Only a fresh workspace overview should call this.
+    public static func withStale(_ cards: [Handoff], agent: String, status: (String) -> AgentStatus?) -> [Handoff] {
+        cards.map { card in
+            var card = card
+            let recipient = card.outgoing ? card.other : agent
+            if card.isTask, card.state == .working, status(recipient)?.staleTasks?.contains(card.id) == true {
+                card.state = .stale
+            }
+            return card
+        }
     }
 
     /// The cards on a project's page, from its threads: the work the
@@ -608,6 +631,18 @@ public enum ConversationBuilder {
             .max { $0.createdAt < $1.createdAt }
     }
 
+    /// My newest task whose question still waits for me: what I type
+    /// answers it, even when a later task of mine is at work. The desktop
+    /// app answers a question for the task it was asked on.
+    public static func askingTask(me: String, messages: [Message]) -> Message? {
+        let waiting = Set(queuedBehind(messages).map(\.id))
+        let answered = Set(messages.filter { $0.type == "reply" || $0.type == "event" }.compactMap(\.replyTo))
+        return messages
+            .filter { $0.from == me && $0.type == "task" && $0.isOpen && !($0.asking ?? "").isEmpty }
+            .filter { !waiting.contains($0.id) && !answered.contains($0.id) }
+            .max { $0.createdAt < $1.createdAt }
+    }
+
     /// What the agent offers me to say next: the suggestion on my newest
     /// task, once the agent is not at work on anything of mine (`open`).
     /// One that is sealed, or on a task this device cannot read, is left
@@ -658,7 +693,7 @@ public enum ConversationBuilder {
         var added: [RunReport] = []
         for m in messages.sorted(by: { $0.createdAt < $1.createdAt }) {
             switch m.type {
-            case "progress" where m.from == agent && windows.home(of: m.replyTo ?? m.threadId, at: m.createdAt) == taskID:
+            case "progress" where m.from == agent && windows.run(of: m.replyTo ?? m.threadId, at: m.createdAt) == taskID:
                 var said = text(of: m)
                 if let split = RunProcess.splitPlan(m.body) {
                     if split.rest.isEmpty { continue }

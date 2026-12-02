@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -84,7 +85,17 @@ func (s *GoalService) Get(ctx context.Context, by Actor, id string) (*domain.Goa
 		}
 		return nil, domain.Errf(domain.CodePermissionDenied, "goal is private to its agent, creator, owner, and project coordinator")
 	}
+	if !s.canManage(ctx, by, r) {
+		copy := *r
+		copy.Goal = goalWithoutWaiting(r.Goal)
+		r = &copy
+	}
 	return r, nil
+}
+func goalWithoutWaiting(g domain.Goal) domain.Goal {
+	g.WaitingReason = ""
+	g.WaitingSince = nil
+	return g
 }
 func (s *GoalService) List(ctx context.Context, by Actor, agent, project string, all bool) ([]domain.Goal, error) {
 	rs, e := s.repo.List(ctx, !all)
@@ -95,6 +106,9 @@ func (s *GoalService) List(ctx context.Context, by Actor, agent, project string,
 	for _, r := range rs {
 		g := r.Goal
 		if (agent == "" || g.Agent == agent) && (project == "" || g.Project == project) && (s.canManage(ctx, by, r) || by.Agent != nil && string(by.Agent.Name) == g.Agent) {
+			if !s.canManage(ctx, by, r) {
+				g = goalWithoutWaiting(g)
+			}
 			out = append(out, g)
 		}
 	}
@@ -231,6 +245,9 @@ func (s *GoalService) message(r *domain.GoalRecord, task bool, body string) *dom
 func (s *GoalService) summary(r *domain.GoalRecord) *domain.Message {
 	g := r.Goal
 	body := fmt.Sprintf("Goal %s: %s\nObjective: %s\nRounds: %d/%d\nProgress: %s\nNext step: %s\nReason: %s", g.ID, g.State, g.Objective, g.Round, g.MaxRounds, g.LastSummary, g.NextStep, g.Outcome)
+	if g.WaitingReason != "" {
+		body += "\nWaiting: " + g.WaitingReason
+	}
 	if g.State == "paused" {
 		body += "\n请决定下一步怎么做，确认后再恢复目标。 / Please decide how to continue; resume the goal after your decision."
 	}
@@ -253,11 +270,14 @@ func (s *GoalService) Change(ctx context.Context, by Actor, id, action, reason s
 	if utf8.RuneCountInString(reason) > 2000 {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "reason too long")
 	}
-	fn := func(r *domain.GoalRecord, _ *domain.Message, _ bool) ([]*domain.Message, error) {
+	fn := func(r *domain.GoalRecord, _ *domain.Message, _ domain.GoalWork) ([]*domain.Message, error) {
 		g := &r.Goal
 		now := s.clock.Now()
 		if !g.Open() || !now.Before(g.Deadline) {
 			return nil, domain.Errf(domain.CodeInvalidState, "goal has ended or expired")
+		}
+		if action == "pause" || action == "resume" || action == "stop" {
+			s.waiting(r, "")
 		}
 		switch action {
 		case "pause":
@@ -292,7 +312,7 @@ func (s *GoalService) Change(ctx context.Context, by Actor, id, action, reason s
 		return nil, nil
 	}
 	if dry {
-		_, e = fn(r, nil, false)
+		_, e = fn(r, nil, domain.GoalWork{})
 		return &r.Goal, e
 	}
 	r, ms, e := s.repo.Mutate(ctx, id, fn)
@@ -315,7 +335,7 @@ func (s *GoalService) Report(ctx context.Context, by Actor, id string, in GoalRe
 		return nil, domain.Errf(domain.CodeInvalidArgument, "message, summary and progressed are required; terminal reports need a reason")
 	}
 	raw, _ := json.Marshal(in)
-	fn := func(r *domain.GoalRecord, m *domain.Message, _ bool) ([]*domain.Message, error) {
+	fn := func(r *domain.GoalRecord, m *domain.Message, _ domain.GoalWork) ([]*domain.Message, error) {
 		if prev, ok := r.Reports[in.Message]; ok {
 			if prev == string(raw) {
 				return nil, nil
@@ -342,6 +362,9 @@ func (s *GoalService) Report(ctx context.Context, by Actor, id string, in GoalRe
 		r.Reports[in.Message] = string(raw)
 		old := g.State
 		g.FinishRound(now, rd)
+		if g.State == "paused" || in.Achieved || in.Abandoned {
+			s.waiting(r, "")
+		}
 		if in.Achieved {
 			g.End(now, "achieved", by.Name(), in.Reason)
 		} else if in.Abandoned {
@@ -354,7 +377,7 @@ func (s *GoalService) Report(ctx context.Context, by Actor, id string, in GoalRe
 	}
 	if dry {
 		m, _ := s.messages.messages.Get(ctx, in.Message)
-		_, e = fn(r, m, false)
+		_, e = fn(r, m, domain.GoalWork{})
 		return &r.Goal, e
 	}
 	r, ms, e := s.repo.Mutate(ctx, id, fn)
@@ -365,86 +388,151 @@ func (s *GoalService) Report(ctx context.Context, by Actor, id string, in GoalRe
 	s.audit.Record(ctx, by, "goal.report", id, "message="+in.Message)
 	return &r.Goal, nil
 }
+
+// waiting runs inside the goal transaction, including the one-time notification.
+// Persist categories/counts/ids only: backend errors may contain private values.
+func (s *GoalService) waiting(r *domain.GoalRecord, reason string) []*domain.Message {
+	g := &r.Goal
+	now := s.clock.Now()
+	if reason == "" {
+		g.WaitingReason = ""
+		g.WaitingSince = nil
+		r.WaitingNotifiedAt = nil
+		return nil
+	}
+	if g.WaitingReason != reason || reason != "" && g.WaitingSince == nil {
+		g.WaitingReason = reason
+		g.WaitingSince = nil
+		r.WaitingNotifiedAt = nil
+		if reason != "" {
+			g.WaitingSince = &now
+		}
+	}
+	if reason == "" || g.WaitingSince == nil || r.WaitingNotifiedAt != nil || now.Sub(*g.WaitingSince) < time.Duration(g.EverySec)*time.Second {
+		return nil
+	}
+	r.WaitingNotifiedAt = &now
+	return []*domain.Message{s.message(r, false, fmt.Sprintf("Goal %s is waiting since %s: %s", g.ID, g.WaitingSince.UTC().Format(time.RFC3339), reason))}
+}
+
 func (s *GoalService) Tick(ctx context.Context) error {
-	rs, e := s.repo.List(ctx, true)
+	rs, err := s.repo.List(ctx, true)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, r := range rs {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := s.tickGoal(ctx, r); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			code := domain.CodeOf(err)
+			slog.Warn("goal scheduling failed", "goal_id", r.Goal.ID, "code", code)
+			failures = append(failures, fmt.Errorf("goal %s: %s", r.Goal.ID, code))
+			_, ms, saveErr := s.repo.Mutate(ctx, r.Goal.ID, func(r *domain.GoalRecord, _ *domain.Message, _ domain.GoalWork) ([]*domain.Message, error) {
+				if !r.Goal.Open() {
+					return nil, nil
+				}
+				return s.waiting(r, "scheduling error: "+string(code)), nil
+			})
+			if saveErr != nil {
+				slog.Warn("goal waiting state failed", "goal_id", r.Goal.ID, "code", domain.CodeOf(saveErr))
+			} else {
+				s.publish(ctx, ms)
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+func (s *GoalService) tickGoal(ctx context.Context, record *domain.GoalRecord) error {
+	unavailable := ""
+	if _, e := s.agents.Get(ctx, domain.AgentName(record.Goal.Agent)); e != nil {
+		if !domain.IsCode(e, domain.CodeNotFound) {
+			return e
+		}
+		unavailable = "target agent removed"
+	}
+	if record.Goal.Project != "" {
+		p, e := s.projects.load(ctx, record.Goal.Project)
+		if e != nil && !domain.IsCode(e, domain.CodeNotFound) {
+			return e
+		}
+		if p == nil || p.member(domain.AgentName(record.Goal.Agent)) == nil {
+			unavailable = "target left the project"
+		}
+	}
+	_, ms, e := s.repo.Mutate(ctx, record.Goal.ID, func(r *domain.GoalRecord, m *domain.Message, work domain.GoalWork) ([]*domain.Message, error) {
+		g := &r.Goal
+		if !g.Open() {
+			return nil, nil
+		}
+		now := s.clock.Now()
+		if unavailable != "" {
+			g.End(now, "stopped", "hub", unavailable)
+			return []*domain.Message{s.summary(r)}, nil
+		}
+		if !now.Before(g.Deadline) {
+			g.End(now, "expired", "hub", "deadline reached")
+			return []*domain.Message{s.summary(r)}, nil
+		}
+		if g.State == "paused" {
+			s.waiting(r, "")
+			return nil, nil
+		}
+		if len(r.Rounds) > 0 {
+			rd := &r.Rounds[len(r.Rounds)-1]
+			if m != nil && !m.Status.Terminal() {
+				return s.waiting(r, "goal turn still open: "+m.ID), nil
+			}
+			if rd.EndedAt == nil {
+				rd.EndedAt = &now
+				rd.Summary = "没有报告 / No report"
+				old := g.State
+				g.FinishRound(now, rd)
+				if old != g.State {
+					return []*domain.Message{s.summary(r)}, nil
+				}
+			}
+			if g.State == "active" && g.NextWakeAt == nil {
+				t := now.Add(time.Duration(g.EverySec) * time.Second)
+				g.NextWakeAt = &t
+			}
+		}
+		if g.State != "active" {
+			return nil, nil
+		}
+		if g.Round >= g.MaxRounds {
+			g.End(now, "stopped", "hub", "round_limit")
+			return []*domain.Message{s.summary(r)}, nil
+		}
+		if g.NextWakeAt == nil || now.Before(*g.NextWakeAt) {
+			s.waiting(r, "")
+			return nil, nil
+		}
+		if work.OpenTasks > 0 {
+			return s.waiting(r, fmt.Sprintf("agent busy: %d open tasks", work.OpenTasks)), nil
+		}
+		if work.QueuedTasks > 0 {
+			return s.waiting(r, fmt.Sprintf("ordinary tasks queued: %d", work.QueuedTasks)), nil
+		}
+		s.waiting(r, "")
+		g.Round++
+		g.NextWakeAt = nil
+		body := fmt.Sprintf("Goal turn %d/%d · %s\nREAD-ONLY OBJECTIVE: %s\nDONE WHEN: %s\nDeadline: %s\nPrevious summary: %s\nNext step: %s\nAdvance this goal while respecting the owner's permissions. Important actions still require human approval. Before finishing this turn, run myco goal report --id %s --summary <summary> --progressed (or --no-progress). For success use --achieved --reason <reason>; if impossible use --abandoned --reason <reason>; if blocked use --blocked. Do not wait for another user message. Report is bound to MYCO_MESSAGE_ID; do not report on behalf of another turn.", g.Round, g.MaxRounds, g.ID, g.Objective, g.DoneWhen, g.Deadline.UTC().Format(time.RFC3339), g.LastSummary, g.NextStep, g.ID)
+		wake := s.message(r, true, body)
+		r.Rounds = append(r.Rounds, domain.GoalRound{Goal: g.ID, Round: g.Round, StartedAt: now, Message: wake.ID})
+		return []*domain.Message{wake}, nil
+	})
 	if e != nil {
 		return e
 	}
-	for _, record := range rs {
-		unavailable := ""
-		if _, e := s.agents.Get(ctx, domain.AgentName(record.Goal.Agent)); e != nil {
-			if !domain.IsCode(e, domain.CodeNotFound) {
-				return e
-			}
-			unavailable = "target agent removed"
-		}
-		if record.Goal.Project != "" {
-			p, e := s.projects.load(ctx, record.Goal.Project)
-			if e != nil && !domain.IsCode(e, domain.CodeNotFound) {
-				return e
-			}
-			if p == nil || p.member(domain.AgentName(record.Goal.Agent)) == nil {
-				unavailable = "target left the project"
-			}
-		}
-		_, ms, e := s.repo.Mutate(ctx, record.Goal.ID, func(r *domain.GoalRecord, m *domain.Message, busy bool) ([]*domain.Message, error) {
-			g := &r.Goal
-			if !g.Open() {
-				return nil, nil
-			}
-			now := s.clock.Now()
-			if unavailable != "" {
-				g.End(now, "stopped", "hub", unavailable)
-				return []*domain.Message{s.summary(r)}, nil
-			}
-			if !now.Before(g.Deadline) {
-				g.End(now, "expired", "hub", "deadline reached")
-				return []*domain.Message{s.summary(r)}, nil
-			}
-			if len(r.Rounds) > 0 {
-				rd := &r.Rounds[len(r.Rounds)-1]
-				if m != nil && !m.Status.Terminal() {
-					return nil, nil
-				}
-				if rd.EndedAt == nil {
-					rd.EndedAt = &now
-					rd.Summary = "没有报告 / No report"
-					old := g.State
-					g.FinishRound(now, rd)
-					if old != g.State {
-						return []*domain.Message{s.summary(r)}, nil
-					}
-				}
-				if g.State == "active" && g.NextWakeAt == nil {
-					t := now.Add(time.Duration(g.EverySec) * time.Second)
-					g.NextWakeAt = &t
-				}
-			}
-			if g.State != "active" {
-				return nil, nil
-			}
-			if g.Round >= g.MaxRounds {
-				g.End(now, "stopped", "hub", "round_limit")
-				return []*domain.Message{s.summary(r)}, nil
-			}
-			if g.NextWakeAt == nil || now.Before(*g.NextWakeAt) || busy {
-				return nil, nil
-			}
-			g.Round++
-			g.NextWakeAt = nil
-			body := fmt.Sprintf("Goal turn %d/%d · %s\nREAD-ONLY OBJECTIVE: %s\nDONE WHEN: %s\nDeadline: %s\nPrevious summary: %s\nNext step: %s\nAdvance this goal while respecting the owner's permissions. Important actions still require human approval. Before finishing this turn, run myco goal report --id %s --summary <summary> --progressed (or --no-progress). For success use --achieved --reason <reason>; if impossible use --abandoned --reason <reason>; if blocked use --blocked. Do not wait for another user message. Report is bound to MYCO_MESSAGE_ID; do not report on behalf of another turn.", g.Round, g.MaxRounds, g.ID, g.Objective, g.DoneWhen, g.Deadline.UTC().Format(time.RFC3339), g.LastSummary, g.NextStep, g.ID)
-			wake := s.message(r, true, body)
-			r.Rounds = append(r.Rounds, domain.GoalRound{Goal: g.ID, Round: g.Round, StartedAt: now, Message: wake.ID})
-			return []*domain.Message{wake}, nil
-		})
-		if e != nil {
-			return e
-		}
-		s.publish(ctx, ms)
-		for _, m := range ms {
-			if m.Type == domain.TypeNote {
-				s.audit.Record(ctx, Actor{Admin: true}, "goal.scheduled_outcome", record.Goal.ID, "automatic lifecycle notification")
-			}
+	s.publish(ctx, ms)
+	for _, m := range ms {
+		if m.Type == domain.TypeNote {
+			s.audit.Record(ctx, Actor{Admin: true}, "goal.scheduled_outcome", record.Goal.ID, "automatic lifecycle notification")
 		}
 	}
 	return nil

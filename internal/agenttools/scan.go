@@ -20,6 +20,7 @@ import (
 type Options struct {
 	Home, ClaudeConfigDir, CodexHome, Project string
 	claudeDirSet                              bool
+	Env                                       map[string]string
 }
 type Inventory struct {
 	MCP      []api.MCPServer
@@ -48,6 +49,8 @@ func Scan(cli string, o Options) Inventory {
 		scanClaude(o, &out)
 	case "codex":
 		scanCodex(o, &out)
+	default:
+		scanACPMCP(cli, o, &out)
 	}
 	sort.Slice(out.MCP, func(i, j int) bool {
 		if out.MCP[i].Scope != out.MCP[j].Scope {
@@ -123,15 +126,19 @@ func readTOML(path string, out any, inv *Inventory) bool {
 }
 
 type mcpConfig struct {
-	Command string `json:"command" toml:"command"`
-	URL     string `json:"url" toml:"url"`
-	Type    string `json:"type" toml:"type"`
-	Enabled *bool  `json:"enabled" toml:"enabled"`
+	Command   string `json:"command" toml:"command"`
+	URL       string `json:"url" toml:"url"`
+	ServerURL string `json:"serverUrl" toml:"serverUrl"`
+	Type      string `json:"type" toml:"type"`
+	Enabled   *bool  `json:"enabled" toml:"enabled"`
 }
 
 func appendMCP(out *Inventory, name, scope string, c mcpConfig) {
 	if name == "" {
 		return
+	}
+	if c.URL == "" {
+		c.URL = c.ServerURL
 	}
 	m := api.MCPServer{Name: name, Scope: scope, Enabled: c.Enabled}
 	switch {

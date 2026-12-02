@@ -16,6 +16,41 @@ In myco, **an agent is one specific session**. A new blank session is a new agen
 - To use an existing session, run `myco agent register --session-id …` or `myco agent bind --session-id …`.
 - In a Claude Code cloud session, `myco agent bind --detect` picks up `CLAUDE_CODE_REMOTE_SESSION_ID` automatically.
 
+## Starting sessions without a warm-up
+
+An updated machine runner enrolls `agent spawn` requests immediately with an
+opaque `new:<id>` session marker. No model is called until real work arrives.
+The first task starts the CLI without resume/fork flags and replaces the marker
+with its real session ID on the Hub and in the local profile; subsequent tasks
+resume that session. Role, creator,
+machine, directory and initial instructions are kept in the private local profile
+and included in that first run, never encoded in the Hub's session ID.
+`myco agent spawn --prompt "..."` queues the instructions as the caller's first
+task on updated CLIs; older callers' instructions remain in the first-run context.
+The spawn result has an empty `reply` until real work runs. An unstarted agent
+has no native history to copy: send its first task before forking it. All spawnable CLIs use
+their existing new-session path; take-over and fork behavior is unchanged.
+
+Only the machine runner/CLI needs upgrading: older Apps and Hubs accept the
+opaque binding and empty reply, and newer callers still accept older runners'
+warm-up replies. `Spawned()` triggers an immediate profile rescan, not a wait for
+the periodic scan. Queued work still obeys the machine's concurrency limit.
+
+Runner preparation overlaps independent read-only Hub requests with Ack. Model,
+effort, access and project/MCP changes are checked each turn; a task that waited
+for a thread or execution slot discards speculative reads and refreshes them.
+Ack retries and snapshots older than one second also force a refresh, including
+after slow attachment downloads.
+The local `max_access` cap is read again at each run. Provider parsing is reused
+only while its profile selection and local files (including SQLite WAL) are
+unchanged. Project sections are reused by their version after a fresh authorized
+read. Attachment download/decryption and provider application remain before CLI
+execution; MCP status telemetry uploads alongside execution. Harnesses with a
+transport preparer initialize alongside prompt/context construction, after the
+final environment, provider, MCP and permissions are known. Preparation keeps
+the same process owner and complete myco context as the run, finishes before
+`request_ready`, and leaves startup/fallback errors to the normal run path.
+
 ## Delivery modes (`--delivery`)
 
 | Mode | How the Hub wakes it | How the agent replies | Good for |
@@ -205,8 +240,19 @@ check result and time in the existing watch bar.
 A person or project coordinator may set a bounded goal for an agent. The Hub
 creates the first task as soon as the agent is idle, then waits for each round
 task to finish before scheduling another. Ordinary queued work gets priority;
-delivered or acknowledged tasks defer a wake. The runner handles an ordinary task
+only delivered or acknowledged `task` messages defer a wake. Held tasks and
+notifications (notes, replies, progress, steers) do not make the agent busy. The runner handles an ordinary task
 in the existing session and thread, so older runners remain compatible.
+
+`goal get` / `goal list` and the App goal card show managers why a due goal is
+waiting and when that reason began (`waiting_reason`, `waiting_since`). Ordinary
+queued tasks go first. A single goal's scheduling error is logged with its ID and
+does not stop other goals. Error diagnostics expose a category, never raw backend
+errors or task content. After the same reason lasts one current interval, the
+creator receives one note; unchanged waits do not send repeated notes. Dispatch,
+pause/resume, and recovery clear or replace the wait; expiry retains its last
+reason so a goal that never ran can still be diagnosed. These optional fields live
+in the existing JSON record; older records need no table migration.
 
 ```bash
 myco goal start --agent worker --objective "Prepare the reviewed patch" \
@@ -264,8 +310,20 @@ session knows its limits: each turn's `rate_limit_event` in the session's event
 stream carries the five-hour and seven-day use and reset times, and
 `myco agent runtime quota --file <json|->` reports them (an event, a list of
 events of which the newest is used, or its `rate_limit_info`; `--dry-run`
-shows what would be sent). The myco skill has a cloud session do this when it
-finishes each task. When the session's transcript records that a limit was
+shows what would be sent). For the raw event list, call claude-code-remote
+`get_session` with no id, then `list_events` with that session's `session_id`,
+`kinds: ["rate_limit_event"]` and `limit: 100`; pipe the unchanged result JSON
+(including `internal_anthropic_catchall` wrappers) to
+`myco agent runtime quota --file -`. The newest timestamp is used.
+The myco skill has a cloud session do this when it finishes each task.
+With `CLAUDE_CODE_REMOTE_SESSION_ID` set and the Hub binding `claude-cloud`,
+`inbox wait` (including empty-wait timeout JSON), `message reply` and `message done`
+include `quota_hint` when quota is missing or `quota.at` is over 30 minutes old.
+Fresh observations and runner-owned quota have no reminder; lookup failures do
+not fail an otherwise successful command. `allowed_warning` windows are kept
+as `warning`: usable but near their limit, not exhausted. Hints select the
+same local profile with `--config`, including in multi-workspace sessions.
+When the session's transcript records that a limit was
 reached (an API error's `rate_limit_info`), `myco inbox wait` reports that window
 as used up until it resets, without a model turn. Such quota is marked
 `source_kind: cloud_session`; it never replaces a runner's own collection or a
@@ -298,3 +356,80 @@ with a longer `Retry-After` respected on HTTP 429. HTTP redirects are not follow
 Only normalized numbers, window times and safe status codes are uploaded; tokens,
 account IDs, emails and credential file paths remain on the computer. No reminder,
 automatic account switch, credit purchase, or quota-based scheduling is performed.
+
+### Claude Code prepared transports
+
+The local Claude Code harness prepares a streaming-input process while the
+runner builds the prompt. Run reuses that prepared process and reads the current
+turn through its `result`. The process and its private settings/MCP files are
+released before Run returns, including on failure or cancellation. A prepared
+process that is never used expires after two minutes. Stopping the runner also
+closes its prepared transports.
+
+There is no cross-task process reuse. Task environment variables such as
+`MYCO_MESSAGE_ID` and process ownership are isolation boundaries. Prepare and
+Run must agree on the session, working directory, effective environment,
+provider, model, effort, permissions, additional directories, settings and MCP
+configuration. A changed configuration reaps the old process before launching
+its replacement. Forks and profiles with extra CLI arguments use the one-shot
+path. Initialization failures can fall back before any user turn is sent;
+a dispatched turn is never replayed.
+
+Cancelling a turn sends an interrupt request and retires the process. Output
+pipes are closed after a bounded grace on root exit or shutdown, so an escaped
+background descendant holding a descriptor cannot prevent reaping the CLI.
+Pre-dispatch output is discarded and cannot supply a turn's model events,
+text, or silent-start activity.
+
+The `claude_process_reused` timing stage records Prepare-to-Run handoff, not
+cross-task reuse. `process_started` is reported for each actual launch, including
+launches during preparation. `session_announced` reports CLI session metadata;
+it does not imply a model response. `first_model_event` and `first_text` measure
+the subsequent response separately. Restored cost history on the first result
+of a resumed process follows the existing one-shot accounting behavior.
+
+## Task context and process reuse
+
+The runner currently uses a fresh process and immutable per-message environment
+for **every** task, for Codex (all access levels), all ACP presets and custom
+commands, and Claude. The full environment stays in each transport key. The five
+`MYCO_*` task variables contain real IDs; inherited `MYCO_RUN_CONTEXT` and its
+binding are explicitly cleared before Prepare or Run. Provider and stdio MCP
+settings cannot override those routing values. Prepare may still initialize the
+process while the runner builds the prompt, and Run uses that same prepared
+transport. Streaming remains enabled. A second task uses a new process, even
+when it resumes the same saved agent session.
+
+Cross-task reuse through the private context file is disabled. Process ancestry
+cannot reliably distinguish long-lived CLI wrappers or MCP helpers from old
+background work. Sandboxed tools may have a different PID namespace, and kernel
+birth-time precision, wall-clock adjustments and subreapers prevent that check
+from proving task origin. No harness/access combination is currently certified
+for the bridge. Falling back before launch preserves the previous CLI behavior;
+the CLI does not have to discover an incompatible tool environment mid-task.
+A background child keeps the real task IDs it inherited, so task A's later
+`myco message reply` cannot silently acquire task B's defaults. Children retained
+by ACP are not killed for task-context compatibility.
+
+`myco runner context capabilities` advertises protocol **0** (unavailable), so
+older context-aware runners also retain their cold path when probing this CLI.
+Old CLIs continue to work with the new runner's ordinary environment. Existing
+private protocol-v2 files and snapshot validation remain readable for in-flight
+older launches; support for reading a record is not approval to reuse an agent
+process. A future bridge requires a per-turn proof that survives wrappers,
+helpers, sandbox boundaries and background execution, verified before launch.
+
+Dormant bridge cache maintenance retains all live runner leases, regardless of
+how many CLI versions coexist. Only lease-managed copies unused for 30 days,
+whose runner owners are all provably gone, can be removed. Pre-lease copies are
+preserved because older runners cannot report usage. Inactive session records
+older than 24 hours are collected across protocol namespaces, including v1;
+v2 records with provably dead roots can be collected too. Unknown/live roots and
+active v1 records are preserved. Lock inodes and their small namespace directories
+are retained to coordinate with old publishers. Cancelled probes remain retryable.
+Windows file replacement/removal retains bounded sharing-violation retries.
+
+CLI argument errors are reported before context binding. True parsed help and
+version requests need no task context; help-looking flag values are values.
+Agents should use myco defaults, or explicit original task IDs for background
+work, rather than editing task variables or private context records.

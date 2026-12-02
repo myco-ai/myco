@@ -47,7 +47,8 @@ runner:
 
 `runner.acp_transport` accepts `stdio` (the default for generic ACP) and
 `streamable-http`. The latter is CodeBuddy's connection-bootstrap protocol,
-not an arbitrary remote ACP URL. It starts one child per run, appends the selected transport and loopback
+not an arbitrary remote ACP URL. It retains a child across compatible turns
+(see [ACP sessions](acp-sessions.md)), appends the selected transport and loopback
 host/automatic-port options, and reads the child's announced local HTTP origin
 from stdout/stderr. Some WorkBuddy builds ignore the requested port; myco does
 not assume it was honored or scan for other local servers.

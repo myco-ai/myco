@@ -73,6 +73,7 @@ func (s *VoiceSettingsService) Put(ctx context.Context, viewer string, in api.Vo
 	}
 	in.LLMBaseURL, in.LLMModel, in.LLMKey = strings.TrimSpace(in.LLMBaseURL), strings.TrimSpace(in.LLMModel), strings.TrimSpace(in.LLMKey)
 	in.TTSProvider, in.TTSSpeaker = strings.TrimSpace(in.TTSProvider), strings.TrimSpace(in.TTSSpeaker)
+	in.TTSModel, in.TTSRegion = strings.TrimSpace(in.TTSModel), strings.TrimSpace(in.TTSRegion)
 	keys := map[string]string{}
 	for provider, key := range in.TTSKeys {
 		provider, key = strings.TrimSpace(provider), strings.TrimSpace(key)
@@ -88,7 +89,7 @@ func (s *VoiceSettingsService) Put(ctx context.Context, viewer string, in api.Vo
 	if len(keys) == 0 {
 		in.TTSKeys = nil
 	}
-	for _, v := range []string{in.LLMBaseURL, in.LLMModel, in.LLMKey, in.TTSProvider, in.TTSSpeaker} {
+	for _, v := range []string{in.LLMBaseURL, in.LLMModel, in.LLMKey, in.TTSProvider, in.TTSSpeaker, in.TTSModel, in.TTSRegion} {
 		if len(v) > maxVoiceField {
 			return api.VoiceSettings{}, domain.Errf(domain.CodeInvalidArgument, "a value is too long (%d bytes at most)", maxVoiceField)
 		}

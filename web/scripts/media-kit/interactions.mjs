@@ -197,3 +197,34 @@ export const interactionScenes = [
     },
   },
 ];
+
+// Text-only mock of the real voice caption path: no microphone or TTS is used.
+interactionScenes.push({
+  id: "natural-frontdesk",
+  title: "先回答，再继续 / Answer naturally, keep listening",
+  zh: "语音边说边显示，常见问题直接查资料回答，真正的工作再开始处理。",
+  en: "Voice replies appear as they are spoken; common questions use read-only information, while real work follows the task flow.",
+  tags: ["App", "语音", "接待层"], themes: ["light", "dark"],
+  description: "语音对话中的项目记忆查询与短句回答，模拟字幕展示，不代表真实音频延迟",
+  boundary: "Isolated text-only voice-caption mock. No microphone, provider audio, real Hub queries or task dispatch; does not demonstrate measured speech latency.",
+  prepare: async (c) => {
+    const {page,T}=c;
+    await chat(c);
+    let started=false,events=[];
+    await page.route("**/app/voice/events?*",async route=>{
+      const after=Number(new URL(route.request().url()).searchParams.get("after"));
+      await new Promise(r=>setTimeout(r,150));
+      await route.fulfill({json:{on:started,state:started?"listening":"idle",muted:false,seq:started?2:0,events:events.filter(e=>e.seq>after)}});
+    });
+    await page.route("**/app/voice/start",async route=>{
+      started=true;const at=new Date().toISOString();
+      events=[{seq:1,id:1,kind:"user",text:T("这个项目的记忆里，下次该验证什么？","What should we verify next, according to this project's memory?"),at},
+        {seq:2,id:2,kind:"assistant",text:T("我看看。先验证安装与升级，再检查中英文界面的截图。","Let me check. Verify installation and upgrades first, then check screenshots in both languages."),at}];
+      await route.fulfill({json:{available:true,ready:true,session:{on:true,state:"listening",muted:false}}});
+    });
+    const current=lastChat(page);
+    await current.locator(".conv-compose-input").fill("");
+    await current.locator(".conv-send.is-call").click();
+    await current.locator(".vc-bar .vc-line.is-them").getByText(T("我看看。先验证安装与升级，再检查中英文界面的截图。","Let me check. Verify installation and upgrades first, then check screenshots in both languages."),{exact:true}).waitFor();
+  },
+});

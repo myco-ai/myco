@@ -16,11 +16,16 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 	"github.com/myco-ai/myco/internal/processwatch"
+	"github.com/myco-ai/myco/internal/runcontext"
 )
 
 // Options tunes the runner.
 type Options struct {
+	// InitialContext is included only while creating a spawned session.
+	InitialContext string
+	MCP            *mcp.Manager
 	// AuthorizeRun rechecks managed-copy ownership before every turn.
 	AuthorizeRun     func(context.Context, string) error
 	Processes        *processwatch.Manager
@@ -145,7 +150,8 @@ type Runner struct {
 	// projectSeen: session key + project whose context this run already
 	// gave, and which version of it (projectVersion); key alone: that
 	// session did project work.
-	projectSeen map[string]string
+	projectSeen     map[string]string
+	projectSections map[string]projectSectionCache
 	// superOwner caches whose superagent this agent is ("" none), and when.
 	superOwner string
 	superAt    time.Time
@@ -358,6 +364,11 @@ func (r *Runner) releaseWithContext(ctx context.Context, log *slog.Logger, m api
 // Run processes messages until ctx is cancelled (or after one batch if Once).
 // In-flight work is cancelled on shutdown, with bounded cleanup time.
 func (r *Runner) Run(ctx context.Context) error {
+	defer runcontext.CollectStale(r.opts.StatePath)
+
+	if closer, ok := r.harness.(interface{ Close() }); ok {
+		defer closer.Close()
+	}
 	defer r.opts.Processes.StopAgent(r.opts.ProcessWorkspace, r.opts.Self)
 	if r.opts.OnStop != nil {
 		defer func() {
@@ -511,6 +522,24 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		log.Info("run latency", "stage", stage, "elapsed_ms", time.Since(latencyStart).Milliseconds(), "observed_at_ms", time.Now().UnixMilli())
 	}
 	stamp("runner_handle")
+	var preparations []*turnPreparation
+	// Read-only preparation can overlap Ack. Do not invoke hooks, open
+	// credentials, or run a CLI until acknowledgement and authorization pass.
+	if _, executor := r.harness.(harness.CommandExecutor); !executor && m.Unreadable == "" && m.Type != "steer" {
+		prepCtx, stopPrep := context.WithCancel(ctx)
+		var prep *turnPreparation
+		ctx, prep = r.prepareTurn(prepCtx, m)
+		preparations = append(preparations, prep)
+		defer func() {
+			for _, p := range preparations {
+				p.reports.Wait()
+			}
+			stopPrep()
+			for _, p := range preparations {
+				p.waitReads()
+			}
+		}()
+	}
 	rerun := false
 	if m.Type == "task" {
 		// Before the ack: an ack can reach the hub while its answer is lost
@@ -520,7 +549,14 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 	}
 	stamp("pending_persisted")
 	ackCtx, cancel := r.finishContext(ctx)
-	ackErr, unreachable := r.retryFinish(ackCtx, log, "ack", func(c context.Context) error { return r.hub.Ack(c, m.ID) })
+	ackAttempts := 0
+	ackErr, unreachable := r.retryFinish(ackCtx, log, "ack", func(c context.Context) error {
+		ackAttempts++
+		if ackAttempts > 1 {
+			invalidatePreparation(ctx)
+		}
+		return r.hub.Ack(c, m.ID)
+	})
 	cancel()
 	if ackErr != nil {
 		if !unreachable && m.Type == "task" {
@@ -558,7 +594,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		return
 	}
 	key := r.sessionKey(m)
-	unlock := r.lockThread(key)
+	unlock := r.lockThread(ctx, key)
 	defer unlock()
 	stamp("thread_lock_acquired")
 	if m.Type == "task" && !executor {
@@ -586,6 +622,10 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		}
 	}
 	sessionID := r.sessions.Get(key)
+	newSession := harness.IsNewSession(sessionID)
+	if newSession {
+		sessionID = ""
+	}
 	// A copied node's first run makes the copy: it runs on the source
 	// session with Fork, whatever else uses the source meanwhile.
 	forkFrom := ""
@@ -637,6 +677,11 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 	}
 
 	stamp("slot_acquired")
+	if prior, _ := ctx.Value(preparationKey{}).(*turnPreparation); prior != nil && prior.refreshAtAdmission() {
+		var fresh *turnPreparation
+		ctx, fresh = r.prepareTurn(ctx, m)
+		preparations = append(preparations, fresh)
+	}
 	var files []LocalFile
 	var extraDirs []string
 	if !executor { // exec nodes act on the body only; attachments stay on the hub
@@ -646,21 +691,16 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 	log.Info("running harness", "harness", r.harness.Name(), "attachments", len(files))
 	start := time.Now()
 	deadline := start.Add(r.opts.MaxRun)
-	project := ""
-	if !executor {
-		project = r.superagentContext(ctx, key, sessionID) + r.projectContext(ctx, log, key, sessionID, m)
-		if m.HoldWake != "" {
-			section, dirs := r.heldWakeContext(ctx, log, m.HoldWake)
-			project += section
-			extraDirs = append(extraDirs, dirs...)
-		}
+	// Resolve directories before transport preparation; prompt/context work can
+	// then overlap initialization without changing the effective request.
+	heldSection := ""
+	if !executor && m.HoldWake != "" {
+		section, dirs := r.heldWakeContext(ctx, log, m.HoldWake)
+		heldSection = section
+		extraDirs = append(extraDirs, dirs...)
 	}
-	if rerun {
-		project += rerunNote
-	}
+	project, prompt := "", ""
 	build := func() string { return withProject(r.prompt.Build(r.opts.Self, m, files), project) }
-	prompt := build()
-	stamp("context_ready")
 	// The run's steps, for the sender's live view in the app (tasks only;
 	// never for end-to-end encrypted ones, whose content the hub must not see).
 	var tr *tracer
@@ -682,17 +722,17 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 	}
 	stamp("run_settings_ready")
 	invocation := 0
-	for first := true; ; first = false {
+	first := true
+	carriedSteer := ""
+	for {
 		// Steers that arrived before this run (task still queued, or the
 		// previous run was interrupted by them).
+		steerSection := carriedSteer
+		carriedSteer = ""
 		if steers := r.takeSteers(m.ID); len(steers) > 0 {
 			section, dirs := r.steerSection(ctx, log, steers)
 			extraDirs = append(extraDirs, dirs...)
-			if first || sessionID == "" {
-				prompt = build() + section
-			} else {
-				prompt = resumePrompt(m, section)
-			}
+			steerSection += section
 		}
 		runCtx, cancelCause := context.WithCancelCause(ctx)
 		runCtx, cancelDeadline := context.WithDeadline(runCtx, deadline)
@@ -717,9 +757,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 			Fork:      fork,
 			Workdir:   r.opts.Workdir,
 			Body:      m.Body, From: m.From, Type: m.Type, GrantedBy: m.GrantedBy,
-			Env: append(r.env(),
-				"MYCO_MESSAGE_ID="+m.ID, "MYCO_THREAD_ID="+m.ThreadID, "MYCO_FROM="+m.From, "MYCO_MESSAGE_TYPE="+m.Type,
-				"MYCO_PROJECT="+m.Project),
+			Env: append(r.env(), runcontext.Legacy(runcontext.Data{Message: m.ID, Thread: m.ThreadID, From: m.From, Type: m.Type, Project: m.Project})...),
 		}
 		stamp("environment_ready")
 		if !executor {
@@ -733,6 +771,12 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		req.MCPTools = run.MCPTools != nil && *run.MCPTools
 		usage := &runUsage{}
 		req.OnEvent = func(ev harness.Event) {
+			if ev.Kind == "mcp_status" {
+				if ev.MCPStatus != nil {
+					r.reportMCPState(runCtx, *ev.MCPStatus)
+				}
+				return
+			}
 			if os.Getenv("MYCO_NO_USAGE") != "1" {
 				usage.add(ev, req.Model, m.Project, m.ID)
 			}
@@ -747,6 +791,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 				tr.add(ev)
 			}
 		}
+		harness.Startup(req, "processing")
 		go r.watchIdle(watchCtx, &lastActive, cancelCause)
 		if r.opts.Provider != nil && !executor {
 			if p := r.opts.Provider(); p != nil {
@@ -761,6 +806,53 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		if r.opts.ModelEnv != nil && !executor {
 			withModelEnv(&req, r.opts.ModelEnv(req.Model))
 		}
+		r.resolveMCP(runCtx, &req, m.Project)
+		endContext, contextErr := r.bindTaskContext(runCtx, key, m, &req)
+		if contextErr != nil {
+			steered := errors.Is(context.Cause(runCtx), errSteered)
+			runErr = contextErr
+			stopWatch()
+			cancelDeadline()
+			cancelCause(nil)
+			r.setRunCancel(m.ID, nil)
+			if steered && ctx.Err() == nil && time.Now().Before(deadline) {
+				carriedSteer = steerSection
+				log.Info("task steered during context binding; rebuilding before dispatch")
+				continue
+			}
+			break // no Prepare, prompt or fallback was dispatched
+		}
+		runCtx = runcontext.WithLaunch(runCtx, req.Env)
+		// Prepare sees the same final configuration and process owner as Run.
+		// Only prompt construction remains independent of transport identity.
+		stamp("transport_prepare_started")
+		prepareReq := req
+		prepareReq.OnTiming = runTiming(log, latencyStart, invocation+1, req.OnTiming)
+		waitPrepared := prepareHarness(runCtx, r.harness, prepareReq)
+		if first {
+			if !executor {
+				project = r.superagentContext(ctx, key, sessionID) + r.projectContext(ctx, log, key, sessionID, m)
+			}
+			project += heldSection
+			if sessionID == "" && r.opts.InitialContext != "" {
+				project = r.opts.InitialContext + "\n" + project
+			}
+			if rerun {
+				project += rerunNote
+			}
+			prompt = build() + steerSection
+		} else if steerSection != "" {
+			if sessionID == "" {
+				prompt = build() + steerSection
+			} else {
+				prompt = resumePrompt(m, steerSection)
+			}
+		}
+		req.Prompt = prompt
+		first = false
+		stamp("context_ready")
+		waitPrepared()
+		stamp("transport_prepared")
 		stamp("request_ready")
 		invocation++
 		res, runErr = r.timedRun(runCtx, req, log, latencyStart, invocation)
@@ -774,6 +866,10 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 				invocation++
 				res, runErr = r.timedRun(runCtx, req, log, latencyStart, invocation)
 			}
+		}
+		if err := endContext(); err != nil {
+			r.opts.Processes.StopSession(processOwner)
+			log.Error("runner context invalidation failed; disabling reuse")
 		}
 		r.postUsage(ctx, usage)
 		steered := errors.Is(context.Cause(runCtx), errSteered)
@@ -994,7 +1090,13 @@ func (r *Runner) projectContext(ctx context.Context, log *slog.Logger, key, sess
 		last = ""
 	}
 	r.mu.Unlock()
-	p, err := pr.GetProject(ctx, m.Project, false)
+	var p *api.Project
+	var err error
+	if prep := preparedRead(ctx); prep != nil && prep.project != nil {
+		p, err = prep.project.get(ctx)
+	} else {
+		p, err = pr.GetProject(ctx, m.Project, false)
+	}
 	if err != nil {
 		if last != "" {
 			return projectLine(m.Project)
@@ -1016,7 +1118,22 @@ func (r *Runner) projectContext(ctx context.Context, log *slog.Logger, key, sess
 	r.projectSeen[seen] = version
 	r.projectSeen[key+"\x00"] = "yes"
 	r.mu.Unlock()
-	section := projectSection(r.opts.Self, p)
+	r.mu.Lock()
+	cached := r.projectSections[m.Project]
+	r.mu.Unlock()
+	section := cached.text
+	if cached.version != version {
+		section = projectSection(r.opts.Self, p)
+		r.mu.Lock()
+		if r.projectSections == nil {
+			r.projectSections = map[string]projectSectionCache{}
+		}
+		if _, exists := r.projectSections[m.Project]; !exists && len(r.projectSections) >= 32 {
+			r.projectSections = map[string]projectSectionCache{}
+		}
+		r.projectSections[m.Project] = projectSectionCache{version: version, text: section}
+		r.mu.Unlock()
+	}
 	if last != "" {
 		section = strings.Replace(section, "\n--- project ---\n", "\n--- project (updated since you last saw it) ---\n", 1)
 	}
@@ -1034,7 +1151,13 @@ func (r *Runner) superagentContext(ctx context.Context, key, sessionID string) s
 	owner, fresh := r.superOwner, time.Since(r.superAt) < time.Minute
 	r.mu.Unlock()
 	if !fresh {
-		me, err := sr.MeSuperagent(ctx)
+		var me *api.MeSuperagent
+		var err error
+		if p := preparedRead(ctx); p != nil && p.super != nil {
+			me, err = p.super.get(ctx)
+		} else {
+			me, err = sr.MeSuperagent(ctx)
+		}
 		if err != nil {
 			return "" // an older hub: not one
 		}
@@ -1070,10 +1193,13 @@ func (r *Runner) sessionKey(m api.Message) string {
 	return "agent"
 }
 
-func (r *Runner) lockThread(thread string) func() {
+func (r *Runner) lockThread(ctx context.Context, thread string) func() {
 	v, _ := r.threadLocks.LoadOrStore(thread, &sync.Mutex{})
 	mu := v.(*sync.Mutex)
-	mu.Lock()
+	if !mu.TryLock() {
+		invalidatePreparation(ctx)
+		mu.Lock()
+	}
 	return mu.Unlock
 }
 
@@ -1179,7 +1305,13 @@ type meReader interface {
 func (r *Runner) runSettings(ctx context.Context, log *slog.Logger, stamp func(string)) api.RunSettings {
 	if hub, ok := r.hub.(meReader); ok {
 		c, cancel := context.WithTimeout(ctx, 5*time.Second)
-		me, err := hub.Me(c)
+		var me *api.Agent
+		var err error
+		if p := preparedRead(ctx); p != nil && p.me != nil {
+			me, err = p.me.get(c)
+		} else {
+			me, err = hub.Me(c)
+		}
 		cancel()
 		stamp("settings_fetch_done")
 		r.mu.Lock()
@@ -1387,6 +1519,7 @@ func (r *Runner) waitSlot(ctx context.Context, log *slog.Logger, m api.Message) 
 		return true
 	default:
 	}
+	invalidatePreparation(ctx)
 	log.Info("waiting for a free slot", "max_concurrent", cap(r.opts.Slots))
 	t := time.NewTicker(r.opts.SlotTouch)
 	defer t.Stop()
@@ -1415,6 +1548,12 @@ func (r *Runner) waitPoolSlot(ctx context.Context, log *slog.Logger, m api.Messa
 	}
 	report()
 	defer report()
+	// Ack just validated this task. An immediately admitted ticket has not
+	// waited for another run; only queued tickets need another status read.
+	if !t.queued {
+		return ctx.Err() == nil
+	}
+	invalidatePreparation(ctx)
 	tick := time.NewTicker(r.opts.SlotTouch)
 	defer tick.Stop()
 	for {

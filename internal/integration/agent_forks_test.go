@@ -91,25 +91,39 @@ func TestAgentForkRetireWorktreeEndToEnd(t *testing.T) {
 	box.must(c, "machine", "join", "--link", link.JoinURL, "--machine", "box", "--no-service")
 	rctx, stop := context.WithCancel(c)
 	done := make(chan struct{})
-	go func() { defer close(done); box.run(rctx, "runner", "start", "--all", "--log-level", "error") }()
-	t.Cleanup(func() { stop(); <-done })
+	var runnerError string
+	go func() {
+		defer close(done)
+		_, _, runnerError = box.run(rctx, "runner", "start", "--all", "--log-level", "error")
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-done
+		if t.Failed() {
+			t.Logf("machine runner: %s", runnerError)
+		}
+	})
 	raw := lead.must(c, "agent", "spawn", "--on", "box", "--dir", repo, "--cli", "codex", "--name", "source", "--timeout", "15s")
 	var spawned struct{ Result api.SpawnResult }
 	if err = json.Unmarshal([]byte(raw), &spawned); err != nil {
 		t.Fatal(err)
 	}
+	// A spawned source has no native history until its first real task.
+	lead.must(c, "message", "send", "--to", spawned.Result.Agent, "--body", "establish source context", "--wait", "15s")
 	var source *api.Agent
 	deadline := time.Now().Add(10 * time.Second)
+	ready := false
 	for time.Now().Before(deadline) {
 		source, err = h.admin().GetAgent(c, spawned.Result.Agent)
 		node, e := h.admin().GetAgent(c, "box-machine")
 		if err == nil && e == nil && source.MachineID != "" && slices.Contains(node.Runtime.Features, app.ForkFeature) {
+			ready = true
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if source == nil || source.MachineID == "" {
-		t.Fatal("source did not report its machine")
+	if !ready {
+		t.Fatal("source binding and machine fork feature did not become ready", err)
 	}
 	originalSession := source.Binding.SessionID
 	// Only resource checks are bypassed: the real machine feature and ACL stay required.

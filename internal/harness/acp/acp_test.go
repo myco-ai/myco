@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/myco-ai/myco/internal/domain"
 	"github.com/myco-ai/myco/internal/harness"
+	"github.com/myco-ai/myco/internal/mcp"
 )
 
 // The test binary doubles as a fake ACP agent (MYCO_FAKE_ACP=<scenario>).
@@ -84,15 +86,28 @@ func fakeAgent(scenario string) {
 				fmt.Fprintln(os.Stderr, "unknown flag: --acp")
 				os.Exit(2)
 			}
-			send(map[string]any{"id": id, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": scenario != "noload"}}})
+			send(map[string]any{"id": id, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": scenario != "noload", "sessionCapabilities": map[string]any{"resume": func() any {
+				if scenario == "resume" {
+					return map[string]any{}
+				}
+				return nil
+			}()}, "mcpCapabilities": map[string]bool{"http": scenario == "mcp-http"}}}})
 		case "session/new":
 			if scenario == "auth" {
 				send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "Gemini API key is missing or not configured."}})
 				continue
 			}
+			if strings.HasPrefix(scenario, "mcp-") {
+				b, _ := json.Marshal(params["mcpServers"])
+				note("mcp %s", b)
+			}
 			note("cwd %v", params["cwd"])
 			send(map[string]any{"id": id, "result": map[string]any{"sessionId": "S-new"}})
-		case "session/load":
+		case "session/load", "session/resume":
+			if strings.HasPrefix(scenario, "mcp-") {
+				b, _ := json.Marshal(params["mcpServers"])
+				note("mcp %s", b)
+			}
 			sid := params["sessionId"].(string)
 			if sid == "gone" {
 				send(map[string]any{"id": id, "error": map[string]any{"code": -32002, "message": "session not found"}})
@@ -107,6 +122,11 @@ func fakeAgent(scenario string) {
 			prompt := params["prompt"].([]any)[0].(map[string]any)["text"]
 			note("prompt %v", prompt)
 			switch scenario {
+			case "prompt-exit":
+				os.Exit(2)
+			case "mcp-http", "mcp-stdio":
+				chunk(sid, "agent_message_chunk", "private-access")
+				send(map[string]any{"id": id, "result": map[string]any{"stopReason": "end_turn"}})
 			case "cancel":
 				chunk(sid, "agent_message_chunk", "working on it")
 				// Text steps flush on the next update: publish that step before
@@ -169,6 +189,7 @@ func fakeAgent(scenario string) {
 }
 
 type fake struct {
+	t      *testing.T
 	h      harness.Harness
 	log    string
 	events []harness.Event
@@ -181,7 +202,7 @@ func newFake(t *testing.T, scenario string, opts harness.Options, spec Spec) *fa
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fake{log: filepath.Join(t.TempDir(), "agent.log")}
+	f := &fake{t: t, log: filepath.Join(t.TempDir(), "agent.log")}
 	t.Setenv("MYCO_FAKE_ACP", scenario)
 	t.Setenv("MYCO_FAKE_LOG", f.log)
 	spec.Binary = exe
@@ -190,10 +211,14 @@ func newFake(t *testing.T, scenario string, opts harness.Options, spec Spec) *fa
 		t.Fatal(err)
 	}
 	f.h = h
+	t.Cleanup(h.(*agent).Close)
 	return f
 }
 
 func (f *fake) run(ctx context.Context, req harness.Request) (harness.Result, error) {
+	// Workdir fixtures may have been created after newFake. Reap the retained
+	// child before those TempDir cleanups, especially on Windows.
+	f.t.Cleanup(f.h.(*agent).Close)
 	onEvent := req.OnEvent
 	req.OnEvent = func(e harness.Event) {
 		f.mu.Lock()
@@ -249,6 +274,9 @@ func TestRunMapsStepsAndAnswersPermissions(t *testing.T) {
 		}
 	}
 	want := strings.Join([]string{
+		"status|||Processing · preparing the connection||false",
+		"status|||Processing · opening the conversation||false",
+		"status|||Processing · waiting for a response||false",
 		"thinking|||Look at the files first.||false",
 		"text|||Let me look.||false",
 		"tool|TodoWrite|acp-plan|2 steps||false",
@@ -450,6 +478,7 @@ func TestClientVersionIsPerHarness(t *testing.T) {
 	type check struct {
 		harness harness.Harness
 		log     string
+		workdir string
 		version string
 	}
 	var checks []check
@@ -467,14 +496,19 @@ func TestClientVersionIsPerHarness(t *testing.T) {
 		if version == "" {
 			version = "dev"
 		}
-		checks = append(checks, check{h, filepath.Join(t.TempDir(), "initialize.log"), version})
+		checks = append(checks, check{h, filepath.Join(t.TempDir(), "initialize.log"), t.TempDir(), version})
+	}
+	// Retained agents keep the log open and the workdir as their cwd. Register
+	// Close after every TempDir so it runs first; Windows cannot delete them otherwise.
+	for _, item := range checks {
+		t.Cleanup(item.harness.(*agent).Close)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	results := make(chan error, len(checks))
 	for _, item := range checks {
 		go func(item check) {
-			_, err := item.harness.Run(ctx, harness.Request{Prompt: "check", Workdir: t.TempDir(), Env: []string{"MYCO_FAKE_LOG=" + item.log}})
+			_, err := item.harness.Run(ctx, harness.Request{Prompt: "check", Workdir: item.workdir, Env: []string{"MYCO_FAKE_LOG=" + item.log}})
 			results <- err
 		}(item)
 	}
@@ -490,6 +524,56 @@ func TestClientVersionIsPerHarness(t *testing.T) {
 		}
 		if !strings.Contains(string(data), "client-version "+item.version+"\n") {
 			t.Errorf("initialize did not retain per-harness version %q", item.version)
+		}
+	}
+}
+
+func TestUnifiedMCPACPCapabilityAndContinuation(t *testing.T) {
+	for _, sc := range []string{"mcp-http", "mcp-stdio"} {
+		for _, sid := range []string{"", "S-existing"} {
+			t.Run(sc+sid, func(t *testing.T) {
+				f := newFake(t, sc, harness.Options{}, Spec{})
+				req := harness.Request{Prompt: "hello", Workdir: t.TempDir(), SessionID: sid, MCP: []mcp.Server{
+					{Definition: domain.MCPDefinition{Name: "tracker", Transport: "http", URL: "https://example.com/mcp", Auth: "oauth"}, Headers: map[string]string{"Authorization": "Bearer private-access"}},
+					{Definition: domain.MCPDefinition{Name: "local", Transport: "stdio", Command: "demo-mcp", Auth: "none"}},
+				}}
+				result, e := f.run(context.Background(), req)
+				if e != nil {
+					t.Fatal(e)
+				}
+				raw, _ := os.ReadFile(f.log)
+				lines := strings.Split(string(raw), "\n")
+				var protocol string
+				for _, line := range lines {
+					if strings.HasPrefix(line, "mcp ") {
+						protocol = strings.TrimPrefix(line, "mcp ")
+					}
+					if strings.HasPrefix(line, "args ") && strings.Contains(line, "private-access") {
+						t.Fatal("secret in argv")
+					}
+				}
+				var servers []map[string]any
+				if json.Unmarshal([]byte(protocol), &servers) != nil {
+					t.Fatal("missing protocol MCP payload")
+				}
+				want := 1
+				if sc == "mcp-http" {
+					want = 2
+				}
+				if len(servers) != want {
+					t.Fatal("HTTP capability ignored")
+				}
+				if sc == "mcp-http" && !strings.Contains(protocol, `"value":"Bearer private-access"`) {
+					t.Fatal("missing pipe credential")
+				}
+				if result.Output != "[redacted]" {
+					t.Fatal("output secret not redacted")
+				}
+				raw, _ = json.Marshal(f.events)
+				if strings.Contains(string(raw), "private-access") {
+					t.Fatal("event secret not redacted")
+				}
+			})
 		}
 	}
 }

@@ -2,14 +2,12 @@ package integration_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"github.com/myco-ai/myco/internal/testutil"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
@@ -39,18 +37,40 @@ func TestShoppingComparisonAgentToPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline, cancel := context.WithTimeout(c, 45*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(deadline, node, filepath.Join(root, "templates", "price-compare.integration.mjs"))
-	cmd.Env = testutil.AppsEnv(t)
+	// Keep the original 30-second case budget. A longer child timeout cannot
+	// outlive it; Playwright API diagnostics identify the actual blocked step.
+	cmd := exec.CommandContext(c, node, filepath.Join(root, "templates", "price-compare.integration.mjs"))
+	cmd.Env = append(testutil.AppsEnv(t), "DEBUG=pw:api")
 	cmd.Dir = root
 	cmd.Stdin = bytes.NewReader(input)
 	result, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("shopping browser acceptance: %v\n%s", err, result)
 	}
-	if strings.HasPrefix(string(result), "SKIP ") {
-		t.Skip(strings.TrimSpace(string(result)))
+	if reason := browserFixtureSkip(result); reason != "" {
+		t.Skip(reason)
 	}
 	t.Log(string(result))
+}
+
+// Diagnostics can precede a fixture's dependency marker on stderr. Keep that
+// marker visible to the CI verifier instead of reporting a false browser pass.
+func browserFixtureSkip(output []byte) string {
+	for _, line := range strings.Split(string(output), "\n") {
+		if strings.HasPrefix(line, "SKIP ") {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
+
+func TestBrowserFixtureDiagnosticsCannotHideDependencySkip(t *testing.T) {
+	for _, output := range []string{"SKIP browser missing\n", "pw:api browserType.launch started\nSKIP browser missing\n"} {
+		if got := browserFixtureSkip([]byte(output)); got != "SKIP browser missing" {
+			t.Fatalf("dependency marker lost: %q", got)
+		}
+	}
+	if got := browserFixtureSkip([]byte("PASS text includes SKIP as ordinary content\n")); got != "" {
+		t.Fatalf("ordinary output was treated as a skip: %q", got)
+	}
 }

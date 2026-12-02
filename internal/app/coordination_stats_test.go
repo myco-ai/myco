@@ -78,13 +78,15 @@ func TestAgentPickAvailabilityAndEvidence(t *testing.T) {
 	if len(out.Candidates) != 1 || out.Candidates[0].Name != "idle" {
 		t.Fatal(out)
 	}
-	for _, status := range []string{"unsupported", "schema_changed", "transient_error"} {
+	for _, status := range []string{"unsupported", "schema_changed", "transient_error", "throttled", "no_credentials", "auth_required"} {
 		if quotaAvailability(&domain.Quota{At: now, Status: status}, now) != "unknown" {
 			t.Fatalf("%s incorrectly blocked", status)
 		}
 	}
-	if quotaAvailability(&domain.Quota{At: now, Windows: []domain.QuotaWindow{{Status: "allowed_warning", Used: .8}}}, now) != "available" {
-		t.Fatal("warning blocked")
+	for _, status := range []string{"allowed_warning", "warning"} {
+		if quotaAvailability(&domain.Quota{At: now, Windows: []domain.QuotaWindow{{Status: status, Used: 1}}}, now) != "available" {
+			t.Fatalf("%s blocked", status)
+		}
 	}
 	past := now.Add(-time.Second)
 	if quotaAvailability(&domain.Quota{At: now, Windows: []domain.QuotaWindow{{Used: 1, ResetsAt: &past}}}, now) != "available" {

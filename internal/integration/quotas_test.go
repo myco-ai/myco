@@ -123,7 +123,7 @@ func TestAccountQuotaSharedBindingOwnerPrivacyAndRestart(t *testing.T) {
 		}
 	}
 	// Failures preserve old numbers and their observation time, not the time
-	// of the failed check. Both agents resolve the same updated shared row.
+	// of the failed check. Connection failure status stays with its reporter.
 	failed := q
 	failed.At = time.Time{}
 	failed.Windows = nil
@@ -133,8 +133,11 @@ func TestAccountQuotaSharedBindingOwnerPrivacyAndRestart(t *testing.T) {
 		t.Fatal(e)
 	}
 	got := get(owner, "two")
-	if got.Status != "throttled" || !got.At.Equal(now) || len(got.Windows) != 1 {
-		t.Fatal("failed query erased shared observation")
+	if got.Status != "ok" || !got.At.Equal(now) || len(got.Windows) != 1 {
+		t.Fatal("donor failure replaced the recipient status or erased numbers")
+	}
+	if own := get(owner, "one"); own.Status != "throttled" || !own.At.Equal(now) {
+		t.Fatal("reporter lost its own connection issue")
 	}
 	// The new account is a new namespace. Its missing key has no old numbers.
 	switched := q
@@ -213,7 +216,7 @@ func TestAccountQuotaSharedBindingOwnerPrivacyAndRestart(t *testing.T) {
 	h.stop()
 	h = startHub(t, dbPath, app.DefaultMessagePolicy())
 	owner = h.client(ct.Token)
-	if got = get(owner, "two"); got == nil || len(got.Windows) != 1 || got.Status != "throttled" {
+	if got = get(owner, "two"); got == nil || len(got.Windows) != 1 || got.Status != "ok" {
 		t.Fatal("restart lost quota or binding")
 	}
 }
@@ -226,15 +229,15 @@ func TestSessionReportedQuotaReachesTheOwnersApp(t *testing.T) {
 	c := ctx(t)
 	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
 	admin := h.admin()
-	ct, e := admin.CreateConsoleToken(c, "glenn-device")
+	ct, e := admin.CreateConsoleToken(c, "demo-device")
 	if e != nil {
 		t.Fatal(e)
 	}
 	owner := h.client(ct.Token)
-	cloudy := h.client(h.register(api.RegisterRequest{Name: "cloudy", Binding: api.Binding{Harness: "inbox"}}))
+	cloudy := h.client(h.register(api.RegisterRequest{Name: "cloudy", Binding: api.Binding{Harness: "claude-cloud"}}))
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	q := api.Quota{Source: "claude", Provider: "claude", SourceKind: "cloud_session", Status: "ok", At: now, CheckedAt: now,
-		Windows: []api.QuotaWindow{{Name: "five_hour", Used: .17, DurationSec: 18000}, {Name: "seven_day", Used: .48, DurationSec: 604800}}}
+		Windows: []api.QuotaWindow{{Name: "five_hour", Used: .17, DurationSec: 18000}, {Name: "seven_day", Used: .81, DurationSec: 604800, Status: "warning"}}}
 	if e = cloudy.ReportRuntime(c, api.Runtime{CLI: "inbox", Quota: &q}); e != nil {
 		t.Fatal(e)
 	}
@@ -244,6 +247,9 @@ func TestSessionReportedQuotaReachesTheOwnersApp(t *testing.T) {
 	}
 	if ag.Runtime == nil || ag.Runtime.Quota == nil || len(ag.Runtime.Quota.Windows) != 2 || ag.Runtime.Quota.SourceKind != "cloud_session" {
 		t.Fatalf("the owner cannot see the session's quota: %+v", ag.Runtime)
+	}
+	if got := ag.Runtime.Quota.Windows[1]; got.Status != "warning" || got.Used != .81 {
+		t.Fatalf("warning lost before reaching the App: %+v", got)
 	}
 	ov, e := owner.Overview(c, 0)
 	if e != nil {
@@ -268,5 +274,83 @@ func TestSessionReportedQuotaReachesTheOwnersApp(t *testing.T) {
 	}
 	if ag, e = h.client(paired.Token).GetAgent(c, "cloudy"); e != nil || (ag.Runtime != nil && ag.Runtime.Quota != nil) {
 		t.Fatalf("another member read the session's quota: %v %+v", e, ag)
+	}
+}
+
+func TestPlanQuotaProvidersAndBalance(t *testing.T) {
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	agent := h.client(h.register(api.RegisterRequest{Name: "plan-agent"}))
+	inv, e := h.admin().InviteMember(c, api.InviteRequest{Name: "plan-viewer"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	paired, e := h.client("").Pair(c, inv.Link[strings.Index(inv.Link, "/c/")+3:], "plan-viewer-device")
+	if e != nil {
+		t.Fatal(e)
+	}
+	outsider := h.client(paired.Token)
+	if e := agent.ReportMachine(c, api.MachineReport{Fingerprint: strings.Repeat("b", 64), Name: "demo-mac", OS: "darwin"}); e != nil {
+		t.Fatal(e)
+	}
+	limit, left := 50.0, 17.5
+	now := time.Now().UTC()
+	for _, provider := range []string{"glm", "kimi", "openrouter"} {
+		window := api.QuotaWindow{Name: "weekly", Used: .65, DurationSec: 604800}
+		if provider == "openrouter" {
+			window = api.QuotaWindow{Name: "balance", Used: .65, Balance: &api.QuotaBalance{Currency: "USD", Limit: &limit, Remaining: &left}}
+		}
+		q := api.Quota{Source: provider, Provider: provider, ProfileRef: "qp_" + strings.Repeat("b", 64), Plan: "coding_plan", SourceKind: "official_api", Status: "ok", At: now, CheckedAt: now, Windows: []api.QuotaWindow{window}}
+		if e := agent.ReportRuntime(c, api.Runtime{CLI: "claude", Quota: &q}); e != nil {
+			t.Fatal(e)
+		}
+		got, e := agent.GetAgent(c, "plan-agent")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if got.Runtime == nil || got.Runtime.Quota == nil || got.Runtime.Quota.Provider != provider {
+			t.Fatalf("new provider not returned: %+v", got.Runtime)
+		}
+		if provider == "openrouter" {
+			balance := got.Runtime.Quota.Windows[0].Balance
+			if balance == nil || *balance.Remaining != 17.5 || *balance.Limit != 50 {
+				t.Fatal("balance did not survive persistence/DTO")
+			}
+			q.CheckedAt = now.Add(time.Second)
+			q.Status = "transient_error"
+			q.At = time.Time{}
+			q.Windows = nil
+			if e = agent.ReportRuntime(c, api.Runtime{CLI: "claude", Quota: &q}); e != nil {
+				t.Fatal(e)
+			}
+			got, e = agent.GetAgent(c, "plan-agent")
+			if e != nil {
+				t.Fatal(e)
+			}
+			if got.Runtime.Quota.Status != "transient_error" || *got.Runtime.Quota.Windows[0].Balance.Remaining != 17.5 {
+				t.Fatal("failed report discarded old balance")
+			}
+			q.CheckedAt = now.Add(2 * time.Second)
+			q.At = now.Add(2 * time.Second)
+			q.Status = "ok"
+			q.Windows = []api.QuotaWindow{{Name: "balance", Used: 0, Balance: &api.QuotaBalance{Currency: "USD", Unlimited: true}}}
+			if e = agent.ReportRuntime(c, api.Runtime{CLI: "claude", Quota: &q}); e != nil {
+				t.Fatal(e)
+			}
+			got, e = agent.GetAgent(c, "plan-agent")
+			if e != nil {
+				t.Fatal(e)
+			}
+			if !got.Runtime.Quota.Windows[0].Balance.Unlimited {
+				t.Fatal("unlimited allowance lost")
+			}
+		}
+		hidden, e := outsider.GetAgent(c, "plan-agent")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if hidden.Runtime != nil && hidden.Runtime.Quota != nil {
+			t.Fatal("private quota leaked to another owner")
+		}
 	}
 }

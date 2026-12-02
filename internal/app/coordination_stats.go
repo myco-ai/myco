@@ -195,42 +195,7 @@ func skillMatch(a *domain.Agent, skill string) bool {
 	return false
 }
 func quotaAvailability(q *domain.Quota, now time.Time) string {
-	if q == nil {
-		return "unknown"
-	}
-	at := q.CheckedAt
-	if at.IsZero() {
-		at = q.At
-	}
-	if at.IsZero() || now.Sub(at) > 15*time.Minute {
-		return "unknown"
-	}
-	blocked := func(s string) bool {
-		switch s {
-		case "blocked", "rejected", "limit_reached", "rate_limit", "rate_limited", "throttled", "auth_required", "no_credentials":
-			return true
-		}
-		return false
-	}
-	if blocked(q.Status) {
-		return "blocked"
-	}
-	freshWindows := !q.At.IsZero() && now.Sub(q.At) <= 15*time.Minute
-	if !freshWindows {
-		return "unknown"
-	}
-	for _, w := range q.Windows {
-		if w.ResetsAt != nil && !w.ResetsAt.After(now) {
-			continue
-		}
-		if w.Used >= 1 || blocked(w.Status) {
-			return "blocked"
-		}
-	}
-	if q.Status != "" && q.Status != "ok" && q.Status != "allowed" && q.Status != "allowed_warning" && q.Status != "available" {
-		return "unknown"
-	}
-	return "available"
+	return domain.QuotaAvailability(q, now)
 }
 func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOverview, stats *api.AgentStatsList, f PickFilter, now time.Time) *api.AgentPickList {
 	out := &api.AgentPickList{Version: 1, GeneratedAt: now, Scope: stats.Scope, Candidates: []api.AgentPick{}}

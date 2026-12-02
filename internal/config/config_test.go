@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -327,5 +328,24 @@ func TestMachineSeveralHubs(t *testing.T) {
 	old, _ := LoadMachine(def)
 	if len(old.Hubs()) != 1 || old.Hubs()[0].Machine != "box" {
 		t.Fatalf("old layout: %+v", old)
+	}
+}
+
+func TestSpawnInitialContextStaysPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.yaml")
+	c := &Config{Runner: Runner{InitialContext: "private initial instructions"}}
+	if err := Save(path, c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || got.Runner.InitialContext != c.Runner.InitialContext {
+		t.Fatalf("spawn context not persisted: %v", err)
+	}
+	b, err := json.Marshal(got.Redacted())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "private initial instructions") {
+		t.Fatal("spawn instructions exposed by config JSON")
 	}
 }

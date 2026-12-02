@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/myco-ai/myco/internal/mcp"
 	"sort"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ type BusyProber interface {
 
 // Request is one invocation of a harness.
 type Request struct {
+	// MCP contains private, per-turn overlays, never serialized in task metadata.
+	MCP []mcp.Server `json:"-"`
 	// Prompt is the full text handed to the agent CLI.
 	Prompt string
 	// SessionID resumes a previous conversation when non-empty and the
@@ -76,12 +79,13 @@ type Request struct {
 
 // Event is one step of a run.
 type Event struct {
+	MCPStatus *mcp.Status `json:"-"`
 	// ObservedAtMS is the runner's source observation time (Unix ms), not
 	// the Hub's later ingestion time. Cross-host differences need clock bounds.
 	ObservedAtMS int64 `json:"observed_at_ms,omitempty"`
-	// Kind: text, thinking, tool, tool_result, usage, error, output (a
-	// shell command's output as it runs; Stream says stdout or stderr), or
-	// turn_end (a session followed from its file ended its turn and waits).
+	// Kind: status (a bounded startup phase, see Status), text, thinking, tool, tool_result, usage, error, output (a
+	// shell command's output as it runs; Stream says stdout or stderr), task
+	// (a background task started or ended, see Status), or turn_end (a session followed from its file ended its turn and waits).
 	Kind   string `json:"kind"`
 	Stream string `json:"stream,omitempty"`
 	// Text: what the agent said or thought, or the error.
@@ -94,6 +98,13 @@ type Event struct {
 	// Output is the result (tool_result), Failed whether it failed.
 	Output string `json:"output,omitempty"`
 	Failed bool   `json:"failed,omitempty"`
+	// Status (kind status): a startup phase code; see Startup. Clients show
+	// the latest phase only until model content or the run ends.
+	// Status (kind task): a background task the agent started, such as a
+	// helper agent or a command left running: "running", then "completed",
+	// "failed" or "stopped". ID is the task, Tool its type (local_agent,
+	// local_bash, ...), Input what it is for, Output its latest summary.
+	Status string `json:"status,omitempty"`
 	// Usage (kind usage). InputTokens preserves trace semantics: total input
 	// including cache. Cache fields are subdivisions, not extra input.
 	Model            string  `json:"model,omitempty"`
@@ -173,9 +184,21 @@ type Result struct {
 }
 
 // Harness runs an agent CLI.
+// UnifiedMCPSupporter identifies harnesses that consume per-turn MCP overlays.
+// Template harness names may look like a supported CLI without implementing it.
+type UnifiedMCPSupporter interface{ UnifiedMCP() }
+
 type Harness interface {
 	Name() string
 	Run(ctx context.Context, req Request) (Result, error)
+}
+
+// Preparer can initialize a transport while the runner builds the prompt.
+// The request must already have the final environment, provider, permissions
+// and process owner. It must not start a model turn or modify a conversation.
+// Run remains responsible for reporting startup errors and choosing fallbacks.
+type Preparer interface {
+	Prepare(context.Context, Request) error
 }
 
 // Options configures a harness instance.

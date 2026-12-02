@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/myco-ai/myco/internal/processwatch"
+	"github.com/myco-ai/myco/internal/runcontext"
 )
 
 // Process describes a child process run by a harness.
@@ -67,16 +68,32 @@ type ManagedCommand struct {
 	*exec.Cmd
 	scope      *processwatch.Scope
 	prepareErr error
+	contextEnv []string
 }
 
 func (c *ManagedCommand) Start() error {
 	if c.prepareErr != nil {
 		return c.prepareErr
 	}
+	var err error
 	if c.scope != nil {
-		return c.scope.Start()
+		err = c.scope.Start()
+	} else {
+		err = c.Cmd.Start()
 	}
-	return c.Cmd.Start()
+	if err != nil {
+		return err
+	}
+	if err = runcontext.BindProcess(c.Process.Pid, c.contextEnv); err != nil {
+		if c.scope != nil {
+			_ = c.scope.Cancel()
+		} else {
+			_ = c.Process.Kill()
+		}
+		_ = c.Cmd.Wait()
+		return err
+	}
+	return nil
 }
 
 // StopForeground closes a transport after a successful turn without ending
@@ -105,7 +122,7 @@ func Command(ctx context.Context, p Process) *ManagedCommand {
 	}
 	setProcessGroup(cmd)
 	cmd.WaitDelay = interruptGrace + 2*time.Second
-	managed := &ManagedCommand{Cmd: cmd}
+	managed := &ManagedCommand{Cmd: cmd, contextEnv: runcontext.LaunchEnvironment(ctx)}
 	if manager, owner := processwatch.FromContext(ctx); manager != nil {
 		managed.scope, managed.prepareErr = manager.PrepareContext(ctx, cmd, owner)
 		if managed.scope != nil {

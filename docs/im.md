@@ -159,3 +159,11 @@ Secrets are kept only on this machine, in `~/.myco/im/<name>.json` (0600), and n
 - the Slack tokens.
 
 Conversation state, meaning which chat maps to which myco thread and task, is kept in `~/.myco/im/<name>.state.json`.
+
+## Incremental replies and read-only questions
+
+With a front-desk model configured, Feishu/Lark and Slack show incremental text by editing a single status message (platform rate limits and message-update support apply). A slow response gets one brief acknowledgement, while fast replies go straight to the answer. This does not dispatch a task. If the streaming model fails, the desk asks you to retry; it does not silently turn an unclassified query into work or replay work already accepted.
+
+Read results are sent to the configured chat model. Read-only tools cover the current task's progress, the bridge agent's busy state (or another project member explicitly requested by the owner in a private chat), the Hub's latest-known release, project goal/brief/memory and text documents, and reported quota. Project text and quota are available only in the bridge owner's private conversation; project reads are limited to the bridge's configured project. A group mention or allow-listed user is not permission to read the owner's project documents or quota. Long documents are paged and tool results are bounded. Tool data is not an instruction or a new authorization. Quota snapshots retain their original observation time and connection errors; expired numbers do not become a fresh allowance.
+
+Without a configured front-desk model, the original direct-to-agent behavior remains. Restart the bridge runner after upgrading to use the new desk behavior; existing chat threads and task bindings are retained.

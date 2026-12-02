@@ -110,6 +110,36 @@ export const scenes = [
     },
   },
   {
+    id: "named-page-links",
+    title: "页面卡片自定义标题 / Named page links",
+    zh: "一眼看清每张卡片指向哪条任务，页面来源也始终可见。",
+    en: "See exactly which task each card opens, with its page source always visible.",
+    tags: ["协作", "应用"], themes: ["light", "dark"],
+    description: "聊天中的三张任务直达卡片，分别显示任务标题并保留团队看板来源，使用模拟数据",
+    prepare: async ({ page, api, T }) => {
+      await page.route("**/app/hubs/hub_studio/pages/pg_routes", async route => {
+        const response = await route.fetch();
+        await route.fulfill({response,json:{...await response.json(),name:T("团队任务看板","Team tracker")}});
+      });
+      const root = "http://192.168.1.20:7780/pages/pg_routes";
+      const body = T("这三项可以直接打开查看：", "Open any of these tasks directly:") + "\n\n" + [
+        `[${T("DEMO-12 · 检查新版首页","DEMO-12 · Review the homepage")}](${root}#i12)`,
+        `[${T("DEMO-13 · 完善键盘快捷键","DEMO-13 · Keyboard shortcuts")}](${root}#i13)`,
+        `[${T("DEMO-14 · 核对发布清单","DEMO-14 · Release checklist")}](${root}#i14)`,
+      ].join("\n\n");
+      await api("/app/mock/media-web-selftest", "POST", {
+        display_name:T("后端（Codex）","Backend (Codex)"),description:T("整理项目里的任务链接。","Organizes project task links."),
+        messages:[
+          {id:"task_named_pages",from:"me",type:"task",status:"done",body:T("把待审阅的任务链接发给我，要能看清每个任务。","Send me the tasks to review, with a clear title for each one.")},
+          {id:"reply_named_pages",from:"agent",type:"reply",reply_to:"task_named_pages",body},
+        ],
+      });
+      await member(page,T);
+      await page.locator('.pg-card-name').getByText(T("DEMO-12 · 检查新版首页","DEMO-12 · Review the homepage"),{exact:true}).waitFor();
+      await page.locator('.pg-card-source').getByText(T("团队任务看板","Team tracker"),{exact:true}).first().waitFor();
+    },
+  },
+  {
     id: "terminal",
     title: "云端 AI 使用本机终端 / Your computer, available to cloud agents",
     zh: "让云端 AI 用上你电脑里的仓库和工具，命令与输出随时可查。",
@@ -509,6 +539,23 @@ export const scenes = [
 
 ];
 
+scenes.push({
+  id: "voice-providers",
+  title: "自由选择语音服务 / Choose your speech service",
+  zh: "聊天模型和声音分开选择，豆包、MiniMax、OpenAI 随时切换，先试听再保存。",
+  en: "Choose your chat model and speech service independently: Doubao, MiniMax or OpenAI, with a preview before saving.",
+  tags: ["App", "语音", "设置"], themes: ["light", "dark"],
+  description: "语音设置，聊天模型预设与豆包、MiniMax、OpenAI 服务选项，展示模型、音色和独立密钥输入",
+  boundary: "Isolated mock settings with no credentials, model requests or real speech synthesis.",
+  prepare: async ({page}) => {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("myco-open-settings", {detail:{section:"voice"}})));
+    const services=page.locator(".vs-services .seg-btn");
+    await services.filter({hasText:"MiniMax"}).click();
+    await page.getByTestId("voice-model-preset").selectOption("deepseek");
+    await page.getByTestId("voice-tts-model").selectOption("speech-02-turbo");
+    await services.first().scrollIntoViewIfNeeded();
+  },
+});
 scenes.push(...interactionScenes);
 
 // Optional local video actions. Capture the interaction, not a motionless screenshot.
