@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -61,6 +62,11 @@ func withoutTaskMCP(servers []mcp.Server) []mcp.Server {
 var nativeEnvVersion = regexp.MustCompile(`^codex-cli 0\.(166|167|173)\.0(?:\s|$)`)
 
 func (c *codex) nativeEnvironmentSupported(ctx context.Context, binary string, access harness.Access) bool {
+	// A relative launcher can resolve differently after changing to the run's
+	// workdir. Qualify only the exact absolute executable that was probed.
+	if !filepath.IsAbs(binary) {
+		return false
+	}
 	if (runtime.GOOS != "darwin" && runtime.GOOS != "linux") || (access != harness.AccessFull && access != harness.AccessWorkspace) {
 		return false
 	}
