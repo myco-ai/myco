@@ -73,7 +73,7 @@ struct ChatsScreen: View {
                     EmptyState(
                         face: .mushroom(MushroomLook(seed: session.name)), title: L("新建一个会话，直接聊", "Start a conversation and talk"),
                         note: L("把一句话发给任何一个 AI 会话，它就会加入。", "Send one sentence to any AI session and it joins."),
-                        buttonTitle: L("新建会话", "New conversation")) { router.sheet = .addAgent }
+                        buttonTitle: L("新建会话", "New conversation")) { router.push(.draft(project: nil)) }
                 } else {
                     EmptyState(symbol: "magnifyingglass", title: L("没有匹配的聊天", "No matching chats"))
                 }
@@ -269,10 +269,11 @@ struct ProjectsScreen: View {
             if session.loadedAt != nil, session.projects.isEmpty {
                 EmptyState(
                     symbol: "square.stack.3d.up", title: L("还没有项目", "No projects yet"),
-                    note: L("要几个 agent 一起做成一件事时，在电脑上的 myco 里建一个项目。", "When several agents should get one thing done together, create a project in myco on your computer."))
+                    note: L("要几个 agent 一起做成一件事时，建一个项目，把它们拉进来。", "When several agents should get one thing done together, create a project and bring them in."),
+                    buttonTitle: L("新建项目", "New project")) { router.sheet = .newProject }
             }
         }
-        .workspaceChrome(title: L("项目", "Projects"), add: false)
+        .workspaceChrome(title: L("项目", "Projects"), add: true)
     }
 }
 
@@ -750,7 +751,7 @@ struct MembersScreen: View {
                 ArrangeMenu(arrange: $arrange, groups: [.plain, .state], current: grouping, all: true)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { router.sheet = .addAgent } label: { Image(systemName: "person.badge.plus") }
+                Button { router.push(.draft(project: nil)) } label: { Image(systemName: "person.badge.plus") }
                     .accessibilityLabel(L("新建会话", "New conversation"))
                     .accessibilityIdentifier("members.add")
             }
@@ -826,7 +827,14 @@ private struct WorkspaceChrome: ViewModifier {
                     ToolbarItem(placement: .topBarTrailing) {
                         // An agent to talk to, or a computer for agents to work on.
                         Menu {
-                            Button(L("新建会话", "New conversation"), systemImage: "person.badge.plus") { router.sheet = .addAgent }
+                            Button(L("新建会话", "New conversation"), systemImage: "plus.bubble") { router.push(.draft(project: nil)) }
+                                .accessibilityIdentifier("chrome.add.conversation")
+                            Button(L("新建项目", "New project"), systemImage: "square.stack.3d.up") { router.sheet = .newProject }
+                                .accessibilityIdentifier("chrome.add.project")
+                            Button(L("接入电脑上已有的会话", "Bring in a session on a computer"), systemImage: "square.and.arrow.down") {
+                                router.sheet = .importSession(project: nil)
+                            }
+                            Button(L("把云端的 AI 拉进来", "Bring in an AI from the cloud"), systemImage: "cloud") { router.sheet = .addAgent }
                             Button(L("加一台电脑", "Add a computer"), systemImage: "desktopcomputer") { router.sheet = .addComputer(project: nil) }
                         } label: {
                             Image(systemName: "plus")

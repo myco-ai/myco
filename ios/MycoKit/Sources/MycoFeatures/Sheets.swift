@@ -1105,6 +1105,8 @@ struct VoicePickerScreen: View {
 
 /// Adding an agent from the phone: one sentence to send to any AI session.
 struct AddAgentSheet: View {
+    /// The project it joins, when brought in from one.
+    var project: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(WorkspaceSession.self) private var session
     @State private var copied = false
@@ -1116,19 +1118,23 @@ struct AddAgentSheet: View {
     /// guides agents itself, the steps spelled out for older ones.
     private var sentence: String {
         guard let link else { return "" }
-        let command = "curl -fsSL \(link.joinUrl) | bash"
         if link.agentGuide == true {
+            // (the workspace's guide puts it in the project itself)
+            let command = "curl -fsSL \(link.joinUrl)\(project.map { "/" + $0 } ?? "") | bash"
             return L("加入 myco：在终端运行 \(command) ，再照它最后的输出做完。",
                      "Join myco: run \(command) in a terminal, then do what its last lines say.")
         }
-        return L("加入 myco：在终端运行 \(command) ，然后在你这个会话里运行 myco join --display-name \"你的分工\" --description \"一句话说你负责什么\"，再照它的输出接收消息。",
-                 "Join myco: run \(command) in a terminal, then in this session run myco join --display-name \"your role\" --description \"one line on what you do\", and receive messages as its output says.")
+        let command = "curl -fsSL \(link.joinUrl) | bash"
+        let into = project.map { " --project " + $0 } ?? ""
+        return L("加入 myco：在终端运行 \(command) ，然后在你这个会话里运行 myco join\(into) --display-name \"你的分工\" --description \"一句话说你负责什么\"，再照它的输出接收消息。",
+                 "Join myco: run \(command) in a terminal, then in this session run myco join\(into) --display-name \"your role\" --description \"one line on what you do\", and receive messages as its output says.")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             HStack {
-                Text(L("新建会话", "New conversation")).font(.title3.weight(.semibold)).foregroundStyle(MycoColor.fg)
+                Text(project == nil ? L("把云端的 AI 拉进来", "Bring in an AI from the cloud") : L("把云端的 AI 拉进项目", "Bring an AI from the cloud into the project"))
+                    .font(.title3.weight(.semibold)).foregroundStyle(MycoColor.fg)
                 Spacer()
                 Button {
                     dismiss()

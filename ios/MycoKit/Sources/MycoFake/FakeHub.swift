@@ -564,13 +564,20 @@ public actor FakeHub: HubAPI {
         }()),
     ]
 
+    /// The messages sent with an idempotency key, by key.
+    private var sentWithKey: [String: String] = [:]
+
     public func send(_ request: SendRequest) async throws -> Message {
         try await check()
+        if let key = request.idempotencyKey, let id = sentWithKey[key], let earlier = messages.first(where: { $0.id == id }) {
+            return earlier
+        }
         let now = Date()
         let message = Message(
             id: nextID(), from: Self.me, to: request.to, threadId: request.threadId, after: request.after, body: request.body,
             status: "queued", project: request.project, createdAt: now, attachments: try attached(request.attachments ?? []))
         messages.append(message)
+        if let key = request.idempotencyKey { sentWithKey[key] = message.id }
         settleAsking(of: request.to)
         simulated[message.id] = now
         return message
@@ -805,6 +812,33 @@ public actor FakeHub: HubAPI {
 
     /// The computers it started sessions on, and what (for tests).
     public private(set) var spawned: [(machine: String, request: SpawnRequest)] = []
+    /// What each computer says it allows and has, when asked.
+    private var machineInfo: [String: MachineInfo] = [:]
+    /// Every spawn is refused with this (a computer's policy).
+    private var spawnRefusal: String?
+    /// How long a new session takes to start.
+    private var spawnDelay: Duration = .zero
+    public func seedMachineInfo(_ info: MachineInfo, for machine: String) { machineInfo[machine] = info }
+    public func refuseSpawns(_ reason: String?) { spawnRefusal = reason }
+    public func setSpawnDelay(_ delay: Duration) { spawnDelay = delay }
+
+    static let defaultInfo = MachineInfo(
+        dirs: ["~"], newDir: "~/myco", maxAccess: "workspace",
+        ais: [
+            MachineAI(cli: "claude", name: "Claude Code", state: "ready", version: "2.1.0"),
+            MachineAI(cli: "codex", name: "Codex", state: "ready", version: "0.64.0"),
+            MachineAI(cli: "gemini", name: "Gemini CLI", state: "missing", install: "npm install -g @google/gemini-cli"),
+            MachineAI(cli: "cursor", name: "Cursor", state: "signed_out", login: "cursor-agent login"),
+        ],
+        sessions: [
+            MachineSession(
+                cli: "claude", sessionId: "5f1c0e2a-demo", workdir: "/Users/alice/code/website", lastActive: Date().addingTimeInterval(-3600),
+                title: "把首页的下载按钮改成按系统给链接"),
+            MachineSession(
+                cli: "codex", sessionId: "019a-demo", workdir: "/Users/alice/code/api", lastActive: Date().addingTimeInterval(-86400),
+                title: "Add rate limits to the public API"),
+        ],
+        home: "/Users/alice")
 
     public func spawn(on machine: String, _ request: SpawnRequest) async throws -> SpawnResult {
         try await check()
@@ -815,6 +849,14 @@ public actor FakeHub: HubAPI {
         if request.cli == "upgrade" {
             return SpawnResult(upgrade: .init(from: "v0.20.0", to: "v0.21.2", restarting: true))
         }
+        if request.cli == "info" {
+            return SpawnResult(info: machineInfo[machine] ?? Self.defaultInfo)
+        }
+        if let refusal = spawnRefusal {
+            return SpawnResult(denied: true, error: refusal)
+        }
+        // A session takes a moment to start, as on a real computer.
+        if spawnDelay > .zero { try? await Task.sleep(for: spawnDelay) }
         seq += 1
         let name = "\(host.name.lowercased())-\(request.cli)-\(String(format: "%04x", seq))"
         let agent = Agent(
@@ -1270,6 +1312,61 @@ public actor FakeHub: HubAPI {
         if !projectList[index].members.contains(where: { $0.name == agent }) {
             projectList[index].members.append(ProjectMember(name: agent, addedAt: Date()))
         }
+    }
+
+    /// The files put in each project, by project.
+    public private(set) var projectFiles: [String: [String]] = [:]
+    /// The senders added to each node's allow list.
+    public private(set) var allowed: [String: [String]] = [:]
+    /// Uploads to projects fail this many times first.
+    private var projectFileFailures = 0
+    public func failProjectFiles(_ times: Int) { projectFileFailures = times }
+
+    public func createProject(name: String, title: String, goal: String?) async throws -> Project {
+        try await check()
+        guard name.range(of: "^[a-z0-9][a-z0-9_-]{0,39}$", options: .regularExpression) != nil else {
+            throw HubError(error: "invalid_argument", message: "invalid project name", status: 400)
+        }
+        guard !projectList.contains(where: { $0.name == name }) else {
+            throw HubError(error: "conflict", message: "project \(name) exists", status: 409)
+        }
+        var project = Project(name: name, title: title, goal: goal)
+        project.canManage = true
+        projectList.append(project)
+        return project
+    }
+
+    public func uploadProjectFile(_ data: Data, name: String, contentType: String, to project: String) async throws {
+        try await check()
+        guard projectList.contains(where: { $0.name == project }) else {
+            throw HubError(error: "not_found", message: "project \(project) not found", status: 404)
+        }
+        if projectFileFailures > 0 {
+            projectFileFailures -= 1
+            throw HubError(error: "http_502", message: "502 Bad Gateway", status: 502)
+        }
+        guard data.count <= 20 << 20 else { throw HubError(error: "too_large", message: "the file is over 20 MiB", status: 413) }
+        projectFiles[project, default: []].append(name)
+        if let index = projectList.firstIndex(where: { $0.name == project }) {
+            projectList[index].docs.removeAll { $0.name == name }
+            projectList[index].docs.append(ProjectDoc(name: name, size: data.count))
+        }
+    }
+
+    public func setProjectMember(_ agent: String, in project: String, role: String?) async throws -> Project {
+        try await addProjectMember(agent, to: project)
+        guard let index = projectList.firstIndex(where: { $0.name == project }) else {
+            throw HubError(error: "not_found", message: "project \(project) not found", status: 404)
+        }
+        if let role, let m = projectList[index].members.firstIndex(where: { $0.name == agent }) {
+            projectList[index].members[m].role = role
+        }
+        return projectList[index]
+    }
+
+    public func allowSenders(_ senders: [String], to agent: String) async throws {
+        try await check()
+        allowed[agent, default: []].append(contentsOf: senders)
     }
 
     /// The command "was run": the folder is a node now.
