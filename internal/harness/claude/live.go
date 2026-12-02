@@ -202,11 +202,8 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 }
 
 // Callers hold the session gate, never the pool lock while starting or reaping.
-func (c *claude) acquireLive(ctx context.Context, req harness.Request) (*liveProcess, func(), error) {
-	cfg, err := c.liveConfig(ctx, req)
-	if err != nil {
-		return nil, func() {}, err
-	}
+func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveConfig) (*liveProcess, func(), error) {
+	var err error
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -503,7 +500,7 @@ func (c *claude) Prepare(ctx context.Context, req harness.Request) error {
 		return err
 	}
 	defer unlock()
-	_, release, err := c.acquireLive(ctx, req)
+	_, release, err := c.acquireLive(ctx, req, cfg)
 	defer release()
 	return err
 }
@@ -546,7 +543,7 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 		return harness.Result{}, false, err
 	}
 	defer unlock()
-	p, release, err := c.acquireLive(ctx, req)
+	p, release, err := c.acquireLive(ctx, req, cfg)
 	if err != nil {
 		return harness.Result{}, false, err
 	}

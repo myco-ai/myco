@@ -275,7 +275,11 @@ func TestLiveIdleExpiryDoesNotStopAnActiveTurn(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer unlock()
-	p, release, e := c.acquireLive(context.Background(), req)
+	cfg, e := c.liveConfig(context.Background(), req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, release, e := c.acquireLive(context.Background(), req, cfg)
 	if e != nil {
 		t.Fatal(e)
 	}
