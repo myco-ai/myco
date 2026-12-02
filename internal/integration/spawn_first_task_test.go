@@ -126,10 +126,20 @@ esac
 session="created-session-$(basename "$MYCO_CONFIG" .yaml)"
 kind=fresh
 case " $* " in *" --resume "*|*" resume "*) kind=resumed;; esac
-cat >> "$SPAWN_TEST_LOG.prompts"
+respond() {
 printf '%s\n' "$kind" >> "$SPAWN_TEST_LOG"
 case "$0" in
  *claude) printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"; printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"%s"}\n' "$kind" "$session";;
  *) printf '{"type":"thread.started","thread_id":"%s"}\n' "$session";printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$kind";printf '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}\n';;
 esac
+}
+case " $* " in *" --input-format stream-json "*) stream=1;; *) stream=0;; esac
+if [ "$stream" = 0 ]; then cat >> "$SPAWN_TEST_LOG.prompts"; respond; exit; fi
+while IFS= read -r line; do
+ case "$line" in
+ *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"myco-init","response":{}}}';;
+ *'"type":"user"'*) printf '%s\n' "$line" >> "$SPAWN_TEST_LOG.prompts"; respond; kind=resumed;;
+ *'"subtype":"interrupt"'*) exit;;
+ esac
+done
 `
