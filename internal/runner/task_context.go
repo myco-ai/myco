@@ -13,9 +13,9 @@ import (
 // Called inside the thread/session locks before Prepare or Run. Process ancestry
 // cannot distinguish persistent agent helpers from old background jobs, and a
 // tool sandbox may hide ancestry altogether. Until a per-turn proof works across
-// those boundaries, every launch uses the legacy, immutable task environment.
-// The full environment in each harness key forces a cold process for a new task;
-// Prepare and Run of the same task can still share their initialized transport.
+// those boundaries, every request carries the legacy, immutable task environment.
+// A harness may transfer it through a verified native per-thread channel instead
+// of the root process environment. The private context-file bridge stays off.
 func (r *Runner) bindTaskContext(ctx context.Context, _ string, m api.Message, req *harness.Request) (func() error, error) {
 	noop := func() error { return nil }
 	if err := ctx.Err(); err != nil {

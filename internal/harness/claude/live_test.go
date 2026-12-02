@@ -28,6 +28,7 @@ func liveFixture(t *testing.T) (*claude, harness.Request, string) {
 	}
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	t.Setenv("HOME", dir)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("MYCO_TRACE_DIR", "")
 	binary := filepath.Join(dir, "claude")
@@ -285,7 +286,7 @@ func TestLiveProviderFilesLastUntilTurnExit(t *testing.T) {
 
 func TestLiveAbandonedPrepareExpiresButLeaseStaysAlive(t *testing.T) {
 	c, req, _ := liveFixture(t)
-	c.prepareIdleTimeout = 20 * time.Millisecond
+	c.idleTimeout = 20 * time.Millisecond
 	req.SessionID = "existing"
 	if e := c.Prepare(context.Background(), req); e != nil {
 		t.Fatal(e)
@@ -515,7 +516,7 @@ func TestLiveForkReapsCachedParentBeforeOneShot(t *testing.T) {
 	}
 }
 
-func TestLiveFreshTurnCostsAndTokensAreNotCombined(t *testing.T) {
+func TestLiveColdResumeWithoutCostCheckpointDoesNotChargeHistory(t *testing.T) {
 	for _, observeFirst := range []bool{true, false} {
 		t.Run(fmt.Sprint(observeFirst), func(t *testing.T) {
 			c, req, _ := liveFixture(t)
@@ -540,9 +541,13 @@ func TestLiveFreshTurnCostsAndTokensAreNotCombined(t *testing.T) {
 			if len(usage) != want {
 				t.Fatal(usage)
 			}
-			for _, e := range usage {
-				if e.CostUSD != 0.25 || e.InputTokens != 5 || e.OutputTokens != 3 {
-					t.Fatalf("fresh process cost or per-turn token accounting changed: %+v", e)
+			for i, e := range usage {
+				wantCost := 0.0
+				if observeFirst && i == 0 {
+					wantCost = 0.25
+				}
+				if e.CostUSD != wantCost || e.InputTokens != 5 || e.OutputTokens != 3 {
+					t.Fatalf("unknown resume baseline charged history or changed tokens: %+v", e)
 				}
 			}
 		})

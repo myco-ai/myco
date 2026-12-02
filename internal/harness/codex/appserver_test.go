@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,6 +20,27 @@ import (
 // A native Go test subprocess speaks the protocol on stdio. No shell, account,
 // actual Codex, network, MCP installation or model request is involved.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "background-environment-child" {
+		_ = os.WriteFile(os.Args[2]+".ready", []byte("ready"), 0600)
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(os.Args[2] + ".gate"); err == nil {
+				_ = os.WriteFile(os.Args[2], []byte(os.Getenv("MYCO_MESSAGE_ID")), 0600)
+				os.Exit(0)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		os.Exit(1)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		if gate := os.Getenv("TEST_CODEX_VERSION_READY"); gate != "" {
+			if _, err := os.Stat(gate); err != nil {
+				os.Exit(1)
+			}
+		}
+		fmt.Println("codex-cli 0.173.0")
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "app-server" || os.Args[1] == "exec") {
 		fakeAppServer()
 		os.Exit(0)
@@ -55,6 +77,8 @@ func fakeAppServer() {
 	count := 0
 	turns := map[string]int{}
 	stops := map[string]chan struct{}{}
+	loadedEnv := map[string]map[string]string{}
+	closing := map[string]bool{}
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 4096), 16<<20)
 	for sc.Scan() {
@@ -68,9 +92,10 @@ func fakeAppServer() {
 		}
 		log(msg.Method, msg.Params)
 		var p struct {
-			ThreadID string                  `json:"threadId"`
-			Cwd      string                  `json:"cwd"`
-			Input    []struct{ Text string } `json:"input"`
+			ThreadID string                     `json:"threadId"`
+			Cwd      string                     `json:"cwd"`
+			Config   map[string]json.RawMessage `json:"config"`
+			Input    []struct{ Text string }    `json:"input"`
 		}
 		_ = json.Unmarshal(msg.Params, &p)
 		switch msg.Method {
@@ -86,24 +111,90 @@ func fakeAppServer() {
 			response(msg.ID, map[string]any{"userAgent": "fake-codex"})
 		case "initialized":
 		case "config/read":
-			config := map[string]any{}
+			policy := map[string]any{"set": map[string]string{"USER_SETTING": "preserved"}}
+			switch os.Getenv("TEST_CODEX_POLICY") {
+			case "none", "core":
+				policy["inherit"] = os.Getenv("TEST_CODEX_POLICY")
+			case "exclude":
+				policy["exclude"] = []string{"MYCO_*"}
+			case "include":
+				policy["include_only"] = []string{"PATH"}
+			case "set-routing":
+				policy["set"] = map[string]string{"MYCO_MESSAGE_ID": "user-policy"}
+			}
+			config := map[string]any{"shell_environment_policy": policy}
 			if summary := os.Getenv("TEST_CODEX_SUMMARY"); summary != "" {
 				config["model_reasoning_summary"] = summary
 			}
 			response(msg.ID, map[string]any{"config": config})
+		case "thread/unsubscribe":
+			if mode == "unload-timeout" {
+				response(msg.ID, map[string]any{})
+				continue
+			}
+			if mode == "unload-error" {
+				send(map[string]any{"id": msg.ID, "error": rpcFailure{Code: -32600, Message: "cannot close"}})
+				continue
+			}
+			mu.Lock()
+			closing[p.ThreadID] = true
+			mu.Unlock()
+			if mode == "closed-before-response" {
+				mu.Lock()
+				delete(loadedEnv, p.ThreadID)
+				delete(closing, p.ThreadID)
+				mu.Unlock()
+				notify("thread/closed", map[string]any{"threadId": p.ThreadID})
+				response(msg.ID, map[string]any{})
+			} else {
+				response(msg.ID, map[string]any{})
+				go func(id string) {
+					time.Sleep(30 * time.Millisecond)
+					mu.Lock()
+					delete(loadedEnv, id)
+					delete(closing, id)
+					mu.Unlock()
+					log("closed", json.RawMessage(fmt.Sprintf(`{"threadId":%q}`, id)))
+					notify("thread/closed", map[string]any{"threadId": id})
+				}(p.ThreadID)
+			}
 		case "thread/start", "thread/fork", "thread/resume":
 			mu.Lock()
+			if closing[p.ThreadID] {
+				mu.Unlock()
+				send(map[string]any{"id": msg.ID, "error": rpcFailure{Code: -32600, Message: "thread is closing"}})
+				continue
+			}
 			id := p.ThreadID
 			if msg.Method != "thread/resume" {
 				count++
 				id = fmt.Sprintf("thread-%d-%d", os.Getpid(), count)
 			}
+			if loadedEnv[id] == nil {
+				var env map[string]string
+				_ = json.Unmarshal(p.Config["shell_environment_policy.set"], &env)
+				if env == nil {
+					env = map[string]string{"MYCO_MESSAGE_ID": os.Getenv("MYCO_MESSAGE_ID")}
+				}
+				loadedEnv[id] = env
+			}
 			mu.Unlock()
+			if mode == "slow-resume" && msg.Method == "thread/resume" {
+				time.Sleep(500 * time.Millisecond)
+			}
 			path := filepath.Join(os.Getenv("CODEX_HOME"), "sessions", "2026", "12", "01", "rollout-test-"+id+".jsonl")
 			response(msg.ID, map[string]any{"thread": map[string]any{"id": id, "path": path}, "model": "fixture-model"})
 		case "turn/start":
+			mu.Lock()
+			envData, _ := json.Marshal(loadedEnv[p.ThreadID])
+			mu.Unlock()
+			log("tool_env", envData)
 			if mode == "ambiguous" {
 				os.Exit(0)
+			}
+			if mode == "busy-after-dispatch" {
+				send(map[string]any{"id": msg.ID, "error": rpcFailure{Code: -32600, Message: "thread already has an active writer"}})
+				continue
 			}
 			mu.Lock()
 			turns[p.ThreadID]++
@@ -116,6 +207,19 @@ func fakeAppServer() {
 			text := ""
 			if len(p.Input) > 0 {
 				text = p.Input[0].Text
+			}
+			if text == "background" {
+				binary, _ := os.Executable()
+				child := exec.Command(binary, "background-environment-child", os.Getenv("TEST_CODEX_BACKGROUND"))
+				child.Env = os.Environ()
+				mu.Lock()
+				for k, v := range loadedEnv[p.ThreadID] {
+					child.Env = append(child.Env, k+"="+v)
+				}
+				mu.Unlock()
+				if child.Start() == nil {
+					go func() { _ = child.Wait() }()
+				}
 			}
 			go func(thread, tid, prompt string, n int, stop chan struct{}) {
 				base := func(extra map[string]any) map[string]any {
@@ -729,5 +833,145 @@ func TestAppServerCancelledPrepareDoesNotCancelJoiningRun(t *testing.T) {
 	}
 	if err := <-run; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAppServerInitialPreparationCoalescesWithReservedRun(t *testing.T) {
+	c, req, path := fakeCodex(t, "")
+	gate := filepath.Join(req.Workdir, "initialization-ready")
+	req.Env = append(req.Env, "TEST_CODEX_INIT_GATE="+gate)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	first := make(chan error, 1)
+	go func() { first <- c.Prepare(ctx, req) }()
+	cfg, e := c.serverConfig(ctx, req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	wait := func(n int) {
+		t.Helper()
+		for {
+			c.mu.Lock()
+			entry := c.servers[cfg.key]
+			ok := entry != nil && entry.users == n
+			c.mu.Unlock()
+			if ok {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("did not coalesce %d users", n)
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	wait(1)
+	run := make(chan error, 1)
+	go func() { _, e := c.Run(ctx, req); run <- e }()
+	wait(2)
+	second := make(chan error, 1)
+	go func() { second <- c.Prepare(ctx, req) }()
+	wait(3)
+	if e = os.WriteFile(gate, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	for _, done := range []chan error{first, run, second} {
+		if e := <-done; e != nil {
+			t.Fatal(e)
+		}
+	}
+	roots := 0
+	for _, x := range readFakeLog(t, path) {
+		if x.Method == "process" {
+			roots++
+		}
+	}
+	if roots != 1 {
+		t.Fatalf("duplicate initial transports: %d", roots)
+	}
+}
+
+func TestAppServerRunJoinsInitializingPreparedSpill(t *testing.T) {
+	c, req, path := fakeCodex(t, "")
+	gate := filepath.Join(req.Workdir, "spill-initialization-ready")
+	if e := os.WriteFile(gate, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	req.Env = append(req.Env, "TEST_CODEX_INIT_GATE="+gate)
+	req.Prompt = "wait"
+	seen := make(chan struct{}, 1)
+	req.OnEvent = func(e harness.Event) {
+		if e.Kind == "delta" {
+			select {
+			case seen <- struct{}{}:
+			default:
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	firstCtx, stopFirst := context.WithCancel(ctx)
+	defer stopFirst()
+	first := make(chan error, 1)
+	go func() { _, e := c.Run(firstCtx, req); first <- e }()
+	select {
+	case <-seen:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if e := os.Remove(gate); e != nil {
+		t.Fatal(e)
+	}
+	other := req
+	other.Prompt = "hello"
+	other.OnEvent = nil
+	prepared := make(chan error, 1)
+	go func() { prepared <- c.Prepare(ctx, other) }()
+	cfg, e := c.serverConfig(ctx, other)
+	if e != nil {
+		t.Fatal(e)
+	}
+	wait := func(n int) {
+		t.Helper()
+		for {
+			c.mu.Lock()
+			entry := c.servers[cfg.key+"/1"]
+			ok := entry != nil && entry.users == n
+			c.mu.Unlock()
+			if ok {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("prepared spill did not get %d users", n)
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	wait(1)
+	second := make(chan error, 1)
+	go func() { _, e := c.Run(ctx, other); second <- e }()
+	wait(2)
+	if e = os.WriteFile(gate, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = <-prepared; e != nil {
+		t.Fatal(e)
+	}
+	if e = <-second; e != nil {
+		t.Fatal(e)
+	}
+	stopFirst()
+	if e = <-first; !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+	roots := 0
+	for _, x := range readFakeLog(t, path) {
+		if x.Method == "process" {
+			roots++
+		}
+	}
+	if roots != 2 {
+		t.Fatalf("prepared spill duplicated: %d processes", roots)
 	}
 }
