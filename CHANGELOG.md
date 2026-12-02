@@ -4,39 +4,48 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.1
+## v0.24.2
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Runner: ` Record process startup latency during harness preparation ` (683991c7)
-- Runner: ` Prepare harness transports alongside final prompt construction ` (fabc189e)
-- App: ` Keep a project's conversation list arrangement with the App's preferences ` (8ccc08ef)
-- Runner: ` Reap Codex processes before releasing startup and close resources ` (eee0ebe5)
-- Runner: ` Isolate Run from cancelled parallel Codex preparation ` (c98fa5aa)
-- Runner: ` Wait for Codex rollout writers when replacing transports ` (963d3c9f)
-- Runner, CLI, Hub: ` Start spawned agents on real work and parallelize runner preparation ` (598f5da2)
-- Runner: ` Keep Codex attachment read access out of writable roots ` (4a7fc5ce)
-- Runner: ` Qualify Codex transport lifecycle, item mapping and latency ` (acec20d1)
-- Runner: ` Stream Codex turns through isolated app-server transports ` (455ba75e)
-- App: ` Show new conversations before the first send completes ` (8647b313)
-- App, Runner: ` Say what a quiet run waits for: its background helpers ` (aab4b89a)
+- Runner: ` Bound prepared transport lifetime and unblock inherited pipes ` (047f7a73)
+- App: ` Show active startup phases in conversations ` (5baa3f45)
+- Runner: ` Account for streamed turn costs and update CLI fixtures ` (bf811af8)
+- Runner, Hub: ` Report bounded startup phases through harness traces ` (b2af8b28)
+- Runner: ` Acquire session transports with the serialized configuration ` (9b70ab64)
+- Runner: ` Reuse headless session processes and prepare transports ` (bad50502)
+- Runner: ` Request reasoning summaries and measure first visible output ` (f3504381)
+- Runner: ` Reuse isolated ACP connections and loaded sessions ` (567e1832)
+- App: ` Handoff cards: a note says where it got to, not "备注" ` (20bada93)
+- App: ` Keep what you send an agent out of its conversation with another agent ` (4f51a4b6)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 任务执行器：` Record process startup latency during harness preparation ` (683991c7)
-- 任务执行器：` Prepare harness transports alongside final prompt construction ` (fabc189e)
-- 桌面应用：` Keep a project's conversation list arrangement with the App's preferences ` (8ccc08ef)
-- 任务执行器：` Reap Codex processes before releasing startup and close resources ` (eee0ebe5)
-- 任务执行器：` Isolate Run from cancelled parallel Codex preparation ` (c98fa5aa)
-- 任务执行器：` Wait for Codex rollout writers when replacing transports ` (963d3c9f)
-- 任务执行器、命令行、Hub：` Start spawned agents on real work and parallelize runner preparation ` (598f5da2)
-- 任务执行器：` Keep Codex attachment read access out of writable roots ` (4a7fc5ce)
-- 任务执行器：` Qualify Codex transport lifecycle, item mapping and latency ` (acec20d1)
-- 任务执行器：` Stream Codex turns through isolated app-server transports ` (455ba75e)
-- 桌面应用：` Show new conversations before the first send completes ` (8647b313)
-- 桌面应用、任务执行器：` Say what a quiet run waits for: its background helpers ` (aab4b89a)
+- 任务执行器：` Bound prepared transport lifetime and unblock inherited pipes ` (047f7a73)
+- 桌面应用：` Show active startup phases in conversations ` (5baa3f45)
+- 任务执行器：` Account for streamed turn costs and update CLI fixtures ` (bf811af8)
+- 任务执行器、Hub：` Report bounded startup phases through harness traces ` (b2af8b28)
+- 任务执行器：` Acquire session transports with the serialized configuration ` (9b70ab64)
+- 任务执行器：` Reuse headless session processes and prepare transports ` (bad50502)
+- 任务执行器：` Request reasoning summaries and measure first visible output ` (f3504381)
+- 任务执行器：` Reuse isolated ACP connections and loaded sessions ` (567e1832)
+- 桌面应用：` Handoff cards: a note says where it got to, not "备注" ` (20bada93)
+- 桌面应用：` Keep what you send an agent out of its conversation with another agent ` (4f51a4b6)
 
-https://github.com/myco-ai/myco/compare/dbf1a7692f4665fa86260e3d2132bf530b6d2036...fb72fbac4d0f5e8488781c5772ac4d3ffc2e04a8
+https://github.com/myco-ai/myco/compare/fb72fbac4d0f5e8488781c5772ac4d3ffc2e04a8...047f7a73f1b57b12151465c020ad6055c2cea752
+
+## v0.24.1
+
+
+- App: project conversation grouping and sorting choices are saved in the App's local preferences and stay in sync across open lists.
+- App: a new conversation appears in the sidebar while its agent is being created or its first message is being sent; a failed attempt shows a retry indicator.
+- CLI: spawning a new agent with first instructions sends them as its first task; the agent's native session is created on that first turn.
+
+**中文**
+
+- 桌面应用：项目会话的分组和排序选择会保存在应用的本机设置中，并同步到已打开的列表。
+- 桌面应用：创建 Agent 或发送首条消息期间，新会话会显示在侧边栏；操作失败时会显示重试提示。
+- 命令行：创建新 Agent 时提供的首条指令会作为它的第一个任务发送；原生会话在首轮运行时创建。
 
 ## v0.24.0
 
