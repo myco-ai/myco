@@ -11,11 +11,13 @@ import (
 	"github.com/myco-ai/myco/internal/runcontext"
 )
 
+// Do not advertise the ancestry bridge to older runners: they would launch
+// with placeholders before knowing whether wrappers or sandboxes can use it.
 func runnerContextCommands() *Command {
 	return (&Command{Name: "context", Summary: "Inspect reusable runner context support"}).Add(&Command{
 		Name: "capabilities", Summary: "Print this CLI's supported task-context protocol (no Hub required)",
 		Run: func(in *Invocation) error {
-			return json.NewEncoder(in.Stdout).Encode(map[string]int{"run_context_protocol": runcontext.Protocol})
+			return json.NewEncoder(in.Stdout).Encode(map[string]int{"run_context_protocol": 0})
 		},
 	})
 }

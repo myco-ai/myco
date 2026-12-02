@@ -98,6 +98,10 @@ func (s *Store) CLI(ctx context.Context, env []string) (string, bool) {
 		return "", false
 	}
 	dir := filepath.Join(cache, hex.EncodeToString(h.Sum(nil)))
+	created := false
+	if err := os.Mkdir(dir, 0700); err == nil {
+		created = true
+	}
 	if privateDir(dir) != nil {
 		return "", false
 	}
@@ -126,6 +130,9 @@ func (s *Store) CLI(ctx context.Context, env []string) (string, bool) {
 		Protocol int `json:"run_context_protocol"`
 	}
 	if out.truncated || json.Unmarshal(bytes.TrimSpace(out.b), &caps) != nil || caps.Protocol != Protocol {
+		return "", false
+	}
+	if err := s.retainCLI(cache, filepath.Base(dir), created); err != nil {
 		return "", false
 	}
 	s.pin.binary = bin

@@ -138,9 +138,7 @@ type Runner struct {
 	opts     Options
 	log      *slog.Logger
 
-	contextStore    *runcontext.Store
-	contextDisabled bool
-	threadLocks     sync.Map // thread_id -> *sync.Mutex
+	threadLocks sync.Map // thread_id -> *sync.Mutex
 
 	mu          sync.Mutex
 	settings    api.RunSettings       // the agent's run settings, as last read from the hub
@@ -366,14 +364,8 @@ func (r *Runner) releaseWithContext(ctx context.Context, log *slog.Logger, m api
 // Run processes messages until ctx is cancelled (or after one batch if Once).
 // In-flight work is cancelled on shutdown, with bounded cleanup time.
 func (r *Runner) Run(ctx context.Context) error {
-	defer func() {
-		r.mu.Lock()
-		store := r.contextStore
-		r.mu.Unlock()
-		if store != nil {
-			store.Close()
-		}
-	}()
+	defer runcontext.CollectStale(r.opts.StatePath)
+
 	if closer, ok := r.harness.(interface{ Close() }); ok {
 		defer closer.Close()
 	}
@@ -876,9 +868,6 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 			}
 		}
 		if err := endContext(); err != nil {
-			r.mu.Lock()
-			r.contextDisabled = true
-			r.mu.Unlock()
 			r.opts.Processes.StopSession(processOwner)
 			log.Error("runner context invalidation failed; disabling reuse")
 		}

@@ -252,3 +252,20 @@ func TestExplicitBackgroundTaskKeepsAgentCredentialIsolation(t *testing.T) {
 	}
 
 }
+
+func TestUsageErrorsPrecedeContextBinding(t *testing.T) {
+	h := &harnessT{t, map[string]string{runcontext.PathEnv: filepath.Join(t.TempDir(), "missing"), runcontext.BindingEnv: "fixture", "MYCO_MESSAGE_ID": runcontext.Sentinel}}
+	for _, args := range [][]string{{"message", "reply", "--bad-flag"}, {"message", "reply", "--body"}} {
+		code, _, out := h.run(args...)
+		if code != ExitUsage || strings.Contains(out, "run_context_") {
+			t.Fatal("context masked usage error", code, out)
+		}
+	}
+}
+func TestCLIDoesNotAdvertiseAncestryBridge(t *testing.T) {
+	h := &harnessT{t, map[string]string{}}
+	code, out, errout := h.run("runner", "context", "capabilities")
+	if code != 0 || !strings.Contains(out, `"run_context_protocol":0`) {
+		t.Fatal(code, out, errout)
+	}
+}

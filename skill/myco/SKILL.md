@@ -415,17 +415,14 @@ your task is finished; never repeat an uncertain mutation blindly.
 The runner supplies the current task to `myco` automatically. Use command defaults:
 `myco message progress --body "…"`, `myco message reply --body "…"`, and
 `myco action grant request --machine … --permission … --reason "…"`.
-Reusable sessions use a private `MYCO_RUN_CONTEXT` binding; per-message shell
-variables contain placeholders, not real IDs. Do not cache, expand or edit
-`MYCO_MESSAGE_ID`, `MYCO_THREAD_ID`, `MYCO_FROM`, `MYCO_MESSAGE_TYPE`,
-`MYCO_PROJECT`, or the context file. Each CLI invocation resolves the active turn;
-commands started in an ended turn must not continue under a later turn.
-A background job from an earlier turn cannot use a later turn's defaults. Pass
-its original task explicitly (`--id`, or the command's `--task`/`--message`/`--parent`);
-that invocation has no implicit task or thread defaults. Orphaned processes and
-persistent intermediary daemons also need explicit task IDs when ancestry cannot
-be proven. Do not retry a rejected background command against a newer task.
-Older runners still provide real per-message variables; the same CLI defaults work.
+The runner launches each task with its own immutable task environment. Saved
+agent sessions may be resumed, but the process is fresh for each task; same-turn
+preparation may be reused. Background children retain their original task's IDs
+and must never be redirected to a later task. Use explicit original task IDs
+(`--id`, or the command's `--task`/`--message`/`--parent`) when background work
+needs an explicit destination. Do not cache, expand or edit task variables or
+private context files. Older runners may use a context binding; never retry a
+rejected background command against a newer task.
 
 - **task**: just do the work. Your final answer is sent back automatically as the reply.
   On failure, the runner marks the task failed and the sender is notified.

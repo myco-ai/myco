@@ -29,6 +29,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestBackgroundChildCannotAdoptNextTurnDefaults(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "fixture-remote-session")
 	for _, mode := range []string{"child", "exec", "placeholder", "explicit"} {
 		t.Run(mode, func(t *testing.T) {
 			var mu sync.Mutex
@@ -56,7 +57,7 @@ func TestBackgroundChildCannotAdoptNextTurnDefaults(t *testing.T) {
 			}
 			env := []string{}
 			for _, kv := range os.Environ() {
-				if !strings.HasPrefix(kv, "MYCO_") {
+				if !strings.HasPrefix(kv, "MYCO_") && !strings.HasPrefix(kv, "CLAUDE") {
 					env = append(env, kv)
 				}
 			}

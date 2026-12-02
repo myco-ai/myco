@@ -13,6 +13,9 @@ const OriginSupported = true
 func originNow() int64 { return time.Now().UnixNano() }
 func inspectProcess(pid int) (processOrigin, error) {
 	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if errors.Is(err, unix.EIO) {
+		return processOrigin{}, os.ErrNotExist
+	}
 	if err != nil {
 		return processOrigin{}, err
 	}

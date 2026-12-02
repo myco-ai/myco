@@ -388,62 +388,48 @@ it does not imply a model response. `first_model_event` and `first_text` measure
 the subsequent response separately. Restored cost history on the first result
 of a resumed process follows the existing one-shot accounting behavior.
 
-## Task context in reusable CLI processes
+## Task context and process reuse
 
-Protocol v2 lets Codex and ACP reuse a process only with a verified, pinned
-context-aware `myco` CLI. An unsupported CLI, or a platform without process-origin
-verification, keeps fresh per-message environment variables and cold processes.
-Windows currently uses that cold path. Claude remains preparation-only and is
-retired after every turn. The complete environment, provider/MCP configuration
-and processwatch owner remain in every harness key.
+The runner currently uses a fresh process and immutable per-message environment
+for **every** task, for Codex (all access levels), all ACP presets and custom
+commands, and Claude. The full environment stays in each transport key. The five
+`MYCO_*` task variables contain real IDs; inherited `MYCO_RUN_CONTEXT` and its
+binding are explicitly cleared before Prepare or Run. Provider and stdio MCP
+settings cannot override those routing values. Prepare may still initialize the
+process while the runner builds the prompt, and Run uses that same prepared
+transport. Streaming remains enabled. A second task uses a new process, even
+when it resumes the same saved agent session.
 
-The runner serializes turns of a session. Before Prepare/Run it atomically
-publishes a private mode-0600 `MYCO_RUN_CONTEXT` record with the current task,
-binding and generation. A matching activation sidecar samples the publication
-clock after the task record's atomic rename; until both match, routing fails
-closed. This includes time spent waiting for locks or filesystem writes. The five task environment variables
-contain non-ID placeholders. Immediately after launching the agent, the harness
-registers its root PID and kernel birth identity, before initialization/user
-input. That identity survives a successful turn without changing launch env.
+Cross-task reuse through the private context file is disabled. Process ancestry
+cannot reliably distinguish long-lived CLI wrappers or MCP helpers from old
+background work. Sandboxed tools may have a different PID namespace, and kernel
+birth-time precision, wall-clock adjustments and subreapers prevent that check
+from proving task origin. No harness/access combination is currently certified
+for the bridge. Falling back before launch preserves the previous CLI behavior;
+the CLI does not have to discover an incompatible tool environment mid-task.
+A background child keeps the real task IDs it inherited, so task A's later
+`myco message reply` cannot silently acquire task B's defaults. Children retained
+by ACP are not killed for task-context compatibility.
 
-Each CLI invocation verifies its own birth and every ancestor up to that exact
-agent root. Apart from the root, every process must have started strictly after
-the active generation's publication. An A-turn background shell (including one
-that later execs `myco`) cannot acquire B's implicit IDs. Orphaned children,
-persistent intermediary daemons/wrappers, missing ancestry and ambiguous clock
-precision fail closed. No background child is killed by this check. On Linux,
-publication and process birth use the boot clock; macOS uses kernel start time.
-A root PID whose birth identity changed is never accepted.
+`myco runner context capabilities` advertises protocol **0** (unavailable), so
+older context-aware runners also retain their cold path when probing this CLI.
+Old CLIs continue to work with the new runner's ordinary environment. Existing
+private protocol-v2 files and snapshot validation remain readable for in-flight
+older launches; support for reading a record is not approval to reuse an agent
+process. A future bridge requires a per-turn proof that survives wrappers,
+helpers, sandbox boundaries and background execution, verified before launch.
 
-A rejected background invocation must pass the original task explicitly:
-`--id`, or the command's `--task`, `--message` or `--parent`. That invocation
-receives **no** implicit task/thread/sender/type/project defaults or active-turn
-snapshot; ordinary Hub authorization still applies. A non-ID runner-presence
-marker is preserved for credential and privilege checks, so explicit background
-commands cannot borrow the local owner credential. Verified foreground invocations
-still enforce their current goal/grant binding. Parsed help
-and version requests need no task context, but help-looking flag values do.
+Dormant bridge cache maintenance retains all live runner leases, regardless of
+how many CLI versions coexist. Only lease-managed copies unused for 30 days,
+whose runner owners are all provably gone, can be removed. Pre-lease copies are
+preserved because older runners cannot report usage. Inactive session records
+older than 24 hours are collected across protocol namespaces, including v1;
+v2 records with provably dead roots can be collected too. Unknown/live roots and
+active v1 records are preserved. Lock inodes and their small namespace directories
+are retained to coordinate with old publishers. Cancelled probes remain retryable.
+Windows file replacement/removal retains bounded sharing-violation retries.
 
-A bound CLI keeps one coherent snapshot and rechecks its generation before
-network dispatch. Cancellation before/during publication prevents dispatch;
-a steer there rebuilds the prompt and retries before sending any user turn.
-Returning from a turn invalidates that generation. Binding/generation checks
-under a retained namespace lock prevent old cleanup from invalidating a newer
-turn. Missing/inactive/corrupt records never fall back to stale environment IDs.
-Windows record readers share delete access so atomic replacement can complete
-while a reader holds the old file open. Transient access/share/lock denials on
-replacement or removal also get a bounded 350 ms Windows backoff; permanently
-held readers or permissions failures still fail closed.
-
-CLI copies are content addressed; selection retains the current and previous
-versions and collects older copies. Cancelled probes are retryable. Inactive
-session records older than 24 hours are collected; an aged record from a
-retired binding whose root is provably gone is collected too. Live or unknown
-roots are preserved. Protocol-v2 namespaces use one retained directory lock instead
-of per-session locks, so collecting stale records/obsolete lock files cannot
-create two independent locks for a concurrently published session. Maintenance
-commands retain the installation origin rather than updating a pinned copy.
-
-Agents should use command defaults in a fresh foreground tool process, or
-explicit original task IDs for background work. Do not cache or edit routing
-environment variables or context records.
+CLI argument errors are reported before context binding. True parsed help and
+version requests need no task context; help-looking flag values are values.
+Agents should use myco defaults, or explicit original task IDs for background
+work, rather than editing task variables or private context records.

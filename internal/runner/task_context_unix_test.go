@@ -6,8 +6,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -26,12 +24,12 @@ func (h contextHarness) Run(_ context.Context, r harness.Request) (harness.Resul
 	return h.run(r)
 }
 
-func TestRunnerPublishesAndInvalidatesEachTaskBeforeReuse(t *testing.T) {
+func TestRunnerKeepsFreshTaskEnvironmentBeforePrepare(t *testing.T) {
 	for _, capable := range []bool{true, false} {
 		t.Run(map[bool]string{true: "context-aware-cli", false: "old-cli"}[capable], func(t *testing.T) {
 			dir := t.TempDir()
 			bin := filepath.Join(dir, "myco")
-			script := "#!/bin/sh\nprintf '%s\\n' '{\"run_context_protocol\":2}'\n"
+			script := "#!/bin/sh\n: > \"" + filepath.Join(dir, "probe") + "\"\nprintf '%s\\n' '{\"run_context_protocol\":2}'\n"
 			if !capable {
 				script = "#!/bin/sh\nexit 2\n"
 			}
@@ -41,50 +39,11 @@ func TestRunnerPublishesAndInvalidatesEachTaskBeforeReuse(t *testing.T) {
 			a := api.Message{ID: "msg_first", ThreadID: "msg_thread", Type: "task", From: "first"}
 			b := api.Message{ID: "msg_second", ThreadID: "msg_thread", Type: "task", From: "second"}
 			hub := newFakeHub(a, b)
-			if !runcontext.OriginSupported {
-				t.Skip("unsupported origin inspection")
-			}
-			var old *runcontext.Snapshot
-			var launchEnv []string
 			current := a
 			read := func(req harness.Request) {
 				get := func(k string) string { return runcontext.EnvValue(req.Env, k) }
-				if !capable {
-					if get("MYCO_MESSAGE_ID") != current.ID || get(runcontext.PathEnv) != "" {
-						t.Error("legacy CLI received indirection or stale ID")
-					}
-					return
-				}
-				if get("MYCO_MESSAGE_ID") != runcontext.Sentinel {
-					t.Error("real ID leaked into reusable process")
-				}
-				for _, kv := range req.Env {
-					if strings.Contains(kv, "msg_first") || strings.Contains(kv, "msg_second") {
-						t.Error("per-message metadata remained in launch environment")
-					}
-				}
-				if err := runcontext.BindProcess(os.Getpid(), req.Env); err != nil {
-					t.Error(err)
-					return
-				}
-				s, _, err := runcontext.Resolve(get)
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				if s.Message != current.ID || s.From != current.From {
-					t.Error("Prepare/Run saw stale task")
-				}
-				if current.ID == a.ID {
-					old = s
-					launchEnv = append([]string{}, req.Env...)
-				} else {
-					if old.Check() == nil {
-						t.Error("old CLI invocation stayed authorized")
-					}
-					if !reflect.DeepEqual(launchEnv, req.Env) {
-						t.Error("safe second task changed the harness environment")
-					}
+				if get("MYCO_MESSAGE_ID") != current.ID || get("MYCO_FROM") != current.From || get(runcontext.PathEnv) != "" || get(runcontext.BindingEnv) != "" {
+					t.Error("CLI received indirection or stale ID")
 				}
 			}
 			h := contextHarness{prepare: read, run: func(req harness.Request) (harness.Result, error) {
@@ -93,13 +52,10 @@ func TestRunnerPublishesAndInvalidatesEachTaskBeforeReuse(t *testing.T) {
 			}}
 			r := New(hub, h, NewMemorySessions(), nil, Options{Self: "fixture", StatePath: filepath.Join(dir, "state.json"), Env: []string{"MYCO_BIN=" + bin, "PATH=" + os.Getenv("PATH")}}, quiet())
 			r.Handle(t.Context(), a)
-			if old != nil && old.Check() == nil {
-				t.Fatal("context stayed active between tasks")
-			}
 			current = b
 			r.Handle(t.Context(), b)
-			if capable && (old == nil || old.Check() == nil) {
-				t.Fatal("missing lifecycle invalidation")
+			if _, err := os.Stat(filepath.Join(dir, "probe")); !os.IsNotExist(err) {
+				t.Fatal("cold launch unexpectedly probed CLI", err)
 			}
 		})
 	}

@@ -27,17 +27,15 @@ invalidate the transport. Idle transports expire after two minutes. Different
 threads may run concurrently; turns of one thread are serialized. Cancellation
 interrupts and drains the active turn before allowing a resume.
 
-With a context-aware runner/CLI, a private per-session context file supplies
-current task defaults after verifying current-generation process ancestry, while
-launch variables remain stable non-ID placeholders
-(see [task context](delivery.md#task-context-in-reusable-cli-processes)). Other
-launch environment changes still require a new process. Without this bridge,
-changing `MYCO_MESSAGE_ID` requires a new process. The current protocol cannot replace a loaded thread's
-process environment per turn. Warm reuse across tasks requires the verified CLI/context bridge; older runners
-retain full per-message isolation. An optional harness
-`Prepare` hook initializes the isolated process without starting a model turn;
-the runner can overlap it with preparation after the final environment and
-process owner are known.
+The runner uses real per-message environment variables, so each task gets a
+new process. Cross-task reuse through the context bridge is disabled for all
+access levels: ancestry does not reliably identify tool calls through persistent
+wrappers, MCP helpers or PID namespaces
+(see [task context](delivery.md#task-context-and-process-reuse)). The optional
+harness `Prepare` hook still initializes the isolated process without starting a
+model turn; the runner overlaps it with prompt preparation after the final
+environment and process owner are known. Prepare-to-Run reuse is not cross-task
+reuse.
 
 This needs an upgraded runner. Existing trace delta support is used; no new Hub
 API or App protocol is required. Older Codex installations automatically retain

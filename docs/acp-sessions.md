@@ -16,10 +16,11 @@ Reuse requires the same binary, launch arguments, working directory, complete
 environment, provider, model, access policy, extra directories, MCP definitions
 and credentials, and process ownership. Changes create a separate process;
 the prior idle writer exits before the same session is reopened. Task context
-variables remain included. Updated runners can supply stable placeholders and a
-verified per-session task context bridge instead of real per-message values;
-older runners or unsupported CLIs keep the cold per-message path. See
-[task context](delivery.md#task-context-in-reusable-cli-processes).
+variables remain included with real per-message values. All runner ACP presets
+and custom commands use the cold per-message path; cross-task context bridging
+is disabled until it can reliably support wrappers, MCP helpers and sandboxed
+tools. Same-turn preparation remains available. See
+[task context](delivery.md#task-context-and-process-reuse).
 Different conversations use independent connections and do not serialize their
 model requests. Compatible turns of one conversation remain ordered.
 

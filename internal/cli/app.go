@@ -57,11 +57,6 @@ func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		cmdkit.WriteHelp(stdout, help.Command, footer)
 		return ExitOK
 	}
-	var ok bool
-	ctx, getenv, ok = prepareCLIContext(ctx, cmd, values, getenv, stderr)
-	if !ok {
-		return ExitPermission
-	}
 	p := &Printer{Format: resolveFormat(values, getenv, tty), Out: stdout, Err: stderr}
 	if err != nil {
 		e := toError(err, cmd.Path())
@@ -76,6 +71,11 @@ func runCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		}
 		p.PrintError(e)
 		return e.Exit
+	}
+	var ok bool
+	ctx, getenv, ok = prepareCLIContext(ctx, cmd, values, getenv, stderr)
+	if !ok {
+		return ExitPermission
 	}
 	if err := resolveContextFlags(ctx, cmd, values, getenv); err != nil {
 		e := toError(err, cmd.Path())
