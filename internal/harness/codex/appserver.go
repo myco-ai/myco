@@ -465,8 +465,11 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 	// project-layer precedence. An explicit "none" must remain authoritative.
 	var effective struct {
 		Config struct {
-			Summary *string                    `json:"model_reasoning_summary"`
-			MCP     map[string]json.RawMessage `json:"mcp_servers"`
+			Summary          *string                    `json:"model_reasoning_summary"`
+			MCP              map[string]json.RawMessage `json:"mcp_servers"`
+			ShellEnvironment struct {
+				Set map[string]string `json:"set"`
+			} `json:"shell_environment_policy"`
 		} `json:"config"`
 	}
 	if err := s.call(requestCtx, "config/read", map[string]any{"cwd": cfg.dir, "includeLayers": false}, &effective); err != nil {
@@ -481,7 +484,14 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 	}
 	threadConfig := map[string]any{"features.concurrent_reasoning_summaries": true}
 	if cfg.nativeEnv {
-		threadConfig["shell_environment_policy.set"] = taskEnv
+		shellEnv := make(map[string]string, len(effective.Config.ShellEnvironment.Set)+len(taskEnv))
+		for k, v := range effective.Config.ShellEnvironment.Set {
+			shellEnv[k] = v
+		}
+		for k, v := range taskEnv {
+			shellEnv[k] = v
+		}
+		threadConfig["shell_environment_policy.set"] = shellEnv
 		// Stdio MCP helpers are launched per loaded thread, not by the tool
 		// shell. Overlay their environment too, without changing credentials.
 		for name, raw := range effective.Config.MCP {

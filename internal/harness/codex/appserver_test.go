@@ -106,7 +106,7 @@ func fakeAppServer() {
 			response(msg.ID, map[string]any{"userAgent": "fake-codex"})
 		case "initialized":
 		case "config/read":
-			config := map[string]any{}
+			config := map[string]any{"shell_environment_policy": map[string]any{"set": map[string]string{"USER_SETTING": "preserved"}}}
 			if summary := os.Getenv("TEST_CODEX_SUMMARY"); summary != "" {
 				config["model_reasoning_summary"] = summary
 			}

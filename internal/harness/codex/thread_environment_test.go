@@ -55,6 +55,9 @@ func TestNativeTaskEnvironmentClosedBeforeResume(t *testing.T) {
 					var env map[string]string
 					_ = json.Unmarshal(x.Params, &env)
 					values = append(values, env["MYCO_MESSAGE_ID"])
+					if env["USER_SETTING"] != "preserved" {
+						t.Fatal("user shell environment setting lost")
+					}
 					if env["MYCO_RUN_CONTEXT"] != "" {
 						t.Fatal("context bridge enabled")
 					}
