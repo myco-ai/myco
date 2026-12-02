@@ -76,7 +76,22 @@ func (c *codex) nativeEnvironmentSupported(ctx context.Context, binary string, a
 	if probeCtx.Err() != nil {
 		return false // cancellation and timeouts are retryable
 	}
-	supported := err == nil && nativeEnvVersion.Match(output)
+	supported := err == nil && certifiedNativeVersion(runtime.GOOS, output)
 	c.nativeVersions.Store(key, supported)
 	return supported
+}
+
+func certifiedNativeVersion(platform string, output []byte) bool {
+	match := nativeEnvVersion.FindSubmatch(output)
+	if len(match) < 2 {
+		return false
+	}
+	switch platform {
+	case "darwin":
+		return string(match[1]) == "166" || string(match[1]) == "173"
+	case "linux":
+		return string(match[1]) == "167" || string(match[1]) == "173"
+	default:
+		return false
+	}
 }

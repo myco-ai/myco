@@ -356,3 +356,18 @@ func TestNativeForkUsesColdRealEnvironment(t *testing.T) {
 		t.Fatal(counts)
 	}
 }
+
+func TestCertifiedNativeVersionMatrix(t *testing.T) {
+	for _, tt := range []struct {
+		platform, version string
+		want              bool
+	}{
+		{"darwin", "0.166.0", true}, {"darwin", "0.167.0", false}, {"darwin", "0.173.0", true},
+		{"linux", "0.166.0", false}, {"linux", "0.167.0", true}, {"linux", "0.173.0", true},
+		{"windows", "0.173.0", false}, {"darwin", "0.174.0", false}, {"darwin", "0.173.0-alpha.1", false},
+	} {
+		if got := certifiedNativeVersion(tt.platform, []byte("codex-cli "+tt.version+"\n")); got != tt.want {
+			t.Errorf("%s %s = %v", tt.platform, tt.version, got)
+		}
+	}
+}
