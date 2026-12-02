@@ -3669,8 +3669,11 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".sp-nav-chat-add"));
       if (narrow) await sidebar(page, false);
       const draft = page.getByTestId("draft-conversation");
-      await clickVisible(page, draft.getByTestId("draft-cli"));
-      await clickVisible(page, draft.getByRole("menuitemradio", { name: /^Codex/ }));
+      const cli = draft.getByTestId("draft-cli");
+      if (compactText(await cli.innerText()) !== "Codex") {
+        await clickVisible(page, cli);
+        await clickVisible(page, draft.getByRole("menuitemradio", { name: /Codex/ }));
+      }
       // Hold only the registration read. Spawn, message send, and trace all
       // go to the mock Hub, so the first trace must also work in the draft.
       const overview = "**/app/overview**";
