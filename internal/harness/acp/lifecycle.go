@@ -150,7 +150,20 @@ func (a *agent) acquire(ctx context.Context, req harness.Request) (*transport, f
 		a.transports = map[string]*transport{}
 	}
 	// A changed launch context must release the old session writer first.
-	var retired []*transport
+	var retired, waiting []*transport
+	kept := a.retiring[:0]
+	for _, old := range a.retiring {
+		select {
+		case <-old.stopped:
+			continue
+		default:
+		}
+		kept = append(kept, old)
+		if old.sessionID == req.SessionID {
+			waiting = append(waiting, old)
+		}
+	}
+	a.retiring = kept
 	for k, t := range a.transports {
 		if t.users == 0 && t.launch != launch && (t.sessionID == req.SessionID || t.sessionID == "") {
 			delete(a.transports, k)
@@ -158,6 +171,7 @@ func (a *agent) acquire(ctx context.Context, req harness.Request) (*transport, f
 				t.idle.Stop()
 			}
 			retired = append(retired, t)
+			a.retiring = append(a.retiring, t)
 		}
 	}
 	t := a.transports[key]
@@ -188,6 +202,7 @@ func (a *agent) acquire(ctx context.Context, req harness.Request) (*transport, f
 					return
 				}
 				delete(a.transports, t.key)
+				a.retiring = append(a.retiring, t)
 				a.mu.Unlock()
 				t.stop(false)
 			})
@@ -229,6 +244,18 @@ func (a *agent) acquire(ctx context.Context, req harness.Request) (*transport, f
 		return a.acquire(ctx, req)
 	}
 	if t.c == nil {
+		for _, old := range waiting {
+			if req.OnTiming != nil {
+				req.OnTiming("acp_waiting_for_previous_process")
+			}
+			select {
+			case <-old.stopped:
+			case <-ctx.Done():
+				release()
+				return nil, nil, ctx.Err()
+			}
+		}
+		harness.Startup(req, "initializing")
 		procCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
 		a.mu.Lock()
 		t.cancel = kill
@@ -298,7 +325,13 @@ func (a *agent) Prepare(ctx context.Context, req harness.Request) (err error) {
 func (a *agent) Close() {
 	a.mu.Lock()
 	a.closed = true
-	all := make([]*transport, 0, len(a.transports))
+	all := append([]*transport{}, a.retiring...)
+	a.retiring = nil
+	for _, t := range all {
+		if t.cancel != nil {
+			t.cancel()
+		}
+	}
 	for k, t := range a.transports {
 		delete(a.transports, k)
 		if t.idle != nil {
@@ -311,8 +344,12 @@ func (a *agent) Close() {
 	}
 	a.mu.Unlock()
 	for _, t := range all {
-		<-t.gate
+		if t.gate != nil {
+			<-t.gate
+		}
 		t.stop(true)
-		t.gate <- struct{}{}
+		if t.gate != nil {
+			t.gate <- struct{}{}
+		}
 	}
 }

@@ -29,6 +29,7 @@ func (r *Runner) timedRun(ctx context.Context, req harness.Request, log *slog.Lo
 		}
 	}
 	req.OnTiming = runTiming(log, start, invocation, nextTiming)
+	harness.Startup(req, "connecting")
 	mark("harness_called")
 	res, err := r.harness.Run(ctx, req)
 	log.Info("run latency", "stage", "harness_returned", "invocation", invocation, "succeeded", err == nil, "elapsed_ms", time.Since(start).Milliseconds(), "observed_at_ms", time.Now().UnixMilli())

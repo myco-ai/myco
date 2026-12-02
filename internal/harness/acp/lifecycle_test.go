@@ -157,3 +157,48 @@ func TestSessionModelOverrideReachesCLI(t *testing.T) {
 		t.Fatal(log)
 	}
 }
+
+func TestExpiredTransportReleasesWriterBeforeReplacement(t *testing.T) {
+	f := newFake(t, "resume", harness.Options{}, Spec{})
+	a := f.h.(*agent)
+	defer a.Close()
+	gate := make(chan struct{})
+	old := &transport{sessionID: "existing", stopped: make(chan struct{}), cleanup: func() { <-gate }}
+	a.retiring = []*transport{old}
+	go old.stop(false)
+	waiting := make(chan struct{}, 1)
+	started := make(chan struct{}, 1)
+	req := harness.Request{Workdir: t.TempDir(), SessionID: "existing", OnTiming: func(s string) {
+		if s == "acp_waiting_for_previous_process" {
+			waiting <- struct{}{}
+		}
+		if s == "process_started" {
+			started <- struct{}{}
+		}
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- a.Prepare(ctx, req) }()
+	select {
+	case <-waiting:
+	case <-ctx.Done():
+		close(gate)
+		t.Fatal("replacement did not wait for retiring writer")
+	}
+	select {
+	case <-started:
+		close(gate)
+		t.Fatal("replacement started before retirement")
+	default:
+	}
+	close(gate)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("replacement did not start after retirement")
+	}
+}

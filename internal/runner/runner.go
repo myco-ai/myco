@@ -787,6 +787,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 				tr.add(ev)
 			}
 		}
+		harness.Startup(req, "processing")
 		go r.watchIdle(watchCtx, &lastActive, cancelCause)
 		if r.opts.Provider != nil && !executor {
 			if p := r.opts.Provider(); p != nil {

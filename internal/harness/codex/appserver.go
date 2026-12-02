@@ -240,6 +240,7 @@ func (c *codex) acquireServerAttempt(ctx context.Context, req harness.Request, r
 		}
 	})
 	if fresh {
+		harness.Startup(req, "initializing")
 		// Run cancellation must interrupt its turn, not race transport construction.
 		// This process retains exactly this task/session's processwatch ownership.
 		// A loaded thread retains its rollout writer until the old transport
@@ -431,6 +432,14 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 		thread.Thread.ID = req.SessionID
 		thread.Model = loadedModel
 	} else {
+		if req.SessionID != "" {
+			harness.Startup(req, "resuming_session")
+		} else {
+			harness.Startup(req, "opening_session")
+		}
+		if len(req.MCP) > 0 {
+			harness.Startup(req, "connecting_tools")
+		}
 		err = s.call(requestCtx, method, params, &thread)
 		if err != nil {
 			if isMethodMissing(err) {
@@ -514,6 +523,7 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 		s.close()
 		return result, errors.New("codex app-server returned no turn id")
 	}
+	harness.Startup(req, "waiting_for_response")
 	stream.turnID = started.Turn.ID
 	modelSeen := false
 	redactor := newDeltaRedactor(cfg.secrets)

@@ -62,6 +62,7 @@ type agent struct {
 	opts       harness.Options
 	mu         sync.Mutex
 	transports map[string]*transport
+	retiring   []*transport
 	closed     bool
 	turns      map[string]chan struct{}
 }
@@ -218,6 +219,16 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (result harness.Re
 			}
 		}
 	}
+	if sessionID == "" {
+		if req.SessionID != "" {
+			harness.Startup(req, "resuming_session")
+		} else {
+			harness.Startup(req, "opening_session")
+		}
+		if len(req.MCP) > 0 {
+			harness.Startup(req, "connecting_tools")
+		}
+	}
 	// The session: continue it if the agent can, else a new one.
 	if sessionID == "" && req.SessionID != "" {
 		params := map[string]any{"sessionId": req.SessionID, "cwd": cwd, "mcpServers": mcp.ACPServers(req.MCP, init.AgentCapabilities.MCPCapabilities.HTTP)}
@@ -266,6 +277,7 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (result harness.Re
 	c.hmu.Unlock()
 	res := harness.Result{SessionID: sessionID}
 
+	harness.Startup(req, "waiting_for_response")
 	// The prompt turn.
 	st.begin()
 	type answer struct {

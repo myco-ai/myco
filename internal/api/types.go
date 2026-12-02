@@ -1376,7 +1376,8 @@ type RecentItem struct {
 
 // TraceEvent is one step of the run that handled a task: what the agent
 // said, thought and did. Data is the step (harness.Event): kind, text,
-// tool, id, input, output, failed, and usage figures.
+// tool, id, input, output, failed, and usage figures. A status step carries
+// a fixed startup phase in data.status and a content-free fallback label in text.
 // Data may also contain observed_at_ms (runner wall clock, Unix ms). At is
 // the Hub's ingestion clock; comparing the two requires clock-skew bounds.
 type TraceEvent struct {

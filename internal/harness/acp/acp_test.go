@@ -189,6 +189,7 @@ func fakeAgent(scenario string) {
 }
 
 type fake struct {
+	t      *testing.T
 	h      harness.Harness
 	log    string
 	events []harness.Event
@@ -201,7 +202,7 @@ func newFake(t *testing.T, scenario string, opts harness.Options, spec Spec) *fa
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fake{log: filepath.Join(t.TempDir(), "agent.log")}
+	f := &fake{t: t, log: filepath.Join(t.TempDir(), "agent.log")}
 	t.Setenv("MYCO_FAKE_ACP", scenario)
 	t.Setenv("MYCO_FAKE_LOG", f.log)
 	spec.Binary = exe
@@ -215,6 +216,9 @@ func newFake(t *testing.T, scenario string, opts harness.Options, spec Spec) *fa
 }
 
 func (f *fake) run(ctx context.Context, req harness.Request) (harness.Result, error) {
+	// Workdir fixtures may have been created after newFake. Reap the retained
+	// child before those TempDir cleanups, especially on Windows.
+	f.t.Cleanup(f.h.(*agent).Close)
 	onEvent := req.OnEvent
 	req.OnEvent = func(e harness.Event) {
 		f.mu.Lock()
@@ -270,6 +274,9 @@ func TestRunMapsStepsAndAnswersPermissions(t *testing.T) {
 		}
 	}
 	want := strings.Join([]string{
+		"status|||Processing · preparing the connection||false",
+		"status|||Processing · opening the conversation||false",
+		"status|||Processing · waiting for a response||false",
 		"thinking|||Look at the files first.||false",
 		"text|||Let me look.||false",
 		"tool|TodoWrite|acp-plan|2 steps||false",
