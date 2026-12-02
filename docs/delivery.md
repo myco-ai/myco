@@ -360,51 +360,52 @@ automatic account switch, credit purchase, or quota-based scheduling is performe
 ### Claude Code prepared transports
 
 The local Claude Code harness prepares a streaming-input process while the
-runner builds the prompt. Run reuses that prepared process and reads the current
-turn through its `result`. A successful process can stay alive for the next
-message in the **same myco thread, Claude session and agent**, for up to two
-minutes idle. Stopping the runner closes these transports and their private
-settings files. Forks and profiles with extra CLI arguments use the one-shot path.
+runner builds the prompt. Only Prepare-to-Run handoff for the **same task** is
+cached. The complete immutable environment, including all real `MYCO_*` task
+IDs, remains in the launch key. The private settings file also pins these IDs
+and clears `MYCO_RUN_CONTEXT` and `MYCO_RUN_CONTEXT_BINDING`, without dropping
+provider overrides. A later message always starts a fresh process, even in the
+same thread and saved Claude session. Forks and profiles with extra CLI arguments
+use the one-shot path.
 
-Before retaining a process, myco probes `apply_flag_settings` and `mcp_status`
-through the control protocol, rather than inferring support from a version
-string. Before the next message, it applies that task's real `MYCO_MESSAGE_ID`,
-`MYCO_THREAD_ID`, `MYCO_FROM`, `MYCO_MESSAGE_TYPE` and `MYCO_PROJECT`, with
-`MYCO_RUN_CONTEXT` and `MYCO_RUN_CONTEXT_BINDING` empty. The control response
-must succeed before user input is sent. Already running Bash children retain
-the values from the task that launched them; they do not resolve later task IDs.
+A successful invocation sends EOF and reaps its CLI before returning; failed,
+steered and cancelled invocations also retire it. An unused preparation expires
+after two minutes. Each harness/runner retains at most **one idle preparation**;
+a newer one evicts the older idle process without interrupting an active lease.
+Stopping the runner closes all its transports and private settings files.
+Output pipes are closed after a bounded grace on root exit or shutdown, so an
+escaped descendant holding a descriptor cannot prevent reaping the CLI.
 
-MCP uses the cold path: explicit MCP overlays or MCP-tool access prevent
-retention, as do servers reported by the CLI's own `mcp_status`. Missing or
-malformed status responses also prevent retention. Existing MCP processes are
-never assumed to inherit an updated task environment. Changes to any other
-effective environment value, thread, agent/process owner, executable identity,
-provider/token, model, effort, permissions, additional directories or settings
-reap the old process before launching a replacement.
+Cross-message reuse is disabled because Claude can start autonomous turns when
+background jobs, agents or scheduled work finish. Discarding output between
+messages does not establish idleness, and an environment-update ACK may arrive
+while such a turn is still running. Switching its task IDs can misroute its tools
+and result. No `apply_flag_settings` ACK is used as an environment capability
+proof, and no live process environment is changed for another task. Restoring
+this optimization requires an effective-environment probe **and** an atomic
+idle/ownership handoff that excludes autonomous work; checking UUIDs alone does
+not protect an environment switch.
 
-A rejected or timed-out environment update reaps the candidate and starts cold
-for that message. This fallback is only allowed before user input is sent;
-a dispatched prompt is never replayed. Cancellation, steering and any failed
-turn retire the process. Output pipes are closed after a bounded grace on root
-exit or shutdown, so an escaped background descendant holding a descriptor
-cannot prevent reaping. Pre-dispatch and between-turn output is discarded and
-cannot supply a later turn's model events, text or silent-start activity.
+Unsolicited output before user dispatch taints a preparation and selects a cold
+fallback before sending the prompt. Each stream-json user line carries a fresh
+UUID; a result identifying a different user UUID is rejected without replay or
+usage attribution. Older CLIs that omit result correlation fields remain on the
+single-task process path. Once a user line is written, errors never trigger an
+automatic replay. An autonomous turn from a completed task cannot supply the
+next task's events or result because that process is already reaped.
 
-The `claude_process_reused` timing stage can record either Prepare-to-Run
-handoff or reuse for the next message. `process_started` records only actual
-launches, including preparation. `session_announced` is CLI metadata, not proof
-of a model response. `first_model_event` and `first_text` measure that response
-separately. Latency comparisons must use successful real runner turns, with
-normal model output; authentication errors are not successful samples.
+The `claude_process_reused` timing stage records same-task Prepare-to-Run
+handoff only. `process_started` records actual launches, including preparation.
+`session_announced` is CLI metadata, not a model response; `first_model_event`
+and `first_text` measure the response separately.
 
-Result `usage` is per-turn and is reported without subtraction. USD cost is a
-cumulative CLI estimate: myco reports the difference from the previous result.
-For a cold resume it uses the session's explicit persisted `cost-state`
-checkpoint when available. Without a trustworthy checkpoint, USD is unreported
-for the first result (tokens are still reported); that result establishes the
-baseline for later turns. A missing or decreasing cumulative value is never
-charged as the whole historical conversation. This applies to one-shot
-fallbacks too. See the [SDK cost scopes](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-costs-in-streaming-input-mode).
+Result `usage` tokens are reported without subtraction. For USD, a cold resume
+uses the matching session's explicit persisted `cost-state` checkpoint when
+available. Without a trustworthy checkpoint, the first USD estimate is omitted
+while tokens are retained; historical totals are never charged to the new task.
+Graceful EOF gives the CLI a chance to write its checkpoint. A forced kill may
+still lose cost history; it is not evidence of zero spend. See the
+[SDK cost scopes](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-costs-in-streaming-input-mode).
 
 ## Task context and process reuse
 
@@ -417,7 +418,7 @@ Codex app-server can retain its transport across tasks on macOS and Linux at
 **full** and **workspace** access: macOS with verified CLI versions 0.166.0
 and 0.173.0, and Linux with 0.167.0 and 0.173.0. Forks and other versions,
 platforms and access levels keep the cold path. ACP remains cold across tasks.
-Claude's same-thread reuse with per-turn environment updates is described above.
+Claude's same-task preparation and cold message boundary are described above.
 Prepare can still initialize a cold process while the runner builds the prompt.
 
 For native reuse, the app-server root carries no per-message routing variables.

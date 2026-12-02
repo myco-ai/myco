@@ -50,15 +50,14 @@ func inheritedSessionEnv(environ []string) []string {
 }
 
 type claude struct {
-	opts           harness.Options
-	mu             sync.Mutex
-	live           map[string]*liveProcess
-	gates          map[string]*liveGate
-	closed         bool
-	idleTimeout    time.Duration
-	controlTimeout time.Duration
-	lifetime       context.Context
-	cancel         context.CancelFunc
+	opts        harness.Options
+	mu          sync.Mutex
+	live        map[string]*liveProcess
+	gates       map[string]*liveGate
+	closed      bool
+	idleTimeout time.Duration
+	lifetime    context.Context
+	cancel      context.CancelFunc
 	*harness.TranscriptFinder
 }
 
@@ -68,7 +67,7 @@ func New(opts harness.Options) (harness.Harness, error) {
 		opts.Binary = "claude"
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
-	return &claude{lifetime: lifetime, cancel: cancel, opts: opts, live: map[string]*liveProcess{}, gates: map[string]*liveGate{}, idleTimeout: 2 * time.Minute, controlTimeout: 2 * time.Second, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
+	return &claude{lifetime: lifetime, cancel: cancel, opts: opts, live: map[string]*liveProcess{}, gates: map[string]*liveGate{}, idleTimeout: 2 * time.Minute, TranscriptFinder: &harness.TranscriptFinder{Patterns: transcriptPatterns}}, nil
 }
 
 // transcriptPatterns: ~/.claude/projects/<project>/<session>.jsonl
@@ -120,9 +119,8 @@ func providerKey(k string) bool {
 	return false
 }
 
-// providerEnvironment is the complete provider env at the flag-settings layer.
-// Keep this layer when applying a new task env: control settings merge shallowly.
-// Provider keys left by another provider are blanked, as on the cold path.
+// providerEnvironment is the complete provider env for the private settings
+// file. Provider keys left by another provider are blanked.
 func providerEnvironment(p *harness.ProviderSettings, dir string, inherited ...string) map[string]string {
 	env := map[string]string{}
 	// Clear provider switches/credentials inherited from the service too. The
@@ -204,13 +202,15 @@ func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...
 
 // event is the subset of `--output-format stream-json` events we use.
 type event struct {
-	Type         string  `json:"type"`
-	Subtype      string  `json:"subtype"`
-	SessionID    string  `json:"session_id"`
-	Result       string  `json:"result"`
-	IsError      bool    `json:"is_error"`
-	TotalCostUSD float64 `json:"total_cost_usd"`
-	Message      struct {
+	UserMessageUUID  string   `json:"user_message_uuid"`
+	UserMessageUUIDs []string `json:"user_message_uuids"`
+	Type             string   `json:"type"`
+	Subtype          string   `json:"subtype"`
+	SessionID        string   `json:"session_id"`
+	Result           string   `json:"result"`
+	IsError          bool     `json:"is_error"`
+	TotalCostUSD     float64  `json:"total_cost_usd"`
+	Message          struct {
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`

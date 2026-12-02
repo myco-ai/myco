@@ -554,61 +554,44 @@ func TestLiveColdResumeWithoutCostCheckpointDoesNotChargeHistory(t *testing.T) {
 	}
 }
 
-func TestLiveIgnoresPreparedOutput(t *testing.T) {
-	c, req, _ := liveFixture(t)
+func TestLiveTaintedPreparationFallsBackBeforeDispatch(t *testing.T) {
+	c, req, log := liveFixture(t)
 	req.Env = append(req.Env, "TEST_MODE=stale")
-	old := SilentStart
-	SilentStart = 40 * time.Millisecond
-	t.Cleanup(func() { SilentStart = old })
 	if err := c.Prepare(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := c.liveConfig(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.mu.Lock()
-	p := c.live[cfg.slot]
-	c.mu.Unlock()
-	// A protocol marker after the hook line confirms the reader has seen the
-	// fixture's pre-turn output without using a fixed sleep.
-	deadline := time.NewTimer(time.Second)
-	defer deadline.Stop()
-	tick := time.NewTicker(time.Millisecond)
-	defer tick.Stop()
-	for len(p.lines) == 0 {
+	p := preparedProcess(t, c, req)
+	// Wait for the reader's explicit rejection, not a wall-clock sleep.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	for !p.tainted.Load() {
 		select {
-		case <-deadline.C:
-			t.Fatal("prepared output not received")
-		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatal("pre-turn output was not rejected")
+		case <-time.After(time.Millisecond):
 		}
+	}
+	if !p.tainted.Load() {
+		t.Fatal("unsolicited output did not taint preparation")
 	}
 	var events []harness.Event
-	var stages []string
 	req.OnEvent = func(e harness.Event) { events = append(events, e) }
-	req.OnTiming = func(s string) { stages = append(stages, s) }
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	_, err = c.Run(ctx, req)
-	t.Logf("direct harness / fake CLI: error=%v elapsed_ms=%d observed_events=%d", err, time.Since(start).Milliseconds(), len(events))
-	if path := os.Getenv("CLAUDE_STALE_MEASURE_FILE"); path != "" {
-		sample := map[string]any{"elapsed_ms": time.Since(start).Milliseconds(), "silent_start": errors.Is(err, harness.ErrSilentStart), "observer_events": len(events), "source": "direct harness; fake CLI"}
-		b, _ := json.MarshalIndent(sample, "", "  ")
-		if e := os.WriteFile(path, b, 0600); e != nil {
-			t.Fatal(e)
+	result, err := c.Run(context.Background(), req)
+	if err != nil || result.Output != "fallback" {
+		t.Fatal(result, err)
+	}
+	for _, e := range events {
+		if strings.Contains(e.Text, "stale hook") {
+			t.Fatal("pre-turn output leaked", e)
 		}
 	}
-
-	if !errors.Is(err, harness.ErrSilentStart) {
-		t.Fatalf("stale output disabled the silent-start deadline: %v", err)
+	raw := logText(t, log)
+	if strings.Contains(raw, "user:") || strings.Count(raw, "oneshot") != 1 {
+		t.Fatal("tainted candidate received or replayed a user prompt", raw)
 	}
-	if len(events) != 0 {
-		t.Fatalf("pre-turn events reached the turn observer: %+v", events)
-	}
-	for _, s := range stages {
-		if s == "first_model_event" || s == "session_announced" {
-			t.Fatalf("pre-turn output supplied milestone %s", s)
-		}
+	select {
+	case <-p.exited:
+	default:
+		t.Fatal("tainted writer not reaped")
 	}
 }

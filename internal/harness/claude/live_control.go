@@ -3,79 +3,15 @@ package claude
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
 )
-
-// A rejected, malformed or missing response makes the candidate unusable. No
-// user input has been sent, so the caller can reap it and start cold safely.
-func (p *liveProcess) control(parent context.Context, subtype string, fields map[string]any, timeout time.Duration) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	request := map[string]any{"subtype": subtype}
-	for k, v := range fields {
-		request[k] = v
-	}
-	id := "myco-" + subtype
-	if _, err := p.send(ctx, map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
-		return nil, err
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-p.done:
-			return nil, errLiveUnavailable
-		case line, ok := <-p.lines:
-			if !ok {
-				return nil, errLiveUnavailable
-			}
-			var reply struct {
-				Type     string `json:"type"`
-				Response struct {
-					Subtype string          `json:"subtype"`
-					ID      string          `json:"request_id"`
-					Body    json.RawMessage `json:"response"`
-				} `json:"response"`
-			}
-			if json.Unmarshal(line.data, &reply) != nil || reply.Type != "control_response" || reply.Response.ID != id {
-				continue
-			}
-			if reply.Response.Subtype != "success" {
-				return nil, errLiveUnavailable
-			}
-			return reply.Response.Body, nil
-		}
-	}
-}
-
-func (p *liveProcess) applyTask(ctx context.Context, env map[string]string, timeout time.Duration) error {
-	_, err := p.control(ctx, "apply_flag_settings", map[string]any{"settings": map[string]any{"env": env}}, timeout)
-	return err
-}
-
-func (p *liveProcess) noMCP(ctx context.Context, timeout time.Duration) bool {
-	raw, err := p.control(ctx, "mcp_status", nil, timeout)
-	if err != nil {
-		return false
-	}
-	var status struct {
-		Servers json.RawMessage `json:"mcpServers"`
-	}
-	if json.Unmarshal(raw, &status) != nil {
-		return false
-	}
-	var servers []json.RawMessage
-	return len(status.Servers) > 0 && string(status.Servers) != "null" && json.Unmarshal(status.Servers, &servers) == nil && len(servers) == 0
-}
 
 // Usage is per-turn; USD is cumulative (including restored session history).
 // Change only the USD field sent to observers, even when earlier turns had no
