@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,6 +20,22 @@ import (
 // A native Go test subprocess speaks the protocol on stdio. No shell, account,
 // actual Codex, network, MCP installation or model request is involved.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "background-environment-child" {
+		_ = os.WriteFile(os.Args[2]+".ready", []byte("ready"), 0600)
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(os.Args[2] + ".gate"); err == nil {
+				_ = os.WriteFile(os.Args[2], []byte(os.Getenv("MYCO_MESSAGE_ID")), 0600)
+				os.Exit(0)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		os.Exit(1)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		fmt.Println("codex-cli 0.173.0")
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "app-server" || os.Args[1] == "exec") {
 		fakeAppServer()
 		os.Exit(0)
@@ -55,6 +72,8 @@ func fakeAppServer() {
 	count := 0
 	turns := map[string]int{}
 	stops := map[string]chan struct{}{}
+	loadedEnv := map[string]map[string]string{}
+	closing := map[string]bool{}
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 4096), 16<<20)
 	for sc.Scan() {
@@ -68,9 +87,10 @@ func fakeAppServer() {
 		}
 		log(msg.Method, msg.Params)
 		var p struct {
-			ThreadID string                  `json:"threadId"`
-			Cwd      string                  `json:"cwd"`
-			Input    []struct{ Text string } `json:"input"`
+			ThreadID string                     `json:"threadId"`
+			Cwd      string                     `json:"cwd"`
+			Config   map[string]json.RawMessage `json:"config"`
+			Input    []struct{ Text string }    `json:"input"`
 		}
 		_ = json.Unmarshal(msg.Params, &p)
 		switch msg.Method {
@@ -91,17 +111,65 @@ func fakeAppServer() {
 				config["model_reasoning_summary"] = summary
 			}
 			response(msg.ID, map[string]any{"config": config})
+		case "thread/unsubscribe":
+			if mode == "unload-timeout" {
+				response(msg.ID, map[string]any{})
+				continue
+			}
+			if mode == "unload-error" {
+				send(map[string]any{"id": msg.ID, "error": rpcFailure{Code: -32600, Message: "cannot close"}})
+				continue
+			}
+			mu.Lock()
+			closing[p.ThreadID] = true
+			mu.Unlock()
+			if mode == "closed-before-response" {
+				mu.Lock()
+				delete(loadedEnv, p.ThreadID)
+				delete(closing, p.ThreadID)
+				mu.Unlock()
+				notify("thread/closed", map[string]any{"threadId": p.ThreadID})
+				response(msg.ID, map[string]any{})
+			} else {
+				response(msg.ID, map[string]any{})
+				go func(id string) {
+					time.Sleep(30 * time.Millisecond)
+					mu.Lock()
+					delete(loadedEnv, id)
+					delete(closing, id)
+					mu.Unlock()
+					log("closed", json.RawMessage(fmt.Sprintf(`{"threadId":%q}`, id)))
+					notify("thread/closed", map[string]any{"threadId": id})
+				}(p.ThreadID)
+			}
 		case "thread/start", "thread/fork", "thread/resume":
 			mu.Lock()
+			if closing[p.ThreadID] {
+				mu.Unlock()
+				send(map[string]any{"id": msg.ID, "error": rpcFailure{Code: -32600, Message: "thread is closing"}})
+				continue
+			}
 			id := p.ThreadID
 			if msg.Method != "thread/resume" {
 				count++
 				id = fmt.Sprintf("thread-%d-%d", os.Getpid(), count)
 			}
+			if loadedEnv[id] == nil {
+				var env map[string]string
+				_ = json.Unmarshal(p.Config["shell_environment_policy.set"], &env)
+				if env == nil {
+					env = map[string]string{"MYCO_MESSAGE_ID": os.Getenv("MYCO_MESSAGE_ID")}
+				}
+				loadedEnv[id] = env
+			}
 			mu.Unlock()
 			path := filepath.Join(os.Getenv("CODEX_HOME"), "sessions", "2026", "12", "01", "rollout-test-"+id+".jsonl")
 			response(msg.ID, map[string]any{"thread": map[string]any{"id": id, "path": path}, "model": "fixture-model"})
 		case "turn/start":
+			mu.Lock()
+			envData, _ := json.Marshal(loadedEnv[p.ThreadID])
+			mu.Unlock()
+			log("tool_env", envData)
 			if mode == "ambiguous" {
 				os.Exit(0)
 			}
@@ -116,6 +184,19 @@ func fakeAppServer() {
 			text := ""
 			if len(p.Input) > 0 {
 				text = p.Input[0].Text
+			}
+			if text == "background" {
+				binary, _ := os.Executable()
+				child := exec.Command(binary, "background-environment-child", os.Getenv("TEST_CODEX_BACKGROUND"))
+				child.Env = os.Environ()
+				mu.Lock()
+				for k, v := range loadedEnv[p.ThreadID] {
+					child.Env = append(child.Env, k+"="+v)
+				}
+				mu.Unlock()
+				if child.Start() == nil {
+					go func() { _ = child.Wait() }()
+				}
 			}
 			go func(thread, tid, prompt string, n int, stop chan struct{}) {
 				base := func(extra map[string]any) map[string]any {

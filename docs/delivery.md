@@ -390,22 +390,51 @@ of a resumed process follows the existing one-shot accounting behavior.
 
 ## Task context and process reuse
 
-The runner currently uses a fresh process and immutable per-message environment
-for **every** task, for Codex (all access levels), all ACP presets and custom
-commands, and Claude. The full environment stays in each transport key. The five
-`MYCO_*` task variables contain real IDs; inherited `MYCO_RUN_CONTEXT` and its
-binding are explicitly cleared before Prepare or Run. Provider and stdio MCP
-settings cannot override those routing values. Prepare may still initialize the
-process while the runner builds the prompt, and Run uses that same prepared
-transport. Streaming remains enabled. A second task uses a new process, even
-when it resumes the same saved agent session.
+The runner gives every request real, immutable per-message task IDs and clears
+inherited `MYCO_RUN_CONTEXT` and `MYCO_RUN_CONTEXT_BINDING`. Provider and stdio
+MCP settings cannot override those routing values. Old CLIs keep working: they
+receive ordinary task variables, with no sentinel or context-file dependency.
+
+Codex app-server can retain its transport across tasks on macOS and Linux at
+**full** and **workspace** access, for verified CLI versions 0.166.0, 0.167.0 and
+0.173.0. Other versions, platforms and access levels keep the cold path. ACP and
+Claude remain cold across tasks. Prepare can still initialize a cold process
+while the runner builds the prompt.
+
+For native reuse, the app-server root carries no per-message routing variables.
+`thread/start` or `thread/resume` config sets `shell_environment_policy.set` to
+the real task values and explicitly empty context-file variables. Stdio MCP
+helpers receive the same values through thread-specific `mcp_servers.*.env`
+overrides. Existing non-routing environment and credentials are preserved.
+An already loaded thread ignores new config, so the client records its event
+cursor, sends `thread/unsubscribe`, waits for a fresh `thread/closed` on that
+connection, then resumes with the new config. `thread/loaded/list` is not a
+closure barrier. The private process argument `thread_unload_delay_secs=0`
+avoids the default unload delay without changing user configuration.
+
+The pool key retains binary/config/auth fingerprints, CLI arguments, model,
+effort, access, provider and non-routing environment, MCP definitions and
+credentials, extra read directories, workdir and processwatch owner (workspace,
+member, agent, session). Different owners never share. Idle transports expire
+after two minutes. An active transport has one turn lease: concurrent work
+starts another transport rather than queueing, so stopping or steering one
+turn cannot interrupt another active turn. Thread locks still serialize turns
+of the same saved conversation.
+
+Any native setup/unload/resume error before `turn/start` closes that transport
+and retries on a cold app-server with the real process environment. If that
+protocol is unavailable, the existing exec fallback applies before delivery.
+After `turn/start` is sent, no failure causes automatic replay. Background
+children inherit the real values of the thread/turn that created them; they
+retain task A's IDs after the retained server starts task B. No process ancestry
+or context-file lookup is needed, including inside a tool sandbox.
 
 Cross-task reuse through the private context file is disabled. Process ancestry
 cannot reliably distinguish long-lived CLI wrappers or MCP helpers from old
 background work. Sandboxed tools may have a different PID namespace, and kernel
 birth-time precision, wall-clock adjustments and subreapers prevent that check
-from proving task origin. No harness/access combination is currently certified
-for the bridge. Falling back before launch preserves the previous CLI behavior;
+from proving task origin. No harness/access combination is certified for that
+bridge. Native thread configuration does not use the bridge. Falling back before launch preserves the previous CLI behavior;
 the CLI does not have to discover an incompatible tool environment mid-task.
 A background child keeps the real task IDs it inherited, so task A's later
 `myco message reply` cannot silently acquire task B's defaults. Children retained

@@ -40,6 +40,9 @@ type appServer struct {
 	subscriptions map[string]*serverSubscription
 	loaded        map[string]string
 	seq           uint64
+	eventCursor   uint64
+	closedAt      map[string]uint64
+	lifecycle     chan struct{}
 	done          chan struct{}
 	exited        chan struct{}
 	cancel        context.CancelFunc
@@ -48,7 +51,7 @@ type appServer struct {
 
 func startAppServer(parent context.Context, cfg serverConfig, timing func(string)) (*appServer, error) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
-	s := &appServer{cfg: cfg, pending: map[string]chan rpcMessage{}, subscriptions: map[string]*serverSubscription{}, loaded: map[string]string{}, done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel}
+	s := &appServer{cfg: cfg, pending: map[string]chan rpcMessage{}, subscriptions: map[string]*serverSubscription{}, loaded: map[string]string{}, closedAt: map[string]uint64{}, lifecycle: make(chan struct{}), done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel}
 	cmd := harness.Command(ctx, harness.Process{Binary: cfg.binary, Args: cfg.args, Workdir: cfg.dir, Env: cfg.env, CleanEnv: true})
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -230,6 +233,18 @@ func (s *appServer) receive(msg rpcMessage) {
 	}
 	_ = json.Unmarshal(msg.Params, &p)
 	s.mu.Lock()
+	s.eventCursor++
+	if msg.Method == "thread/closed" && p.ThreadID != "" {
+		if s.closedAt == nil {
+			s.closedAt = map[string]uint64{}
+		}
+		s.closedAt[p.ThreadID] = s.eventCursor
+		delete(s.loaded, p.ThreadID)
+		if s.lifecycle != nil {
+			close(s.lifecycle)
+		}
+		s.lifecycle = make(chan struct{})
+	}
 	sub := s.subscriptions[p.ThreadID]
 	s.mu.Unlock()
 	if len(msg.ID) > 0 {
@@ -324,6 +339,33 @@ func (s *appServer) broadcastProblem(text string) {
 		case sub.events <- rpcMessage{Method: "stderr/problem", Params: json.RawMessage(text)}:
 		case <-s.done:
 		default:
+		}
+	}
+}
+
+// Observe before unsubscribing: a fast server may emit closed before its RPC
+// response. A stale notification from an earlier load is never a barrier.
+func (s *appServer) unloadThread(ctx context.Context, id string) error {
+	s.mu.Lock()
+	cursor := s.eventCursor
+	s.mu.Unlock()
+	if err := s.call(ctx, "thread/unsubscribe", map[string]any{"threadId": id}, nil); err != nil {
+		return err
+	}
+	for {
+		s.mu.Lock()
+		closed := s.closedAt[id] > cursor
+		changed := s.lifecycle
+		s.mu.Unlock()
+		if closed {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.done:
+			return errors.New("Codex exited while closing thread")
 		}
 	}
 }

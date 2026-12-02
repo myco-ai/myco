@@ -26,12 +26,15 @@ var errServerUnavailable = errors.New("codex app-server unavailable")
 var serverStartTimeout = 12 * time.Second
 var serverIdleTimeout = 2 * time.Minute
 var serverCancelTimeout = 5 * time.Second
+var serverUnloadTimeout = 5 * time.Second
+var errNativeRetry = errors.New("retry Codex with an immutable process environment")
 
 type serverEntry struct {
 	ready  chan struct{}
 	server *appServer
 	err    error
 	users  int
+	busy   bool
 	idle   *time.Timer
 }
 type threadGate struct {
@@ -42,11 +45,18 @@ type serverConfig struct {
 	binary, dir, home, version string
 	args, env, secrets         []string
 	key                        string
+	nativeEnv                  bool
+	owner                      processwatch.Owner
+	manager                    *processwatch.Manager
 }
 
-// Full effective environments (including MYCO context and private MCP overlays)
-// and process owners are isolation boundaries, not just provider cache hints.
+// Full fixed environments, private MCP overlays and process owners are isolation
+// boundaries. Only certified native thread environments move routing values.
 func (c *codex) serverConfig(ctx context.Context, req harness.Request) (serverConfig, error) {
+	return c.serverConfigMode(ctx, req, true)
+}
+
+func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, native bool) (serverConfig, error) {
 	cfg := serverConfig{binary: c.opts.Binary, dir: req.Workdir, version: c.opts.ClientVersion}
 	if cfg.version == "" {
 		cfg.version = "dev"
@@ -86,7 +96,15 @@ func (c *codex) serverConfig(ctx context.Context, req harness.Request) (serverCo
 		cfg.args = append(cfg.args, req.Provider.ConfigArgs...)
 		env = append(env, req.Provider.EnvList()...)
 	}
-	ma, me, err := mcp.CodexArgs(req.MCP)
+	cfg.nativeEnv = native && c.nativeEnvironmentSupported(ctx, cfg.binary, access)
+	servers := req.MCP
+	if cfg.nativeEnv {
+		// Task values travel only over the thread protocol. The root and its
+		// launch-time MCP configuration must not inherit a real message ID.
+		servers = withoutTaskMCP(servers)
+		cfg.args = append(cfg.args, "-c", "thread_unload_delay_secs=0")
+	}
+	ma, me, err := mcp.CodexArgs(servers)
 	if err != nil {
 		return cfg, err
 	}
@@ -109,6 +127,11 @@ func (c *codex) serverConfig(ctx context.Context, req harness.Request) (serverCo
 				k = strings.ToUpper(k)
 			}
 			values[k] = v
+		}
+	}
+	if cfg.nativeEnv {
+		for _, k := range taskEnvironmentKeys {
+			delete(values, k)
 		}
 	}
 	keys := make([]string, 0, len(values))
@@ -134,16 +157,21 @@ func (c *codex) serverConfig(ctx context.Context, req harness.Request) (serverCo
 		}
 	}
 	manager, owner := processwatch.FromContext(ctx)
+	cfg.owner, cfg.manager = owner, manager
 	// Hash bytes only; never emit or persist keys, argv, env or their digest.
 	sum := sha256.New()
-	b, _ := json.Marshal([]any{cfg.binary, cfg.dir, cfg.args, cfg.env, owner, fmt.Sprintf("%p", manager)})
+	b, _ := json.Marshal([]any{cfg.binary, cfg.dir, cfg.args, cfg.env, req.ExtraDirs, owner, fmt.Sprintf("%p", manager)})
 	sum.Write(b)
 	fingerprint := func(path string) {
-		if st, e := os.Stat(path); e == nil {
-			fmt.Fprintf(sum, "%s:%d:%d", path, st.Size(), st.ModTime().UnixNano())
+		if content, e := os.ReadFile(path); e == nil {
+			fmt.Fprintf(sum, "%s:%x", path, sha256.Sum256(content))
+		} else {
+			fmt.Fprintf(sum, "%s:unreadable", path)
 		}
 	}
-	fingerprint(cfg.binary)
+	if st, e := os.Stat(cfg.binary); e == nil {
+		fmt.Fprintf(sum, "%s:%d:%d", cfg.binary, st.Size(), st.ModTime().UnixNano())
+	}
 	fingerprint(filepath.Join(cfg.home, "config.toml"))
 	fingerprint(filepath.Join(cfg.home, "auth.json"))
 	for dir := cfg.dir; dir != ""; {
@@ -159,21 +187,41 @@ func (c *codex) serverConfig(ctx context.Context, req harness.Request) (serverCo
 }
 
 func (c *codex) acquireServer(ctx context.Context, req harness.Request) (*appServer, func(), error) {
-	return c.acquireServerAttempt(ctx, req, true)
+	return c.acquireServerMode(ctx, req, true, false, true)
 }
 
-func (c *codex) acquireServerAttempt(ctx context.Context, req harness.Request, retryCancelledPrepare bool) (*appServer, func(), error) {
-	cfg, err := c.serverConfig(ctx, req)
+func (c *codex) acquireServerMode(ctx context.Context, req harness.Request, native, running, retryCancelledPrepare bool) (*appServer, func(), error) {
+	cfg, err := c.serverConfigMode(ctx, req, native)
 	if err != nil {
 		return nil, func() {}, err
 	}
 	c.mu.Lock()
-	entry := c.servers[cfg.key]
+	poolKey := cfg.key
+	entry := c.servers[poolKey]
+	// Never queue a conversation behind another active turn. Each transport
+	// has one active lease, so interruption/steering cannot kill another turn.
+	if entry != nil && entry.busy {
+		entry = nil
+		for key, candidate := range c.servers {
+			if candidate.server != nil && candidate.server.cfg.key == cfg.key && !candidate.busy {
+				poolKey, entry = key, candidate
+				break
+			}
+		}
+		if entry == nil {
+			for n := 1; ; n++ {
+				poolKey = cfg.key + "/" + strconv.Itoa(n)
+				if c.servers[poolKey] == nil {
+					break
+				}
+			}
+		}
+	}
 	if entry != nil && entry.server != nil {
 		select {
 		case <-entry.server.done:
 			c.retiring = append(c.retiring, entry.server)
-			delete(c.servers, cfg.key)
+			delete(c.servers, poolKey)
 			entry = nil
 		default:
 		}
@@ -183,7 +231,7 @@ func (c *codex) acquireServerAttempt(ctx context.Context, req harness.Request, r
 	if fresh {
 		// Retire idle transports from old env/config generations immediately.
 		for key, old := range c.servers {
-			if old.users == 0 {
+			if old.users == 0 && old.server != nil && old.server.cfg.owner == cfg.owner && old.server.cfg.manager == cfg.manager && old.server.cfg.key != cfg.key {
 				delete(c.servers, key)
 				if old.idle != nil {
 					old.idle.Stop()
@@ -213,24 +261,30 @@ func (c *codex) acquireServerAttempt(ctx context.Context, req harness.Request, r
 		}
 		c.retiring = live
 		entry = &serverEntry{ready: make(chan struct{})}
-		c.servers[cfg.key] = entry
+		c.servers[poolKey] = entry
 	}
 	if entry.idle != nil {
 		entry.idle.Stop()
 		entry.idle = nil
 	}
 	entry.users++
+	if running {
+		entry.busy = true
+	}
 	c.mu.Unlock()
 	release := sync.OnceFunc(func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		entry.users--
+		if running {
+			entry.busy = false
+		}
 		if entry.users == 0 {
 			entry.idle = time.AfterFunc(serverIdleTimeout, func() {
 				c.mu.Lock()
 				defer c.mu.Unlock()
-				if c.servers[cfg.key] == entry && entry.users == 0 {
-					delete(c.servers, cfg.key)
+				if c.servers[poolKey] == entry && entry.users == 0 {
+					delete(c.servers, poolKey)
 					if entry.server != nil {
 						entry.server.retire()
 						c.retiring = append(c.retiring, entry.server)
@@ -252,8 +306,8 @@ func (c *codex) acquireServerAttempt(ctx context.Context, req harness.Request, r
 		}
 		c.mu.Lock()
 		entry.server, entry.err = server, startErr
-		if startErr != nil && !errors.Is(startErr, errServerUnavailable) && c.servers[cfg.key] == entry {
-			delete(c.servers, cfg.key) // cancellation must not poison a later Prepare/Run
+		if startErr != nil && !errors.Is(startErr, errServerUnavailable) && c.servers[poolKey] == entry {
+			delete(c.servers, poolKey) // cancellation must not poison a later Prepare/Run
 		}
 		close(entry.ready)
 		c.mu.Unlock()
@@ -269,7 +323,7 @@ func (c *codex) acquireServerAttempt(ctx context.Context, req harness.Request, r
 		// A concurrent Prepare may have had a shorter lifetime than Run. No
 		// turn was dispatched: initialize once with this caller's own context.
 		if !fresh && retryCancelledPrepare && ctx.Err() == nil && (errors.Is(entry.err, context.Canceled) || errors.Is(entry.err, context.DeadlineExceeded)) {
-			return c.acquireServerAttempt(ctx, req, false)
+			return c.acquireServerMode(ctx, req, native, running, false)
 		}
 		return nil, func() {}, entry.err
 	}
@@ -367,18 +421,39 @@ func (c *codex) threadLock(ctx context.Context, id string) (func(), error) {
 }
 
 func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Result, error) {
-	result := harness.Result{}
 	unlock, err := c.threadLock(ctx, req.SessionID)
 	if err != nil {
-		return result, err
+		return harness.Result{}, err
 	}
 	defer unlock()
-	s, release, err := c.acquireServer(ctx, req)
+	result, err := c.runServerAttempt(ctx, req, true)
+	if errors.Is(err, errNativeRetry) && ctx.Err() == nil {
+		if req.OnTiming != nil {
+			req.OnTiming("app_server_cold_fallback")
+		}
+		return c.runServerAttempt(ctx, req, false)
+	}
+	return result, err
+}
+
+func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, native bool) (result harness.Result, runErr error) {
+	s, release, err := c.acquireServerMode(ctx, req, native, true, true)
 	if err != nil {
 		return result, err
 	}
 	defer release()
 	cfg := s.cfg
+	if cfg.nativeEnv && req.OnTiming != nil {
+		req.OnTiming("app_server_native_environment")
+	}
+	taskEnv := currentTaskEnvironment(req)
+	sent := false
+	defer func() {
+		if runErr != nil && cfg.nativeEnv && !sent && ctx.Err() == nil {
+			s.stopAndWait() // release any rollout writer before the cold resume
+			result, runErr = harness.Result{}, errNativeRetry
+		}
+	}()
 	scrub := func(text string) string { return mcp.Redact(text, cfg.secrets) }
 	requestCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -390,7 +465,8 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 	// project-layer precedence. An explicit "none" must remain authoritative.
 	var effective struct {
 		Config struct {
-			Summary *string `json:"model_reasoning_summary"`
+			Summary *string                    `json:"model_reasoning_summary"`
+			MCP     map[string]json.RawMessage `json:"mcp_servers"`
 		} `json:"config"`
 	}
 	if err := s.call(requestCtx, "config/read", map[string]any{"cwd": cfg.dir, "includeLayers": false}, &effective); err != nil {
@@ -403,7 +479,30 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 	if effective.Config.Summary != nil {
 		summary = *effective.Config.Summary
 	}
-	params := map[string]any{"cwd": req.Workdir, "config": map[string]any{"features.concurrent_reasoning_summaries": true}}
+	threadConfig := map[string]any{"features.concurrent_reasoning_summaries": true}
+	if cfg.nativeEnv {
+		threadConfig["shell_environment_policy.set"] = taskEnv
+		// Stdio MCP helpers are launched per loaded thread, not by the tool
+		// shell. Overlay their environment too, without changing credentials.
+		for name, raw := range effective.Config.MCP {
+			var definition struct {
+				Command string `json:"command"`
+			}
+			if json.Unmarshal(raw, &definition) == nil && definition.Command != "" {
+				for k, v := range taskEnv {
+					threadConfig["mcp_servers."+name+".env."+k] = v
+				}
+			}
+		}
+		for _, server := range req.MCP {
+			if server.Definition.Transport != "http" {
+				for k, v := range taskEnv {
+					threadConfig["mcp_servers."+server.Definition.Name+".env."+k] = v
+				}
+			}
+		}
+	}
+	params := map[string]any{"cwd": req.Workdir, "config": threadConfig}
 	if model != "" {
 		params["model"] = model
 	}
@@ -426,8 +525,21 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 		} `json:"thread"`
 		Model string `json:"model"`
 	}
-	// Keep the already loaded thread; resume ignores config overrides, so the
-	// server key must include every setting/environment that could change it.
+	// A loaded resume silently ignores new config. The closed notification is
+	// the barrier: loaded/list can already omit a thread that is still closing.
+	if cfg.nativeEnv && !req.Fork && req.SessionID != "" {
+		if _, loaded := s.loadedThread(req.SessionID); loaded {
+			unloadCtx, stop := context.WithTimeout(requestCtx, serverUnloadTimeout)
+			err = s.unloadThread(unloadCtx, req.SessionID)
+			stop()
+			if err != nil {
+				return result, err
+			}
+			if req.OnTiming != nil {
+				req.OnTiming("app_server_thread_closed")
+			}
+		}
+	}
 	if loadedModel, loaded := s.loadedThread(req.SessionID); !req.Fork && req.SessionID != "" && loaded {
 		thread.Thread.ID = req.SessionID
 		thread.Model = loadedModel
@@ -515,6 +627,7 @@ func (c *codex) runServer(ctx context.Context, req harness.Request) (harness.Res
 	if req.OnTiming != nil {
 		req.OnTiming("app_server_turn_start")
 	}
+	sent = true
 	if err = s.call(requestCtx, "turn/start", turn, &started); err != nil {
 		s.close() // ambiguous acceptance: kill this isolated process, do not replay
 		return result, serverRunError(err, result.SessionID, scrub)
