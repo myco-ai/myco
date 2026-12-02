@@ -1,4 +1,6 @@
 {
+  "Initializing…": "初期化中…",
+  "Connecting tools…": "ツールに接続中…",
   "Near limit": "上限に近づいています",
   "   and %d more busy": "   さらに %d 人が忙しい",
   " · {0}": " · {0}",
@@ -56,6 +58,9 @@
   ". Only its owner can change it.": "。所有者だけがそれを変更できます。",
   ". The project's agents can run commands there now.": "。プロジェクトのエージェントはそこでコマンドを実行できるようになりました。",
   ". Upgrade myco on that computer to change it here.": "。ここで変更するには、そのコンピュータ上の myco をアップグレードします。",
+  "Opening the conversation…": "会話を開いています…",
+  "Restoring the conversation…": "会話を復元しています…",
+  "Waiting for the model’s reply…": "モデルの応答を待っています…",
   "… {0} more lines above": "… 上にさらに {0} 行",
   "… {0} unchanged lines": "… {0} 行が変更されていません",
   "· Last connected to the Hub {0}": "· ハブ {0} に最後に接続しました",

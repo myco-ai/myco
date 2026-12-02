@@ -1,4 +1,6 @@
 {
+  "Initializing…": "Inicializando…",
+  "Connecting tools…": "Conectando herramientas…",
   "Near limit": "Cerca del límite",
   "   and %d more busy": "   y %d más ocupado",
   " · {0}": " · {0}",
@@ -56,6 +58,9 @@
   ". Only its owner can change it.": ". Sólo su propietario puede cambiarlo.",
   ". The project's agents can run commands there now.": ". Los agentes del proyecto pueden ejecutar comandos allí ahora.",
   ". Upgrade myco on that computer to change it here.": ". Actualice myco en esa computadora para cambiarlo aquí.",
+  "Opening the conversation…": "Abriendo la conversación…",
+  "Restoring the conversation…": "Restaurando la conversación…",
+  "Waiting for the model’s reply…": "Esperando la respuesta del modelo…",
   "… {0} more lines above": "… {0} líneas más arriba",
   "… {0} unchanged lines": "… {0} líneas sin cambios",
   "· Last connected to the Hub {0}": "· Última conexión al Hub {0}",

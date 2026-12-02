@@ -1,3 +1,4 @@
+import { TraceView } from "@/app/TraceView";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Cloud, Folder, FolderPlus, Laptop, Plus, Download, X } from "lucide-react";
 import { ApiError, appApi, type LocalSession, type LocalState, type MachineInfo, type SpawnCli } from "@/appapi";
@@ -258,8 +259,9 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
                 <MessageContent body={job.message?.body ?? text.trim()} />
                 <MessageAttachments hubId={hubId} items={job.message?.attachments ?? att.items.filter((a) => a.id).map((a) => ({ file_id: a.id!, name: a.name, size: a.size, sha256: "" }))} />
               </div>
-              {(busy || job.done) && <div className="conv-msg-meta is-shown" role="status">{L("处理中", "Working")}</div>}
+              {(busy || job.done) && !job.message && <div className="conv-msg-meta is-shown" role="status">{L("处理中", "Working")}</div>}
             </div>
+            {job.message && <TraceView key={job.message.id} hubId={hubId} task={job.message} />}
           </div>
         ) : <div className="conv-empty">
           <h3>{L("想让它做什么？", "What should it do?")}</h3>

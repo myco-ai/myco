@@ -1461,6 +1461,33 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
     later(300, () => { if (["queued", "delivered"].includes(preview.status)) Object.assign(preview, { status: "acked", updated_at: iso(0) }); });
     return;
   }
+  const startupPreview = preview?.body?.match(/^(启动阶段演示|Startup phase demo)(?: · (thinking|tool))?$/);
+  if (startupPreview) {
+    const language = startupPreview[1] === "启动阶段演示" ? "zh" : "en";
+    const body = language === "zh" ? "我已看过首页，先调整手机端的导航。" : "I reviewed the home page. I’ll start with the mobile navigation.";
+    const first = startupPreview[2] === "thinking" ? { kind: "delta", stream: "thinking", id: "preview-summary", text: "先核对手机端的导航和布局。" }
+      : startupPreview[2] === "tool" ? { kind: "tool", id: "preview-tool", tool: "Read", input: "index.html" }
+      : { kind: "text", text: body };
+    const steps = [
+      { kind: "status", status: "processing", text: "Processing" },
+      { kind: "status", status: "opening_session", text: "Processing · opening the conversation" },
+      { kind: "status", status: "waiting_for_response", text: "Processing · waiting for the model" },
+      first,
+      { kind: "usage", input_tokens: 90, output_tokens: 20, duration_ms: 10000 },
+    ];
+    preview.trace_pace = 2200;
+    const start = Date.parse(preview.created_at);
+    preview.trace = steps.map((step, i) => ({ ...step, at: new Date(start + (i + 1) * preview.trace_pace).toISOString() }));
+    later(300, () => { if (["queued", "delivered"].includes(preview.status)) Object.assign(preview, { status: "acked", updated_at: iso() }); });
+    later(12000, () => {
+      replyTimers.delete(taskId);
+      if (preview.status !== "acked") return;
+      hub.threads[threadId].push(makeMessage({ thread_id: threadId, from: agent, to: asker, type: "reply", status: "done", reply_to: taskId, body, created_at: iso(), updated_at: iso() }));
+      Object.assign(preview, { status: "done", updated_at: iso() });
+      releaseAfter(hub, threadId, taskId);
+    });
+    return;
+  }
   if (preview && /逐字预览|启动预览|保留任务/.test(preview.body)) {
     const thinking = "先检查消息是否已经接手，再核对正在写出的文字和完整步骤之间的替换。";
     const text = "消息已经接手，正文正在逐字写出。每次收到的新片段会接在原来的文字后面，";

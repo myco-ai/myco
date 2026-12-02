@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Brain, Check, ChevronRight, FileText, Globe, Loader2, Pencil, Search, SquareTerminal, Wrench, X } from "lucide-react";
 import { appApi, isOldHub } from "@/appapi";
 import type { Attachment, Message, TraceEvent, TraceStep } from "@/api";
@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { recall, remember } from "@/lib/memo";
 import { L, locale, E } from "@/lib/i18n";
 import { Elapsed, Mushroom, useVerb, waitingLine } from "@/app/Working";
-import { pausedRun, isChore, runningTasks } from "@/app/run-state";
+import { pausedRun, isChore, runningTasks, startupPhase } from "@/app/run-state";
 import { useReportsOnly } from "@/app/quietRuns";
 import { TranslatableBody } from "@/app/translate";
 import { MessageContent, filesBelow, filesFor } from "@/app/Markdown";
@@ -255,7 +255,20 @@ function useNear(): [(el: Element | null) => void, boolean] {
   return [ref, near];
 }
 
-export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaused, onActivity, onWaiting, from, until, borrow, said, steers, onUsage, answers, canAnswer, onAnswer, others, cli, onStatus, queueText, queueAction, onPlan, activityReports }: {
+function startupLabel(step: TraceStep): string | undefined {
+  switch (step.status) {
+    case "processing": return L("处理中…", "Working…");
+    case "connecting": return L("正在连接…", "Connecting…");
+    case "initializing": return L("正在初始化…", "Initializing…");
+    case "opening_session": return L("正在打开会话…", "Opening the conversation…");
+    case "resuming_session": return L("正在恢复会话…", "Restoring the conversation…");
+    case "connecting_tools": return L("正在连接工具…", "Connecting tools…");
+    case "waiting_for_response": return L("正在等待模型回复…", "Waiting for the model’s reply…");
+    default: return step.text?.split(/\r?\n/, 1)[0].trim() || undefined;
+  }
+}
+
+export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaused, onActivity, onWaiting, onStartup, from, until, borrow, said, steers, onUsage, answers, canAnswer, onAnswer, others, cli, onStatus, queueText, queueAction, onPlan, activityReports }: {
   hubId: string; task: Message; onGrow?: () => void;
   /** told the plan this run is working through (and when it was written),
    *  for the bar at the top of the chat (PlanBar); null when it has none */
@@ -300,6 +313,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
   /** What the run waits for (its helpers, background commands), said in a
    *  line, or undefined: for the working line at the foot of the chat. */
   onWaiting?: (taskId: string, line: string | undefined) => void;
+  onStartup?: (taskId: string, line: string | undefined) => void;
   /** your next message: steps after it show under that one, not here */
   until?: string;
   /** shown under something you added later (drawn where it was sent): only
@@ -518,6 +532,20 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
   const moving = running && !quiet && !paused;
   // At work, with its loading here (not at the foot of the chat).
   const movingHere = moving && !footed;
+  // Only this task's trace can describe its startup. A conversation can
+  // also show older tasks' steps here, but their phases never carry over.
+  const phase = useMemo(() => rawEvents && startupPhase(rawEvents), [rawEvents]);
+  const phaseLabel = moving && !asking && !queueText && !gone
+    && (traceStatus || task.status) === "acked" && phase
+    && (!phase.at || msOf(phase.at) >= msOf(task.updated_at))
+    && (!from || msOf(phase.at) >= msOf(from))
+    ? startupLabel(phase.data) : undefined;
+  const footStartup = footed ? phaseLabel : undefined;
+  useLayoutEffect(() => {
+    if (!onStartup || !footStartup) return;
+    onStartup(task.id, footStartup);
+    return () => onStartup(task.id, undefined);
+  }, [onStartup, task.id, footStartup]);
   // A finished run's time, tokens and cost go with its answer.
   useEffect(() => {
     if (!onUsage || running || !ownEvents) return;
@@ -573,7 +601,9 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
     <div className="trace is-live">
       <div className="trace-head trace-wait">
         <Mushroom />
-        <span key={waiting || verb} className="trace-title is-shimmer is-verb" data-testid={waiting ? "run-waiting" : undefined}>{starting ? startup : waiting || verb}</span>
+        {phaseLabel
+          ? <span className="trace-title" role="status" data-testid="run-startup">{phaseLabel}</span>
+          : <span key={waiting || verb} className="trace-title is-shimmer is-verb" data-testid={waiting ? "run-waiting" : undefined}>{starting ? startup : waiting || verb}</span>}
         <Elapsed since={turnSince} className="trace-usage" />
       </div>
     </div>
@@ -589,7 +619,9 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
   // While it works, what it is writing now shows at once (it may be the
   // start of the answer); once the answer is in, it is the message.
   // (Not while messages sit under this run: its answer comes down there.)
-  const writing = running && !asking && !footed && !onlyReports && end < rows.length && (steps > 0 || drafted.has(task.id));
+  const reportedStartup = rawEvents?.some((event) => event.data.kind === "status");
+  const writing = running && !asking && !footed && !onlyReports && end < rows.length
+    && (steps > 0 || drafted.has(task.id) || reportedStartup);
   if (writing) {
     end = rows.length;
     drafted.add(task.id);
@@ -818,7 +850,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
             </button>
           )}
           {after.map((seg, i) => (!keep || keep.has(i)) && renderSeg(seg, i === after.length - 1))}
-          {movingHere && !asking && endsWithSay && (
+          {phaseLabel ? atWork : movingHere && !asking && endsWithSay && (
             <div className="trace-head trace-wait">
               <Mushroom />
               <span key={waiting || verb} className="trace-title is-shimmer is-verb">{waiting || verb}</span>
@@ -827,6 +859,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
           )}
         </>
       )}
+      {!open && phaseLabel && atWork}
       {usageText && !onUsage && <div className="trace-foot">{usageText}</div>}
     </div>
   );

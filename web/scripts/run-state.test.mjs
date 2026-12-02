@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const built = await build({ entryPoints: [new URL("../src/app/run-state.ts", import.meta.url).pathname], bundle: true, write: false, format: "esm" });
-const { pausedRun, currentWorkStatus, runningTasks } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+const { pausedRun, currentWorkStatus, runningTasks, startupPhase } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
 const now = Date.UTC(2026, 10, 29);
 const iso = (age) => new Date(now - age).toISOString();
 const task = { id: "task", status: "acked", created_at: iso(300_000), updated_at: iso(300_000) };
@@ -51,4 +51,27 @@ const helpers = [
 assert.deepEqual(runningTasks(helpers), [{ id: "a", what: "service", helper: true }, { id: "b", what: "dev server", helper: false }]);
 assert.equal(pausedRun([...helpers, event("usage", 20_000)], task, [], now), false, "waiting on helpers is at work");
 assert.equal(pausedRun([...helpers, taskStep(25_000, { id: "a", status: "failed" }), taskStep(25_000, { id: "b", status: "stopped" }), event("usage", 20_000)], task, [], now), true, "helpers ended");
+const phase = (status, text) => ({ data: { kind: "status", status, text } });
+const processing = phase("processing");
+const waiting = phase("waiting_for_response");
+const future = phase("future_phase", "Working on a future phase");
+assert.equal(startupPhase([processing, waiting, future]), future, "latest phase with fallback");
+assert.equal(startupPhase([processing, { data: { kind: "delta", stream: "thinking", id: "summary", text: "" } }]), processing);
+for (const step of [
+  { kind: "text", text: "First words" },
+  { kind: "thinking", text: "Reasoning summary" },
+  { kind: "delta", stream: "thinking", id: "summary", text: "First reasoning" },
+  { kind: "delta", stream: "text", id: "answer", text: "First words" },
+  { kind: "tool" },
+  { kind: "tool_result" },
+  { kind: "turn_end" },
+  { kind: "usage" },
+  { kind: "error" },
+]) {
+  const events = [processing, { data: step }, waiting];
+  assert.equal(startupPhase(events), undefined, step.kind + " clears and late phases stay hidden");
+  assert.equal(startupPhase([...events, processing, waiting]), waiting, "a new invocation has its own phase");
+}
+assert.equal(startupPhase([]), undefined, "another task cannot inherit a phase");
+assert.equal(pausedRun([event("turn_end", 30_000), { ...processing, at: iso(1_000) }], task, [], now), false);
 console.log("Run lifecycle and caption freshness regressions passed");

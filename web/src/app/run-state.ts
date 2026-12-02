@@ -1,4 +1,4 @@
-import type { Agent, Message, TraceEvent } from "@/api";
+import type { Agent, Message, TraceEvent, TraceStep } from "@/api";
 
 /** A run that just ended (usage, turn_end) on a task still open: its
  *  answer is usually a second or two behind (the runner sends it after the
@@ -26,7 +26,7 @@ export function pausedRun(events: TraceEvent[], task: Message, reports: Message[
   let end = -1;
   for (let k = events.length - 1; k >= 0; k--) if (events[k].data.kind === "turn_end") { end = k; break; }
   if (end >= 0 && lastAt(report?.created_at) <= lastAt(events[end].at)
-    && !events.slice(end + 1).some((e) => e.data.kind === "tool" && !isChore(e.data.input))) return now - lastAt(events[end].at) > ANSWER_ON_ITS_WAY_MS;
+    && !events.slice(end + 1).some((e) => (e.data.kind === "tool" && !isChore(e.data.input)) || (e.data.kind === "status" && e.data.status === "processing"))) return now - lastAt(events[end].at) > ANSWER_ON_ITS_WAY_MS;
   // Set aside (held): waiting, until a step after it was held does some
   // work. What it says it waits for (a progress), the work it hands out,
   // the hold itself: none of these (an agent holds, then says so).
@@ -35,6 +35,32 @@ export function pausedRun(events: TraceEvent[], task: Message, reports: Message[
     return !events.some((e) => lastAt(e.at) > heldAt && e.data.kind === "tool" && !isWaitStep(e.data.input));
   }
   return false;
+}
+
+/** The runner opens each invocation with processing. Prepare can report
+ * phases before connecting, so connecting alone does not reset output. */
+export function startupPhase(events: TraceEvent[]): TraceEvent | undefined {
+  let phase: TraceEvent | undefined;
+  let pastStartup = false;
+  for (const event of events) {
+    const step = event.data;
+    if (step.kind === "status" && step.status === "processing") {
+      pastStartup = false;
+      phase = event;
+    } else if (step.kind === "turn_end" || step.kind === "usage" || step.kind === "error" || hasRunContent(step)) {
+      pastStartup = true;
+      phase = undefined;
+    } else if (!pastStartup && step.kind === "status" && step.status) {
+      phase = event;
+    }
+  }
+  return phase;
+}
+
+function hasRunContent(step: TraceStep): boolean {
+  return step.kind === "tool" || step.kind === "tool_result"
+    || ((step.kind === "text" || step.kind === "thinking") && !!step.text?.trim())
+    || (step.kind === "delta" && !!step.id && (step.stream === "text" || step.stream === "thinking") && !!step.text?.trim());
 }
 
 /** A background task an agent started (a helper agent, a command left

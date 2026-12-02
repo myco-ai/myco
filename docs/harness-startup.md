@@ -35,9 +35,8 @@ continue to apply.
 
 ## Client integration
 
-The current desktop trace view already renders reasoning-summary deltas, but
-does not yet render `status` events. A client can localize `data.status`, using
-`data.text` as a fallback. Show only the latest phase for the active invocation
+The desktop trace view localizes `data.status`, using `data.text` as a fallback.
+Reasoning-summary deltas continue to render as thinking. Show only the latest phase for the active invocation
 until the first text, thinking or tool content appears. Clear it on completion,
 failure, cancellation or a change of task/invocation; do not recover a startup
 label from an older run. Present it as already processing, rather than implying

@@ -3664,6 +3664,66 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    await step("单聊 · 启动阶段随首个内容清除", async () => {
+      await sidebar(page, true);
+      await clickVisible(page, page.locator(".sp-nav-chat-add"));
+      if (narrow) await sidebar(page, false);
+      const draft = page.getByTestId("draft-conversation");
+      await clickVisible(page, draft.getByTestId("draft-cli"));
+      await clickVisible(page, draft.getByRole("menuitemradio", { name: /^Codex/ }));
+      // Hold only the registration read. Spawn, message send, and trace all
+      // go to the mock Hub, so the first trace must also work in the draft.
+      const overview = "**/app/overview**";
+      const beforeSpawn = await (await fetch(`http://${HOST}:${mockPort()}/app/overview`)).json();
+      const holdRegistration = async (route) => route.fulfill({ json: beforeSpawn });
+      await page.route(overview, holdRegistration);
+      const phase = page.getByTestId("run-startup");
+      try {
+        const input = draft.locator(".conv-compose-input");
+        await input.fill("启动阶段演示");
+        await input.press("Enter");
+        await draft.getByTestId("run-startup").getByText("正在打开会话…", { exact: true }).waitFor({ timeout: 20_000 });
+        await shot(page, size, scheme, "startup-phase-zh");
+      } finally {
+        await page.unroute(overview, holdRegistration);
+      }
+      await draft.waitFor({ state: "detached", timeout: 15_000 });
+      const chat = page.locator(".conv-detail").last();
+      await chat.locator(".trace-say").getByText("我已看过首页，先调整手机端的导航。", { exact: true }).waitFor({ timeout: 10_000 });
+      if (await phase.count()) throw new Error("正文出现时应清除阶段");
+      await shot(page, size, scheme, "startup-first-text-zh");
+      await noRound(page);
+
+      const box = chat.locator(".conv-compose-input");
+      await box.fill("启动阶段演示 · thinking");
+      await box.press("Enter");
+      await phase.getByText("正在等待模型回复…", { exact: true }).waitFor({ timeout: 15_000 });
+      if (await phase.count() !== 1) throw new Error("每轮只显示一条启动阶段");
+      const thinking = chat.locator(".trace-group.is-live", { hasText: "正在想…" }).last();
+      await thinking.waitFor({ timeout: 12_000 });
+      if (await phase.count()) throw new Error("推理摘要出现时应清除阶段");
+      await thinking.locator("button.trace-head").click();
+      await thinking.locator(".trace-row.is-thinking").getByText("先核对手机端的导航和布局。").waitFor({ timeout: 3000 });
+      await noRound(page);
+
+      await box.fill("启动阶段演示 · tool");
+      await box.press("Enter");
+      await phase.getByText("正在等待模型回复…", { exact: true }).waitFor({ timeout: 15_000 });
+      await phase.waitFor({ state: "detached", timeout: 12_000 });
+      await chat.locator(".trace-group.is-live").getByText("读取 index.html", { exact: true }).waitFor({ timeout: 8000 });
+      await noRound(page);
+
+      const prompt = "启动阶段演示 · thinking";
+      await box.fill(prompt);
+      await box.press("Enter");
+      await phase.waitFor({ timeout: 15_000 });
+      const taskId = await chat.locator(".conv-msg.is-me", { hasText: prompt }).last().getAttribute("data-msg");
+      const stopped = await fetch(`http://${HOST}:${mockPort()}/app/hubs/hub_studio/messages/${taskId}/stop`, { method: "POST" });
+      if (!stopped.ok) throw new Error(`停止阶段演示失败：HTTP ${stopped.status}`);
+      await phase.waitFor({ state: "detached", timeout: 10_000 });
+      await noRound(page);
+    });
+
     await step("单聊 · 首字计时不含内容", async () => {
       await openMember(page, narrow, "聊天", "MCP Claude");
       await noRound(page);

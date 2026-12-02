@@ -165,27 +165,28 @@ export function Elapsed({ since, className }: { since: string; className?: strin
   return <span className={className}>{elapsed(now - start)}</span>;
 }
 
-export function WorkingLine({ name, since, status, side, behind = 0 }: {
+export function WorkingLine({ name, since, status, startup, side, behind = 0 }: {
   /** who is working */
   name: string;
   /** when it took the task (for the clock) */
   since: string;
   /** what the node says it is doing, when it says */
   status?: string;
+  startup?: string;
   /** the side of the conversation its messages are on */
   side: "left" | "right";
   /** more tasks for it waiting behind this one */
   behind?: number;
 }) {
-  const verb = useVerb(!status);
-  const text = status || verb;
+  const verb = useVerb(!status && !startup);
+  const text = startup || status || verb;
   return (
     <div className={cn("work-line", side === "right" && "is-right")} role="status" aria-live="off">
       <Mushroom />
       <div className="work-text">
         <span className="work-name">{name}</span>
         {/* keyed, so a new verb fades in */}
-        <span key={text} className="work-verb" title={status || undefined}>{text}</span>
+        <span key={text} className="work-verb" title={startup || status} data-testid={startup ? "run-startup" : undefined}>{text}</span>
         <Elapsed since={since} className="work-time" />
         {behind > 0 && <span className="work-time">{L(E`后面还有 ${behind} 个任务`, E`${behind} more queued`)}</span>}
       </div>
