@@ -18,7 +18,10 @@ import { cn, timeAgo } from "@/lib/utils";
  * what they give it).
  */
 
-export type HandoffState = "queued" | "working" | "waiting" | "stale" | "done" | "failed" | "note";
+// A note (not work: a supplement, a heads-up) has no work state: it is
+// "sent" once delivered, "answered" once the other side said something
+// back, "queued" until then.
+export type HandoffState = "queued" | "working" | "waiting" | "stale" | "done" | "failed" | "sent" | "answered";
 
 export type Handoff = {
   /** the first message of the exchange (its key, and where it opens) */
@@ -42,8 +45,12 @@ export type Handoff = {
 
 const firstLine = (s: string) => (s || "").replace(/\r/g, "").split("\n").map((x) => x.trim()).find(Boolean) || "";
 
+/** Where a note stands: not yet delivered, delivered, answered. */
+const noteState = (m: Message, answered: boolean): HandoffState =>
+  answered ? "answered" : m.status === "queued" || m.status === "pending" ? "queued" : "sent";
+
 const stateOf = (task?: Message): HandoffState => {
-  if (!task) return "note";
+  if (!task) return "sent";
   switch (task.status) {
     case "done": return "done";
     case "failed": return "failed";
@@ -83,7 +90,7 @@ export function handoffsFrom(messages: Message[], self: string): Handoff[] {
         card = {
           id: m.id, at: m.created_at, updated: m.updated_at || m.created_at,
           dir: m.from === self ? "out" : "in", other, task: isTask,
-          text: firstLine(m.body), state: isTask ? stateOf(m) : "note",
+          text: firstLine(m.body), state: isTask ? stateOf(m) : noteState(m, false),
           from: m.from, taskId: isTask ? m.id : undefined,
         };
         cards.push(card);
@@ -92,7 +99,10 @@ export function handoffsFrom(messages: Message[], self: string): Handoff[] {
       // What came back: the answer to the task, or a note from the other side.
       const back = m.from !== card.from;
       if (m.type === "event" && (!m.reply_to || m.reply_to === card.taskId)) card.state = "failed";
-      else if (back && (m.type === "reply" || m.type === "note")) card.result = firstLine(m.body) || card.result;
+      else if (back && (m.type === "reply" || m.type === "note")) {
+        card.result = firstLine(m.body) || card.result;
+        if (!card.task) card.state = "answered";
+      }
       if (m.updated_at && m.updated_at > card.updated) card.updated = m.updated_at;
       else if (m.created_at > card.updated) card.updated = m.created_at;
     }
@@ -122,7 +132,7 @@ export function handoffsOfHome(items: RecentItem[], coordinator: string, isYou: 
       id: m.id, at: m.created_at, updated: it.updated_at,
       dir, other: dir === "out" ? m.to : m.from, task: isTask,
       text: firstLine(m.body),
-      state: !isTask ? "note" : it.state === "done" ? "done" : it.state === "failed" ? "failed"
+      state: !isTask ? noteState(m, !!back) : it.state === "done" ? "done" : it.state === "failed" ? "failed"
         : it.state === "working" ? (stateOf(m) === "waiting" ? "waiting" : "working") : it.state === "queued" ? "queued" : stateOf(m),
       result: back ? firstLine(back.body) : undefined,
     });
@@ -132,7 +142,8 @@ export function handoffsOfHome(items: RecentItem[], coordinator: string, isYou: 
 
 function stateWord(h: Handoff): string {
   switch (h.state) {
-    case "note": return L("备注", "Note");
+    case "sent": return L("已送达", "Delivered");
+    case "answered": return L("已回复", "Replied");
     case "queued": return L("排队中", "Queued");
     case "working": return L("在做", "Working");
     // it set the task aside: asked something, or waits on others
@@ -162,7 +173,7 @@ export function HandoffCard({ h, row, name, now, onOpen }: {
     ? <span className="handoff-label">{h.task ? L("派给", "To") : L("发给", "To")}</span>
     : <span className="handoff-label">{h.task ? L("派来", "From") : L("发来", "From")}</span>;
   return (
-    <button type="button" className={cn("handoff", `is-${h.dir}`, (h.state === "done" || h.state === "note") && "is-settled")} data-handoff={h.id} onClick={onOpen}
+    <button type="button" className={cn("handoff", `is-${h.dir}`, (h.state === "done" || h.state === "sent" || h.state === "answered") && "is-settled")} data-handoff={h.id} onClick={onOpen}
       title={L("看它们之间的完整往来", "See their whole exchange")}>
       <span className="handoff-line">
         {h.dir === "out" ? <>{label}{who}</> : <>{who}{label}</>}

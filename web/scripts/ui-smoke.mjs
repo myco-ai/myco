@@ -2200,6 +2200,10 @@ async function runMatrix(browser, size, scheme) {
       await note.waitFor({ timeout: 20_000 });
       const line = compactText(await note.innerText());
       if (!line.startsWith("发给")) throw new Error(`它发给别人的应写「发给 X」，实际是「${line}」`);
+      // A note has no work state: it says whether it got there and was
+      // answered, not a bare 备注.
+      const pill = compactText(await note.locator(".handoff-state").innerText());
+      if (!/^(排队中|已送达|已回复)$/.test(pill)) throw new Error(`发给别人的备注应写「已送达」「已回复」或「排队中」，实际是「${pill}」`);
       await right.locator(".handoff.is-in", { hasText: "升级注意事项" }).waitFor({ timeout: 10_000 });
       if (await right.locator(".conv-msg", { hasText: "先别让 release 装" }).count()) throw new Error("成员之间的往来不该画成你对话里的气泡");
       if (await right.locator(".conv-msg", { hasText: "升级注意事项" }).count()) throw new Error("别人派给它的活不该画成你对话里的气泡");

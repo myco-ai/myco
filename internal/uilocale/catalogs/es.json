@@ -3728,5 +3728,7 @@
   "Waiting for a background command": "Esperando un comando en segundo plano",
   "Waiting for a background command: {0}": "Esperando un comando en segundo plano: {0}",
   "Waiting for a helper": "Esperando a un ayudante",
-  "Waiting for a helper: {0}": "Esperando a un ayudante: {0}"
+  "Waiting for a helper: {0}": "Esperando a un ayudante: {0}",
+  "Delivered": "Entregado",
+  "Replied": "Respondido"
 }

@@ -3728,5 +3728,7 @@
   "Waiting for a background command": "バックグラウンドコマンドの完了待ち",
   "Waiting for a background command: {0}": "バックグラウンドコマンドの完了待ち：{0}",
   "Waiting for a helper": "ヘルパーの完了待ち",
-  "Waiting for a helper: {0}": "ヘルパーの完了待ち：{0}"
+  "Waiting for a helper: {0}": "ヘルパーの完了待ち：{0}",
+  "Delivered": "届きました",
+  "Replied": "返信あり"
 }

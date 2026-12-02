@@ -3728,5 +3728,7 @@
   "Waiting for a background command": "백그라운드 명령이 끝나길 기다리는 중",
   "Waiting for a background command: {0}": "백그라운드 명령이 끝나길 기다리는 중: {0}",
   "Waiting for a helper": "도우미가 끝나길 기다리는 중",
-  "Waiting for a helper: {0}": "도우미가 끝나길 기다리는 중: {0}"
+  "Waiting for a helper: {0}": "도우미가 끝나길 기다리는 중: {0}",
+  "Delivered": "전달됨",
+  "Replied": "답장함"
 }
