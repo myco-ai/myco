@@ -46,6 +46,7 @@ import { DictateButton } from "@/app/Dictate";
 import { startCall, takePendingCall, useVoiceCall, useVoiceReady, VoiceBar, VoiceMark, viaVoice } from "@/app/VoiceBar";
 import { ChatSearch, markActivePane, ownsFind, type SearchItem } from "@/app/ChatSearch";
 import { TranslatableBody, TranslateToggle } from "@/app/translate";
+import { useSlashMenu, type SlashCommand } from "@/app/slashMenu";
 import { takePendingFind } from "@/app/CommandPalette";
 import { setHidden, useHidden } from "@/app/hidden";
 import { noteChat } from "@/app/recentChats";
@@ -1833,6 +1834,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // "/" commands (slashMenu): their menu has the keys while it is open.
+    if (slash.onKeyDown(e)) return;
     // Tab takes what the agent offered you to say next.
     if (e.key === "Tab" && !e.shiftKey && !e.nativeEvent.isComposing && suggestion && !draft) {
       e.preventDefault();
@@ -2719,6 +2722,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ...(hoEntry.show ? [{ label: hoEntry.why ? L("换一个来接着做（现在不行）", "Hand over (not now)") : L("换一个来接着做", "Hand over to another session"), icon: ArrowRightLeft, disabled: !!hoEntry.why, onSelect: () => openHandover({ hubId: target.hubId, name: target.agent }) }] : []),
     ...(!observed && (shown?.length || 0) > 0 ? [{ label: L("导出这段对话", "Export this conversation"), icon: Download, onSelect: () => setExporting(true) }] : []),
   ].filter((it, i, all) => it !== "sep" || i < all.length - 1);
+  // "/" in the box: setting a goal and exporting first, then the rest of
+  // the ⋯ menu's things, and stopping what it is doing.
+  const slashCommands: SlashCommand[] = termMode || shellMode || observed ? [] : [
+    ...(goals.supported && !goals.current && agent && agentKind(agent) === "agent"
+      ? [{ key: "goal", label: L("设定目标", "Set a goal"), hint: L("按时叫醒它推进", "woken to push it"), icon: Target, aliases: ["mubiao", "目标"], run: () => setGoalOpen(true) }] : []),
+    ...((shown?.length || 0) > 0 ? [{ key: "export", label: L("导出这段对话", "Export this conversation"), icon: Download, aliases: ["daochu", "导出"], run: () => setExporting(true) }] : []),
+    { key: "find", label: L("在这段对话里找", "Find in this chat"), hint: `${mod}F`, icon: Search, aliases: ["search", "sousuo", "zhao", "找"], run: () => setSearching(true) },
+    { key: "files", label: L("文件和应用", "Files and apps"), icon: Images, aliases: ["wenjian", "apps", "文件"], run: () => setFilesOpen(true) },
+    ...(pins ? [{ key: "pin", label: L("置顶一个网址", "Pin an address"), icon: PinIcon, aliases: ["zhiding", "置顶"], run: () => setPinAdding(true) }] : []),
+    ...(hoEntry.show && !hoEntry.why ? [{ key: "handover", label: L("换一个来接着做", "Hand over to another session"), icon: ArrowRightLeft, aliases: ["jieli", "交接"], run: () => openHandover({ hubId: target.hubId, name: target.agent }) }] : []),
+    { key: "focus", label: L("专注模式", "Focus mode"), hint: focusKey(), icon: FocusIcon, aliases: ["zhuanzhu", "专注"], run: () => toggleFocus(rootRef.current) },
+    { key: "background", label: L("聊天背景", "Chat background"), icon: Paintbrush, aliases: ["bg", "beijing", "背景"], run: () => setBgOpen(true) },
+    // (last: "/" then Enter must not stop it by accident)
+    ...(openTask ? [{ key: "stop", label: L("停止当前任务", "Stop the current task"), icon: Square, aliases: ["tingzhi", "停止"], run: () => { void stop(openTask); } }] : []),
+  ];
+  const slash = useSlashMenu(slashCommands, draft, () => { writeDraft(""); chatHistory.reset(); });
   // A project's home shows this chat's ⋯ menu in its own header.
   if (moreRef) moreRef.current = (anchor: HTMLElement) => headMenu.openUnder(anchor, headMore);
   // Everything sent in the chat so far (what is loaded), for 文件和应用:
@@ -3184,11 +3203,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           </div>
         )}
         <div className="conv-compose-box" onClick={() => inputRef.current?.focus()} {...dropFiles(att.add)}>
+          {slash.menu}
           <AttachList items={att.items} onRemove={att.remove} />
           <textarea
             ref={inputRef}
             className="conv-compose-input"
             value={draft}
+            aria-expanded={slash.open || undefined}
             onChange={(e) => { writeDraft(e.target.value); chatHistory.reset(); }}
             onPaste={(e) => {
               const files = pastedFiles(e);

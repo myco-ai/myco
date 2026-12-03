@@ -3761,5 +3761,8 @@
   "The original session's folder is missing": "A pasta da sessão original está ausente",
   "Cloud and inbox-only sessions cannot be copied": "Sessões na nuvem ou apenas de caixa de entrada não podem ser copiadas",
   "Done, no reply here": "Feito, sem resposta aqui",
-  "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.": "Marcou como feito sem responder nesta conversa: pode ter respondido em outro lugar ou achado que não precisava. Pergunte de novo se quiser o resultado."
+  "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.": "Marcou como feito sem responder nesta conversa: pode ter respondido em outro lugar ou achado que não precisava. Pergunte de novo se quiser o resultado.",
+  "Commands": "Comandos",
+  "Stop the current task": "Parar a tarefa atual",
+  "woken to push it": "acordado para avançar"
 }

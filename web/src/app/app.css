@@ -11250,3 +11250,36 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .wl-link.is-quiet { font-weight: 400; color: var(--muted); text-decoration: none; }
 .wl-link.is-quiet:hover { color: var(--fg-2); }
 .wl-link:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }
+
+/* "/" commands typed in a chat's box (slashMenu): a menu above the box,
+   as wide as it, the run-pill menus' look. */
+.conv-compose-box { position: relative; }
+.slash-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 41;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--pop-shadow);
+  color: var(--fg);
+  font-size: 13px;
+  cursor: default;
+}
+.slash-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.slash-item.is-active { background: var(--nav-hover); }
+.slash-icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.slash-item.is-active .slash-icon { color: var(--fg-2); }
+.slash-label { flex: none; }
+.slash-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; }
+.slash-key { margin-left: auto; flex: none; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }

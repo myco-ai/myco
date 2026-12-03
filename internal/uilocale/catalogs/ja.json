@@ -3761,5 +3761,8 @@
   "The original session's folder is missing": "元のセッションのフォルダーがありません",
   "Cloud and inbox-only sessions cannot be copied": "クラウドや受信箱のみのセッションは複製できません",
   "Done, no reply here": "完了、ここには返信なし",
-  "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.": "この会話で返信せずに完了にしました。別の場所で答えたか、返信は不要と判断した可能性があります。結果が欲しければもう一度聞いてください。"
+  "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.": "この会話で返信せずに完了にしました。別の場所で答えたか、返信は不要と判断した可能性があります。結果が欲しければもう一度聞いてください。",
+  "Commands": "コマンド",
+  "Stop the current task": "今のタスクを止める",
+  "woken to push it": "定期的に起こして進める"
 }

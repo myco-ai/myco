@@ -9487,6 +9487,68 @@ async function runMatrix(browser, size, scheme) {
       if (narrow) await sidebar(page, false);
     });
 
+    // "/" in the box: a menu of commands above it (the ⋯ menu's things),
+    // narrowed as you type; Enter runs one and the "/…" goes.
+    await step("单聊 · 斜杠命令", async () => {
+      await openMember(page, narrow, "聊天", "Myco (Grok)");
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("");
+      await box.focus();
+      await page.keyboard.type("/");
+      const menu = page.locator("[data-testid=slash-menu]");
+      await menu.waitFor({ timeout: 5_000 });
+      const labels = (await menu.locator(".slash-label").allInnerTexts()).map((t) => t.trim());
+      for (const want of ["导出这段对话", "在这段对话里找", "文件和应用"]) if (!labels.includes(want)) throw new Error(`斜杠菜单应有「${want}」，实际 ${labels.join("、")}`);
+      // (a goal it already has: no 设定目标 for it, as in the ⋯ menu)
+      if (labels.includes("设定目标") === !!(await page.locator(".conv-detail [data-testid=goal-bar], .conv-detail .goal-bar").count())) throw new Error("有目标时斜杠菜单不该再给「设定目标」，没有时应给");
+      const fit = await page.evaluate(() => {
+        const m = document.querySelector("[data-testid=slash-menu]").getBoundingClientRect();
+        const b = document.querySelector(".conv-detail .conv-compose-box").getBoundingClientRect();
+        return { left: Math.round(m.left - b.left), right: Math.round(b.right - m.right), above: Math.round(b.top - m.bottom) };
+      });
+      if (Math.abs(fit.left) > 1 || Math.abs(fit.right) > 1 || fit.above < 2) throw new Error(`斜杠菜单应在输入框正上方、和它一样宽：${JSON.stringify(fit)}`);
+      await settle(page, 150);
+      await shot(page, size, scheme, "chat-slash-menu");
+      // Esc leaves it (the "/" stays); typing on narrows it.
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached", timeout: 3_000 });
+      if ((await box.inputValue()) !== "/") throw new Error("Esc 只关菜单，不该清掉输入");
+      await page.keyboard.type("dao");
+      await menu.waitFor({ timeout: 3_000 });
+      const narrowed = (await menu.locator(".slash-label").allInnerTexts()).map((t) => t.trim());
+      if (narrowed.length !== 1 || narrowed[0] !== "导出这段对话") throw new Error(`「/dao」应只剩导出，实际 ${narrowed.join("、")}`);
+      await page.keyboard.press("Enter");
+      const dlg = page.locator("[data-testid=export-chat]");
+      await dlg.waitFor({ timeout: 10_000 });
+      if ((await box.inputValue()) !== "") throw new Error("执行命令后输入框里的「/…」应清掉");
+      await page.keyboard.press("Escape");
+      await dlg.waitFor({ state: "detached", timeout: 5_000 });
+      // The goal, in a chat with none yet.
+      let goalChat = "";
+      for (const name of ["MCP Claude", "临时 Codex", "legacy-codex", "Review (Codex 云端)"]) {
+        try { await openMember(page, narrow, "聊天", name); } catch { continue; }
+        await box.fill("/mubiao");
+        if (await menu.count()) { goalChat = name; break; }
+        await box.fill("");
+      }
+      if (!goalChat) throw new Error("应有一个没设目标的会话能用「/mubiao」设定目标");
+      await box.fill("");
+      await box.focus();
+      await page.keyboard.type("/mubiao");
+      await menu.waitFor({ timeout: 3_000 });
+      await page.keyboard.press("Enter");
+      const goal = page.locator(".goal-dialog");
+      await goal.waitFor({ timeout: 5_000 });
+      await page.keyboard.press("Escape");
+      await goal.waitFor({ state: "detached", timeout: 5_000 });
+      // Nothing matching: no menu, the text is a message as typed.
+      await box.focus();
+      await page.keyboard.type("/xyz");
+      await page.waitForTimeout(200);
+      if (await menu.count()) throw new Error("没有匹配的命令时不该出菜单");
+      await box.fill("");
+    });
+
     // A conversation is exported from its header: Markdown for people or
     // JSON Lines for programs, saved to Downloads.
     await step("单聊 · 导出对话", async () => {
