@@ -56,7 +56,11 @@ func (s *WorkflowService) RetryWithOptions(ctx context.Context, c Caller, id, fr
 		scope := f.def.RetryScope(from)
 		latest := map[string]*domain.RunStep{}
 		for _, st := range f.steps {
-			latest[st.StepID] = st
+			// Persisted rows are ordered by wall time, which can move back.
+			// The engine's monotonic attempt number defines "latest".
+			if previous := latest[st.StepID]; previous == nil || st.Attempt >= previous.Attempt {
+				latest[st.StepID] = st
+			}
 		}
 		// Definition order makes both the dispatch and the result deterministic.
 		for _, def := range f.def.Steps {

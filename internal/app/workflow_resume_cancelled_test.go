@@ -3,6 +3,7 @@ package app_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/myco-ai/myco/internal/app"
 	"github.com/myco-ai/myco/internal/domain"
@@ -212,6 +213,8 @@ func TestWorkflowRetryResumeCancelledUsesLatestAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.svc.Tick(e.ctx)
+	// Attempt order must remain authoritative across a wall-clock adjustment.
+	e.clock.t = e.clock.t.Add(-time.Second)
 	if _, err := e.svc.Retry(e.ctx, e.alice, run.ID, "notes"); err != nil {
 		t.Fatal(err)
 	}
