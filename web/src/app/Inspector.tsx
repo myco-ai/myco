@@ -1,3 +1,4 @@
+import { AgentWakes, WakePolicy } from "@/app/Wakes";
 import { forkEntry } from "@/app/Fork";
 import type { SpawnCli } from "@/appapi";
 import { senderEdit, removedSenders } from "@/lib/allow-from";
@@ -1277,6 +1278,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
                 </div>
               )}
               {row_recv}
+              {kind === "agent" && mayManage && <WakePolicy hubId={row.hub.id} agent={ag.name} />}
               {row_cli}
               <RunRows row={row} now={now} mayManage={mayManage} onRefresh={onRefresh} />
               {kind === "agent" && !isCloud(ag) && ["claude", "codex"].includes(rt?.cli || ag.binding.harness || "") && <ProviderRow row={row} onRefresh={onRefresh} />}
@@ -1300,6 +1302,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
               <RunRows row={row} now={now} mayManage={mayManage} onRefresh={onRefresh} part="settings" />
               {kind === "agent" && !isCloud(ag) && ["claude", "codex"].includes(rt?.cli || ag.binding.harness || "") && <ProviderRow row={row} onRefresh={onRefresh} />}
               {row_recv}
+              {kind === "agent" && mayManage && <WakePolicy hubId={row.hub.id} agent={ag.name} />}
             </div>
           </section>
           {hasQuota && (
@@ -1335,6 +1338,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
   };
   const sec_current = (
         <>
+          {kind === "agent" && <AgentWakes hubId={row.hub.id} agent={ag.name} />}
           <section className="app-group">
             <div className="app-group-title" id="agent-current-work"><span className="name">{L("当前工作", "Current work")}</span></div>
             <div className="app-list">

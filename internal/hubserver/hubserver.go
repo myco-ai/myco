@@ -360,6 +360,8 @@ func Build(o Options) (*Hub, error) {
 	srv.SetWatches(watches)
 	goals := app.NewGoalService(sqlite.NewGoalRepo(db), agentsRepo, messages, projectSvc, audit, bus, ids, clock)
 	srv.SetGoals(goals)
+	wakes := app.NewWakeService(automations, agentsRepo, sqlite.NewSettingRepo(db), sqlite.NewMemberRepo(db), superagents, projectSvc, machineSvc, bus)
+	srv.SetWakes(wakes)
 	var connect *app.ConnectService
 	if o.ConnectProvider != nil && o.PathPrefix == "" {
 		var err error
@@ -397,6 +399,7 @@ func Build(o Options) (*Hub, error) {
 		return only
 	}
 	notices := app.NewNoticeService(sqlite.NewNoticeRepo(db), sqlite.NewSettingRepo(db), notify.NewMemory(), ids, clock, o.Log)
+	notices.AddSource(wakes)
 	notices.AddSource(app.MessageNotices{Person: person})
 	notices.AddSource(app.ApprovalNotices{})
 	notices.AddSource(app.WorkflowNotices{Runs: workflowRepo, Person: person})

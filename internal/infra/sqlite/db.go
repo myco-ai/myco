@@ -569,7 +569,7 @@ func open(path string, t *Timing) (*sql.DB, error) {
 			// Send-backs, the tasks sent, and what they cost (v0.21.1).
 			{"bounces", "INTEGER NOT NULL DEFAULT 0"}, {"tasks", "TEXT NOT NULL DEFAULT ''"}, {"usage", "TEXT NOT NULL DEFAULT ''"}},
 		// A workflow an automation starts, and the run's inputs (v0.21).
-		"automations": {{"project_scoped", "INTEGER NOT NULL DEFAULT 0"}, {"starts_at", "INTEGER NOT NULL DEFAULT 0"}, {"ends_at", "INTEGER NOT NULL DEFAULT 0"}, {"once_only", "INTEGER NOT NULL DEFAULT 0"}, {"disabled_reason", "TEXT NOT NULL DEFAULT ''"}, {"created_by", "TEXT NOT NULL DEFAULT ''"}, {"approved_by", "TEXT NOT NULL DEFAULT ''"}, {"workflow", "TEXT NOT NULL DEFAULT ''"}, {"inputs", "TEXT NOT NULL DEFAULT ''"}},
+		"automations": {{"kind", "TEXT NOT NULL DEFAULT ''"}, {"project_scoped", "INTEGER NOT NULL DEFAULT 0"}, {"starts_at", "INTEGER NOT NULL DEFAULT 0"}, {"ends_at", "INTEGER NOT NULL DEFAULT 0"}, {"once_only", "INTEGER NOT NULL DEFAULT 0"}, {"disabled_reason", "TEXT NOT NULL DEFAULT ''"}, {"created_by", "TEXT NOT NULL DEFAULT ''"}, {"approved_by", "TEXT NOT NULL DEFAULT ''"}, {"workflow", "TEXT NOT NULL DEFAULT ''"}, {"inputs", "TEXT NOT NULL DEFAULT ''"}},
 	} {
 		if err := addColumns(db, table, cols); err != nil {
 			db.Close()

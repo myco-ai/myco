@@ -4475,7 +4475,7 @@ const server = http.createServer(async (req, res) => {
         const byPair = new Map();
         for (const it of items) {
           if (it.kind !== "thread") { byPair.set(`${it.other}|${it.node}`, it); continue; }
-          const [x, y] = it.participants;
+          const [x, y = x] = it.participants;
           const con = [x, y].find((n) => n.startsWith("@console:"));
           const other = con || (x < y ? x : y), node = other === x ? y : x;
           const key = [other, node].sort().join("|");
@@ -4868,6 +4868,34 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { messages: changed, since });
       }
       return send(res, 200, { messages: hub.threads[parts[4]] || [] });
+    }
+
+    // Agent self wakeups: isolated per mock Hub, resettable by the UI checks.
+    if (parts[3] === "wakes") {
+      if (process.env.MOCK_OLD_HUB) return fail(res, 404, "unsupported", "This Hub does not support wakeups");
+      if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub unavailable");
+      hub.wakes ||= []; hub.wakePolicies ||= {};
+      const agent = url.searchParams.get("agent") || "legacy-codex";
+      if (parts[4] === "policy") {
+        if (method === "PATCH") { const b = await readBody(req); hub.wakePolicies[agent] = b.policy; }
+        return send(res, 200, { policy: hub.wakePolicies[agent] || "allow" });
+      }
+      if (parts.length === 4 && method === "GET") return send(res, 200, { wakes: hub.wakes.filter(w => w.agent === agent) });
+      if (parts.length === 4 && method === "POST") {
+        const b = await readBody(req); const w = { ...b, id: "wak_" + Date.now(), agent, enabled: true, busy: "skip", next_run_at: b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
+        hub.wakes.push(w); return send(res, 201, { status: "applied", wake: w });
+      }
+      const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");
+      if (method === "DELETE") { hub.wakes = hub.wakes.filter(x => x !== w); return send(res, 200, { status: "applied" }); }
+      if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? new Date(Date.now() + 1800000).toISOString() : undefined; }
+      if (parts[5] === "run") {
+        const threadId = `th_wake_${++state.counter}`;
+        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.note, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        (hub.threads ||= {})[threadId] = [msg];
+        hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
+        w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };
+      }
+      return send(res, 200, { status: "applied", wake: w, run: w.last_run });
     }
 
     // /app/hubs/{id}/goals — goals set on chats (myco goal; MOCK_OLD_HUB:

@@ -76,6 +76,7 @@ type Server struct {
 	projects        *app.ProjectService
 	resume          *app.ResumeService
 	traces          *app.TraceService
+	wakes           *app.WakeService
 	automations     *app.AutomationService
 	workflows       *app.WorkflowService
 	superagents     *app.SuperagentService
@@ -287,6 +288,7 @@ func (s *Server) routes() {
 	s.workflowRoutes(m)
 	s.watchRoutes(m)
 	s.goalRoutes(m)
+	s.wakeRoutes(m)
 	s.connectRoutes(m)
 	s.superagentRoutes(m)
 	s.actionRoutes(m)

@@ -2439,3 +2439,31 @@ selection, replacing client-provided session/folder/title fields. Existing
 local-join clients are unchanged. Unknown layouts return `source_unavailable`;
 unavailable selections return `unsupported_session`. See
 [conversation import](session-import.md) for source support and copy behavior.
+
+### Agent self wakeups
+
+Wakeups share automation storage (`kind: wake`) but have a separate permission
+boundary. `GET|POST /v1/wakes`, `GET|PATCH|DELETE /v1/wakes/{id}`, and
+`POST /v1/wakes/{id}/run` accept agent or console credentials. An agent can create
+only for itself. People pass `?agent=name` for an owned agent; administrators may
+manage any agent. A project coordinator may see and pause wakes in that active
+project, but cannot resume, run, remove or create for another agent. Personal
+wakes are private. Mutations support `?dry_run=true`.
+
+POST takes `{name?, note, cron?, tz?, at?, in_sec?, starts?, ends?, busy?, project?}`.
+Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000; resolved against Hub time so the minimum delay survives network latency); `busy` defaults to
+`skip`, or `queue`. PATCH takes `{enabled: boolean}`. GET list returns
+`{wakes: Wake[]}`. A Wake contains `id`, `agent`, `name`, `note`, `project?`,
+`cron?`, `tz?`, `at?`, `starts_at?`, `ends_at?`, `enabled`, `busy`,
+`disabled_reason?`, `next_run_at?`, and `last_run?` (the existing AutomationRun
+contract). Mutations return `{status, wake?, run?, approval_id?}`. Ask-policy
+creation returns `status: pending` and its approval id without creating a wake;
+normal changes return `applied`, previews `dry_run`.
+
+`GET|PATCH /v1/wakes/policy?agent=name` reads/sets `{policy: allow|ask|off}`.
+Only the owner or administrator may access it. Default is Allow. Ask approves a
+specific new wake; Off blocks new wakes and execution. Limits and delivery
+semantics are described in [Agent self wakeups](wakeups.md). Wake tasks carry
+`automation: wak_...`, with the agent as both `from` and `to`. They carry only
+that agent's own earlier note, never new owner authority. On old Hubs the route
+is absent (404); the new CLI maps that response to structured `unsupported`.

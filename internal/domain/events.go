@@ -31,3 +31,8 @@ func (MessageChanged) EventName() string  { return "message.changed" }
 func (ApprovalChanged) EventName() string { return "approval.changed" }
 func (StepChanged) EventName() string     { return "workflow.step" }
 func (RunChanged) EventName() string      { return "workflow.run" }
+
+// WakeNotice is a bounded owner notice; it carries no task contents.
+type WakeNotice struct{ Owner, Agent, Key, Subject string }
+
+func (WakeNotice) EventName() string { return "wake.notice" }

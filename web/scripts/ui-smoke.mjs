@@ -615,7 +615,7 @@ async function runMatrix(browser, size, scheme) {
   const reset = await fetch(`http://${HOST}:${mockPort()}/app/mock/stuck`, { method: "POST" });
   if (!reset.ok) throw new Error(`重置「可能卡住」的演示任务失败：HTTP ${reset.status}`);
   // (its times count from now: its last progress 40 minutes ago, the task 45)
-  const stuckResetAt = Date.now();
+  let stuckResetAt = Date.now();
   // The machine-delete step removes the demo machine and its nodes.
   const resetMachine = await fetch(`http://${HOST}:${mockPort()}/app/mock/machine`, { method: "POST" });
   if (!resetMachine.ok) throw new Error(`重置演示机器失败：HTTP ${resetMachine.status}`);
@@ -6336,6 +6336,72 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "chat-watching-two");
     });
 
+    await step("单聊 · 定时唤醒", async () => {
+      await openMember(page, narrow, "聊天", "legacy-codex");
+      await page.locator(".conv-head").getByRole("button", { name: "更多" }).click();
+      await page.locator(".conv-menu").getByRole("menuitem", { name: "定时唤醒", exact: true }).click();
+      const dlg = page.locator(".wake-dialog");
+      await dlg.waitFor();
+      const add = dlg.getByRole("button", { name: "添加", exact: true });
+      if (await add.isEnabled()) throw new Error("空便条不能添加唤醒");
+      await dlg.getByLabel("名称", { exact: true }).fill("Review follow-up");
+      await dlg.locator("textarea").fill("Check whether the review finished and summarize the next step.");
+      await dlg.getByRole("button", { name: "重复", exact: true }).click();
+      await dlg.getByLabel("Cron 表达式（最短 30 分钟）", { exact: true }).fill("0 9 * * 1-5");
+      await shot(page, size, scheme, "chat-wake-dialog");
+      await add.click(); await dlg.waitFor({ state: "detached" });
+      const bar = page.locator(".conv-detail [data-testid=wake-bar]");
+      await bar.getByText("Review follow-up", { exact: true }).waitFor();
+      await bar.getByRole("button", { name: "运行", exact: true }).click();
+      await bar.getByText(/已唤醒/).waitFor();
+      await shot(page, size, scheme, "chat-wake-bar");
+      await bar.getByRole("button", { name: "唤醒操作" }).click();
+      await page.getByRole("menuitem", { name: "暂停", exact: true }).click();
+      await bar.getByText("已暂停", { exact: true }).waitFor();
+      await bar.getByRole("button", { name: "唤醒操作" }).click();
+      await page.getByRole("menuitem", { name: "继续", exact: true }).click();
+      await bar.getByText(/下次/).waitFor();
+      await bar.getByRole("button", { name: "唤醒操作" }).click();
+      await page.getByRole("menuitem", { name: "移除", exact: true }).click();
+      await page.locator(".app-confirm").getByRole("button", { name: "移除", exact: true }).click();
+      await bar.waitFor({ state: "detached" });
+    });
+
+    await step("定时唤醒 · 宣传图", async () => {
+      if (narrow) return;
+      for (const language of ["zh", "en"]) {
+        const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: language === "en" ? "en-US" : "zh-CN", deviceScaleFactor: 2 });
+        await preview.addInitScript(({ language, scheme }) => { localStorage.setItem("myco-lang", language); localStorage.setItem("myco-theme", scheme); }, { language, scheme });
+        const ep = await preview.newPage(); watchPage(ep, size, scheme);
+        try {
+          await ep.goto(`${r.base}/?lang=${language}`); await ep.locator(".app-shell").waitFor();
+          await openMember(ep, false, "聊天", "legacy-codex");
+          await ep.locator(".conv-head").getByRole("button", { name: language === "en" ? "More" : "更多", exact: true }).click();
+          await ep.getByRole("menuitem", { name: language === "en" ? "Wakeups" : "定时唤醒", exact: true }).click();
+          const dlg = ep.locator(".wake-dialog"); await dlg.waitFor();
+          await dlg.locator("input").first().fill(language === "en" ? "Morning check-in" : "早间检查");
+          await dlg.locator("textarea").fill(language === "en" ? "Check the overnight build and summarize what needs attention." : "检查昨晚的构建结果，整理需要关注的事项。");
+          await dlg.getByRole("button", { name: language === "en" ? "Recurring" : "重复", exact: true }).click();
+          await shot(ep, size, scheme, `wake-material-dialog-${language}`);
+        } catch (error) { await shot(ep, size, scheme, `wake-material-error-${language}`); throw error; } finally { await preview.close(); }
+      }
+    });
+
+    await step("成员 · 定时唤醒策略", async () => {
+      await go(page, "成员", narrow);
+      await clickVisible(page, page.locator(".mb-card", { hasText: "PM (Codex)" }).first());
+      await page.locator(".ms").waitFor({ timeout: 10_000 });
+      await clickVisible(page, page.locator(".ms .ms-fold"));
+      const policy = page.locator(".ms [data-testid=wake-policy]");
+      await policy.waitFor({ timeout: 10_000 });
+      for (const name of ["每次问我", "关闭", "允许"]) {
+        const button = policy.getByRole("button", { name, exact: true });
+        await button.click();
+        await page.waitForFunction(({ name }) => [...document.querySelectorAll('[data-testid=wake-policy] button')].some(b => b.textContent === name && b.getAttribute('aria-pressed') === 'true' && !b.disabled), { name });
+      }
+      await page.keyboard.press("Escape");
+    });
+
     // 目标 (myco goal): a goal set on a chat is a bar at the top (round,
     // next wake-up, how long), with 暂停/继续, 改间隔 and 停止; opened, what
     // done means and every round; ended ones are a grey line; ⋯ sets one.
@@ -6541,6 +6607,12 @@ async function runMatrix(browser, size, scheme) {
     });
 
     await step("单聊 · 可能卡住", async () => {
+      // Earlier scenarios may take over twenty minutes on a slow host. Seed
+      // the 40-minute example here so its expected minute unit stays stable.
+      const fresh = await fetch(`http://${HOST}:${mockPort()}/app/mock/stuck`, { method: "POST" });
+      if (!fresh.ok) throw new Error(`重置卡住任务失败：HTTP ${fresh.status}`);
+      stuckResetAt = Date.now();
+      await page.reload();
       await openMember(page, narrow, "聊天", "legacy-codex");
       await page.waitForFunction(
         () => (document.querySelector(".conv-detail .conv-head-state")?.textContent || "").includes("可能卡住"),

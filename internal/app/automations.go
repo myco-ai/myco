@@ -27,6 +27,7 @@ type AutomationService struct {
 	// workflows starts the workflows automations run (nil: none).
 	workflows    *WorkflowService
 	projectGuard func(context.Context, *domain.Automation) error
+	wakes        *WakeService
 }
 
 // SetWorkflows lets automations start workflows.
@@ -177,6 +178,10 @@ func (s *AutomationService) apply(a *domain.Automation, in AutomationInput) (sec
 // schedule sets the next run from now (none when disabled or unscheduled).
 func (s *AutomationService) schedule(a *domain.Automation, now time.Time) {
 	a.NextRunAt = time.Time{}
+	if a.Kind == "wake" && a.Once && a.Enabled && a.DisabledReason == "" {
+		a.NextRunAt = a.StartsAt
+		return
+	}
 	if a.Enabled && !a.EndsAt.IsZero() && !now.Before(a.EndsAt) {
 		a.Enabled = false
 		a.DisabledReason = "expired"
@@ -260,7 +265,7 @@ func (s *AutomationService) get(ctx context.Context, c Caller, id string) (*doma
 	if err != nil {
 		return nil, err
 	}
-	if !c.owns(a) {
+	if a.Kind == "wake" || !c.owns(a) {
 		return nil, domain.Errf(domain.CodeNotFound, "automation %s not found", id)
 	}
 	return a, nil
@@ -274,7 +279,7 @@ func (s *AutomationService) List(ctx context.Context, c Caller) ([]*AutomationOu
 	}
 	out := []*AutomationOut{}
 	for _, a := range all {
-		if !c.owns(a) {
+		if a.Kind == "wake" || !c.owns(a) {
 			continue
 		}
 		o := &AutomationOut{Automation: a}
@@ -467,6 +472,12 @@ func (s *AutomationService) run(ctx context.Context, a *domain.Automation, trigg
 		return nil, err
 	}
 	a = fresh
+	if a.Kind == "wake" {
+		if s.wakes == nil {
+			return nil, domain.Errf(domain.CodeUnsupported, "wake scheduling unavailable")
+		}
+		return s.wakes.fireLocked(ctx, a, trigger)
+	}
 	now := s.clock.Now()
 	if trigger == domain.TriggerSchedule && (!a.Enabled || (a.NextRunAt.After(now) && (a.EndsAt.IsZero() || now.Before(a.EndsAt)))) {
 		return nil, nil

@@ -468,6 +468,7 @@ func (b *Backend) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, out)
 	}))
+	b.wakeRoutes(m)
 	// Goals (myco goal): a goal set on a chat, its agent woken on a schedule
 	// (hubs without goals answer 404; the App shows nothing).
 	m.HandleFunc("GET /app/hubs/{id}/goals", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {

@@ -2,7 +2,7 @@ import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCar
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, WifiOff, X } from "lucide-react";
+import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
 import { appApi, isTransient } from "@/appapi";
 import type { Agent, Message } from "@/api";
@@ -53,6 +53,7 @@ import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
+import { WakeBar, WakeDialog, useWakes } from "@/app/Wakes";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
 import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
 import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
@@ -436,6 +437,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // Its goal (myco goal): at the top while it runs, a grey line once it ends.
   const goals = useGoals(target.hubId, target.agent);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [wakeOpen, setWakeOpen] = useState(false);
+  const wakes = useWakes(target.hubId, target.agent);
   // What was typed and not sent stays with the conversation (drafts.ts).
   const draftKey = chatDraftKey(target.hubId, target.agent);
   const [draft, setDraft] = useState(() => draftOf(draftKey));
@@ -2589,7 +2592,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
-            {m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
+            {m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自己定的", "Scheduled by itself")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
             {m.workflow && !bySystem && <span className="conv-auto" data-testid="via-workflow" title={L("工作流里的一步，由工作区替你发出", "A step of a workflow, sent for you by the workspace")}>{L("工作流", "Workflow")}</span>}
             {receipt && <span className="conv-receipt" title={receipt.title}>{receipt.text}</span>}
             {/* (a workflow's card says a failure itself, in its own words) */}
@@ -2713,6 +2716,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ] : []),
     ...(!termMode && pins ? [{ label: L("置顶一个网址", "Pin an address"), icon: PinIcon, onSelect: () => setPinAdding(true) }] : []),
     // 设定目标 (myco goal): woken on schedule to push it, until it is done.
+    ...(!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" ? [{ label: L("定时唤醒", "Wakeups"), icon: Clock, onSelect: () => setWakeOpen(true) }] : []),
     ...(!termMode && !observed && goals.supported && !goals.current && agent && agentKind(agent) === "agent"
       ? [{ label: L("设定目标", "Set a goal"), icon: Target, onSelect: () => setGoalOpen(true) }] : []),
     // (bare: the header has no find button, so find is here)
@@ -2725,6 +2729,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // "/" in the box: setting a goal and exporting first, then the rest of
   // the ⋯ menu's things, and stopping what it is doing.
   const slashCommands: SlashCommand[] = termMode || shellMode || observed ? [] : [
+    ...(wakes.supported && agent && agentKind(agent) === "agent" ? [{ key: "wake", label: L("定时唤醒", "Wakeups"), icon: Clock, aliases: ["huanxing", "唤醒"], run: () => setWakeOpen(true) }] : []),
     ...(goals.supported && !goals.current && agent && agentKind(agent) === "agent"
       ? [{ key: "goal", label: L("设定目标", "Set a goal"), hint: L("按时叫醒它推进", "woken to push it"), icon: Target, aliases: ["mubiao", "目标"], run: () => setGoalOpen(true) }] : []),
     ...((shown?.length || 0) > 0 ? [{ key: "export", label: L("导出这段对话", "Export this conversation"), icon: Download, aliases: ["daochu", "导出"], run: () => setExporting(true) }] : []),
@@ -2846,11 +2851,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           one block on its own surface, apart from the messages. */}
       <div className="conv-tops" data-testid="conv-tops">
         {pinnedPlan && <PlanBar key={planTask} taskId={planTask} items={pinnedPlan.items} live={planTask === atWorkId} />}
+        <WakeBar hubId={target.hubId} wakes={wakes.list} onChanged={wakes.refresh} />
         <GoalBar hubId={target.hubId} goal={goals.current} onChanged={goals.put} />
         <WatchBar hubId={target.hubId} watches={watches.active} onChanged={watches.put} />
       </div>
       {pinMenu.element}
       {headMenu.element}
+      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} hubId={target.hubId} agent={target.agent} name={agentName}
         project={target.project} onStarted={goals.put} />
       {!termMode && <ChatBgDialog open={bgOpen} onClose={() => setBgOpen(false)} chat={chatKey(target.hubId, target.agent)} name={agentName} />}

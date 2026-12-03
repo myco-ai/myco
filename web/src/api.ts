@@ -756,3 +756,5 @@ export type { PerfReport, PerfStat, DatabasePoolStats } from "@/lib/perf";
 export interface LocalPreferences { version: number; values: Record<string, string | null> }
 
 export type { ConnectHost, ConnectRegister, ConnectHosts, ConnectToken, LocalConnectStatus } from "@/lib/connect";
+
+export type { Wake, WakeInput, WakeResult } from "@/lib/wake";

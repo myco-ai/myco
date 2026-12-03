@@ -149,7 +149,8 @@ func (s *MessageService) Send(ctx context.Context, sender *domain.Agent, in Send
 }
 
 // send stores a message; asAdmin skips the recipient's allow_from (used only
-// for MachineService.Spawn, sent as AdminSender).
+// for MachineService.Spawn, sent as AdminSender, and explicitly authorized
+// self-wake delivery, which keeps the actual agent sender).
 func (s *MessageService) send(ctx context.Context, sender *domain.Agent, in SendInput, asAdmin bool) (*SendOutput, error) {
 	to, err := domain.ParseAgentName(in.To)
 	if err != nil {

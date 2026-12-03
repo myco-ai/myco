@@ -1,3 +1,4 @@
+import type { Wake, WakeInput, WakeResult } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
@@ -1300,6 +1301,11 @@ export const appApi = {
     request<OsBatch>("GET", `app/os/jobs/${enc(id)}?after=${after}&wait=${waitMs}`, undefined, undefined, waitMs + 15_000),
   osInput: (id: string, data: string, close: boolean) => request<{ ok: boolean }>("POST", `app/os/jobs/${enc(id)}/input`, { data, close }),
   osCancel: (id: string) => request<{ ok: boolean }>("DELETE", `app/os/jobs/${enc(id)}`),
+  wakes: (hubId: string, agent: string) => request<{ wakes: Wake[] }>("GET", `app/hubs/${enc(hubId)}/wakes?agent=${enc(agent)}`),
+  addWake: (hubId: string, agent: string, input: WakeInput) => request<WakeResult>("POST", `app/hubs/${enc(hubId)}/wakes?agent=${enc(agent)}`, input),
+  wakeAction: (hubId: string, id: string, action: "pause" | "resume" | "remove" | "run") => request<WakeResult>(action === "remove" ? "DELETE" : action === "run" ? "POST" : "PATCH", `app/hubs/${enc(hubId)}/wakes/${enc(id)}${action === "run" ? "/run" : ""}`, action === "pause" || action === "resume" ? { enabled: action === "resume" } : undefined),
+  wakePolicy: (hubId: string, agent: string) => request<{ policy: "allow" | "ask" | "off" }>("GET", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`),
+  setWakePolicy: (hubId: string, agent: string, policy: "allow" | "ask" | "off") => request<{ policy: "allow" | "ask" | "off" }>("PATCH", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`, { policy }),
   // Goals (myco goal; older hubs answer 404): a goal set on a chat, the
   // agent woken on a schedule to push it until it is done.
   goals: (hubId: string, q: { agent?: string; project?: string; state?: "active" | "all" } = {}) =>

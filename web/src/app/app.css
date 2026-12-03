@@ -11283,3 +11283,14 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .slash-label { flex: none; }
 .slash-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; }
 .slash-key { margin-left: auto; flex: none; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+
+/* Self wakeups share the chat's compact goal/watch surface. */
+.wake-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wake-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
+.wake-icon { flex: none; color: var(--muted); }
+.wake-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.wake-copy b, .wake-copy span, .wake-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wake-copy span, .wake-copy small { color: var(--muted); font-size: 11px; }
+.wake-policy { padding: 10px 12px; }
+.wake-row .app-btn, .wake-row .app-icon { flex: none; }
+.wake-dialog .app-field { margin-top: 12px; }

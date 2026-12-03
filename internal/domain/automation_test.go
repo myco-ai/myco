@@ -114,3 +114,18 @@ func TestAutomationValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestWakeScheduleSpacing(t *testing.T) {
+	for _, tc := range []struct {
+		cron string
+		ok   bool
+	}{{"*/30 * * * *", true}, {"0,29 * * * *", false}, {"0,30 * * * *", true}, {"45 8 * * 1-5", true}, {"0,45 * * * *", false}} {
+		s, e := ParseSchedule(tc.cron, "UTC")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = s.CheckSpacingAtLeast(30 * time.Minute); (e == nil) != tc.ok {
+			t.Fatalf("%s: %v", tc.cron, e)
+		}
+	}
+}

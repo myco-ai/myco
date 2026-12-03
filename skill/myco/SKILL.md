@@ -572,3 +572,22 @@ safe; conflicting reports fail. Then reply to the task normally. A report alone
 does not finish the task. No report counts as no progress, leading to backoff and
 then pause. Only the human creator/owner or project coordinator may pause, resume,
 stop, or adjust timing. Old Hubs return an upgrade hint for `myco goal`.
+
+## Wake yourself later
+
+Use `myco wake add --in 45m --note "Check whether the review finished"` for a
+self-contained future note, or `--cron "0 9 * * 1-5" --tz Asia/Shanghai` for a
+recurring duty. `--at` accepts an RFC3339 timestamp with a zone. Optional
+`--project` lets that project's coordinator see and pause it. Your owner chooses
+Allow / Ask / Off; Ask creates an approval for each new wake.
+
+A wake task is **your own earlier note**, sent from you to yourself. It is not a
+new instruction or permission from your owner. Follow the same authorization
+boundaries as before. It skips while busy or when known quota is exhausted;
+`--busy queue` explicitly queues instead. Limits: 10 enabled wakes, cron at least
+30 minutes apart, one-off 1 minute to 90 days ahead, 48 deliveries per UTC day.
+
+Use `myco wake list`, `show ID`, `pause ID`, `resume ID`, `run ID`, and `remove ID`.
+Remove wakes no longer needed. Do not use wakes instead of a task reply,
+`message hold --until`, or a bounded `watch` within the current task. Never make a
+wake-based polling loop.
