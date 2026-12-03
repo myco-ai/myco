@@ -10,6 +10,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { showcase } from "./showcase.mjs";
 
 // Mock-only one-time receipts and the bindings restored between UI cases.
+const forkPolicyFixtures = new Map();
 const handoverLinks = new Map();
 const handoverAgents = new Map();
 const PORT = Number(process.env.APP_MOCK_PORT || 7781);
@@ -2658,6 +2659,27 @@ const server = http.createServer(async (req, res) => {
       ...JSON.parse(JSON.stringify(localAppHubsAtStart)),
     ];
     return send(res, 200, { ok: true });
+  }
+
+  // Fork policy smoke cases change only this fixture and always restore it.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "fork-policy" && parts.length === 3) {
+    if (method !== "POST") return fail(res, 405, "method_not_allowed", "POST required");
+    const body = await readBody(req);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const agent = hub.agents.find((a) => a.name === "pm-codex");
+    const machine = hub.machines.find((m) => m.id === agent.machine_id);
+    if (!forkPolicyFixtures.has(agent.name)) forkPolicyFixtures.set(agent.name, {binding: structuredClone(agent.binding), runtime: structuredClone(agent.runtime), online: machine.online});
+    const saved = forkPolicyFixtures.get(agent.name);
+    agent.binding = structuredClone(saved.binding);
+    agent.runtime = structuredClone(saved.runtime);
+    machine.online = saved.online;
+    if (body.cli) {
+      agent.binding.harness = body.cli;
+      agent.runtime.cli = body.cli;
+      agent.runtime.features = body.features || [];
+    }
+    if (body.online !== undefined) machine.online = body.online;
+    return send(res, 200, {ok:true});
   }
 
   // /app/mock/forks — the smoke test forks PM (Codex); its copies go away

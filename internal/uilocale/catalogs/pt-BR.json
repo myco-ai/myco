@@ -3748,5 +3748,16 @@
   "Not allowed here": "Não permitido aqui",
   "Which model, how much effort": "Qual modelo e quanto esforço",
   "Model: {0}{1}": "Modelo: {0}{1}",
-  "Which computer it runs on: {0}": "Em qual computador roda: {0}"
+  "Which computer it runs on: {0}": "Em qual computador roda: {0}",
+  "Send its first message before making a copy": "Envie a primeira mensagem antes de criar uma cópia",
+  "Update myco on that computer to check copy support": "Atualize o myco nesse computador para verificar o suporte a cópias",
+  "This session has no launch configuration for a copy": "Esta sessão não tem configuração de inicialização para uma cópia",
+  "This CLI version cannot copy sessions": "Esta versão da CLI não pode copiar sessões",
+  "Terminals and computers have no conversation to copy": "Terminais e computadores não têm uma conversa para copiar",
+  "Run this session once to check copy support": "Execute esta sessão uma vez para verificar o suporte a cópias",
+  "Its computer is not known yet": "Ainda não se sabe em qual computador está",
+  "This session cannot be copied": "Não é possível copiar esta sessão",
+  "This connection cannot copy sessions": "Esta conexão não permite copiar sessões",
+  "The original session's folder is missing": "A pasta da sessão original está ausente",
+  "Cloud and inbox-only sessions cannot be copied": "Sessões na nuvem ou apenas de caixa de entrada não podem ser copiadas"
 }

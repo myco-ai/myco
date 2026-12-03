@@ -283,6 +283,18 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 		return denied("the source has no native session yet; send its first task before copying it")
 	}
 	if sr.ForkFrom != "" {
+		if checker, ok := h.(harness.ForkChecker); ok {
+			source := sr.ForkFrom
+			if inner, copy := harness.ForkSource(source); copy {
+				source = inner
+			}
+			if err := checker.CheckFork(ctx, harness.Request{SessionID: source, Fork: true, Workdir: plan.Workdir, Access: plan.Access, Env: req.Env, Provider: prov, Model: sr.Model}); err != nil {
+				return denied("copying is unavailable: %v", err)
+			}
+		}
+	}
+
+	if sr.ForkFrom != "" {
 		// A copy joins at once; its first task makes the copy (one turn on
 		// the copied context instead of two). Copying a copy that has not
 		// run yet copies its source.

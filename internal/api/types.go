@@ -185,7 +185,8 @@ type Runtime struct {
 	// Omitted in metadata reports, it is retained unless identity/provider changes.
 	Quota *Quota `json:"quota,omitempty"`
 	// Features are what the runner supports beyond the basics (e.g.
-	// "changes", "ask_access"); apps show a feature's controls only when it
+	// "changes", "ask_access", "fork"); fork_pending/fork_unsupported report
+	// negotiated CLI fork support. Apps show a feature's controls only when it
 	// is listed. Absent from runners that predate it.
 	Features []string `json:"features,omitempty"`
 	// Away says why the runner went offline: "updating" during a planned

@@ -2148,6 +2148,18 @@ and failures retain their ordinary delivery; the alert budget does not suppress 
 New clients must treat missing task routes on an old Hub as `unsupported` with an
 upgrade suggestion, not simulate a board from a truncated inbox/history listing.
 
+### Native conversation copy capability
+
+An agent's existing `runtime.features` may include `fork` (native session copy
+confirmed), `fork_pending` (installed support has not yet been checked), or
+`fork_unsupported` (the installed CLI does not support it). These are additive
+feature strings; no new route or request field is required. Existing
+`SpawnRequest.fork_from` and deferred copy markers also work for Pi's native
+`--fork` and ACP `session/fork`, provided the actual CLI supports them. The
+machine preflights version-dependent support and refuses unsupported copies
+before enrollment. It never substitutes resume/new for a failed fork. See
+[copying a conversation](delivery.md#copying-a-conversation).
+
 ### Managed agent fork and retirement
 
 These endpoints require an agent or console/admin token. Older Hubs without these routes

@@ -3748,5 +3748,16 @@
   "Not allowed here": "ここでは許可されていません",
   "Which model, how much effort": "どのモデルで、どれくらい考えるか",
   "Model: {0}{1}": "モデル：{0}{1}",
-  "Which computer it runs on: {0}": "動かすコンピュータ：{0}"
+  "Which computer it runs on: {0}": "動かすコンピュータ：{0}",
+  "Send its first message before making a copy": "最初のメッセージを送信してから複製してください",
+  "Update myco on that computer to check copy support": "そのコンピューターの myco を更新して複製対応を確認してください",
+  "This session has no launch configuration for a copy": "このセッションには複製用の起動設定がありません",
+  "This CLI version cannot copy sessions": "この CLI バージョンはセッションの複製に対応していません",
+  "Terminals and computers have no conversation to copy": "ターミナルやコンピューターには複製できる会話がありません",
+  "Run this session once to check copy support": "セッションを一度実行して複製対応を確認してください",
+  "Its computer is not known yet": "どのコンピューターにあるかまだ不明です",
+  "This session cannot be copied": "このセッションは複製できません",
+  "This connection cannot copy sessions": "現在の接続方法はセッションの複製に対応していません",
+  "The original session's folder is missing": "元のセッションのフォルダーがありません",
+  "Cloud and inbox-only sessions cannot be copied": "クラウドや受信箱のみのセッションは複製できません"
 }

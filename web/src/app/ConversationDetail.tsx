@@ -21,7 +21,7 @@ import { WorkingLine } from "@/app/Working";
 import { AccessPill, RunPill } from "@/app/RunSettings";
 import { QuotaPill } from "@/app/QuotaTag";
 import { quotaOutNote } from "@/app/quota";
-import { forkAgent } from "@/app/Fork";
+import { forkAgent, forkEntry } from "@/app/Fork";
 import { HandoffCard, handoffsFrom, withStale } from "@/app/Handoff";
 import { TurnRail, type Turn } from "@/app/TurnRail";
 import { summarize } from "@/app/summary";
@@ -1212,8 +1212,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // and folder) can take the work now; the original stays as it is.
   const machine = row ? machineOfRow(row) : undefined;
   // An inbox node has no CLI session to copy and no runner to start it.
-  const forkable = !!agent && !isInbox(agent) && (agent.binding.harness === "claude" || agent.binding.harness === "codex") &&
-    !!agent.binding.session_id && !!agent.binding.workdir && !!machine?.can_spawn && canManage(row?.hub, machine?.owner_id);
+  const copyEntry = forkEntry(row);
   const [copying, setCopying] = useState(false);
   const [copyError, setCopyError] = useState<unknown>(null);
   const copyAndContinue = async () => {
@@ -3048,10 +3047,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 ? L("这个会话正开在别处，任务在等它空出来。", "This session is open somewhere else; the task waits until it is free.")
                 : L("这个会话正开在别处（终端、编辑器或桌面版），现在发的消息要等它空出来才会处理。", "This session is open somewhere else (a terminal, an editor or a desktop app); messages wait until it is free.")}
             </span>
-            {forkable && onOpen && (
-              <button type="button" className="conv-steer-btn" disabled={copying} onClick={() => void copyAndContinue()}
-                title={L("复制一个一模一样的它（同一台电脑、同一个文件夹），在副本里接着做；原来的不动", "Copy this session into a new node (same machine and folder) and carry on there; the original session is left alone")}>
-                {copying ? L("正在复制…", "Copying…") : openTask ? L("复制一份接着做", "Continue in a copy") : L("复制一份来对话", "Talk to a copy")}
+            {copyEntry.show && onOpen && (
+              <button type="button" className="conv-steer-btn" disabled={copying || !!copyEntry.why} onClick={() => void copyAndContinue()}
+                title={copyEntry.why || L("复制一个一模一样的它（同一台电脑、同一个文件夹），在副本里接着做；原来的不动", "Copy this session into a new node (same machine and folder) and carry on there; the original session is left alone")}>
+                {copying ? L("正在复制…", "Copying…") : L("复制一份", "Fork a copy")}
+                {copyEntry.why && <span className="app-small-note">{copyEntry.why}</span>}
               </button>
             )}
             {openTask && (

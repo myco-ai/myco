@@ -13,6 +13,7 @@ var Presets = map[string]harness.TemplateSpec{
 		Binary:     "pi",
 		Args:       []string{"-p", "--mode", "json", "{prompt}"},
 		ResumeArgs: []string{"-p", "--mode", "json", "--session", "{session}", "{prompt}"},
+		ForkArgs:   []string{"-p", "--mode", "json", "--fork", "{session}", "{prompt}"},
 		ModelArgs:  []string{"--model", "{model}"},
 		Output:     "jsonl",
 		Text:       &harness.Extract{Path: "message.content", When: map[string]string{"type": "message_end", "message.role": "assistant"}},

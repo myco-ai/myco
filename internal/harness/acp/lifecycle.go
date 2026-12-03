@@ -30,6 +30,7 @@ type initializeResponse struct {
 		} `json:"mcpCapabilities"`
 		SessionCapabilities struct {
 			Resume json.RawMessage `json:"resume"`
+			Fork   json.RawMessage `json:"fork"`
 		} `json:"sessionCapabilities"`
 	} `json:"agentCapabilities"`
 }

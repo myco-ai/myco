@@ -141,9 +141,6 @@ const (
 func (a *agent) Run(ctx context.Context, req harness.Request) (result harness.Result, runError error) {
 	req, scrub := harness.PrivateMCP(req)
 	defer scrub(&result, &runError)
-	if req.Fork {
-		return harness.Result{}, harness.ErrForkUnsupported
-	}
 	cwd := req.Workdir
 	if cwd == "" {
 		cwd, _ = os.Getwd()
@@ -162,6 +159,17 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (result harness.Re
 		return harness.Result{}, err
 	}
 	defer release()
+	canFork := supportsResume(t.init.AgentCapabilities.SessionCapabilities.Fork)
+	if req.OnEvent != nil {
+		status := "unsupported"
+		if canFork {
+			status = "supported"
+		}
+		req.OnEvent(harness.Event{Kind: "fork_support", Status: status})
+	}
+	if req.Fork && (!canFork || req.SessionID == "") {
+		return harness.Result{}, harness.ErrForkUnsupported
+	}
 	c, stderr := t.c, t.stderr
 
 	st := newStream(req.OnEvent, cwd)
@@ -195,12 +203,15 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (result harness.Re
 	c.handlers(notify, request)
 	defer c.handlers(nil, nil)
 	sessionID := t.sessionID
+	if req.Fork {
+		sessionID = ""
+	}
 	fail := func(err error) (harness.Result, error) {
 		t.stop(true) // an uncertain protocol state is never reused or replayed
 		msg := a.explain(err, stderr.String())
 		st.failed(msg)
 		res := harness.Result{SessionID: sessionID}
-		if res.SessionID == "" {
+		if res.SessionID == "" && !req.Fork {
 			res.SessionID = req.SessionID
 		}
 		return res, errors.New(msg)
@@ -228,6 +239,19 @@ func (a *agent) Run(ctx context.Context, req harness.Request) (result harness.Re
 		if len(req.MCP) > 0 {
 			harness.Startup(req, "connecting_tools")
 		}
+	}
+	if req.Fork {
+		var forked struct {
+			SessionID string `json:"sessionId"`
+		}
+		params := map[string]any{"sessionId": req.SessionID, "cwd": cwd, "mcpServers": mcp.ACPServers(req.MCP, init.AgentCapabilities.MCPCapabilities.HTTP)}
+		if err := c.call(startCtx, "session/fork", params, &forked); err != nil {
+			return fail(err)
+		}
+		if forked.SessionID == "" || forked.SessionID == req.SessionID {
+			return fail(errors.New("the agent did not create a distinct fork; source will not be prompted"))
+		}
+		sessionID = forked.SessionID
 	}
 	// The session: continue it if the agent can, else a new one.
 	if sessionID == "" && req.SessionID != "" {

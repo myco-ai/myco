@@ -167,6 +167,7 @@ export interface Runtime {
   /** plan usage, when the CLI writes it on this computer */
   quota?: Quota;
   /** what its runner supports beyond the basics; absent from older runners ("remote_provider": its provider can be switched from the App) */
+  // fork / fork_pending / fork_unsupported describe verified session-copy support.
   features?: string[];
   /** why its runner went offline, said as it stopped: "stopped" (absent from older runners and while it runs) */
   away?: "stopped" | string;

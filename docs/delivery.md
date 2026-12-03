@@ -51,6 +51,71 @@ final environment, provider, MCP and permissions are known. Preparation keeps
 the same process owner and complete myco context as the run, finishes before
 `request_ready`, and leaves startup/fallback errors to the normal run path.
 
+## Copying a conversation
+
+This is the App/native `SpawnRequest.fork_from` path; managed batch copies
+and external-session import retain their separate eligibility rules.
+
+The App's **Fork a copy** action uses the same availability rule in the
+conversation-list menu, profile inspector and busy-conversation banner. An
+unavailable copy remains visible with its reason: inbox/cloud-only sessions,
+terminals, missing history or folder, an unknown/offline computer, lack of
+permission, or a CLI version that cannot fork. The computer still enforces its
+own spawn allowlist, directories and maximum access.
+
+Claude Code and Codex keep their native fork paths. Pi uses its native
+`--fork <session>` when the installed version advertises that flag. ACP presets
+(Gemini, Qwen, OpenCode, Kimi, Kiro, Cursor, CodeBuddy, Antigravity, Qoder,
+goose, Copilot, Auggie, Kilo, Cline, Grok and AtomCode) use `session/fork` only
+when their actual `initialize` response advertises
+`agentCapabilities.sessionCapabilities.fork`. A resume capability or an
+interactive `/fork` command alone does not establish headless ACP support.
+Kiro still uses the V2 engine configured by its preset; this does not switch
+engines to obtain a capability.
+
+The runner reports `fork`, `fork_pending` or `fork_unsupported` through the
+existing `runtime.features` list. ACP support is learned on the session's next
+run. Update myco on the computer, then run a session once to discover it; old
+Claude/Codex runners remain compatible. The machine performs its own
+capability preflight before enrolling a copy. A refused fork, missing fork ID
+or returned source ID fails without prompting the source or creating an empty
+replacement. The first real task makes the native copy and saves its distinct
+ID; later tasks resume that copy. Generic configured `acp`/`template` profiles
+can implement the protocol or explicit `fork_args`, but the App cannot recreate
+an arbitrary profile's launch configuration, so its copy action stays disabled.
+
+The protocol's [fork capability](https://docs.rs/agent-client-protocol-schema/latest/agent_client_protocol_schema/v1/struct.SessionCapabilities.html)
+and Pi's [native CLI fork](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md)
+are version-dependent. OpenCode 1.19.6 and Qoder 1.1.104 advertise the ACP fork
+capability; Pi 1.7.0 advertises its native flag. For example, Kimi 0.14.2,
+Qwen 0.29.2, Antigravity 1.5.20 and the
+Cursor ACP version tested during this change did not advertise fork support;
+upgrading a CLI may change its negotiated capability.
+
+Copy availability by built-in adapter (the installed version is authoritative):
+
+| Adapter | Copy path and limits |
+|---|---|
+| Claude Code, Codex | Existing native session fork. |
+| Pi | Native `--fork`; installed help must advertise the exact flag. Pi 1.7.0 copied a neutral history without modifying the source. |
+| OpenCode | Negotiated ACP fork. OpenCode 1.19.6 created a distinct copy and still loaded the original. |
+| Qoder | Negotiated ACP fork; Qoder 1.1.104 advertised it in a real initialization. |
+| Kimi | Negotiated ACP fork on versions that expose it. Kimi 0.14.2 did not. |
+| Antigravity, Cursor | Negotiated ACP fork only; the tested installations did not expose it (Antigravity 1.5.20). Their installed help offered resume, not a native copy flag. |
+| Qwen, CodeBuddy | Negotiated ACP fork only. Qwen 0.29.2 and CodeBuddy 2.188.1 did not expose it; their native/interactive copy APIs do not establish ACP support. |
+| Kiro, Gemini, goose, Copilot, Auggie, Kilo, Cline, Grok, AtomCode | The same negotiated ACP fork path; no local CLI was available to confirm a particular version. Kiro retains its V2 engine. |
+| Generic ACP / custom template | Runtime protocol support or explicit `fork_args` is possible, but App spawning cannot reconstruct arbitrary custom startup configuration. |
+| Cloud/inbox-only, shell, exec, machine | No managed local conversation to duplicate. |
+
+Native session-copy references: [Qoder CLI](https://docs.qoder.com/cli/cli-reference),
+[Kimi ACP](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html),
+[Qwen session branching](https://qwenlm.github.io/qwen-code-docs/en/users/features/commands/)
+and [CodeBuddy SDK fork options](https://www.codebuddy.ai/docs/cli/sdk-typescript).
+Native, interactive and ACP interfaces are separate contracts: myco never sends
+unadvertised fork RPCs or rewrites a CLI's private session files to simulate one.
+
+
+
 ## Delivery modes (`--delivery`)
 
 | Mode | How the Hub wakes it | How the agent replies | Good for |

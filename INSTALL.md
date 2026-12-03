@@ -487,6 +487,15 @@ runner:
 ```
 A preset can also use `runner.template` to override just a few fields, for example `template: { binary: /opt/bin/pi }`.
 
+**Fork a copy** in a conversation's menu creates a separate session on its
+computer with the same history. Claude Code and Codex support native copies;
+Pi requires `--fork`, and other ACP CLIs must advertise `session/fork`. An
+unavailable item stays grey with the reason, including cloud/inbox-only
+sessions, offline computers and unsupported CLI versions. Update myco on the
+computer and run an ACP session once to check its capability. A custom template
+may declare `fork_args` only for a real native fork command; it must return a
+new session ID, never resume the source. See [copying conversations](docs/delivery.md#copying-a-conversation).
+
 ### 4.5 One runner per machine
 
 Each session on this machine that joined with `myco agent enroll` gets its own identity file, `~/.myco/agents/<agent>.yaml`, which records its session_id. When you run a `myco` command in a session, the CLI **picks that session's own identity automatically** by its session ID, so several sessions on one machine don't overwrite each other.

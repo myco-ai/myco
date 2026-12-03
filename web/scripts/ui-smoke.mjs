@@ -45,6 +45,7 @@ import { reloadCancellation } from "./language-gate-reload.mjs";
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./fork.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 // (the hub's goal messages read as the App's cards: their parser, on its own)
@@ -2986,6 +2987,8 @@ async function runMatrix(browser, size, scheme) {
           await who.first().click({ button: "right" });
           await forkMenu.waitFor({ timeout: 3_000 }).catch(() => {});
         }
+        await settle(page,200);
+        await shot(page, size, scheme, "fork-menu");
         await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "复制一份", exact: true }));
         const dialog = page.locator("[data-testid=fork-dialog]");
         await dialog.waitFor({ timeout: 10_000 });
@@ -3002,6 +3005,48 @@ async function runMatrix(browser, size, scheme) {
       }
       // Back to the project as it was (the copy's chat closes with it).
       await go(page, "官网改版", narrow);
+    });
+
+    await step("会话 · 复制能力与不可用原因", async () => {
+      const fixture = async (body) => page.evaluate(async (body) => {
+        const response = await fetch("/app/mock/fork-policy", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+        if (!response.ok) throw new Error("fork fixture failed");
+      }, body);
+      try {
+        for (const [body, reason, screenshot] of [
+          [{cli:"qwen", features:["fork"]}, "", "fork-acp-menu"],
+          [{cli:"antigravity", features:["fork_unsupported"]}, "当前接入方式不支持复制会话", "fork-unsupported-menu"],
+          [{cli:"claude-cloud"}, "云端或收件箱会话不能复制", "fork-cloud-menu"],
+          [{cli:"codex", online:false}, "不在线", "fork-offline-menu"],
+          [{cli:"codex", online:true}, "", "fork-awake-menu"],
+          [{cli:"exec"}, "终端和电脑没有可复制的对话", "fork-terminal-menu"],
+        ]) {
+          await fixture(body);
+          // Observe the new snapshot without reloading: the chat-list row
+          // used to keep an old capability/computer snapshot in its memo.
+          const observed=page.waitForResponse(async (response) => {
+            if (!response.url().endsWith("/app/overview") || response.status()!==200) return false;
+            const hub=(await response.json()).hubs.find((h)=>h.id==="hub_studio");
+            const agent=hub?.overview?.agents.find((st)=>st.agent.name==="pm-codex")?.agent;
+            return agent?.binding.harness===body.cli && (body.online===undefined || hub.overview.machines.find((m)=>m.id===agent.machine_id)?.online===body.online);
+          });
+          await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+          await observed;
+          await settle(page,250);
+          await go(page, "官网改版", narrow);
+          const who = narrow ? page.locator('.sp-strip-face[title="PM (Codex)"]') : page.locator(".sp-nav-chat-list .sp-nav-person", {hasText:"PM (Codex)"});
+          await who.first().scrollIntoViewIfNeeded();
+          await settle(page,250);
+          await who.first().click({button:"right"});
+          const item=page.locator(".conv-menu").getByRole("menuitem",{name:/^复制一份/});
+          await item.waitFor();
+          if ((await item.isDisabled()) !== !!reason) throw new Error(`fork state for ${body.cli}`);
+          if (reason && !(await item.innerText()).includes(reason)) throw new Error(`fork reason for ${body.cli}: ${await item.innerText()}`);
+          await settle(page,200);
+          await shot(page,size,scheme,screenshot);
+          await page.keyboard.press("Escape");
+        }
+      } finally { await fixture({}); await page.reload(); await page.locator(".app-shell").waitFor(); }
     });
 
     await step("这台电脑 · 一键修复", async () => {
@@ -4086,7 +4131,10 @@ async function runMatrix(browser, size, scheme) {
       // above it, in the newer task's run (where it showed before).
       const after = new Date(Date.now() + 500).toISOString();
       const traceURL = `**/app/hubs/hub_studio/messages/${older.id}/trace*`;
-      await page.route(traceURL, async (route) => {
+      const traceReads=new Set();
+      let closingTrace=false, traceFailure=null, primaryFailure=null;
+      const rewriteTrace=async (route) => {
+        if (closingTrace) { await route.continue(); return; }
         const response = await route.fetch();
         const json = await response.json();
         const seq = Math.max(0, ...(json.events || []).map((e) => e.seq)) + 1;
@@ -4094,7 +4142,16 @@ async function runMatrix(browser, size, scheme) {
           { seq, kind: "step", at: after, data: { kind: "text", text: "补充之后接着查旧任务的链接" } },
           { seq: seq + 1, kind: "step", at: after, data: { kind: "tool", tool: "Bash", id: "after-steer", input: "curl -I https://example.com" } }];
         await route.fulfill({ response, json });
-      });
+      };
+      const traceHandler=(route) => {
+        // Retain every response until fulfillment finishes. Unrouting while
+        // route.fetch is in flight can handle that route a second time.
+        const read=rewriteTrace(route).catch((error)=>{traceFailure ??= error;});
+        traceReads.add(read);
+        void read.then(()=>traceReads.delete(read));
+        return read;
+      };
+      await page.route(traceURL,traceHandler);
       try {
         const later = page.locator(".conv-detail .trace-say", { hasText: "补充之后接着查旧任务的链接" });
         await later.first().waitFor({ timeout: 15_000 });
@@ -4105,8 +4162,14 @@ async function runMatrix(browser, size, scheme) {
         }, ["再检查旧任务的链接"]);
         if (order.n !== 1 || !order.below) throw new Error(`补充之后旧任务做的事应接在补充下面，只出现一处（实际 ${order.n} 处，${order.below ? "在下面" : "有在上面的"}）`);
         await shot(page, size, scheme, "conversation-supplement-older-goes-on");
+      } catch (error) {
+        primaryFailure=error;
+        throw error;
       } finally {
-        await page.unroute(traceURL);
+        closingTrace=true;
+        await Promise.all([...traceReads]);
+        await page.unroute(traceURL,traceHandler);
+        if (traceFailure && !primaryFailure) throw traceFailure;
       }
       await fetch(`http://${HOST}:${mockPort()}/app/hubs/hub_studio/messages/${older.id}/stop`, { method: "POST" });
       await noRound(page);
@@ -4501,15 +4564,26 @@ async function runMatrix(browser, size, scheme) {
       // add to it, so wait for it to end.
       await noRound(page);
       const box = page.locator(".conv-detail .conv-compose-input");
+      const firstSent=page.waitForResponse((response)=>response.request().method()==="POST" && new URL(response.url()).pathname==="/app/hubs/hub_studio/messages");
       await box.fill("第一件：把发布说明整理一下");
       await box.press("Enter");
-      await page.locator(".conv-msg", { hasText: "第一件" }).last().waitFor({ timeout: 20_000 });
+      const firstTask=await (await firstSent).json();
+      await page.locator(`[data-msg="${firstTask.id}"]`).waitFor({ timeout: 20_000 });
       // The second task arrives from "another device" while the first runs:
       // in the box it would now be a supplement, not a second task.
-      await sendFromElsewhere("hub_studio", "review-cloud", "第二件：顺便看看下载页的链接");
-      await page.locator(".conv-detail .conv-quote-text", { hasText: "第一件" }).waitFor({ timeout: 25_000 });
-      if (await page.locator(".conv-detail .trace-foot").count()) throw new Error("耗时和费用应跟着回复（复制按钮那一行），不在过程下面");
-      await page.locator(".conv-detail .conv-usage").first().waitFor({ state: "attached", timeout: 10_000 });
+      await sendFromElsewhere("hub_studio", "review-cloud", "第二件：顺便看看下载页的链接",{thread_id:firstTask.thread_id});
+      const quoted=page.locator(".conv-detail .conv-quote-text", { hasText: "第一件" }).last();
+      await quoted.waitFor({ timeout: 25_000 });
+      await noRound(page);
+      // A stopped task from an earlier case may legitimately retain its
+      // own trace footer. Check the new turns, after this case's question.
+      const misplaced=await page.evaluate((id)=>{
+        const first=document.querySelector(`[data-msg="${id}"]`);
+        if (!first) throw new Error("The new question disappeared");
+        return [...document.querySelectorAll(".conv-detail .trace-foot")].filter((foot)=>first.compareDocumentPosition(foot)&Node.DOCUMENT_POSITION_FOLLOWING).length;
+      },firstTask.id);
+      if (misplaced) throw new Error("耗时和费用应跟着本轮回复（复制按钮那一行），不在过程下面");
+      await quoted.locator("xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' conv-msg ')][1]").locator(".conv-usage").waitFor({ state: "attached", timeout: 10_000 });
       await clickVisible(page, page.locator(".conv-head button").first());
     });
 

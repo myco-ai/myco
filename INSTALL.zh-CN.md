@@ -482,6 +482,13 @@ runner:
 ```
 预设也可以用 `runner.template` 只覆盖其中几个字段，比如 `template: { binary: /opt/bin/pi }`。
 
+会话菜单里的「复制一份」会在原电脑上创建保留历史的独立会话。Claude Code 和 Codex
+使用原生复制；Pi 需要支持 `--fork`，其他 ACP CLI 需要明确声明 `session/fork`。
+不可用时菜单项会置灰并写明原因，包括云端或仅靠收件箱接收的会话、电脑离线、CLI
+版本不支持等。在电脑上更新 myco 后，运行一次 ACP 会话即可确认能力。自定义模板
+只有在存在真正的原生复制命令时才能设置 `fork_args`，并且必须返回新会话 ID，不能
+继续原会话。参见[会话复制说明](docs/delivery.md#copying-a-conversation)。
+
 ### 4.5 每台机器一个 runner
 
 在本机通过 `myco agent enroll` 入网的会话，每个都会得到一份自己的身份文件 `~/.myco/agents/<agent>.yaml`，里面记录了它的 session_id。在某个会话里执行 `myco` 命令时，CLI 会按当前会话 ID **自动选用它自己的身份**，所以同一台机器上的多个会话不会互相覆盖。
