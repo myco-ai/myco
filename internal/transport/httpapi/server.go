@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1289,19 +1290,25 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	out := api.Overview{GeneratedAt: ov.GeneratedAt, Viewer: v, OnlineWindowSeconds: int(s.agents.OnlineWindow().Seconds()),
 		Agents: make([]api.AgentStatus, 0, len(ov.Agents))}
+	// Reuse this request's fleet snapshot for scope and machine views. Runtime
+	// inventories can be large; neither view needs a second full fleet read.
+	agents := make([]*domain.Agent, 0, len(ov.Agents))
+	for _, a := range ov.Agents {
+		agents = append(agents, a.Agent)
+	}
+	// Snapshot orders by live state; machine grouping historically consumes
+	// repository name order (including ties between machine health samples).
+	sort.Slice(agents, func(i, j int) bool { return agents[i].Name < agents[j].Name })
 	// A member sees the hub's nodes, but only messages they may read.
 	sc := app.Scope{All: true}
 	if viewer == nil {
-		if sc, _, err = s.scopeOf(r); err != nil {
-			writeError(w, err)
-			return
-		}
+		sc = s.scopeWithAgents(r, agents)
 	}
 	out.Recent = s.messageList(readable(sc, ov.Recent)).Messages
 	aliasMap, _ := s.agents.AliasMap(r.Context())
 	var where map[domain.AgentName]string
 	if viewer == nil && s.machines != nil { // admin view
-		if views, w, err := s.machines.List(r.Context()); err == nil {
+		if views, w, err := s.machines.ListWithAgents(r.Context(), agents); err == nil {
 			where = w
 			out.Machines = make([]api.Machine, 0, len(views))
 			for _, v := range views {
@@ -2349,6 +2356,10 @@ func (s *Server) scopeOf(r *http.Request) (app.Scope, []*domain.Agent, error) {
 	if err != nil {
 		return app.Scope{}, nil, err
 	}
+	return s.scopeWithAgents(r, agents), agents, nil
+}
+
+func (s *Server) scopeWithAgents(r *http.Request, agents []*domain.Agent) app.Scope {
 	a := s.actorOf(r)
 	sc := app.Scope{All: a.Manages()}
 	name, memberID := s.consoleIdentity(r)
@@ -2356,7 +2367,7 @@ func (s *Server) scopeOf(r *http.Request) (app.Scope, []*domain.Agent, error) {
 		if !sc.All {
 			sc.Names = []domain.AgentName{}
 		}
-		return sc, agents, nil
+		return sc
 	}
 	sc.Names = []domain.AgentName{app.ConsoleSender(name)}
 	for _, ag := range agents {
@@ -2364,7 +2375,7 @@ func (s *Server) scopeOf(r *http.Request) (app.Scope, []*domain.Agent, error) {
 			sc.Names = append(sc.Names, ag.Name)
 		}
 	}
-	return sc, agents, nil
+	return sc
 }
 
 func (s *Server) consoleRecent(w http.ResponseWriter, r *http.Request) {

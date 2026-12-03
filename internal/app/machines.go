@@ -361,11 +361,19 @@ type MachineView struct {
 // List returns the machines with their agents, and which machine each
 // agent is on (by agent name).
 func (s *MachineService) List(ctx context.Context) ([]*MachineView, map[domain.AgentName]string, error) {
-	machines, err := s.machines.List(ctx)
+	agents, err := s.agents.List(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	agents, err := s.agents.List(ctx)
+	return s.ListWithAgents(ctx, agents)
+}
+
+// ListWithAgents builds machine views from an already read agent snapshot.
+// The overview uses the same agents for counters, visibility and machines instead
+// of decoding the entire fleet's runtime inventories again within one request.
+// The supplied agents are read only and must not be cached across requests.
+func (s *MachineService) ListWithAgents(ctx context.Context, agents []*domain.Agent) ([]*MachineView, map[domain.AgentName]string, error) {
+	machines, err := s.machines.List(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
