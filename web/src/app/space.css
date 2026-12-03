@@ -4068,3 +4068,5 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .sp-nav-state-head:hover { background: var(--nav-hover); color: var(--fg-2); }
 .sp-nav-state.is-open .sp-nav-state-head .mg-chev { transform: rotate(90deg); }
 .sp-nav-state-name { color: var(--fg-2); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+.dictate-note { min-width: 0; max-width: min(25vw, 240px); overflow: hidden; text-overflow: ellipsis; display: inline-block; }

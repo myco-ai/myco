@@ -72,8 +72,11 @@ type VoiceHints interface {
 
 // VoiceConfig is what the person chose for voice (no keys).
 type VoiceConfig struct {
-	LLMBaseURL string `json:"llm_base_url,omitempty"`
-	LLMModel   string `json:"llm_model,omitempty"`
+	// InputRecognition is this computer's dictation recognizer: auto,
+	// doubao or system. Empty retains the automatic default.
+	InputRecognition string `json:"input_recognition,omitempty"`
+	LLMBaseURL       string `json:"llm_base_url,omitempty"`
+	LLMModel         string `json:"llm_model,omitempty"`
 	// TTSProvider: the speech service the voice speaks with (voice_sync.go
 	// lists them); "" is the default one.
 	TTSProvider string `json:"tts_provider,omitempty"`
@@ -211,6 +214,9 @@ func (v *voice) stored() VoiceConfig {
 // default voice where none is chosen.
 func (v *voice) config() VoiceConfig {
 	c := v.stored()
+	if c.InputRecognition == "" {
+		c.InputRecognition = "auto"
+	}
 	if ttsProviderOf(c.TTSProvider) == nil || c.TTSProvider == "" {
 		c.TTSProvider = defaultTTSProvider
 	}
@@ -439,6 +445,12 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	c := in.VoiceConfig
 	trimVoiceConfig(&c)
+	switch c.InputRecognition {
+	case "", "auto", "doubao", "system":
+	default:
+		writeErr(w, &client.Error{Status: 400, Code: "invalid_argument", Message: "input_recognition must be auto, doubao or system"})
+		return
+	}
 	if err := validateSpeechConfig(c); err != nil {
 		writeErr(w, &client.Error{Status: 400, Code: "invalid_argument", Message: err.Error()})
 		return
@@ -460,6 +472,9 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	v.sync.changing.Lock()
 	defer v.sync.changing.Unlock()
 	was := v.stored()
+	if c.InputRecognition == "" {
+		c.InputRecognition = was.InputRecognition
+	}
 	if c.Share == nil {
 		c.Share = was.Share
 	}

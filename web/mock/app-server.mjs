@@ -3234,7 +3234,7 @@ const server = http.createServer(async (req, res) => {
   // the chat marked as said by voice, and answers), so a test can watch the
   // lines and states change.
   if (parts[0] === "app" && parts[1] === "voice") {
-    const v = (state.voice ||= { cfg: { tts_speaker: "zh_male_wennuanahu_uranus_bigtts" }, llmKey: true, ttsKey: true, on: false, muted: false, st: "idle", seq: 0, lines: [], timers: [] });
+    const v = (state.voice ||= { cfg: { input_recognition: "auto", tts_speaker: "zh_male_wennuanahu_uranus_bigtts" }, llmKey: true, ttsKey: true, on: false, muted: false, st: "idle", seq: 0, lines: [], timers: [] });
     // The speech services come from the backend; the settings are kept on
     // the workspaces' hubs unless sharing is off (one hub here is too old).
     const providers = () => [{ id: "doubao", name: "豆包语音", name_en: "Doubao Speech", default_speaker: "zh_male_wennuanahu_uranus_bigtts",
@@ -3261,7 +3261,7 @@ const server = http.createServer(async (req, res) => {
     if (parts[2] === "config" && method === "PUT") {
       const b = await readBody(req);
       if (b?.tts_provider && !["doubao","minimax","openai"].includes(b.tts_provider)) return fail(res, 400, "invalid_argument", "unknown speech service " + b.tts_provider);
-      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "tts_model", "tts_region", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
+      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "tts_model", "tts_region", "input_recognition", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
       if (typeof b?.share === "boolean") v.share = b.share;
       if (b?.llm_key) v.llmKey = true;
       if (b?.tts_key) { if (!b.tts_provider || b.tts_provider === "doubao") v.ttsKey = true; else (v.providerKeys ||= {})[b.tts_provider] = true; }

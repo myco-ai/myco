@@ -19,7 +19,13 @@ It listens in the App's language, not the system's: a Chinese App listens for Ch
 
 ### On a Mac
 
-The App uses Apple's speech recognition (on the device when it can). The first time, the system asks for two permissions, Microphone and Speech Recognition; allow both.
+In **Settings › Voice › Speech recognition**, choose **Automatic** (the default), **Doubao** or **System**. This choice stays on this computer. Automatic uses Doubao when its key is saved; Doubao also tries that service and falls back with a notice if it cannot start.
+
+For Doubao, enable **豆包流式语音识别** (Doubao streaming speech recognition) in the [Volcengine console](https://console.volcengine.com/) and save its API key under **Speech › Doubao Speech**. This is the same key used for speech synthesis, but recognition must be enabled separately. Recognition sends microphone audio to Doubao while you dictate; myco does not save recordings. Names and the words you supplied are sent as hot words. Speech synthesis need not be your selected playback provider.
+
+Without a key, with the streaming service disabled, or when the connection cannot start, a short notice explains the switch to Apple's speech recognition. System always uses Apple recognition (on device when available). Allow Microphone access and, for Apple recognition, Speech Recognition access when macOS asks. A connection lost after dictation starts ends listening and keeps the text already heard; click the microphone to try again. Name correction and optional model polishing continue to work.
+
+Voice calls retain the native echo-cancelled system recognizer; this setting currently applies to Mac dictation only.
 
 If you said no, the microphone turns amber, and hovering it tells you where to turn them on: **System Settings › Privacy & Security › Microphone** (or **Speech Recognition**), then switch on myco.
 

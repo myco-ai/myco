@@ -66,6 +66,27 @@ func audioBackend() AudioBackend {
 	return audioBack
 }
 
+// CapturePCM captures a source without saving audio. The callback receives
+// 16 kHz mono signed 16-bit little-endian PCM; it must not block the audio thread.
+func CapturePCM(ctx context.Context, source string, emit func([]byte)) (func(), error) {
+	b := audioBackend()
+	if b == nil {
+		return nil, unsupported("audio.record")
+	}
+	r := resampler{to: RecordRate}
+	return b.Capture(ctx, source, func(samples []float32, rate int) {
+		samples = r.push(samples, rate)
+		pcm := make([]byte, len(samples)*2)
+		for i, sample := range samples {
+			v := math.Max(-1, math.Min(1, float64(sample)))
+			binary.LittleEndian.PutUint16(pcm[2*i:], uint16(int16(v*32767)))
+		}
+		if len(pcm) != 0 {
+			emit(pcm)
+		}
+	})
+}
+
 func audioMissing(*Env) string {
 	if audioBackend() != nil {
 		return ""

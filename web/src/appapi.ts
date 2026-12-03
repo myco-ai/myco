@@ -38,6 +38,8 @@ export interface Hub {
 
 /** Voice calls: what the person chose (no keys) and whether this App can. */
 export interface VoiceConfig {
+  /** This computer’s dictation recognizer; calls keep native recognition. */
+  input_recognition?: "auto" | "doubao" | "system";
   llm_base_url?: string;
   llm_model?: string;
   /** the speech service the voice speaks with (one of VoiceInfo.tts_providers) */
@@ -821,10 +823,10 @@ export const appApi = {
   info: () => request<AppInfo>("GET", "app/info"),
   /** Speech to text in lang (desktop app): "system" types into the focused
    *  field itself; "listen" has text to ask for (dictationState). */
-  startDictation: (lang: string) => request<{ mode: "system" | "listen"; id?: string }>("POST", "app/dictation", { lang }),
+  startDictation: (lang: string, signal?: AbortSignal) => request<{ mode: "system" | "listen"; id?: string }>("POST", "app/dictation", { lang }, signal),
   /** What a listening heard after seq (waits a few seconds for more). */
   dictationState: (id: string, seq: number) =>
-    request<{ seq: number; text: string; final?: boolean; done?: boolean; error?: string;
+    request<{ seq: number; text: string; final?: boolean; done?: boolean; error?: string; notice?: string;
       /** a correction of names is under way; corrected is the last one */
       polishing?: boolean; corrected?: { from: string; to: string } }>("GET", `app/dictation/${enc(id)}?seq=${seq}`),
   stopDictation: (id: string) => request<void>("DELETE", `app/dictation/${enc(id)}`),

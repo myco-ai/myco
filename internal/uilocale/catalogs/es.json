@@ -3764,5 +3764,14 @@
   "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.": "Lo marcó como hecho sin responder en esta conversación: puede que respondiera en otro sitio o que no viera necesaria una respuesta. Pregúntale de nuevo si quieres el resultado.",
   "Commands": "Comandos",
   "Stop the current task": "Detener la tarea actual",
-  "woken to push it": "se le despierta para avanzar"
+  "woken to push it": "se le despierta para avanzar",
+  "Automatic (Doubao when its key is saved)": "Automático (Doubao si su clave está guardada)",
+  "Could not connect to Doubao; using system recognition": "No se pudo conectar con Doubao; se usa el reconocimiento del sistema",
+  "Doubao": "Doubao",
+  "Doubao recognition stopped; the text heard so far is kept. Try again": "El reconocimiento de Doubao se interrumpió. Se conserva el texto reconocido. Inténtalo de nuevo",
+  "Enable Doubao streaming speech recognition in Volcengine; using system recognition for now": "Activa el reconocimiento de voz en streaming de Doubao en Volcengine; por ahora se usa el del sistema",
+  "For dictation on this Mac. Enable Doubao streaming speech recognition in Volcengine and save its key below under Speech › Doubao Speech. If no key is saved or the connection cannot start, a notice explains the switch to system recognition. Windows dictation and voice calls still use system recognition. No recordings are saved.": "Para el dictado en este Mac. Activa el reconocimiento de voz en streaming de Doubao en Volcengine y guarda su clave abajo, en Voz › Doubao. Si no hay clave o no se puede iniciar la conexión, se avisa del cambio al reconocimiento del sistema. El dictado en Windows y las llamadas siguen usando el reconocimiento del sistema. No se guardan grabaciones.",
+  "No Doubao key saved; using system recognition": "No hay una clave de Doubao guardada; se usa el reconocimiento del sistema",
+  "Speech recognition": "Reconocimiento de voz",
+  "Voice input": "Entrada de voz"
 }

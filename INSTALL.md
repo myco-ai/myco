@@ -1501,6 +1501,8 @@ Preset addresses are based on the official [Ark](https://docs.volcengine.com/doc
 
 Shared MCP tools can be configured once per workspace, with OAuth and credentials kept on each computer. See [Shared MCP tools](docs/mcp.md) for `myco mcp` commands, project overrides and supported harnesses.
 
+Mac dictation defaults to **Settings › Voice › Speech recognition › Automatic**: it uses Doubao when its speech key is saved, otherwise system recognition. Enable **豆包流式语音识别** in the [Volcengine console](https://console.volcengine.com/) for that key (separate from speech synthesis), and save it under **Speech › Doubao Speech**. Choose **System** to use Apple recognition. Startup failures fall back with a notice; mid-session failures keep the recognized text and end listening. Audio goes to the selected recognizer and is not saved by myco. The recognition choice is local to this computer; Windows dictation and voice calls retain system recognition.
+
 ### Conversational voice and chat front desk
 
 Voice replies start with a short clause instead of waiting for the complete answer. During a quiet pause or a slow model/tool response, the Mac App may play a brief, neutral acknowledgement in the selected voice. It preloads two short phrases in memory at the start of each call (ordinary TTS requests); they are not recordings and are discarded when the call ends. Acknowledgements have an eight-second cooldown and a per-turn limit. They do not mean a statement has been verified or a task has started.

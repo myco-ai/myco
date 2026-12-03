@@ -1520,6 +1520,7 @@ function VoiceSection() {
   const [preset, setPreset] = useState("custom");
   const [speaker, setSpeaker] = useState("");
   const [rate, setRate] = useState(0);
+  const [recognition, setRecognition] = useState<"auto" | "doubao" | "system">("auto");
   const [words, setWords] = useState("");
   const [ttsKey, setTtsKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1538,6 +1539,7 @@ function VoiceSection() {
     setTtsModel(v.config.tts_model || ""); setTtsRegion(v.config.tts_region || "mainland");
     const sp = v.config.tts_speaker || "";
     setSpeaker(sp); setRate(v.config.tts_rate || 0);
+    setRecognition(v.config.input_recognition || "auto");
     setWords((v.config.words || []).join("\n"));
     const list = v.tts_providers?.find((p) => p.id === pid)?.voices || [];
     setTyping(!!sp && list.length > 0 && !list.some((x) => x.id === sp));
@@ -1571,6 +1573,7 @@ function VoiceSection() {
     try {
       const v = await appApi.putVoiceConfig({
         llm_base_url: baseUrl.trim(), llm_model: model.trim(), tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, tts_model: ttsModel, tts_region: ttsRegion,
+        input_recognition: recognition,
         words: words.split("\n").map((w) => w.trim()).filter(Boolean),
         ...(llmKey.trim() ? { llm_key: llmKey.trim() } : baseUrl.trim() !== (info?.config.llm_base_url || "") ? { clear_llm_key: true } : {}), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}), ...extra,
       });
@@ -1606,6 +1609,22 @@ function VoiceSection() {
               : L("语音聊天目前只在 Mac 版 App 和手机 App 里有。这里的设置会同步过去。", "Voice chat is in the Mac app and the phone app for now. What is set here is shared with them.")}</span>
           </div>
         </div>
+      </section>
+      <h4 className="app-setting-group">{L("语音输入", "Voice input")}</h4>
+      <section className="app-setting-card app-setting-lines">
+        <div className="app-setting-line tr-fields" data-setting="voice-recognition">
+          <label>{L("语音输入识别", "Speech recognition")}
+            <select className="app-select-field" data-testid="voice-recognition" value={recognition} disabled={busy}
+              onChange={(e) => { setRecognition(e.target.value as typeof recognition); setSaved(false); }}>
+              <option value="auto">{L("自动（有豆包密钥就用豆包）", "Automatic (Doubao when its key is saved)")}</option>
+              <option value="doubao">{L("豆包", "Doubao")}</option>
+              <option value="system">{L("系统", "System")}</option>
+            </select>
+          </label>
+        </div>
+        <div className="app-setting-line"><p className="tr-note">{L(
+          "用于这台 Mac 的听写。豆包需要在火山引擎开通「豆包流式语音识别」，密钥填在下方「语音合成 › 豆包语音」。未配置或连接不上时会提示并使用系统识别。Windows 语音输入和语音聊天暂用系统识别。录音不保存。",
+          "For dictation on this Mac. Enable Doubao streaming speech recognition in Volcengine and save its key below under Speech › Doubao Speech. If no key is saved or the connection cannot start, a notice explains the switch to system recognition. Windows dictation and voice calls still use system recognition. No recordings are saved.")}</p></div>
       </section>
       <h4 className="app-setting-group">{L("语音用的模型", "The voice's model")}</h4>
       <section className="app-setting-card app-setting-lines">

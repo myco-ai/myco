@@ -3764,5 +3764,14 @@
   "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.": "この会話で返信せずに完了にしました。別の場所で答えたか、返信は不要と判断した可能性があります。結果が欲しければもう一度聞いてください。",
   "Commands": "コマンド",
   "Stop the current task": "今のタスクを止める",
-  "woken to push it": "定期的に起こして進める"
+  "woken to push it": "定期的に起こして進める",
+  "Automatic (Doubao when its key is saved)": "自動（豆包のキーが保存されている場合は豆包）",
+  "Could not connect to Doubao; using system recognition": "豆包に接続できません。システムの音声認識を使用します",
+  "Doubao": "豆包",
+  "Doubao recognition stopped; the text heard so far is kept. Try again": "豆包の音声認識が中断されました。認識済みのテキストは保持されています。もう一度お試しください",
+  "Enable Doubao streaming speech recognition in Volcengine; using system recognition for now": "Volcengine で豆包のストリーミング音声認識を有効にしてください。今回はシステムの音声認識を使用します",
+  "For dictation on this Mac. Enable Doubao streaming speech recognition in Volcengine and save its key below under Speech › Doubao Speech. If no key is saved or the connection cannot start, a notice explains the switch to system recognition. Windows dictation and voice calls still use system recognition. No recordings are saved.": "この Mac の音声入力に使用します。Volcengine で豆包のストリーミング音声認識を有効にし、下の「音声合成 › 豆包音声」にキーを保存してください。キーがない場合や接続を開始できない場合は、通知してシステムの音声認識に切り替えます。Windows の音声入力と音声通話は引き続きシステムの音声認識を使用します。録音は保存しません。",
+  "No Doubao key saved; using system recognition": "豆包のキーが未設定です。システムの音声認識を使用します",
+  "Speech recognition": "音声認識",
+  "Voice input": "音声入力"
 }

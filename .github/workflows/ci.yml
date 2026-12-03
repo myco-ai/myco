@@ -453,6 +453,8 @@ jobs:
             web/ui-smoke/*workflow-catalog-*.png
             web/ui-smoke/*member-account*.png
             web/ui-smoke/*settings-idle-restart*.png
+            web/ui-smoke/*settings-voice*.png
+            web/ui-smoke/*dictation*.png
             web/ui-smoke/*runner-idle-update-*.png
           retention-days: 7
           if-no-files-found: ignore

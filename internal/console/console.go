@@ -187,6 +187,9 @@ type Backend struct {
 	// stop. Dictate starts the system's voice typing in lang into the field
 	// that has the keyboard (Windows).
 	Listen func(lang string, h *Hearing) (stop func(), err error)
+	// CaptureSpeech is the desktop microphone, without a system recognizer
+	// or saved recording. Samples are 16 kHz mono 16-bit little-endian PCM.
+	CaptureSpeech func(context.Context, func([]byte)) (stop func(), err error)
 	// Voice is the microphone and speaker for voice calls (voice.go): the
 	// Mac app's; nil elsewhere (no voice calls there yet).
 	Voice   VoiceAudio

@@ -3764,5 +3764,14 @@
   "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.": "이 대화에서 답장하지 않고 완료로 표시했습니다. 다른 곳에 답했거나 답장이 필요 없다고 봤을 수 있습니다. 결과가 필요하면 다시 물어보세요.",
   "Commands": "명령",
   "Stop the current task": "현재 작업 중지",
-  "woken to push it": "정해진 때 깨워서 진행"
+  "woken to push it": "정해진 때 깨워서 진행",
+  "Automatic (Doubao when its key is saved)": "자동(더우바오 키가 저장되어 있으면 더우바오 사용)",
+  "Could not connect to Doubao; using system recognition": "더우바오에 연결할 수 없어 시스템 음성 인식을 사용합니다",
+  "Doubao": "더우바오",
+  "Doubao recognition stopped; the text heard so far is kept. Try again": "더우바오 음성 인식이 중단되었습니다. 지금까지 인식한 텍스트는 유지됩니다. 다시 시도하세요",
+  "Enable Doubao streaming speech recognition in Volcengine; using system recognition for now": "Volcengine에서 더우바오 스트리밍 음성 인식을 활성화하세요. 이번에는 시스템 음성 인식을 사용합니다",
+  "For dictation on this Mac. Enable Doubao streaming speech recognition in Volcengine and save its key below under Speech › Doubao Speech. If no key is saved or the connection cannot start, a notice explains the switch to system recognition. Windows dictation and voice calls still use system recognition. No recordings are saved.": "이 Mac의 받아쓰기에 사용합니다. Volcengine에서 더우바오 스트리밍 음성 인식을 활성화하고 아래 음성 합성 › 더우바오 음성에 키를 저장하세요. 키가 없거나 연결을 시작할 수 없으면 안내 후 시스템 음성 인식으로 전환합니다. Windows 받아쓰기와 음성 통화는 시스템 음성 인식을 계속 사용합니다. 녹음은 저장하지 않습니다.",
+  "No Doubao key saved; using system recognition": "더우바오 키가 저장되지 않아 시스템 음성 인식을 사용합니다",
+  "Speech recognition": "음성 인식",
+  "Voice input": "음성 입력"
 }
