@@ -4,23 +4,36 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.6
+## v0.24.7
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Fix Windows recording, Hub shutdown, and finite-load test flakes ` (f1065a42)
-- Hub: ` Track workflow failure origins across shared handlers ` (c3dd907f)
-- Hub: ` Choose cancelled workflow siblings by attempt sequence ` (af79e7f5)
-- App, Runner, CLI, Hub: ` Fork conversations through advertised CLI capabilities and refresh availability ` (210150d2)
+- App: ` Chat box: "/" opens a menu of commands ` (10c21556)
+- App: ` Working line: a long status stays inside the chat ` (d845845a)
+- App: ` Say when a task of yours was closed without a reply ` (daf1284e)
+- Hub: ` Reuse the overview fleet snapshot for scope and machine views ` (efbf94df)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Fix Windows recording, Hub shutdown, and finite-load test flakes ` (f1065a42)
-- Hub：` Track workflow failure origins across shared handlers ` (c3dd907f)
-- Hub：` Choose cancelled workflow siblings by attempt sequence ` (af79e7f5)
-- 桌面应用、任务执行器、命令行、Hub：` Fork conversations through advertised CLI capabilities and refresh availability ` (210150d2)
+- 桌面应用：` Chat box: "/" opens a menu of commands ` (10c21556)
+- 桌面应用：` Working line: a long status stays inside the chat ` (d845845a)
+- 桌面应用：` Say when a task of yours was closed without a reply ` (daf1284e)
+- Hub：` Reuse the overview fleet snapshot for scope and machine views ` (efbf94df)
 
-https://github.com/myco-ai/myco/compare/21f7e58845f700fb436f7d7f2a1b62057f1ee9e1...f1065a426b1c8afc938c6537366deff8a097c880
+https://github.com/myco-ai/myco/compare/f1065a426b1c8afc938c6537366deff8a097c880...10c215560c3f7365364753192844f4ded5083a45
+
+## v0.24.6
+
+
+- Hub: retrying a workflow branch preserves unresolved failures from other branches that reach the same handler, so the run does not incorrectly finish as successful.
+- Hub: when explicitly resuming steps cancelled at the end of a workflow run, the latest attempt is chosen by attempt number even if recorded timestamps are out of order.
+- App: session-copy controls explain when copying is unavailable. For connections other than Claude and Codex, availability follows reported CLI support; copying also requires an established session and a computer that can start one.
+
+**中文**
+
+- Hub：重试工作流分支时，会保留到达同一处理步骤的其他分支尚未解决的失败，避免将运行误判为成功。
+- Hub：显式恢复工作流结束时被取消的步骤时，即使记录时间乱序，也会按尝试次数选取最新一次。
+- 桌面应用：会话复制不可用时会说明原因。除 Claude 和 Codex 外，入口依据 CLI 报告的支持状态判断；复制还需要已有会话和能够启动新会话的电脑。
 
 ## v0.24.5
 
