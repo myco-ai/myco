@@ -567,12 +567,17 @@ func (f checkedForkCLI) CheckFork(ctx context.Context, req harness.Request) erro
 
 func TestForkCapabilityRefusedBeforeEnrollment(t *testing.T) {
 	r := newRig(t)
+	// The policy resolves symlinks and Windows short names before preflight.
+	wantDir, err := filepath.EvalSymlinks(filepath.Join(r.home, "code", "app"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	checked := 0
 	r.node.Deps.NewHarness = func(string, harness.Options) (harness.Harness, error) {
 		return checkedForkCLI{forkCLI{r.cli}, func(_ context.Context, req harness.Request) error {
 			checked++
-			if !req.Fork || req.SessionID != "session-source" || req.Workdir != filepath.Join(r.home, "code", "app") {
-				t.Fatalf("preflight context: %+v", req)
+			if !req.Fork || req.SessionID != "session-source" || req.Workdir != wantDir {
+				t.Fatalf("preflight context: %+v; want directory %q", req, wantDir)
 			}
 			return harness.ErrForkUnsupported
 		}}, nil
