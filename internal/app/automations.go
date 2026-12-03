@@ -244,13 +244,14 @@ func (s *AutomationService) checkTarget(ctx context.Context, c Caller, a *domain
 		a.Workflow, a.To, a.Body = w.ID, "", ""
 		return nil
 	}
-	if _, _, err := (aliasResolver{agents: s.messages.agents, aliases: s.messages.aliases}).resolve(ctx, a.To); err != nil {
+	recipient, _, err := (aliasResolver{agents: s.messages.agents, aliases: s.messages.aliases}).resolve(ctx, a.To)
+	if err != nil {
 		if domain.IsCode(err, domain.CodeNotFound) {
 			return domain.Errf(domain.CodeNotFound, "agent %s not found", a.To).WithSuggestion("list agents with: myco agent list")
 		}
 		return err
 	}
-	return nil
+	return s.messages.checkProjectRecipient(ctx, a.Project, recipient.Name)
 }
 
 // get loads one the caller may see and change (others: not found).
@@ -321,7 +322,7 @@ func (s *AutomationService) update(ctx context.Context, c Caller, id string, in 
 	if err := a.Validate(); err != nil {
 		return nil, err
 	}
-	if a.To != was.To || a.Workflow != was.Workflow {
+	if a.To != was.To || a.Workflow != was.Workflow || a.Project != was.Project || a.Project != "" && !a.StartsWorkflow() {
 		if err := s.checkTarget(ctx, c, a); err != nil {
 			return nil, err
 		}
@@ -498,6 +499,23 @@ func (s *AutomationService) run(ctx context.Context, a *domain.Automation, trigg
 	}
 	if trigger != domain.TriggerManual && !a.Enabled {
 		return nil, domain.Errf(domain.CodeInvalidState, "automation is disabled")
+	}
+	// Membership and alias targets may change after setup. Record a skipped
+	// run in the App's history, advance schedules, and do not consume once.
+	if a.Project != "" && !a.StartsWorkflow() {
+		if err := s.checkTarget(ctx, Caller{}, a); err != nil {
+			if !domain.IsCode(err, domain.CodePermissionDenied) && !domain.IsCode(err, domain.CodeNotFound) {
+				return nil, err
+			}
+			r.Outcome, r.Error = domain.RunSkipped, errText(err)
+			if trigger == domain.TriggerSchedule {
+				s.schedule(a, now)
+				if err := s.repo.Save(ctx, a); err != nil {
+					return nil, err
+				}
+			}
+			return r, s.repo.AddRun(ctx, r, domain.MaxAutomationRuns)
+		}
 	}
 	// A busy skip does not consume once. Claim the execution before dispatch,
 	// so a second webhook or a restart cannot dispatch a one-shot again.

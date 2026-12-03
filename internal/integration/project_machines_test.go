@@ -42,7 +42,7 @@ func TestProjectMachinesRequestAndSpawn(t *testing.T) {
 		t.Fatal(err)
 	}
 	spawn := func() error {
-		_, err := coord.Send(c, api.SendRequest{To: "wsl-machine", Type: "task", Body: `{"cli":"codex","dir":"~/code/app"}`}, false)
+		_, err := coord.Send(c, api.SendRequest{To: "wsl-machine", Project: "cc", Type: "task", Body: `{"cli":"codex","dir":"~/code/app"}`}, false)
 		return err
 	}
 
@@ -77,7 +77,7 @@ func TestProjectMachinesRequestAndSpawn(t *testing.T) {
 	if ms, _ := coord.ProjectMachines(c, "cc"); len(ms.Machines) != 1 || !ms.Machines[0].Allowed {
 		t.Fatalf("after approval: %+v", ms)
 	}
-	sent, err := coord.Send(c, api.SendRequest{To: "wsl-machine", Type: "task", Body: `{"cli":"codex","dir":"~/code/app"}`}, false)
+	sent, err := coord.Send(c, api.SendRequest{To: "wsl-machine", Project: "cc", Type: "task", Body: `{"cli":"codex","dir":"~/code/app"}`}, false)
 	if err != nil || sent.Message.GrantedBy != "project:cc" {
 		t.Fatalf("spawn on an allowed computer: %+v %v", sent, err)
 	}

@@ -262,10 +262,11 @@ func (s *MessageService) Reassign(ctx context.Context, by Actor, id, to, note st
 	if err != nil {
 		return nil, err
 	}
-	target, err := s.agents.Get(ctx, name)
+	target, _, err := (aliasResolver{agents: s.agents, aliases: s.aliases}).resolve(ctx, name)
 	if err != nil {
 		return nil, err
 	}
+	name = target.Name
 	allowed := by.Manages() || by.Agent != nil && m.From == by.Agent.Name || by.Member != nil && m.From == ConsoleSender(by.Member.Name)
 	if !allowed {
 		allowed, err = s.taskCoordinator(ctx, by, m.Project)
@@ -317,19 +318,8 @@ func (s *MessageService) Reassign(ctx context.Context, by Actor, id, to, note st
 		if p.Archived {
 			return nil, domain.Errf(domain.CodeInvalidState, "project %s is archived", p.Name).WithSuggestion("unarchive the project before reassigning tasks")
 		}
-		members, e := s.projects.Members(ctx, p.ID)
-		if e != nil {
+		if e := s.checkProjectRecipient(ctx, m.Project, target.Name); e != nil {
 			return nil, e
-		}
-		member := false
-		for _, v := range members {
-			if v.Agent == target.Name {
-				member = true
-				break
-			}
-		}
-		if !member {
-			return nil, domain.Errf(domain.CodePermissionDenied, "new recipient must belong to the task's project")
 		}
 	}
 	before := *m

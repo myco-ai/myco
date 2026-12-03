@@ -130,7 +130,8 @@ project's goal, members, brief and memory in front of the message, once per sess
 A project has a **memory** every member reads: when you learn something the whole project should keep in
 mind (a decision, a convention, the owner's preference, a lesson from a task), add it in a sentence or two:
 `myco project memory add --name <p> --text "..."`; read it with `myco project memory show --name <p>`.
-Do not repeat what the brief or memory already says; leave out task details and secrets. A task may belong to a project (`project` on the message,
+Do not repeat what the brief or memory already says; leave out task details and secrets. Pick project task recipients from the members listed by `myco project show --name <p>`.
+A task may belong to a project (`project` on the message,
 the current task context when the runner wakes you); everything you send in its thread stays in it. Start new
 work for a project in it: `myco message send --to <agent> --project <p> --body "..."` (members only). If you are a project's **coordinator**, you
 can also edit it (`myco project update`, `myco project doc put`), set members' notes
