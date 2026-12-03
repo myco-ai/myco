@@ -126,6 +126,10 @@ type track struct {
 }
 
 func audioRecord(ctx context.Context, env *Env, args json.RawMessage, emit Emit) (any, error) {
+	return recordAudio(ctx, env, args, emit, time.Now)
+}
+
+func recordAudio(ctx context.Context, env *Env, args json.RawMessage, emit Emit, now func() time.Time) (any, error) {
 	var in struct {
 		Tracks []trackArg `json:"tracks"`
 		// Dir: where the files go (default ~/.myco/recordings/<time>).
@@ -178,14 +182,14 @@ func audioRecord(ctx context.Context, env *Env, args json.RawMessage, emit Emit)
 
 	var mu sync.Mutex
 	paused := false
-	start := time.Now()
+	start := now()
 	var pausedFor time.Duration
 	var pausedAt time.Time
 	// the recording's own clock: seconds recorded, pauses left out (mu held)
 	elapsed := func() time.Duration {
-		d := time.Since(start) - pausedFor
+		d := now().Sub(start) - pausedFor
 		if paused {
-			d -= time.Since(pausedAt)
+			d -= now().Sub(pausedAt)
 		}
 		return d
 	}
@@ -286,7 +290,7 @@ loop:
 			case "pause":
 				mu.Lock()
 				if !paused {
-					paused, pausedAt = true, time.Now()
+					paused, pausedAt = true, now()
 				}
 				sec := elapsed()
 				mu.Unlock()
@@ -295,7 +299,7 @@ loop:
 				mu.Lock()
 				if paused {
 					paused = false
-					pausedFor += time.Since(pausedAt)
+					pausedFor += now().Sub(pausedAt)
 				}
 				sec := elapsed()
 				mu.Unlock()

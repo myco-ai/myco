@@ -34,14 +34,14 @@ func TestIsolatedRunUsesMemberDevicesAndValidatesTaskReplies(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "new-run")
 	c := testConfig(root)
 	var output bytes.Buffer
-	// This test validates a finite workload, not shared-host capacity. Keep
-	// the existing 45s workload context for setup and traffic, rather than
-	// imposing separate 5s drain and short-I/O capacity gates inside it.
-	// Under -race, housekeeping can outlive 5s and overview reads can exceed
-	// 5s while the finite workload still completes within that same budget.
-	// Teardown keeps its existing independent limits. Production load runs
-	// retain their configured request timeout, cooldown and SLO failures.
-	const safetyBudget = 45 * time.Second
+	// This finite functional run includes two child startups, member/device
+	// enrollment, history seeding and permission probes before traffic begins.
+	// A slow Windows CI sample spent 37.5s in setup, then completed one of
+	// three tasks before the old 45s *whole-run* deadline canceled the rest.
+	// Allow the observed setup plus the existing 45s workload budget and
+	// teardown headroom. This is a deadlock watchdog, not a throughput SLO;
+	// production request/drain limits and all completion assertions stay intact.
+	const safetyBudget = 2 * time.Minute
 	c.Cooldown = safetyBudget
 	c.RequestTimeout = safetyBudget
 	ctx, cancel := context.WithTimeout(t.Context(), safetyBudget)
@@ -61,6 +61,9 @@ func TestIsolatedRunUsesMemberDevicesAndValidatesTaskReplies(t *testing.T) {
 	if len(r) != 1 || (r[0].Status != "completed" && len(r[0].SLOFailures) == 0) || r[0].StopReason != "" || !r[0].ProbesPassed || r[0].Tasks.Scheduled == 0 || r[0].Tasks.Completed != r[0].Tasks.Scheduled || r[0].Tasks.DuplicateClaims != 0 || r[0].DBBytes == 0 {
 		t.Fatalf("report: %+v", r)
 	}
+	t.Logf("setup=%s arrivals=%s tail=%s operations=%d tasks=%d/%d",
+		r[0].ArrivalsStarted.Sub(r[0].Started), r[0].ArrivalsStopped.Sub(r[0].ArrivalsStarted),
+		r[0].Ended.Sub(r[0].ArrivalsStopped), r[0].Admitted, r[0].Tasks.Completed, r[0].Tasks.Scheduled)
 	for _, op := range r[0].Operations {
 		if len(op.Errors) > 0 {
 			t.Fatalf("operation failed: %+v", op)
