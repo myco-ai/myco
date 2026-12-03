@@ -3773,5 +3773,9 @@
   "For dictation on this Mac. Enable Doubao streaming speech recognition in Volcengine and save its key below under Speech › Doubao Speech. If no key is saved or the connection cannot start, a notice explains the switch to system recognition. Windows dictation and voice calls still use system recognition. No recordings are saved.": "この Mac の音声入力に使用します。Volcengine で豆包のストリーミング音声認識を有効にし、下の「音声合成 › 豆包音声」にキーを保存してください。キーがない場合や接続を開始できない場合は、通知してシステムの音声認識に切り替えます。Windows の音声入力と音声通話は引き続きシステムの音声認識を使用します。録音は保存しません。",
   "No Doubao key saved; using system recognition": "豆包のキーが未設定です。システムの音声認識を使用します",
   "Speech recognition": "音声認識",
-  "Voice input": "音声入力"
+  "Voice input": "音声入力",
+  "Recognition key": "認識用キー",
+  "No separate key is saved; using the key from Speech › Doubao Speech.": "個別のキーが未保存のため、「音声合成 › Doubao Speech」のキーを使用します。",
+  "Enable Doubao streaming speech recognition in Volcengine and paste its key here. Leave it empty to use the Doubao synthesis key; synthesis never uses the recognition key.": "Volcengine で Doubao ストリーミング音声認識を有効にして、ここにキーを貼り付けてください。空欄の場合は Doubao 音声合成のキーを使用します。音声合成には認識用キーを使用しません。",
+  "System recognition is the default. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. This choice applies to dictation on this Mac; Windows dictation and voice calls still use system recognition. No recordings are saved.": "既定はシステムの音声認識です。Doubao を選択した場合、キーがないか起動に失敗すると、通知してシステムの認識に切り替えます。この選択はこの Mac の音声入力にのみ適用されます。Windows の音声入力と音声通話は引き続きシステムの認識を使用します。録音は保存しません。"
 }

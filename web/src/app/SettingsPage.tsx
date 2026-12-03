@@ -1520,9 +1520,10 @@ function VoiceSection() {
   const [preset, setPreset] = useState("custom");
   const [speaker, setSpeaker] = useState("");
   const [rate, setRate] = useState(0);
-  const [recognition, setRecognition] = useState<"auto" | "doubao" | "system">("auto");
+  const [recognition, setRecognition] = useState<"doubao" | "system">("system");
   const [words, setWords] = useState("");
   const [ttsKey, setTtsKey] = useState("");
+  const [asrKey, setAsrKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
@@ -1539,7 +1540,7 @@ function VoiceSection() {
     setTtsModel(v.config.tts_model || ""); setTtsRegion(v.config.tts_region || "mainland");
     const sp = v.config.tts_speaker || "";
     setSpeaker(sp); setRate(v.config.tts_rate || 0);
-    setRecognition(v.config.input_recognition || "auto");
+    setRecognition(v.config.input_recognition === "doubao" ? "doubao" : "system");
     setWords((v.config.words || []).join("\n"));
     const list = v.tts_providers?.find((p) => p.id === pid)?.voices || [];
     setTyping(!!sp && list.length > 0 && !list.some((x) => x.id === sp));
@@ -1568,16 +1569,17 @@ function VoiceSection() {
     }, setError);
     return () => { off = true; };
   }, []);
-  const save = async (extra: { clear_llm_key?: boolean; clear_tts_key?: boolean; share?: boolean; polish?: boolean } = {}) => {
+  const save = async (extra: { clear_llm_key?: boolean; clear_tts_key?: boolean; clear_asr_key?: boolean; share?: boolean; polish?: boolean } = {}) => {
     setBusy(true); setError(null); setSaved(false);
     try {
       const v = await appApi.putVoiceConfig({
         llm_base_url: baseUrl.trim(), llm_model: model.trim(), tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, tts_model: ttsModel, tts_region: ttsRegion,
         input_recognition: recognition,
+        ...(asrKey.trim() ? { asr_key: asrKey.trim() } : {}),
         words: words.split("\n").map((w) => w.trim()).filter(Boolean),
         ...(llmKey.trim() ? { llm_key: llmKey.trim() } : baseUrl.trim() !== (info?.config.llm_base_url || "") ? { clear_llm_key: true } : {}), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}), ...extra,
       });
-      load(v); setLlmKey(""); setTtsKey(""); setSaved(true);
+      load(v); setLlmKey(""); setTtsKey(""); setAsrKey(""); setSaved(true);
       window.dispatchEvent(new Event("myco-voice-changed")); // the chats' round buttons
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
@@ -1616,15 +1618,31 @@ function VoiceSection() {
           <label>{L("语音输入识别", "Speech recognition")}
             <select className="app-select-field" data-testid="voice-recognition" value={recognition} disabled={busy}
               onChange={(e) => { setRecognition(e.target.value as typeof recognition); setSaved(false); }}>
-              <option value="auto">{L("自动（有豆包密钥就用豆包）", "Automatic (Doubao when its key is saved)")}</option>
-              <option value="doubao">{L("豆包", "Doubao")}</option>
               <option value="system">{L("系统", "System")}</option>
+              <option value="doubao">{L("豆包", "Doubao")}</option>
             </select>
           </label>
         </div>
+        {recognition === "doubao" && <>
+          <div className="app-setting-line tr-fields" data-setting="voice-asr-key">
+            <label>{L("识别密钥", "Recognition key")}
+              <input className="app-input mono" data-testid="voice-asr-key" type="password" value={asrKey} disabled={busy}
+                onChange={(e) => { setAsrKey(e.target.value); setSaved(false); }} autoComplete="off" spellCheck={false}
+                placeholder={info.has_asr_key ? L("已保存在系统钥匙串里（不显示）", "Kept in the system keychain (not shown)") : L("粘贴 API 密钥", "Paste the API key")} />
+            </label>
+            <button type="button" className="app-btn app-btn-primary" data-testid="voice-asr-save" disabled={busy} onClick={() => void save()}>{L("保存", "Save")}</button>
+            {info.has_asr_key && <button type="button" className="app-btn app-btn-quiet" data-testid="voice-asr-clear" disabled={busy} onClick={() => { setAsrKey(""); void save({ clear_asr_key: true }); }}>{L("删掉密钥", "Remove the key")}</button>}
+          </div>
+          {!info.has_asr_key && info.has_asr_fallback_key && <div className="app-setting-line" data-testid="voice-asr-fallback"><p className="tr-note">{L(
+            "未单独填写，使用「语音合成 › 豆包语音」的密钥。",
+            "No separate key is saved; using the key from Speech › Doubao Speech.")}</p></div>}
+          <div className="app-setting-line"><p className="tr-note">{L(
+            "在火山引擎开通「豆包流式语音识别」，将该密钥粘贴到这里。不单独填写时使用豆包语音合成的密钥；语音合成不会使用识别密钥。",
+            "Enable Doubao streaming speech recognition in Volcengine and paste its key here. Leave it empty to use the Doubao synthesis key; synthesis never uses the recognition key.")}</p></div>
+        </>}
         <div className="app-setting-line"><p className="tr-note">{L(
-          "用于这台 Mac 的听写。豆包需要在火山引擎开通「豆包流式语音识别」，密钥填在下方「语音合成 › 豆包语音」。未配置或连接不上时会提示并使用系统识别。Windows 语音输入和语音聊天暂用系统识别。录音不保存。",
-          "For dictation on this Mac. Enable Doubao streaming speech recognition in Volcengine and save its key below under Speech › Doubao Speech. If no key is saved or the connection cannot start, a notice explains the switch to system recognition. Windows dictation and voice calls still use system recognition. No recordings are saved.")}</p></div>
+          "默认使用系统识别。选择豆包后，缺少密钥或启动失败时会提示并回退到系统。此选择只用于这台 Mac 的听写；Windows 语音输入和语音聊天暂用系统识别。录音不保存。",
+          "System recognition is the default. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. This choice applies to dictation on this Mac; Windows dictation and voice calls still use system recognition. No recordings are saved.")}</p></div>
       </section>
       <h4 className="app-setting-group">{L("语音用的模型", "The voice's model")}</h4>
       <section className="app-setting-card app-setting-lines">

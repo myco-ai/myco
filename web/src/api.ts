@@ -1,3 +1,13 @@
+/** GET/PUT /v1/console/voice. Keys are private to the member's devices. */
+export interface VoiceSettings {
+  llm_base_url?: string; llm_model?: string; llm_key?: string;
+  tts_provider?: string; tts_speaker?: string; tts_rate?: number;
+  tts_model?: string; tts_region?: string; tts_keys?: Record<string, string>;
+  /** Omitted preserves the recognition key; empty clears its separate value. */
+  asr_key?: string;
+  updated_at: string;
+}
+
 // Types mirror internal/api (the hub's JSON contract).
 export interface Binding { harness?: string; session_id?: string; environment?: string; workdir?: string }
 export interface Delivery { mode: string; url?: string; has_secret?: boolean; params?: Record<string, string> }

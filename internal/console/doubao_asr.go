@@ -21,8 +21,8 @@ import (
 )
 
 // Speech recognition by Doubao (Volcengine's 豆包大模型语音识别), with the key
-// saved for Doubao speech synthesis in Settings › Voice (one Volcengine API
-// key, X-Api-Key, serves both once the account has turned recognition on).
+// saved for recognition in Settings › Voice › Voice input. With no separate
+// key, asrKey falls back to the Doubao synthesis key (X-Api-Key).
 // It hears Chinese with English mixed in, and is told the words to listen
 // for (speech_words.go) as hot words. The key stays in this process: it is
 // never logged, printed or put in an error.
@@ -92,7 +92,7 @@ func doubaoError(service string, httpStatus int, code int, msg, key string) erro
 // doubaoFlash recognizes a recording (WAV, MP3 or OGG Opus) in one request.
 func doubaoFlash(ctx context.Context, hc *http.Client, key string, audio []byte, lang string, hotwords []string) ([]oscap.Segment, error) {
 	if key == "" {
-		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao speech API key under Settings › Voice"}
+		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao recognition API key under Settings › Voice › Voice input"}
 	}
 	request := map[string]any{
 		"model_name": "bigmodel", "enable_itn": true, "enable_punc": true, "show_utterances": true,
@@ -299,7 +299,7 @@ type doubaoStream struct {
 
 func dialDoubaoStream(ctx context.Context, key string, hotwords []string, heard func(text string, final bool)) (*doubaoStream, error) {
 	if key == "" {
-		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao speech API key under Settings › Voice"}
+		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao recognition API key under Settings › Voice › Voice input"}
 	}
 	var conn *websocket.Conn
 	var lastErr error
@@ -436,8 +436,8 @@ func (c appCloudSpeech) Status(engine string) (string, string) {
 	if engine != "doubao" {
 		return oscap.CodeUnsupported, "no such engine: " + engine
 	}
-	if c.b.ttsKey("doubao") == "" {
-		return oscap.CodeNoCredentials, "add the Doubao speech API key under Settings › Voice, and turn on " + doubaoFlashService + " for it in the Volcengine console"
+	if c.b.asrKey() == "" {
+		return oscap.CodeNoCredentials, "add a recognition key under Settings › Voice › Voice input (or a Doubao synthesis key), and turn on " + doubaoFlashService + " for it in the Volcengine console"
 	}
 	return "", ""
 }
@@ -447,5 +447,5 @@ func (c appCloudSpeech) Transcribe(ctx context.Context, engine string, wav []byt
 		return nil, &oscap.Error{Code: code, Message: why}
 	}
 	words, _ := c.b.speechVocab(ctx)
-	return doubaoFlash(ctx, nil, c.b.ttsKey("doubao"), wav, lang, words)
+	return doubaoFlash(ctx, nil, c.b.asrKey(), wav, lang, words)
 }

@@ -27,6 +27,9 @@ func TestDictationDoubao(t *testing.T) {
 			var captured, stopped, native atomic.Int32
 			requestSeen := make(chan string, 1)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Api-Key") != testDoubaoKey {
+					t.Error("stream must use the separate recognition key")
+				}
 				if mode == "connection-failed" {
 					http.Error(w, "unavailable", 503)
 					return
@@ -87,7 +90,8 @@ func TestDictationDoubao(t *testing.T) {
 			}))
 			defer srv.Close()
 			withDoubaoURLs(t, "", "ws"+strings.TrimPrefix(srv.URL, "http"))
-			b := &Backend{Secrets: &memKeys{m: map[string]string{ttsSecret("doubao"): testDoubaoKey}}}
+			b := &Backend{Secrets: &memKeys{m: map[string]string{ttsSecret("doubao"): "synthesis-test-key", voiceASRSecret: testDoubaoKey}}}
+			_ = b.voiceState().save(VoiceConfig{InputRecognition: "doubao"})
 			b.CaptureSpeech = func(_ context.Context, emit func([]byte)) (func(), error) {
 				captured.Add(1)
 				emit(make([]byte, 6400))
@@ -178,6 +182,16 @@ func TestDictationRecognitionSettingIsLocalAndPreserved(t *testing.T) {
 	if code, body := srv("PUT", "/app/voice/config", `{"words":["myco"]}`); code != 200 || !strings.Contains(body, `"input_recognition":"system"`) {
 		t.Fatalf("older client: %d %s", code, body)
 	}
+	for _, choice := range []string{"", "auto"} {
+		if code, _ := srv("PUT", "/app/voice/config", `{"input_recognition":"doubao"}`); code != 200 {
+			t.Fatal("select doubao")
+		}
+		body, _ := json.Marshal(map[string]string{"input_recognition": choice})
+		if code, response := srv("PUT", "/app/voice/config", string(body)); code != 200 || !strings.Contains(response, `"input_recognition":"system"`) {
+			t.Fatalf("legacy or empty choice: %d %s", code, response)
+		}
+	}
+
 	doc := b.voiceDoc()
 	raw, _ := json.Marshal(doc)
 	if strings.Contains(string(raw), "input_recognition") {
@@ -192,9 +206,13 @@ func TestDictationRecognitionSettingIsLocalAndPreserved(t *testing.T) {
 }
 
 func TestDictationRecognitionChoice(t *testing.T) {
-	for _, choice := range []string{"auto", "doubao", "system"} {
+	for _, choice := range []string{"", "auto", "doubao", "system"} {
 		t.Run(choice, func(t *testing.T) {
-			b := &Backend{Secrets: &memKeys{m: map[string]string{}}}
+			keys := &memKeys{m: map[string]string{}}
+			if choice != "doubao" {
+				keys.m[ttsSecret("doubao")] = testDoubaoKey
+			}
+			b := &Backend{Secrets: keys}
 			_ = b.voiceState().save(VoiceConfig{InputRecognition: choice})
 			b.CaptureSpeech = func(context.Context, func([]byte)) (func(), error) {
 				t.Fatal("no key: must not capture")
@@ -206,7 +224,7 @@ func TestDictationRecognitionChoice(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "doubao-no-key"
-			if choice == "system" {
+			if choice != "doubao" {
 				want = ""
 			}
 			if st := h.wait(context.Background(), 0, 0); st.Notice != want {
@@ -235,7 +253,8 @@ func TestDictationCancelledDuringServiceStartupDoesNotOpenMicrophone(t *testing.
 	}))
 	defer srv.Close()
 	withDoubaoURLs(t, "", "ws"+strings.TrimPrefix(srv.URL, "http"))
-	b := &Backend{Secrets: &memKeys{m: map[string]string{ttsSecret("doubao"): testDoubaoKey}}}
+	b := &Backend{Secrets: &memKeys{m: map[string]string{ttsSecret("doubao"): "synthesis-test-key", voiceASRSecret: testDoubaoKey}}}
+	_ = b.voiceState().save(VoiceConfig{InputRecognition: "doubao"})
 	b.CaptureSpeech = func(context.Context, func([]byte)) (func(), error) {
 		t.Error("cancelled startup opened the microphone")
 		return func() {}, nil

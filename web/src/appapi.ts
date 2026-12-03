@@ -38,7 +38,7 @@ export interface Hub {
 
 /** Voice calls: what the person chose (no keys) and whether this App can. */
 export interface VoiceConfig {
-  /** This computer’s dictation recognizer; calls keep native recognition. */
+  /** This computer’s dictation recognizer; empty and legacy auto mean system. Calls keep native recognition. */
   input_recognition?: "auto" | "doubao" | "system";
   llm_base_url?: string;
   llm_model?: string;
@@ -79,6 +79,10 @@ export interface VoiceInfo {
   config: VoiceConfig;
   has_llm_key: boolean;
   has_tts_key: boolean;
+  /** Independently stored recognition key; no secret value is returned. */
+  has_asr_key?: boolean;
+  /** Doubao synthesis key is available as a recognition fallback. */
+  has_asr_fallback_key?: boolean;
   session: { on: boolean; state: VoiceState; muted: boolean; hub_id?: string; agent?: string };
   /** a call can start: a microphone here, the model and the voice set up (v0.19.12+) */
   ready?: boolean;
@@ -1240,7 +1244,7 @@ export const appApi = {
   /** Starts a Hub on this machine (and adds it to the App); can take up to 90s. */
   // Voice chat with an agent (the Mac app; voice.go)
   voice: () => request<VoiceInfo>("GET", "app/voice"),
-  putVoiceConfig: (input: Partial<VoiceConfig> & { llm_key?: string; tts_key?: string; clear_llm_key?: boolean; clear_tts_key?: boolean; share?: boolean }) =>
+  putVoiceConfig: (input: Partial<VoiceConfig> & { llm_key?: string; tts_key?: string; asr_key?: string; clear_asr_key?: boolean; clear_llm_key?: boolean; clear_tts_key?: boolean; share?: boolean }) =>
     request<VoiceInfo>("PUT", "app/voice/config", input),
   // The template library (hubs from v0.20.5; older ones answer 404).
   templates: (hubId: string) => request<{ templates: Template[] }>("GET", `app/hubs/${enc(hubId)}/templates`),

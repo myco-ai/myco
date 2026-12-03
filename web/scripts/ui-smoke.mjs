@@ -10466,7 +10466,8 @@ async function runMatrix(browser, size, scheme) {
       await page.locator("input[placeholder='S_…']").waitFor({ timeout: 5_000 });
       await pick.selectOption("zh_female_vv_uranus_bigtts");
       const recognition = page.getByTestId("voice-recognition");
-      if (await recognition.inputValue() !== "auto") throw new Error("Dictation should default to automatic");
+      if (await recognition.inputValue() !== "system") throw new Error("Dictation should default to system even with a synthesis key");
+      if (await recognition.locator('option[value="auto"]').count()) throw new Error("Automatic recognition should not be offered");
       await recognition.selectOption("system");
       // Words to hear right: one per line, saved with the rest.
       const wordsBox = page.locator("[data-setting=voice-words] textarea");
@@ -10489,7 +10490,43 @@ async function runMatrix(browser, size, scheme) {
         await settle(page, 100);
       }
       await settle(page, 200);
-      await shot(page, size, scheme, "settings-voice");
+      // Shareable settings images use mock credentials, both languages,
+      // both themes and 2x pixels, without changing the active test page.
+      const asrMediaShot = async (state) => {
+        if (size.width !== 1200) return;
+        for (const language of ["zh", "en"]) {
+          const preview = await browser.newContext({ viewport: size, colorScheme: scheme, deviceScaleFactor: 2, storageState: await context.storageState() });
+          try {
+            await preview.addInitScript(({ language, scheme }) => { localStorage.setItem("myco-lang", language); localStorage.setItem("myco-theme", scheme); }, { language, scheme });
+            const capture = await preview.newPage(); watchPage(capture, size, scheme);
+            const url = new URL(page.url()); url.searchParams.set("lang", language);
+            await capture.goto(url.href); await capture.locator(".app-shell").waitFor();
+            await go(capture, language === "zh" ? "设置" : "Settings", false);
+            await clickVisible(capture, capture.locator(".app-settings-tab").getByText(language === "zh" ? "语音" : "Voice", { exact: true }));
+            await capture.getByTestId(state === "fallback" ? "voice-asr-fallback" : "voice-asr-clear").waitFor();
+            await capture.getByTestId("voice-recognition").scrollIntoViewIfNeeded();
+            await settle(capture, 200);
+            await shot(capture, size, scheme, `settings-voice-asr-${state}-${language}-2x`);
+          } finally { await preview.close(); }
+        }
+      };
+      await page.getByTestId("voice-asr-fallback").waitFor();
+      await recognition.scrollIntoViewIfNeeded();
+      await shot(page, size, scheme, "settings-voice-asr-fallback");
+      await asrMediaShot("fallback");
+      await page.getByTestId("voice-asr-key").fill("mock-recognition-key");
+      await clickVisible(page, page.getByTestId("voice-asr-save"));
+      await page.getByTestId("voice-asr-clear").waitFor();
+      await page.waitForFunction(() => !document.querySelector('[data-testid="voice-recognition"]').disabled);
+      if (await page.getByTestId("voice-asr-key").inputValue() !== "") throw new Error("Saved recognition secret must not remain in the input");
+      if (await page.getByTestId("voice-asr-fallback").count()) throw new Error("Separate recognition key must replace the fallback note");
+      const asrSaved = await (await fetch(`http://${HOST}:${mockPort()}/app/voice`)).json();
+      if (!asrSaved.has_asr_key || !asrSaved.has_asr_fallback_key || !asrSaved.tts_providers.find((p) => p.id === "doubao")?.has_key) throw new Error("Recognition save changed synthesis credentials");
+      await recognition.scrollIntoViewIfNeeded();
+      await shot(page, size, scheme, "settings-voice-asr-saved");
+      await asrMediaShot("saved");
+      await clickVisible(page, page.getByTestId("voice-asr-clear"));
+      await page.getByTestId("voice-asr-fallback").waitFor();
       // Turned off: nothing says where any more; and back on.
       const share = page.getByRole("tablist", { name: "把这些设置存到工作区" });
       await clickVisible(page, share.getByRole("tab", { name: "关" }));

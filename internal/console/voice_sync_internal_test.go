@@ -248,3 +248,60 @@ func TestVoiceSaveAndSyncDoNotCross(t *testing.T) {
 		t.Fatalf("a second change in the same second: model %q, %v then %v", d.LLMModel, first, d.UpdatedAt)
 	}
 }
+
+func TestVoiceRecognitionKeyIsSeparateAndSynced(t *testing.T) {
+	keys := &memKeys{m: map[string]string{ttsSecret("doubao"): "tts-test"}}
+	b := &Backend{Store: NewStore(t.TempDir() + "/hubs.json"), Secrets: keys}
+	h := &settingsHub{}
+	hub, err := b.Store.Add("mine", h.serve(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys.m[hub.ID] = "console-test"
+	srv := httptestServer(t, b)
+	check := func(body string, own, fallback bool) {
+		t.Helper()
+		if strings.Contains(body, "asr-test") || strings.Contains(body, "tts-test") {
+			t.Fatal("key leaked to UI")
+		}
+		var info struct {
+			Own      bool `json:"has_asr_key"`
+			Fallback bool `json:"has_asr_fallback_key"`
+		}
+		if json.Unmarshal([]byte(body), &info) != nil || info.Own != own || info.Fallback != fallback {
+			t.Fatalf("key flags: %s", body)
+		}
+	}
+	_, body := srv("PUT", "/app/voice/config", `{"input_recognition":"doubao","asr_key":"asr-test"}`)
+	check(body, true, true)
+	if b.asrKey() != "asr-test" || b.ttsKey("doubao") != "tts-test" {
+		t.Fatal("recognition and synthesis were not isolated")
+	}
+	if d := h.get(); d.ASRKey == nil || *d.ASRKey != "asr-test" {
+		t.Fatal("recognition key did not sync to hub")
+	}
+	// An older client changing other voice settings must not clear this key.
+	d := b.voiceDoc()
+	d.ASRKey = nil
+	if err := b.adoptVoice(d); err != nil || b.savedASRKey() != "asr-test" {
+		t.Fatal("older document cleared recognition key")
+	}
+	_, body = srv("PUT", "/app/voice/config", `{"clear_asr_key":true}`)
+	check(body, false, true)
+	if b.asrKey() != "tts-test" {
+		t.Fatal("empty recognition key must fall back to synthesis")
+	}
+	if d := h.get(); d.ASRKey == nil || *d.ASRKey != "" {
+		t.Fatal("recognition key clear did not sync")
+	}
+	// A second device applies the explicit clear, preserving synthesis.
+	keys.m[voiceASRSecret] = "asr-test"
+	if err := b.adoptVoice(h.get()); err != nil || b.savedASRKey() != "" || b.asrKey() != "tts-test" {
+		t.Fatal("synced clear did not enable fallback")
+	}
+	keys.m[voiceASRSecret] = "asr-test"
+	delete(keys.m, ttsSecret("doubao"))
+	if b.ttsKey("doubao") != "" || b.asrKey() != "asr-test" {
+		t.Fatal("synthesis must not fall back to recognition")
+	}
+}

@@ -3773,5 +3773,9 @@
   "For dictation on this Mac. Enable Doubao streaming speech recognition in Volcengine and save its key below under Speech › Doubao Speech. If no key is saved or the connection cannot start, a notice explains the switch to system recognition. Windows dictation and voice calls still use system recognition. No recordings are saved.": "Para ditado neste Mac. Ative o reconhecimento de voz em streaming do Doubao no Volcengine e salve a chave abaixo em Voz › Doubao. Se não houver chave ou a conexão não puder iniciar, um aviso explica a troca para o reconhecimento do sistema. O ditado no Windows e as chamadas continuam usando o reconhecimento do sistema. Nenhuma gravação é salva.",
   "No Doubao key saved; using system recognition": "Nenhuma chave do Doubao salva; usando o reconhecimento do sistema",
   "Speech recognition": "Reconhecimento de voz",
-  "Voice input": "Entrada de voz"
+  "Voice input": "Entrada de voz",
+  "Recognition key": "Chave de reconhecimento",
+  "No separate key is saved; using the key from Speech › Doubao Speech.": "Nenhuma chave separada foi salva; usando a chave de Voz › Doubao Speech.",
+  "Enable Doubao streaming speech recognition in Volcengine and paste its key here. Leave it empty to use the Doubao synthesis key; synthesis never uses the recognition key.": "Ative o reconhecimento de fala por streaming do Doubao no Volcengine e cole a chave aqui. Deixe vazio para usar a chave de síntese do Doubao; a síntese nunca usa a chave de reconhecimento.",
+  "System recognition is the default. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. This choice applies to dictation on this Mac; Windows dictation and voice calls still use system recognition. No recordings are saved.": "O reconhecimento do sistema é o padrão. Ao selecionar Doubao, a falta de uma chave ou uma falha na inicialização aciona o reconhecimento do sistema com um aviso. Esta escolha vale para o ditado neste Mac; o ditado do Windows e as chamadas de voz continuam usando o reconhecimento do sistema. As gravações não são salvas."
 }

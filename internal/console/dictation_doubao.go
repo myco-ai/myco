@@ -16,10 +16,10 @@ func (b *Backend) listenDictation(start context.Context, lang string, h *Hearing
 		return nil, err
 	}
 	choice := b.voiceState().config().InputRecognition
-	if choice == "system" || b.CaptureSpeech == nil {
+	if choice != "doubao" || b.CaptureSpeech == nil {
 		return b.Listen(lang, h)
 	}
-	key := b.ttsKey("doubao")
+	key := b.asrKey()
 	notice := "doubao-no-key"
 	if key != "" {
 		stop, err := b.listenDoubao(start, h, key)

@@ -106,6 +106,21 @@ func (b *Backend) ttsKey(provider string) string {
 	return k
 }
 
+// Recognition may use its own key; synthesis never reads this secret.
+const voiceASRSecret = "voice-asr:doubao"
+
+func (b *Backend) savedASRKey() string {
+	k, _ := b.Secrets.Get(voiceASRSecret)
+	return k
+}
+
+func (b *Backend) asrKey() string {
+	if k := b.savedASRKey(); k != "" {
+		return k
+	}
+	return b.ttsKey("doubao")
+}
+
 func (b *Backend) voiceTTSProviders() []VoiceTTSProvider {
 	out := make([]VoiceTTSProvider, 0, len(ttsProviders))
 	for _, p := range ttsProviders {
@@ -143,7 +158,9 @@ type voiceSync struct {
 func (b *Backend) voiceDoc() api.VoiceSettings {
 	c := b.effectiveVoiceConfig()
 	llm, _ := b.voiceKeys(c)
+	asr := b.savedASRKey()
 	doc := api.VoiceSettings{
+		ASRKey:     &asr,
 		LLMBaseURL: c.LLMBaseURL, LLMModel: c.LLMModel, LLMKey: llm,
 		TTSProvider: c.TTSProvider, TTSSpeaker: b.voiceState().stored().TTSSpeaker, TTSRate: c.TTSRate, TTSModel: c.TTSModel, TTSRegion: c.TTSRegion,
 		UpdatedAt: c.UpdatedAt,
@@ -160,7 +177,7 @@ func (b *Backend) voiceDoc() api.VoiceSettings {
 }
 
 func voiceDocEmpty(d api.VoiceSettings) bool {
-	return d.LLMBaseURL == "" && d.LLMModel == "" && d.LLMKey == "" && d.TTSSpeaker == "" && d.TTSRate == 0 && len(d.TTSKeys) == 0
+	return d.LLMBaseURL == "" && d.LLMModel == "" && d.LLMKey == "" && d.TTSSpeaker == "" && d.TTSRate == 0 && len(d.TTSKeys) == 0 && (d.ASRKey == nil || *d.ASRKey == "")
 }
 
 // adoptVoice makes a hub's settings this App's: the choices to the
@@ -186,6 +203,12 @@ func (b *Backend) adoptVoice(doc api.VoiceSettings) error {
 	}
 	for _, p := range ttsProviders {
 		if err := put(ttsSecret(p.ID), doc.TTSKeys[p.ID]); err != nil {
+			return err
+		}
+	}
+	// Omission is an older client, not a request to erase this new secret.
+	if doc.ASRKey != nil {
+		if err := put(voiceASRSecret, *doc.ASRKey); err != nil {
 			return err
 		}
 	}

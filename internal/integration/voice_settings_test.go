@@ -23,7 +23,9 @@ func TestVoiceSettingsPerPerson(t *testing.T) {
 		t.Fatalf("at first: %v %+v", err, none)
 	}
 	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	asr := " recognition-test "
 	set := api.VoiceSettings{
+		ASRKey:     &asr,
 		LLMBaseURL: " https://api.example.com/v1 ", LLMModel: "fast-1", LLMKey: "sk-model",
 		TTSProvider: "doubao", TTSSpeaker: "zh_voice", TTSRate: 10,
 		TTSKeys: map[string]string{"doubao": "key-doubao", "other": "  ", " ": "x"}, UpdatedAt: at,
@@ -31,6 +33,9 @@ func TestVoiceSettingsPerPerson(t *testing.T) {
 	got, err := admin.PutVoiceSettings(c, set)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got.ASRKey == nil || *got.ASRKey != "recognition-test" {
+		t.Fatal("recognition key not normalized")
 	}
 	if got.LLMBaseURL != "https://api.example.com/v1" || got.LLMKey != "sk-model" || got.TTSProvider != "doubao" ||
 		len(got.TTSKeys) != 1 || got.TTSKeys["doubao"] != "key-doubao" || !got.UpdatedAt.Equal(at) {
@@ -59,12 +64,26 @@ func TestVoiceSettingsPerPerson(t *testing.T) {
 	}
 	// A later one from the phone is what the first device reads next.
 	newer := set
+	newer.ASRKey = nil // an older phone does not know this field
 	newer.LLMModel, newer.TTSKeys, newer.UpdatedAt = "fast-2", nil, at.Add(time.Minute)
 	if _, err := phone.PutVoiceSettings(c, newer); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := admin.VoiceSettings(c); got.LLMModel != "fast-2" || len(got.TTSKeys) != 0 {
 		t.Fatalf("after the phone changed it: %+v", got)
+	}
+	if got, _ := admin.VoiceSettings(c); got.ASRKey == nil || *got.ASRKey != "recognition-test" {
+		t.Fatal("older client erased recognition key")
+	}
+	empty := ""
+	newer.ASRKey, newer.UpdatedAt = &empty, at.Add(2*time.Minute)
+	if got, err := phone.PutVoiceSettings(c, newer); err != nil || got.ASRKey == nil || *got.ASRKey != "" {
+		t.Fatal("explicit recognition clear was not kept")
+	}
+	tooLong := strings.Repeat("x", 4097)
+	newer.ASRKey = &tooLong
+	if _, err := phone.PutVoiceSettings(c, newer); err == nil {
+		t.Fatal("oversized recognition key accepted")
 	}
 	// Someone else has settings of their own.
 	inv, err := admin.InviteMember(c, api.InviteRequest{Name: "bob"})

@@ -1762,6 +1762,9 @@ type VoiceSettings struct {
 	TTSRegion   string `json:"tts_region,omitempty"`
 	// The speech services' keys, by service.
 	TTSKeys map[string]string `json:"tts_keys,omitempty"`
+	// Doubao recognition's own key. Omitted preserves it for older clients;
+	// a present empty string clears it and uses the synthesis key instead.
+	ASRKey *string `json:"asr_key,omitempty"`
 	// Zero on GET when nothing was ever set.
 	UpdatedAt time.Time `json:"updated_at"`
 }

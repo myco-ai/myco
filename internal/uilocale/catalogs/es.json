@@ -3773,5 +3773,9 @@
   "For dictation on this Mac. Enable Doubao streaming speech recognition in Volcengine and save its key below under Speech › Doubao Speech. If no key is saved or the connection cannot start, a notice explains the switch to system recognition. Windows dictation and voice calls still use system recognition. No recordings are saved.": "Para el dictado en este Mac. Activa el reconocimiento de voz en streaming de Doubao en Volcengine y guarda su clave abajo, en Voz › Doubao. Si no hay clave o no se puede iniciar la conexión, se avisa del cambio al reconocimiento del sistema. El dictado en Windows y las llamadas siguen usando el reconocimiento del sistema. No se guardan grabaciones.",
   "No Doubao key saved; using system recognition": "No hay una clave de Doubao guardada; se usa el reconocimiento del sistema",
   "Speech recognition": "Reconocimiento de voz",
-  "Voice input": "Entrada de voz"
+  "Voice input": "Entrada de voz",
+  "Recognition key": "Clave de reconocimiento",
+  "No separate key is saved; using the key from Speech › Doubao Speech.": "No hay una clave independiente guardada; se usa la de Voz › Doubao Speech.",
+  "Enable Doubao streaming speech recognition in Volcengine and paste its key here. Leave it empty to use the Doubao synthesis key; synthesis never uses the recognition key.": "Activa el reconocimiento de voz en streaming de Doubao en Volcengine y pega aquí su clave. Déjalo vacío para usar la clave de síntesis de Doubao; la síntesis nunca usa la clave de reconocimiento.",
+  "System recognition is the default. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. This choice applies to dictation on this Mac; Windows dictation and voice calls still use system recognition. No recordings are saved.": "El reconocimiento del sistema es la opción predeterminada. Si eliges Doubao y falta la clave o falla el inicio, se usa el reconocimiento del sistema con un aviso. Esta opción solo se aplica al dictado en este Mac; el dictado de Windows y las llamadas de voz siguen usando el reconocimiento del sistema. No se guardan grabaciones."
 }

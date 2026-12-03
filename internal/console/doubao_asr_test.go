@@ -248,3 +248,35 @@ func TestAppCloudSpeechNeedsAKey(t *testing.T) {
 		t.Fatalf("other engine: %s", code)
 	}
 }
+
+func TestAppCloudSpeechRecognitionKeyPriority(t *testing.T) {
+	for _, separate := range []bool{false, true} {
+		name, want := "synthesis fallback", "tts-test"
+		if separate {
+			name, want = "separate recognition", "asr-test"
+		}
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Api-Key") != want {
+					t.Error("wrong recognition credential")
+				}
+				w.Header().Set("X-Api-Status-Code", "20000000")
+				_, _ = io.WriteString(w, `{"result":{"text":"myco"}}`)
+			}))
+			defer srv.Close()
+			withDoubaoURLs(t, srv.URL, "")
+			keys := &memKeys{m: map[string]string{ttsSecret("doubao"): "tts-test"}}
+			if separate {
+				keys.m[voiceASRSecret] = "asr-test"
+			}
+			b := &Backend{Secrets: keys}
+			cloud := appCloudSpeech{b}
+			if code, _ := cloud.Status("doubao"); code != "" {
+				t.Fatal("recognition key not available")
+			}
+			if _, err := cloud.Transcribe(context.Background(), "doubao", []byte("RIFF-test"), "zh-CN"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
