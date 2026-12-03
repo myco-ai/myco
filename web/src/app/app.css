@@ -4818,6 +4818,22 @@ html.fp-docked .app-main .sp-side {
 @container compose (max-width: 400px) {
   .conv-compose-tools .run-pill-effort { display: none; }
 }
+/* A new conversation's choices (computer, AI, folder, model, access) are
+   more than a conversation's: they give way too, in order. Each is cut
+   short first; in a narrow box the computer and the folder keep only their
+   icons, then the model; the AI's name, the access shield and Send stay.
+   (each says all of it on hover) */
+.draft-conv .conv-compose-tools > .run-pill-wrap:has(.draft-chip:not(.is-icon)) { flex-shrink: 1; }
+.draft-conv .conv-compose-tools > .run-pill-wrap:has(.draft-chip.is-cli) { flex-shrink: 0.3; }
+.draft-conv .draft-chip .run-pill-text { min-width: 0; }
+@container compose (max-width: 600px) {
+  .draft-conv .draft-chip:is(.is-machine, .is-dir) .run-pill-text { display: none; }
+  .draft-conv .draft-chip:is(.is-machine, .is-dir) .run-pill-icon { margin-right: 1px; }
+}
+@container compose (max-width: 440px) {
+  .draft-conv .draft-chip.is-model .run-pill-text { display: none; }
+  .draft-conv .draft-chip.is-model .run-pill-icon { margin-right: 1px; }
+}
 /* The shortcut uses only spare room. Its hidden text still participates in
    flex layout, so an intrinsic basis would shrink the model unnecessarily. */
 .conv-compose-bar > .conv-compose-hint { flex: 1 1 0; }

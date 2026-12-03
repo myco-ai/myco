@@ -3746,5 +3746,7 @@
   "Changes its folder": "Altera a sua pasta",
   "Looks, changes nothing": "Só olha, não altera nada",
   "Not allowed here": "Não permitido aqui",
-  "Which model, how much effort": "Qual modelo e quanto esforço"
+  "Which model, how much effort": "Qual modelo e quanto esforço",
+  "Model: {0}{1}": "Modelo: {0}{1}",
+  "Which computer it runs on: {0}": "Em qual computador roda: {0}"
 }

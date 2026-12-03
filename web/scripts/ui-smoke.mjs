@@ -2470,6 +2470,21 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "draft-access-menu");
       await clickVisible(page, draft.locator(".run-pill-menu").getByRole("menuitemradio", { name: /^只读/ }));
       if (!(await draft.getByTestId("draft-access").getAttribute("aria-label")).includes("只读")) throw new Error("选了只读，权限按钮应说只读");
+      // A narrow box (a side pane): the choices give way, nothing runs
+      // under Send or out of the box.
+      for (const w of [380, 480, 600]) {
+        const fit = await draft.evaluate((el, width) => {
+          const old = el.style.cssText;
+          el.style.width = `${width}px`; el.style.flex = "none";
+          const box = el.querySelector(".conv-compose-box").getBoundingClientRect();
+          const tools = el.querySelector(".conv-compose-tools").getBoundingClientRect();
+          const send = el.querySelector("[data-testid=draft-send]").getBoundingClientRect();
+          const chips = [...el.querySelectorAll(".conv-compose-tools .run-pill")].map((c) => c.getBoundingClientRect());
+          el.style.cssText = old;
+          return { under: Math.round(tools.right - send.left), out: Math.round(Math.max(...chips.map((c) => c.right)) - box.right), rows: new Set(chips.map((c) => Math.round(c.top))).size };
+        }, w);
+        if (fit.under > 0 || fit.out > 0 || fit.rows > 1) throw new Error(`草稿在 ${w}px 宽时，下面的选项不该挤到发送按钮下面或出框：${JSON.stringify(fit)}`);
+      }
       await input.fill("检查一下首页在手机上的样式");
       await draft.locator('input[type="file"]').setInputFiles({ name: "layout.txt", mimeType: "text/plain", buffer: Buffer.from("Responsive layout fixture") });
       await draft.locator(".att-chip:not(.is-busy):not(.is-error)").getByText("layout.txt").waitFor();

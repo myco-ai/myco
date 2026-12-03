@@ -3746,5 +3746,7 @@
   "Changes its folder": "フォルダ内を変更",
   "Looks, changes nothing": "見るだけ、変更なし",
   "Not allowed here": "ここでは許可されていません",
-  "Which model, how much effort": "どのモデルで、どれくらい考えるか"
+  "Which model, how much effort": "どのモデルで、どれくらい考えるか",
+  "Model: {0}{1}": "モデル：{0}{1}",
+  "Which computer it runs on: {0}": "動かすコンピュータ：{0}"
 }

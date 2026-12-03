@@ -367,9 +367,9 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
               {/* Its computer: the ones that can start sessions; bringing
                   one in, another computer, or an AI elsewhere at the end. */}
               <span className="run-pill-wrap">
-                <button type="button" className="run-pill draft-chip" aria-expanded={menu === "machine"} disabled={busy || !!made}
+                <button type="button" className="run-pill draft-chip is-machine" aria-expanded={menu === "machine"} disabled={busy || !!made}
                   onClick={(e) => { e.stopPropagation(); setMenu(menu === "machine" ? "" : "machine"); }} data-testid="draft-machine"
-                  title={L("在哪台电脑上跑", "Which computer it runs on")}>
+                  title={machine ? L(E`在哪台电脑上跑：${here ? L("这台电脑", "This computer") : machine.name}`, E`Which computer it runs on: ${here ? L("这台电脑", "This computer") : machine.name}`) : L("在哪台电脑上跑", "Which computer it runs on")}>
                   <Laptop className="run-pill-icon" aria-hidden />
                   <span className="run-pill-text">{machine ? (here ? L("这台电脑", "This computer") : machine.name) : L("没有电脑", "No computer")}</span>
                   <ChevronDown className="run-pill-chev" aria-hidden />
@@ -402,7 +402,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
               </span>
               {/* Which AI. */}
               <span className="run-pill-wrap">
-                <button type="button" className="run-pill draft-chip" aria-expanded={menu === "cli"} disabled={busy || !!made}
+                <button type="button" className="run-pill draft-chip is-cli" aria-expanded={menu === "cli"} disabled={busy || !!made}
                   onClick={(e) => { e.stopPropagation(); setMenu(menu === "cli" ? "" : "cli"); }} data-testid="draft-cli"
                   title={L("用哪个 AI", "Which AI")}>
                   <Bot className="run-pill-icon" aria-hidden />
@@ -436,7 +436,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
               </span>
               {/* Its folder: used before, typed, or a new one. */}
               <span className="run-pill-wrap">
-                <button type="button" className={cn("run-pill draft-chip", (outside || (!chosenDir && !autoDir)) && "is-bad")} aria-expanded={menu === "dir"} disabled={busy || !!made}
+                <button type="button" className={cn("run-pill draft-chip is-dir", (outside || (!chosenDir && !autoDir)) && "is-bad")} aria-expanded={menu === "dir"} disabled={busy || !!made}
                   onClick={(e) => { e.stopPropagation(); setTyped(chosenDir); setTyping(false); setMenu(menu === "dir" ? "" : "dir"); }} data-testid="draft-dir"
                   title={chosenDir || L(E`新建 ${autoFolder("", cli, base)}`, E`A new ${autoFolder("", cli, base)}`)}>
                   {chosenDir ? <Folder className="run-pill-icon" aria-hidden /> : <FolderPlus className="run-pill-icon" aria-hidden />}
@@ -478,9 +478,9 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
               {/* Its model and effort (the AI's own default unless picked). */}
               {hasModels && (
                 <span className="run-pill-wrap">
-                  <button type="button" className="run-pill draft-chip" aria-expanded={menu === "model"} disabled={busy || !!made}
+                  <button type="button" className="run-pill draft-chip is-model" aria-expanded={menu === "model"} disabled={busy || !!made}
                     onClick={(e) => { e.stopPropagation(); setMenu(menu === "model" ? "" : "model"); }} data-testid="draft-model"
-                    title={L("用哪个模型、推理强度多高", "Which model, how much effort")}>
+                    title={L(E`模型：${modelLabel}${effort ? ` · ${effortLabel(effort)}` : ""}`, E`Model: ${modelLabel}${effort ? ` · ${effortLabel(effort)}` : ""}`)}>
                     <Sparkles className="run-pill-icon" aria-hidden />
                     <span className="run-pill-text">{modelLabel}</span>
                     {effort && <span className="run-pill-effort">{`\u00a0· ${effortLabel(effort)}`}</span>}

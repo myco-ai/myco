@@ -3746,5 +3746,7 @@
   "Changes its folder": "폴더 안에서 변경",
   "Looks, changes nothing": "보기만, 변경 없음",
   "Not allowed here": "여기서는 허용되지 않음",
-  "Which model, how much effort": "어떤 모델, 추론 강도"
+  "Which model, how much effort": "어떤 모델, 추론 강도",
+  "Model: {0}{1}": "모델: {0}{1}",
+  "Which computer it runs on: {0}": "실행할 컴퓨터: {0}"
 }
