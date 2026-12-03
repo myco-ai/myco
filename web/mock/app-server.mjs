@@ -1447,6 +1447,13 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
     });
     return;
   }
+  // Done without a word back (an agent that closes it silently): the chat
+  // says so under it (the UI smoke "单聊 · 做完没回话").
+  if (preview && /做完不回/.test(preview.body)) {
+    later(300, () => Object.assign(preview, { status: "acked", updated_at: iso(0) }));
+    later(900, () => Object.assign(preview, { status: "done", updated_at: iso(0) }));
+    return;
+  }
   // A session that reads its own inbox, off doing something else: the task
   // waits delivered, and the chat says it left its inbox (the UI smoke
   // "单聊 · 不在收件箱").

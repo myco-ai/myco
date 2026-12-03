@@ -1539,6 +1539,14 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // like a receipt, not a line of its own (it is a message, not a state).
   // Gone once it starts; nothing is said while it works or after it stops.
   const receiptOf = (m: Message): { text: string; title?: string } | null => {
+    // Closed as done without a word here (no answer, no progress, nothing
+    // said after it): say so, else it reads as if nothing happened.
+    if (m.type === "task" && !m.e2e && !observed && isMe(m.from, row?.hub) && m.status === "done" && !answerOf.has(m.id)
+      && !progressOf.get(m.id)?.length && !(shown || []).some((x) => x.from === m.to && x.id !== m.id && x.created_at >= m.created_at)) {
+      return { text: L("它处理完了，没在这里回复", "Done, no reply here"),
+        title: L("它把这条标成了完成，但没有在这段对话里回话：可能回在了别处，也可能觉得不用回。想要结果的话再问它一句。",
+          "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.") };
+    }
     if (m.type !== "task" || m.e2e || !isMe(m.from, row?.hub) || !isOpen(m.status) || answerOf.has(m.id) || isStuck(m)) return null;
     const st = m.status === "held" ? m.status : traceStatuses.get(m.id) || m.status;
     if (st === "held") return { text: heldTaskLabel(m, nameOf(m.from)) };

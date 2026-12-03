@@ -3759,5 +3759,7 @@
   "This session cannot be copied": "No se puede copiar esta sesión",
   "This connection cannot copy sessions": "Esta conexión no permite copiar sesiones",
   "The original session's folder is missing": "Falta la carpeta de la sesión original",
-  "Cloud and inbox-only sessions cannot be copied": "Las sesiones en la nube o solo de bandeja de entrada no se pueden copiar"
+  "Cloud and inbox-only sessions cannot be copied": "Las sesiones en la nube o solo de bandeja de entrada no se pueden copiar",
+  "Done, no reply here": "Hecho, sin respuesta aquí",
+  "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.": "Lo marcó como hecho sin responder en esta conversación: puede que respondiera en otro sitio o que no viera necesaria una respuesta. Pregúntale de nuevo si quieres el resultado."
 }

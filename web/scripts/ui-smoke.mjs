@@ -3980,6 +3980,20 @@ async function runMatrix(browser, size, scheme) {
 
     // A session that reads its own inbox, off doing something else: what
     // you sent waits, and the receipt says why (not a bare 还没开始看).
+    // Marked done without a reply: not a bare message with nothing under it.
+    await step("单聊 · 做完没回话", async () => {
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("做完不回的一条");
+      await box.press("Enter");
+      const mine = page.locator(".conv-detail .conv-msg.is-me", { hasText: "做完不回的一条" }).last();
+      await mine.waitFor({ timeout: 10_000 });
+      await mine.locator(".conv-receipt", { hasText: "处理完了" }).waitFor({ timeout: 15_000 }).catch(async () => {
+        throw new Error(`做完没回话的消息下应说它处理完了、没在这里回复，实际是「${compactText(await mine.innerText())}」`);
+      });
+    });
+
     await step("单聊 · 不在收件箱", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await noRound(page);
