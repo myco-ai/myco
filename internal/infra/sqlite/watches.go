@@ -13,7 +13,8 @@ import (
 const watchSchema = `CREATE TABLE IF NOT EXISTS watches (
  id TEXT PRIMARY KEY, agent TEXT NOT NULL, project TEXT NOT NULL DEFAULT '',
  task TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, deadline INTEGER NOT NULL,
- checks INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL
+ checks INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL,
+ standing INTEGER NOT NULL DEFAULT 0, automation_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_watches_active ON watches(state,deadline);
 CREATE INDEX IF NOT EXISTS idx_watches_agent ON watches(agent,state);
