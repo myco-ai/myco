@@ -4673,6 +4673,12 @@ async function runMatrix(browser, size, scheme) {
         if (n > 1) throw new Error(`聊天里同时只该有一个 loading（蘑菇），现在有 ${n} 个`);
         await page.waitForTimeout(150);
       }
+      // Keep the loading assertion above live. Attachment interactions need a
+      // finished reply, otherwise streaming content moves the click target.
+      await page.waitForFunction(() => {
+        const d = document.querySelector(".conv-detail");
+        return !!d && d.querySelectorAll(".trace.is-live, .trace.is-waiting").length === 0;
+      }, null, { timeout: 45_000 });
       const thumb = page.locator(".conv-detail .conv-attach.is-image").last();
       await thumb.waitFor({ timeout: 25_000 });
       const w = await thumb.locator("img").evaluate((img) => new Promise((ok) => (img.complete ? ok(img.naturalWidth) : img.addEventListener("load", () => ok(img.naturalWidth), { once: true }))));
@@ -4770,25 +4776,27 @@ async function runMatrix(browser, size, scheme) {
       await doc.waitFor({ state: "hidden", timeout: 5_000 });
       // A log reads as plain text. While it comes (slowly here), the
       // mushroom with its magnifying glass looks for it.
+      let releaseFile;
+      const fileReady = new Promise((resolve) => { releaseFile = resolve; });
       const slowFile = async (route) => {
-        if (route.request().url().includes("as=text")) await new Promise((ok) => setTimeout(ok, 1500));
+        if (route.request().url().includes("as=text")) await fileReady;
         await route.continue();
       };
       await page.route("**/files/**", slowFile);
-      await page.locator(".conv-detail button.conv-attach:not(.is-image)", { hasText: "build.log" }).last().click();
-      const fileLoading = doc.locator("[data-testid=file-loading]");
-      await fileLoading.waitFor({ timeout: 5_000 });
-      if (!(await fileLoading.locator("svg.seek-sprite").count())) throw new Error("打开文件时应有拿放大镜找东西的蘑菇");
-      await shot(page, size, scheme, "file-loading");
-      await doc.locator(".fp-code", { hasText: "BUILD SUCCESSFUL" }).waitFor({ timeout: 5_000 });
-      await page.unroute("**/files/**", slowFile);
+      try {
+        await page.locator(".conv-detail button.conv-attach:not(.is-image)", { hasText: "build.log" }).last().click();
+        const fileLoading = doc.locator("[data-testid=file-loading]");
+        await fileLoading.waitFor({ timeout: 5_000 });
+        await fileLoading.locator("svg.seek-sprite").waitFor({ timeout: 5_000 });
+        await shot(page, size, scheme, "file-loading");
+        releaseFile();
+        await doc.locator(".fp-code", { hasText: "BUILD SUCCESSFUL" }).waitFor({ timeout: 5_000 });
+      } finally {
+        releaseFile();
+        await page.unroute("**/files/**", slowFile);
+      }
       await page.keyboard.press("Escape");
       await doc.waitFor({ state: "hidden", timeout: 5_000 });
-      // Every one of them answered before the next step uses this chat.
-      await page.waitForFunction(() => {
-        const d = document.querySelector(".conv-detail");
-        return !!d && d.querySelectorAll(".trace.is-live, .trace.is-waiting").length === 0;
-      }, null, { timeout: 45_000 });
       // A screenshot sent with a progress update shows under that update
       // (in the run's process: answered, it is folded to one line first).
       await revealRuns(page);
@@ -6367,6 +6375,28 @@ async function runMatrix(browser, size, scheme) {
       await bar.waitFor({ state: "detached" });
     });
 
+    await step("定时唤醒 · 多条仍能聊天", async () => {
+      const ids = [];
+      try {
+        for (let i = 0; i < 10; i++) {
+          const res = await fetch(`http://${HOST}:${mockPort()}/app/hubs/hub_studio/wakes?agent=legacy-codex`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: `Follow-up ${i + 1}`, note: "Check the previous result", in_sec: 3600 }) });
+          if (!res.ok) throw new Error(`添加唤醒失败：HTTP ${res.status}`);
+          ids.push((await res.json()).wake.id);
+        }
+        await openMember(page, narrow, "聊天", "legacy-codex");
+        await page.waitForFunction(() => document.querySelectorAll('.conv-detail [data-testid=wake-bar] .wake-row').length === 10, null, { timeout: 10_000 });
+        const layout = await page.evaluate(() => {
+          const bar = document.querySelector('.conv-detail [data-testid=wake-bar]');
+          const input = document.querySelector('.conv-detail .conv-compose-input').getBoundingClientRect();
+          return { height: bar.clientHeight, total: bar.scrollHeight, bottom: input.bottom, viewport: innerHeight };
+        });
+        if (layout.height > layout.viewport * .25 || layout.total <= layout.height || layout.bottom > layout.viewport) throw new Error(`十条唤醒也要留下聊天空间：${JSON.stringify(layout)}`);
+        await shot(page, size, scheme, "chat-wake-list-scroll");
+      } finally {
+        for (const id of ids) await fetch(`http://${HOST}:${mockPort()}/app/hubs/hub_studio/wakes/${id}`, { method: "DELETE" });
+      }
+    });
+
     await step("定时唤醒 · 宣传图", async () => {
       if (narrow) return;
       for (const language of ["zh", "en"]) {
@@ -6609,7 +6639,7 @@ async function runMatrix(browser, size, scheme) {
     await step("单聊 · 可能卡住", async () => {
       // Earlier scenarios may take over twenty minutes on a slow host. Seed
       // the 40-minute example here so its expected minute unit stays stable.
-      const fresh = await fetch(`http://${HOST}:${mockPort()}/app/mock/stuck`, { method: "POST" });
+      const fresh = await fetch(`http://${HOST}:${mockPort()}/app/mock/stuck?messages_only=1`, { method: "POST" });
       if (!fresh.ok) throw new Error(`重置卡住任务失败：HTTP ${fresh.status}`);
       stuckResetAt = Date.now();
       await page.reload();

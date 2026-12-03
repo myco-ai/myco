@@ -11286,6 +11286,7 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 
 /* Self wakeups share the chat's compact goal/watch surface. */
 .wake-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.conv-tops > .wake-list { max-height: min(24vh, 180px); overflow-y: auto; }
 .wake-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
 .wake-icon { flex: none; color: var(--muted); }
 .wake-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
