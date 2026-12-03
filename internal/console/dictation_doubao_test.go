@@ -42,7 +42,9 @@ func TestDictationDoubao(t *testing.T) {
 				if err != nil {
 					return
 				}
-				defer c.CloseNow()
+				// The close handshake drains queued probe/audio frames; an abrupt
+				// close with unread data can reset the socket and lose our reply.
+				defer c.Close(websocket.StatusNormalClosure, "test service finished")
 				ctx := r.Context()
 				_, first, err := c.Read(ctx)
 				if err != nil {
