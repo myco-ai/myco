@@ -4533,6 +4533,9 @@ html.fp-docked .app-main .sp-side {
   gap: 10px;
   align-self: flex-start;
   margin-top: 2px;
+  /* (never wider than the chat: a long status is cut, whole on hover) */
+  max-width: 100%;
+  min-width: 0;
 }
 .work-line.is-right {
   flex-direction: row-reverse;
@@ -4594,6 +4597,7 @@ html.fp-docked .app-main .sp-side {
   align-items: baseline;
   flex-wrap: wrap;
   gap: 2px 8px;
+  flex: 0 1 auto;
   min-width: 0;
   padding-bottom: 3px;
   font-size: 12px;

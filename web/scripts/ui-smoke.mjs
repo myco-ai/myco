@@ -4507,6 +4507,20 @@ async function runMatrix(browser, size, scheme) {
         phase = "fresh";
         await page.waitForFunction(() => document.querySelector(".conv-detail .work-line")?.textContent.includes("正在核对最新的校验和"), null, { timeout: 15_000 });
         await shot(page, size, scheme, "chat-working-current-caption");
+        // A long status stays inside the chat (cut, whole on hover), not
+        // under the pane beside it.
+        const fits = await page.evaluate(() => {
+          const verb = document.querySelector(".conv-detail .work-line .work-verb");
+          const tl = document.querySelector(".conv-detail .conv-timeline");
+          if (!verb || !tl) return null;
+          const old = verb.textContent;
+          verb.textContent = "另一件 Hub 的事，需要你在 VPS 上跑一条命令：线上 Hub 进程一直占半个核（2 核的 VPS），想看看是哪个请求在转，跑完把输出贴回来。".repeat(3);
+          const line = verb.closest(".work-line").getBoundingClientRect(), box = tl.getBoundingClientRect();
+          const out = Math.round(Math.max(line.right, verb.getBoundingClientRect().right) - box.right);
+          verb.textContent = old;
+          return out;
+        });
+        if (fits === null || fits > 0) throw Error(`很长的工作状态应留在对话里，不该超出 ${fits}px`);
         // Close and reopen so all independently numbered trace windows start
         // from sequence zero, as when returning to a long conversation.
         await clickVisible(page, page.locator(".conv-head button").first());
