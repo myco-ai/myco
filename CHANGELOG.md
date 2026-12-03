@@ -4,6 +4,24 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.24.7
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Chat box: "/" opens a menu of commands ` (10c21556)
+- App: ` Working line: a long status stays inside the chat ` (d845845a)
+- App: ` Say when a task of yours was closed without a reply ` (daf1284e)
+- Hub: ` Reuse the overview fleet snapshot for scope and machine views ` (efbf94df)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Chat box: "/" opens a menu of commands ` (10c21556)
+- 桌面应用：` Working line: a long status stays inside the chat ` (d845845a)
+- 桌面应用：` Say when a task of yours was closed without a reply ` (daf1284e)
+- Hub：` Reuse the overview fleet snapshot for scope and machine views ` (efbf94df)
+
+https://github.com/myco-ai/myco/compare/f1065a426b1c8afc938c6537366deff8a097c880...8dbecb98f24b31b05acb0fa70693b3079767096a
+
 ## v0.24.6
 
 Brief release notes, generated from commit titles. Formal notes will follow.
