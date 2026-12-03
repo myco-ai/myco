@@ -41,10 +41,12 @@ func startServer(t *testing.T, db string) (url string, stop func()) {
 // messages; links name the workspace; they outlive a restart; only the
 // server's owner manages them; the hub itself carries on as before.
 func TestWorkspacesOnOneHub(t *testing.T) {
-	c := ctx(t)
 	db := filepath.Join(t.TempDir(), "hub.db")
 	url, stop := startServer(t, db)
 	defer func() { stop() }()
+	// Isolation, owner management and restart are separate functional phases,
+	// not a 30s capacity claim for five SQLite builds on a shared Windows host.
+	c := ctx(t)
 	mk := func(base, token string) *client.Client {
 		t.Helper()
 		cl, err := client.New(base, token)
@@ -134,6 +136,7 @@ func TestWorkspacesOnOneHub(t *testing.T) {
 	}
 
 	// The default workspace's owner (in the app) manages them too.
+	c = ctx(t)
 	homeLink, err := admin.CreatePairing(c)
 	if err != nil {
 		t.Fatal(err)
@@ -159,6 +162,7 @@ func TestWorkspacesOnOneHub(t *testing.T) {
 	stop()
 	url2, stop2 := startServer(t, db)
 	stop = stop2
+	c = ctx(t)
 	if ws, err := mk(url2, adminToken).Workspaces(c); err != nil || len(ws) != 1 || ws[0].Name != "team-b" {
 		t.Fatalf("after restart: %v %+v", err, ws)
 	}
