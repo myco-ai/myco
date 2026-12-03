@@ -29,6 +29,12 @@ export function useWakes(hubId: string, agent: string) {
 const conditionState = (w: Wake) => w.waiting_reason === "waiting_for_runner" ? L("等待 runner", "Waiting for runner") : w.waiting_reason === "policy_off" ? L("策略已关闭", "Policy is off") : w.waiting_reason === "not_started" ? L("尚未开始", "Not started") : w.waiting_reason === "unavailable" ? L("条件不可用", "Condition unavailable") : "";
 const when = (iso?: string) => iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
+function conditionInterval(seconds = 0) {
+  if (seconds >= 3600 && seconds % 3600 === 0) return L(E`每 ${seconds / 3600} 小时检查条件`, E`Check condition every ${seconds / 3600} hr`);
+  if (seconds >= 60) return L(E`每 ${Number((seconds / 60).toFixed(2))} 分钟检查条件`, E`Check condition every ${Number((seconds / 60).toFixed(2))} min`);
+  return L(E`每 ${seconds} 秒检查条件`, E`Check condition every ${seconds} sec`);
+}
+
 export function WakeBar({ hubId, wakes, onChanged }: { hubId: string; wakes: Wake[]; onChanged: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -48,7 +54,7 @@ export function WakeBar({ hubId, wakes, onChanged }: { hubId: string; wakes: Wak
     {wakes.map((w) => <div key={w.id} className="watch-bar wake-row" data-wake={w.id} onContextMenu={(e) => menu.open(e, items(w))}>
       <Clock size={14} className="wake-icon" />
       <div className="wake-copy"><b>{w.name}</b><span>{w.enabled ? (conditionState(w) || (w.next_run_at ? L(E`下次 ${when(w.next_run_at)}`, E`Next ${when(w.next_run_at)}`) : L("已启用", "Enabled"))) : L("已暂停", "Paused")}</span>
-        <small>{w.cmd ? L(E`每 ${w.every_sec}s 检查条件`, E`Check condition every ${w.every_sec}s`) : w.cron ? `${w.cron} · ${w.tz || "UTC"}` : when(w.at)}{w.last_run && <> · {L("上次", "Last")} {when(w.last_run.at)} · {w.last_run.outcome === "sent" ? L("已唤醒", "Delivered") : w.last_run.outcome === "skipped" ? L("已跳过", "Skipped") : L("失败", "Failed")}</>}</small>
+        <small>{w.cmd ? conditionInterval(w.every_sec) : w.cron ? `${w.cron} · ${w.tz || "UTC"}` : when(w.at)}{w.last_run && <> · {L("上次", "Last")} {when(w.last_run.at)} · {w.last_run.outcome === "sent" ? L("已唤醒", "Delivered") : w.last_run.outcome === "skipped" ? L("已跳过", "Skipped") : L("失败", "Failed")}</>}</small>
         {w.cmd && <small className="wake-condition" title={w.cmd}><code>{w.cmd}</code>{w.last_check && <> · {L("上次检查", "Last check")} {when(w.last_check.at)}: {w.last_check.result || (w.last_check.matched ? L("已匹配", "Matched") : L("未匹配", "Not matched"))}</>}</small>}
       </div>
       <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => void act(w, "run")}>{L("运行", "Run")}</button>
@@ -99,7 +105,7 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded 
       await appApi.addWake(hubId, agent, input); onAdded(); onOpenChange(false); setNote(""); setName("");
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   };
-  return <Modal open={open} onOpenChange={onOpenChange} title={L("定时唤醒", "Wakeups")} className="goal-dialog wake-dialog" description={L("到时间把这条便条交给它；正忙时默认跳过。", "Deliver this note at the scheduled time; skip while busy by default.")}>
+  return <Modal open={open} onOpenChange={onOpenChange} title={L("定时唤醒", "Wakeups")} className="goal-dialog wake-dialog" description={mode === "condition" ? L("条件满足时把这条便条交给它；正忙时默认跳过。", "Deliver this note when the condition is met; skip while busy by default.") : L("到时间把这条便条交给它；正忙时默认跳过。", "Deliver this note at the scheduled time; skip while busy by default.")}>
     <label className="app-field"><span className="app-field-label">{L("名称", "Name")}</span><input className="app-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
     <label className="app-field"><span className="app-field-label">{L("给自己的便条", "Note for itself")}</span><textarea className="app-input goal-textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></label>
     <div className="seg">{([["in", L("一会儿后", "After a delay")], ["at", L("指定时间", "At a time")], ["cron", L("重复", "Recurring")], ["condition", L("条件", "Condition")]] as const).map(([value, text]) => <button type="button" key={value} aria-pressed={mode === value} className={`seg-btn${mode === value ? " active" : ""}`} onClick={() => setMode(value)}>{text}</button>)}</div>

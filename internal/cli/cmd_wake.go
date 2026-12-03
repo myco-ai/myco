@@ -2,7 +2,11 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"strconv"
+	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -20,7 +24,78 @@ func wakePrint(e *env, v any, err error) error {
 	if e.in.Bool("dry-run") {
 		return e.dryRun(v)
 	}
-	return e.p.Print(v, func(w io.Writer) { encoder := json.NewEncoder(w); encoder.SetIndent("", "  "); _ = encoder.Encode(v) })
+	return e.p.Print(v, func(w io.Writer) { printWakeText(w, v) })
+}
+func wakeIntervalText(seconds int) string {
+	if seconds >= 3600 && seconds%3600 == 0 {
+		return fmt.Sprintf("%d hr", seconds/3600)
+	}
+	if seconds >= 60 {
+		return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(float64(seconds)/60, 'f', 2, 64), "0"), ".") + " min"
+	}
+	return fmt.Sprintf("%d sec", seconds)
+}
+func wakeScheduleText(w api.Wake) string {
+	if w.Command != "" {
+		return "check condition every " + wakeIntervalText(w.EverySec)
+	}
+	if w.Cron != "" {
+		return w.Cron + " · " + w.TZ
+	}
+	if w.At != nil {
+		return w.At.Format(time.RFC3339)
+	}
+	return ""
+}
+func printWakeText(out io.Writer, v any) {
+	switch x := v.(type) {
+	case *api.WakeList:
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tSTATE\tSCHEDULE")
+		for _, w := range x.Wakes {
+			state := "paused"
+			if w.Enabled {
+				state = "enabled"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", w.ID, w.Name, state, wakeScheduleText(w))
+		}
+		_ = tw.Flush()
+	case *api.Wake:
+		fmt.Fprintf(out, "%s · %s\nAgent: %s\nSchedule: %s\nEnabled: %t\nNote: %s\n", x.ID, x.Name, x.Agent, wakeScheduleText(*x), x.Enabled, x.Note)
+		fmt.Fprintf(out, "Busy: %s\n", x.Busy)
+		if x.StartsAt != nil {
+			fmt.Fprintf(out, "Starts: %s\n", x.StartsAt.Format(time.RFC3339))
+		}
+		if x.EndsAt != nil {
+			fmt.Fprintf(out, "Ends: %s\n", x.EndsAt.Format(time.RFC3339))
+		}
+		if x.Project != "" {
+			fmt.Fprintf(out, "Project: %s\n", x.Project)
+		}
+		if x.Command != "" {
+			fmt.Fprintf(out, "Command: %s\nMatch: %s\nMode: %s\nCooldown: %s\n", x.Command, x.Match, x.Mode, wakeIntervalText(x.CooldownSec))
+		}
+		if x.NextRunAt != nil {
+			fmt.Fprintf(out, "Next: %s\n", x.NextRunAt.Format(time.RFC3339))
+		}
+		if x.DisabledReason != "" {
+			fmt.Fprintf(out, "Disabled: %s\n", x.DisabledReason)
+		}
+		if x.WaitingReason != "" {
+			fmt.Fprintf(out, "Waiting: %s\n", x.WaitingReason)
+		}
+		if x.LastCheck != nil {
+			fmt.Fprintf(out, "Last check: %s · matched=%t · %s\n", x.LastCheck.At.Format(time.RFC3339), x.LastCheck.Matched, x.LastCheck.Result)
+		}
+		if x.LastRun != nil {
+			encoder := json.NewEncoder(out)
+			_ = encoder.Encode(x.LastRun)
+		}
+	default:
+		encoder := json.NewEncoder(out)
+		encoder.SetIndent("", "  ")
+		_ = encoder.Encode(v)
+	}
 }
 func wakeCommands() *Command {
 	root := &Command{Name: "wake", Summary: "Schedule your own self-contained note for later", Long: "Wake tasks are sent from you to yourself, never on behalf of your owner. Use hold or watch for a bounded wait within the current task."}

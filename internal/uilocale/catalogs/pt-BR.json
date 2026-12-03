@@ -3802,7 +3802,6 @@
   "Policy is off": "A política está desativada",
   "Not started": "Não iniciado",
   "Condition unavailable": "Condição indisponível",
-  "Check condition every {0}s": "Verificar condição a cada {0}s",
   "Matched": "Corresponde",
   "Not matched": "Não corresponde",
   "Condition": "Condição",
@@ -3812,5 +3811,9 @@
   "Check interval (minutes)": "Intervalo de verificação (minutos)",
   "Match expression (empty means exit code 0)": "Expressão de correspondência (vazia significa código de saída 0)",
   "Cooldown (minutes)": "Tempo de espera (minutos)",
-  "Wake on each match (cooldown still applies)": "Despertar a cada correspondência (respeitando o tempo de espera)"
+  "Wake on each match (cooldown still applies)": "Despertar a cada correspondência (respeitando o tempo de espera)",
+  "Check condition every {0} hr": "Verificar condição a cada {0} h",
+  "Check condition every {0} min": "Verificar condição a cada {0} min",
+  "Check condition every {0} sec": "Verificar condição a cada {0} s",
+  "Deliver this note when the condition is met; skip while busy by default.": "Entregue esta nota quando a condição for atendida; por padrão, ignore se estiver ocupado."
 }

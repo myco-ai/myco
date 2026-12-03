@@ -3802,7 +3802,6 @@
   "Policy is off": "ポリシーがオフです",
   "Not started": "未開始",
   "Condition unavailable": "条件を利用できません",
-  "Check condition every {0}s": "{0} 秒ごとに条件を確認",
   "Matched": "一致",
   "Not matched": "不一致",
   "Condition": "条件",
@@ -3812,5 +3811,9 @@
   "Check interval (minutes)": "確認間隔（分）",
   "Match expression (empty means exit code 0)": "一致式（空欄の場合は終了コード 0）",
   "Cooldown (minutes)": "クールダウン（分）",
-  "Wake on each match (cooldown still applies)": "一致するたびに起動（クールダウンは適用）"
+  "Wake on each match (cooldown still applies)": "一致するたびに起動（クールダウンは適用）",
+  "Check condition every {0} hr": "{0} 時間ごとに条件を確認",
+  "Check condition every {0} min": "{0} 分ごとに条件を確認",
+  "Check condition every {0} sec": "{0} 秒ごとに条件を確認",
+  "Deliver this note when the condition is met; skip while busy by default.": "条件が満たされたらこのメモを届けます。処理中は既定でスキップします。"
 }

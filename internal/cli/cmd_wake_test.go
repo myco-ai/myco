@@ -68,3 +68,46 @@ func TestWakeCLICommandFlagsAndDryRun(t *testing.T) {
 		t.Fatalf("schema %d %s", code, stderr)
 	}
 }
+
+func TestWakeCLIReadableIntervalsAndUnchangedJSON(t *testing.T) {
+	wake := api.Wake{ID: "wak_text", Name: "Build", Agent: "worker", Command: "echo ready", EverySec: 300, CooldownSec: 3600, Enabled: true}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/wakes" {
+			_ = json.NewEncoder(w).Encode(api.WakeList{Wakes: []api.Wake{wake}})
+		} else {
+			_ = json.NewEncoder(w).Encode(wake)
+		}
+	}))
+	defer server.Close()
+	h := &harnessT{t, map[string]string{"MYCO_CONFIG": filepath.Join(t.TempDir(), "config.yaml"), "MYCO_HUB": server.URL, "MYCO_TOKEN": "test-token"}}
+	for _, tc := range []struct {
+		seconds int
+		want    string
+	}{{60, "1 min"}, {90, "1.5 min"}, {300, "5 min"}, {3600, "1 hr"}, {5400, "90 min"}} {
+		wake.EverySec = tc.seconds
+		for _, args := range [][]string{{"wake", "list"}, {"wake", "show", "wak_text"}} {
+			code, out, err := h.run(append(args, "--format", "text")...)
+			if code != ExitOK || !strings.Contains(out, "check condition every "+tc.want) || strings.Contains(out, "every_sec") {
+				t.Fatalf("%v: %d %s %s", args, code, out, err)
+			}
+			if args[1] == "show" && !strings.Contains(out, "Cooldown: 1 hr") {
+				t.Fatal(out)
+			}
+			code, out, err = h.run(append(args, "--format", "json")...)
+			var got api.Wake
+			if args[1] == "list" {
+				var list api.WakeList
+				if e := json.Unmarshal([]byte(out), &list); e != nil {
+					t.Fatal(e)
+				}
+				got = list.Wakes[0]
+			} else if e := json.Unmarshal([]byte(out), &got); e != nil {
+				t.Fatal(e)
+			}
+			if code != ExitOK || got.EverySec != tc.seconds || got.CooldownSec != 3600 {
+				t.Fatalf("JSON changed: %d %s %s", code, out, err)
+			}
+		}
+	}
+}

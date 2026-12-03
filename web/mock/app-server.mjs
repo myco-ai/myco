@@ -4885,7 +4885,7 @@ const server = http.createServer(async (req, res) => {
       if (parts.length === 4 && method === "GET") return send(res, 200, { wakes: hub.wakes.filter(w => w.agent === agent) });
       if (parts.length === 4 && method === "POST") {
         const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: "skip", next_run_at: b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
-        if (b.cmd) Object.assign(w, { cond_mode: b.each_match ? "each" : "edge", cooldown_sec: b.cooldown_sec ?? 1800, waiting_reason: "waiting_for_runner" });
+        if (b.cmd) Object.assign(w, { next_run_at: new Date(Date.now() + b.every_sec * 1000).toISOString(), cond_mode: b.each_match ? "each" : "edge", cooldown_sec: b.cooldown_sec ?? 1800, waiting_reason: "waiting_for_runner" });
         hub.wakes.push(w); return send(res, 201, { status: "applied", wake: w });
       }
       const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");

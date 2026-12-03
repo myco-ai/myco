@@ -6352,6 +6352,10 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByLabel("名称", { exact: true }).fill("Build condition");
       await dlg.locator("textarea").fill("Review the build when it fails.");
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
+      await dlg.getByText("条件满足时把这条便条交给它；正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByRole("button", { name: "重复", exact: true }).click();
+      await dlg.getByText("到时间把这条便条交给它；正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByRole("button", { name: "条件", exact: true }).click();
       await dlg.getByLabel("检查命令", { exact: true }).fill("printf pending");
       await dlg.getByLabel("检查间隔（分钟）", { exact: true }).fill("5");
       await dlg.getByLabel("匹配表达式（留空使用退出码 0）", { exact: true }).fill("^failure$");
@@ -6361,6 +6365,26 @@ async function runMatrix(browser, size, scheme) {
       const bar = page.locator(".conv-detail .wake-row", { hasText: "Build condition" });
       await bar.getByText("等待 runner", { exact: true }).waitFor();
       await bar.getByText("printf pending", { exact: true }).waitFor();
+      await bar.locator("small").filter({ hasText: "每 5 分钟检查条件" }).waitFor();
+      if ((await bar.innerText()).includes("300s")) throw Error("condition interval still uses raw seconds");
+      const hourly = await page.request.post(`${r.base}/app/hubs/hub_studio/wakes?agent=legacy-codex`, { data: { name: "Hourly condition", note: "Hourly check", cmd: "printf ready", every_sec: 3600 } });
+      if (!hourly.ok()) throw Error(`hourly wake fixture: ${hourly.status()}`);
+      const hourlyID = (await hourly.json()).wake.id;
+      const english = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "en-US" });
+      try {
+        await page.locator('.conv-detail .wake-row', { hasText: "Hourly condition" }).getByText("每 1 小时检查条件", { exact: true }).waitFor();
+        await english.addInitScript(() => { localStorage.setItem("myco-lang", "en"); });
+        const ep = await english.newPage(); watchPage(ep, size, scheme);
+        await ep.goto(`${r.base}/?lang=en`); await ep.locator(".app-shell").waitFor();
+        await openMember(ep, narrow, "聊天", "legacy-codex");
+        await ep.locator('.conv-detail .wake-row', { hasText: "Build condition" }).getByText("Check condition every 5 min", { exact: true }).waitFor();
+        await ep.locator('.conv-detail .wake-row', { hasText: "Hourly condition" }).getByText("Check condition every 1 hr", { exact: true }).waitFor();
+        await ep.locator(".conv-head").getByRole("button", { name: "More", exact: true }).click();
+        await ep.getByRole("menuitem", { name: "Wakeups", exact: true }).click();
+        const ed = ep.locator(".wake-dialog");
+        await ed.getByRole("button", { name: "Condition", exact: true }).click();
+        await ed.getByText("Deliver this note when the condition is met; skip while busy by default.", { exact: true }).waitFor();
+      } finally { await english.close(); await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${hourlyID}`); }
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.locator(".wake-condition").filter({ hasText: "pending" }).waitFor();
       await page.waitForFunction(() => document.querySelector('.conv-detail .wake-condition')?.textContent?.includes('上次检查'));
