@@ -142,7 +142,7 @@ func (b *Backend) workflowRoutes(m *http.ServeMux) {
 			if r.ContentLength != 0 && !decode(w, r, &in) {
 				return
 			}
-			out, err = c.RetryWorkflowRun(r.Context(), id, in.From)
+			out, err = c.RetryWorkflowRunWithOptions(r.Context(), id, in)
 		case "decide":
 			var in api.WorkflowDecide
 			if !decode(w, r, &in) {

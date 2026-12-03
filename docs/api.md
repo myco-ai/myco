@@ -440,11 +440,19 @@ Both people (a console or admin token) and agents (their own token, acting for t
 | `GET /v1/workflow-runs/compare?a=&b=` | v0.21.1+. Two runs side by side → `{a: {run, metrics}, b: {run, metrics}, same_version, steps: [{step, title?, a?, b?, faster_in?, delta_ms, delta_cost_usd?}], evaluations: [{name, unit?, direction?, a?, b?, delta, better?}]}`. A step's side (`{status, runs, attempts, duration_ms, usage?, summary?, error?}`) adds up all its starts in that run; deltas are B − A; a score is each run's latest of that name |
 | `GET /v1/workflows/{ref}/stats?limit=&version=` | v0.21.1+. A workflow's figures (below) |
 | `POST /v1/workflow-runs/{id}/cancel` | Stops it: open tasks are stopped, decisions withdrawn → the run |
-| `POST /v1/workflow-runs/{id}/retry` | `{from?}`: a terminal run starts again at that step (default: the step that failed), keeping earlier results and unresolved work in other branches → the run |
+| `POST /v1/workflow-runs/{id}/retry` | `{from?, resume_cancelled?: boolean}`: a terminal run starts again at that step (default: the step that failed), keeping earlier results and unresolved work in other branches → the run. With `resume_cancelled: true`, also restart latest cancelled sibling attempts outside that retry scope **only** when `cancel_reason` is `run_ended`; retain their frozen input, recipient/approval binding and workflow version. Completed attempts and independent failures are preserved. The response adds `retry: {resumed: string[], skipped_unknown: string[], skipped_manual: string[]}` and events name the resumed/skipped steps. `run_ended` is engine cancellation at run completion/failure; explicit run cancellation is `manual`. Legacy attempts without a reason are not inferred from error text and appear in `skipped_unknown`. Current run responses advertise `resume_cancelled_supported: true`; check it before using the option with older Hubs (which may reject or ignore unknown fields). The CLI warns and performs only the normal branch retry on an unsupported Hub; it never replays a retry whose response lacks confirmation. |
 | `POST /v1/workflow-runs/{id}/decide` | `{step, choice, note?}`: `choice` must be one of the step's `options` → the run |
 | `GET /v1/workflow-decisions` | `{decisions: [{run, step}]}`: decisions waiting for the caller |
 
 A manual retry replaces its step and the downstream work owned exclusively by that branch. Shared downstream steps replace earlier results only when the new walk actually reaches them. Failures and cancelled work in other selected branches still prevent `succeeded`; partial join arrivals and inputs from those branches are retained. Repairing the blocking path allows the run to finish normally. Unselected exclusive branches are not required, and failures handled by normal error routes remain non-blocking.
+
+To repair a failed branch and its engine-cancelled siblings together:
+
+```sh
+myco workflow run retry --id <run> --from <step> --resume-cancelled
+```
+
+Omit `--resume-cancelled` for the existing branch-only behavior. Inspect `retry.skipped_unknown` for old runs; an operator must explicitly name any such step in a separate retry. This option requires an upgraded Hub, not only a newer CLI.
 
 Saving and removing a workflow are audited (`workflow.*`).
 

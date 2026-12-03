@@ -538,38 +538,8 @@ func (s *WorkflowService) Cancel(ctx context.Context, c Caller, id string) (*dom
 // Retry restarts a terminal run at a step (default: the one that failed),
 // replacing its downstream walk while retaining other branches' facts.
 func (s *WorkflowService) Retry(ctx context.Context, c Caller, id, from string) (*domain.WorkflowRun, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, err := s.load(ctx, c, id)
-	if err != nil {
-		return nil, err
-	}
-	if !domain.FlowOver(f.run.Status) {
-		return nil, domain.Errf(domain.CodeInvalidState, "run %s is still going", id).WithSuggestion("cancel it first, or wait for it to end")
-	}
-	if from == "" {
-		for i := len(f.steps) - 1; i >= 0; i-- {
-			if st := f.steps[i]; st.Status == domain.StepFailed || st.Status == domain.StepCancelled {
-				from = st.StepID
-				break
-			}
-		}
-	}
-	if from == "" {
-		return nil, domain.Errf(domain.CodeInvalidArgument, "no step failed in run %s", id).WithSuggestion("name the step to start from: --from <step>")
-	}
-	if f.def.Step(from) == nil {
-		return nil, domain.Errf(domain.CodeNotFound, "the workflow has no step %s", from)
-	}
-	if err := f.restoreRetryStatus(); err != nil {
-		return nil, err
-	}
-	f.run.State.PrepareRetry(f.def, from)
-	f.run.Status, f.run.Error, f.run.EndedAt = domain.FlowRunning, "", time.Time{}
-	f.event(domain.EvRetry, from, c.who()+" 从这一步重新开始")
-	f.activate(from, f.inputOf(from))
-	f.settle()
-	return f.run, f.save()
+	run, _, err := s.RetryWithOptions(ctx, c, id, from, WorkflowRetryOptions{})
+	return run, err
 }
 
 // Decide answers a human step.
@@ -769,6 +739,12 @@ func (f *flow) count(stepID string) int {
 
 // activate starts a step.
 func (f *flow) activate(id string, input any) {
+	f.activateAttempt(id, input, nil)
+}
+
+// A resumed sibling keeps the exact task/question and recipient that were
+// frozen for its cancelled attempt, including the human approval binding.
+func (f *flow) activateAttempt(id string, input any, frozen *domain.RunStep) {
 	if domain.FlowOver(f.run.Status) {
 		return
 	}
@@ -798,7 +774,13 @@ func (f *flow) activate(id string, input any) {
 			return
 		}
 	}
-	body, target, err := f.compose(def, st.Attempt, input)
+	var body, target string
+	var err error
+	if frozen != nil {
+		body, target = frozen.Input, frozen.Target
+	} else {
+		body, target, err = f.compose(def, st.Attempt, input)
+	}
 	st.Input, st.Target = body, target
 	if err != nil {
 		f.failed(st, fmt.Sprintf("写不出这一步的内容：%v", err))
@@ -1150,16 +1132,31 @@ func (f *flow) bounce(st *domain.RunStep, def *domain.StepDef, reply *domain.Mes
 	f.event(domain.EvBounced, st.StepID, "结果不符合，退回重交："+strings.Join(problems, "；"))
 }
 
-func (f *flow) stopTask(st *domain.RunStep) {
+// stopTask returns run_ended only when this call actually stopped the task.
+// A person may already have stopped it before the workflow polls that branch.
+func (f *flow) stopTask(st *domain.RunStep) string {
 	if st.MessageID == "" {
-		return
+		return ""
 	}
-	if m, err := f.s.msgRepo.Get(f.ctx, st.MessageID); err != nil || m.Status.Terminal() {
-		return
+	m, err := f.s.msgRepo.Get(f.ctx, st.MessageID)
+	if err != nil {
+		return ""
+	}
+	if m.Status.Terminal() {
+		if m.Error == domain.StoppedBySender {
+			return domain.StepCancelManual
+		}
+		return ""
 	}
 	if _, err := f.s.messages.StopFromConsole(f.ctx, f.run.Owner, true, st.MessageID, func(domain.AgentName) error { return nil }); err != nil {
 		f.s.log.Warn("workflows: stopping a step's task failed", "run", f.run.ID, "task", st.MessageID, "err", err)
+		// A concurrent person stop must never be relabelled as an engine stop.
+		if m, readErr := f.s.msgRepo.Get(f.ctx, st.MessageID); readErr == nil && m.Error == domain.StoppedBySender {
+			return domain.StepCancelManual
+		}
+		return ""
 	}
+	return domain.StepCancelRunEnded
 }
 
 // failed marks st failed: it is sent again while it has retries, else the
@@ -1360,13 +1357,18 @@ func (f *flow) end(status, why string) {
 		if domain.StepOver(st.Status) {
 			continue
 		}
+		reason := domain.StepCancelRunEnded
 		if st.Status == domain.StepRunning {
-			f.stopTask(st)
+			reason = f.stopTask(st)
 		}
 		if status != domain.FlowSucceeded {
 			f.block(st.StepID, fmt.Sprintf("步骤 %s 尚未完成", f.def.Step(st.StepID).Label()))
 		}
 		st.Status, st.EndedAt = domain.StepCancelled, now
+		st.CancelReason = reason
+		if status == domain.FlowCancelled {
+			st.CancelReason = domain.StepCancelManual
+		}
 		if st.Error == "" {
 			st.Error = "运行结束了"
 		}

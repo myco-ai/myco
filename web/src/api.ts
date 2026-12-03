@@ -481,6 +481,7 @@ export interface WorkflowRunCounts { total: number; running: number; waiting: nu
 export type RunStatus = "running" | "waiting" | "succeeded" | "failed" | "cancelled";
 export type StepStatus = "running" | "waiting" | "done" | "failed" | "cancelled";
 export interface RunStep {
+  cancel_reason?: "run_ended" | "manual" | string;
   id: string; step: string; title?: string; kind: "agent" | "computer" | "human"; attempt: number; status: StepStatus;
   target?: string; message_id?: string; input?: string; payload?: unknown; output?: Record<string, unknown>; summary?: string; error?: string;
   retries?: number; bounced?: boolean; options?: string[]; started_at: string; ended_at?: string; due_at?: string;
@@ -502,7 +503,10 @@ export interface RunEvaluation {
   id: number; run: string; step?: string; name: string; value: number; unit?: string; direction?: "higher" | "lower" | "";
   note?: string; by?: string; at: string;
 }
+export interface WorkflowRetry { from?: string; resume_cancelled?: boolean }
+export interface WorkflowRetryReport { resumed: string[]; skipped_unknown: string[]; skipped_manual: string[] }
 export interface WorkflowRun {
+  resume_cancelled_supported?: boolean; retry?: WorkflowRetryReport;
   id: string; workflow_id: string; name: string; version: number; project?: string; status: RunStatus;
   inputs?: Record<string, unknown>; owner?: string; by?: string; trigger?: string; error?: string; current?: string[];
   steps?: RunStep[]; events?: RunEvent[]; definition?: WorkflowDef; created_at: string; updated_at: string; ended_at?: string;

@@ -562,8 +562,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		"automation_runs": {{"request", "TEXT NOT NULL DEFAULT ''"},
 			// The workflow run a workflow automation started (v0.21).
 			{"workflow_run", "TEXT NOT NULL DEFAULT ''"}},
-		// A run step's input (JSON; v0.21).
-		"run_steps": {{"payload", "TEXT NOT NULL DEFAULT ''"},
+		// Persist cancellation provenance without inferring it for old attempts.
+		"run_steps": {{"cancel_reason", "TEXT NOT NULL DEFAULT ''"},
+			// A run step's input (JSON; v0.21).
+			{"payload", "TEXT NOT NULL DEFAULT ''"},
 			// Send-backs, the tasks sent, and what they cost (v0.21.1).
 			{"bounces", "INTEGER NOT NULL DEFAULT 0"}, {"tasks", "TEXT NOT NULL DEFAULT ''"}, {"usage", "TEXT NOT NULL DEFAULT ''"}},
 		// A workflow an automation starts, and the run's inputs (v0.21).

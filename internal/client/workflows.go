@@ -134,7 +134,13 @@ func (c *Client) CancelWorkflowRun(ctx context.Context, id string) (*api.Workflo
 // RetryWorkflowRun restarts a failed or cancelled run (at from, or the
 // step that failed).
 func (c *Client) RetryWorkflowRun(ctx context.Context, id, from string) (*api.WorkflowRun, error) {
-	return c.runAction(ctx, id, "retry", api.WorkflowRetry{From: from})
+	return c.RetryWorkflowRunWithOptions(ctx, id, api.WorkflowRetry{From: from})
+}
+
+// RetryWorkflowRunWithOptions sends the explicit retry policy. Callers talking
+// to older Hubs should check WorkflowRun.ResumeCancelledSupported first.
+func (c *Client) RetryWorkflowRunWithOptions(ctx context.Context, id string, in api.WorkflowRetry) (*api.WorkflowRun, error) {
+	return c.runAction(ctx, id, "retry", in)
 }
 
 // DecideWorkflowRun answers a human step.

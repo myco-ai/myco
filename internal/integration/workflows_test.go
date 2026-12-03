@@ -12,6 +12,7 @@ import (
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
 	clipkg "github.com/myco-ai/myco/internal/cli"
+	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
 )
 
@@ -250,5 +251,72 @@ func TestWorkflowAcrossHubClientAndCLI(t *testing.T) {
 	ms, err = coder.PullTypes(c, 1, 0, []string{"task"})
 	if err != nil || len(ms) != 1 || !strings.Contains(ms[0].Body, "做：修：闪退") {
 		t.Fatalf("task from the automation's run: %+v %v", ms, err)
+	}
+}
+
+func TestWorkflowRetryResumeCancelledAcrossCLIAndHTTP(t *testing.T) {
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	agents := map[string]*client.Client{}
+	for _, name := range []string{"splitter", "gate", "notes"} {
+		agents[name] = h.client(h.register(api.RegisterRequest{Name: name}))
+	}
+	cli := newCLI(t, h, filepath.Join(t.TempDir(), "config.yaml"))
+	file := filepath.Join(t.TempDir(), "workflow.json")
+	def := `{"name":"http-resume","steps":[{"id":"split","agent":"splitter","prompt":"split","dispatch":"all"},
+ {"id":"gate","agent":"gate","prompt":"gate"},{"id":"notes","agent":"notes","prompt":"notes"}],
+ "edges":[{"from":"split","to":"gate"},{"from":"split","to":"notes"},{"from":"gate","to":"$end"},{"from":"notes","to":"$end"}]}`
+	if err := os.WriteFile(file, []byte(def), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cli.must(c, "workflow", "apply", "--file", file)
+	run, _, err := h.admin().StartWorkflow(c, "http-resume", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pull := func(name string) api.Message {
+		t.Helper()
+		ms, err := agents[name].Pull(c, 1, 0)
+		if err != nil || len(ms) != 1 {
+			t.Fatalf("pull %s: %v %+v", name, err, ms)
+		}
+		return ms[0]
+	}
+	reply := func(name string) {
+		t.Helper()
+		m := pull(name)
+		if _, err := agents[name].Reply(c, m.ID, "done", false); err != nil {
+			t.Fatal(err)
+		}
+		h.h.Workflows.Tick(c)
+	}
+	reply("splitter")
+	gate := pull("gate")
+	if _, err := agents["gate"].Fail(c, gate.ID, "broken", false); err != nil {
+		t.Fatal(err)
+	}
+	h.h.Workflows.Tick(c)
+	var out api.WorkflowRun
+	raw := cli.must(c, "workflow", "run", "retry", "--id", run.ID, "--from", "gate", "--resume-cancelled")
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.ResumeCancelledSupported || out.Retry == nil || strings.Join(out.Retry.Resumed, ",") != "notes" {
+		t.Fatalf("retry response: %s", raw)
+	}
+	found := false
+	for _, st := range out.Steps {
+		if st.Step == "notes" && st.Attempt == 1 && st.CancelReason == "run_ended" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("cancellation provenance missing from HTTP response")
+	}
+	reply("gate")
+	reply("notes")
+	done, err := h.admin().WorkflowRun(c, run.ID)
+	if err != nil || done.Status != "succeeded" {
+		t.Fatalf("%+v %v", done, err)
 	}
 }

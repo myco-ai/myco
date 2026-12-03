@@ -1388,7 +1388,7 @@ export const appApi = {
   },
   workflowRun: (hubId: string, id: string) => request<WorkflowRun>("GET", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}`),
   cancelWorkflowRun: (hubId: string, id: string) => request<WorkflowRun>("POST", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}/cancel`, {}),
-  retryWorkflowRun: (hubId: string, id: string, from?: string) => request<WorkflowRun>("POST", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}/retry`, from ? { from } : {}),
+  retryWorkflowRun: (hubId: string, id: string, from?: string, resumeCancelled = false) => request<WorkflowRun>("POST", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}/retry`, { ...(from ? { from } : {}), ...(resumeCancelled ? { resume_cancelled: true } : {}) }),
   decideWorkflowRun: (hubId: string, id: string, step: string, choice: string, note?: string) =>
     request<WorkflowRun>("POST", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}/decide`, { step, choice, ...(note ? { note } : {}) }),
   workflowDecisions: (hubId: string, signal?: AbortSignal) => request<{ decisions: WorkflowDecision[] }>("GET", `app/hubs/${enc(hubId)}/workflow-decisions`, undefined, signal),

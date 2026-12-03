@@ -765,6 +765,12 @@ type RunState struct {
 	JoinIn map[string]map[string]any `json:"join_in,omitempty"`
 }
 
+// Cancellation provenance is intentionally absent on legacy attempts.
+const (
+	StepCancelRunEnded = "run_ended"
+	StepCancelManual   = "manual"
+)
+
 // RunStep is one start of a step in a run (a step in a loop runs several
 // times: Attempt counts them).
 type RunStep struct {
@@ -785,6 +791,8 @@ type RunStep struct {
 	Error   string
 	Retries int
 	Bounced bool
+
+	CancelReason string // run_ended, manual, or empty for legacy attempts
 	// Bounces counts the times its result was sent back (v0.21.1).
 	Bounces int
 	// Tasks are the tasks it sent, oldest first: the first, retries and

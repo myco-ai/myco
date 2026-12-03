@@ -2326,6 +2326,10 @@ type WorkflowPreview struct {
 // WorkflowRun is one run. Steps, Events and Definition come with GET
 // /v1/workflow-runs/{id}; Current (the steps open now) always.
 type WorkflowRun struct {
+	// Capability checked before sending the optional retry field to older Hubs.
+	ResumeCancelledSupported bool                 `json:"resume_cancelled_supported,omitempty"`
+	Retry                    *WorkflowRetryReport `json:"retry,omitempty"`
+
 	ID         string          `json:"id"`
 	WorkflowID string          `json:"workflow_id"`
 	Name       string          `json:"name"`
@@ -2569,6 +2573,8 @@ type RunComparison struct {
 
 // RunStep is one start of a step in a run.
 type RunStep struct {
+	CancelReason string `json:"cancel_reason,omitempty"` // run_ended, manual; absent on old attempts
+
 	ID        string `json:"id"`
 	Step      string `json:"step"`
 	Title     string `json:"title,omitempty"`
@@ -2614,7 +2620,16 @@ type WorkflowRunList struct {
 
 // WorkflowRetry is the body of POST /v1/workflow-runs/{id}/retry.
 type WorkflowRetry struct {
-	From string `json:"from,omitempty"`
+	From            string `json:"from,omitempty"`
+	ResumeCancelled bool   `json:"resume_cancelled,omitempty"`
+}
+
+// WorkflowRetryReport is present on a resume_cancelled retry response.
+// Unknown includes old attempts without a persisted cancellation reason.
+type WorkflowRetryReport struct {
+	Resumed        []string `json:"resumed"`
+	SkippedUnknown []string `json:"skipped_unknown"`
+	SkippedManual  []string `json:"skipped_manual"`
 }
 
 // WorkflowDecide is the body of POST /v1/workflow-runs/{id}/decide.

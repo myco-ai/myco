@@ -368,7 +368,12 @@ upper trim. Names that are not there are refused by validate.`,
 					return err
 				}
 				if e.in.Bool("dry-run") {
-					return e.dryRun(map[string]any{"action": "workflow_run_" + name, "id": e.in.String("id")})
+					plan := map[string]any{"action": "workflow_run_" + name, "id": e.in.String("id")}
+					if name == "retry" {
+						plan["from"] = e.in.String("from")
+						plan["resume_cancelled"] = e.in.Bool("resume-cancelled")
+					}
+					return e.dryRun(plan)
 				}
 				r, err := do(e, c)
 				if err != nil {
@@ -384,10 +389,37 @@ upper trim. Names that are not there are refused by validate.`,
 			return c.CancelWorkflowRun(e.in.Ctx, e.in.String("id"))
 		})
 	retry := runAction("retry", "Start a failed or cancelled run again at a step (default: the one that failed), keeping earlier results",
-		[]Flag{{Name: "from", Kind: String, Help: "The step to start from"}},
-		[]string{"myco workflow run retry --id run_abc123", "myco workflow run retry --id run_abc123 --from review"},
+		[]Flag{{Name: "from", Kind: String, Help: "The step to start from"},
+			{Name: "resume-cancelled", Kind: Bool, Help: "Also resume siblings cancelled by the run ending (not manual or unknown cancellations)"}},
+		[]string{"myco workflow run retry --id run_abc123", "myco workflow run retry --id run_abc123 --from review", "myco workflow run retry --id run_abc123 --from verify --resume-cancelled"},
 		func(e *env, c *client.Client) (*api.WorkflowRun, error) {
-			return c.RetryWorkflowRun(e.in.Ctx, e.in.String("id"), e.in.String("from"))
+			in := api.WorkflowRetry{From: e.in.String("from"), ResumeCancelled: e.in.Bool("resume-cancelled")}
+			if in.ResumeCancelled {
+				current, err := c.WorkflowRun(e.in.Ctx, e.in.String("id"))
+				if err != nil {
+					return nil, err
+				}
+				if !current.ResumeCancelledSupported {
+					fmt.Fprintln(e.in.Stderr, "warning: this Hub does not support --resume-cancelled; only the normal branch retry will run. Upgrade the Hub and retry cancelled siblings explicitly.")
+					in.ResumeCancelled = false
+				}
+			}
+			out, err := c.RetryWorkflowRunWithOptions(e.in.Ctx, e.in.String("id"), in)
+			if err == nil && in.ResumeCancelled && out.Retry == nil {
+				fmt.Fprintln(e.in.Stderr, "warning: the Hub did not confirm --resume-cancelled; inspect the run and retry cancelled siblings explicitly. The retry will not be replayed.")
+			}
+			if err == nil && out.Retry != nil {
+				if len(out.Retry.Resumed) > 0 {
+					fmt.Fprintln(e.in.Stderr, "resumed steps: "+strings.Join(out.Retry.Resumed, ", "))
+				}
+				if len(out.Retry.SkippedUnknown) > 0 {
+					fmt.Fprintln(e.in.Stderr, "warning: not resumed (unknown cancellation reason): "+strings.Join(out.Retry.SkippedUnknown, ", "))
+				}
+				if len(out.Retry.SkippedManual) > 0 {
+					fmt.Fprintln(e.in.Stderr, "not resumed (manual cancellation): "+strings.Join(out.Retry.SkippedManual, ", "))
+				}
+			}
+			return out, err
 		})
 	decide := runAction("decide", "Answer a decision step (people; also in the App)",
 		[]Flag{{Name: "step", Kind: String, Required: true, Help: "The decision step's id"},
