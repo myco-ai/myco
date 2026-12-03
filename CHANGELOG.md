@@ -4,21 +4,36 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.5
+## v0.24.6
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` New conversation: its choices give way in a narrow box ` (21f7e588)
-- App, CLI, Hub: ` Resume engine-cancelled workflow siblings on explicit retry ` (29fd8a84)
-- App: ` New conversation: pick its model, effort and access; the box stays put ` (b4da128c)
+- App, Hub: ` Fix Windows recording, Hub shutdown, and finite-load test flakes ` (f1065a42)
+- Hub: ` Track workflow failure origins across shared handlers ` (c3dd907f)
+- Hub: ` Choose cancelled workflow siblings by attempt sequence ` (af79e7f5)
+- App, Runner, CLI, Hub: ` Fork conversations through advertised CLI capabilities and refresh availability ` (210150d2)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` New conversation: its choices give way in a narrow box ` (21f7e588)
-- 桌面应用、命令行、Hub：` Resume engine-cancelled workflow siblings on explicit retry ` (29fd8a84)
-- 桌面应用：` New conversation: pick its model, effort and access; the box stays put ` (b4da128c)
+- 桌面应用、Hub：` Fix Windows recording, Hub shutdown, and finite-load test flakes ` (f1065a42)
+- Hub：` Track workflow failure origins across shared handlers ` (c3dd907f)
+- Hub：` Choose cancelled workflow siblings by attempt sequence ` (af79e7f5)
+- 桌面应用、任务执行器、命令行、Hub：` Fork conversations through advertised CLI capabilities and refresh availability ` (210150d2)
 
-https://github.com/myco-ai/myco/compare/9490543e4e9b57748a8beb098790ad7085aabb0e...21f7e58845f700fb436f7d7f2a1b62057f1ee9e1
+https://github.com/myco-ai/myco/compare/21f7e58845f700fb436f7d7f2a1b62057f1ee9e1...f1065a426b1c8afc938c6537366deff8a097c880
+
+## v0.24.5
+
+
+- App: new-conversation choices shrink in a narrow composer. At widths up to 600 px, computer and folder names hide; at up to 440 px, the model name also hides when that choice is available. Values remain available on hover.
+- App: new conversations offer model and effort choices where available, plus access up to the selected computer’s limit. The composer stays in place while the agent and first message are created; if the attempt fails before a message is sent, your text returns.
+- CLI and Hub: when retrying a finished workflow on a supporting Hub, `--resume-cancelled` can also restart other steps the engine cancelled when the run ended. Manually cancelled steps and steps with an unknown cancellation reason are skipped; older Hubs warn and perform only the regular branch retry.
+
+**中文**
+
+- 桌面应用：新会话输入框变窄时，选项会收缩。宽度不超过 600 像素时隐藏电脑和文件夹名称；不超过 440 像素时，若提供模型选项，也隐藏模型名称。悬停仍可查看所选内容。
+- 桌面应用：新建会话时，可在提供相应选项的情况下选择模型和推理强度，并选择不超过所选电脑上限的权限。创建 Agent 和发送首条消息期间，输入框保持原位；若消息发出前失败，已输入的文字会恢复。
+- 命令行与 Hub：在支持此功能的 Hub 上重试已结束的工作流时，`--resume-cancelled` 还可重新启动因运行结束而被引擎取消的其他步骤。人工取消或取消原因未知的步骤会跳过；旧版 Hub 会提示警告，并只执行普通分支重试。
 
 ## v0.24.4
 
