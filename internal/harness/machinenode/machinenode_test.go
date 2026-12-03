@@ -571,7 +571,7 @@ func TestForkCapabilityRefusedBeforeEnrollment(t *testing.T) {
 	r.node.Deps.NewHarness = func(string, harness.Options) (harness.Harness, error) {
 		return checkedForkCLI{forkCLI{r.cli}, func(_ context.Context, req harness.Request) error {
 			checked++
-			if !req.Fork || req.SessionID != "session-source" || req.Workdir != filepath.Join(r.home, "code/app") {
+			if !req.Fork || req.SessionID != "session-source" || req.Workdir != filepath.Join(r.home, "code", "app") {
 				t.Fatalf("preflight context: %+v", req)
 			}
 			return harness.ErrForkUnsupported

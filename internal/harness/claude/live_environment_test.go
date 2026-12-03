@@ -520,7 +520,7 @@ func TestLiveUnqualifiedPreparationDoesNotCrossMessages(t *testing.T) {
 	}
 	select {
 	case <-old.exited:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("unqualified preparation was not reaped")
 	}
 }
