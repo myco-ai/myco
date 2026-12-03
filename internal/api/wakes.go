@@ -19,8 +19,21 @@ type Wake struct {
 	DisabledReason string         `json:"disabled_reason,omitempty"`
 	NextRunAt      *time.Time     `json:"next_run_at,omitempty"`
 	LastRun        *AutomationRun `json:"last_run,omitempty"`
+	Command        string         `json:"cmd,omitempty"`
+	Match          string         `json:"match,omitempty"`
+	EverySec       int            `json:"every_sec,omitempty"`
+	Mode           string         `json:"cond_mode,omitempty"`
+	CooldownSec    int            `json:"cooldown_sec"`
+	LastCheck      *WatchCheck    `json:"last_check,omitempty"`
+	WaitingReason  string         `json:"waiting_reason,omitempty"`
 }
 type WakeInput struct {
+	Command     string `json:"cmd,omitempty"`
+	Match       string `json:"match,omitempty"`
+	EverySec    int    `json:"every_sec,omitempty"`
+	CooldownSec *int   `json:"cooldown_sec,omitempty"`
+	EachMatch   bool   `json:"each_match,omitempty"`
+
 	InSec   int    `json:"in_sec,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Note    string `json:"note"`

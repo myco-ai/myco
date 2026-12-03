@@ -3797,5 +3797,20 @@
   "Scheduled by itself": "Agendado por si mesmo",
   "Time zone": "Fuso horário",
   "Wakeup actions": "Ações do lembrete",
-  "Wakeups": "Lembretes"
+  "Wakeups": "Lembretes",
+  "Waiting for runner": "Aguardando o runner",
+  "Policy is off": "A política está desativada",
+  "Not started": "Não iniciado",
+  "Condition unavailable": "Condição indisponível",
+  "Check condition every {0}s": "Verificar condição a cada {0}s",
+  "Matched": "Corresponde",
+  "Not matched": "Não corresponde",
+  "Condition": "Condição",
+  "Enter a command, an interval of at least 1 minute, and a nonnegative cooldown.": "Insira um comando, um intervalo de pelo menos 1 minuto e um tempo de espera não negativo.",
+  "Checks run on its own full-access local runner; by default, wake only when the condition becomes true.": "As verificações são executadas no próprio runner local com acesso completo; por padrão, só desperta quando a condição passa a ser verdadeira.",
+  "Check command": "Comando de verificação",
+  "Check interval (minutes)": "Intervalo de verificação (minutos)",
+  "Match expression (empty means exit code 0)": "Expressão de correspondência (vazia significa código de saída 0)",
+  "Cooldown (minutes)": "Tempo de espera (minutos)",
+  "Wake on each match (cooldown still applies)": "Despertar a cada correspondência (respeitando o tempo de espera)"
 }

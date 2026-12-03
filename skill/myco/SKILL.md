@@ -591,3 +591,19 @@ Use `myco wake list`, `show ID`, `pause ID`, `resume ID`, `run ID`, and `remove 
 Remove wakes no longer needed. Do not use wakes instead of a task reply,
 `message hold --until`, or a bounded `watch` within the current task. Never make a
 wake-based polling loop.
+
+With a full-access local runner, use a standing condition for a long-lived
+outside change, for example:
+
+```sh
+myco wake add --cmd 'gh api repos/o/r/commits/main/status -q .state' --every 5m \
+  --match '^failure$' --cooldown 1h --note 'Inspect the failing main build.'
+```
+
+Default mode fires only when false becomes true. `--each-match` fires on every
+match; both obey cooldown, busy, quota and daily limits. Commands run on your
+own bound runner with command-watch permissions; restricted/cloud sessions
+cannot use them. `wake run` requests a fresh check, not unconditional delivery.
+There is no missed-check replay after being offline; seven days without a
+check pauses it and tells your owner. Use `wake pause/resume/remove` to control
+it. A bounded wait in your current task still belongs in `myco watch`.

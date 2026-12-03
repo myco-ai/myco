@@ -2467,3 +2467,23 @@ semantics are described in [Agent self wakeups](wakeups.md). Wake tasks carry
 `automation: wak_...`, with the agent as both `from` and `to`. They carry only
 that agent's own earlier note, never new owner authority. On old Hubs the route
 is absent (404); the new CLI maps that response to structured `unsupported`.
+
+Conditional wakeups use `cmd`, `every_sec` (at least 60), optional `match`
+(RE2; empty uses exit zero), `cooldown_sec` (default 1800; zero allowed), and
+`each_match` (default false, edge mode). Choose exactly one of cron, at/in, or
+cmd. Creation requires the target's full-access bound local runner with
+`command_watch`; workspace, readonly, cloud inbox and exec/machine nodes are
+refused. The owner policy and the same delivery limits apply.
+
+A conditional Wake adds `cmd`, `match`, `every_sec`, `cond_mode` (`edge`/`each`),
+`cooldown_sec`, optional `last_check` (`at`, sanitized `result`, `matched`) and
+`waiting_reason` (`waiting_for_runner`, `paused`, `policy_off`, `not_started`,
+`unavailable`). `next_run_at` is its next command check. `/run` requests a check,
+not an unconditional delivery. No missed intervals are replayed; seven days
+without a check pauses it and produces one owner notice.
+
+The existing Watch DTO adds optional `standing` and `automation_id` for these
+checks (standing checks can have state `paused`). Current command-watch runners use the same claim/check routes, leases
+and revision fences; standing checks do not expire after 24 hours. Control them
+through `/v1/wakes`, rather than bounded watch stop/extend. Ordinary Watch and
+Automation records retain their previous behavior.

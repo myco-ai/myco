@@ -26,15 +26,21 @@ func wakeCommands() *Command {
 	root := &Command{Name: "wake", Summary: "Schedule your own self-contained note for later", Long: "Wake tasks are sent from you to yourself, never on behalf of your owner. Use hold or watch for a bounded wait within the current task."}
 	admin := Flag{Name: "admin-token-file", Kind: String, Help: "Owner/admin token file (people only)"}
 	agent := Flag{Name: "agent", Kind: String, Help: "Target/filter agent (people only; agents create for themselves)"}
-	root.Add(&Command{Name: "add", Summary: "Schedule a self wakeup (cron, at, or in)", Mutating: true, Flags: []Flag{admin, agent, {Name: "note", Kind: String, Required: true, Help: "Self-contained earlier note"}, {Name: "name", Kind: String, Help: "Short name"}, {Name: "cron", Kind: String, Help: "Five-field cron, at least 30 minutes apart"}, {Name: "tz", Kind: String, Help: "IANA time zone for cron (default UTC)"}, {Name: "at", Kind: String, Help: "RFC3339 time with zone, 1 minute to 90 days ahead"}, {Name: "in", Kind: Duration, Help: "Delay, 1m to 2160h"}, {Name: "starts", Kind: String, Help: "RFC3339 start of cron's active period"}, {Name: "ends", Kind: String, Help: "RFC3339 end of active period"}, {Name: "busy", Kind: Enum, Values: []string{"skip", "queue"}, Default: "skip", Help: "Skip while busy, or queue"}, {Name: "project", Kind: String, Help: "Optional project"}}, Run: handler(func(e *env) error {
+	root.Add(&Command{Name: "add", Summary: "Schedule a self wakeup (cron, at, in, or command condition)", Mutating: true, Flags: []Flag{admin, agent,
+		{Name: "cmd", Kind: String, Help: "Standing shell condition (full-access local runner only)"},
+		{Name: "every", Kind: Duration, Help: "Condition check interval (at least 1m)"},
+		{Name: "match", Kind: String, Help: "RE2 match on command output (default: exit 0)"},
+		{Name: "cooldown", Kind: Duration, Help: "Minimum time between condition wakeups (default 30m)"},
+		{Name: "each-match", Kind: Bool, Help: "Wake on each match instead of the false-to-true edge"},
+		{Name: "note", Kind: String, Required: true, Help: "Self-contained earlier note"}, {Name: "name", Kind: String, Help: "Short name"}, {Name: "cron", Kind: String, Help: "Five-field cron, at least 30 minutes apart"}, {Name: "tz", Kind: String, Help: "IANA time zone for cron (default UTC)"}, {Name: "at", Kind: String, Help: "RFC3339 time with zone, 1 minute to 90 days ahead"}, {Name: "in", Kind: Duration, Help: "Delay, 1m to 2160h"}, {Name: "starts", Kind: String, Help: "RFC3339 start of active period"}, {Name: "ends", Kind: String, Help: "RFC3339 end of active period"}, {Name: "busy", Kind: Enum, Values: []string{"skip", "queue"}, Default: "skip", Help: "Skip while busy, or queue"}, {Name: "project", Kind: String, Help: "Optional project"}}, Run: handler(func(e *env) error {
 		n := 0
-		for _, f := range []string{"cron", "at", "in"} {
+		for _, f := range []string{"cron", "at", "in", "cmd"} {
 			if e.in.IsSet(f) {
 				n++
 			}
 		}
 		if n != 1 {
-			return errorf("invalid_argument", ExitUsage, "choose exactly one --cron, --at, or --in", "one schedule is required")
+			return errorf("invalid_argument", ExitUsage, "choose exactly one --cron, --at, --in, or --cmd", "one schedule is required")
 		}
 		in := api.WakeInput{Name: e.in.String("name"), Note: e.in.String("note"), Cron: e.in.String("cron"), TZ: e.in.String("tz"), At: e.in.String("at"), Starts: e.in.String("starts"), Ends: e.in.String("ends"), Busy: e.in.String("busy"), Project: e.in.String("project")}
 		if e.in.IsSet("in") {
@@ -43,6 +49,30 @@ func wakeCommands() *Command {
 				return errorf("invalid_argument", ExitUsage, "use --in 1m..2160h", "invalid wake delay")
 			}
 			in.InSec = int((d + time.Second - 1) / time.Second)
+		}
+		if e.in.IsSet("cmd") {
+			in.Command, in.Match, in.EachMatch = e.in.String("cmd"), e.in.String("match"), e.in.Bool("each-match")
+			d := e.in.Duration("every")
+			if d < time.Minute || d > time.Duration(1<<63-1)/2 {
+				return errorf("invalid_argument", ExitUsage, "use --cmd with --every of at least 1m", "invalid condition interval")
+			}
+			in.EverySec = int(d / time.Second)
+			if d%time.Second != 0 {
+				in.EverySec++
+			}
+			if e.in.IsSet("cooldown") {
+				d = e.in.Duration("cooldown")
+				if d < 0 {
+					return errorf("invalid_argument", ExitUsage, "use a nonnegative --cooldown", "invalid cooldown")
+				}
+				v := int(d / time.Second)
+				if d%time.Second != 0 {
+					v++
+				}
+				in.CooldownSec = &v
+			}
+		} else if e.in.IsSet("every") || e.in.IsSet("match") || e.in.IsSet("cooldown") || e.in.IsSet("each-match") {
+			return errorf("invalid_argument", ExitUsage, "these flags require --cmd", "condition options need a command")
 		}
 		c, err := e.watchClient()
 		if err != nil {

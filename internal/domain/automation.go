@@ -15,7 +15,14 @@ type Automation struct {
 	ID   string
 	Name string
 	// Kind separates self wakeups from owner automations.
-	Kind string
+	Kind         string
+	CondCmd      string
+	CondMatch    string
+	CondEverySec int
+	CondMode     string
+	CooldownSec  int
+	LastFiredAt  time.Time
+
 	// Owner is the member who made it ("" on hubs without members); From is
 	// the address its tasks are sent from ("@console:<name>").
 	Owner   string

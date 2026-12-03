@@ -52,6 +52,18 @@ func (s *Server) wakeDTO(r *http.Request, o *app.AutomationOut) *api.Wake {
 		v := a.EndsAt
 		out.EndsAt = &v
 	}
+	if a.CondCmd != "" {
+		out.Command, out.Match, out.EverySec, out.Mode, out.CooldownSec = a.CondCmd, a.CondMatch, a.CondEverySec, a.CondMode, a.CooldownSec
+		if condition, reason := s.wakes.Condition(r.Context(), a); condition != nil {
+			out.WaitingReason = reason
+			if condition.LastCheckAt != nil {
+				out.LastCheck = &api.WatchCheck{At: *condition.LastCheckAt, Result: condition.LastResult, Matched: condition.LastMatched}
+			}
+			if a.Enabled && condition.State == domain.WatchWatching {
+				out.NextRunAt = condition.NextCheckAt
+			}
+		}
+	}
 	return out
 }
 func (s *Server) wakeRequest(w http.ResponseWriter, r *http.Request, by app.Actor) {

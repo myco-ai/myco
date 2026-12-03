@@ -11295,3 +11295,4 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .wake-policy { padding: 10px 12px; }
 .wake-row .app-btn, .wake-row .app-icon { flex: none; }
 .wake-dialog .app-field { margin-top: 12px; }
+.wake-condition code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: inherit; }

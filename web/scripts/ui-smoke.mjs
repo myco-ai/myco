@@ -6344,6 +6344,36 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "chat-watching-two");
     });
 
+    await step("定时唤醒 · 命令条件", async () => {
+      await openMember(page, narrow, "聊天", "legacy-codex");
+      await page.locator(".conv-head").getByRole("button", { name: "更多" }).click();
+      await page.getByRole("menuitem", { name: "定时唤醒", exact: true }).click();
+      const dlg = page.locator(".wake-dialog"); await dlg.waitFor();
+      await dlg.getByLabel("名称", { exact: true }).fill("Build condition");
+      await dlg.locator("textarea").fill("Review the build when it fails.");
+      await dlg.getByRole("button", { name: "条件", exact: true }).click();
+      await dlg.getByLabel("检查命令", { exact: true }).fill("printf pending");
+      await dlg.getByLabel("检查间隔（分钟）", { exact: true }).fill("5");
+      await dlg.getByLabel("匹配表达式（留空使用退出码 0）", { exact: true }).fill("^failure$");
+      await dlg.getByLabel("冷却时间（分钟）", { exact: true }).fill("30");
+      await shot(page, size, scheme, "wake-condition-dialog");
+      await dlg.getByRole("button", { name: "添加", exact: true }).click(); await dlg.waitFor({ state: "detached" });
+      const bar = page.locator(".conv-detail .wake-row", { hasText: "Build condition" });
+      await bar.getByText("等待 runner", { exact: true }).waitFor();
+      await bar.getByText("printf pending", { exact: true }).waitFor();
+      await bar.getByRole("button", { name: "运行", exact: true }).click();
+      await bar.locator(".wake-condition").filter({ hasText: "pending" }).waitFor();
+      await page.waitForFunction(() => document.querySelector('.conv-detail .wake-condition')?.textContent?.includes('上次检查'));
+      await shot(page, size, scheme, "wake-condition-bar");
+      await bar.getByRole("button", { name: "唤醒操作" }).click();
+      await page.getByRole("menuitem", { name: "暂停", exact: true }).click();
+      await bar.getByText("已暂停", { exact: true }).waitFor();
+      await bar.getByRole("button", { name: "唤醒操作" }).click();
+      await page.getByRole("menuitem", { name: "移除", exact: true }).click();
+      await page.locator(".app-confirm").getByRole("button", { name: "移除", exact: true }).click();
+      await bar.waitFor({ state: "detached" });
+    });
+
     await step("单聊 · 定时唤醒", async () => {
       await openMember(page, narrow, "聊天", "legacy-codex");
       await page.locator(".conv-head").getByRole("button", { name: "更多" }).click();

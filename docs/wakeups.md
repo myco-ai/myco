@@ -49,3 +49,44 @@ retain their behavior. New CLI calls to older Hubs return structured
 For waiting inside an existing task use `message hold --until` or a bounded
 `watch`; for sustained goal-directed work use goals. Wakes must not replace
 replies or form a polling loop.
+
+## Standing command conditions
+
+With a full-access local runner, a wake can wait for an outside condition:
+
+```sh
+myco wake add --name ci-red --cmd 'gh api repos/o/r/commits/main/status -q .state' \
+  --match '^failure$' --every 5m --cooldown 1h \
+  --note 'Main went red: inspect the failing job.'
+```
+
+`--cmd` is mutually exclusive with `--cron`, `--at` and `--in`. `--every`
+requires at least one minute. An empty `--match` uses exit code zero;
+otherwise the expression uses RE2 on stdout and stderr. The check runs in the
+agent's bound working directory with the same permissions, clean environment,
+output limit, timeout and runner lease fences as command watches. Workspace,
+readonly, cloud inbox, exec/machine nodes and old runners without
+`command_watch` cannot create conditions. No additional raw-command authority
+is granted by a wake.
+
+The default is **edge** mode: a false-to-true match fires once. `--each-match`
+fires on each match. Both obey `--cooldown` (default 30 minutes; zero is
+permitted), the busy policy, account quota and daily cap. The delivered footer
+includes only the sanitized final output line (at most 1 KiB); full command
+output stays on the computer.
+
+`myco wake run ID` requests an immediate check. It does not deliver a note
+until the runner reports a matching result, reset a live lease, or bypass the
+edge/cooldown rules. Pause and Remove also stop command checks; Resume starts
+with a fresh edge. Use `myco wake` to control these standing checks, rather
+than the bounded `myco watch stop/extend` commands.
+
+When the runner is offline, missed intervals are not replayed. List and the
+App show `waiting_for_runner`; after a long gap or a runner replacement, the
+next true result starts a new edge and can fire once, subject to cooldown.
+After seven days without a check, the Hub pauses the wake and notifies the
+owner. The owner or agent may resume it when that computer is available.
+
+Current runners already use the existing claim/check API, so they require no
+new executable to run standing checks if they advertise `command_watch` and
+allow command watches locally. The condition fields require a new Hub and App.

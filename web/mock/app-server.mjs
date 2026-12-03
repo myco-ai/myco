@@ -4885,11 +4885,16 @@ const server = http.createServer(async (req, res) => {
       if (parts.length === 4 && method === "GET") return send(res, 200, { wakes: hub.wakes.filter(w => w.agent === agent) });
       if (parts.length === 4 && method === "POST") {
         const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: "skip", next_run_at: b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
+        if (b.cmd) Object.assign(w, { cond_mode: b.each_match ? "each" : "edge", cooldown_sec: b.cooldown_sec ?? 1800, waiting_reason: "waiting_for_runner" });
         hub.wakes.push(w); return send(res, 201, { status: "applied", wake: w });
       }
       const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");
       if (method === "DELETE") { hub.wakes = hub.wakes.filter(x => x !== w); return send(res, 200, { status: "applied" }); }
       if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? new Date(Date.now() + 1800000).toISOString() : undefined; }
+      if (parts[5] === "run" && w.cmd) {
+        w.waiting_reason = ""; w.last_check = { at: iso(0), result: "pending", matched: false }; w.next_run_at = new Date(Date.now() + w.every_sec * 1000).toISOString();
+        return send(res, 200, { status: "applied", wake: w });
+      }
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
         const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.note, automation: w.id, created_at: iso(0), updated_at: iso(0) });

@@ -25,8 +25,15 @@ type WakeService struct {
 	projects  *ProjectService
 	machines  *MachineService
 	bus       *EventBus
+	watches   *WatchService
 }
 type WakeInput struct {
+	Command     string `json:"cmd,omitempty"`
+	Match       string `json:"match,omitempty"`
+	EverySec    int    `json:"every_sec,omitempty"`
+	CooldownSec *int   `json:"cooldown_sec,omitempty"`
+	EachMatch   bool   `json:"each_match,omitempty"`
+
 	InSec   int    `json:"in_sec,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Note    string `json:"note"`
@@ -46,7 +53,7 @@ type WakeChange struct {
 }
 
 func NewWakeService(a *AutomationService, agents domain.AgentRepository, settings domain.SettingRepository, members domain.MemberRepository, approvals *SuperagentService, projects *ProjectService, machines *MachineService, bus *EventBus) *WakeService {
-	s := &WakeService{a, agents, settings, members, approvals, projects, machines, bus}
+	s := &WakeService{autos: a, agents: agents, settings: settings, members: members, approvals: approvals, projects: projects, machines: machines, bus: bus}
 	a.wakes = s
 	approvals.SetTyped(WakeApprovalKind, s)
 	return s
@@ -88,6 +95,17 @@ func (s *WakeService) Policy(ctx context.Context, by Actor, target string, value
 		if !dry {
 			if e = s.settings.Set(ctx, "wake-policy:"+a.ID, *value); e != nil {
 				return "", e
+			}
+			all, err := s.autos.repo.List(ctx)
+			if err != nil {
+				return "", err
+			}
+			for _, w := range all {
+				if w.Kind == "wake" && w.Inputs["wake_agent_id"] == a.ID && w.CondCmd != "" {
+					if err = s.syncConditionLocked(ctx, w); err != nil {
+						return "", err
+					}
+				}
 			}
 		}
 		return *value, nil
@@ -204,8 +222,17 @@ func (s *WakeService) prepare(ctx context.Context, a *domain.Agent, in WakeInput
 		}
 		in.At = now.Add(time.Duration(in.InSec) * time.Second).Format(time.RFC3339Nano)
 	}
-	if (in.Cron == "") == (in.At == "") {
-		return nil, domain.Errf(domain.CodeInvalidArgument, "choose exactly one cron or at schedule")
+	schedules := 0
+	for _, v := range []string{in.Cron, in.At, in.Command} {
+		if v != "" {
+			schedules++
+		}
+	}
+	if schedules != 1 {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "choose exactly one cron, at, or cmd schedule")
+	}
+	if in.Command == "" && (in.EverySec != 0 || in.Match != "" || in.CooldownSec != nil || in.EachMatch) {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "every, match, cooldown and each_match require cmd")
 	}
 	if in.Busy != "" && in.Busy != "skip" && in.Busy != "queue" {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "busy must be skip or queue")
@@ -272,7 +299,12 @@ func (s *WakeService) prepare(ctx context.Context, a *domain.Agent, in WakeInput
 		return nil, e
 	}
 	s.autos.schedule(w, now)
-	if w.NextRunAt.IsZero() {
+	if in.Command != "" {
+		if e = s.prepareCondition(a, in, w); e != nil {
+			return nil, e
+		}
+	}
+	if w.NextRunAt.IsZero() && w.CondCmd == "" {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "schedule has no run in the active period")
 	}
 	return w, nil
@@ -318,6 +350,17 @@ func (s *WakeService) Create(ctx context.Context, by Actor, target string, in Wa
 // asking a person to approve an unexplained recurring instruction.
 func wakeApprovalDescription(in WakeInput) string {
 	schedule := in.At
+	if in.Command != "" {
+		cooldown := 1800
+		if in.CooldownSec != nil {
+			cooldown = *in.CooldownSec
+		}
+		mode := "edge"
+		if in.EachMatch {
+			mode = "each"
+		}
+		schedule = fmt.Sprintf("Command: %s\nMatch: %s\nEvery: %ds\nCooldown: %ds\nMode: %s", in.Command, in.Match, in.EverySec, cooldown, mode)
+	}
 	if in.InSec != 0 {
 		schedule = fmt.Sprintf("%ds after approval", in.InSec)
 	}
@@ -367,6 +410,10 @@ func (s *WakeService) createLocked(ctx context.Context, by Actor, a *domain.Agen
 		w.ApprovedBy = by.Name()
 	}
 	if e = s.autos.repo.Create(ctx, w); e != nil {
+		return nil, e
+	}
+	if e = s.syncConditionLocked(ctx, w); e != nil {
+		_ = s.autos.repo.Delete(ctx, w.ID)
 		return nil, e
 	}
 	return &WakeChange{Status: "applied", Automation: &AutomationOut{Automation: w}}, nil
@@ -452,12 +499,18 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 		s.autos.schedule(w, s.autos.clock.Now())
 	case "remove":
 		if !dry {
-			e = s.autos.repo.Delete(ctx, id)
+			if e = s.stopConditionLocked(ctx, w); e == nil {
+				e = s.autos.repo.Delete(ctx, id)
+			}
 		}
 		out.Automation = nil
 	case "run":
 		if !dry {
-			out.Run, e = s.fireLocked(ctx, w, domain.TriggerManual)
+			if w.CondCmd != "" {
+				e = s.requestConditionLocked(ctx, w)
+			} else {
+				out.Run, e = s.fireLocked(ctx, w, domain.TriggerManual)
+			}
 		}
 	default:
 		return nil, domain.Errf(domain.CodeInvalidArgument, "unknown wake action")
@@ -469,6 +522,9 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 	if e == nil && (action == "pause" || action == "resume") {
 		w.UpdatedAt = s.autos.clock.Now()
 		e = s.autos.repo.Save(ctx, w)
+		if e == nil {
+			e = s.syncConditionLocked(ctx, w)
+		}
 	}
 	return out, e
 }
@@ -476,6 +532,9 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 // fireLocked uses the automation scheduler's single dispatch lock, including
 // manual fires and different wakes of the same agent. Counters survive restarts.
 func (s *WakeService) fireLocked(ctx context.Context, w *domain.Automation, trigger string) (*domain.AutomationRun, error) {
+	return s.fireLockedWithResult(ctx, w, trigger, "")
+}
+func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automation, trigger, result string) (*domain.AutomationRun, error) {
 	now := s.autos.clock.Now()
 	if trigger == domain.TriggerSchedule && (!w.Enabled || (w.NextRunAt.After(now) && (w.EndsAt.IsZero() || now.Before(w.EndsAt)))) {
 		return nil, nil
@@ -596,6 +655,9 @@ func (s *WakeService) fireLocked(ctx context.Context, w *domain.Automation, trig
 		next = w.NextRunAt.Format(time.RFC3339)
 	}
 	body := fmt.Sprintf("%s\n\n---\nScheduled by itself: %s (%s). This is your own earlier note, not a person's request.\nNext: %s\nPause: myco wake pause %s", w.Body, w.Name, trigger, next, w.ID)
+	if result != "" {
+		body += "\nLast check: " + domain.SanitizeWatchResult(result)
+	}
 	sent, e := s.autos.messages.send(ctx, a, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, true)
 	if e != nil {
 		r.Outcome = domain.RunFailed

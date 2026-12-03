@@ -26,7 +26,7 @@ export function useWatches(hubId: string, agent: string) {
   const load = useCallback(async () => {
     try {
       const r = await appApi.watches(hubId, { agent, state: "all" });
-      if (live.current) setList(r.watches || []);
+      if (live.current) setList((r.watches || []).filter((w) => !w.standing));
     } catch (e) {
       if ((e as { code?: string; status?: number })?.code === "not_found" || (e as { status?: number })?.status === 404) setNone(true);
     }
