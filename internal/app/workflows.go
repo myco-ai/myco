@@ -745,6 +745,10 @@ func (f *flow) activate(id string, input any) {
 // A resumed sibling keeps the exact task/question and recipient that were
 // frozen for its cancelled attempt, including the human approval binding.
 func (f *flow) activateAttempt(id string, input any, frozen *domain.RunStep) {
+	f.activateFrom(id, input, frozen, nil)
+}
+
+func (f *flow) activateFrom(id string, input any, frozen *domain.RunStep, parents []domain.WorkflowStepAttempt) {
 	if domain.FlowOver(f.run.Status) {
 		return
 	}
@@ -755,16 +759,18 @@ func (f *flow) activateAttempt(id string, input any, frozen *domain.RunStep) {
 	def := f.def.Step(id)
 	// Shared descendants are replaced only when this walk actually reaches
 	// them (after any join has received all of its inputs).
-	if len(f.run.State.Blocked) > 0 {
-		for owned := range f.def.RetryScope(id) {
-			delete(f.run.State.Blocked, owned)
-		}
-	}
+	f.run.State.ClearActivationBlocks(f.def, id, parents)
 	now := f.now()
 	st := &domain.RunStep{ID: f.s.ids.New("rs"), RunID: f.run.ID, StepID: id, Kind: def.Kind(), Attempt: f.count(id) + 1,
 		Status: domain.StepRunning, StartedAt: now, Payload: input}
 	if d := def.TimeoutDur(); d > 0 {
 		st.DueAt = now.Add(d)
+	}
+	if len(parents) > 0 {
+		if f.run.State.StepParents == nil {
+			f.run.State.StepParents = map[string][]domain.WorkflowStepAttempt{}
+		}
+		f.run.State.StepParents[st.ID] = slices.Clone(parents)
 	}
 	f.steps = append(f.steps, st)
 	f.touch(st)
@@ -1212,7 +1218,7 @@ func (f *flow) after(st *domain.RunStep) {
 		}
 	}
 	if st.Status == domain.StepFailed && len(edges) == 0 {
-		f.failAt(st.StepID, fmt.Sprintf("步骤 %s 失败了：%s", def.Label(), st.Error))
+		f.failStep(st, fmt.Sprintf("步骤 %s 失败了：%s", def.Label(), st.Error))
 		return
 	}
 	env := f.env(st, nil)
@@ -1221,7 +1227,7 @@ func (f *flow) after(st *domain.RunStep) {
 		if e.Edge.When != "" {
 			ok, err := domain.EvalBool(e.Edge.When, env)
 			if err != nil {
-				f.failAt(st.StepID, fmt.Sprintf("%s → %s 的条件算不出来：%v", e.Edge.From, e.Edge.To, err))
+				f.failStep(st, fmt.Sprintf("%s → %s 的条件算不出来：%v", e.Edge.From, e.Edge.To, err))
 				return
 			}
 			if !ok {
@@ -1235,7 +1241,7 @@ func (f *flow) after(st *domain.RunStep) {
 		}
 	}
 	if taken == 0 && len(edges) > 0 {
-		f.failAt(st.StepID, fmt.Sprintf("步骤 %s 之后没有路可走：没有一条边的条件成立", def.Label()))
+		f.failStep(st, fmt.Sprintf("步骤 %s 之后没有路可走：没有一条边的条件成立", def.Label()))
 	}
 }
 
@@ -1255,7 +1261,7 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 			}
 			f.event(domain.EvEdge, st.StepID, fmt.Sprintf("%s → %s 已经走了 %d 次，到上限了，改走 %s", e.From, e.To, e.MaxIterations, to))
 			if to == domain.EdgeFail {
-				f.failAt(st.StepID, fmt.Sprintf("%s → %s 到了最多 %d 次", e.From, e.To, e.MaxIterations))
+				f.failStep(st, fmt.Sprintf("%s → %s 到了最多 %d 次", e.From, e.To, e.MaxIterations))
 				return
 			}
 		} else {
@@ -1267,7 +1273,7 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 		f.event(domain.EvEdge, st.StepID, st.StepID+" → 结束")
 		return
 	case domain.EdgeFail:
-		f.failAt(st.StepID, fmt.Sprintf("从 %s 走到了「失败」", f.def.Step(st.StepID).Label()))
+		f.failStep(st, fmt.Sprintf("从 %s 走到了「失败」", f.def.Step(st.StepID).Label()))
 		return
 	}
 	f.event(domain.EvEdge, st.StepID, st.StepID+" → "+to)
@@ -1276,11 +1282,12 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 	if e.Map != nil && to == e.To {
 		v, err := domain.RenderValue(e.Map, f.env(st, nil))
 		if err != nil {
-			f.failAt(st.StepID, fmt.Sprintf("%s → %s 的 map 算不出来：%v", e.From, e.To, err))
+			f.failStep(st, fmt.Sprintf("%s → %s 的 map 算不出来：%v", e.From, e.To, err))
 			return
 		}
 		payload = v
 	}
+	parents := []domain.WorkflowStepAttempt{stepAttempt(st)}
 	if waits := f.def.Waits(to); len(waits) > 0 {
 		if f.run.State.Joins == nil {
 			f.run.State.Joins = map[string][]string{}
@@ -1288,6 +1295,13 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 		if f.run.State.JoinIn == nil {
 			f.run.State.JoinIn = map[string]map[string]any{}
 		}
+		if f.run.State.JoinParents == nil {
+			f.run.State.JoinParents = map[string]map[string]domain.WorkflowStepAttempt{}
+		}
+		if f.run.State.JoinParents[to] == nil {
+			f.run.State.JoinParents[to] = map[string]domain.WorkflowStepAttempt{}
+		}
+		f.run.State.JoinParents[to][st.StepID] = stepAttempt(st)
 		arrived := f.run.State.Joins[to]
 		if !slices.Contains(arrived, st.StepID) {
 			arrived = append(arrived, st.StepID)
@@ -1303,11 +1317,18 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 				return
 			}
 		}
+		parents = nil
+		for _, p := range waits {
+			if ref, ok := f.run.State.JoinParents[to][p]; ok {
+				parents = append(parents, ref)
+			}
+		}
+		delete(f.run.State.JoinParents, to)
 		delete(f.run.State.Joins, to)
 		delete(f.run.State.JoinIn, to)
 		payload = in
 	}
-	f.activate(to, payload)
+	f.activateFrom(to, payload, nil, parents)
 }
 
 // settle sets the run's state from its steps: done when nothing is open.
@@ -1362,7 +1383,10 @@ func (f *flow) end(status, why string) {
 			reason = f.stopTask(st)
 		}
 		if status != domain.FlowSucceeded {
-			f.block(st.StepID, fmt.Sprintf("步骤 %s 尚未完成", f.def.Step(st.StepID).Label()))
+			// Cancellation is unresolved work at this node, not a failure of its
+			// activating ancestors. Only resumption or a walk reaching it may
+			// replace this fact.
+			f.run.State.RecordBlock(st.StepID, fmt.Sprintf("步骤 %s 尚未完成", f.def.Step(st.StepID).Label()), []domain.WorkflowStepAttempt{stepAttempt(st)})
 		}
 		st.Status, st.EndedAt = domain.StepCancelled, now
 		st.CancelReason = reason
