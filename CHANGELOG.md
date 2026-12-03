@@ -4,17 +4,30 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.4
+## v0.24.5
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Say why a session has not opened your task; sidebar drags that lose the release ` (9490543e)
+- App: ` New conversation: its choices give way in a narrow box ` (21f7e588)
+- App, CLI, Hub: ` Resume engine-cancelled workflow siblings on explicit retry ` (29fd8a84)
+- App: ` New conversation: pick its model, effort and access; the box stays put ` (b4da128c)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Say why a session has not opened your task; sidebar drags that lose the release ` (9490543e)
+- 桌面应用：` New conversation: its choices give way in a narrow box ` (21f7e588)
+- 桌面应用、命令行、Hub：` Resume engine-cancelled workflow siblings on explicit retry ` (29fd8a84)
+- 桌面应用：` New conversation: pick its model, effort and access; the box stays put ` (b4da128c)
 
-https://github.com/myco-ai/myco/compare/65e22b8102358b91076efb4a2cb8e0d21b277a2b...9490543e4e9b57748a8beb098790ad7085aabb0e
+https://github.com/myco-ai/myco/compare/9490543e4e9b57748a8beb098790ad7085aabb0e...21f7e58845f700fb436f7d7f2a1b62057f1ee9e1
+
+## v0.24.4
+
+
+- App and Hub: for a task you sent that is still awaiting pickup, chat can show whether the agent’s inbox session is waiting for messages or when its last wait ended; queue and active-work notices take priority. Sidebar project and computer rows start dragging after a 6 px move, and a mouse move with no button held or window blur cancels the drag without reordering.
+
+**中文**
+
+- 桌面应用与 Hub：你发送的任务尚待接手时，聊天界面可显示 Agent 的收件箱会话是否正在等消息，或上次等待何时结束；排队和正在处理的提示优先。侧边栏的项目与电脑条目移动 6 像素后才开始拖拽；鼠标未按键时继续移动或窗口失焦会取消拖拽，不改变顺序。
 
 ## v0.24.3
 
