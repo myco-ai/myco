@@ -9521,7 +9521,9 @@ async function runMatrix(browser, size, scheme) {
       const dlg = page.locator("[data-testid=export-chat]");
       await dlg.waitFor({ timeout: 10_000 });
       if ((await box.inputValue()) !== "") throw new Error("执行命令后输入框里的「/…」应清掉");
-      await page.keyboard.press("Escape");
+      // (closed with its own button: an Esc may first close a popover left
+      // open under the pointer by an earlier step)
+      await clickVisible(page, dlg.getByRole("button", { name: "取消", exact: true }));
       await dlg.waitFor({ state: "detached", timeout: 5_000 });
       // The goal, in a chat with none yet.
       let goalChat = "";
@@ -9539,7 +9541,7 @@ async function runMatrix(browser, size, scheme) {
       await page.keyboard.press("Enter");
       const goal = page.locator(".goal-dialog");
       await goal.waitFor({ timeout: 5_000 });
-      await page.keyboard.press("Escape");
+      await clickVisible(page, goal.getByRole("button", { name: "取消", exact: true }));
       await goal.waitFor({ state: "detached", timeout: 5_000 });
       // Nothing matching: no menu, the text is a message as typed.
       await box.focus();
