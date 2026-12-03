@@ -354,6 +354,8 @@ myco workflow run logs --id run_... --step review   # a step's task, progress, a
 myco workflow stats --name 写-审-改            # runs, success rate, p50/p95 time, each step, cost
 ```
 
+For a workflow with a `project`, every literal `agent` or `computer` target must be a member of that project before validate/apply or run start will succeed. Use `myco project show --name <p>` to choose, or add an existing agent with `myco project add --name <p> --agent <a>`. Validation lists offending steps; apply/start return `permission_denied`. Template targets are checked when sent. A retry checks only the steps it restarts (including explicitly resumed siblings), and role-based steps choose only project members.
+
 When you check another step's work (tests, a review), you may score the run, so the person
 sees how runs compare: `myco workflow run evaluate --id run_... --name tests_failed --value 0
 --direction lower --note "全部通过"` (`--step` for one step).

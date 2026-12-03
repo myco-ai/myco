@@ -78,6 +78,28 @@ func (s *WorkflowService) RetryWithOptions(ctx context.Context, c Caller, id, fr
 			}
 		}
 	}
+	// Check only work this request restarts, before changing the run or sending
+	// anything. Resumed siblings retain their frozen recipient, including roles
+	// and templates that may now resolve differently.
+	if f.run.Project != "" {
+		var targets []domain.StepDef
+		def := f.def.Step(from)
+		if def.Kind() != domain.StepHuman {
+			_, target, err := f.compose(def, f.count(from)+1, f.inputOf(from))
+			if err != nil {
+				return nil, nil, err
+			}
+			targets = append(targets, domain.StepDef{ID: from, Agent: target})
+		}
+		for _, st := range resume {
+			if st.Kind != domain.StepHuman {
+				targets = append(targets, domain.StepDef{ID: st.StepID, Agent: st.Target})
+			}
+		}
+		if err := s.checkProjectSteps(ctx, f.run.Project, targets); err != nil {
+			return nil, nil, err
+		}
+	}
 	f.run.State.PrepareRetry(f.def, from)
 	f.run.Status, f.run.Error, f.run.EndedAt = domain.FlowRunning, "", time.Time{}
 	f.event(domain.EvRetry, from, c.who()+" 从这一步重新开始")

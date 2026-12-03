@@ -95,7 +95,23 @@ type WorkflowCheck struct {
 
 // Check validates def and looks up the agents and computers it names.
 func (s *WorkflowService) Check(ctx context.Context, def *domain.WorkflowDef) WorkflowCheck {
+	out, _ := s.check(ctx, def)
+	return out
+}
+
+func (s *WorkflowService) check(ctx context.Context, def *domain.WorkflowDef) (WorkflowCheck, error) {
 	out := WorkflowCheck{Problems: def.Problems()}
+	projectErr := s.checkProjectSteps(ctx, def.Project, def.Steps)
+	if projectErr != nil {
+		problem := projectErr.Error()
+		if e, ok := projectErr.(*domain.Error); ok {
+			problem = e.Message
+			if e.Suggestion != "" {
+				problem += "; " + e.Suggestion
+			}
+		}
+		out.Problems = append(out.Problems, problem)
+	}
 	r := aliasResolver{agents: s.messages.agents, aliases: s.messages.aliases}
 	var everyone []*domain.Agent
 	for _, st := range def.Steps {
@@ -136,7 +152,59 @@ func (s *WorkflowService) Check(ctx context.Context, def *domain.WorkflowDef) Wo
 			out.Warnings = append(out.Warnings, fmt.Sprintf("step %s: %s is not a computer (an exec node); it will get the command as a task", st.ID, name))
 		}
 	}
-	return out
+	return out, projectErr
+}
+
+// Agent and computer steps both send project tasks. Templates are checked by
+// MessageService once rendered; aliases must be checked against their real agent.
+func (s *WorkflowService) checkProjectSteps(ctx context.Context, project string, steps []domain.StepDef) error {
+	if project == "" {
+		return nil
+	}
+	if s.messages.projects == nil {
+		return domain.Errf(domain.CodeInvalidArgument, "projects are not available")
+	}
+	p, err := s.messages.projects.Get(ctx, project)
+	if err != nil {
+		return err
+	}
+	members, err := s.messages.projects.Members(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	r := aliasResolver{agents: s.messages.agents, aliases: s.messages.aliases}
+	var problems, suggestions []string
+	for _, st := range steps {
+		name := st.Agent
+		if st.Kind() == domain.StepComputer {
+			name = st.Computer
+		}
+		if name == "" || strings.Contains(name, "{{") || strings.Contains(name, "${") {
+			continue
+		}
+		n, err := domain.ParseAgentName(name)
+		if err != nil { // The definition validator reports malformed names.
+			continue
+		}
+		if a, _, err := r.resolve(ctx, n); err == nil {
+			n = a.Name
+		} else if !domain.IsCode(err, domain.CodeNotFound) {
+			return err
+		}
+		if IsConsoleSender(n) || slices.ContainsFunc(members, func(m *domain.ProjectMember) bool { return m.Agent == n }) {
+			continue
+		}
+		problems = append(problems, fmt.Sprintf("step %s: %s is not a member of project %s", st.ID, n, project))
+		command := fmt.Sprintf("myco project add --name %s --agent %s", project, n)
+		if !slices.Contains(suggestions, command) {
+			suggestions = append(suggestions, command)
+		}
+	}
+	if len(problems) > 0 {
+		return domain.Errf(domain.CodePermissionDenied, "%s", strings.Join(problems, "; ")).
+			WithSuggestion("add the recipients first: %s", strings.Join(suggestions, "; "))
+	}
+	return nil
 }
 
 // ApplyOut reports what Apply did.
@@ -150,15 +218,13 @@ type ApplyOut struct {
 // Apply creates the workflow named in def, or gives the existing one a new
 // version when def differs.
 func (s *WorkflowService) Apply(ctx context.Context, c Caller, def *domain.WorkflowDef, dryRun bool) (*ApplyOut, error) {
-	chk := s.Check(ctx, def)
+	chk, err := s.check(ctx, def)
+	if err != nil {
+		return nil, err
+	}
 	if len(chk.Problems) > 0 {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "the workflow has %d problem(s): %s", len(chk.Problems), strings.Join(chk.Problems, "; ")).
 			WithSuggestion("fix them and check again with: myco workflow validate --file <file>")
-	}
-	if def.Project != "" && s.messages.projects != nil {
-		if _, err := s.messages.projects.Get(ctx, def.Project); err != nil {
-			return nil, domain.Errf(domain.CodeNotFound, "project %s not found", def.Project).WithSuggestion("list projects with: myco project list")
-		}
 	}
 	now := s.clock.Now()
 	w, err := s.repo.GetByName(ctx, def.Name)
@@ -349,6 +415,9 @@ func (s *WorkflowService) Start(ctx context.Context, c Caller, ref string, in St
 		return nil, nil, domain.Errf(domain.CodeInvalidState, "workflow %s is turned off", w.Name).
 			WithSuggestion("turn it on with: myco workflow enable --name %q", w.Name)
 	}
+	if err := s.checkProjectSteps(ctx, w.Project, w.Def.Steps); err != nil {
+		return nil, nil, err
+	}
 	inputs := w.Def.Inputs.Coerce(in.Inputs)
 	if w.Def.Inputs != nil {
 		if p := w.Def.Inputs.CheckWith(domain.CompleteContracts, inputs); len(p) > 0 {
@@ -372,6 +441,9 @@ func (s *WorkflowService) Start(ctx context.Context, c Caller, ref string, in St
 		first := w.Def.Step(w.Def.EntryStep())
 		body, target, err := f.compose(first, 1, inputs)
 		if err != nil {
+			if e, ok := err.(*domain.Error); ok {
+				return nil, nil, domain.Errf(e.Code, "step %s: %s", first.ID, e.Message).WithSuggestion("%s", e.Suggestion)
+			}
 			return nil, nil, domain.Errf(domain.CodeInvalidArgument, "step %s: %v", first.ID, err)
 		}
 		return nil, &StartPreview{Inputs: inputs, Step: first.ID, Target: target, Body: body}, nil
@@ -926,8 +998,8 @@ func (f *flow) projectFor(thread string) string {
 const RecentlySeen = 10 * time.Minute
 
 // pickByRole chooses the agent for a step by role (分工): of the agents the
-// run's owner may give tasks to whose role matches (in the run's project
-// first, when some there do), the one with the fewest open tasks, then the
+// run's owner may give tasks to whose role matches (only project members
+// when the run has a project), the one with the fewest open tasks, then the
 // one seen most recently. why says how busy it is.
 func (s *WorkflowService) pickByRole(ctx context.Context, run *domain.WorkflowRun, role string) (domain.AgentName, string, error) {
 	all, err := s.messages.agents.List(ctx)
@@ -936,28 +1008,36 @@ func (s *WorkflowService) pickByRole(ctx context.Context, run *domain.WorkflowRu
 	}
 	notes := map[domain.AgentName]string{}
 	inProject := map[domain.AgentName]bool{}
-	if run.Project != "" && s.messages.projects != nil {
-		if p, err := s.messages.projects.Get(ctx, run.Project); err == nil {
-			if ms, err := s.messages.projects.Members(ctx, p.ID); err == nil {
-				for _, m := range ms {
-					notes[m.Agent], inProject[m.Agent] = m.Note, true
-				}
-			}
+	if run.Project != "" {
+		if s.messages.projects == nil {
+			return "", "", domain.Errf(domain.CodeInvalidArgument, "projects are not available")
+		}
+		p, err := s.messages.projects.Get(ctx, run.Project)
+		if err != nil {
+			return "", "", err
+		}
+		ms, err := s.messages.projects.Members(ctx, p.ID)
+		if err != nil {
+			return "", "", err
+		}
+		for _, m := range ms {
+			notes[m.Agent], inProject[m.Agent] = m.Note, true
 		}
 	}
 	sender := &domain.Agent{Name: ConsoleSender(run.Owner), Owner: run.OwnerID}
 	var cands []*domain.Agent
 	for _, a := range all {
-		if a.Kind() == domain.KindAgent && domain.MaySendTo(sender, a) && domain.MatchesRole(a, role, notes[a.Name]) {
+		if a.Kind() == domain.KindAgent && (run.Project == "" || inProject[a.Name]) && domain.MaySendTo(sender, a) && domain.MatchesRole(a, role, notes[a.Name]) {
 			cands = append(cands, a)
 		}
 	}
 	if len(cands) == 0 {
+		if run.Project != "" {
+			return "", "", domain.Errf(domain.CodeNotFound, "没有分工是「%s」的 agent", role).
+				WithSuggestion("add an agent with that role to the project: myco project add --name %s --agent <agent>", run.Project)
+		}
 		return "", "", domain.Errf(domain.CodeNotFound, "没有分工是「%s」的 agent", role).
 			WithSuggestion("give one that role: a label role=%s, or say it in its description", role)
-	}
-	if slices.ContainsFunc(cands, func(a *domain.Agent) bool { return inProject[a.Name] }) {
-		cands = slices.DeleteFunc(cands, func(a *domain.Agent) bool { return !inProject[a.Name] })
 	}
 	open := map[domain.AgentName]int{}
 	if counts, err := s.msgRepo.OpenCounts(ctx); err == nil {
