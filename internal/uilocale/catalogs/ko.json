@@ -3741,5 +3741,10 @@
   "It is waiting for messages; it reads this now": "메시지를 기다리는 중. 바로 읽습니다",
   "Its session has been in inbox wait since {0}; it gets this as soon as it arrives": "세션이 {0}부터 inbox wait에서 기다리고 있습니다. 도착하면 바로 읽습니다",
   "Its session is in inbox wait; it gets this as soon as it arrives": "세션이 inbox wait에서 기다리고 있습니다. 도착하면 바로 읽습니다",
-  "Its session is not in inbox wait: it may be doing something else, waiting on you, or its session ended. It reads this when it runs myco inbox wait again; if nothing happens, ask it in its session to keep listening to its inbox.": "세션이 inbox wait에 있지 않습니다. 다른 일을 하거나, 답을 기다리거나, 세션이 끝났을 수 있습니다. 다시 myco inbox wait를 실행하면 읽습니다. 아무 반응이 없으면 그 세션에서 받은편지함을 계속 듣도록 요청하세요."
+  "Its session is not in inbox wait: it may be doing something else, waiting on you, or its session ended. It reads this when it runs myco inbox wait again; if nothing happens, ask it in its session to keep listening to its inbox.": "세션이 inbox wait에 있지 않습니다. 다른 일을 하거나, 답을 기다리거나, 세션이 끝났을 수 있습니다. 다시 myco inbox wait를 실행하면 읽습니다. 아무 반응이 없으면 그 세션에서 받은편지함을 계속 듣도록 요청하세요.",
+  "Any file, any command": "모든 파일, 모든 명령",
+  "Changes its folder": "폴더 안에서 변경",
+  "Looks, changes nothing": "보기만, 변경 없음",
+  "Not allowed here": "여기서는 허용되지 않음",
+  "Which model, how much effort": "어떤 모델, 추론 강도"
 }

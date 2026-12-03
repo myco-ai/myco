@@ -2456,13 +2456,30 @@ async function runMatrix(browser, size, scheme) {
       if (Math.abs(edges.al - edges.bl) > 1 || Math.abs(edges.ar - edges.br) > 1) throw new Error(`草稿里电脑上 AI 的提示应和输入框对齐，提示 ${edges.al}–${edges.ar}，输入框 ${edges.bl}–${edges.br}`);
       await settle(page, 150);
       await shot(page, size, scheme, "draft-agent-note");
+      // Its model and effort, and its access, picked before it starts.
+      await clickVisible(page, draft.getByTestId("draft-model"));
+      const modelMenu = draft.locator(".run-pill-menu");
+      const firstModel = modelMenu.getByRole("menuitemradio").nth(1);
+      const modelPicked = compactText(await firstModel.innerText());
+      await firstModel.click();
+      await clickVisible(page, modelMenu.getByRole("menuitemradio", { name: "高", exact: true }));
+      const modelChip = compactText(await draft.getByTestId("draft-model").innerText());
+      if (!modelChip.includes(modelPicked) || !modelChip.includes("· 高")) throw new Error(`选了模型和推理强度应显示在按钮上，实际「${modelChip}」`);
+      await clickVisible(page, draft.getByTestId("draft-access"));
+      await settle(page, 150);
+      await shot(page, size, scheme, "draft-access-menu");
+      await clickVisible(page, draft.locator(".run-pill-menu").getByRole("menuitemradio", { name: /^只读/ }));
+      if (!(await draft.getByTestId("draft-access").getAttribute("aria-label")).includes("只读")) throw new Error("选了只读，权限按钮应说只读");
       await input.fill("检查一下首页在手机上的样式");
       await draft.locator('input[type="file"]').setInputFiles({ name: "layout.txt", mimeType: "text/plain", buffer: Buffer.from("Responsive layout fixture") });
       await draft.locator(".att-chip:not(.is-busy):not(.is-error)").getByText("layout.txt").waitFor();
       const spawnPath = "**/app/hubs/*/machines/*/spawn";
       let releaseSpawn;
       const waitForPreview = new Promise((resolve) => { releaseSpawn = resolve; });
+      let spawnBody = null;
+      const settingsSent = page.waitForRequest((r) => r.method() === "PUT" && /\/run-settings$/.test(new URL(r.url()).pathname), { timeout: 30_000 }).then((r) => r.postDataJSON(), () => null);
       const pauseSpawn = async (route) => {
+        spawnBody = route.request().postDataJSON();
         await waitForPreview;
         await route.continue().catch(() => undefined);
       };
@@ -2481,6 +2498,10 @@ async function runMatrix(browser, size, scheme) {
         if (narrow) await sidebar(page, false);
         if (await optimistic.getByRole("status").innerText({ timeout: 2000 }) !== "处理中") throw new Error("应显示处理中");
         await optimistic.getByText("layout.txt", { exact: true }).waitFor({ timeout: 3000 });
+        // The box stays where it is while it starts (empty, still), so
+        // nothing jumps when the conversation's own box takes over.
+        const box = draft.locator(".conv-compose");
+        if (!(await box.isVisible()) || (await input.inputValue()) !== "" || !(await input.isDisabled())) throw new Error("开始时输入框应留在原处，清空并暂停输入");
         await shot(page, size, scheme, "draft-starting");
         releaseSpawn();
         log(`    new conversation visible ${Math.round(visible)} ms, mock accepted ${Math.round(await accepted - clicked)} ms (spawn held for screenshot)`);
@@ -2489,6 +2510,10 @@ async function runMatrix(browser, size, scheme) {
         await page.unroute(spawnPath, pauseSpawn);
       }
       await draft.waitFor({ state: "detached", timeout: 30_000 });
+      if (spawnBody?.model !== modelPicked && !String(spawnBody?.model || "").length) throw new Error(`开会话时应带上选的模型，实际 ${JSON.stringify(spawnBody)}`);
+      if (spawnBody?.access !== "readonly") throw new Error(`开会话时应带上选的权限（只读），实际 ${spawnBody?.access}`);
+      const settings = await settingsSent;
+      if (settings?.effort !== "high") throw new Error(`开会话后应设好推理强度，实际 ${JSON.stringify(settings)}`);
       const head = page.locator(".conv-detail .conv-head-name").last();
       await head.waitFor({ timeout: 10_000 });
       if (!compactText(await head.innerText()).includes("检查一下首页在手机上的样式")) throw new Error(`新会话应以第一条消息起名，实际「${compactText(await head.innerText())}」`);

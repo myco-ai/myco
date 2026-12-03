@@ -3741,5 +3741,10 @@
   "It is waiting for messages; it reads this now": "Está aguardando mensagens; lê agora",
   "Its session has been in inbox wait since {0}; it gets this as soon as it arrives": "A sessão está em inbox wait desde {0}; recebe assim que chegar",
   "Its session is in inbox wait; it gets this as soon as it arrives": "A sessão está em inbox wait; recebe assim que chegar",
-  "Its session is not in inbox wait: it may be doing something else, waiting on you, or its session ended. It reads this when it runs myco inbox wait again; if nothing happens, ask it in its session to keep listening to its inbox.": "A sessão não está em inbox wait: pode estar fazendo outra coisa, esperando por você, ou a sessão terminou. Lê isto quando rodar myco inbox wait de novo; se nada acontecer, peça na sessão que continue ouvindo a caixa de entrada."
+  "Its session is not in inbox wait: it may be doing something else, waiting on you, or its session ended. It reads this when it runs myco inbox wait again; if nothing happens, ask it in its session to keep listening to its inbox.": "A sessão não está em inbox wait: pode estar fazendo outra coisa, esperando por você, ou a sessão terminou. Lê isto quando rodar myco inbox wait de novo; se nada acontecer, peça na sessão que continue ouvindo a caixa de entrada.",
+  "Any file, any command": "Qualquer arquivo, qualquer comando",
+  "Changes its folder": "Altera a sua pasta",
+  "Looks, changes nothing": "Só olha, não altera nada",
+  "Not allowed here": "Não permitido aqui",
+  "Which model, how much effort": "Qual modelo e quanto esforço"
 }

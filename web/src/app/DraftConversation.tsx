@@ -1,6 +1,7 @@
 import { TraceView } from "@/app/TraceView";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Cloud, Folder, FolderPlus, Laptop, Plus, Download, X } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Cloud, Eye, Folder, FolderPlus, Laptop, Plus, Download, ShieldCheck, ShieldOff, Sparkles, X } from "lucide-react";
+import { effortChoices, effortLabel, modelChoices, modelName } from "@/app/RunSettings";
 import { ApiError, appApi, type LocalSession, type LocalState, type MachineInfo, type SpawnCli } from "@/appapi";
 import type { Machine, Message, Project, RuntimeAccess } from "@/api";
 import type { AgentRow } from "@/app/types";
@@ -25,7 +26,10 @@ import { MessageContent } from "@/app/Markdown";
 import { MessageAttachments } from "@/app/attachments";
 
 /** What a draft picked last time, per workspace: the next one starts there. */
-interface Last { machine?: string; cli?: SpawnCli; dirs?: Record<string, string> }
+interface Last { machine?: string; cli?: SpawnCli; dirs?: Record<string, string>;
+  /** per AI: the model and effort picked ("" its own default) */
+  models?: Record<string, { model?: string; effort?: string }>;
+  access?: RuntimeAccess }
 const LAST_KEY = "myco-draft-last";
 function readLast(hubId: string): Last {
   try { return (JSON.parse(localPreferences.getItem(LAST_KEY) || "{}") as Record<string, Last>)[hubId] || {}; } catch { return {}; }
@@ -99,7 +103,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
   const error = job?.error;
   const made = job?.agent;
   const changeText = (value: string) => { setText(value); keepDraft(key, value); };
-  const [menu, setMenu] = useState<"" | "machine" | "cli" | "dir">("");
+  const [menu, setMenu] = useState<"" | "machine" | "cli" | "dir" | "model" | "access">("");
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const att = useAttachments(hubId, key);
@@ -133,7 +137,21 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
   const shortList = NEW_CLIS.filter((c) => COMMON_CLIS.includes(c.value) || c.value === cli || (info?.ais.find((a) => a.cli === c.value)?.state ?? "missing") !== "missing");
   const clis = allClis ? NEW_CLIS : shortList;
   const moreClis = NEW_CLIS.length - shortList.length;
-  const access: RuntimeAccess = info && RANK[info.max_access] < RANK.workspace ? info.max_access : "workspace";
+  // Its model and effort ("" the AI's own default), as last picked for
+  // that AI; what the computer offers for it, else the known names.
+  const [picked, setPicked] = useState<Record<string, { model?: string; effort?: string }>>(() => last.models || {});
+  const model = picked[cli]?.model || "";
+  const effort = picked[cli]?.effort || "";
+  const pick = (changes: { model?: string; effort?: string }) => setPicked((p) => ({ ...p, [cli]: { ...p[cli], ...changes } }));
+  const models = modelChoices(cli, ai?.models, model || undefined);
+  const efforts = effortChoices(cli, ai?.models, model || undefined, effort || undefined);
+  const hasModels = models.length > 0;
+  const modelLabel = model ? modelName(model, { models: ai?.models }) : L("默认模型", "Default model");
+  // Its access: workspace unless picked, never above what the computer allows.
+  const [wantAccess, setWantAccess] = useState<RuntimeAccess>(last.access || "workspace");
+  const maxAccess: RuntimeAccess = info?.max_access || "full";
+  const access: RuntimeAccess = RANK[wantAccess] > RANK[maxAccess] ? maxAccess : wantAccess;
+  const accessLabel = (a: RuntimeAccess) => a === "full" ? L("完全权限", "Full access") : a === "readonly" ? L("只读", "Read-only") : L("工作区权限", "Workspace access");
   const outside = !!info && !!chosenDir && !insideDirs(chosenDir, info);
 
   // A computer the AI is missing on: the first one it has.
@@ -170,13 +188,13 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
 
   const send = async () => {
     if (!canSend || currentNewConversation(key)?.busy || (!machine && !made)) return;
-    const body = text.trim();
+    const body = (job?.message || made ? job?.body ?? text : text).trim();
     const attachments = att.ids;
     let attempt: NewConversation = {
       hubId, project: project?.name, machine: made ? job!.machine : machine!.id,
       requestId: job?.requestId || crypto.randomUUID(),
       title: job?.message || made ? job!.title : nameFromMessage(body) || att.items[0]?.name || L("新会话", "New conversation"),
-      agent: made, message: job?.message, busy: true, uncertain: job?.uncertain,
+      agent: made, message: job?.message, busy: true, uncertain: job?.uncertain, body,
     };
     const update = (changes: Partial<NewConversation>) => {
       attempt = { ...attempt, ...changes };
@@ -184,16 +202,22 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
     };
     setMenu("");
     update({});
+    // The box empties at once (what was sent shows as its first message)
+    // and stays where it is, until the conversation takes over.
+    setText("");
     let phase: "spawn" | "project" | "send" = "spawn";
     let finish: Promise<unknown> | undefined;
     try {
       let agent = made;
       if (!agent) {
         const where = chosenDir || autoFolder("", cli, base);
-        const r = await appApi.spawn(hubId, machine!.id, { cli, dir: where, access, display_name: attempt.title });
+        const r = await appApi.spawn(hubId, machine!.id, { cli, dir: where, access, display_name: attempt.title, ...(model ? { model } : {}) });
         agent = r.agent;
         update({ agent });
-        keepLast(hubId, { machine: machine!.id, cli, dirs: { ...(last.dirs || {}), ...(chosenDir ? { [machine!.id]: chosenDir } : {}) } });
+        keepLast(hubId, { machine: machine!.id, cli, dirs: { ...(last.dirs || {}), ...(chosenDir ? { [machine!.id]: chosenDir } : {}) }, models: picked, access: wantAccess });
+        // Its effort (and model again, kept as its run settings) before
+        // its first run; a hub too old for it keeps the AI's default.
+        if (effort || model) await appApi.setRunSettings(hubId, agent, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }).catch(() => undefined);
       }
       if (project) {
         phase = "project";
@@ -213,6 +237,8 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
       if (setupError) throw setupError;
       update({ busy: false, done: true });
     } catch (e) {
+      // Not sent: what was typed comes back to the box.
+      if (!attempt.message && body) { setText(body); keepDraft(key, body); }
       const msg = e instanceof Error ? e.message : String(e);
       update({ busy: false, uncertain: attempt.uncertain || (phase === "send" && !attempt.message && (!(e instanceof ApiError) || e.status >= 500 || e.status === 0)),
         error: /above this machine's limit/.test(msg)
@@ -256,7 +282,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
           <div className="conv-timeline">
             <div className="conv-msg is-me" data-testid="new-conversation-message">
               <div className="conv-bubble">
-                <MessageContent body={job.message?.body ?? text.trim()} />
+                <MessageContent body={job.message?.body ?? job.body ?? text.trim()} />
                 <MessageAttachments hubId={hubId} items={job.message?.attachments ?? att.items.filter((a) => a.id).map((a) => ({ file_id: a.id!, name: a.name, size: a.size, sha256: "" }))} />
               </div>
               {(busy || job.done) && !job.message && <div className="conv-msg-meta is-shown" role="status">{L("处理中", "Working")}</div>}
@@ -292,7 +318,9 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
           </div>
         </div>}
       </div>
-      <div className="conv-compose" hidden={busy || !!job?.done}>
+      {/* (stays while it starts, empty and still, where the conversation's
+          own box will be: nothing jumps when it takes over) */}
+      <div className={cn("conv-compose", (busy || !!job?.done) && "is-starting")}>
         {(blocked && machine && (!machine.can_spawn || !machine.online)) && (
           <div className="draft-note" role="status">
             {blocked}
@@ -300,8 +328,8 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
           </div>
         )}
         {/* (in the box's column, as every notice above it) */}
-        {here && <div className="draft-agents"><LocalAgentLines only={[cli]} hideReady /></div>}
-        {!here && ai && (ai.state === "missing" || ai.state === "signed_out") && (
+        {here && !busy && !job?.done && <div className="draft-agents"><LocalAgentLines only={[cli]} hideReady /></div>}
+        {!here && !busy && !job?.done && ai && (ai.state === "missing" || ai.state === "signed_out") && (
           <div className="draft-note" role="status">{ai.state === "missing"
             ? L(E`「${machine?.name}」上还没装 ${ai.name}`, E`${ai.name} is not installed on “${machine?.name}”`)
             : L(E`「${machine?.name}」上的 ${ai.name} 还没登录`, E`${ai.name} is not signed in on “${machine?.name}”`)}
@@ -315,7 +343,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
           <div className="draft-note is-bad" role="alert"><ErrorText error={error} /></div>
         ) : null}
         <div className="conv-compose-box" onClick={() => inputRef.current?.focus()} {...(!job?.uncertain && !job?.message ? dropFiles(att.add) : {})}>
-          {!job?.uncertain && !job?.message && <AttachList items={att.items} onRemove={att.remove} />}
+          {!busy && !job?.uncertain && !job?.message && <AttachList items={att.items} onRemove={att.remove} />}
           <textarea
             ref={inputRef}
             className="conv-compose-input"
@@ -329,7 +357,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
             }}
             onKeyDown={onKeyDown}
             disabled={busy || !!job?.message || !!job?.uncertain}
-            placeholder={L("说说要做什么…", "Say what to do…")}
+            placeholder={busy || job?.done ? L("正在开始…", "Starting…") : L("说说要做什么…", "Say what to do…")}
             rows={1}
             aria-label={L("消息", "Message")}
           />
@@ -443,6 +471,77 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
                       {info && !(info.dirs.length === 1 && info.dirs[0] === "~") && (
                         <p className="run-pill-note">{L(E`只允许在这里开工：${info.dirs.join("、")}`, E`Only in: ${info.dirs.join(", ")}`)}</p>
                       )}
+                    </div>
+                  </>
+                )}
+              </span>
+              {/* Its model and effort (the AI's own default unless picked). */}
+              {hasModels && (
+                <span className="run-pill-wrap">
+                  <button type="button" className="run-pill draft-chip" aria-expanded={menu === "model"} disabled={busy || !!made}
+                    onClick={(e) => { e.stopPropagation(); setMenu(menu === "model" ? "" : "model"); }} data-testid="draft-model"
+                    title={L("用哪个模型、推理强度多高", "Which model, how much effort")}>
+                    <Sparkles className="run-pill-icon" aria-hidden />
+                    <span className="run-pill-text">{modelLabel}</span>
+                    {effort && <span className="run-pill-effort">{`\u00a0· ${effortLabel(effort)}`}</span>}
+                    <ChevronDown className="run-pill-chev" aria-hidden />
+                  </button>
+                  {menu === "model" && (
+                    <>
+                      <span className="run-pill-scrim" onClick={close} />
+                      <div ref={fitMenu} className="run-pill-menu" role="menu" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+                        <div className="run-pill-group">{L("模型", "Model")}</div>
+                        <button type="button" role="menuitemradio" aria-checked={!model} className={cn("run-pill-item", !model && "is-on")} onClick={() => pick({ model: "" })}>
+                          <span>{L("默认模型", "Default model")}</span><span className="run-pill-sub">{L(E`${cliLabel} 自己定`, E`${cliLabel} decides`)}</span>
+                        </button>
+                        {models.map((m) => (
+                          <button key={m} type="button" role="menuitemradio" aria-checked={m === model} className={cn("run-pill-item", m === model && "is-on")} onClick={() => pick({ model: m })}>
+                            <span>{modelName(m, { models: ai?.models })}</span>
+                          </button>
+                        ))}
+                        {efforts.length > 0 && <>
+                          <div className="run-pill-group">{L("推理强度", "Effort")}</div>
+                          <button type="button" role="menuitemradio" aria-checked={!effort} className={cn("run-pill-item", !effort && "is-on")} onClick={() => { pick({ effort: "" }); close(); }}>
+                            <span>{L("默认", "Default")}</span>
+                          </button>
+                          {efforts.map((x) => (
+                            <button key={x} type="button" role="menuitemradio" aria-checked={x === effort} className={cn("run-pill-item", x === effort && "is-on")} onClick={() => { pick({ effort: x }); close(); }}>
+                              <span>{effortLabel(x)}</span>
+                            </button>
+                          ))}
+                        </>}
+                      </div>
+                    </>
+                  )}
+                </span>
+              )}
+              {/* Its access: as the conversation's own, an icon (what it may
+                  touch, said on hover and in the menu). */}
+              <span className="run-pill-wrap">
+                <button type="button" className={cn("run-pill is-icon draft-chip", access === "full" && "is-full")} aria-expanded={menu === "access"} disabled={busy || !!made}
+                  onClick={(e) => { e.stopPropagation(); setMenu(menu === "access" ? "" : "access"); }} data-testid="draft-access"
+                  title={L(E`权限：${accessLabel(access)}`, E`Access: ${accessLabel(access)}`)} aria-label={L(E`权限：${accessLabel(access)}`, E`Access: ${accessLabel(access)}`)}>
+                  {access === "full" ? <ShieldOff className="run-pill-icon" aria-hidden /> : access === "readonly" ? <Eye className="run-pill-icon" aria-hidden /> : <ShieldCheck className="run-pill-icon" aria-hidden />}
+                </button>
+                {menu === "access" && (
+                  <>
+                    <span className="run-pill-scrim" onClick={close} />
+                    <div ref={fitMenu} className="run-pill-menu" role="menu" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+                      <div className="run-pill-group">{L("权限", "Access")}</div>
+                      {(["readonly", "workspace", "full"] as RuntimeAccess[]).map((a) => {
+                        const over = RANK[a] > RANK[maxAccess];
+                        return (
+                          <button key={a} type="button" role="menuitemradio" aria-checked={a === access} className={cn("run-pill-item", a === access && "is-on")} disabled={over}
+                            onClick={() => { setWantAccess(a); close(); }}>
+                            {a === "full" ? <ShieldOff className="draft-menu-icon" aria-hidden /> : a === "readonly" ? <Eye className="draft-menu-icon" aria-hidden /> : <ShieldCheck className="draft-menu-icon" aria-hidden />}
+                            <span>{accessLabel(a)}</span>
+                            <span className="run-pill-sub">{over ? L("这台电脑不允许", "Not allowed here")
+                              : a === "readonly" ? L("只看不改", "Looks, changes nothing")
+                              : a === "workspace" ? L("在文件夹里改", "Changes its folder")
+                              : L("改任何文件、跑任何命令", "Any file, any command")}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </>
                 )}
