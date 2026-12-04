@@ -31,6 +31,8 @@ composer says **Answer this question**. Selecting a numbered option only fills
 the draft; it never sends, resumes work or discards a typed draft on its own.
 Free text and attachments still use the existing message path. A draft tied to a
 question is not sent when that question changes in the latest loaded snapshot.
+**More > Stop current task** remains available while answering an older question;
+stopping the running task preserves the question-bound draft.
 
 The pinned plan follows the active task's latest checklist, or the latest plan
 in the conversation when there is no active task plan. Closing a plan hides that

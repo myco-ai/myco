@@ -57,6 +57,7 @@ class ConversationControllerTest {
         var failSend = false
         var blockTrace = false
         val steered = mutableListOf<Pair<String, String>>()
+        val stopped = mutableListOf<String>()
 
         override suspend fun whoami() = Whoami(Member(name = "person"))
 
@@ -87,7 +88,9 @@ class ConversationControllerTest {
             steered += id to body
         }
 
-        override suspend fun stop(id: String) {}
+        override suspend fun stop(id: String) {
+            stopped += id
+        }
 
         override suspend fun trace(id: String, after: Int): Trace {
             if (blockTrace) awaitCancellation()
@@ -228,6 +231,11 @@ class ConversationControllerTest {
         controller.refresh()
         assertTrue(controller.chooseAnswer("q", "2"))
         assertEquals(0, server.sent)
+        assertTrue(server.steered.isEmpty())
+        controller.submit(stop = true)
+        assertEquals(listOf("new"), server.stopped)
+        assertEquals("2", controller.state.value.draft)
+        assertEquals("q", controller.state.value.answeringQuestion)
         assertTrue(server.steered.isEmpty())
         controller.submit()
         assertEquals(listOf("old" to "2"), server.steered)

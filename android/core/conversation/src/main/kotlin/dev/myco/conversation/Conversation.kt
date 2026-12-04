@@ -446,16 +446,21 @@ class ConversationController(
         }
     }
 
-    suspend fun submit(queue: Boolean = false) {
+    suspend fun submit(queue: Boolean = false, stop: Boolean = false) {
+        if (queue && stop) return
         if (!actionLock.tryLock()) return
         try {
             val current = mutable.value
-            val action = ConversationRules.action(me, current)
+            val action = if (stop) ComposerAction.Stop else ConversationRules.action(me, current)
             val open =
                 if (action == ComposerAction.Answer)
                     ConversationRules.askingTask(me, current.messages)
                 else ConversationRules.openTask(me, current.messages, current.traces)
-            if (current.answeringQuestion != null && current.answeringQuestion != open?.asking) {
+            if (
+                action != ComposerAction.Stop &&
+                    current.answeringQuestion != null &&
+                    current.answeringQuestion != open?.asking
+            ) {
                 mutable.update {
                     it.copy(
                         failure =
@@ -466,6 +471,7 @@ class ConversationController(
             }
             if (queue && action == ComposerAction.Answer) return
             if (action == ComposerAction.Stop && !queue) {
+                if (open == null) return
                 mutable.update { it.copy(sending = true) }
                 hub.stop(requireNotNull(open).id)
                 refresh()

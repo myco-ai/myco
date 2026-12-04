@@ -1,11 +1,13 @@
 package dev.myco.android
 
 import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.chat.ChatScreen
 import dev.myco.conversation.ConversationController
 import dev.myco.model.*
@@ -66,6 +68,14 @@ class ConversationParityJourneyTest {
         app.waitUntil(10_000) { ::controller.isInitialized && controller.state.value.loaded }
     }
 
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(
+                InstrumentationRegistry.getInstrumentation()
+                    .uiAutomation
+                    .executeShellCommand(command)
+            )
+            .use { it.readBytes().decodeToString().trim() }
+
     private fun selectOption() {
         val inline = app.onAllNodesWithText("Option 2").fetchSemanticsNodes()
         if (inline.isNotEmpty()) app.onNodeWithText("Option 2").performClick()
@@ -78,13 +88,21 @@ class ConversationParityJourneyTest {
     @Test
     fun choosingAnAnswerOnlyFillsTheDraftAndSendingAddressesTheOriginalTask() {
         val hub = ParityHub()
+        val keyboard = shell("settings get secure show_ime_with_hard_keyboard")
+        check(keyboard in listOf("0", "1", "null")) { "Could not read the keyboard test setting" }
         try {
+            shell("settings put secure show_ime_with_hard_keyboard 1")
             mount(hub)
             app.onNodeWithTag("question_bar").assertIsDisplayed()
             selectOption()
             app.onNode(hasSetTextAction()).assertTextContains("2")
             assertTrue(hub.steers.isEmpty())
             assertEquals(0, hub.sends)
+            app.onNodeWithContentDescription("More").performClick()
+            app.onNodeWithText("Stop current task").performClick()
+            app.waitUntil(5_000) { hub.stops.isNotEmpty() }
+            assertEquals(listOf("new"), hub.stops)
+            app.onNode(hasSetTextAction()).assertTextContains("2")
             app.onNodeWithTag("pinned_plan").assertIsDisplayed()
             app.onNode(hasSetTextAction()).performClick().assertIsFocused()
             app.waitUntil(5_000) {
@@ -98,7 +116,14 @@ class ConversationParityJourneyTest {
             assertEquals(0, hub.sends)
             app.onNodeWithTag("question_bar").assertDoesNotExist()
         } finally {
-            runBlocking { DeviceStore(app.activity).remove(identity) }
+            try {
+                shell(
+                    if (keyboard == "null") "settings delete secure show_ime_with_hard_keyboard"
+                    else "settings put secure show_ime_with_hard_keyboard $keyboard"
+                )
+            } finally {
+                runBlocking { DeviceStore(app.activity).remove(identity) }
+            }
         }
     }
 
@@ -293,6 +318,11 @@ class ConversationParityJourneyTest {
             )
         var questionId = "q"
         var answered = false
+        val stops = mutableListOf<String>()
+
+        override suspend fun stop(id: String) {
+            stops += id
+        }
 
         override suspend fun overview() =
             Overview(

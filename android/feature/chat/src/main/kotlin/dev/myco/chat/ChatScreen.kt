@@ -192,6 +192,15 @@ fun ChatScreen(
                                     scope.launch { controller.refresh(true) }
                                 },
                             )
+                            if (open != null)
+                                DropdownMenuItem(
+                                    text = { Text(words("停止当前任务", "Stop current task")) },
+                                    enabled = !state.sending,
+                                    onClick = {
+                                        menu = false
+                                        scope.launch { controller.submit(stop = true) }
+                                    },
+                                )
                             DropdownMenuItem(
                                 text = { Text(words("导出会话", "Export conversation")) },
                                 onClick = {
