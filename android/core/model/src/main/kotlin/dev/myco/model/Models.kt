@@ -54,6 +54,7 @@ data class Runtime(
     val effort: String = "",
     val access: String = "",
     val models: List<RuntimeModel> = emptyList(),
+    val quota: Quota? = null,
 )
 
 @Serializable
@@ -159,6 +160,7 @@ data class Recent(
     val task: Message? = null,
     val open: Message? = null,
     val project: String? = null,
+    val answer: Message? = null,
 )
 
 @Serializable
@@ -251,7 +253,10 @@ data class PendingSend(
     val files: List<HubFile>,
     val error: String? = null,
     val createdAt: String = java.time.Instant.now().toString(),
+    val questionId: String? = null,
 )
+
+@Serializable data class DraftState(val text: String = "", val questionId: String? = null)
 
 interface ConversationStore {
     suspend fun pending(key: String): List<PendingSend>
@@ -265,4 +270,13 @@ interface ConversationStore {
     suspend fun draft(key: String): String
 
     suspend fun saveDraft(key: String, text: String)
+
+    suspend fun draftState(key: String): DraftState
+
+    /** Commit the text and its question binding atomically. */
+    suspend fun saveDraftState(key: String, state: DraftState)
+
+    suspend fun closedPlan(key: String): String?
+
+    suspend fun saveClosedPlan(key: String, id: String)
 }

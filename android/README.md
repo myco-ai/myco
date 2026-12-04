@@ -3,6 +3,8 @@
 Native Kotlin / Jetpack Compose phone client, Android 8.0 (API 26) and later.
 This client is under development; it does **not yet have full iOS feature parity**.
 The iOS app and `docs/api.md` are the behavior and protocol references.
+See the [feature comparison](../docs/android-parity.md) for the current differences
+from desktop/iOS and the validation boundary.
 
 ## Build
 
@@ -96,10 +98,10 @@ Backgrounding or closing revokes remote sessions and cancels page requests.
 | Area | Status |
 | --- | --- |
 | Pairing, multiple workspaces, switching and leaving | Implemented, including device-local workspace names; device management still to follow |
-| Chat, Markdown, multiline input, send/steer/stop, queued edits | Implemented; conversation presentation still being aligned with iOS |
+| Chat, Markdown, multiline input, send/steer/stop, queued edits | Implemented, with pending-question replies, goal/workflow cards and pinned checklist plans; full run timelines still being aligned |
 | Drafts, cached messages, interrupted sends | Implemented |
 | Files | Picker, upload, download/open, queued attachment reuse; camera and image normalization/preview still to follow |
-| Projects and members | Browse and converse; model/effort settings; full management still to follow |
+| Projects and members | Browse/converse, state filters, shared quota display and basic model/effort settings; creation and full management still to follow |
 | Automations and workflows | Initial list/actions/editor; workflow inputs, runs and decisions still to follow |
 | Apps and pages | App library, page creation, scoped bridge and native document saving; pins and additional lifecycle tests still to follow |
 | Remote Desktop | Signaling/consent/revocation implemented; real-host video/input acceptance pending |

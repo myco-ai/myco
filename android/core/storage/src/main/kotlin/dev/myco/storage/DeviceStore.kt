@@ -158,10 +158,26 @@ class DeviceStore(context: Context) : WorkspaceStore, ConversationStore {
         write(key, "messages", HubJson.encodeToString(messages.takeLast(400)))
     }
 
-    override suspend fun draft(key: String) = lock.withLock { read(key, "draft") ?: "" }
+    private suspend fun readDraft(key: String) =
+        read(key, "draft-state")?.let { HubJson.decodeFromString<DraftState>(it) }
+            ?: DraftState(read(key, "draft") ?: "")
+
+    override suspend fun draft(key: String) = lock.withLock { readDraft(key).text }
 
     override suspend fun saveDraft(key: String, text: String) = lock.withLock {
-        write(key, "draft", text)
+        write(key, "draft-state", HubJson.encodeToString(DraftState(text)))
+    }
+
+    override suspend fun draftState(key: String) = lock.withLock { readDraft(key) }
+
+    override suspend fun saveDraftState(key: String, state: DraftState) = lock.withLock {
+        write(key, "draft-state", HubJson.encodeToString(state))
+    }
+
+    override suspend fun closedPlan(key: String) = lock.withLock { read(key, "closed-plan") }
+
+    override suspend fun saveClosedPlan(key: String, id: String) = lock.withLock {
+        write(key, "closed-plan", id)
     }
 }
 

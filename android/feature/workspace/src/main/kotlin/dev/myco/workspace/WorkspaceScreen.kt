@@ -2,9 +2,11 @@ package dev.myco.workspace
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
@@ -22,6 +24,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.myco.chat.ChatScreen
 import dev.myco.chat.Markdown
 import dev.myco.conversation.ConversationController
+import dev.myco.conversation.ConversationFilter
+import dev.myco.conversation.ConversationLists
 import dev.myco.model.*
 import dev.myco.network.HubClient
 import dev.myco.network.PageLinks
@@ -55,6 +59,7 @@ fun WorkspaceScreen(
     var loaded by remember(workspace.id) { mutableStateOf(false) }
     var workspaceMenu by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var chatFilter by rememberSaveable(workspace.id) { mutableStateOf(ConversationFilter.All) }
     var refresh by remember { mutableIntStateOf(0) }
     var failures by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -251,7 +256,7 @@ fun WorkspaceScreen(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 listOf(
-                        Triple(words("对话", "Chats"), Icons.Outlined.ChatBubbleOutline, 0),
+                        Triple(words("会话", "Chats"), Icons.Outlined.ChatBubbleOutline, 0),
                         Triple(words("项目", "Projects"), Icons.Outlined.FolderOpen, 1),
                         Triple(words("工作台", "Workbench"), Icons.Outlined.GridView, 2),
                     )
@@ -286,7 +291,34 @@ fun WorkspaceScreen(
             }
             when (tab) {
                 0 -> {
-                    val candidates = overview.agents.filter { it.agent.kind != "machine" }
+                    val candidates =
+                        overview.agents.filter { !ConversationLists.terminal(it.agent) }
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ConversationFilter.entries.forEach { filter ->
+                            FilterChip(
+                                selected = chatFilter == filter,
+                                onClick = { chatFilter = filter },
+                                label = {
+                                    Text(
+                                        when (filter) {
+                                            ConversationFilter.All -> words("全部", "All")
+                                            ConversationFilter.NeedsInput ->
+                                                words("等你回答", "Needs input")
+                                            ConversationFilter.Working -> words("处理中", "Working")
+                                            ConversationFilter.Queued -> words("排队中", "Queued")
+                                            ConversationFilter.Idle -> words("空闲", "Idle")
+                                            ConversationFilter.Offline -> words("离线", "Offline")
+                                        }
+                                    )
+                                },
+                            )
+                        }
+                    }
                     val ordering = recent.mapNotNull { row ->
                         row.participants.firstOrNull { it != me }
                             ?: row.last.let { if (it.from == me) it.to else it.from }
@@ -299,13 +331,22 @@ fun WorkspaceScreen(
                                 }
                             }
                             .filter {
-                                query.isBlank() ||
-                                    (it.agent.title + it.agent.description).contains(query, true)
+                                (chatFilter == ConversationFilter.All ||
+                                    ConversationLists.group(it) == chatFilter) &&
+                                    (query.isBlank() ||
+                                        (it.agent.title + it.agent.description).contains(
+                                            query,
+                                            true,
+                                        ))
                             }
                     if (agents.isEmpty())
                         Empty(
-                            words("还没有对话", "No conversations yet"),
-                            words("添加成员后，就可以开始交流", "Connect an agent to start talking"),
+                            if (chatFilter != ConversationFilter.All || query.isNotBlank())
+                                words("没有符合条件的会话", "No matching conversations")
+                            else words("还没有会话", "No conversations yet"),
+                            if (chatFilter != ConversationFilter.All || query.isNotBlank())
+                                words("试试其他筛选或搜索", "Try another filter or search")
+                            else words("添加成员后，就可以开始交流", "Connect an agent to start talking"),
                         )
                     LazyColumn(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
@@ -318,7 +359,7 @@ fun WorkspaceScreen(
                                             row.last.to == item.agent.name ||
                                             row.last.from == item.agent.name
                                     }
-                                    ?.last
+                                    ?.let { it.answer ?: it.last }
                             PersonRow(item, last?.readableBody ?: item.agent.description) {
                                 if (me != null) route = "chat:${item.agent.name}"
                             }
