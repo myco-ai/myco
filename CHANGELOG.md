@@ -4,23 +4,46 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.7
+## v0.24.8
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Chat box: "/" opens a menu of commands ` (10c21556)
-- App: ` Working line: a long status stays inside the chat ` (d845845a)
-- App: ` Say when a task of yours was closed without a reply ` (daf1284e)
-- Hub: ` Reuse the overview fleet snapshot for scope and machine views ` (efbf94df)
+- App: ` Manage conversation wakeups from the header ` (13450ecc)
+- Hub: ` Avoid replaying SQLite column migrations for fresh databases ` (86658288)
+- App, CLI: ` Use readable wake intervals and condition-specific dialog copy ` (a01b2a59)
+- App, CLI, Hub: ` Add standing command conditions to agent self wakeups ` (0d95bfb6)
+- App: ` Keep wake lists compact and isolate UI smoke fixtures ` (b42bb5f0)
+- App, CLI, Hub: ` Add self wakeups with schedules, owner policy and conversation controls ` (59d4c91a)
+- Hub: ` Preflight workflow project recipients before saving and starting ` (316741df)
+- Hub: ` Restrict project task recipients to project members ` (15cac7c4)
+- App, Hub: ` Choose dictation recognition explicitly and separate its key ` (5d8a2d32)
+- App: ` Use streaming speech recognition for Mac dictation ` (b58e88de)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Chat box: "/" opens a menu of commands ` (10c21556)
-- 桌面应用：` Working line: a long status stays inside the chat ` (d845845a)
-- 桌面应用：` Say when a task of yours was closed without a reply ` (daf1284e)
-- Hub：` Reuse the overview fleet snapshot for scope and machine views ` (efbf94df)
+- 桌面应用：` Manage conversation wakeups from the header ` (13450ecc)
+- Hub：` Avoid replaying SQLite column migrations for fresh databases ` (86658288)
+- 桌面应用、命令行：` Use readable wake intervals and condition-specific dialog copy ` (a01b2a59)
+- 桌面应用、命令行、Hub：` Add standing command conditions to agent self wakeups ` (0d95bfb6)
+- 桌面应用：` Keep wake lists compact and isolate UI smoke fixtures ` (b42bb5f0)
+- 桌面应用、命令行、Hub：` Add self wakeups with schedules, owner policy and conversation controls ` (59d4c91a)
+- Hub：` Preflight workflow project recipients before saving and starting ` (316741df)
+- Hub：` Restrict project task recipients to project members ` (15cac7c4)
+- 桌面应用、Hub：` Choose dictation recognition explicitly and separate its key ` (5d8a2d32)
+- 桌面应用：` Use streaming speech recognition for Mac dictation ` (b58e88de)
 
-https://github.com/myco-ai/myco/compare/f1065a426b1c8afc938c6537366deff8a097c880...8dbecb98f24b31b05acb0fa70693b3079767096a
+https://github.com/myco-ai/myco/compare/8dbecb98f24b31b05acb0fa70693b3079767096a...13450eccfa17dcfef6fd022ef8e035b1ea5a0d7d
+
+## v0.24.7
+
+
+- App: type `/` and a keyword in a regular chat box to find available commands. Use arrow keys to choose, Enter or Tab to run, or Esc to keep the text. If nothing matches, Enter sends the text normally.
+- App: a long status in the working line stays within the chat, shortens with an ellipsis, and shows the full status on hover.
+
+**中文**
+
+- 桌面应用：在普通聊天输入框输入 `/` 和关键词，可查找当前可用的命令。方向键选择，Enter 或 Tab 执行；Esc 保留输入。没有匹配项时，Enter 照常发送文字。
+- 桌面应用：聊天底部的工作状态过长时，会在聊天宽度内以省略号截短；悬停可查看完整状态。
 
 ## v0.24.6
 
