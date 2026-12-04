@@ -185,7 +185,8 @@ type Runtime struct {
 	// Omitted in metadata reports, it is retained unless identity/provider changes.
 	Quota *Quota `json:"quota,omitempty"`
 	// Features are what the runner supports beyond the basics (e.g.
-	// "changes", "ask_access"); apps show a feature's controls only when it
+	// "changes", "ask_access", "fork"); fork_pending/fork_unsupported report
+	// negotiated CLI fork support. Apps show a feature's controls only when it
 	// is listed. Absent from runners that predate it.
 	Features []string `json:"features,omitempty"`
 	// Away says why the runner went offline: "updating" during a planned
@@ -998,6 +999,14 @@ type AgentStatus struct {
 	// SessionInUse: the runner recently found the session in use elsewhere
 	// and handed messages back instead of interrupting it.
 	SessionInUse bool `json:"session_in_use,omitempty"`
+	// InboxWait: "open" while a session of it has `myco inbox wait` running
+	// (a message reaches it at once), "closed" when its last wait ended
+	// (it is doing something else, and reads its inbox when it waits
+	// again). InboxWaitAt: since when it is open, or when it closed.
+	// Absent when it has not waited since the hub started, and on hubs
+	// before v0.24.4.
+	InboxWait   string     `json:"inbox_wait,omitempty"`
+	InboxWaitAt *time.Time `json:"inbox_wait_at,omitempty"`
 }
 
 // OverviewTotals counts agents by state.
@@ -1753,6 +1762,9 @@ type VoiceSettings struct {
 	TTSRegion   string `json:"tts_region,omitempty"`
 	// The speech services' keys, by service.
 	TTSKeys map[string]string `json:"tts_keys,omitempty"`
+	// Doubao recognition's own key. Omitted preserves it for older clients;
+	// a present empty string clears it and uses the synthesis key instead.
+	ASRKey *string `json:"asr_key,omitempty"`
 	// Zero on GET when nothing was ever set.
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -2318,6 +2330,10 @@ type WorkflowPreview struct {
 // WorkflowRun is one run. Steps, Events and Definition come with GET
 // /v1/workflow-runs/{id}; Current (the steps open now) always.
 type WorkflowRun struct {
+	// Capability checked before sending the optional retry field to older Hubs.
+	ResumeCancelledSupported bool                 `json:"resume_cancelled_supported,omitempty"`
+	Retry                    *WorkflowRetryReport `json:"retry,omitempty"`
+
 	ID         string          `json:"id"`
 	WorkflowID string          `json:"workflow_id"`
 	Name       string          `json:"name"`
@@ -2561,6 +2577,8 @@ type RunComparison struct {
 
 // RunStep is one start of a step in a run.
 type RunStep struct {
+	CancelReason string `json:"cancel_reason,omitempty"` // run_ended, manual; absent on old attempts
+
 	ID        string `json:"id"`
 	Step      string `json:"step"`
 	Title     string `json:"title,omitempty"`
@@ -2606,7 +2624,16 @@ type WorkflowRunList struct {
 
 // WorkflowRetry is the body of POST /v1/workflow-runs/{id}/retry.
 type WorkflowRetry struct {
-	From string `json:"from,omitempty"`
+	From            string `json:"from,omitempty"`
+	ResumeCancelled bool   `json:"resume_cancelled,omitempty"`
+}
+
+// WorkflowRetryReport is present on a resume_cancelled retry response.
+// Unknown includes old attempts without a persisted cancellation reason.
+type WorkflowRetryReport struct {
+	Resumed        []string `json:"resumed"`
+	SkippedUnknown []string `json:"skipped_unknown"`
+	SkippedManual  []string `json:"skipped_manual"`
 }
 
 // WorkflowDecide is the body of POST /v1/workflow-runs/{id}/decide.

@@ -63,7 +63,7 @@ func TestProjectMachinesLetCoordinatorsSpawn(t *testing.T) {
 	put("helper", "member")
 	put("wsl-shell", "member") // a terminal there grants nothing
 	send := func(from *domain.Agent, body string) (*app.SendOutput, error) {
-		return msgs.Send(ctx, from, app.SendInput{To: "wsl-machine", Type: "task", Body: body})
+		return msgs.Send(ctx, from, app.SendInput{To: "wsl-machine", Project: "cc", Type: "task", Body: body})
 	}
 	spawn := `{"cli":"codex","dir":"~/code/app"}`
 	if _, err := send(coord, spawn); !domain.IsCode(err, domain.CodePermissionDenied) {
@@ -89,11 +89,32 @@ func TestProjectMachinesLetCoordinatorsSpawn(t *testing.T) {
 			t.Fatalf("%s: want refused, got %v", body, err)
 		}
 	}
+	if _, err := msgs.Send(ctx, coord, app.SendInput{To: "wsl-shell", Project: "cc", Body: "echo member"}); err != nil {
+		t.Fatalf("member terminal rejected: %v", err)
+	}
+	// A grant for cc cannot admit a task belonging to another project.
+	other := &domain.Project{ID: "prj_other", Name: "other", Visibility: "members", CreatedAt: now, UpdatedAt: now}
+	if err := pr.Create(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := pr.PutMember(ctx, &domain.ProjectMember{Project: other.ID, Agent: coord.Name, Role: domain.ProjectRoleCoordinator, AddedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := msgs.Send(ctx, coord, app.SendInput{To: "wsl-machine", Project: "other", Body: spawn}); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("cross-project grant: %v", err)
+	}
+	allow := []string{"coord"}
+	if _, err := agents.UpdateProfile(ctx, "wsl-machine", nil, nil, &allow, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := send(coord, spawn); err != nil || out.Message.GrantedBy != "project:cc" {
+		t.Fatalf("allow-listed coordinator still needs project grant: %v", err)
+	}
 	p.Archived = true
 	if err := pr.Save(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := send(coord, spawn); !domain.IsCode(err, domain.CodePermissionDenied) {
+	if _, err := send(coord, spawn); !domain.IsCode(err, domain.CodeInvalidState) {
 		t.Fatalf("archived project: %v", err)
 	}
 }

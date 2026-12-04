@@ -94,6 +94,13 @@ func (s *VoiceSettingsService) Put(ctx context.Context, viewer string, in api.Vo
 			return api.VoiceSettings{}, domain.Errf(domain.CodeInvalidArgument, "a value is too long (%d bytes at most)", maxVoiceField)
 		}
 	}
+	if in.ASRKey != nil {
+		key := strings.TrimSpace(*in.ASRKey)
+		if len(key) > maxVoiceField {
+			return api.VoiceSettings{}, domain.Errf(domain.CodeInvalidArgument, "a recognition key is too long")
+		}
+		in.ASRKey = &key
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	have, err := s.Get(ctx, viewer)
@@ -103,6 +110,9 @@ func (s *VoiceSettingsService) Put(ctx context.Context, viewer string, in api.Vo
 	if !have.UpdatedAt.IsZero() && have.UpdatedAt.After(in.UpdatedAt) {
 		// Another device changed them later: that is the answer.
 		return have, nil
+	}
+	if in.ASRKey == nil {
+		in.ASRKey = have.ASRKey
 	}
 	in.UpdatedAt = in.UpdatedAt.UTC()
 	raw, _ := json.Marshal(in)

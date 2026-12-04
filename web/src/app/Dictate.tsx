@@ -42,6 +42,10 @@ function browserRecognition(): (new () => Recognition) | null {
 /** What a reason the app gives means, in words. */
 function reasonOf(code: string): string {
   switch (code) {
+    case "doubao-no-key": return L("未配置豆包密钥，已用系统识别", "No Doubao key saved; using system recognition");
+    case "doubao-service-disabled": return L("请在火山引擎开通「豆包流式语音识别」；本次已用系统识别", "Enable Doubao streaming speech recognition in Volcengine; using system recognition for now");
+    case "doubao-start-failed": return L("豆包暂时连不上，已用系统识别", "Could not connect to Doubao; using system recognition");
+    case "doubao-disconnected": return L("豆包识别已中断，已保留听到的文字，请重试", "Doubao recognition stopped; the text heard so far is kept. Try again");
     case "speech-denied": return L("没有语音识别权限：在 系统设置 › 隐私与安全性 › 语音识别 里打开 myco", "No speech recognition access: allow myco in System Settings › Privacy & Security › Speech Recognition");
     case "mic-denied":
     case "not-allowed":
@@ -135,26 +139,37 @@ export function DictateButton({ input, value, onText, disabled }: {
 
   const start = async () => {
     setNote("");
-    if (listening) { live.current?.stop(); return; }
+    if (live.current) { live.current.stop(); return; }
     // The keyboard in the box (the system's voice typing types where it is).
     // Not moving the caret when it is there already: Windows voice typing,
     // still writing, loses track of its words when the caret moves and
     // writes them all again (a second click, to stop it, did that).
     if (document.activeElement !== input.current) focusEnd(input.current);
     if (appDictation) {
+      const ctl = new AbortController();
+      let owned = { wrote: [value], stop: () => ctl.abort() };
+      live.current = owned;
+      setListening(true);
       try {
-        const r = await appApi.startDictation(speechLang());
+        const r = await appApi.startDictation(speechLang(), ctl.signal);
+        if (ctl.signal.aborted || live.current !== owned) {
+          if (r.id) void appApi.stopDictation(r.id).catch(() => undefined);
+          return;
+        }
         if (r.mode !== "listen" || !r.id) return; // the system types it in itself
         focusEnd(input.current);
         const { base, write } = begin();
         let ended = false;
-        live.current = { wrote: [value], stop: () => { if (!ended) void appApi.stopDictation(r.id!).catch(() => undefined); } };
+        owned = { wrote: [value], stop: () => { if (!ended) void appApi.stopDictation(r.id!).catch(() => undefined); } };
+        live.current = owned;
         setListening(true);
         let seq = 0;
         for (;;) {
           const st = await appApi.dictationState(r.id, seq);
+          if (live.current !== owned) break;
           seq = st.seq;
           write(st.text);
+          if (st.notice) setNote(reasonOf(st.notice));
           if (st.done) {
             ended = true;
             if (st.error) setNote(reasonOf(st.error));
@@ -163,6 +178,7 @@ export function DictateButton({ input, value, onText, disabled }: {
         }
         // A correction of names may still come: the text is in the box
         // already; it changes only if the box still has what was heard.
+        if (live.current !== owned) return;
         live.current = null;
         setListening(false);
         let last = await appApi.dictationState(r.id, seq).catch(() => null);
@@ -176,10 +192,10 @@ export function DictateButton({ input, value, onText, disabled }: {
           setFixed({ heard: base + fix.from, box: base + fix.to });
         }
       } catch (e) {
-        setNote((e as Error)?.message || L("没能开始听", "Could not start listening"));
+        if (!ctl.signal.aborted) setNote((e as Error)?.message || L("没能开始听", "Could not start listening"));
       } finally {
-        live.current = null;
-        setListening(false);
+        if (live.current === owned) live.current = null;
+        if (!live.current) setListening(false);
       }
       return;
     }
@@ -235,6 +251,7 @@ export function DictateButton({ input, value, onText, disabled }: {
       : L(E`语音输入（${languageName(lang())}，跟 App 的语言；按住 ${holdKey} 说话）`, E`Dictate (${languageName(lang())}, the app's language; hold ${holdKeyEn} to talk)`));
   return (
     <>
+    {note && <span className="dictate-fixed dictate-note" role="status" title={note}>{note}</span>}
     {fixed && (
       <span className="dictate-fixed" role="status">
         {L("已纠正名字", "Names corrected")}

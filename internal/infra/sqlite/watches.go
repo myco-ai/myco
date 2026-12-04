@@ -13,7 +13,8 @@ import (
 const watchSchema = `CREATE TABLE IF NOT EXISTS watches (
  id TEXT PRIMARY KEY, agent TEXT NOT NULL, project TEXT NOT NULL DEFAULT '',
  task TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, deadline INTEGER NOT NULL,
- checks INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL
+ checks INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL,
+ standing INTEGER NOT NULL DEFAULT 0, automation_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_watches_active ON watches(state,deadline);
 CREATE INDEX IF NOT EXISTS idx_watches_agent ON watches(agent,state);
@@ -25,7 +26,7 @@ type WatchRepo struct{ db *sql.DB }
 func NewWatchRepo(db *sql.DB) *WatchRepo { return &WatchRepo{db} }
 func watchJSON(w *domain.Watch) string   { b, _ := json.Marshal(w); return string(b) }
 func insertWatch(ctx context.Context, x execer, w *domain.Watch) error {
-	_, err := x.ExecContext(ctx, `INSERT INTO watches(id,agent,project,task,state,deadline,checks,data) VALUES(?,?,?,?,?,?,?,?)`, w.ID, w.Agent, w.Project, w.Task, w.State, ms(w.Deadline), w.Checks, watchJSON(w))
+	_, err := x.ExecContext(ctx, `INSERT INTO watches(id,agent,project,task,state,deadline,checks,data,standing,automation_id) VALUES(?,?,?,?,?,?,?,?,?,?)`, w.ID, w.Agent, w.Project, w.Task, w.State, ms(w.Deadline), w.Checks, watchJSON(w), w.Standing, w.AutomationID)
 	if isUniqueViolation(err) {
 		return domain.Errf(domain.CodeConflict, "a watch already exists for this held task")
 	}
@@ -135,7 +136,7 @@ func (r *WatchRepo) Save(ctx context.Context, w *domain.Watch, deadline time.Tim
 			w.Revision = revision
 		}
 	}()
-	res, err := tx.ExecContext(ctx, `UPDATE watches SET state=?,deadline=?,checks=?,data=? WHERE id=? AND state='watching' AND deadline=? AND checks=? AND COALESCE(json_extract(data,'$.revision'),0)=?`, w.State, ms(w.Deadline), w.Checks, watchJSON(w), w.ID, ms(deadline), checks, revision)
+	res, err := tx.ExecContext(ctx, `UPDATE watches SET state=?,deadline=?,checks=?,data=? WHERE id=? AND (state='watching' OR (state='paused' AND standing=1)) AND deadline=? AND checks=? AND COALESCE(json_extract(data,'$.revision'),0)=?`, w.State, ms(w.Deadline), w.Checks, watchJSON(w), w.ID, ms(deadline), checks, revision)
 	if err != nil {
 		return false, nil, nil, internal(err)
 	}

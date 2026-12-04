@@ -54,3 +54,27 @@ func TestRunnerYieldsToLiveSession(t *testing.T) {
 		t.Fatal("in-use report not kept")
 	}
 }
+
+// Wait says whether a session has `inbox wait` open now, and since when;
+// after it returns, when it ended (unknown before any wait).
+func TestPresenceWait(t *testing.T) {
+	p := app.NewPresence(app.SystemClock{}, time.Minute)
+	if _, _, known := p.Wait("bob"); known {
+		t.Fatal("no wait yet: unknown")
+	}
+	done := p.Listen("bob")
+	open, since, known := p.Wait("bob")
+	if !known || !open || since.IsZero() {
+		t.Fatalf("waiting: open=%v since=%v known=%v", open, since, known)
+	}
+	time.Sleep(5 * time.Millisecond)
+	done()
+	open, ended, known := p.Wait("bob")
+	if !known || open || !ended.After(since) {
+		t.Fatalf("after: open=%v ended=%v (since %v) known=%v", open, ended, since, known)
+	}
+	var none *app.Presence
+	if _, _, known := none.Wait("bob"); known {
+		t.Fatal("nil presence: unknown")
+	}
+}

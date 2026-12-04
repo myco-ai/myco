@@ -19,7 +19,13 @@ It listens in the App's language, not the system's: a Chinese App listens for Ch
 
 ### On a Mac
 
-The App uses Apple's speech recognition (on the device when it can). The first time, the system asks for two permissions, Microphone and Speech Recognition; allow both.
+In **Settings › Voice › Voice input › Speech recognition**, choose **System** (the default) or **Doubao**. This choice stays on this computer. Legacy Automatic settings also use System; saving a synthesis key alone never enables Doubao dictation.
+
+For Doubao, enable **豆包流式语音识别** (Doubao streaming speech recognition) in the [Volcengine console](https://console.volcengine.com/) and paste its API key into **Recognition key** below the recognizer choice. Recognition can use its own key. If no separate key is saved, it uses the key under **Speech › Doubao Speech**, as the settings page explains. Synthesis never uses the recognition key. The recognition key syncs with other voice settings to your workspaces; turn off sharing to keep it only on this computer. Older Hubs need upgrading to synchronize this new field. Recognition sends microphone audio to Doubao while you dictate; myco does not save recordings. Names and the words you supplied are sent as hot words. Playback can still use another service.
+
+Without a key, with the streaming service disabled, or when the connection cannot start, a short notice explains the switch to Apple's speech recognition. System always uses Apple recognition (on device when available). Allow Microphone access and, for Apple recognition, Speech Recognition access when macOS asks. A connection lost after dictation starts ends listening and keeps the text already heard; click the microphone to try again. Name correction and optional model polishing continue to work.
+
+Voice calls retain the native echo-cancelled system recognizer; this setting currently applies to Mac dictation only.
 
 If you said no, the microphone turns amber, and hovering it tells you where to turn them on: **System Settings › Privacy & Security › Microphone** (or **Speech Recognition**), then switch on myco.
 

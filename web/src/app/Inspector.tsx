@@ -1,3 +1,6 @@
+import { AgentWakes, WakePolicy } from "@/app/Wakes";
+import { forkEntry } from "@/app/Fork";
+import type { SpawnCli } from "@/appapi";
 import { senderEdit, removedSenders } from "@/lib/allow-from";
 import { isNobody, nobody } from "@/app/AddToProject";
 import { runnerUpdating } from "@/lib/runner-state";
@@ -1024,8 +1027,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
   // Copy: fork the session into a new node on the same machine and folder.
   // An inbox node has no CLI session to copy and no runner to start it: it
   // cannot be forked or spawned.
-  const forkable = kind === "agent" && !inbox && (ag.binding.harness === "claude" || ag.binding.harness === "codex") &&
-    !!ag.binding.session_id && !!ag.binding.workdir && !!machineObj?.can_spawn && canManage(row.hub, machineObj?.owner_id);
+  const copyEntry = forkEntry(row);
   const openCopy = () => {
     const names = new Set((row.hub.overview?.agents || []).map((x) => x.agent.name));
     let n = 2;
@@ -1035,9 +1037,11 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
     openAction("copy");
   };
   const copyNode = () => void run(async () => {
+    const copyState = forkEntry(row);
+    if (copyState.why) throw new Error(copyState.why);
     if (!machineObj) return;
     const r = await appApi.spawn(hubId, machineObj.id, {
-      cli: ag.binding.harness as "claude" | "codex", dir: ag.binding.workdir || "", fork_from: ag.binding.session_id,
+      cli: ag.binding.harness as SpawnCli, dir: ag.binding.workdir || "", fork_from: ag.binding.session_id,
       name: copyName.trim(), description: ag.description || undefined,
       display_name: ag.display_name ? `${ag.display_name} ${L("副本", "copy")}` : undefined,
       ...(rt?.access ? { access: rt.access } : {}),
@@ -1274,6 +1278,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
                 </div>
               )}
               {row_recv}
+              {kind === "agent" && mayManage && <WakePolicy hubId={row.hub.id} agent={ag.name} />}
               {row_cli}
               <RunRows row={row} now={now} mayManage={mayManage} onRefresh={onRefresh} />
               {kind === "agent" && !isCloud(ag) && ["claude", "codex"].includes(rt?.cli || ag.binding.harness || "") && <ProviderRow row={row} onRefresh={onRefresh} />}
@@ -1297,6 +1302,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
               <RunRows row={row} now={now} mayManage={mayManage} onRefresh={onRefresh} part="settings" />
               {kind === "agent" && !isCloud(ag) && ["claude", "codex"].includes(rt?.cli || ag.binding.harness || "") && <ProviderRow row={row} onRefresh={onRefresh} />}
               {row_recv}
+              {kind === "agent" && mayManage && <WakePolicy hubId={row.hub.id} agent={ag.name} />}
             </div>
           </section>
           {hasQuota && (
@@ -1332,6 +1338,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
   };
   const sec_current = (
         <>
+          {kind === "agent" && <AgentWakes hubId={row.hub.id} agent={ag.name} />}
           <section className="app-group">
             <div className="app-group-title" id="agent-current-work"><span className="name">{L("当前工作", "Current work")}</span></div>
             <div className="app-list">
@@ -1483,9 +1490,9 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
                 <span className="app-action-value">{ag.allow_from.length && !ag.allow_from.includes("*") ? L(E`${ag.allow_from.length} 个`, E`${ag.allow_from.length}`) : L("任何 agent", "Anyone")}</span>
                 <span className="app-chev">›</span>
               </button>
-              {forkable && (
-                <button type="button" className="app-action-row" onClick={openCopy}>
-                  <Copy />{L("复制一个", "Make a copy")}<span className="app-chev">›</span>
+              {copyEntry.show && (
+                <button type="button" className="app-action-row" onClick={openCopy} disabled={!!copyEntry.why} title={copyEntry.why}>
+                  <Copy />{L("复制一份", "Fork a copy")}{copyEntry.why ? <span className="app-action-value">{copyEntry.why}</span> : <span className="app-chev">›</span>}
                 </button>
               )}
               {handover.show && (

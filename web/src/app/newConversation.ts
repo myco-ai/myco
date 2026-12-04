@@ -7,6 +7,8 @@ export type NewConversation = {
   machine: string;
   requestId: string;
   title: string;
+  /** what was sent (shown as its first message while it starts) */
+  body?: string;
   busy: boolean;
   agent?: string;
   message?: Message;

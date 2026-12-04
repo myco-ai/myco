@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,7 +51,23 @@ func TestLiveEnvironmentCLI(t *testing.T) {
 		}
 	}
 	send := func(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
+	checkpoint := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "project", sid+".jsonl")
+	historyCost := 0.0
+	if raw, err := os.ReadFile(checkpoint); err == nil {
+		scan := bufio.NewScanner(strings.NewReader(string(raw)))
+		for scan.Scan() {
+			var state struct {
+				Session string  `json:"sessionId"`
+				Total   float64 `json:"totalCostUSD"`
+			}
+			if json.Unmarshal(scan.Bytes(), &state) == nil && state.Session == sid {
+				historyCost = state.Total
+			}
+		}
+	}
 	mode := os.Getenv("TEST_ENV_MODE")
+	initialTask := os.Getenv("MYCO_MESSAGE_ID")
+	autonomous := false
 	turns := 0
 	applies := 0
 	scan := bufio.NewScanner(os.Stdin)
@@ -58,6 +75,7 @@ func TestLiveEnvironmentCLI(t *testing.T) {
 		var v struct {
 			Type    string `json:"type"`
 			ID      string `json:"request_id"`
+			UUID    string `json:"uuid"`
 			Request struct {
 				Subtype  string `json:"subtype"`
 				Settings struct {
@@ -88,6 +106,9 @@ func TestLiveEnvironmentCLI(t *testing.T) {
 					os.Exit(8)
 				}
 				for k, val := range v.Request.Settings.Env {
+					if mode == "ack-only" {
+						continue
+					}
 					if !strings.HasPrefix(k, "MYCO_") && !providerKey(k) {
 						os.Exit(6)
 					}
@@ -111,6 +132,10 @@ func TestLiveEnvironmentCLI(t *testing.T) {
 			continue
 		}
 		turns++
+		if autonomous {
+			send(map[string]any{"type": "result", "session_id": sid, "user_message_uuid": "autonomous-not-user", "result": "AUTO-REPLY-TO-NOTIFICATION", "total_cost_usd": 1.0, "usage": map[string]int{"input_tokens": 99, "output_tokens": 99}})
+			autonomous = false
+		}
 		fmt.Fprintf(log, "user:%s:%s:%s:%s\n", os.Getenv("MYCO_MESSAGE_ID"), os.Getenv("MYCO_THREAD_ID"), os.Getenv("MYCO_RUN_CONTEXT"), os.Getenv("MYCO_RUN_CONTEXT_BINDING"))
 		if mode == "background" && turns == 1 {
 			child := exec.Command(os.Args[0], "-test.run=^TestLiveEnvironmentCLI$")
@@ -129,10 +154,45 @@ func TestLiveEnvironmentCLI(t *testing.T) {
 		}
 		send(map[string]any{"type": "system", "subtype": "init", "session_id": sid})
 		send(map[string]any{"type": "assistant", "session_id": sid, "message": map[string]any{"content": []any{map[string]string{"type": "text", "text": os.Getenv("MYCO_MESSAGE_ID")}}}})
-		send(map[string]any{"type": "result", "subtype": "success", "session_id": sid, "result": os.Getenv("MYCO_MESSAGE_ID"), "total_cost_usd": float64(turns) * 0.25, "usage": map[string]int{"input_tokens": 5, "output_tokens": 3}})
+		var job *exec.Cmd
+		var finishJob io.WriteCloser
+		if strings.HasPrefix(mode, "autonomous") && initialTask == "task-one" && turns == 1 {
+			job = exec.Command("/bin/sh", "-c", "read -r finished")
+			var err error
+			finishJob, err = job.StdinPipe()
+			if err != nil || job.Start() != nil {
+				os.Exit(10)
+			}
+			if mode != "autonomous-unannounced" {
+				send(map[string]any{"type": "system", "subtype": "task_started", "task_id": "background-A", "task_type": "local_bash"})
+				send(map[string]any{"type": "background_tasks_changed", "tasks": []any{map[string]string{"id": "background-A", "status": "running"}}})
+			}
+		}
+		resultUUID := v.UUID
+		if mode == "wrong-result" {
+			resultUUID = "some-other-user-message"
+		}
+		send(map[string]any{"type": "result", "subtype": "success", "user_message_uuid": resultUUID, "session_id": sid, "result": os.Getenv("MYCO_MESSAGE_ID"), "total_cost_usd": historyCost + float64(turns)*0.25, "usage": map[string]int{"input_tokens": 5, "output_tokens": 3}})
+		if job != nil {
+			// Release the job only after A's result has been written. Its completion
+			// starts a CLI-owned turn without receiving another user message.
+			_, _ = finishJob.Write([]byte("finished\n"))
+			_ = finishJob.Close()
+			if job.Wait() != nil {
+				os.Exit(10)
+			}
+			send(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "background-A", "status": "completed"})
+			send(map[string]any{"type": "system", "subtype": "init", "session_id": sid})
+			send(map[string]any{"type": "stream_event", "event": map[string]string{"type": "message_start"}})
+			_ = os.WriteFile(filepath.Join(os.Getenv("HOME"), "auto-started"), []byte("ready"), 0600)
+			autonomous = true
+		}
 		// Model-shaped idle output must not become the next task's response.
 		send(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]string{"type": "text", "text": "idle hook"}}}})
 	}
+	_ = os.MkdirAll(filepath.Dir(checkpoint), 0700)
+	state, _ := json.Marshal(map[string]any{"type": "cost-state", "sessionId": sid, "totalCostUSD": historyCost + float64(turns)*0.25})
+	_ = os.WriteFile(checkpoint, append(state, '\n'), 0600)
 	os.Exit(0)
 }
 
@@ -155,42 +215,43 @@ func environmentFixture(t *testing.T, mode string) (*claude, harness.Request, st
 	return c, req, log
 }
 
-func TestLiveNextMessageEnvironmentAndAccounting(t *testing.T) {
+func TestLiveNextMessageStartsColdWithFreshEnvironment(t *testing.T) {
 	for _, observeFirst := range []bool{true, false} {
 		t.Run(fmt.Sprint(observeFirst), func(t *testing.T) {
-			c, req, log := environmentFixture(t, "background")
+			c, req, log := environmentFixture(t, "")
 			stages := map[string]int{}
 			req.OnTiming = func(s string) { stages[s]++ }
 			var usage []harness.Event
-			var text []string
 			observe := func(e harness.Event) {
 				if e.Kind == "usage" {
 					usage = append(usage, e)
-				}
-				if e.Kind == "text" {
-					text = append(text, e.Text)
 				}
 			}
 			if observeFirst {
 				req.OnEvent = observe
 			}
+			if err := c.Prepare(context.Background(), req); err != nil {
+				t.Fatal(err)
+			}
+			firstProcess := preparedProcess(t, c, req)
 			first := fixtureRun(t, c, req)
 			req.SessionID = first.SessionID
-			if first.Output != "task-one" {
-				t.Fatal(first)
+			select {
+			case <-firstProcess.exited:
+			default:
+				t.Fatal("completed task retained its CLI")
 			}
-			old := preparedProcess(t, c, req)
 			req.Env = append(req.Env, "MYCO_MESSAGE_ID=task-two", "MYCO_FROM=sender-b", "MYCO_MESSAGE_TYPE=note")
 			req.OnEvent = observe
 			if err := c.Prepare(context.Background(), req); err != nil {
 				t.Fatal(err)
 			}
 			second := fixtureRun(t, c, req)
-			if second.Output != "task-two" || preparedProcess(t, c, req) != old {
-				t.Fatal("next message was not reused with its own environment", second)
+			if second.Output != "task-two" {
+				t.Fatal(second)
 			}
-			if stages["process_started"] != 1 || stages["first_cli_event"] != 2 {
-				t.Fatal("warm task lost its CLI timing or launched again", stages)
+			if stages["process_started"] != 2 || stages["first_cli_event"] != 2 || stages["claude_process_reused"] != 2 {
+				t.Fatal(stages)
 			}
 			want := 1
 			if observeFirst {
@@ -204,50 +265,20 @@ func TestLiveNextMessageEnvironmentAndAccounting(t *testing.T) {
 					t.Fatal(u)
 				}
 			}
-			for _, v := range text {
-				if v == "idle hook" {
-					t.Fatal("idle text leaked")
-				}
-			}
 			raw := logText(t, log)
-			if strings.Count(raw, "start\n") != 1 || !strings.Contains(raw, "user:task-two:thread-one::") {
+			if strings.Count(raw, "start\n") != 2 || !strings.Contains(raw, "user:task-two:thread-one::") || strings.Contains(raw, "apply_flag_settings") {
 				t.Fatal(raw)
-			}
-			// Apply A, user A, apply B, user B, with MCP checks between turns.
-			a := strings.Index(raw, "user:task-one:")
-			b := strings.LastIndex(raw, "control:apply_flag_settings")
-			d := strings.Index(raw, "user:task-two:")
-			if !(a >= 0 && b > a && d > b) {
-				t.Fatal(raw)
-			}
-			deadline := time.After(2 * time.Second)
-			for {
-				data, err := os.ReadFile(filepath.Join(req.Workdir, "child"))
-				if err == nil {
-					if string(data) != "task-one" {
-						t.Fatal("background child inherited next task", string(data))
-					}
-					break
-				}
-				select {
-				case <-deadline:
-					t.Fatal("background child did not finish")
-				case <-time.After(time.Millisecond):
-				}
 			}
 		})
 	}
 }
 
-func TestLiveEnvironmentControlFailureFallsBackCold(t *testing.T) {
+func TestLiveDoesNotRelyOnEnvironmentControlAcks(t *testing.T) {
 	for _, mode := range []string{"reject", "timeout", "unsupported", "mcp", "malformed-mcp"} {
 		t.Run(mode, func(t *testing.T) {
 			c, req, log := environmentFixture(t, mode)
 			first := fixtureRun(t, c, req)
 			req.SessionID = first.SessionID
-			if mode == "timeout" {
-				c.controlTimeout = 80 * time.Millisecond
-			}
 			req.Env = append(req.Env, "MYCO_MESSAGE_ID=task-two")
 			second := fixtureRun(t, c, req)
 			if second.Output != "task-two" {
@@ -295,7 +326,7 @@ func TestLiveResumedCostCheckpoint(t *testing.T) {
 	fixtureRun(t, c, req)
 	req.Env = append(req.Env, "MYCO_MESSAGE_ID=task-two")
 	fixtureRun(t, c, req)
-	if len(usage) != 2 || usage[0].CostUSD != 0.15 || usage[1].CostUSD != 0.25 {
+	if len(usage) != 2 || usage[0].CostUSD < 0.249999 || usage[0].CostUSD > 0.250001 || usage[1].CostUSD < 0.249999 || usage[1].CostUSD > 0.250001 {
 		t.Fatal(usage)
 	}
 }
@@ -350,14 +381,15 @@ func TestLiveCancelledReusableTurnStartsNextMessageCold(t *testing.T) {
 	}
 }
 
-func TestLiveChangedCLIOrConfigurationReapsRetainedProcess(t *testing.T) {
+func TestLiveChangedCLIOrConfigurationReapsPreparation(t *testing.T) {
 	for _, change := range []string{"binary", "binary-replacement", "model", "effort", "access", "provider", "settings", "credentials"} {
 		t.Run(change, func(t *testing.T) {
 			c, req, log := environmentFixture(t, "")
-			first := fixtureRun(t, c, req)
-			req.SessionID = first.SessionID
+			req.SessionID = "existing"
+			if err := c.Prepare(context.Background(), req); err != nil {
+				t.Fatal(err)
+			}
 			old := preparedProcess(t, c, req)
-			req.Env = append(req.Env, "MYCO_MESSAGE_ID=task-two")
 			switch change {
 			case "binary":
 				data, err := os.ReadFile(c.opts.Binary)
@@ -432,7 +464,7 @@ func TestLiveCompletedIdleProcessExpires(t *testing.T) {
 	}
 }
 
-func TestLiveEnvironmentUpdatesPreservePinnedProvider(t *testing.T) {
+func TestLiveColdMessagesPreservePinnedProvider(t *testing.T) {
 	c, req, log := environmentFixture(t, "")
 	req.Provider = &harness.ProviderSettings{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "pinned-fixture"}}
 	req.Env = append(req.Env, "TEST_EXPECT_PROVIDER=pinned-fixture")
@@ -440,8 +472,8 @@ func TestLiveEnvironmentUpdatesPreservePinnedProvider(t *testing.T) {
 	req.SessionID = first.SessionID
 	req.Env = append(req.Env, "MYCO_MESSAGE_ID=task-two")
 	second := fixtureRun(t, c, req)
-	if second.Output != "task-two" || strings.Count(logText(t, log), "start\n") != 1 {
-		t.Fatal("provider settings dropped during env update", second, logText(t, log))
+	if second.Output != "task-two" || strings.Count(logText(t, log), "start\n") != 2 {
+		t.Fatal("provider settings dropped on cold launch", second, logText(t, log))
 	}
 }
 
@@ -480,10 +512,7 @@ func TestLiveUnqualifiedPreparationDoesNotCrossMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := preparedProcess(t, c, req)
-	// A prepared process may lose reuse qualification without having run a turn
-	// (for example, an unavailable credential-generation check). Same-task handoff
-	// is allowed; another message must launch with its own immutable environment.
-	old.reusable = false
+	// Even an unused preparation belongs to one immutable task environment.
 	req.Env = append(req.Env, "MYCO_MESSAGE_ID=task-two")
 	second := fixtureRun(t, c, req)
 	if second.Output != "task-two" || strings.Count(logText(t, log), "start\n") != 2 {
@@ -491,7 +520,7 @@ func TestLiveUnqualifiedPreparationDoesNotCrossMessages(t *testing.T) {
 	}
 	select {
 	case <-old.exited:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("unqualified preparation was not reaped")
 	}
 }

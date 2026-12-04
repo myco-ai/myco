@@ -19,7 +19,7 @@ import (
 // (the hub cannot tell what it asks), not for archived projects. The
 // computer's own rules (spawn.dirs, access) still apply when it starts the
 // session.
-func (s *MessageService) projectSpawnGrant(ctx context.Context, sender, recipient *domain.Agent, typ domain.MessageType, body string) string {
+func (s *MessageService) projectSpawnGrant(ctx context.Context, sender, recipient *domain.Agent, typ domain.MessageType, body, project string) string {
 	if s.projects == nil || typ != domain.TypeTask || recipient.Kind() != domain.KindMachine || recipient.MachineID == "" {
 		return ""
 	}
@@ -49,7 +49,7 @@ func (s *MessageService) projectSpawnGrant(ctx context.Context, sender, recipien
 			}
 		}
 		for _, p := range projects {
-			if p.ID == pm.Project && !p.Archived && slices.Contains(p.Machines, recipient.MachineID) {
+			if (project == "" || p.Name == project) && p.ID == pm.Project && !p.Archived && slices.Contains(p.Machines, recipient.MachineID) {
 				return "project:" + p.Name
 			}
 		}

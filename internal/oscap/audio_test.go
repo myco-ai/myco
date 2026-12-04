@@ -8,77 +8,117 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// fakeAudio plays a tone per source, at its own rate, every 20 ms.
-type fakeAudio struct{ rates map[string]int }
-
-func (f fakeAudio) Sources(context.Context) ([]AudioSource, error) {
-	return []AudioSource{{ID: "mic", Kind: "mic", Name: "mic", Default: true}, {ID: "system", Kind: "system", Name: "system"}}, nil
+// fakeAudio delivers explicit 20ms packets; elapsed host time cannot drop packets.
+type fakeAudio struct {
+	rates    map[string]int
+	mu       sync.Mutex
+	captures map[string]func([]float32, int)
 }
 
-func (f fakeAudio) Capture(ctx context.Context, id string, cb func([]float32, int)) (func(), error) {
-	rate, ok := f.rates[id]
-	if !ok {
+func (f *fakeAudio) Sources(context.Context) ([]AudioSource, error) {
+	return []AudioSource{{ID: "mic", Kind: "mic", Name: "mic", Default: true}, {ID: "system", Kind: "system", Name: "system"}}, nil
+}
+func (f *fakeAudio) Capture(_ context.Context, id string, cb func([]float32, int)) (func(), error) {
+	if _, ok := f.rates[id]; !ok {
 		return nil, errf(CodeInvalid, "no such source: %s", id)
 	}
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		t := time.NewTicker(20 * time.Millisecond)
-		defer t.Stop()
-		n := 0
-		for {
-			select {
-			case <-stop:
-				return
-			case <-t.C:
-				s := make([]float32, rate/50)
-				for i := range s {
-					s[i] = 0.5 * float32(math.Sin(2*math.Pi*440*float64(n)/float64(rate)))
-					n++
-				}
-				cb(s, rate)
-			}
+	f.mu.Lock()
+	if f.captures == nil {
+		f.captures = map[string]func([]float32, int){}
+	}
+	f.captures[id] = cb
+	f.mu.Unlock()
+	return func() { f.mu.Lock(); delete(f.captures, id); f.mu.Unlock() }, nil
+}
+func (f *fakeAudio) packet() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, cb := range f.captures {
+		rate := f.rates[id]
+		samples := make([]float32, rate/50)
+		for i := range samples {
+			samples[i] = .5 * float32(math.Sin(2*math.Pi*440*float64(i)/float64(rate)))
 		}
-	}()
-	var once sync.Once
-	return func() { once.Do(func() { close(stop) }); wg.Wait() }, nil
+		cb(samples, rate)
+	}
 }
 
 func TestRecord(t *testing.T) {
 	env := testEnv(t)
-	SetAudio(fakeAudio{rates: map[string]int{"mic": 48000, "system": 16000}})
+	backend := &fakeAudio{rates: map[string]int{"mic": 48000, "system": 16000}}
+	SetAudio(backend)
 	defer SetAudio(osAudio())
 	if v := call(t, env, "audio.sources", nil); !strings.Contains(mustJSON(v), `"system"`) {
 		t.Fatalf("sources: %v", mustJSON(v))
 	}
-	js := &Jobs{Env: env}
-	j, err := js.Start("audio.record", json.RawMessage(`{"dir":"~/rec","tracks":[{"id":"me","source":"mic"},{"id":"them","source":"system"}]}`))
-	if err != nil {
-		t.Fatal(err)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	input := make(chan []byte, 8)
+	events := make(chan Event, 64)
+	type result struct {
+		value any
+		err   error
 	}
-	time.Sleep(300 * time.Millisecond)
-	if err := js.Input(j.ID, []byte("pause")); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(200 * time.Millisecond)
-	_ = js.Input(j.ID, []byte("resume"))
-	time.Sleep(300 * time.Millisecond)
-	_ = js.Input(j.ID, []byte("stop"))
-	b := wait(t, js, j.ID)
-	if b.Error != nil {
-		t.Fatal(b.Error)
-	}
+	finished := make(chan result, 1)
+	done := make(chan struct{})
+	defer func() { cancel(); <-done }()
+	var elapsed atomic.Int64
+	now := func() time.Time { return time.Unix(0, elapsed.Load()) }
+	go func() {
+		defer close(done)
+		v, err := recordAudio(withInput(ctx, input), env, json.RawMessage(`{"dir":"~/rec","tracks":[{"id":"me","source":"mic"},{"id":"them","source":"system"}]}`), func(kind string, data any) {
+			select {
+			case events <- Event{Type: kind, Data: data}:
+			case <-ctx.Done():
+			}
+		}, now)
+		finished <- result{v, err}
+	}()
 	kinds := map[string]int{}
-	for _, e := range b.Events {
-		kinds[e.Type]++
+	await := func(kind string, n int) {
+		t.Helper()
+		for kinds[kind] < n {
+			select {
+			case e := <-events:
+				kinds[e.Type]++
+			case r := <-finished:
+				t.Fatalf("recording ended before %s: %v", kind, r.err)
+			case <-ctx.Done():
+				t.Fatalf("recording did not emit %s: %v", kind, ctx.Err())
+			}
+		}
 	}
-	if kinds["started"] != 1 || kinds["level"] < 3 || kinds["paused"] != 1 || kinds["resumed"] != 1 {
+	advance := func(packets int) {
+		for i := 0; i < packets; i++ {
+			elapsed.Add(int64(20 * time.Millisecond))
+			backend.packet()
+		}
+	}
+	await("started", 1)
+	advance(15)
+	input <- []byte("pause")
+	await("paused", 1)
+	advance(10) // 0.2s of actual supplied audio must be discarded while paused.
+	input <- []byte("resume")
+	await("resumed", 1)
+	advance(15)
+	await("level", 3) // The real level timer remains covered; it does not drive samples.
+	input <- []byte("stop")
+	var got result
+	select {
+	case got = <-finished:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	if kinds["started"] != 1 || kinds["paused"] != 1 || kinds["resumed"] != 1 {
 		t.Fatalf("events: %v", kinds)
 	}
 	var v struct {
@@ -89,10 +129,12 @@ func TestRecord(t *testing.T) {
 			Seconds float64 `json:"seconds"`
 		} `json:"tracks"`
 	}
-	_ = json.Unmarshal([]byte(mustJSON(b.Value)), &v)
-	// about 0.6 s recorded (the pause left out)
-	if v.Seconds < 0.45 || v.Seconds > 0.9 || len(v.Tracks) != 2 {
-		t.Fatalf("result: %s", mustJSON(b.Value))
+	if err := json.Unmarshal([]byte(mustJSON(got.value)), &v); err != nil {
+		t.Fatal(err)
+	}
+	const recorded = .6 // exactly 30 unpaused packets, each 20ms.
+	if math.Abs(v.Seconds-recorded) > .0005 || len(v.Tracks) != 2 {
+		t.Fatalf("result: %s", mustJSON(got.value))
 	}
 	for _, tr := range v.Tracks {
 		rate, ch, off, n, err := readWAV(tr.Path)
@@ -100,10 +142,10 @@ func TestRecord(t *testing.T) {
 			t.Fatalf("%s: %d %d %d %v", tr.ID, rate, ch, off, err)
 		}
 		sec := float64(n) / 2 / RecordRate
-		if sec < 0.35 || sec > 0.9 || math.Abs(sec-tr.Seconds) > 0.01 {
-			t.Fatalf("%s: %.3f s in the file, %.3f said", tr.ID, sec, tr.Seconds)
+		// Two boundary samples cover resampling's endpoint; reports round to 1ms.
+		if math.Abs(sec-recorded) > 2.0/RecordRate || math.Abs(sec-tr.Seconds) > .0005+1.0/RecordRate {
+			t.Fatalf("%s: %.6f s in the file, %.3f said", tr.ID, sec, tr.Seconds)
 		}
-		// the tone is there, at about half of full scale
 		raw, _ := os.ReadFile(tr.Path)
 		peak := 0
 		for i := 44; i+1 < len(raw); i += 2 {
@@ -119,7 +161,7 @@ func TestRecord(t *testing.T) {
 
 func TestRecordBadSource(t *testing.T) {
 	env := testEnv(t)
-	SetAudio(fakeAudio{rates: map[string]int{"mic": 16000}})
+	SetAudio(&fakeAudio{rates: map[string]int{"mic": 16000}})
 	defer SetAudio(osAudio())
 	js := &Jobs{Env: env}
 	j, _ := js.Start("audio.record", json.RawMessage(`{"dir":"~/rec2","tracks":[{"id":"me","source":"mic"},{"id":"them","source":"app:nope"}]}`))

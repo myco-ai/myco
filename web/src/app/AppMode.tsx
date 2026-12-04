@@ -624,8 +624,10 @@ export default function AppMode({ initialHubs, initialInfo }: {
     return people.filter((r) => r.st.agent.name !== saName && !pending.has(r.st.agent.name)).sort((a, b) => (pin(a) === pin(b) ? 0 : pin(a) < pin(b) ? -1 : 1) || (chatSort === "name" ? name(a).localeCompare(name(b))
       : chatSort === "busy" ? busy(a) - busy(b) || name(a).localeCompare(name(b))
       : (at.get(b.st.agent.name) || 0) - (at.get(a.st.agent.name) || 0) || busy(a) - busy(b) || name(a).localeCompare(name(b))));
+    // Keep current row snapshots: menus also depend on binding, capabilities
+    // and computer availability, even when names and work states did not change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people.map((r) => `${r.st.agent.name}:${r.st.state}:${r.st.asking || 0}`).join(","), chatSort, hubId, navChat, pinned.join(","), saName, newConversations]);
+  }, [rows, chatSort, hubId, navChat, pinned.join(","), saName, newConversations]);
   useEffect(() => { if (page !== "space") setNavChat(null); }, [page]);
   // The sidebar's lists fold (kept on this computer).
   const [pcFolded, foldPcs] = useFold(PC_FOLD_KEY);

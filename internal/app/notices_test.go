@@ -23,6 +23,7 @@ func newNotices(t *testing.T) (*app.NoticeService, *app.EventBus) {
 	t.Cleanup(func() { db.Close() })
 	clock := &stepClock{now: time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)}
 	svc := app.NewNoticeService(sqlite.NewNoticeRepo(db), sqlite.NewSettingRepo(db), notify.NewMemory(), security.IDs{}, clock, nil)
+	t.Cleanup(svc.Close)
 	bus := app.NewEventBus()
 	svc.Listen(bus)
 	return svc, bus
@@ -177,4 +178,76 @@ func (f fakeRuns) GetRun(_ context.Context, id string) (*domain.WorkflowRun, err
 		return r, nil
 	}
 	return nil, domain.Errf(domain.CodeNotFound, "no run %s", id)
+}
+
+type blockingNoticeSource struct {
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+	calls   int
+}
+
+func (s *blockingNoticeSource) Name() string { return "shutdown barrier" }
+func (s *blockingNoticeSource) Notices(context.Context, domain.Event) app.NoticeChange {
+	s.calls++ // only the notice worker writes; Close joins it before inspection.
+	s.once.Do(func() { close(s.entered) })
+	<-s.release
+	return app.NoticeChange{}
+}
+
+func TestNoticeCloseDrainsAndJoinsBeforeRepositoriesClose(t *testing.T) {
+	svc, bus := newNotices(t)
+	src := &blockingNoticeSource{entered: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(src.release) })
+	defer release()
+	svc.AddSource(src)
+	bus.Publish(t.Context(), domain.MessageCreated{})
+	select {
+	case <-src.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("notice worker did not start")
+	}
+	bus.Publish(t.Context(), domain.MessageCreated{})
+	closed := make(chan struct{})
+	go func() { svc.Close(); close(closed) }()
+	select {
+	case <-closed:
+		t.Fatal("Close returned while a source still held its repository work")
+	case <-time.After(20 * time.Millisecond):
+	}
+	release()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not drain and join")
+	}
+	// A publisher can retain the bus after shutdown; it must not restart the
+	// worker, send on a closed channel, or race pending.Add against shutdown.
+	bus.Publish(t.Context(), domain.MessageCreated{})
+	svc.Close()
+	svc.Drain()
+	if src.calls != 2 {
+		t.Fatalf("handled %d accepted events, want 2", src.calls)
+	}
+}
+
+func TestNoticeCloseBeforeFirstEventAndConcurrentPublish(t *testing.T) {
+	for _, unused := range []bool{true, false} {
+		svc, bus := newNotices(t)
+		if unused {
+			svc.Close()
+		}
+		var publishers sync.WaitGroup
+		for i := 0; i < 8; i++ {
+			publishers.Go(func() {
+				for j := 0; j < 32; j++ {
+					bus.Publish(t.Context(), domain.MessageCreated{})
+				}
+			})
+		}
+		svc.Close()
+		publishers.Wait()
+		svc.Drain()
+		svc.Close()
+	}
 }

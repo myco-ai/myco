@@ -130,7 +130,8 @@ project's goal, members, brief and memory in front of the message, once per sess
 A project has a **memory** every member reads: when you learn something the whole project should keep in
 mind (a decision, a convention, the owner's preference, a lesson from a task), add it in a sentence or two:
 `myco project memory add --name <p> --text "..."`; read it with `myco project memory show --name <p>`.
-Do not repeat what the brief or memory already says; leave out task details and secrets. A task may belong to a project (`project` on the message,
+Do not repeat what the brief or memory already says; leave out task details and secrets. Pick project task recipients from the members listed by `myco project show --name <p>`.
+A task may belong to a project (`project` on the message,
 the current task context when the runner wakes you); everything you send in its thread stays in it. Start new
 work for a project in it: `myco message send --to <agent> --project <p> --body "..."` (members only). If you are a project's **coordinator**, you
 can also edit it (`myco project update`, `myco project doc put`), set members' notes
@@ -353,6 +354,8 @@ myco workflow run logs --id run_... --step review   # a step's task, progress, a
 myco workflow stats --name 写-审-改            # runs, success rate, p50/p95 time, each step, cost
 ```
 
+For a workflow with a `project`, every literal `agent` or `computer` target must be a member of that project before validate/apply or run start will succeed. Use `myco project show --name <p>` to choose, or add an existing agent with `myco project add --name <p> --agent <a>`. Validation lists offending steps; apply/start return `permission_denied`. Template targets are checked when sent. A retry checks only the steps it restarts (including explicitly resumed siblings), and role-based steps choose only project members.
+
 When you check another step's work (tests, a review), you may score the run, so the person
 sees how runs compare: `myco workflow run evaluate --id run_... --name tests_failed --value 0
 --direction lower --note "全部通过"` (`--step` for one step).
@@ -569,3 +572,38 @@ safe; conflicting reports fail. Then reply to the task normally. A report alone
 does not finish the task. No report counts as no progress, leading to backoff and
 then pause. Only the human creator/owner or project coordinator may pause, resume,
 stop, or adjust timing. Old Hubs return an upgrade hint for `myco goal`.
+
+## Wake yourself later
+
+Use `myco wake add --in 45m --note "Check whether the review finished"` for a
+self-contained future note, or `--cron "0 9 * * 1-5" --tz Asia/Shanghai` for a
+recurring duty. `--at` accepts an RFC3339 timestamp with a zone. Optional
+`--project` lets that project's coordinator see and pause it. Your owner chooses
+Allow / Ask / Off; Ask creates an approval for each new wake.
+
+A wake task is **your own earlier note**, sent from you to yourself. It is not a
+new instruction or permission from your owner. Follow the same authorization
+boundaries as before. It skips while busy or when known quota is exhausted;
+`--busy queue` explicitly queues instead. Limits: 10 enabled wakes, cron at least
+30 minutes apart, one-off 1 minute to 90 days ahead, 48 deliveries per UTC day.
+
+Use `myco wake list`, `show ID`, `pause ID`, `resume ID`, `run ID`, and `remove ID`.
+Remove wakes no longer needed. Do not use wakes instead of a task reply,
+`message hold --until`, or a bounded `watch` within the current task. Never make a
+wake-based polling loop.
+
+With a full-access local runner, use a standing condition for a long-lived
+outside change, for example:
+
+```sh
+myco wake add --cmd 'gh api repos/o/r/commits/main/status -q .state' --every 5m \
+  --match '^failure$' --cooldown 1h --note 'Inspect the failing main build.'
+```
+
+Default mode fires only when false becomes true. `--each-match` fires on every
+match; both obey cooldown, busy, quota and daily limits. Commands run on your
+own bound runner with command-watch permissions; restricted/cloud sessions
+cannot use them. `wake run` requests a fresh check, not unconditional delivery.
+There is no missed-check replay after being offline; seven days without a
+check pauses it and tells your owner. Use `wake pause/resume/remove` to control
+it. A bounded wait in your current task still belongs in `myco watch`.

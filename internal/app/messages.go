@@ -149,7 +149,8 @@ func (s *MessageService) Send(ctx context.Context, sender *domain.Agent, in Send
 }
 
 // send stores a message; asAdmin skips the recipient's allow_from (used only
-// for MachineService.Spawn, sent as AdminSender).
+// for MachineService.Spawn, sent as AdminSender, and explicitly authorized
+// self-wake delivery, which keeps the actual agent sender).
 func (s *MessageService) send(ctx context.Context, sender *domain.Agent, in SendInput, asAdmin bool) (*SendOutput, error) {
 	to, err := domain.ParseAgentName(in.To)
 	if err != nil {
@@ -195,17 +196,6 @@ func (s *MessageService) send(ctx context.Context, sender *domain.Agent, in Send
 		return nil, domain.Errf(domain.CodePermissionDenied, "%s is private to its owner", to).
 			WithSuggestion("only its owner and the owner's own agents can give it tasks; ask them to make it visible to the team")
 	}
-	grant := ""
-	if !asAdmin && !recipient.Accepts(sender.Name) {
-		if grant = s.projectSpawnGrant(ctx, sender, recipient, typ, in.Body); grant == "" {
-			e := domain.Errf(domain.CodePermissionDenied, "agent %s does not accept messages from %s", to, sender.Name).
-				WithSuggestion("ask the hub admin to add %s to %s's allow-from list", sender.Name, to)
-			if recipient.Kind() == domain.KindMachine {
-				e = e.WithSuggestion("as a project's coordinator, see which computers it may start agents on with: myco project machines --name <project>; ask for another with: myco project machine request --project <project> --machine <machine> --reason \"...\"")
-			}
-			return nil, e
-		}
-	}
 	project := ""
 	if in.ThreadID != "" {
 		msgs, err := s.threadOf(ctx, sender.Name, in.ThreadID)
@@ -217,6 +207,25 @@ func (s *MessageService) send(ctx context.Context, sender *domain.Agent, in Send
 		if project, err = s.checkProject(ctx, sender, in.Project); err != nil {
 			return nil, err
 		}
+	}
+	grant := ""
+	// A same-project spawn grant admits a machine that is not a project
+	// member, even when the coordinator is already on its allow list.
+	if !asAdmin && (!recipient.Accepts(sender.Name) || project != "" && typ == domain.TypeTask && recipient.Kind() == domain.KindMachine) {
+		grant = s.projectSpawnGrant(ctx, sender, recipient, typ, in.Body, project)
+	}
+	if typ == domain.TypeTask && grant != "project:"+project {
+		if err := s.checkProjectRecipient(ctx, project, to); err != nil {
+			return nil, err
+		}
+	}
+	if !asAdmin && !recipient.Accepts(sender.Name) && grant == "" {
+		e := domain.Errf(domain.CodePermissionDenied, "agent %s does not accept messages from %s", to, sender.Name).
+			WithSuggestion("ask the hub admin to add %s to %s's allow-from list", sender.Name, to)
+		if recipient.Kind() == domain.KindMachine {
+			e = e.WithSuggestion("as a project's coordinator, see which computers it may start agents on with: myco project machines --name <project>; ask for another with: myco project machine request --project <project> --machine <machine> --reason \"...\"")
+		}
+		return nil, e
 	}
 	m, err := domain.NewMessage(s.ids.New("msg"), sender.Name, to, typ, in.Body, in.ThreadID, "", in.IdempotencyKey, s.clock.Now())
 	if err != nil {
@@ -329,6 +338,31 @@ func (s *MessageService) checkProject(ctx context.Context, sender *domain.Agent,
 		}
 	}
 	return p.Name, nil
+}
+
+// checkProjectRecipient admits new project tasks, not replies or other
+// continuations of existing work. Human console addresses have no agent
+// membership. Callers resolve aliases before applying this boundary.
+func (s *MessageService) checkProjectRecipient(ctx context.Context, project string, to domain.AgentName) error {
+	if project == "" || IsConsoleSender(to) {
+		return nil
+	}
+	if s.projects == nil {
+		return domain.Errf(domain.CodeInvalidArgument, "this hub has no projects")
+	}
+	p, err := s.projects.Get(ctx, project)
+	if err != nil {
+		return err
+	}
+	members, err := s.projects.Members(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(members, func(m *domain.ProjectMember) bool { return m.Agent == to }) {
+		return domain.Errf(domain.CodePermissionDenied, "%s is not a member of project %s", to, p.Name).
+			WithSuggestion("add it first: myco project add --name %s --agent %s; or send outside the project with --thread '' --project ''", p.Name, to)
+	}
+	return nil
 }
 
 // Pull leases up to limit due messages for agent, long-polling up to wait.

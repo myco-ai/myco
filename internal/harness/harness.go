@@ -137,10 +137,20 @@ type QuotaWindow struct {
 }
 
 // ErrForkUnsupported: the harness cannot copy a session.
-var ErrForkUnsupported = errors.New("this agent CLI cannot copy (fork) a session; only Claude Code and Codex can")
+var ErrForkUnsupported = errors.New("this agent CLI or installed version cannot copy (fork) a session")
 
 // Forker marks harnesses that can copy a session (Request.Fork).
 type Forker interface{ CanFork() }
+
+// ForkChecker verifies version-dependent fork support without a model turn.
+// A negative result must never fall back to resuming the source.
+type ForkChecker interface {
+	CheckFork(context.Context, Request) error
+}
+
+// NegotiatedForker reports its capability through fork_support events after
+// initializing the real protocol connection.
+type NegotiatedForker interface{ NegotiatesFork() }
 
 // ProviderAware marks harnesses that apply Request.Provider themselves;
 // for others the runner adds its variables to Request.Env.
@@ -308,6 +318,8 @@ type TemplateSpec struct {
 	// without it every message starts a fresh session).
 	Args       []string `yaml:"args,omitempty" json:"args,omitempty"`
 	ResumeArgs []string `yaml:"resume_args,omitempty" json:"resume_args,omitempty"`
+	// ForkArgs must create a distinct session using {session}, never resume it.
+	ForkArgs []string `yaml:"fork_args,omitempty" json:"fork_args,omitempty"`
 	// ModelArgs are appended when a model is set, e.g. ["--model","{model}"].
 	ModelArgs []string `yaml:"model_args,omitempty" json:"model_args,omitempty"`
 	// AccessArgs maps an access level to extra arguments.

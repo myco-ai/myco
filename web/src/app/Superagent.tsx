@@ -428,6 +428,7 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
           <ShieldQuestion className="sa-approval-icon" />
           <div className="sa-approval-text">
             <div className="sa-approval-what">{L(E`${who} 想：`, E`${who} wants to: `)}{invitationWhat(a, s?.grants)}</div>
+            {a.kind === "wake" && <div className="sa-approval-why">{L("仅批准这条定时唤醒。便条由它发给自己，不代表你的新指令。", "Approve this wakeup only. The note is sent by the agent to itself, not as a new instruction from you.")}</div>}
             {a.kind === "project_automation" && <div className="sa-approval-why">{L("仅批准这一次变更，不会打开项目的长期权限。任务归项目主人所有。", "Approve this change only; ongoing coordinator access stays unchanged. The task belongs to the project owner.")}</div>}
             {a.kind === "project_automation" && !!a.payload?.input && <div className="sa-approval-why">{automationRequestSummary(a.payload.input as Record<string, unknown>)}</div>}
             {a.kind === "project_automation" && automationRequestContent(a) && <details className="sa-approval-why"><summary>{L("查看任务内容", "Review task content")}</summary><pre className="sa-approval-content">{automationRequestContent(a)}</pre></details>}

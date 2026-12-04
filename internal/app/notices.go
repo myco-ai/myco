@@ -41,6 +41,9 @@ type NoticeService struct {
 	pending sync.WaitGroup
 	once    sync.Once
 	pruned  time.Time
+	queueMu sync.Mutex // serializes accepting an event with shutdown
+	closed  bool
+	done    chan struct{}
 }
 
 // NoticeSource turns one of the hub's events into what changes for people.
@@ -87,7 +90,7 @@ func NewNoticeService(repo domain.NoticeRepository, settings domain.SettingRepos
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &NoticeService{repo: repo, settings: settings, wake: wake, ids: ids, clock: clock, log: log, queue: make(chan queued, 4096)}
+	return &NoticeService{repo: repo, settings: settings, wake: wake, ids: ids, clock: clock, log: log, queue: make(chan queued, 4096), done: make(chan struct{})}
 }
 
 // AddSource adds a source of notices.
@@ -109,6 +112,11 @@ func (s *NoticeService) AddSink(k NoticeSink) {
 // wait on notices.
 func (s *NoticeService) Listen(bus *EventBus) {
 	bus.Subscribe(func(ctx context.Context, e domain.Event) {
+		s.queueMu.Lock()
+		defer s.queueMu.Unlock()
+		if s.closed {
+			return
+		}
 		s.once.Do(func() { go s.loop() })
 		s.pending.Add(1)
 		select {
@@ -123,7 +131,21 @@ func (s *NoticeService) Listen(bus *EventBus) {
 // Drain waits until every event published so far is handled (tests).
 func (s *NoticeService) Drain() { s.pending.Wait() }
 
+// Close stops accepting events and waits for accepted work to release its
+// repository handles. It is safe to call concurrently or before the first event.
+func (s *NoticeService) Close() {
+	s.queueMu.Lock()
+	if !s.closed {
+		s.closed = true
+		s.once.Do(func() { go s.loop() })
+		close(s.queue)
+	}
+	s.queueMu.Unlock()
+	<-s.done
+}
+
 func (s *NoticeService) loop() {
+	defer close(s.done)
 	for q := range s.queue {
 		s.Handle(q.ctx, q.e)
 		s.pending.Done()

@@ -13,6 +13,9 @@ import (
 	"github.com/myco-ai/myco/internal/domain"
 )
 
+// Fresh databases start with the current columns. Keep the additive migrations
+// below for existing databases; replaying every ALTER on an empty database
+// repeatedly reparses the entire schema, especially costly under the race detector.
 const schema = `
 -- Account quota snapshots are scoped to the agent owner and authenticated machine.
 CREATE TABLE IF NOT EXISTS account_quotas (
@@ -21,6 +24,8 @@ CREATE TABLE IF NOT EXISTS account_quotas (
  provider TEXT NOT NULL,
  profile TEXT NOT NULL,
  snapshot TEXT NOT NULL,
+  reported_by TEXT NOT NULL DEFAULT '',
+  reported_at_ns INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(owner,machine,provider,profile)
 );
 
@@ -33,7 +38,30 @@ CREATE TABLE IF NOT EXISTS agents (
   allow_from   TEXT NOT NULL DEFAULT '[]',
   token_hash   TEXT NOT NULL UNIQUE,
   created_at   INTEGER NOT NULL,
-  last_seen_at INTEGER NOT NULL DEFAULT 0
+  last_seen_at INTEGER NOT NULL DEFAULT 0,
+  harness TEXT NOT NULL DEFAULT '',
+  session_id TEXT NOT NULL DEFAULT '',
+  environment TEXT NOT NULL DEFAULT '',
+  workdir TEXT NOT NULL DEFAULT '',
+  delivery_url TEXT NOT NULL DEFAULT '',
+  delivery_secret TEXT NOT NULL DEFAULT '',
+  delivery_params TEXT NOT NULL DEFAULT '{}',
+  enrolled_by TEXT NOT NULL DEFAULT '',
+  labels TEXT NOT NULL DEFAULT '[]',
+  display_name TEXT NOT NULL DEFAULT '',
+  status_text TEXT NOT NULL DEFAULT '',
+  status_at INTEGER NOT NULL DEFAULT 0,
+  skills TEXT NOT NULL DEFAULT '[]',
+  visibility TEXT NOT NULL DEFAULT '',
+  coordinator INTEGER NOT NULL DEFAULT 0,
+  machine_id TEXT NOT NULL DEFAULT '',
+  runtime TEXT NOT NULL DEFAULT '{}',
+  owner TEXT NOT NULL DEFAULT '',
+  avatar TEXT NOT NULL DEFAULT '',
+  avatar_type TEXT NOT NULL DEFAULT '',
+  avatar_data BLOB,
+  run_settings TEXT NOT NULL DEFAULT '{}',
+  invited_by TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS agent_resumes (
   agent         TEXT PRIMARY KEY,
@@ -91,7 +119,28 @@ CREATE TABLE IF NOT EXISTS messages (
   error           TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   created_at      INTEGER NOT NULL,
-  updated_at      INTEGER NOT NULL
+  updated_at      INTEGER NOT NULL,
+  broadcast_id TEXT NOT NULL DEFAULT '',
+  attachments TEXT NOT NULL DEFAULT '[]',
+  from_owner TEXT NOT NULL DEFAULT '',
+  project TEXT NOT NULL DEFAULT '',
+  ask INTEGER NOT NULL DEFAULT 0,
+  asking TEXT NOT NULL DEFAULT '',
+  answers TEXT NOT NULL DEFAULT '',
+  hold_until TEXT NOT NULL DEFAULT '',
+  hold_wake TEXT NOT NULL DEFAULT '',
+  hold_recovered INTEGER NOT NULL DEFAULT 0,
+  suggest TEXT NOT NULL DEFAULT '',
+  active_at INTEGER NOT NULL DEFAULT 0,
+  first_acked_at INTEGER NOT NULL DEFAULT -1,
+  automation TEXT NOT NULL DEFAULT '',
+  workflow TEXT NOT NULL DEFAULT '',
+  result TEXT NOT NULL DEFAULT '',
+  granted_by TEXT NOT NULL DEFAULT '',
+  parent_id TEXT NOT NULL DEFAULT '',
+  reassign_note TEXT NOT NULL DEFAULT '',
+  ever_delivered INTEGER NOT NULL DEFAULT 0,
+  task_sender_member TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_messages_inbox  ON messages(to_agent, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at);
@@ -108,7 +157,14 @@ CREATE TABLE IF NOT EXISTS enrollments (
   uses          INTEGER NOT NULL DEFAULT 0,
   expires_at    INTEGER NOT NULL DEFAULT 0,
   revoked_at    INTEGER NOT NULL DEFAULT 0,
-  created_at    INTEGER NOT NULL
+  created_at    INTEGER NOT NULL,
+  labels TEXT NOT NULL DEFAULT '[]',
+  kind TEXT NOT NULL DEFAULT '',
+  parent_id TEXT NOT NULL DEFAULT '',
+  machine TEXT NOT NULL DEFAULT '',
+  owner TEXT NOT NULL DEFAULT '',
+  superagent INTEGER NOT NULL DEFAULT 0,
+  invitation_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS files (
   id           TEXT PRIMARY KEY,
@@ -143,7 +199,23 @@ CREATE TABLE IF NOT EXISTS automations (
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   next_run_at  INTEGER NOT NULL DEFAULT 0,
-  last_task    TEXT NOT NULL DEFAULT ''
+  last_task    TEXT NOT NULL DEFAULT '',
+  cond_cmd TEXT NOT NULL DEFAULT '',
+  cond_match TEXT NOT NULL DEFAULT '',
+  cond_every_sec INTEGER NOT NULL DEFAULT 0,
+  cond_mode TEXT NOT NULL DEFAULT '',
+  cooldown_sec INTEGER NOT NULL DEFAULT 0,
+  last_fired_at INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT '',
+  project_scoped INTEGER NOT NULL DEFAULT 0,
+  starts_at INTEGER NOT NULL DEFAULT 0,
+  ends_at INTEGER NOT NULL DEFAULT 0,
+  once_only INTEGER NOT NULL DEFAULT 0,
+  disabled_reason TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  approved_by TEXT NOT NULL DEFAULT '',
+  workflow TEXT NOT NULL DEFAULT '',
+  inputs TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_automations_due ON automations(next_run_at) WHERE enabled = 1 AND next_run_at > 0;
 CREATE TABLE IF NOT EXISTS automation_runs (
@@ -153,7 +225,9 @@ CREATE TABLE IF NOT EXISTS automation_runs (
   run_trigger   TEXT NOT NULL,
   outcome       TEXT NOT NULL,
   message_id    TEXT NOT NULL DEFAULT '',
-  error         TEXT NOT NULL DEFAULT ''
+  error         TEXT NOT NULL DEFAULT '',
+  request TEXT NOT NULL DEFAULT '',
+  workflow_run TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_automation_runs ON automation_runs(automation_id, at DESC);
 CREATE TABLE IF NOT EXISTS workflows (
@@ -215,7 +289,12 @@ CREATE TABLE IF NOT EXISTS run_steps (
   bounced    INTEGER NOT NULL DEFAULT 0,
   started_at INTEGER NOT NULL,
   ended_at   INTEGER NOT NULL DEFAULT 0,
-  due_at     INTEGER NOT NULL DEFAULT 0
+  due_at     INTEGER NOT NULL DEFAULT 0,
+  cancel_reason TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL DEFAULT '',
+  bounces INTEGER NOT NULL DEFAULT 0,
+  tasks TEXT NOT NULL DEFAULT '',
+  usage TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_run_steps ON run_steps(run_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_run_steps_message ON run_steps(message_id) WHERE message_id != '';
@@ -249,7 +328,9 @@ CREATE TABLE IF NOT EXISTS approvals (
   result_body  TEXT NOT NULL DEFAULT '',
   decided_by   TEXT NOT NULL DEFAULT '',
   created_at   INTEGER NOT NULL,
-  decided_at   INTEGER NOT NULL DEFAULT 0
+  decided_at   INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_approvals_owner ON approvals(owner, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_approvals_agent ON approvals(agent, created_at DESC);
@@ -282,7 +363,8 @@ CREATE TABLE IF NOT EXISTS machines (
   arch             TEXT NOT NULL DEFAULT '',
   myco_version     TEXT NOT NULL DEFAULT '',
   created_at       INTEGER NOT NULL,
-  last_seen_at     INTEGER NOT NULL DEFAULT 0
+  last_seen_at     INTEGER NOT NULL DEFAULT 0,
+  owner TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS console_tokens (
   id           TEXT PRIMARY KEY,
@@ -290,7 +372,8 @@ CREATE TABLE IF NOT EXISTS console_tokens (
   token_hash   TEXT NOT NULL UNIQUE,
   created_at   INTEGER NOT NULL,
   last_used_at INTEGER NOT NULL DEFAULT 0,
-  revoked_at   INTEGER NOT NULL DEFAULT 0
+  revoked_at   INTEGER NOT NULL DEFAULT 0,
+  member_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS console_pairings (
   id         TEXT PRIMARY KEY,
@@ -343,7 +426,13 @@ CREATE TABLE IF NOT EXISTS projects (
   owner      TEXT NOT NULL DEFAULT '',
   archived   INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  files_max INTEGER NOT NULL DEFAULT 0,
+  bytes_max INTEGER NOT NULL DEFAULT 0,
+  coordinator_automations INTEGER NOT NULL DEFAULT 0,
+  coordinator_invites INTEGER NOT NULL DEFAULT 0,
+  machines TEXT NOT NULL DEFAULT '[]',
+  member_groups TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS project_members (
   project  TEXT NOT NULL,
@@ -352,6 +441,7 @@ CREATE TABLE IF NOT EXISTS project_members (
   note     TEXT NOT NULL DEFAULT '',
   added_by TEXT NOT NULL DEFAULT '',
   added_at INTEGER NOT NULL,
+  group_name TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (project, agent)
 );
 CREATE INDEX IF NOT EXISTS idx_project_members_agent ON project_members(agent);
@@ -385,7 +475,11 @@ CREATE TABLE IF NOT EXISTS pages (
   live       INTEGER NOT NULL DEFAULT 0,
   port       INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  template TEXT NOT NULL DEFAULT '',
+  template_version TEXT NOT NULL DEFAULT '',
+  manifest TEXT NOT NULL DEFAULT '',
+  editors TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS page_versions (
   page    TEXT NOT NULL,
@@ -457,6 +551,7 @@ CREATE TABLE IF NOT EXISTS template_versions (
   guide    TEXT NOT NULL DEFAULT '',
   by_name  TEXT NOT NULL DEFAULT '',
   at       INTEGER NOT NULL,
+  icon TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (template, version)
 );
 CREATE TABLE IF NOT EXISTS notices (
@@ -496,7 +591,19 @@ func open(path string, t *Timing) (*sql.DB, error) {
 	// A single writer connection serializes transactions and keeps
 	// ":memory:" databases shared across the pool.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + agentForkSchema + usageSchema + projectInvitationSchema + pageAttachmentSchema + watchSchema + goalSchema + modelProviderSchema + connectSchema); err != nil {
+	// Create the initial tables and indexes in one transaction, so SQLite does
+	// not repeatedly commit and reload the growing schema between statements.
+	tx, err := db.Begin()
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	if _, err = tx.Exec(schema + agentForkSchema + usageSchema + projectInvitationSchema + pageAttachmentSchema + watchSchema + goalSchema + modelProviderSchema + connectSchema); err != nil {
+		tx.Rollback()
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -562,12 +669,15 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		"automation_runs": {{"request", "TEXT NOT NULL DEFAULT ''"},
 			// The workflow run a workflow automation started (v0.21).
 			{"workflow_run", "TEXT NOT NULL DEFAULT ''"}},
-		// A run step's input (JSON; v0.21).
-		"run_steps": {{"payload", "TEXT NOT NULL DEFAULT ''"},
+		// Persist cancellation provenance without inferring it for old attempts.
+		"run_steps": {{"cancel_reason", "TEXT NOT NULL DEFAULT ''"},
+			// A run step's input (JSON; v0.21).
+			{"payload", "TEXT NOT NULL DEFAULT ''"},
 			// Send-backs, the tasks sent, and what they cost (v0.21.1).
 			{"bounces", "INTEGER NOT NULL DEFAULT 0"}, {"tasks", "TEXT NOT NULL DEFAULT ''"}, {"usage", "TEXT NOT NULL DEFAULT ''"}},
 		// A workflow an automation starts, and the run's inputs (v0.21).
-		"automations": {{"project_scoped", "INTEGER NOT NULL DEFAULT 0"}, {"starts_at", "INTEGER NOT NULL DEFAULT 0"}, {"ends_at", "INTEGER NOT NULL DEFAULT 0"}, {"once_only", "INTEGER NOT NULL DEFAULT 0"}, {"disabled_reason", "TEXT NOT NULL DEFAULT ''"}, {"created_by", "TEXT NOT NULL DEFAULT ''"}, {"approved_by", "TEXT NOT NULL DEFAULT ''"}, {"workflow", "TEXT NOT NULL DEFAULT ''"}, {"inputs", "TEXT NOT NULL DEFAULT ''"}},
+		"watches":     {{"standing", "INTEGER NOT NULL DEFAULT 0"}, {"automation_id", "TEXT NOT NULL DEFAULT ''"}},
+		"automations": {{"cond_cmd", "TEXT NOT NULL DEFAULT ''"}, {"cond_match", "TEXT NOT NULL DEFAULT ''"}, {"cond_every_sec", "INTEGER NOT NULL DEFAULT 0"}, {"cond_mode", "TEXT NOT NULL DEFAULT ''"}, {"cooldown_sec", "INTEGER NOT NULL DEFAULT 0"}, {"last_fired_at", "INTEGER NOT NULL DEFAULT 0"}, {"kind", "TEXT NOT NULL DEFAULT ''"}, {"project_scoped", "INTEGER NOT NULL DEFAULT 0"}, {"starts_at", "INTEGER NOT NULL DEFAULT 0"}, {"ends_at", "INTEGER NOT NULL DEFAULT 0"}, {"once_only", "INTEGER NOT NULL DEFAULT 0"}, {"disabled_reason", "TEXT NOT NULL DEFAULT ''"}, {"created_by", "TEXT NOT NULL DEFAULT ''"}, {"approved_by", "TEXT NOT NULL DEFAULT ''"}, {"workflow", "TEXT NOT NULL DEFAULT ''"}, {"inputs", "TEXT NOT NULL DEFAULT ''"}},
 	} {
 		if err := addColumns(db, table, cols); err != nil {
 			db.Close()

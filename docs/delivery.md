@@ -51,6 +51,71 @@ final environment, provider, MCP and permissions are known. Preparation keeps
 the same process owner and complete myco context as the run, finishes before
 `request_ready`, and leaves startup/fallback errors to the normal run path.
 
+## Copying a conversation
+
+This is the App/native `SpawnRequest.fork_from` path; managed batch copies
+and external-session import retain their separate eligibility rules.
+
+The App's **Fork a copy** action uses the same availability rule in the
+conversation-list menu, profile inspector and busy-conversation banner. An
+unavailable copy remains visible with its reason: inbox/cloud-only sessions,
+terminals, missing history or folder, an unknown/offline computer, lack of
+permission, or a CLI version that cannot fork. The computer still enforces its
+own spawn allowlist, directories and maximum access.
+
+Claude Code and Codex keep their native fork paths. Pi uses its native
+`--fork <session>` when the installed version advertises that flag. ACP presets
+(Gemini, Qwen, OpenCode, Kimi, Kiro, Cursor, CodeBuddy, Antigravity, Qoder,
+goose, Copilot, Auggie, Kilo, Cline, Grok and AtomCode) use `session/fork` only
+when their actual `initialize` response advertises
+`agentCapabilities.sessionCapabilities.fork`. A resume capability or an
+interactive `/fork` command alone does not establish headless ACP support.
+Kiro still uses the V2 engine configured by its preset; this does not switch
+engines to obtain a capability.
+
+The runner reports `fork`, `fork_pending` or `fork_unsupported` through the
+existing `runtime.features` list. ACP support is learned on the session's next
+run. Update myco on the computer, then run a session once to discover it; old
+Claude/Codex runners remain compatible. The machine performs its own
+capability preflight before enrolling a copy. A refused fork, missing fork ID
+or returned source ID fails without prompting the source or creating an empty
+replacement. The first real task makes the native copy and saves its distinct
+ID; later tasks resume that copy. Generic configured `acp`/`template` profiles
+can implement the protocol or explicit `fork_args`, but the App cannot recreate
+an arbitrary profile's launch configuration, so its copy action stays disabled.
+
+The protocol's [fork capability](https://docs.rs/agent-client-protocol-schema/latest/agent_client_protocol_schema/v1/struct.SessionCapabilities.html)
+and Pi's [native CLI fork](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md)
+are version-dependent. OpenCode 1.19.6 and Qoder 1.1.104 advertise the ACP fork
+capability; Pi 1.7.0 advertises its native flag. For example, Kimi 0.14.2,
+Qwen 0.29.2, Antigravity 1.5.20 and the
+Cursor ACP version tested during this change did not advertise fork support;
+upgrading a CLI may change its negotiated capability.
+
+Copy availability by built-in adapter (the installed version is authoritative):
+
+| Adapter | Copy path and limits |
+|---|---|
+| Claude Code, Codex | Existing native session fork. |
+| Pi | Native `--fork`; installed help must advertise the exact flag. Pi 1.7.0 copied a neutral history without modifying the source. |
+| OpenCode | Negotiated ACP fork. OpenCode 1.19.6 created a distinct copy and still loaded the original. |
+| Qoder | Negotiated ACP fork; Qoder 1.1.104 advertised it in a real initialization. |
+| Kimi | Negotiated ACP fork on versions that expose it. Kimi 0.14.2 did not. |
+| Antigravity, Cursor | Negotiated ACP fork only; the tested installations did not expose it (Antigravity 1.5.20). Their installed help offered resume, not a native copy flag. |
+| Qwen, CodeBuddy | Negotiated ACP fork only. Qwen 0.29.2 and CodeBuddy 2.188.1 did not expose it; their native/interactive copy APIs do not establish ACP support. |
+| Kiro, Gemini, goose, Copilot, Auggie, Kilo, Cline, Grok, AtomCode | The same negotiated ACP fork path; no local CLI was available to confirm a particular version. Kiro retains its V2 engine. |
+| Generic ACP / custom template | Runtime protocol support or explicit `fork_args` is possible, but App spawning cannot reconstruct arbitrary custom startup configuration. |
+| Cloud/inbox-only, shell, exec, machine | No managed local conversation to duplicate. |
+
+Native session-copy references: [Qoder CLI](https://docs.qoder.com/cli/cli-reference),
+[Kimi ACP](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html),
+[Qwen session branching](https://qwenlm.github.io/qwen-code-docs/en/users/features/commands/)
+and [CodeBuddy SDK fork options](https://www.codebuddy.ai/docs/cli/sdk-typescript).
+Native, interactive and ACP interfaces are separate contracts: myco never sends
+unadvertised fork RPCs or rewrites a CLI's private session files to simulate one.
+
+
+
 ## Delivery modes (`--delivery`)
 
 | Mode | How the Hub wakes it | How the agent replies | Good for |
@@ -115,7 +180,7 @@ After a session gets a task with `myco inbox pull`, it runs `myco message ack --
     - Nudge: sends it a follow-up asking how the task is going.
   - On the agent's side: `myco inbox pull` lists the tasks it acked that are not yet closed (`open`), reminding it to reply or `done`.
   - On the runner's side: when a result cannot be sent back to the Hub, it keeps the result and tries again every 2 minutes, instead of only logging it.
-- The "Receives" row in the App's node details shows which way is in use (`agents[].receiving` in `/v1/overview`, `session` or `runner`; `session_in_use` means it was in use recently). These states live only in the Hub's memory; after a Hub restart, the next pull or wait sets them up again.
+- The "Receives" row in the App's node details shows which way is in use (`agents[].receiving` in `/v1/overview`, `session` or `runner`; `session_in_use` means it was in use recently). For a session, `inbox_wait` says whether it has `inbox wait` open right now (`open`: a message reaches it at once; `closed`, with `inbox_wait_at`: it is doing something else and reads its inbox when it waits again); a task of yours it has not opened says so in the chat. These states live only in the Hub's memory; after a Hub restart, the next pull or wait sets them up again.
 
 ## Waking "a specific cloud session": what testing showed (2026-11)
 
@@ -360,51 +425,52 @@ automatic account switch, credit purchase, or quota-based scheduling is performe
 ### Claude Code prepared transports
 
 The local Claude Code harness prepares a streaming-input process while the
-runner builds the prompt. Run reuses that prepared process and reads the current
-turn through its `result`. A successful process can stay alive for the next
-message in the **same myco thread, Claude session and agent**, for up to two
-minutes idle. Stopping the runner closes these transports and their private
-settings files. Forks and profiles with extra CLI arguments use the one-shot path.
+runner builds the prompt. Only Prepare-to-Run handoff for the **same task** is
+cached. The complete immutable environment, including all real `MYCO_*` task
+IDs, remains in the launch key. The private settings file also pins these IDs
+and clears `MYCO_RUN_CONTEXT` and `MYCO_RUN_CONTEXT_BINDING`, without dropping
+provider overrides. A later message always starts a fresh process, even in the
+same thread and saved Claude session. Forks and profiles with extra CLI arguments
+use the one-shot path.
 
-Before retaining a process, myco probes `apply_flag_settings` and `mcp_status`
-through the control protocol, rather than inferring support from a version
-string. Before the next message, it applies that task's real `MYCO_MESSAGE_ID`,
-`MYCO_THREAD_ID`, `MYCO_FROM`, `MYCO_MESSAGE_TYPE` and `MYCO_PROJECT`, with
-`MYCO_RUN_CONTEXT` and `MYCO_RUN_CONTEXT_BINDING` empty. The control response
-must succeed before user input is sent. Already running Bash children retain
-the values from the task that launched them; they do not resolve later task IDs.
+A successful invocation sends EOF and reaps its CLI before returning; failed,
+steered and cancelled invocations also retire it. An unused preparation expires
+after two minutes. Each harness/runner retains at most **one idle preparation**;
+a newer one evicts the older idle process without interrupting an active lease.
+Stopping the runner closes all its transports and private settings files.
+Output pipes are closed after a bounded grace on root exit or shutdown, so an
+escaped descendant holding a descriptor cannot prevent reaping the CLI.
 
-MCP uses the cold path: explicit MCP overlays or MCP-tool access prevent
-retention, as do servers reported by the CLI's own `mcp_status`. Missing or
-malformed status responses also prevent retention. Existing MCP processes are
-never assumed to inherit an updated task environment. Changes to any other
-effective environment value, thread, agent/process owner, executable identity,
-provider/token, model, effort, permissions, additional directories or settings
-reap the old process before launching a replacement.
+Cross-message reuse is disabled because Claude can start autonomous turns when
+background jobs, agents or scheduled work finish. Discarding output between
+messages does not establish idleness, and an environment-update ACK may arrive
+while such a turn is still running. Switching its task IDs can misroute its tools
+and result. No `apply_flag_settings` ACK is used as an environment capability
+proof, and no live process environment is changed for another task. Restoring
+this optimization requires an effective-environment probe **and** an atomic
+idle/ownership handoff that excludes autonomous work; checking UUIDs alone does
+not protect an environment switch.
 
-A rejected or timed-out environment update reaps the candidate and starts cold
-for that message. This fallback is only allowed before user input is sent;
-a dispatched prompt is never replayed. Cancellation, steering and any failed
-turn retire the process. Output pipes are closed after a bounded grace on root
-exit or shutdown, so an escaped background descendant holding a descriptor
-cannot prevent reaping. Pre-dispatch and between-turn output is discarded and
-cannot supply a later turn's model events, text or silent-start activity.
+Unsolicited output before user dispatch taints a preparation and selects a cold
+fallback before sending the prompt. Each stream-json user line carries a fresh
+UUID; a result identifying a different user UUID is rejected without replay or
+usage attribution. Older CLIs that omit result correlation fields remain on the
+single-task process path. Once a user line is written, errors never trigger an
+automatic replay. An autonomous turn from a completed task cannot supply the
+next task's events or result because that process is already reaped.
 
-The `claude_process_reused` timing stage can record either Prepare-to-Run
-handoff or reuse for the next message. `process_started` records only actual
-launches, including preparation. `session_announced` is CLI metadata, not proof
-of a model response. `first_model_event` and `first_text` measure that response
-separately. Latency comparisons must use successful real runner turns, with
-normal model output; authentication errors are not successful samples.
+The `claude_process_reused` timing stage records same-task Prepare-to-Run
+handoff only. `process_started` records actual launches, including preparation.
+`session_announced` is CLI metadata, not a model response; `first_model_event`
+and `first_text` measure the response separately.
 
-Result `usage` is per-turn and is reported without subtraction. USD cost is a
-cumulative CLI estimate: myco reports the difference from the previous result.
-For a cold resume it uses the session's explicit persisted `cost-state`
-checkpoint when available. Without a trustworthy checkpoint, USD is unreported
-for the first result (tokens are still reported); that result establishes the
-baseline for later turns. A missing or decreasing cumulative value is never
-charged as the whole historical conversation. This applies to one-shot
-fallbacks too. See the [SDK cost scopes](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-costs-in-streaming-input-mode).
+Result `usage` tokens are reported without subtraction. For USD, a cold resume
+uses the matching session's explicit persisted `cost-state` checkpoint when
+available. Without a trustworthy checkpoint, the first USD estimate is omitted
+while tokens are retained; historical totals are never charged to the new task.
+Graceful EOF gives the CLI a chance to write its checkpoint. A forced kill may
+still lose cost history; it is not evidence of zero spend. See the
+[SDK cost scopes](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-costs-in-streaming-input-mode).
 
 ## Task context and process reuse
 
@@ -417,7 +483,7 @@ Codex app-server can retain its transport across tasks on macOS and Linux at
 **full** and **workspace** access: macOS with verified CLI versions 0.166.0
 and 0.173.0, and Linux with 0.167.0 and 0.173.0. Forks and other versions,
 platforms and access levels keep the cold path. ACP remains cold across tasks.
-Claude's same-thread reuse with per-turn environment updates is described above.
+Claude's same-task preparation and cold message boundary are described above.
 Prepare can still initialize a cold process while the runner builds the prompt.
 
 For native reuse, the app-server root carries no per-message routing variables.

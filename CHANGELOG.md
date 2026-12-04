@@ -4,35 +4,103 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.2
+## v0.24.8
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Runner: ` Bound prepared transport lifetime and unblock inherited pipes ` (047f7a73)
-- App: ` Show active startup phases in conversations ` (5baa3f45)
-- Runner: ` Account for streamed turn costs and update CLI fixtures ` (bf811af8)
-- Runner, Hub: ` Report bounded startup phases through harness traces ` (b2af8b28)
-- Runner: ` Acquire session transports with the serialized configuration ` (9b70ab64)
-- Runner: ` Reuse headless session processes and prepare transports ` (bad50502)
-- Runner: ` Request reasoning summaries and measure first visible output ` (f3504381)
-- Runner: ` Reuse isolated ACP connections and loaded sessions ` (567e1832)
-- App: ` Handoff cards: a note says where it got to, not "备注" ` (20bada93)
-- App: ` Keep what you send an agent out of its conversation with another agent ` (4f51a4b6)
+- App: ` Manage conversation wakeups from the header ` (13450ecc)
+- Hub: ` Avoid replaying SQLite column migrations for fresh databases ` (86658288)
+- App, CLI: ` Use readable wake intervals and condition-specific dialog copy ` (a01b2a59)
+- App, CLI, Hub: ` Add standing command conditions to agent self wakeups ` (0d95bfb6)
+- App: ` Keep wake lists compact and isolate UI smoke fixtures ` (b42bb5f0)
+- App, CLI, Hub: ` Add self wakeups with schedules, owner policy and conversation controls ` (59d4c91a)
+- Hub: ` Preflight workflow project recipients before saving and starting ` (316741df)
+- Hub: ` Restrict project task recipients to project members ` (15cac7c4)
+- App, Hub: ` Choose dictation recognition explicitly and separate its key ` (5d8a2d32)
+- App: ` Use streaming speech recognition for Mac dictation ` (b58e88de)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 任务执行器：` Bound prepared transport lifetime and unblock inherited pipes ` (047f7a73)
-- 桌面应用：` Show active startup phases in conversations ` (5baa3f45)
-- 任务执行器：` Account for streamed turn costs and update CLI fixtures ` (bf811af8)
-- 任务执行器、Hub：` Report bounded startup phases through harness traces ` (b2af8b28)
-- 任务执行器：` Acquire session transports with the serialized configuration ` (9b70ab64)
-- 任务执行器：` Reuse headless session processes and prepare transports ` (bad50502)
-- 任务执行器：` Request reasoning summaries and measure first visible output ` (f3504381)
-- 任务执行器：` Reuse isolated ACP connections and loaded sessions ` (567e1832)
-- 桌面应用：` Handoff cards: a note says where it got to, not "备注" ` (20bada93)
-- 桌面应用：` Keep what you send an agent out of its conversation with another agent ` (4f51a4b6)
+- 桌面应用：` Manage conversation wakeups from the header ` (13450ecc)
+- Hub：` Avoid replaying SQLite column migrations for fresh databases ` (86658288)
+- 桌面应用、命令行：` Use readable wake intervals and condition-specific dialog copy ` (a01b2a59)
+- 桌面应用、命令行、Hub：` Add standing command conditions to agent self wakeups ` (0d95bfb6)
+- 桌面应用：` Keep wake lists compact and isolate UI smoke fixtures ` (b42bb5f0)
+- 桌面应用、命令行、Hub：` Add self wakeups with schedules, owner policy and conversation controls ` (59d4c91a)
+- Hub：` Preflight workflow project recipients before saving and starting ` (316741df)
+- Hub：` Restrict project task recipients to project members ` (15cac7c4)
+- 桌面应用、Hub：` Choose dictation recognition explicitly and separate its key ` (5d8a2d32)
+- 桌面应用：` Use streaming speech recognition for Mac dictation ` (b58e88de)
 
-https://github.com/myco-ai/myco/compare/fb72fbac4d0f5e8488781c5772ac4d3ffc2e04a8...047f7a73f1b57b12151465c020ad6055c2cea752
+https://github.com/myco-ai/myco/compare/8dbecb98f24b31b05acb0fa70693b3079767096a...13450eccfa17dcfef6fd022ef8e035b1ea5a0d7d
+
+## v0.24.7
+
+
+- App: type `/` and a keyword in a regular chat box to find available commands. Use arrow keys to choose, Enter or Tab to run, or Esc to keep the text. If nothing matches, Enter sends the text normally.
+- App: a long status in the working line stays within the chat, shortens with an ellipsis, and shows the full status on hover.
+
+**中文**
+
+- 桌面应用：在普通聊天输入框输入 `/` 和关键词，可查找当前可用的命令。方向键选择，Enter 或 Tab 执行；Esc 保留输入。没有匹配项时，Enter 照常发送文字。
+- 桌面应用：聊天底部的工作状态过长时，会在聊天宽度内以省略号截短；悬停可查看完整状态。
+
+## v0.24.6
+
+
+- Hub: retrying a workflow branch preserves unresolved failures from other branches that reach the same handler, so the run does not incorrectly finish as successful.
+- Hub: when explicitly resuming steps cancelled at the end of a workflow run, the latest attempt is chosen by attempt number even if recorded timestamps are out of order.
+- App: session-copy controls explain when copying is unavailable. For connections other than Claude and Codex, availability follows reported CLI support; copying also requires an established session and a computer that can start one.
+
+**中文**
+
+- Hub：重试工作流分支时，会保留到达同一处理步骤的其他分支尚未解决的失败，避免将运行误判为成功。
+- Hub：显式恢复工作流结束时被取消的步骤时，即使记录时间乱序，也会按尝试次数选取最新一次。
+- 桌面应用：会话复制不可用时会说明原因。除 Claude 和 Codex 外，入口依据 CLI 报告的支持状态判断；复制还需要已有会话和能够启动新会话的电脑。
+
+## v0.24.5
+
+
+- App: new-conversation choices shrink in a narrow composer. At widths up to 600 px, computer and folder names hide; at up to 440 px, the model name also hides when that choice is available. Values remain available on hover.
+- App: new conversations offer model and effort choices where available, plus access up to the selected computer’s limit. The composer stays in place while the agent and first message are created; if the attempt fails before a message is sent, your text returns.
+- CLI and Hub: when retrying a finished workflow on a supporting Hub, `--resume-cancelled` can also restart other steps the engine cancelled when the run ended. Manually cancelled steps and steps with an unknown cancellation reason are skipped; older Hubs warn and perform only the regular branch retry.
+
+**中文**
+
+- 桌面应用：新会话输入框变窄时，选项会收缩。宽度不超过 600 像素时隐藏电脑和文件夹名称；不超过 440 像素时，若提供模型选项，也隐藏模型名称。悬停仍可查看所选内容。
+- 桌面应用：新建会话时，可在提供相应选项的情况下选择模型和推理强度，并选择不超过所选电脑上限的权限。创建 Agent 和发送首条消息期间，输入框保持原位；若消息发出前失败，已输入的文字会恢复。
+- 命令行与 Hub：在支持此功能的 Hub 上重试已结束的工作流时，`--resume-cancelled` 还可重新启动因运行结束而被引擎取消的其他步骤。人工取消或取消原因未知的步骤会跳过；旧版 Hub 会提示警告，并只执行普通分支重试。
+
+## v0.24.4
+
+
+- App and Hub: for a task you sent that is still awaiting pickup, chat can show whether the agent’s inbox session is waiting for messages or when its last wait ended; queue and active-work notices take priority. Sidebar project and computer rows start dragging after a 6 px move, and a mouse move with no button held or window blur cancels the drag without reordering.
+
+**中文**
+
+- 桌面应用与 Hub：你发送的任务尚待接手时，聊天界面可显示 Agent 的收件箱会话是否正在等消息，或上次等待何时结束；排队和正在处理的提示优先。侧边栏的项目与电脑条目移动 6 像素后才开始拖拽；鼠标未按键时继续移动或窗口失焦会取消拖拽，不改变顺序。
+
+## v0.24.3
+
+
+- Runner: eligible Codex tasks can reuse an app-server process when native reuse is enabled, the macOS or Linux CLI version and absolute launcher qualify, access is workspace or full, and launch settings match. Each turn receives its current task routing values; forks and restricted shell policies keep task-specific launch environments.
+
+**中文**
+
+- 任务执行器：启用原生复用后，若 macOS 或 Linux 上的 Codex CLI 版本与绝对路径启动程序符合条件、权限为工作区或完全访问且启动设置一致，符合条件的任务可复用 app-server 进程。每轮会取得当前任务的路由值；分叉和受限 shell 策略仍使用任务专属的启动环境。
+
+## v0.24.2
+
+
+- App: an acknowledged task can show its current startup stage in chat. The stage clears when run content arrives, and queue information takes priority.
+- App: agent handoff cards show whether a note is queued, delivered, or replied to; task cards keep their work status.
+- App: a message you are sending to an agent no longer appears in the read-only conversation between that agent and another agent.
+
+**中文**
+
+- 桌面应用：已接手的任务可在聊天中显示当前启动阶段。运行内容出现后，阶段提示会消失；排队信息优先显示。
+- 桌面应用：Agent 交接卡片会显示备注是排队中、已送达还是已回复；任务卡片仍显示工作状态。
+- 桌面应用：你正在发给某个 Agent 的消息，不再出现在该 Agent 与另一位 Agent 的只读会话中。
 
 ## v0.24.1
 

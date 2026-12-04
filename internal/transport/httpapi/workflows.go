@@ -96,7 +96,7 @@ func workflowDTO(o *app.WorkflowOut, withDef bool) api.Workflow {
 }
 
 func runDTO(r *domain.WorkflowRun, d *app.RunDetail) api.WorkflowRun {
-	out := api.WorkflowRun{ID: r.ID, WorkflowID: r.WorkflowID, Name: r.Name, Version: r.Version, Project: r.Project, Status: r.Status,
+	out := api.WorkflowRun{ResumeCancelledSupported: true, ID: r.ID, WorkflowID: r.WorkflowID, Name: r.Name, Version: r.Version, Project: r.Project, Status: r.Status,
 		Inputs: r.Inputs, Owner: r.Owner, By: r.By, Trigger: r.Trigger, Error: r.Error, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		EndedAt: timePtr(r.EndedAt)}
 	end := r.EndedAt
@@ -135,7 +135,7 @@ func runDTO(r *domain.WorkflowRun, d *app.RunDetail) api.WorkflowRun {
 }
 
 func runStepDTO(st *domain.RunStep, def *domain.StepDef) api.RunStep {
-	out := api.RunStep{ID: st.ID, Step: st.StepID, Kind: st.Kind, Attempt: st.Attempt, Status: st.Status, Target: st.Target,
+	out := api.RunStep{CancelReason: st.CancelReason, ID: st.ID, Step: st.StepID, Kind: st.Kind, Attempt: st.Attempt, Status: st.Status, Target: st.Target,
 		MessageID: st.MessageID, Input: st.Input, Payload: st.Payload, Output: st.Output, Summary: st.Summary, Error: st.Error, Retries: st.Retries,
 		Bounced: st.Bounced, StartedAt: st.StartedAt, EndedAt: timePtr(st.EndedAt), DueAt: timePtr(st.DueAt),
 		Bounces: st.BounceCount(), Attempts: st.Attempts(), Tasks: st.TaskIDs(), DurationMS: domain.StepDurationMS(st, time.Now()), Usage: usageDTO(st.Usage)}
@@ -319,8 +319,21 @@ func (s *Server) retryRun(w http.ResponseWriter, r *http.Request, c app.Caller) 
 	if r.ContentLength != 0 && !decode(w, r, &req) {
 		return
 	}
-	_, err := s.workflows.Retry(r.Context(), c, r.PathValue("id"), req.From)
-	s.runAfter(w, r, c, err)
+	_, report, err := s.workflows.RetryWithOptions(r.Context(), c, r.PathValue("id"), req.From, app.WorkflowRetryOptions{ResumeCancelled: req.ResumeCancelled})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	d, err := s.workflows.GetRun(r.Context(), c, r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := runDTO(d.Run, d)
+	if req.ResumeCancelled {
+		out.Retry = &api.WorkflowRetryReport{Resumed: report.Resumed, SkippedUnknown: report.SkippedUnknown, SkippedManual: report.SkippedManual}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) decideRun(w http.ResponseWriter, r *http.Request, c app.Caller) {

@@ -360,6 +360,9 @@ func Build(o Options) (*Hub, error) {
 	srv.SetWatches(watches)
 	goals := app.NewGoalService(sqlite.NewGoalRepo(db), agentsRepo, messages, projectSvc, audit, bus, ids, clock)
 	srv.SetGoals(goals)
+	wakes := app.NewWakeService(automations, agentsRepo, sqlite.NewSettingRepo(db), sqlite.NewMemberRepo(db), superagents, projectSvc, machineSvc, bus)
+	wakes.SetWatches(watches)
+	srv.SetWakes(wakes)
 	var connect *app.ConnectService
 	if o.ConnectProvider != nil && o.PathPrefix == "" {
 		var err error
@@ -397,6 +400,7 @@ func Build(o Options) (*Hub, error) {
 		return only
 	}
 	notices := app.NewNoticeService(sqlite.NewNoticeRepo(db), sqlite.NewSettingRepo(db), notify.NewMemory(), ids, clock, o.Log)
+	notices.AddSource(wakes)
 	notices.AddSource(app.MessageNotices{Person: person})
 	notices.AddSource(app.ApprovalNotices{})
 	notices.AddSource(app.WorkflowNotices{Runs: workflowRepo, Person: person})
@@ -461,7 +465,10 @@ func Build(o Options) (*Hub, error) {
 	}
 	actionSvc.SetBrowserScreenshots(screenshots)
 	h := &Hub{Connect: connect, TaskMonitor: taskMonitor, Forks: forkSvc, PageAttachments: pageAttachments, Actions: actionSvc, Handler: srv, Server: srv, Dispatcher: dispatcher, Files: files, Traces: traces, Automations: automations, Workflows: workflows, Watches: watches, Goals: goals,
-		browserScreenshotsPath: screenshotPath, Close: func() error { return errors.Join(screenshots.Close(), db.Close()) }, SetPublicURL: srv.SetPublicURL, SetLAN: srv.SetLAN}
+		browserScreenshotsPath: screenshotPath, Close: func() error {
+			notices.Close()
+			return errors.Join(screenshots.Close(), db.Close())
+		}, SetPublicURL: srv.SetPublicURL, SetLAN: srv.SetLAN}
 	if bk != nil {
 		// The first a few minutes after start, spread so that the
 		// workspaces of a server do not all copy at once.

@@ -37,6 +37,14 @@ func (s *WatchService) commandCaller(ctx context.Context, by Actor, id, runner s
 		w.Environment != by.Agent.Binding.Environment || w.Workdir != by.Agent.Binding.Workdir {
 		return nil, domain.Errf(domain.CodePermissionDenied, "command watch belongs to another runner, computer, or working directory")
 	}
+	if w.Standing {
+		if s.wakes == nil {
+			return nil, domain.Errf(domain.CodeUnsupported, "conditional wakeups are not enabled")
+		}
+		if err = s.wakes.standingAllowed(ctx, w); err != nil {
+			return nil, err
+		}
+	}
 	return w, nil
 }
 
@@ -99,6 +107,7 @@ func (s *WatchService) CheckCommand(ctx context.Context, by Actor, id string, in
 		return nil, domain.Errf(domain.CodeConflict, "check lease expired")
 	}
 	oldChecks := w.Checks
+	wasMatched, previous := w.LastMatched, w.LastCheckAt
 	matched := in.Matched
 	if w.Match == "" {
 		matched = in.ExitCode == 0
@@ -110,6 +119,9 @@ func (s *WatchService) CheckCommand(ctx context.Context, by Actor, id string, in
 	w.History = append(w.History, domain.WatchCheck{At: now, Result: result, Matched: matched, ExitCode: in.ExitCode})
 	if len(w.History) > domain.WatchHistoryLimit {
 		w.History = w.History[len(w.History)-domain.WatchHistoryLimit:]
+	}
+	if w.Standing {
+		return s.wakes.checkStanding(ctx, w, oldChecks, wasMatched, previous, in.Runner, matched)
 	}
 	var wake *domain.Message
 	state, outcome := "", ""

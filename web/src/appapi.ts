@@ -1,3 +1,4 @@
+import type { Wake, WakeInput, WakeResult } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
@@ -38,6 +39,8 @@ export interface Hub {
 
 /** Voice calls: what the person chose (no keys) and whether this App can. */
 export interface VoiceConfig {
+  /** This computer’s dictation recognizer; empty and legacy auto mean system. Calls keep native recognition. */
+  input_recognition?: "auto" | "doubao" | "system";
   llm_base_url?: string;
   llm_model?: string;
   /** the speech service the voice speaks with (one of VoiceInfo.tts_providers) */
@@ -77,6 +80,10 @@ export interface VoiceInfo {
   config: VoiceConfig;
   has_llm_key: boolean;
   has_tts_key: boolean;
+  /** Independently stored recognition key; no secret value is returned. */
+  has_asr_key?: boolean;
+  /** Doubao synthesis key is available as a recognition fallback. */
+  has_asr_fallback_key?: boolean;
   session: { on: boolean; state: VoiceState; muted: boolean; hub_id?: string; agent?: string };
   /** a call can start: a microphone here, the model and the voice set up (v0.19.12+) */
   ready?: boolean;
@@ -821,10 +828,10 @@ export const appApi = {
   info: () => request<AppInfo>("GET", "app/info"),
   /** Speech to text in lang (desktop app): "system" types into the focused
    *  field itself; "listen" has text to ask for (dictationState). */
-  startDictation: (lang: string) => request<{ mode: "system" | "listen"; id?: string }>("POST", "app/dictation", { lang }),
+  startDictation: (lang: string, signal?: AbortSignal) => request<{ mode: "system" | "listen"; id?: string }>("POST", "app/dictation", { lang }, signal),
   /** What a listening heard after seq (waits a few seconds for more). */
   dictationState: (id: string, seq: number) =>
-    request<{ seq: number; text: string; final?: boolean; done?: boolean; error?: string;
+    request<{ seq: number; text: string; final?: boolean; done?: boolean; error?: string; notice?: string;
       /** a correction of names is under way; corrected is the last one */
       polishing?: boolean; corrected?: { from: string; to: string } }>("GET", `app/dictation/${enc(id)}?seq=${seq}`),
   stopDictation: (id: string) => request<void>("DELETE", `app/dictation/${enc(id)}`),
@@ -1238,7 +1245,7 @@ export const appApi = {
   /** Starts a Hub on this machine (and adds it to the App); can take up to 90s. */
   // Voice chat with an agent (the Mac app; voice.go)
   voice: () => request<VoiceInfo>("GET", "app/voice"),
-  putVoiceConfig: (input: Partial<VoiceConfig> & { llm_key?: string; tts_key?: string; clear_llm_key?: boolean; clear_tts_key?: boolean; share?: boolean }) =>
+  putVoiceConfig: (input: Partial<VoiceConfig> & { llm_key?: string; tts_key?: string; asr_key?: string; clear_asr_key?: boolean; clear_llm_key?: boolean; clear_tts_key?: boolean; share?: boolean }) =>
     request<VoiceInfo>("PUT", "app/voice/config", input),
   // The template library (hubs from v0.20.5; older ones answer 404).
   templates: (hubId: string) => request<{ templates: Template[] }>("GET", `app/hubs/${enc(hubId)}/templates`),
@@ -1294,6 +1301,11 @@ export const appApi = {
     request<OsBatch>("GET", `app/os/jobs/${enc(id)}?after=${after}&wait=${waitMs}`, undefined, undefined, waitMs + 15_000),
   osInput: (id: string, data: string, close: boolean) => request<{ ok: boolean }>("POST", `app/os/jobs/${enc(id)}/input`, { data, close }),
   osCancel: (id: string) => request<{ ok: boolean }>("DELETE", `app/os/jobs/${enc(id)}`),
+  wakes: (hubId: string, agent: string) => request<{ wakes: Wake[] }>("GET", `app/hubs/${enc(hubId)}/wakes?agent=${enc(agent)}`),
+  addWake: (hubId: string, agent: string, input: WakeInput) => request<WakeResult>("POST", `app/hubs/${enc(hubId)}/wakes?agent=${enc(agent)}`, input),
+  wakeAction: (hubId: string, id: string, action: "pause" | "resume" | "remove" | "run") => request<WakeResult>(action === "remove" ? "DELETE" : action === "run" ? "POST" : "PATCH", `app/hubs/${enc(hubId)}/wakes/${enc(id)}${action === "run" ? "/run" : ""}`, action === "pause" || action === "resume" ? { enabled: action === "resume" } : undefined),
+  wakePolicy: (hubId: string, agent: string) => request<{ policy: "allow" | "ask" | "off" }>("GET", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`),
+  setWakePolicy: (hubId: string, agent: string, policy: "allow" | "ask" | "off") => request<{ policy: "allow" | "ask" | "off" }>("PATCH", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`, { policy }),
   // Goals (myco goal; older hubs answer 404): a goal set on a chat, the
   // agent woken on a schedule to push it until it is done.
   goals: (hubId: string, q: { agent?: string; project?: string; state?: "active" | "all" } = {}) =>
@@ -1388,7 +1400,7 @@ export const appApi = {
   },
   workflowRun: (hubId: string, id: string) => request<WorkflowRun>("GET", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}`),
   cancelWorkflowRun: (hubId: string, id: string) => request<WorkflowRun>("POST", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}/cancel`, {}),
-  retryWorkflowRun: (hubId: string, id: string, from?: string) => request<WorkflowRun>("POST", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}/retry`, from ? { from } : {}),
+  retryWorkflowRun: (hubId: string, id: string, from?: string, resumeCancelled = false) => request<WorkflowRun>("POST", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}/retry`, { ...(from ? { from } : {}), ...(resumeCancelled ? { resume_cancelled: true } : {}) }),
   decideWorkflowRun: (hubId: string, id: string, step: string, choice: string, note?: string) =>
     request<WorkflowRun>("POST", `app/hubs/${enc(hubId)}/workflow-runs/${enc(id)}/decide`, { step, choice, ...(note ? { note } : {}) }),
   workflowDecisions: (hubId: string, signal?: AbortSignal) => request<{ decisions: WorkflowDecision[] }>("GET", `app/hubs/${enc(hubId)}/workflow-decisions`, undefined, signal),

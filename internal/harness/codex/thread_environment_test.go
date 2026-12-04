@@ -460,3 +460,22 @@ func TestNativeVersionProbeFailureIsRetryable(t *testing.T) {
 		t.Fatal("transient failure cached")
 	}
 }
+
+func TestNativeRelativeLauncherIsNotQualifiedFromAnotherDirectory(t *testing.T) {
+	c, req, _ := nativeFixture(t, "")
+	binary, e := os.Executable()
+	if e != nil {
+		t.Fatal(e)
+	}
+	cwd, e := os.Getwd()
+	if e != nil {
+		t.Fatal(e)
+	}
+	relative, e := filepath.Rel(cwd, binary)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if c.nativeEnvironmentSupported(context.Background(), relative, req.Access) {
+		t.Fatal("relative launcher qualified in the caller directory instead of the run directory")
+	}
+}

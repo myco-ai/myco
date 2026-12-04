@@ -1,5 +1,6 @@
 /** Durable Hub-side waits. Older Hubs do not expose /v1/watches. */
 export interface Watch {
+  standing?: boolean; automation_id?: string; last_matched?: boolean; last_runner?: string;
   id: string;
   agent: string;
   project?: string;
@@ -25,7 +26,7 @@ export interface Watch {
   last_check_at?: string;
   last_result?: string;
   checks: number;
-  state: "watching" | "met" | "expired" | "stopped";
+  state: "watching" | "paused" | "met" | "expired" | "stopped";
   ended_at?: string;
   ended_by?: string;
   outcome?: string;

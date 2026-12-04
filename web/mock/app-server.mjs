@@ -10,6 +10,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { showcase } from "./showcase.mjs";
 
 // Mock-only one-time receipts and the bindings restored between UI cases.
+const forkPolicyFixtures = new Map();
 const handoverLinks = new Map();
 const handoverAgents = new Map();
 const PORT = Number(process.env.APP_MOCK_PORT || 7781);
@@ -249,6 +250,12 @@ const stuckProgress = makeMessage({
   thread_id: "th_console_stuck", from: "legacy-codex", to: CONSOLE, type: "progress", status: "done",
   reply_to: "msg_stuck_legacy", body: "整理到一半：已经列出了 3 种旧版 runner 的日志格式。",
   created_at: iso(40 * 60), updated_at: iso(40 * 60),
+});
+// A report that came before any task of yours (no run to draw it in):
+// a line of its own, in Markdown as the agent wrote it.
+const looseProgress = makeMessage({
+  thread_id: "th_console_stuck", from: "legacy-codex", to: CONSOLE, type: "progress", status: "done",
+  body: "**旧日志**整理思路：\n- 先按 runner 版本分组\n- 再挑出格式不一样的", created_at: iso(90 * 60), updated_at: iso(90 * 60),
 });
 // The App's proxy setting (/app/proxy).
 let proxySetting = { mode: "system" };
@@ -744,7 +751,7 @@ const consoleThreads = {
     makeMessage({ thread_id: "th_console_busy", from: "ios-shell", to: CONSOLE, type: "progress", status: "done", body: "已经跑完 3/5 个场景…", created_at: iso(60), updated_at: iso(60) }),
   ],
   // Picked up long ago and quiet since: looks stuck in the chat and the list.
-  th_console_stuck: [stuckTask, stuckProgress],
+  th_console_stuck: [looseProgress, stuckTask, stuckProgress],
   // An older task stuck behind a newer one the sender stopped: it still has
   // its own stop and resend in the chat.
   th_console_stuck_stopped: [stuckOlderTask, stoppedAfterTask],
@@ -1440,6 +1447,22 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
     });
     return;
   }
+  // Done without a word back (an agent that closes it silently): the chat
+  // says so under it (the UI smoke "单聊 · 做完没回话").
+  if (preview && /做完不回/.test(preview.body)) {
+    later(300, () => Object.assign(preview, { status: "acked", updated_at: iso(0) }));
+    later(900, () => Object.assign(preview, { status: "done", updated_at: iso(0) }));
+    return;
+  }
+  // A session that reads its own inbox, off doing something else: the task
+  // waits delivered, and the chat says it left its inbox (the UI smoke
+  // "单聊 · 不在收件箱").
+  if (preview && /不在收件箱/.test(preview.body)) {
+    const a = hub.agents.find((x) => x.name === agent);
+    if (a) Object.assign(a, { inbox_wait: "closed", inbox_wait_at: iso(5 * 60) });
+    Object.assign(preview, { status: "delivered", updated_at: iso(0) });
+    return;
+  }
   // Hands its work to three helpers in the background, says so, then says
   // nothing while they work (the App says what it waits for: the UI smoke
   // "单聊 · 在等助手"). One helper finishes a second after it goes quiet.
@@ -2033,6 +2056,8 @@ function agentStatus(a) {
     held: 0,
     receiving,
     session_in_use: a.session_in_use || undefined,
+    inbox_wait: a.inbox_wait || undefined,
+    inbox_wait_at: a.inbox_wait_at || undefined,
     current: atWork.length || delivered.length ? [...atWork.filter((m) => !dismissed.has(m.id)), ...delivered, ...stale] : [],
   };
 }
@@ -2342,11 +2367,13 @@ const server = http.createServer(async (req, res) => {
   // and resends it, and the mock keeps running across widths and themes.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "stuck" && parts.length === 3) {
     if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
-    localSessions.forEach((x, k) => { if (localJoinedAtStart[k]) x.joined = localJoinedAtStart[k]; else delete x.joined; });
+    if (!url.searchParams.has("messages_only")) {
+      localSessions.forEach((x, k) => { if (localJoinedAtStart[k]) x.joined = localJoinedAtStart[k]; else delete x.joined; });
+      projects.forEach((p, k) => { if (projectMembersAtStart[k]) p.members = JSON.parse(projectMembersAtStart[k]); });
+    }
     heldForOther.status = "held";
     delete heldForOther.error;
     dismissed.delete(heldForOther.id);
-    projects.forEach((p, k) => { if (projectMembersAtStart[k]) p.members = JSON.parse(projectMembersAtStart[k]); });
     const hub = state.hubs.find((h) => h.id === "hub_studio") || state.hubs[0];
     stuckTask.status = "acked";
     delete stuckTask.error;
@@ -2641,6 +2668,27 @@ const server = http.createServer(async (req, res) => {
       ...JSON.parse(JSON.stringify(localAppHubsAtStart)),
     ];
     return send(res, 200, { ok: true });
+  }
+
+  // Fork policy smoke cases change only this fixture and always restore it.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "fork-policy" && parts.length === 3) {
+    if (method !== "POST") return fail(res, 405, "method_not_allowed", "POST required");
+    const body = await readBody(req);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const agent = hub.agents.find((a) => a.name === "pm-codex");
+    const machine = hub.machines.find((m) => m.id === agent.machine_id);
+    if (!forkPolicyFixtures.has(agent.name)) forkPolicyFixtures.set(agent.name, {binding: structuredClone(agent.binding), runtime: structuredClone(agent.runtime), online: machine.online});
+    const saved = forkPolicyFixtures.get(agent.name);
+    agent.binding = structuredClone(saved.binding);
+    agent.runtime = structuredClone(saved.runtime);
+    machine.online = saved.online;
+    if (body.cli) {
+      agent.binding.harness = body.cli;
+      agent.runtime.cli = body.cli;
+      agent.runtime.features = body.features || [];
+    }
+    if (body.online !== undefined) machine.online = body.online;
+    return send(res, 200, {ok:true});
   }
 
   // /app/mock/forks — the smoke test forks PM (Codex); its copies go away
@@ -3188,7 +3236,7 @@ const server = http.createServer(async (req, res) => {
   // the chat marked as said by voice, and answers), so a test can watch the
   // lines and states change.
   if (parts[0] === "app" && parts[1] === "voice") {
-    const v = (state.voice ||= { cfg: { tts_speaker: "zh_male_wennuanahu_uranus_bigtts" }, llmKey: true, ttsKey: true, on: false, muted: false, st: "idle", seq: 0, lines: [], timers: [] });
+    const v = (state.voice ||= { cfg: { input_recognition: "system", tts_speaker: "zh_male_wennuanahu_uranus_bigtts" }, llmKey: true, ttsKey: true, on: false, muted: false, st: "idle", seq: 0, lines: [], timers: [] });
     // The speech services come from the backend; the settings are kept on
     // the workspaces' hubs unless sharing is off (one hub here is too old).
     const providers = () => [{ id: "doubao", name: "豆包语音", name_en: "Doubao Speech", default_speaker: "zh_male_wennuanahu_uranus_bigtts",
@@ -3200,7 +3248,7 @@ const server = http.createServer(async (req, res) => {
     if (parts[2] === "tried" && method === "GET") return send(res, 200, { speaker: v.tried || "" });
     const sync = () => (v.share === false ? [] : state.hubs.map((h, i) => ({ id: h.id, name: h.name, state: i === 1 ? "unsupported" : "synced" })));
     const speechKey = (id = v.cfg.tts_provider || "doubao") => id === "doubao" ? v.ttsKey : !!v.providerKeys?.[id];
-    const info = () => ({ available: true, ready: v.llmKey && speechKey(), config: { tts_provider: "doubao", ...v.cfg }, has_llm_key: v.llmKey, has_tts_key: speechKey(),
+    const info = () => ({ available: true, ready: v.llmKey && speechKey(), config: { tts_provider: "doubao", ...v.cfg, input_recognition: v.cfg.input_recognition === "doubao" ? "doubao" : "system" }, has_llm_key: v.llmKey, has_tts_key: speechKey(), has_asr_key: !!v.asrKey, has_asr_fallback_key: !!v.ttsKey,
       tts_providers: providers(), share: v.share !== false, sync: sync(),
       session: { on: v.on, state: v.on ? v.st : "idle", muted: v.muted, ...(v.on ? { hub_id: v.hubId, agent: v.agent } : {}) } });
     const line = (kind, text, extra = {}) => {
@@ -3215,8 +3263,11 @@ const server = http.createServer(async (req, res) => {
     if (parts[2] === "config" && method === "PUT") {
       const b = await readBody(req);
       if (b?.tts_provider && !["doubao","minimax","openai"].includes(b.tts_provider)) return fail(res, 400, "invalid_argument", "unknown speech service " + b.tts_provider);
-      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "tts_model", "tts_region", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
+      if (b?.input_recognition !== undefined && !["", "auto", "system", "doubao"].includes(b.input_recognition)) return fail(res, 400, "invalid_argument", "unknown speech recognizer");
+      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "tts_model", "tts_region", "input_recognition", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
       if (typeof b?.share === "boolean") v.share = b.share;
+      if (b?.asr_key) v.asrKey = true;
+      if (b?.clear_asr_key) v.asrKey = false;
       if (b?.llm_key) v.llmKey = true;
       if (b?.tts_key) { if (!b.tts_provider || b.tts_provider === "doubao") v.ttsKey = true; else (v.providerKeys ||= {})[b.tts_provider] = true; }
       if (b?.clear_llm_key) v.llmKey = false;
@@ -4426,7 +4477,7 @@ const server = http.createServer(async (req, res) => {
         const byPair = new Map();
         for (const it of items) {
           if (it.kind !== "thread") { byPair.set(`${it.other}|${it.node}`, it); continue; }
-          const [x, y] = it.participants;
+          const [x, y = x] = it.participants;
           const con = [x, y].find((n) => n.startsWith("@console:"));
           const other = con || (x < y ? x : y), node = other === x ? y : x;
           const key = [other, node].sort().join("|");
@@ -4819,6 +4870,39 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { messages: changed, since });
       }
       return send(res, 200, { messages: hub.threads[parts[4]] || [] });
+    }
+
+    // Agent self wakeups: isolated per mock Hub, resettable by the UI checks.
+    if (parts[3] === "wakes") {
+      if (process.env.MOCK_OLD_HUB) return fail(res, 404, "unsupported", "This Hub does not support wakeups");
+      if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub unavailable");
+      hub.wakes ||= []; hub.wakePolicies ||= {};
+      const agent = url.searchParams.get("agent") || "legacy-codex";
+      if (parts[4] === "policy") {
+        if (method === "PATCH") { const b = await readBody(req); hub.wakePolicies[agent] = b.policy; }
+        return send(res, 200, { policy: hub.wakePolicies[agent] || "allow" });
+      }
+      if (parts.length === 4 && method === "GET") return send(res, 200, { wakes: hub.wakes.filter(w => w.agent === agent) });
+      if (parts.length === 4 && method === "POST") {
+        const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: "skip", next_run_at: b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
+        if (b.cmd) Object.assign(w, { next_run_at: new Date(Date.now() + b.every_sec * 1000).toISOString(), cond_mode: b.each_match ? "each" : "edge", cooldown_sec: b.cooldown_sec ?? 1800, waiting_reason: "waiting_for_runner" });
+        hub.wakes.push(w); return send(res, 201, { status: "applied", wake: w });
+      }
+      const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");
+      if (method === "DELETE") { hub.wakes = hub.wakes.filter(x => x !== w); return send(res, 200, { status: "applied" }); }
+      if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? new Date(Date.now() + (w.cmd ? w.every_sec * 1000 : 1800000)).toISOString() : undefined; if (w.cmd) w.waiting_reason = b.enabled ? "waiting_for_runner" : "paused"; }
+      if (parts[5] === "run" && w.cmd) {
+        w.waiting_reason = ""; w.last_check = { at: iso(0), result: "pending", matched: false }; w.next_run_at = new Date(Date.now() + w.every_sec * 1000).toISOString();
+        return send(res, 200, { status: "applied", wake: w });
+      }
+      if (parts[5] === "run") {
+        const threadId = `th_wake_${++state.counter}`;
+        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.note, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        (hub.threads ||= {})[threadId] = [msg];
+        hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
+        w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };
+      }
+      return send(res, 200, { status: "applied", wake: w, run: w.last_run });
     }
 
     // /app/hubs/{id}/goals — goals set on chats (myco goal; MOCK_OLD_HUB:

@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -20,8 +21,8 @@ import (
 )
 
 // Speech recognition by Doubao (Volcengine's 豆包大模型语音识别), with the key
-// saved for Doubao speech synthesis in Settings › Voice (one Volcengine API
-// key, X-Api-Key, serves both once the account has turned recognition on).
+// saved for recognition in Settings › Voice › Voice input. With no separate
+// key, asrKey falls back to the Doubao synthesis key (X-Api-Key).
 // It hears Chinese with English mixed in, and is told the words to listen
 // for (speech_words.go) as hot words. The key stays in this process: it is
 // never logged, printed or put in an error.
@@ -29,7 +30,7 @@ import (
 //   - doubaoFlash: a recording, in one request (录音文件识别极速版), for
 //     speech.transcribe's engine "doubao";
 //   - doubaoStream: speech as it is said (流式语音识别, a websocket), for
-//     dictation and calls later.
+//     Mac dictation. Voice calls retain their native recognizer.
 
 var (
 	doubaoFlashURL  = "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
@@ -91,7 +92,7 @@ func doubaoError(service string, httpStatus int, code int, msg, key string) erro
 // doubaoFlash recognizes a recording (WAV, MP3 or OGG Opus) in one request.
 func doubaoFlash(ctx context.Context, hc *http.Client, key string, audio []byte, lang string, hotwords []string) ([]oscap.Segment, error) {
 	if key == "" {
-		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao speech API key under Settings › Voice"}
+		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao recognition API key under Settings › Voice › Voice input"}
 	}
 	request := map[string]any{
 		"model_name": "bigmodel", "enable_itn": true, "enable_punc": true, "show_utterances": true,
@@ -239,12 +240,39 @@ func dbParse(frame []byte) (result *doubaoResult, last bool, err error) {
 			payload = payload[:n]
 		}
 		var r struct {
-			Result doubaoResult `json:"result"`
+			Result  doubaoResult `json:"result"`
+			Code    int          `json:"code"`
+			Message string       `json:"message"`
+		}
+		if int(n) != len(rest[4:]) {
+			return nil, false, errors.New("bad payload length")
+		}
+		if frame[2]&0x0f == 1 {
+			z, err := gzip.NewReader(bytes.NewReader(payload))
+			if err != nil {
+				return nil, false, err
+			}
+			payload, err = io.ReadAll(io.LimitReader(z, (4<<20)+1))
+			z.Close()
+			if err != nil {
+				return nil, false, err
+			}
+			if len(payload) > 4<<20 {
+				return nil, false, errors.New("response too large")
+			}
+		} else if frame[2]&0x0f != 0 {
+			return nil, false, errors.New("unsupported compression")
 		}
 		if len(payload) > 0 {
 			if err := json.Unmarshal(payload, &r); err != nil {
 				return nil, false, err
 			}
+		}
+		if r.Code == doubaoSilence {
+			return nil, true, nil
+		}
+		if r.Code != 0 && r.Code != doubaoOK {
+			return nil, true, &doubaoStreamErr{code: r.Code, msg: r.Message}
 		}
 		return &r.Result, flags&dbFlagLast != 0, nil
 	}
@@ -262,14 +290,16 @@ func (e *doubaoStreamErr) Error() string { return fmt.Sprintf("%d: %s", e.code, 
 // PCM, about 200 ms at a time), then Close; what it hears so far comes to
 // heard (the whole text, final at the end).
 type doubaoStream struct {
-	conn *websocket.Conn
-	key  string
-	done chan error
+	conn  *websocket.Conn
+	key   string
+	done  chan struct{}
+	ready chan struct{}
+	err   error // published by closing done
 }
 
 func dialDoubaoStream(ctx context.Context, key string, hotwords []string, heard func(text string, final bool)) (*doubaoStream, error) {
 	if key == "" {
-		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao speech API key under Settings › Voice"}
+		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao recognition API key under Settings › Voice › Voice input"}
 	}
 	var conn *websocket.Conn
 	var lastErr error
@@ -278,7 +308,9 @@ func dialDoubaoStream(ctx context.Context, key string, hotwords []string, heard 
 		h.Set("X-Api-Key", key)
 		h.Set("X-Api-Resource-Id", resource)
 		h.Set("X-Api-Connect-Id", requestID())
-		c, resp, err := websocket.Dial(ctx, doubaoStreamURL, &websocket.DialOptions{HTTPHeader: h})
+		dialCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		c, resp, err := websocket.Dial(dialCtx, doubaoStreamURL, &websocket.DialOptions{HTTPHeader: h})
+		cancel()
 		if err == nil {
 			conn = c
 			break
@@ -288,6 +320,9 @@ func dialDoubaoStream(ctx context.Context, key string, hotwords []string, heard 
 			status = resp.StatusCode
 			if b, _ := io.ReadAll(io.LimitReader(resp.Body, 2000)); len(b) > 0 {
 				msg = string(b)
+			}
+			if resp.Body != nil {
+				resp.Body.Close()
 			}
 		}
 		lastErr = doubaoError(doubaoStreamService, status, 0, msg, key)
@@ -309,32 +344,52 @@ func dialDoubaoStream(ctx context.Context, key string, hotwords []string, heard 
 		"audio":   map[string]any{"format": "pcm", "codec": "raw", "rate": 16000, "bits": 16, "channel": 1},
 		"request": request,
 	})
-	if err := conn.Write(ctx, websocket.MessageBinary, dbFrame(dbFullRequest, 0, dbJSON, first)); err != nil {
+	initCtx, endInit := context.WithTimeout(ctx, 5*time.Second)
+	err := conn.Write(initCtx, websocket.MessageBinary, dbFrame(dbFullRequest, 0, dbJSON, first))
+	endInit()
+	if err != nil {
 		conn.CloseNow()
 		return nil, err
 	}
-	s := &doubaoStream{conn: conn, key: key, done: make(chan error, 1)}
+	s := &doubaoStream{conn: conn, key: key, done: make(chan struct{}), ready: make(chan struct{})}
 	go func() {
+		defer close(s.done)
+		first := true
+		lastText := ""
 		for {
 			_, frame, err := conn.Read(ctx)
 			if err != nil {
-				s.done <- err
+				s.err = err
 				return
 			}
 			r, last, err := dbParse(frame)
 			if err != nil {
 				var se *doubaoStreamErr
 				if errors.As(err, &se) {
+					if se.code == doubaoSilence {
+						if lastText != "" && heard != nil {
+							heard(lastText, true)
+						}
+						return
+					}
 					err = doubaoError(doubaoStreamService, 0, se.code, se.msg, key)
 				}
-				s.done <- err
+				s.err = err
 				return
 			}
-			if r != nil && heard != nil {
-				heard(strings.TrimSpace(r.Text), last)
+			if first {
+				close(s.ready)
+				first = false
+			}
+			if r != nil && strings.TrimSpace(r.Text) != "" {
+				lastText = strings.TrimSpace(r.Text)
+				if heard != nil {
+					heard(lastText, last)
+				}
+			} else if last && lastText != "" && heard != nil {
+				heard(lastText, true)
 			}
 			if last {
-				s.done <- nil
 				return
 			}
 		}
@@ -350,12 +405,24 @@ func (s *doubaoStream) Send(ctx context.Context, pcm []byte) error {
 // Close says the audio has ended and waits for the last words.
 func (s *doubaoStream) Close(ctx context.Context) error {
 	defer s.conn.CloseNow()
+	select {
+	case <-s.done:
+		return s.err
+	default:
+	}
 	if err := s.conn.Write(ctx, websocket.MessageBinary, dbFrame(dbAudioOnly, dbFlagLast, 0, nil)); err != nil {
-		return err
+		// The server may have finalized (including silence) just before our
+		// stop packet. Its terminal result wins over a closed-pipe write.
+		select {
+		case <-s.done:
+			return s.err
+		case <-ctx.Done():
+			return err
+		}
 	}
 	select {
-	case err := <-s.done:
-		return err
+	case <-s.done:
+		return s.err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -369,8 +436,8 @@ func (c appCloudSpeech) Status(engine string) (string, string) {
 	if engine != "doubao" {
 		return oscap.CodeUnsupported, "no such engine: " + engine
 	}
-	if c.b.ttsKey("doubao") == "" {
-		return oscap.CodeNoCredentials, "add the Doubao speech API key under Settings › Voice, and turn on " + doubaoFlashService + " for it in the Volcengine console"
+	if c.b.asrKey() == "" {
+		return oscap.CodeNoCredentials, "add a recognition key under Settings › Voice › Voice input (or a Doubao synthesis key), and turn on " + doubaoFlashService + " for it in the Volcengine console"
 	}
 	return "", ""
 }
@@ -380,5 +447,5 @@ func (c appCloudSpeech) Transcribe(ctx context.Context, engine string, wav []byt
 		return nil, &oscap.Error{Code: code, Message: why}
 	}
 	words, _ := c.b.speechVocab(ctx)
-	return doubaoFlash(ctx, nil, c.b.ttsKey("doubao"), wav, lang, words)
+	return doubaoFlash(ctx, nil, c.b.asrKey(), wav, lang, words)
 }

@@ -62,6 +62,8 @@ type Options struct {
 	// CLI's own): Claude Code's model tiers on another vendor. The
 	// provider's own variables and the env file win over them.
 	ModelEnv func(model string) map[string]string
+	// OnForkSupport receives version-negotiated CLI capability, never task content.
+	OnForkSupport func(bool)
 	// OnModelsRefresh hears the App's request to list models again (the
 	// run settings' models_refresh), each time it is read.
 	OnModelsRefresh func(string)
@@ -771,6 +773,12 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		req.MCPTools = run.MCPTools != nil && *run.MCPTools
 		usage := &runUsage{}
 		req.OnEvent = func(ev harness.Event) {
+			if ev.Kind == "fork_support" {
+				if r.opts.OnForkSupport != nil {
+					r.opts.OnForkSupport(ev.Status == "supported")
+				}
+				return
+			}
 			if ev.Kind == "mcp_status" {
 				if ev.MCPStatus != nil {
 					r.reportMCPState(runCtx, *ev.MCPStatus)

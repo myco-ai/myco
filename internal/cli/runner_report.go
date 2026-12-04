@@ -153,10 +153,18 @@ func (e *env) reportToHub(c *client.Client, me *api.Agent, h harness.Harness, rc
 				rt.CLIVersion = v
 			}
 		}
+		// Static native-fork flags can be checked without a model turn. ACP
+		// support is learned from the actual initialized connection instead.
+		if checker, ok := h.(harness.ForkChecker); ok {
+			if _, negotiated := h.(harness.NegotiatedForker); !negotiated {
+				rep.ForkSupport(checker.CheckFork(ctx, harness.Request{Workdir: workdir}) == nil)
+			}
+		}
 		rep.mu.Lock()
 		// Health may arrive while CLI/tool discovery is running. Keep that
 		// latest observation when publishing the enriched immutable base.
 		rt.MachineHealth = rep.base.MachineHealth
+		rt.Features = rep.base.Features
 		rep.base = &rt
 		rep.mu.Unlock()
 		rep.flush(ctx)
@@ -220,6 +228,36 @@ func (r *runtimeReporter) Quota(q harness.Quota) {
 	}
 	if merged := store.Event(src, *out); merged != nil {
 		r.setQuota(src.Ref, merged)
+	}
+}
+
+// ForkSupport publishes a capability, using the existing features field so old
+// Hubs accept the report too. Never infer support from a CLI name alone.
+func (r *runtimeReporter) ForkSupport(supported bool) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.base == nil {
+		r.mu.Unlock()
+		return
+	}
+	features := make([]string, 0, len(r.base.Features)+1)
+	for _, f := range r.base.Features {
+		if f != "fork" && f != "fork_pending" && f != "fork_unsupported" {
+			features = append(features, f)
+		}
+	}
+	flag := "fork_unsupported"
+	if supported {
+		flag = "fork"
+	}
+	features = append(features, flag)
+	changed := !reflect.DeepEqual(features, r.base.Features)
+	r.base.Features = features
+	r.mu.Unlock()
+	if changed {
+		r.flushLater()
 	}
 }
 
@@ -439,6 +477,17 @@ func cliModels(cli string) func() []api.RuntimeModel {
 // basics, reported with its runtime so apps can show the controls. Each
 // capability adds its name here when it lands.
 func runnerFeatures(h harness.Harness) []string {
+	features := runnerBasicFeatures(h)
+	if _, can := h.(harness.Forker); can {
+		if _, check := h.(harness.ForkChecker); check {
+			return append(features, "fork_pending")
+		}
+		return append(features, "fork")
+	}
+	return append(features, "fork_unsupported")
+}
+
+func runnerBasicFeatures(h harness.Harness) []string {
 	// Claude headless runs need an explicit allow rule for each MCP server.
 	// Codex MCP calls are not controlled by its shell sandbox flag, so this
 	// capability is advertised only for the harness whose flag we change.

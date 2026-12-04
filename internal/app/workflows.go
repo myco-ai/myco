@@ -95,7 +95,23 @@ type WorkflowCheck struct {
 
 // Check validates def and looks up the agents and computers it names.
 func (s *WorkflowService) Check(ctx context.Context, def *domain.WorkflowDef) WorkflowCheck {
+	out, _ := s.check(ctx, def)
+	return out
+}
+
+func (s *WorkflowService) check(ctx context.Context, def *domain.WorkflowDef) (WorkflowCheck, error) {
 	out := WorkflowCheck{Problems: def.Problems()}
+	projectErr := s.checkProjectSteps(ctx, def.Project, def.Steps)
+	if projectErr != nil {
+		problem := projectErr.Error()
+		if e, ok := projectErr.(*domain.Error); ok {
+			problem = e.Message
+			if e.Suggestion != "" {
+				problem += "; " + e.Suggestion
+			}
+		}
+		out.Problems = append(out.Problems, problem)
+	}
 	r := aliasResolver{agents: s.messages.agents, aliases: s.messages.aliases}
 	var everyone []*domain.Agent
 	for _, st := range def.Steps {
@@ -136,7 +152,59 @@ func (s *WorkflowService) Check(ctx context.Context, def *domain.WorkflowDef) Wo
 			out.Warnings = append(out.Warnings, fmt.Sprintf("step %s: %s is not a computer (an exec node); it will get the command as a task", st.ID, name))
 		}
 	}
-	return out
+	return out, projectErr
+}
+
+// Agent and computer steps both send project tasks. Templates are checked by
+// MessageService once rendered; aliases must be checked against their real agent.
+func (s *WorkflowService) checkProjectSteps(ctx context.Context, project string, steps []domain.StepDef) error {
+	if project == "" {
+		return nil
+	}
+	if s.messages.projects == nil {
+		return domain.Errf(domain.CodeInvalidArgument, "projects are not available")
+	}
+	p, err := s.messages.projects.Get(ctx, project)
+	if err != nil {
+		return err
+	}
+	members, err := s.messages.projects.Members(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	r := aliasResolver{agents: s.messages.agents, aliases: s.messages.aliases}
+	var problems, suggestions []string
+	for _, st := range steps {
+		name := st.Agent
+		if st.Kind() == domain.StepComputer {
+			name = st.Computer
+		}
+		if name == "" || strings.Contains(name, "{{") || strings.Contains(name, "${") {
+			continue
+		}
+		n, err := domain.ParseAgentName(name)
+		if err != nil { // The definition validator reports malformed names.
+			continue
+		}
+		if a, _, err := r.resolve(ctx, n); err == nil {
+			n = a.Name
+		} else if !domain.IsCode(err, domain.CodeNotFound) {
+			return err
+		}
+		if IsConsoleSender(n) || slices.ContainsFunc(members, func(m *domain.ProjectMember) bool { return m.Agent == n }) {
+			continue
+		}
+		problems = append(problems, fmt.Sprintf("step %s: %s is not a member of project %s", st.ID, n, project))
+		command := fmt.Sprintf("myco project add --name %s --agent %s", project, n)
+		if !slices.Contains(suggestions, command) {
+			suggestions = append(suggestions, command)
+		}
+	}
+	if len(problems) > 0 {
+		return domain.Errf(domain.CodePermissionDenied, "%s", strings.Join(problems, "; ")).
+			WithSuggestion("add the recipients first: %s", strings.Join(suggestions, "; "))
+	}
+	return nil
 }
 
 // ApplyOut reports what Apply did.
@@ -150,15 +218,13 @@ type ApplyOut struct {
 // Apply creates the workflow named in def, or gives the existing one a new
 // version when def differs.
 func (s *WorkflowService) Apply(ctx context.Context, c Caller, def *domain.WorkflowDef, dryRun bool) (*ApplyOut, error) {
-	chk := s.Check(ctx, def)
+	chk, err := s.check(ctx, def)
+	if err != nil {
+		return nil, err
+	}
 	if len(chk.Problems) > 0 {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "the workflow has %d problem(s): %s", len(chk.Problems), strings.Join(chk.Problems, "; ")).
 			WithSuggestion("fix them and check again with: myco workflow validate --file <file>")
-	}
-	if def.Project != "" && s.messages.projects != nil {
-		if _, err := s.messages.projects.Get(ctx, def.Project); err != nil {
-			return nil, domain.Errf(domain.CodeNotFound, "project %s not found", def.Project).WithSuggestion("list projects with: myco project list")
-		}
 	}
 	now := s.clock.Now()
 	w, err := s.repo.GetByName(ctx, def.Name)
@@ -349,6 +415,9 @@ func (s *WorkflowService) Start(ctx context.Context, c Caller, ref string, in St
 		return nil, nil, domain.Errf(domain.CodeInvalidState, "workflow %s is turned off", w.Name).
 			WithSuggestion("turn it on with: myco workflow enable --name %q", w.Name)
 	}
+	if err := s.checkProjectSteps(ctx, w.Project, w.Def.Steps); err != nil {
+		return nil, nil, err
+	}
 	inputs := w.Def.Inputs.Coerce(in.Inputs)
 	if w.Def.Inputs != nil {
 		if p := w.Def.Inputs.CheckWith(domain.CompleteContracts, inputs); len(p) > 0 {
@@ -372,6 +441,9 @@ func (s *WorkflowService) Start(ctx context.Context, c Caller, ref string, in St
 		first := w.Def.Step(w.Def.EntryStep())
 		body, target, err := f.compose(first, 1, inputs)
 		if err != nil {
+			if e, ok := err.(*domain.Error); ok {
+				return nil, nil, domain.Errf(e.Code, "step %s: %s", first.ID, e.Message).WithSuggestion("%s", e.Suggestion)
+			}
 			return nil, nil, domain.Errf(domain.CodeInvalidArgument, "step %s: %v", first.ID, err)
 		}
 		return nil, &StartPreview{Inputs: inputs, Step: first.ID, Target: target, Body: body}, nil
@@ -538,38 +610,8 @@ func (s *WorkflowService) Cancel(ctx context.Context, c Caller, id string) (*dom
 // Retry restarts a terminal run at a step (default: the one that failed),
 // replacing its downstream walk while retaining other branches' facts.
 func (s *WorkflowService) Retry(ctx context.Context, c Caller, id, from string) (*domain.WorkflowRun, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, err := s.load(ctx, c, id)
-	if err != nil {
-		return nil, err
-	}
-	if !domain.FlowOver(f.run.Status) {
-		return nil, domain.Errf(domain.CodeInvalidState, "run %s is still going", id).WithSuggestion("cancel it first, or wait for it to end")
-	}
-	if from == "" {
-		for i := len(f.steps) - 1; i >= 0; i-- {
-			if st := f.steps[i]; st.Status == domain.StepFailed || st.Status == domain.StepCancelled {
-				from = st.StepID
-				break
-			}
-		}
-	}
-	if from == "" {
-		return nil, domain.Errf(domain.CodeInvalidArgument, "no step failed in run %s", id).WithSuggestion("name the step to start from: --from <step>")
-	}
-	if f.def.Step(from) == nil {
-		return nil, domain.Errf(domain.CodeNotFound, "the workflow has no step %s", from)
-	}
-	if err := f.restoreRetryStatus(); err != nil {
-		return nil, err
-	}
-	f.run.State.PrepareRetry(f.def, from)
-	f.run.Status, f.run.Error, f.run.EndedAt = domain.FlowRunning, "", time.Time{}
-	f.event(domain.EvRetry, from, c.who()+" 从这一步重新开始")
-	f.activate(from, f.inputOf(from))
-	f.settle()
-	return f.run, f.save()
+	run, _, err := s.RetryWithOptions(ctx, c, id, from, WorkflowRetryOptions{})
+	return run, err
 }
 
 // Decide answers a human step.
@@ -769,6 +811,16 @@ func (f *flow) count(stepID string) int {
 
 // activate starts a step.
 func (f *flow) activate(id string, input any) {
+	f.activateAttempt(id, input, nil)
+}
+
+// A resumed sibling keeps the exact task/question and recipient that were
+// frozen for its cancelled attempt, including the human approval binding.
+func (f *flow) activateAttempt(id string, input any, frozen *domain.RunStep) {
+	f.activateFrom(id, input, frozen, nil)
+}
+
+func (f *flow) activateFrom(id string, input any, frozen *domain.RunStep, parents []domain.WorkflowStepAttempt) {
 	if domain.FlowOver(f.run.Status) {
 		return
 	}
@@ -779,16 +831,18 @@ func (f *flow) activate(id string, input any) {
 	def := f.def.Step(id)
 	// Shared descendants are replaced only when this walk actually reaches
 	// them (after any join has received all of its inputs).
-	if len(f.run.State.Blocked) > 0 {
-		for owned := range f.def.RetryScope(id) {
-			delete(f.run.State.Blocked, owned)
-		}
-	}
+	f.run.State.ClearActivationBlocks(f.def, id, parents)
 	now := f.now()
 	st := &domain.RunStep{ID: f.s.ids.New("rs"), RunID: f.run.ID, StepID: id, Kind: def.Kind(), Attempt: f.count(id) + 1,
 		Status: domain.StepRunning, StartedAt: now, Payload: input}
 	if d := def.TimeoutDur(); d > 0 {
 		st.DueAt = now.Add(d)
+	}
+	if len(parents) > 0 {
+		if f.run.State.StepParents == nil {
+			f.run.State.StepParents = map[string][]domain.WorkflowStepAttempt{}
+		}
+		f.run.State.StepParents[st.ID] = slices.Clone(parents)
 	}
 	f.steps = append(f.steps, st)
 	f.touch(st)
@@ -798,7 +852,13 @@ func (f *flow) activate(id string, input any) {
 			return
 		}
 	}
-	body, target, err := f.compose(def, st.Attempt, input)
+	var body, target string
+	var err error
+	if frozen != nil {
+		body, target = frozen.Input, frozen.Target
+	} else {
+		body, target, err = f.compose(def, st.Attempt, input)
+	}
 	st.Input, st.Target = body, target
 	if err != nil {
 		f.failed(st, fmt.Sprintf("写不出这一步的内容：%v", err))
@@ -938,8 +998,8 @@ func (f *flow) projectFor(thread string) string {
 const RecentlySeen = 10 * time.Minute
 
 // pickByRole chooses the agent for a step by role (分工): of the agents the
-// run's owner may give tasks to whose role matches (in the run's project
-// first, when some there do), the one with the fewest open tasks, then the
+// run's owner may give tasks to whose role matches (only project members
+// when the run has a project), the one with the fewest open tasks, then the
 // one seen most recently. why says how busy it is.
 func (s *WorkflowService) pickByRole(ctx context.Context, run *domain.WorkflowRun, role string) (domain.AgentName, string, error) {
 	all, err := s.messages.agents.List(ctx)
@@ -948,28 +1008,36 @@ func (s *WorkflowService) pickByRole(ctx context.Context, run *domain.WorkflowRu
 	}
 	notes := map[domain.AgentName]string{}
 	inProject := map[domain.AgentName]bool{}
-	if run.Project != "" && s.messages.projects != nil {
-		if p, err := s.messages.projects.Get(ctx, run.Project); err == nil {
-			if ms, err := s.messages.projects.Members(ctx, p.ID); err == nil {
-				for _, m := range ms {
-					notes[m.Agent], inProject[m.Agent] = m.Note, true
-				}
-			}
+	if run.Project != "" {
+		if s.messages.projects == nil {
+			return "", "", domain.Errf(domain.CodeInvalidArgument, "projects are not available")
+		}
+		p, err := s.messages.projects.Get(ctx, run.Project)
+		if err != nil {
+			return "", "", err
+		}
+		ms, err := s.messages.projects.Members(ctx, p.ID)
+		if err != nil {
+			return "", "", err
+		}
+		for _, m := range ms {
+			notes[m.Agent], inProject[m.Agent] = m.Note, true
 		}
 	}
 	sender := &domain.Agent{Name: ConsoleSender(run.Owner), Owner: run.OwnerID}
 	var cands []*domain.Agent
 	for _, a := range all {
-		if a.Kind() == domain.KindAgent && domain.MaySendTo(sender, a) && domain.MatchesRole(a, role, notes[a.Name]) {
+		if a.Kind() == domain.KindAgent && (run.Project == "" || inProject[a.Name]) && domain.MaySendTo(sender, a) && domain.MatchesRole(a, role, notes[a.Name]) {
 			cands = append(cands, a)
 		}
 	}
 	if len(cands) == 0 {
+		if run.Project != "" {
+			return "", "", domain.Errf(domain.CodeNotFound, "没有分工是「%s」的 agent", role).
+				WithSuggestion("add an agent with that role to the project: myco project add --name %s --agent <agent>", run.Project)
+		}
 		return "", "", domain.Errf(domain.CodeNotFound, "没有分工是「%s」的 agent", role).
 			WithSuggestion("give one that role: a label role=%s, or say it in its description", role)
-	}
-	if slices.ContainsFunc(cands, func(a *domain.Agent) bool { return inProject[a.Name] }) {
-		cands = slices.DeleteFunc(cands, func(a *domain.Agent) bool { return !inProject[a.Name] })
 	}
 	open := map[domain.AgentName]int{}
 	if counts, err := s.msgRepo.OpenCounts(ctx); err == nil {
@@ -1150,16 +1218,31 @@ func (f *flow) bounce(st *domain.RunStep, def *domain.StepDef, reply *domain.Mes
 	f.event(domain.EvBounced, st.StepID, "结果不符合，退回重交："+strings.Join(problems, "；"))
 }
 
-func (f *flow) stopTask(st *domain.RunStep) {
+// stopTask returns run_ended only when this call actually stopped the task.
+// A person may already have stopped it before the workflow polls that branch.
+func (f *flow) stopTask(st *domain.RunStep) string {
 	if st.MessageID == "" {
-		return
+		return ""
 	}
-	if m, err := f.s.msgRepo.Get(f.ctx, st.MessageID); err != nil || m.Status.Terminal() {
-		return
+	m, err := f.s.msgRepo.Get(f.ctx, st.MessageID)
+	if err != nil {
+		return ""
+	}
+	if m.Status.Terminal() {
+		if m.Error == domain.StoppedBySender {
+			return domain.StepCancelManual
+		}
+		return ""
 	}
 	if _, err := f.s.messages.StopFromConsole(f.ctx, f.run.Owner, true, st.MessageID, func(domain.AgentName) error { return nil }); err != nil {
 		f.s.log.Warn("workflows: stopping a step's task failed", "run", f.run.ID, "task", st.MessageID, "err", err)
+		// A concurrent person stop must never be relabelled as an engine stop.
+		if m, readErr := f.s.msgRepo.Get(f.ctx, st.MessageID); readErr == nil && m.Error == domain.StoppedBySender {
+			return domain.StepCancelManual
+		}
+		return ""
 	}
+	return domain.StepCancelRunEnded
 }
 
 // failed marks st failed: it is sent again while it has retries, else the
@@ -1215,7 +1298,7 @@ func (f *flow) after(st *domain.RunStep) {
 		}
 	}
 	if st.Status == domain.StepFailed && len(edges) == 0 {
-		f.failAt(st.StepID, fmt.Sprintf("步骤 %s 失败了：%s", def.Label(), st.Error))
+		f.failStep(st, fmt.Sprintf("步骤 %s 失败了：%s", def.Label(), st.Error))
 		return
 	}
 	env := f.env(st, nil)
@@ -1224,7 +1307,7 @@ func (f *flow) after(st *domain.RunStep) {
 		if e.Edge.When != "" {
 			ok, err := domain.EvalBool(e.Edge.When, env)
 			if err != nil {
-				f.failAt(st.StepID, fmt.Sprintf("%s → %s 的条件算不出来：%v", e.Edge.From, e.Edge.To, err))
+				f.failStep(st, fmt.Sprintf("%s → %s 的条件算不出来：%v", e.Edge.From, e.Edge.To, err))
 				return
 			}
 			if !ok {
@@ -1238,7 +1321,7 @@ func (f *flow) after(st *domain.RunStep) {
 		}
 	}
 	if taken == 0 && len(edges) > 0 {
-		f.failAt(st.StepID, fmt.Sprintf("步骤 %s 之后没有路可走：没有一条边的条件成立", def.Label()))
+		f.failStep(st, fmt.Sprintf("步骤 %s 之后没有路可走：没有一条边的条件成立", def.Label()))
 	}
 }
 
@@ -1258,7 +1341,7 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 			}
 			f.event(domain.EvEdge, st.StepID, fmt.Sprintf("%s → %s 已经走了 %d 次，到上限了，改走 %s", e.From, e.To, e.MaxIterations, to))
 			if to == domain.EdgeFail {
-				f.failAt(st.StepID, fmt.Sprintf("%s → %s 到了最多 %d 次", e.From, e.To, e.MaxIterations))
+				f.failStep(st, fmt.Sprintf("%s → %s 到了最多 %d 次", e.From, e.To, e.MaxIterations))
 				return
 			}
 		} else {
@@ -1270,7 +1353,7 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 		f.event(domain.EvEdge, st.StepID, st.StepID+" → 结束")
 		return
 	case domain.EdgeFail:
-		f.failAt(st.StepID, fmt.Sprintf("从 %s 走到了「失败」", f.def.Step(st.StepID).Label()))
+		f.failStep(st, fmt.Sprintf("从 %s 走到了「失败」", f.def.Step(st.StepID).Label()))
 		return
 	}
 	f.event(domain.EvEdge, st.StepID, st.StepID+" → "+to)
@@ -1279,11 +1362,12 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 	if e.Map != nil && to == e.To {
 		v, err := domain.RenderValue(e.Map, f.env(st, nil))
 		if err != nil {
-			f.failAt(st.StepID, fmt.Sprintf("%s → %s 的 map 算不出来：%v", e.From, e.To, err))
+			f.failStep(st, fmt.Sprintf("%s → %s 的 map 算不出来：%v", e.From, e.To, err))
 			return
 		}
 		payload = v
 	}
+	parents := []domain.WorkflowStepAttempt{stepAttempt(st)}
 	if waits := f.def.Waits(to); len(waits) > 0 {
 		if f.run.State.Joins == nil {
 			f.run.State.Joins = map[string][]string{}
@@ -1291,6 +1375,13 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 		if f.run.State.JoinIn == nil {
 			f.run.State.JoinIn = map[string]map[string]any{}
 		}
+		if f.run.State.JoinParents == nil {
+			f.run.State.JoinParents = map[string]map[string]domain.WorkflowStepAttempt{}
+		}
+		if f.run.State.JoinParents[to] == nil {
+			f.run.State.JoinParents[to] = map[string]domain.WorkflowStepAttempt{}
+		}
+		f.run.State.JoinParents[to][st.StepID] = stepAttempt(st)
 		arrived := f.run.State.Joins[to]
 		if !slices.Contains(arrived, st.StepID) {
 			arrived = append(arrived, st.StepID)
@@ -1306,11 +1397,18 @@ func (f *flow) take(st *domain.RunStep, ie domain.IndexedEdge) {
 				return
 			}
 		}
+		parents = nil
+		for _, p := range waits {
+			if ref, ok := f.run.State.JoinParents[to][p]; ok {
+				parents = append(parents, ref)
+			}
+		}
+		delete(f.run.State.JoinParents, to)
 		delete(f.run.State.Joins, to)
 		delete(f.run.State.JoinIn, to)
 		payload = in
 	}
-	f.activate(to, payload)
+	f.activateFrom(to, payload, nil, parents)
 }
 
 // settle sets the run's state from its steps: done when nothing is open.
@@ -1360,13 +1458,21 @@ func (f *flow) end(status, why string) {
 		if domain.StepOver(st.Status) {
 			continue
 		}
+		reason := domain.StepCancelRunEnded
 		if st.Status == domain.StepRunning {
-			f.stopTask(st)
+			reason = f.stopTask(st)
 		}
 		if status != domain.FlowSucceeded {
-			f.block(st.StepID, fmt.Sprintf("步骤 %s 尚未完成", f.def.Step(st.StepID).Label()))
+			// Cancellation is unresolved work at this node, not a failure of its
+			// activating ancestors. Only resumption or a walk reaching it may
+			// replace this fact.
+			f.run.State.RecordBlock(st.StepID, fmt.Sprintf("步骤 %s 尚未完成", f.def.Step(st.StepID).Label()), []domain.WorkflowStepAttempt{stepAttempt(st)})
 		}
 		st.Status, st.EndedAt = domain.StepCancelled, now
+		st.CancelReason = reason
+		if status == domain.FlowCancelled {
+			st.CancelReason = domain.StepCancelManual
+		}
 		if st.Error == "" {
 			st.Error = "运行结束了"
 		}

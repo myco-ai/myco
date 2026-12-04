@@ -404,8 +404,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Pull the Playwright image (meanwhile)
-        run: (docker pull -q "$PLAYWRIGHT_IMAGE" > /tmp/pull.log 2>&1; echo $? > /tmp/pull.code) &
       - id: apps
         run: |
           commit=$(node -p 'require("./apps.lock.json").commit')
@@ -418,14 +416,20 @@ jobs:
           persist-credentials: false
       - name: Prepare pinned app UI fixtures
         run: python3 scripts/prepare-apps.py --apps-dir .cache/apps-source/dist/official
-      - name: Dependencies (npm; the browser comes with the image)
+      - name: Install UI dependencies (npm)
         timeout-minutes: 5
         run: |
           cd web && npm ci
           # Playwright itself, at the image's version, where the smoke finds it.
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT"
-          for i in $(seq 1 60); do [ -f /tmp/pull.code ] && break; sleep 2; done
-          if [ "$(cat /tmp/pull.code 2>/dev/null)" != 0 ]; then cat /tmp/pull.log; docker pull "$PLAYWRIGHT_IMAGE"; fi
+      - name: Pull pinned Playwright image
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          started=$SECONDS
+          echo "image_pull started_at=$(date -u +%FT%TZ) image=$PLAYWRIGHT_IMAGE"
+          trap 'status=$?; echo "image_pull finished_at=$(date -u +%FT%TZ) elapsed_seconds=$((SECONDS - started)) exit_code=$status"' EXIT
+          docker pull "$PLAYWRIGHT_IMAGE"
       - name: UI smoke (${{ matrix.combo }}, part ${{ matrix.shard }}/${{ needs.changes.outputs.parts }})
         # A step that fails is tried once more; passing then is listed as
         # flaky in this job's summary and does not fail the job.
@@ -449,6 +453,8 @@ jobs:
             web/ui-smoke/*workflow-catalog-*.png
             web/ui-smoke/*member-account*.png
             web/ui-smoke/*settings-idle-restart*.png
+            web/ui-smoke/*settings-voice*.png
+            web/ui-smoke/*dictation*.png
             web/ui-smoke/*runner-idle-update-*.png
           retention-days: 7
           if-no-files-found: ignore

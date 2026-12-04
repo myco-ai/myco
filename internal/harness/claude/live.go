@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -44,9 +45,6 @@ type liveLine struct {
 type liveConfig struct {
 	key, slot  string
 	env        []string
-	taskEnv    map[string]string
-	message    string
-	reusable   bool
 	executable os.FileInfo
 }
 type liveProcess struct {
@@ -61,16 +59,14 @@ type liveProcess struct {
 	idleGeneration uint64
 	users          int // protected by claude.mu
 	dispatched     atomic.Bool
-	message        string
-	reusable       bool
-	pending        bool
-	turns          int
+	tainted        atomic.Bool
 	cost           *float64
 	executable     os.FileInfo
 }
 
-// Only the per-message routing values may change in a retained process. Thread,
-// agent, credentials, provider and all other launch inputs remain boundaries.
+// The complete immutable task environment is a process boundary. A transport
+// may only move from Prepare to Run for that same invocation, never to a later
+// message: the CLI can start its own turns without receiving user input.
 func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfig, error) {
 	cfg := liveConfig{}
 	env := map[string]string{}
@@ -97,22 +93,6 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 	for _, k := range []string{"MYCO_RUN_CONTEXT", "MYCO_RUN_CONTEXT_BINDING"} {
 		env[k] = ""
 	}
-	cfg.taskEnv = map[string]string{}
-	if req.Provider != nil {
-		cfg.taskEnv = providerEnvironment(req.Provider, configDir(req.Env), append(os.Environ(), req.Env...)...)
-	}
-	for k, v := range taskEnvironment(req.Env) {
-		cfg.taskEnv[k] = v
-	}
-	cfg.message = env["MYCO_MESSAGE_ID"]
-	explicit := map[string]string{}
-	for _, kv := range req.Env {
-		k, v, ok := strings.Cut(kv, "=")
-		if ok {
-			explicit[liveEnvKey(k)] = v
-		}
-	}
-	cfg.reusable = cfg.message != "" && explicit["MYCO_MESSAGE_ID"] == cfg.message && explicit["MYCO_THREAD_ID"] != "" && len(req.MCP) == 0 && !req.MCPTools
 	keys := make([]string, 0, len(env))
 	for k := range env {
 		keys = append(keys, k)
@@ -151,17 +131,7 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 	if req.Provider != nil {
 		provider = []any{req.Provider.Model, req.Provider.Env, req.Provider.ConfigArgs}
 	}
-	keyEnv := cfg.env
-	if cfg.reusable {
-		keyEnv = nil
-		for _, kv := range cfg.env {
-			k, _, _ := strings.Cut(kv, "=")
-			if k != "MYCO_MESSAGE_ID" && k != "MYCO_FROM" && k != "MYCO_MESSAGE_TYPE" {
-				keyEnv = append(keyEnv, kv)
-			}
-		}
-	}
-	data, err := json.Marshal([]any{binary, dir, c.opts.Args, firstOf(req.Model, c.opts.Model), req.Effort, req.AccessOr(c.opts.Access), req.MCPTools, req.ExtraDirs, keyEnv, provider, private, owner, fmt.Sprintf("%p", manager)})
+	data, err := json.Marshal([]any{binary, dir, c.opts.Args, firstOf(req.Model, c.opts.Model), req.Effort, req.AccessOr(c.opts.Access), req.MCPTools, req.ExtraDirs, cfg.env, provider, private, owner, fmt.Sprintf("%p", manager)})
 	if err != nil {
 		return cfg, err
 	}
@@ -177,8 +147,6 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 	if st, e := os.Stat(binary); e == nil {
 		cfg.executable = st
 		fmt.Fprintf(sum, "%d:%d", st.Size(), st.ModTime().UnixNano())
-	} else {
-		cfg.reusable = false
 	}
 	home := env["CLAUDE_CONFIG_DIR"]
 	if home == "" {
@@ -198,8 +166,6 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 		fmt.Fprintf(sum, "credential-generation:%s:%t:", path, e == nil)
 		if e == nil {
 			fmt.Fprintf(sum, "%d:%d:", st.Size(), st.ModTime().UnixNano())
-		} else if !os.IsNotExist(e) {
-			cfg.reusable = false
 		}
 	}
 	fingerprint(filepath.Join(home, "managed-settings.json"))
@@ -243,7 +209,6 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 		}
 		path = parent
 	}
-	fmt.Fprintf(sum, "reusable:%t", cfg.reusable)
 	cfg.key = hex.EncodeToString(sum.Sum(nil))
 	cfg.slot = req.SessionID
 	if cfg.slot == "" {
@@ -261,7 +226,8 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 		return nil, func() {}, errLiveClosed
 	}
 	p := c.live[cfg.slot]
-	reused := p != nil && p.key == cfg.key && p.executable != nil && cfg.executable != nil && os.SameFile(p.executable, cfg.executable) && (p.turns == 0 && p.message == cfg.message || p.reusable && (p.message != cfg.message || p.pending))
+	tainted := p != nil && p.tainted.Load()
+	reused := p != nil && p.key == cfg.key && p.executable != nil && cfg.executable != nil && os.SameFile(p.executable, cfg.executable) && !p.dispatched.Load() && !p.tainted.Load()
 	if p != nil {
 		if p.idle != nil {
 			p.idle.Stop()
@@ -274,8 +240,7 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 		default:
 		}
 	}
-	// Adoption moves a newly announced session to its native slot before this
-	// invocation releases its old gate. Never share a still-leased writer.
+	// Never share a still-leased writer.
 	if p != nil && p.users != 0 {
 		c.mu.Unlock()
 		return nil, func() {}, harness.ErrSessionBusy
@@ -284,24 +249,6 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 		p.users++
 	}
 	c.mu.Unlock()
-	if reused && p.message != cfg.message {
-		if !p.noMCP(ctx, c.controlTimeout) || p.applyTask(ctx, cfg.taskEnv, c.controlTimeout) != nil {
-			c.mu.Lock()
-			p.users--
-			c.mu.Unlock()
-			if !c.dropLive(p) {
-				return nil, func() {}, harness.ErrSessionBusy
-			}
-			p = nil
-			reused = false
-		} else {
-			p.message = cfg.message
-			p.pending = true
-			if req.OnTiming != nil {
-				req.OnTiming("first_cli_event")
-			}
-		}
-	}
 	if !reused {
 		if p != nil {
 			if !p.stop() {
@@ -312,6 +259,9 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 				delete(c.live, cfg.slot)
 			}
 			c.mu.Unlock()
+		}
+		if tainted {
+			return nil, func() {}, errLiveUnavailable
 		}
 		p, err = c.startLive(ctx, req, cfg)
 		if err != nil {
@@ -325,6 +275,7 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 		}
 		c.live[cfg.slot] = p
 		p.users++
+		c.evictIdleLocked(p)
 		c.mu.Unlock()
 	}
 	release := sync.OnceFunc(func() {
@@ -334,6 +285,7 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 		if p.users == 0 && c.live[p.slot] == p {
 			p.idleGeneration++
 			generation := p.idleGeneration
+			c.evictIdleLocked(p)
 			p.idle = time.AfterFunc(c.idleTimeout, func() {
 				c.mu.Lock()
 				if c.live[p.slot] != p || p.users != 0 || p.idleGeneration != generation {
@@ -350,6 +302,23 @@ func (c *claude) acquireLive(ctx context.Context, req harness.Request, cfg liveC
 		req.OnTiming("claude_process_reused")
 	}
 	return p, release, nil
+}
+
+// Caller holds c.mu. At most one unused preparation is retained per runner;
+// active leases and retiring process fences remain untouched.
+func (c *claude) evictIdleLocked(keep *liveProcess) {
+	for _, other := range c.live {
+		if other == keep || other.users != 0 {
+			continue
+		}
+		select {
+		case <-other.done:
+			continue
+		default:
+		}
+		other.close()
+		go c.dropLive(other)
+	}
 }
 
 func (c *claude) sessionGate(ctx context.Context, slot string) (func(), error) {
@@ -393,7 +362,7 @@ func (c *claude) startLive(parent context.Context, req harness.Request, cfg live
 	stopLifetime := context.AfterFunc(c.lifetime, cancel)
 	cleanup := clean
 	clean = func() { stopLifetime(); cleanup() }
-	p := &liveProcess{key: cfg.key, slot: cfg.slot, lines: make(chan liveLine, 128), done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel, message: cfg.message, pending: true, reusable: cfg.reusable, cost: sessionCost(req), executable: cfg.executable}
+	p := &liveProcess{key: cfg.key, slot: cfg.slot, lines: make(chan liveLine, 128), done: make(chan struct{}), exited: make(chan struct{}), cancel: cancel, cost: sessionCost(req), executable: cfg.executable}
 	cmd := harness.Command(ctx, proc)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -454,14 +423,13 @@ func (c *claude) startLive(parent context.Context, req harness.Request, cfg live
 				Type string `json:"type"`
 			}
 			_ = json.Unmarshal(line.data, &meta)
-			if meta.Type == "result" {
-				p.dispatched.Store(false)
-			}
 			if line.beforeTurn {
 				// Initialization control replies are needed by Prepare. Hooks, system
 				// notices and model-shaped output before dispatch belong to no turn.
 				if meta.Type != "control_response" {
-					continue
+					p.tainted.Store(true)
+					p.close()
+					return
 				}
 			}
 			select {
@@ -516,10 +484,6 @@ func (c *claude) startLive(parent context.Context, req harness.Request, cfg live
 					}
 					if req.OnTiming != nil {
 						req.OnTiming("first_cli_event")
-					}
-					if p.reusable {
-						// Probe the protocol itself; version strings are not capabilities.
-						p.reusable = p.applyTask(parent, cfg.taskEnv, c.controlTimeout) == nil && p.noMCP(parent, c.controlTimeout)
 					}
 					return p, nil
 				}
@@ -610,7 +574,7 @@ func (c *claude) dropLive(p *liveProcess) bool {
 }
 
 // Prepare initializes the CLI without sending a user message or starting a turn.
-// A successful turn may retain it for the next message in the same thread.
+// Only unused preparation is cached; every dispatched invocation is reaped.
 func (c *claude) Prepare(ctx context.Context, req harness.Request) error {
 	if req.Fork || len(c.opts.Args) > 0 {
 		return nil
@@ -674,9 +638,6 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 	defer release()
 	completed := false
 	defer func() {
-		if completed && p.reusable && ctx.Err() == nil {
-			return
-		}
 		if completed {
 			_ = p.stdin.Close()
 			grace := time.NewTimer(livePipeGrace)
@@ -689,6 +650,9 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 		}
 		c.dropLive(p)
 	}()
+	if p.tainted.Load() {
+		return harness.Result{}, false, errLiveUnavailable
+	}
 	select {
 	case <-p.done:
 		if !c.dropLive(p) {
@@ -712,7 +676,14 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 			i = cap(p.lines)
 		}
 	}
-	n, err := p.sendTurn(ctx, map[string]any{"type": "user", "session_id": req.SessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": req.Prompt}})
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return harness.Result{}, false, err
+	}
+	id[6] = id[6]&15 | 64
+	id[8] = id[8]&63 | 128
+	uuid := fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+	n, err := p.sendTurn(ctx, map[string]any{"type": "user", "uuid": uuid, "session_id": req.SessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": req.Prompt}})
 	if err != nil {
 		if !c.dropLive(p) {
 			return harness.Result{}, n > 0, harness.ErrSessionBusy
@@ -765,6 +736,9 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 				res, _, _ := parseStream(out.String())
 				return res, true, errors.New("claude exited before its result; turn was not replayed")
 			}
+			if p.tainted.Load() {
+				return harness.Result{SessionID: req.SessionID}, true, errors.New("claude emitted unsolicited output before user dispatch; turn was not replayed")
+			}
 			if line.beforeTurn {
 				continue
 			}
@@ -776,6 +750,9 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 			if silent != nil {
 				timer.Stop()
 				silent = nil
+			}
+			if ev.Type == "result" && (ev.UserMessageUUID != "" && ev.UserMessageUUID != uuid || len(ev.UserMessageUUIDs) != 0 && (len(ev.UserMessageUUIDs) != 1 || ev.UserMessageUUIDs[0] != uuid)) {
+				return harness.Result{SessionID: req.SessionID}, true, errors.New("claude result did not match the submitted user message; turn was not replayed")
 			}
 			observed := data
 			if ev.Type == "result" {
@@ -800,23 +777,6 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 						e = errors.New("claude result did not identify its session")
 					}
 					return res, true, e
-				}
-				p.pending = false
-				p.turns++
-				if p.reusable {
-					// Also check CLI-private/project MCP servers, not just overlays.
-					p.reusable = p.noMCP(ctx, c.controlTimeout)
-				}
-				if p.reusable && req.SessionID == "" {
-					c.mu.Lock()
-					if c.live[p.slot] == p && c.live[res.SessionID] == nil {
-						delete(c.live, p.slot)
-						p.slot = res.SessionID
-						c.live[p.slot] = p
-					} else {
-						p.reusable = false
-					}
-					c.mu.Unlock()
 				}
 				completed = true
 				return res, true, nil

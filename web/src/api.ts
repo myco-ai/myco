@@ -1,3 +1,13 @@
+/** GET/PUT /v1/console/voice. Keys are private to the member's devices. */
+export interface VoiceSettings {
+  llm_base_url?: string; llm_model?: string; llm_key?: string;
+  tts_provider?: string; tts_speaker?: string; tts_rate?: number;
+  tts_model?: string; tts_region?: string; tts_keys?: Record<string, string>;
+  /** Omitted preserves the recognition key; empty clears its separate value. */
+  asr_key?: string;
+  updated_at: string;
+}
+
 // Types mirror internal/api (the hub's JSON contract).
 export interface Binding { harness?: string; session_id?: string; environment?: string; workdir?: string }
 export interface Delivery { mode: string; url?: string; has_secret?: boolean; params?: Record<string, string> }
@@ -167,6 +177,7 @@ export interface Runtime {
   /** plan usage, when the CLI writes it on this computer */
   quota?: Quota;
   /** what its runner supports beyond the basics; absent from older runners ("remote_provider": its provider can be switched from the App) */
+  // fork / fork_pending / fork_unsupported describe verified session-copy support.
   features?: string[];
   /** why its runner went offline, said as it stopped: "stopped" (absent from older runners and while it runs) */
   away?: "stopped" | string;
@@ -481,6 +492,7 @@ export interface WorkflowRunCounts { total: number; running: number; waiting: nu
 export type RunStatus = "running" | "waiting" | "succeeded" | "failed" | "cancelled";
 export type StepStatus = "running" | "waiting" | "done" | "failed" | "cancelled";
 export interface RunStep {
+  cancel_reason?: "run_ended" | "manual" | string;
   id: string; step: string; title?: string; kind: "agent" | "computer" | "human"; attempt: number; status: StepStatus;
   target?: string; message_id?: string; input?: string; payload?: unknown; output?: Record<string, unknown>; summary?: string; error?: string;
   retries?: number; bounced?: boolean; options?: string[]; started_at: string; ended_at?: string; due_at?: string;
@@ -502,7 +514,10 @@ export interface RunEvaluation {
   id: number; run: string; step?: string; name: string; value: number; unit?: string; direction?: "higher" | "lower" | "";
   note?: string; by?: string; at: string;
 }
+export interface WorkflowRetry { from?: string; resume_cancelled?: boolean }
+export interface WorkflowRetryReport { resumed: string[]; skipped_unknown: string[]; skipped_manual: string[] }
 export interface WorkflowRun {
+  resume_cancelled_supported?: boolean; retry?: WorkflowRetryReport;
   id: string; workflow_id: string; name: string; version: number; project?: string; status: RunStatus;
   inputs?: Record<string, unknown>; owner?: string; by?: string; trigger?: string; error?: string; current?: string[];
   steps?: RunStep[]; events?: RunEvent[]; definition?: WorkflowDef; created_at: string; updated_at: string; ended_at?: string;
@@ -618,7 +633,13 @@ export interface AgentStatus { agent: Agent; state: State; queued: number; in_pr
   /** how it receives right now: a session keeps `inbox wait` running, or a runner wakes the session per message */
   receiving?: "session" | "runner";
   /** the runner recently found the session in use and handed messages back */
-  session_in_use?: boolean }
+  session_in_use?: boolean;
+  /** a session's `myco inbox wait`: open now (a message reaches it at
+   *  once), or closed (it is doing something else; it reads its inbox when
+   *  it waits again); absent before it waited since the hub started, and on
+   *  hubs before v0.24.4. inbox_wait_at: since when open, or when closed. */
+  inbox_wait?: "open" | "closed";
+  inbox_wait_at?: string }
 export interface Overview {
   generated_at: string; viewer: { kind: "agent" | "admin"; name?: string }; online_window_seconds: number;
   totals: { agents: number; working: number; pending: number; idle: number; offline: number };
@@ -735,3 +756,5 @@ export type { PerfReport, PerfStat, DatabasePoolStats } from "@/lib/perf";
 export interface LocalPreferences { version: number; values: Record<string, string | null> }
 
 export type { ConnectHost, ConnectRegister, ConnectHosts, ConnectToken, LocalConnectStatus } from "@/lib/connect";
+
+export type { Wake, WakeInput, WakeResult } from "@/lib/wake";

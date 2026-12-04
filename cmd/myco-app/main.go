@@ -91,6 +91,7 @@ func main() {
 	}
 	b.Shell = guiShell
 	b.Listen, b.Dictate = listen, dictate
+	b.CaptureSpeech = captureSpeech
 	if voiceAudio != nil {
 		b.Voice = voiceAudio
 	}

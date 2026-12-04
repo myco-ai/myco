@@ -349,7 +349,12 @@ import (
 // plays ("system"), or one app's sound ("app:<bundle id>").
 type macAudio struct{}
 
-func init() { oscap.SetAudio(macAudio{}) }
+func init() {
+	oscap.SetAudio(macAudio{})
+	captureSpeech = func(ctx context.Context, emit func([]byte)) (func(), error) {
+		return oscap.CapturePCM(ctx, "mic", emit)
+	}
+}
 
 var (
 	audioMu   sync.Mutex

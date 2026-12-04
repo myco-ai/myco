@@ -24,6 +24,7 @@ type WatchService struct {
 	ids       IDGenerator
 	clock     Clock
 	kick      chan struct{}
+	wakes     *WakeService
 }
 
 func NewWatchService(repo domain.WatchRepository, agents domain.AgentRepository, messages *MessageService, projects *ProjectService, workflows *WorkflowService, audit *AuditService, bus *EventBus, ids IDGenerator, clock Clock) *WatchService {
@@ -317,6 +318,15 @@ func (s *WatchService) Tick(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if w.Standing {
+			if s.wakes == nil {
+				return domain.Errf(domain.CodeUnsupported, "standing watches require wakeups")
+			}
+			if err = s.wakes.tickStanding(ctx, w); err != nil {
+				return err
+			}
+			continue
+		}
 		now := s.clock.Now()
 		if now.Before(w.Deadline) && w.LastCheckAt != nil && now.Sub(*w.LastCheckAt) < 2*time.Second {
 			continue
@@ -396,6 +406,9 @@ func (s *WatchService) Change(ctx context.Context, by Actor, id, reason string, 
 	w, err := s.Get(ctx, by, id)
 	if err != nil {
 		return nil, err
+	}
+	if w.Standing {
+		return nil, domain.Errf(domain.CodeInvalidState, "use myco wake pause, resume, or remove for a conditional wakeup")
 	}
 	oldDeadline, oldChecks := w.Deadline, w.Checks
 	if !s.clock.Now().Before(w.Deadline) {

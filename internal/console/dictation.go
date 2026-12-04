@@ -34,6 +34,7 @@ type Hearing struct {
 	final   bool
 	done    bool
 	err     string
+	notice  string
 	changed chan struct{}
 	stop    func()
 	at      time.Time
@@ -61,6 +62,9 @@ func newHearing() *Hearing { return &Hearing{changed: make(chan struct{}), at: t
 func (h *Hearing) Heard(text string, final bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.done {
+		return
+	}
 	h.seq++
 	h.text, h.final = h.fix.Fix(text), final
 	h.wake()
@@ -103,11 +107,12 @@ func (h *Hearing) wake() {
 
 // HearingState is the answer to GET /app/dictation/{id}.
 type HearingState struct {
-	Seq   int    `json:"seq"`
-	Text  string `json:"text"`
-	Final bool   `json:"final,omitempty"`
-	Done  bool   `json:"done,omitempty"`
-	Error string `json:"error,omitempty"`
+	Seq    int    `json:"seq"`
+	Text   string `json:"text"`
+	Final  bool   `json:"final,omitempty"`
+	Done   bool   `json:"done,omitempty"`
+	Error  string `json:"error,omitempty"`
+	Notice string `json:"notice,omitempty"`
 	// Polishing: a correction of names is under way (the page may wait a
 	// moment for it after done); Corrected: the last one.
 	Polishing bool        `json:"polishing,omitempty"`
@@ -115,7 +120,7 @@ type HearingState struct {
 }
 
 func (h *Hearing) state() HearingState {
-	return HearingState{Seq: h.seq, Text: h.text, Final: h.final, Done: h.done, Error: h.err, Polishing: h.polishing > 0, Corrected: h.corrected}
+	return HearingState{Seq: h.seq, Text: h.text, Final: h.final, Done: h.done, Error: h.err, Notice: h.notice, Polishing: h.polishing > 0, Corrected: h.corrected}
 }
 
 // wait returns the state once it is newer than seq, or after d.
@@ -146,13 +151,16 @@ func (h *Hearing) wait(ctx context.Context, seq int, d time.Duration) HearingSta
 }
 
 type hearings struct {
-	mu  sync.Mutex
-	all map[string]*Hearing
+	startMu sync.Mutex // microphone startup and replacement are serialized
+	mu      sync.Mutex
+	all     map[string]*Hearing
 }
 
 func (b *Backend) dictationRoutes(m *http.ServeMux) {
 	hs := &hearings{all: map[string]*Hearing{}}
 	m.HandleFunc("POST /app/dictation", func(w http.ResponseWriter, r *http.Request) {
+		hs.startMu.Lock()
+		defer hs.startMu.Unlock()
 		var in struct {
 			Lang string `json:"lang"`
 		}
@@ -186,8 +194,11 @@ func (b *Backend) dictationRoutes(m *http.ServeMux) {
 			id := hearingID()
 			hs.all[id] = h
 			hs.mu.Unlock()
-			stop, err := b.Listen(lang, h)
+			stop, err := b.listenDictation(r.Context(), lang, h)
 			if err != nil {
+				hs.mu.Lock()
+				delete(hs.all, id)
+				hs.mu.Unlock()
 				writeErr(w, &client.Error{Code: "unavailable", Message: err.Error(), Status: http.StatusConflict})
 				return
 			}

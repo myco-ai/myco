@@ -27,6 +27,7 @@ type AutomationService struct {
 	// workflows starts the workflows automations run (nil: none).
 	workflows    *WorkflowService
 	projectGuard func(context.Context, *domain.Automation) error
+	wakes        *WakeService
 }
 
 // SetWorkflows lets automations start workflows.
@@ -177,6 +178,10 @@ func (s *AutomationService) apply(a *domain.Automation, in AutomationInput) (sec
 // schedule sets the next run from now (none when disabled or unscheduled).
 func (s *AutomationService) schedule(a *domain.Automation, now time.Time) {
 	a.NextRunAt = time.Time{}
+	if a.Kind == "wake" && a.Once && a.Enabled && a.DisabledReason == "" {
+		a.NextRunAt = a.StartsAt
+		return
+	}
 	if a.Enabled && !a.EndsAt.IsZero() && !now.Before(a.EndsAt) {
 		a.Enabled = false
 		a.DisabledReason = "expired"
@@ -244,13 +249,14 @@ func (s *AutomationService) checkTarget(ctx context.Context, c Caller, a *domain
 		a.Workflow, a.To, a.Body = w.ID, "", ""
 		return nil
 	}
-	if _, _, err := (aliasResolver{agents: s.messages.agents, aliases: s.messages.aliases}).resolve(ctx, a.To); err != nil {
+	recipient, _, err := (aliasResolver{agents: s.messages.agents, aliases: s.messages.aliases}).resolve(ctx, a.To)
+	if err != nil {
 		if domain.IsCode(err, domain.CodeNotFound) {
 			return domain.Errf(domain.CodeNotFound, "agent %s not found", a.To).WithSuggestion("list agents with: myco agent list")
 		}
 		return err
 	}
-	return nil
+	return s.messages.checkProjectRecipient(ctx, a.Project, recipient.Name)
 }
 
 // get loads one the caller may see and change (others: not found).
@@ -259,7 +265,7 @@ func (s *AutomationService) get(ctx context.Context, c Caller, id string) (*doma
 	if err != nil {
 		return nil, err
 	}
-	if !c.owns(a) {
+	if a.Kind == "wake" || !c.owns(a) {
 		return nil, domain.Errf(domain.CodeNotFound, "automation %s not found", id)
 	}
 	return a, nil
@@ -273,7 +279,7 @@ func (s *AutomationService) List(ctx context.Context, c Caller) ([]*AutomationOu
 	}
 	out := []*AutomationOut{}
 	for _, a := range all {
-		if !c.owns(a) {
+		if a.Kind == "wake" || !c.owns(a) {
 			continue
 		}
 		o := &AutomationOut{Automation: a}
@@ -321,7 +327,7 @@ func (s *AutomationService) update(ctx context.Context, c Caller, id string, in 
 	if err := a.Validate(); err != nil {
 		return nil, err
 	}
-	if a.To != was.To || a.Workflow != was.Workflow {
+	if a.To != was.To || a.Workflow != was.Workflow || a.Project != was.Project || a.Project != "" && !a.StartsWorkflow() {
 		if err := s.checkTarget(ctx, c, a); err != nil {
 			return nil, err
 		}
@@ -466,6 +472,12 @@ func (s *AutomationService) run(ctx context.Context, a *domain.Automation, trigg
 		return nil, err
 	}
 	a = fresh
+	if a.Kind == "wake" {
+		if s.wakes == nil {
+			return nil, domain.Errf(domain.CodeUnsupported, "wake scheduling unavailable")
+		}
+		return s.wakes.fireLocked(ctx, a, trigger)
+	}
 	now := s.clock.Now()
 	if trigger == domain.TriggerSchedule && (!a.Enabled || (a.NextRunAt.After(now) && (a.EndsAt.IsZero() || now.Before(a.EndsAt)))) {
 		return nil, nil
@@ -498,6 +510,23 @@ func (s *AutomationService) run(ctx context.Context, a *domain.Automation, trigg
 	}
 	if trigger != domain.TriggerManual && !a.Enabled {
 		return nil, domain.Errf(domain.CodeInvalidState, "automation is disabled")
+	}
+	// Membership and alias targets may change after setup. Record a skipped
+	// run in the App's history, advance schedules, and do not consume once.
+	if a.Project != "" && !a.StartsWorkflow() {
+		if err := s.checkTarget(ctx, Caller{}, a); err != nil {
+			if !domain.IsCode(err, domain.CodePermissionDenied) && !domain.IsCode(err, domain.CodeNotFound) {
+				return nil, err
+			}
+			r.Outcome, r.Error = domain.RunSkipped, errText(err)
+			if trigger == domain.TriggerSchedule {
+				s.schedule(a, now)
+				if err := s.repo.Save(ctx, a); err != nil {
+					return nil, err
+				}
+			}
+			return r, s.repo.AddRun(ctx, r, domain.MaxAutomationRuns)
+		}
 	}
 	// A busy skip does not consume once. Claim the execution before dispatch,
 	// so a second webhook or a restart cannot dispatch a one-shot again.

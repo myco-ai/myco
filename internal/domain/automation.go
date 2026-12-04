@@ -14,6 +14,15 @@ import (
 type Automation struct {
 	ID   string
 	Name string
+	// Kind separates self wakeups from owner automations.
+	Kind         string
+	CondCmd      string
+	CondMatch    string
+	CondEverySec int
+	CondMode     string
+	CooldownSec  int
+	LastFiredAt  time.Time
+
 	// Owner is the member who made it ("" on hubs without members); From is
 	// the address its tasks are sent from ("@console:<name>").
 	Owner   string
@@ -347,7 +356,10 @@ func (s *Schedule) Next(t time.Time) time.Time {
 
 // CheckSpacing refuses a schedule that fires twice within
 // MinScheduleSpacing (looking at the next two years of firings).
-func (s *Schedule) CheckSpacing() error {
+func (s *Schedule) CheckSpacing() error { return s.CheckSpacingAtLeast(MinScheduleSpacing) }
+
+// CheckSpacingAtLeast validates a caller-specific minimum interval.
+func (s *Schedule) CheckSpacingAtLeast(spacing time.Duration) error {
 	// Within one day the minute and hour fields decide it: check the
 	// minutes of the day the schedule can fire at, wrapping to the next day.
 	var mins []int
@@ -368,9 +380,9 @@ func (s *Schedule) CheckSpacing() error {
 	if len(mins) > 0 {
 		gap = min(gap, mins[0]+24*60-mins[len(mins)-1]) // last of a day to the next day's first
 	}
-	if time.Duration(gap)*time.Minute < MinScheduleSpacing {
-		return Errf(CodeInvalidArgument, "schedule %q fires more often than every %d minutes", s.Expr, int(MinScheduleSpacing.Minutes())).
-			WithSuggestion("space runs at least %d minutes apart, e.g. \"*/15 * * * *\" or \"0 * * * *\"", int(MinScheduleSpacing.Minutes()))
+	if time.Duration(gap)*time.Minute < spacing {
+		return Errf(CodeInvalidArgument, "schedule %q fires more often than every %d minutes", s.Expr, int(spacing.Minutes())).
+			WithSuggestion("space runs at least %d minutes apart, e.g. \"0 * * * *\"", int(spacing.Minutes()))
 	}
 	return nil
 }

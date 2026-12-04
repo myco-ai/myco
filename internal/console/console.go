@@ -187,6 +187,9 @@ type Backend struct {
 	// stop. Dictate starts the system's voice typing in lang into the field
 	// that has the keyboard (Windows).
 	Listen func(lang string, h *Hearing) (stop func(), err error)
+	// CaptureSpeech is the desktop microphone, without a system recognizer
+	// or saved recording. Samples are 16 kHz mono 16-bit little-endian PCM.
+	CaptureSpeech func(context.Context, func([]byte)) (stop func(), err error)
 	// Voice is the microphone and speaker for voice calls (voice.go): the
 	// Mac app's; nil elsewhere (no voice calls there yet).
 	Voice   VoiceAudio
@@ -465,6 +468,7 @@ func (b *Backend) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, out)
 	}))
+	b.wakeRoutes(m)
 	// Goals (myco goal): a goal set on a chat, its agent woken on a schedule
 	// (hubs without goals answer 404; the App shows nothing).
 	m.HandleFunc("GET /app/hubs/{id}/goals", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {

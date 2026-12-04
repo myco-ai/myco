@@ -86,12 +86,32 @@ func fakeAgent(scenario string) {
 				fmt.Fprintln(os.Stderr, "unknown flag: --acp")
 				os.Exit(2)
 			}
-			send(map[string]any{"id": id, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": scenario != "noload", "sessionCapabilities": map[string]any{"resume": func() any {
+			send(map[string]any{"id": id, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": scenario != "noload", "sessionCapabilities": map[string]any{"fork": func() any {
+				if strings.HasPrefix(scenario, "fork") {
+					return map[string]any{}
+				}
+				return nil
+			}(), "resume": func() any {
 				if scenario == "resume" {
 					return map[string]any{}
 				}
 				return nil
 			}()}, "mcpCapabilities": map[string]bool{"http": scenario == "mcp-http"}}}})
+		case "session/fork":
+			b, _ := json.Marshal(params)
+			note("fork %s", b)
+			if scenario == "fork-error" {
+				send(map[string]any{"id": id, "error": map[string]any{"code": -32601, "message": "fork unavailable"}})
+				continue
+			}
+			sid := "S-copy"
+			if scenario == "fork-same" {
+				sid, _ = params["sessionId"].(string)
+			}
+			if scenario == "fork-empty" {
+				sid = ""
+			}
+			send(map[string]any{"id": id, "result": map[string]any{"sessionId": sid}})
 		case "session/new":
 			if scenario == "auth" {
 				send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "Gemini API key is missing or not configured."}})
@@ -121,6 +141,7 @@ func fakeAgent(scenario string) {
 			sid := params["sessionId"].(string)
 			prompt := params["prompt"].([]any)[0].(map[string]any)["text"]
 			note("prompt %v", prompt)
+			note("prompt-session %s", sid)
 			switch scenario {
 			case "prompt-exit":
 				os.Exit(2)
@@ -275,6 +296,7 @@ func TestRunMapsStepsAndAnswersPermissions(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		"status|||Processing · preparing the connection||false",
+		"fork_support|||||false",
 		"status|||Processing · opening the conversation||false",
 		"status|||Processing · waiting for a response||false",
 		"thinking|||Look at the files first.||false",

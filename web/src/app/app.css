@@ -3785,15 +3785,11 @@ textarea.app-input {
 }
 /* What the agent reports while it works (myco message progress): a quiet
    line on its side. */
+/* A progress no run shows: the same row a run's progress is (space.css
+   .trace-report), so one that moves between the two does not change. */
 .conv-progress {
-  align-self: flex-start;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-self: stretch;
   max-width: 100%;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
 }
 /* Watching two nodes: what a node reported while on a task, folded to one
    quiet line above its answer ("3 条进展"), opening to the list. */
@@ -3894,15 +3890,6 @@ button.conv-quote:hover {
 /* The rest of a run follows its first message a little closer. */
 .conv-timeline.is-observed .conv-msg:not(:has(> .conv-msg-name)) {
   margin-top: -4px;
-}
-.conv-progress-dot {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  margin-left: 4px;
-  border-radius: 999px;
-  background: var(--faint);
-  transform: translateY(-2px);
 }
 /* What you decided on an agent's request: one quiet centred line. */
 .conv-decision {
@@ -4546,6 +4533,9 @@ html.fp-docked .app-main .sp-side {
   gap: 10px;
   align-self: flex-start;
   margin-top: 2px;
+  /* (never wider than the chat: a long status is cut, whole on hover) */
+  max-width: 100%;
+  min-width: 0;
 }
 .work-line.is-right {
   flex-direction: row-reverse;
@@ -4607,6 +4597,7 @@ html.fp-docked .app-main .sp-side {
   align-items: baseline;
   flex-wrap: wrap;
   gap: 2px 8px;
+  flex: 0 1 auto;
   min-width: 0;
   padding-bottom: 3px;
   font-size: 12px;
@@ -4830,6 +4821,22 @@ html.fp-docked .app-main .sp-side {
 .conv-compose-bar > :not(.conv-compose-tools):not(.conv-compose-hint) { flex-shrink: 0; }
 @container compose (max-width: 400px) {
   .conv-compose-tools .run-pill-effort { display: none; }
+}
+/* A new conversation's choices (computer, AI, folder, model, access) are
+   more than a conversation's: they give way too, in order. Each is cut
+   short first; in a narrow box the computer and the folder keep only their
+   icons, then the model; the AI's name, the access shield and Send stay.
+   (each says all of it on hover) */
+.draft-conv .conv-compose-tools > .run-pill-wrap:has(.draft-chip:not(.is-icon)) { flex-shrink: 1; }
+.draft-conv .conv-compose-tools > .run-pill-wrap:has(.draft-chip.is-cli) { flex-shrink: 0.3; }
+.draft-conv .draft-chip .run-pill-text { min-width: 0; }
+@container compose (max-width: 600px) {
+  .draft-conv .draft-chip:is(.is-machine, .is-dir) .run-pill-text { display: none; }
+  .draft-conv .draft-chip:is(.is-machine, .is-dir) .run-pill-icon { margin-right: 1px; }
+}
+@container compose (max-width: 440px) {
+  .draft-conv .draft-chip.is-model .run-pill-text { display: none; }
+  .draft-conv .draft-chip.is-model .run-pill-icon { margin-right: 1px; }
 }
 /* The shortcut uses only spare room. Its hidden text still participates in
    flex layout, so an intrinsic basis would shrink the model unnecessarily. */
@@ -11243,3 +11250,55 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .wl-link.is-quiet { font-weight: 400; color: var(--muted); text-decoration: none; }
 .wl-link.is-quiet:hover { color: var(--fg-2); }
 .wl-link:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }
+
+/* "/" commands typed in a chat's box (slashMenu): a menu above the box,
+   as wide as it, the run-pill menus' look. */
+.conv-compose-box { position: relative; }
+.slash-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 41;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--pop-shadow);
+  color: var(--fg);
+  font-size: 13px;
+  cursor: default;
+}
+.slash-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.slash-item.is-active { background: var(--nav-hover); }
+.slash-icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.slash-item.is-active .slash-icon { color: var(--fg-2); }
+.slash-label { flex: none; }
+.slash-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; }
+.slash-key { margin-left: auto; flex: none; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+
+/* Self wakeups live in a settings sheet; Inspector keeps the same rows. */
+.wake-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wake-menu { z-index: 62; pointer-events: auto; }
+.wake-manager-list { max-height: 55vh; overflow-y: auto; }
+.wake-head-button { position: relative; gap: 4px; width: auto; font-size: 12px; }
+.wake-head-button .wake-warning { width: 5px; height: 5px; background: var(--amber); position: absolute; top: 5px; right: 2px; }
+/* Anchor to the button so App text-size zoom does not scale portal coordinates twice. */
+.wake-head-button .wake-tooltip { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 70; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 6px 10px; border-radius: 6px; background: var(--fg); color: var(--bg); box-shadow: var(--pop-shadow); font-size: 12px; font-weight: 400; text-align: left; white-space: normal; pointer-events: none; }
+.wake-head-button:hover .wake-tooltip, .wake-head-button:focus-visible .wake-tooltip { display: block; }
+.wake-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
+.wake-icon { flex: none; color: var(--muted); }
+.wake-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.wake-copy b, .wake-copy span, .wake-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wake-copy span, .wake-copy small { color: var(--muted); font-size: 11px; }
+.wake-policy { padding: 10px 12px; }
+.wake-row .app-btn, .wake-row .app-icon { flex: none; }
+.wake-dialog .app-field { margin-top: 12px; }
+.wake-condition code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: inherit; }

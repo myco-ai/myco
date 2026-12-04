@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import type { Project } from "@/api";
+import type { SpawnCli } from "@/appapi";
+import { forkEntry } from "@/app/fork-policy";
+export { forkEntry } from "@/app/fork-policy";
 import { appApi } from "@/appapi";
 import type { AgentRow } from "@/app/types";
 import { ErrorText, Modal } from "@/app/dialogs";
 import { addToProject } from "@/app/AddToProject";
-import { canManage, isInbox, machineOfRow, nodeName } from "@/app/nodes";
+import { machineOfRow, nodeName } from "@/app/nodes";
 import { L, E } from "@/lib/i18n";
 
 /*
- * 复制一份: a new agent whose session is a copy of this one's (Claude Code
- * --fork-session, a Codex fork), on the same computer and folder. It
+ * 复制一份: a new agent whose session is a copy of this one's through its CLI's native fork (Claude, Codex, Pi or negotiated ACP), on the same computer and folder. It
  * remembers what was said so far; the original goes on as it was. Any
  * menu opens it with:
  *   openFork({ hubId, name, project? })
@@ -22,32 +24,19 @@ export function openFork(t: ForkTarget) {
   window.dispatchEvent(new CustomEvent("myco-fork", { detail: t }));
 }
 
-/** Whether the agent's session can be copied from here, and if not shown
- *  at all (hidden) or shown greyed out (why). */
-export function forkEntry(row: AgentRow | undefined): { show: boolean; why?: string } {
-  const a = row?.st.agent;
-  if (!row || !a || isInbox(a)) return { show: false };
-  const cli = a.binding.harness;
-  if ((cli !== "claude" && cli !== "codex") || !a.binding.session_id || !a.binding.workdir) return { show: false };
-  const machine = machineOfRow(row);
-  if (!machine) return { show: false };
-  if (!canManage(row.hub, machine.owner_id)) return { show: true, why: L("只有那台电脑的主人能在上面开会话", "Only that computer's owner can start sessions on it") };
-  if (!machine.online) return { show: true, why: L(E`「${machine.name}」不在线`, E`“${machine.name}” is away`) };
-  if (!machine.can_spawn) return { show: true, why: L(E`「${machine.name}」现在开不了新会话`, E`“${machine.name}” cannot start sessions now`) };
-  return { show: true };
-}
-
-/** The menu item for a node's right-click menu (none where it does not apply). */
+/** The menu item for a node's right-click menu (disabled with a reason when copying is unavailable). */
 export function forkItem(row: AgentRow | undefined, project?: Project): { label: string; onSelect: () => void; disabled?: boolean }[] {
   const e = forkEntry(row);
   if (!row || !e.show) return [];
   return [{ label: e.why ? `${L("复制一份", "Fork a copy")}（${e.why}）` : L("复制一份", "Fork a copy"), disabled: !!e.why,
-    onSelect: () => openFork({ hubId: row.hub.id, name: row.st.agent.name, project }) }];
+    onSelect: () => { if (!e.why) openFork({ hubId: row.hub.id, name: row.st.agent.name, project }); } }];
 }
 
 /** Makes the copy: a new agent on the same computer and folder with a copy
  *  of the session; its name is returned. */
 export async function forkAgent(row: AgentRow, displayName?: string): Promise<string> {
+  const entry = forkEntry(row);
+  if (!entry.show || entry.why) throw new Error(entry.why || L("不能复制这个会话", "This session cannot be copied"));
   const a = row.st.agent;
   const machine = machineOfRow(row);
   if (!machine) throw new Error(L("不知道它在哪台电脑上", "It is not known which computer it is on"));
@@ -55,7 +44,7 @@ export async function forkAgent(row: AgentRow, displayName?: string): Promise<st
   let n = 2;
   while (names.has(`${a.name}-${n}`)) n++;
   const r = await appApi.spawn(row.hub.id, machine.id, {
-    cli: a.binding.harness as "claude" | "codex", dir: a.binding.workdir || "", fork_from: a.binding.session_id,
+    cli: a.binding.harness as SpawnCli, dir: a.binding.workdir || "", fork_from: a.binding.session_id,
     name: `${a.name}-${n}`, description: a.description || undefined,
     display_name: displayName || `${nodeName(a, row.hub)} ${L("副本", "copy")}`,
     ...(a.runtime?.access ? { access: a.runtime.access } : {}),

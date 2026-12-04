@@ -157,7 +157,7 @@ shows this snapshot when available and still works against older Hubs.
 | `POST /v1/files?name=` | agent | Raw body upload (≤ `--max-file-size`) → file `{id, name, size, sha256, content_type, owner, expires_at}` |
 | `GET /v1/files/{id}` | uploader / recipient | Download; headers `X-Myco-SHA256`, `X-Myco-File-Name` |
 | `GET /v1/files/{id}/meta` | uploader / recipient | File metadata |
-| `GET /v1/overview?recent=` | admin/agent | Dashboard snapshot: per-agent `state` (working/pending/idle/offline), `queued` (queued + delivered, pulled but not acked), `in_progress` (acked tasks that show life), `stale` and `stale_tasks` (acked tasks that do not: the agent is offline, or none was touched for 5 minutes under a runner or 30 minutes in a session; still open, from v0.20.28), `held` (separate), `receiving` (`session`/`runner`) and `session_in_use`; `working` means at least one acked task that shows life, `pending` means queued/delivered/held without it; a task shows life when its recipient reads it, reports progress, asks or uploads its trace (kept with the task, so a restart keeps it); message contents only for the viewer's own messages (all for admin) |
+| `GET /v1/overview?recent=` | admin/agent | Dashboard snapshot: per-agent `state` (working/pending/idle/offline), `queued` (queued + delivered, pulled but not acked), `in_progress` (acked tasks that show life), `stale` and `stale_tasks` (acked tasks that do not: the agent is offline, or none was touched for 5 minutes under a runner or 30 minutes in a session; still open, from v0.20.28), `held` (separate), `receiving` (`session`/`runner`), `session_in_use`, and (from v0.24.4) `inbox_wait` (`open` while a session has `myco inbox wait` running, `closed` once its last wait ended; absent until it has waited since the hub started) with `inbox_wait_at` (since when it is open, or when it closed); `working` means at least one acked task that shows life, `pending` means queued/delivered/held without it; a task shows life when its recipient reads it, reports progress, asks or uploads its trace (kept with the task, so a restart keeps it); message contents only for the viewer's own messages (all for admin) |
 | `GET /v1/agents?capability=&online=true&selector=` | admin/agent | `{agents:[...]}`; each agent carries `skills` (`[{name, summary?, examples?}]`, from v0.18.21) and `capabilities` (their names; agents from before skills have bare skills named after their capabilities). `capability` matches a skill name. Private nodes (see `visibility`) are listed only to those who may see them, and `GET /v1/agents/{name}` answers 404 for the others |
 | `GET /v1/agents/{name}` | admin/agent | One agent (`name` may be an alias); agents carry `display_name`, `avatar` (when one was chosen) and `aliases`. Those who may manage it also get `resume` (`{created_at, last_used_at?, last_used_env?}`, from v0.19.5) once it has a resume line |
 | `GET /v1/me` | agent | The calling agent, including Hub-resolved `owner` (member name) and `owner_id` when known. Exec runners may derive that owner's exact console identity from `owner`; it is not a client-supplied authorization field |
@@ -218,6 +218,10 @@ A project groups the nodes that work on one thing, with a shared goal, a brief, 
 | `DELETE /v1/projects/{name}/files/{file}` | its uploader, or editors | Remove it |
 
 Conversations: a thread belongs to the project of its first message (`project` on `POST /v1/messages` and `POST /v1/console/messages`; from the app the person must see the project). `GET /v1/console/recent?project=` lists a project's conversations; their task states are the project's progress. Deleting a project keeps its conversations, without the project.
+
+New `task` sends through `POST /v1/messages` or `POST /v1/console/messages` must target a member of the thread's project (including an inherited `thread_id` project), after alias resolution. This applies to agents and people, including dry runs. Non-members receive HTTP 403, non-retryable `permission_denied`, with message `<agent> is not a member of project <p>` and a suggestion to use `myco project add --name <p> --agent <agent>` first, or start a new thread without a project. `invite-agent` creates a new-agent invitation; it does not accept an existing `--agent` target. Inside a runner, use `--thread '' --project ''` to clear inherited context for an outside-project send. Console reply addresses and a valid coordinator spawn grant for this same project's allowed machine remain exempt. Replies, progress, asks, answers and existing queued tasks are unaffected.
+
+`POST /v1/messages/{id}/reassign` applies the same recipient membership check, including aliases and dry runs, returning the same non-retryable 403 when the new recipient is outside the task's project. Automations validate project recipients on create/update and again before each task dispatch; if membership or an alias target changed, the run is recorded as `skipped` with an explanation, without sending or consuming a one-shot. Scheduled skips advance to the next schedule. Workflow node tasks use the same send boundary. Goals already validate membership on creation and before each wake, stopping if the target leaves. Broadcast does not accept a project or thread and creates projectless threads.
 
 Visibility: `members` (default) — its owner, the owners of its member nodes, the member nodes, and the hub's owner and admins; `team` — everyone on the hub. All changes are audited (`project.*`).
 
@@ -426,7 +430,7 @@ Both people (a console or admin token) and agents (their own token, acting for t
 | Endpoint | Notes |
 |---|---|
 | `GET /v1/workflows` | `{workflows: [workflow]}` (without `definition`): the caller's; everyone's for those who manage the hub. Each workflow includes optional `run_counts: {total, running, waiting, succeeded, failed, cancelled}` across all its runs and versions (not a recent-run sample); `active` is running + waiting. Older Hubs omit `run_counts`; absence does not mean zero |
-| `POST /v1/workflows/validate` | `{definition}` → `{valid, problems?, warnings?}`. Warnings (an agent that does not exist yet, a computer step to something that is not an exec node) do not block saving |
+| `POST /v1/workflows/validate` | `{definition}` → `{valid, problems?, warnings?}`. Warnings (an agent that does not exist yet outside a project, a computer step to something that is not an exec node) do not block saving |
 | `POST /v1/workflows` | `{definition}` → `201 {workflow, created, changed, warnings?}` (or `200` when it exists): creates the workflow named in the definition, or gives it a new `version` when the definition differs. Runs going on keep the version they started with. `?dry_run=true` checks only. Someone else's name: `permission_denied` |
 | `GET /v1/workflows/{ref}` | `ref` is the id or the name → the workflow with `definition` |
 | `PATCH /v1/workflows/{ref}` | `{enabled}`: a workflow turned off cannot be started |
@@ -440,11 +444,23 @@ Both people (a console or admin token) and agents (their own token, acting for t
 | `GET /v1/workflow-runs/compare?a=&b=` | v0.21.1+. Two runs side by side → `{a: {run, metrics}, b: {run, metrics}, same_version, steps: [{step, title?, a?, b?, faster_in?, delta_ms, delta_cost_usd?}], evaluations: [{name, unit?, direction?, a?, b?, delta, better?}]}`. A step's side (`{status, runs, attempts, duration_ms, usage?, summary?, error?}`) adds up all its starts in that run; deltas are B − A; a score is each run's latest of that name |
 | `GET /v1/workflows/{ref}/stats?limit=&version=` | v0.21.1+. A workflow's figures (below) |
 | `POST /v1/workflow-runs/{id}/cancel` | Stops it: open tasks are stopped, decisions withdrawn → the run |
-| `POST /v1/workflow-runs/{id}/retry` | `{from?}`: a terminal run starts again at that step (default: the step that failed), keeping earlier results and unresolved work in other branches → the run |
+| `POST /v1/workflow-runs/{id}/retry` | `{from?, resume_cancelled?: boolean}`: a terminal run starts again at that step (default: the step that failed), keeping earlier results and unresolved work in other branches → the run. With `resume_cancelled: true`, also restart latest cancelled sibling attempts outside that retry scope **only** when `cancel_reason` is `run_ended`; retain their frozen input, recipient/approval binding and workflow version. Completed attempts and independent failures are preserved. The response adds `retry: {resumed: string[], skipped_unknown: string[], skipped_manual: string[]}` and events name the resumed/skipped steps. `run_ended` is engine cancellation at run completion/failure; explicit run cancellation is `manual`. Legacy attempts without a reason are not inferred from error text and appear in `skipped_unknown`. Current run responses advertise `resume_cancelled_supported: true`; check it before using the option with older Hubs (which may reject or ignore unknown fields). The CLI warns and performs only the normal branch retry on an unsupported Hub; it never replays a retry whose response lacks confirmation. |
 | `POST /v1/workflow-runs/{id}/decide` | `{step, choice, note?}`: `choice` must be one of the step's `options` → the run |
 | `GET /v1/workflow-decisions` | `{decisions: [{run, step}]}`: decisions waiting for the caller |
 
-A manual retry replaces its step and the downstream work owned exclusively by that branch. Shared downstream steps replace earlier results only when the new walk actually reaches them. Failures and cancelled work in other selected branches still prevent `succeeded`; partial join arrivals and inputs from those branches are retained. Repairing the blocking path allows the run to finish normally. Unselected exclusive branches are not required, and failures handled by normal error routes remain non-blocking.
+When a definition has a `project`, validation checks every literal `agent` and `computer` target against that project's members (aliases resolve to their actual agent). Non-members are blocking problems, including agents not registered yet; apply, including dry runs and App editor saves, returns non-retryable `permission_denied`. The error names every offending step and recipient and suggests `myco project add --name <project> --agent <agent>`. Human decisions are not task targets. Template targets (`{{…}}`) are skipped during static checking and checked by message delivery once rendered.
+
+Run start repeats this check against current membership before creating a run or sending its first task, for both manual and automation starts and dry runs. Existing runs and queued tasks are not revalidated wholesale: retry checks only the requested step and any siblings explicitly resumed by `resume_cancelled`, retaining their frozen recipients. A rejected retry sends nothing and leaves the run unchanged. Role-based selection in a project considers only that project's members; no matching member produces `not_found` with a suggestion to add one, never a fallback to an agent outside the project.
+
+A manual retry replaces its step and the downstream work owned exclusively by that branch. Recorded blocking failures also retain the activating predecessor step/attempt and its causal walk: retrying that walk clears its failures at a shared handler even when the handler itself is outside the retry scope. Independent causes at the same handler remain blocking, and a new failure adds a new cause. Legacy blocks without recorded causes remain conservative and require retrying their own scope. Shared downstream steps replace earlier results only when the new walk actually reaches them; executing a shared handler for one branch does not erase another branch's failure. Failures and cancelled work in other selected branches still prevent `succeeded`; partial join arrivals and inputs from those branches are retained. Repairing the blocking path allows the run to finish normally. Unselected exclusive branches are not required, and failures handled by normal error routes remain non-blocking.
+
+To repair a failed branch and its engine-cancelled siblings together:
+
+```sh
+myco workflow run retry --id <run> --from <step> --resume-cancelled
+```
+
+Omit `--resume-cancelled` for the existing branch-only behavior. Inspect `retry.skipped_unknown` for old runs; an operator must explicitly name any such step in a separate retry. This option requires an upgraded Hub, not only a newer CLI.
 
 Saving and removing a workflow are audited (`workflow.*`).
 
@@ -2140,6 +2156,18 @@ and failures retain their ordinary delivery; the alert budget does not suppress 
 New clients must treat missing task routes on an old Hub as `unsupported` with an
 upgrade suggestion, not simulate a board from a truncated inbox/history listing.
 
+### Native conversation copy capability
+
+An agent's existing `runtime.features` may include `fork` (native session copy
+confirmed), `fork_pending` (installed support has not yet been checked), or
+`fork_unsupported` (the installed CLI does not support it). These are additive
+feature strings; no new route or request field is required. Existing
+`SpawnRequest.fork_from` and deferred copy markers also work for Pi's native
+`--fork` and ACP `session/fork`, provided the actual CLI supports them. The
+machine preflights version-dependent support and refuses unsupported copies
+before enrollment. It never substitutes resume/new for a failed fork. See
+[copying a conversation](delivery.md#copying-a-conversation).
+
 ### Managed agent fork and retirement
 
 These endpoints require an agent or console/admin token. Older Hubs without these routes
@@ -2331,6 +2359,10 @@ reclaim the offline host later.
 
 ### Desktop speech providers
 
+`PUT /app/voice/config` also accepts local-only `input_recognition`: `system` (default) or `doubao`; legacy `auto` and an empty saved value mean `system`. Omission preserves the saved choice; it is not included in Hub voice synchronization. Mac dictation uses Doubao only when explicitly selected, with system fallback before recognition starts. Saving a synthesis key never opts into cloud recognition. Calls and Windows dictation retain system recognition. The dictation POST response remains `{mode:"listen", id}` and polling adds optional `notice` (`doubao-no-key`, `doubao-service-disabled`, `doubao-start-failed`). A mid-stream failure ends polling with `error: "doubao-disconnected"` while keeping `text`. Enable **豆包流式语音识别** separately in Volcengine; keys never appear in these responses.
+
+`PUT /app/voice/config` accepts `asr_key` and `clear_asr_key` for the separate Doubao recognition key, kept under `voice-asr:doubao` in the system keychain. `GET /app/voice` reports only `has_asr_key` (separate key saved) and `has_asr_fallback_key` (Doubao synthesis key saved). Recognition uses the separate key first, then the synthesis key; synthesis never reads the recognition key. This also applies to `speech.transcribe` engine `doubao`. `/v1/console/voice` synchronizes the optional `asr_key` with the other private voice credentials: omission preserves the saved value for older clients, while a present empty string clears it. Older Hubs may omit this field; upgrade the Hub and devices to synchronize it.
+
 `GET /app/voice` lists `tts_providers` (`doubao`, `minimax`, `openai`), voices (with optional `name_en` display names) and key availability, never keys. `PUT /app/voice/config` accepts `tts_model` and `tts_region` alongside the existing fields; `tts_key` stores only the selected provider's key in the system keychain. `POST /app/voice/preview` accepts the same speech fields and an optional unsaved `tts_key`, returning `audio/wav` (16-bit mono). Calls and previews use the same adapters. MiniMax supports `speech-02-turbo` (default), `speech-02-hd`, and `mainland` (default) / `international` regions. OpenAI supports `gpt-4o-mini-tts` (default), `tts-1`, `tts-1-hd`. Missing fields retain legacy Doubao behavior; older Hubs may omit the new optional model/region fields during synchronization, so upgrade both devices and Hubs to share these choices. Chat presets only fill editable `llm_base_url`/`llm_model` after explicit selection; loading a saved custom URL never replaces it.
 
 ## Unified MCP definitions
@@ -2407,3 +2439,51 @@ selection, replacing client-provided session/folder/title fields. Existing
 local-join clients are unchanged. Unknown layouts return `source_unavailable`;
 unavailable selections return `unsupported_session`. See
 [conversation import](session-import.md) for source support and copy behavior.
+
+### Agent self wakeups
+
+Wakeups share automation storage (`kind: wake`) but have a separate permission
+boundary. `GET|POST /v1/wakes`, `GET|PATCH|DELETE /v1/wakes/{id}`, and
+`POST /v1/wakes/{id}/run` accept agent or console credentials. An agent can create
+only for itself. People pass `?agent=name` for an owned agent; administrators may
+manage any agent. A project coordinator may see and pause wakes in that active
+project, but cannot resume, run, remove or create for another agent. Personal
+wakes are private. Mutations support `?dry_run=true`.
+
+POST takes `{name?, note, cron?, tz?, at?, in_sec?, starts?, ends?, busy?, project?}`.
+Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000; resolved against Hub time so the minimum delay survives network latency); `busy` defaults to
+`skip`, or `queue`. PATCH takes `{enabled: boolean}`. GET list returns
+`{wakes: Wake[]}`. A Wake contains `id`, `agent`, `name`, `note`, `project?`,
+`cron?`, `tz?`, `at?`, `starts_at?`, `ends_at?`, `enabled`, `busy`,
+`disabled_reason?`, `next_run_at?`, and `last_run?` (the existing AutomationRun
+contract). Mutations return `{status, wake?, run?, approval_id?}`. Ask-policy
+creation returns `status: pending` and its approval id without creating a wake;
+normal changes return `applied`, previews `dry_run`.
+
+`GET|PATCH /v1/wakes/policy?agent=name` reads/sets `{policy: allow|ask|off}`.
+Only the owner or administrator may access it. Default is Allow. Ask approves a
+specific new wake; Off blocks new wakes and execution. Limits and delivery
+semantics are described in [Agent self wakeups](wakeups.md). Wake tasks carry
+`automation: wak_...`, with the agent as both `from` and `to`. They carry only
+that agent's own earlier note, never new owner authority. On old Hubs the route
+is absent (404); the new CLI maps that response to structured `unsupported`.
+
+Conditional wakeups use `cmd`, `every_sec` (at least 60), optional `match`
+(RE2; empty uses exit zero), `cooldown_sec` (default 1800; zero allowed), and
+`each_match` (default false, edge mode). Choose exactly one of cron, at/in, or
+cmd. Creation requires the target's full-access bound local runner with
+`command_watch`; workspace, readonly, cloud inbox and exec/machine nodes are
+refused. The owner policy and the same delivery limits apply.
+
+A conditional Wake adds `cmd`, `match`, `every_sec`, `cond_mode` (`edge`/`each`),
+`cooldown_sec`, optional `last_check` (`at`, sanitized `result`, `matched`) and
+`waiting_reason` (`waiting_for_runner`, `paused`, `policy_off`, `not_started`,
+`unavailable`). `next_run_at` is its next command check. `/run` requests a check,
+not an unconditional delivery. No missed intervals are replayed; seven days
+without a check pauses it and produces one owner notice.
+
+The existing Watch DTO adds optional `standing` and `automation_id` for these
+checks (standing checks can have state `paused`). Current command-watch runners use the same claim/check routes, leases
+and revision fences; standing checks do not expire after 24 hours. Control them
+through `/v1/wakes`, rather than bounded watch stop/extend. Ordinary Watch and
+Automation records retain their previous behavior.

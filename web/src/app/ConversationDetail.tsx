@@ -2,7 +2,7 @@ import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCar
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, WifiOff, X } from "lucide-react";
+import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
 import { appApi, isTransient } from "@/appapi";
 import type { Agent, Message } from "@/api";
@@ -21,7 +21,7 @@ import { WorkingLine } from "@/app/Working";
 import { AccessPill, RunPill } from "@/app/RunSettings";
 import { QuotaPill } from "@/app/QuotaTag";
 import { quotaOutNote } from "@/app/quota";
-import { forkAgent } from "@/app/Fork";
+import { forkAgent, forkEntry } from "@/app/Fork";
 import { HandoffCard, handoffsFrom, withStale } from "@/app/Handoff";
 import { TurnRail, type Turn } from "@/app/TurnRail";
 import { summarize } from "@/app/summary";
@@ -46,12 +46,14 @@ import { DictateButton } from "@/app/Dictate";
 import { startCall, takePendingCall, useVoiceCall, useVoiceReady, VoiceBar, VoiceMark, viaVoice } from "@/app/VoiceBar";
 import { ChatSearch, markActivePane, ownsFind, type SearchItem } from "@/app/ChatSearch";
 import { TranslatableBody, TranslateToggle } from "@/app/translate";
+import { useSlashMenu, type SlashCommand } from "@/app/slashMenu";
 import { takePendingFind } from "@/app/CommandPalette";
 import { setHidden, useHidden } from "@/app/hidden";
 import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
+import { WakeButton, WakeDialog, useWakes } from "@/app/Wakes";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
 import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
 import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
@@ -435,6 +437,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // Its goal (myco goal): at the top while it runs, a grey line once it ends.
   const goals = useGoals(target.hubId, target.agent);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [wakeOpen, setWakeOpen] = useState(false);
+  const wakes = useWakes(target.hubId, target.agent);
   // What was typed and not sent stays with the conversation (drafts.ts).
   const draftKey = chatDraftKey(target.hubId, target.agent);
   const [draft, setDraft] = useState(() => draftOf(draftKey));
@@ -1212,8 +1216,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // and folder) can take the work now; the original stays as it is.
   const machine = row ? machineOfRow(row) : undefined;
   // An inbox node has no CLI session to copy and no runner to start it.
-  const forkable = !!agent && !isInbox(agent) && (agent.binding.harness === "claude" || agent.binding.harness === "codex") &&
-    !!agent.binding.session_id && !!agent.binding.workdir && !!machine?.can_spawn && canManage(row?.hub, machine?.owner_id);
+  const copyEntry = forkEntry(row);
   const [copying, setCopying] = useState(false);
   const [copyError, setCopyError] = useState<unknown>(null);
   const copyAndContinue = async () => {
@@ -1540,6 +1543,14 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // like a receipt, not a line of its own (it is a message, not a state).
   // Gone once it starts; nothing is said while it works or after it stops.
   const receiptOf = (m: Message): { text: string; title?: string } | null => {
+    // Closed as done without a word here (no answer, no progress, nothing
+    // said after it): say so, else it reads as if nothing happened.
+    if (m.type === "task" && !m.e2e && !observed && isMe(m.from, row?.hub) && m.status === "done" && !answerOf.has(m.id)
+      && !progressOf.get(m.id)?.length && !(shown || []).some((x) => x.from === m.to && x.id !== m.id && x.created_at >= m.created_at)) {
+      return { text: L("它处理完了，没在这里回复", "Done, no reply here"),
+        title: L("它把这条标成了完成，但没有在这段对话里回话：可能回在了别处，也可能觉得不用回。想要结果的话再问它一句。",
+          "It marked this done without replying in this conversation: it may have answered elsewhere, or thought no reply was needed. Ask it again if you want the result.") };
+    }
     if (m.type !== "task" || m.e2e || !isMe(m.from, row?.hub) || !isOpen(m.status) || answerOf.has(m.id) || isStuck(m)) return null;
     const st = m.status === "held" ? m.status : traceStatuses.get(m.id) || m.status;
     if (st === "held") return { text: heldTaskLabel(m, nameOf(m.from)) };
@@ -1549,6 +1560,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (waitingShort) return { text: waitingShort, title: waitingReason };
     if (atWorkId && atWorkId !== m.id) return { text: L("排在后面", "Queued behind the current one"), title: L("它做完手上这件就看这条", "It reads this once it is done with the one at hand") };
     if (row && row.st.in_progress > 0) return { text: L("在忙别的，做完再看", "Busy with another task"), title: L("它正在做另一件事，做完就看这条", "It reads this once it is done with the task at hand") };
+    // A session that reads its own inbox (inbox wait): say whether it is
+    // waiting now (it gets this at once) or off doing something (it reads
+    // it when it waits again), and how long.
+    const wait = row && (row.st.receiving === "session" || (agent && isInbox(agent))) ? row.st.inbox_wait : undefined;
+    const waitAt = row?.st.inbox_wait_at;
+    const since = waitAt ? timeAgo(waitAt, now) : "";
+    if (wait === "open") return {
+      text: L("它在等消息，马上就看", "It is waiting for messages; it reads this now"),
+      title: since ? L(E`它的会话从 ${since}起就在 inbox wait 里等消息，这条一到就会读到`, E`Its session has been in inbox wait since ${since}; it gets this as soon as it arrives`)
+        : L("它的会话正在 inbox wait 里等消息，这条一到就会读到", "Its session is in inbox wait; it gets this as soon as it arrives"),
+    };
+    if (wait === "closed") return {
+      text: since ? L(E`它在忙别的（${since}离开收件箱），回来再看`, E`Busy elsewhere (left its inbox ${since}); reads it when back`)
+        : L("它在忙别的，回到收件箱再看", "Busy elsewhere; reads it when back at its inbox"),
+      title: L("它的会话不在 inbox wait 里：可能在做别的事、在等你回话，或者会话已经结束。等它再运行 myco inbox wait 时会读到这条；一直没动静的话，到它的会话里让它继续听收件箱。",
+        "Its session is not in inbox wait: it may be doing something else, waiting on you, or its session ended. It reads this when it runs myco inbox wait again; if nothing happens, ask it in its session to keep listening to its inbox."),
+    };
     return { text: L("还没开始看", "Not opened yet") };
   };
 
@@ -1809,6 +1837,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // "/" commands (slashMenu): their menu has the keys while it is open.
+    if (slash.onKeyDown(e)) return;
     // Tab takes what the agent offered you to say next.
     if (e.key === "Tab" && !e.shiftKey && !e.nativeEvent.isComposing && suggestion && !draft) {
       e.preventDefault();
@@ -2394,11 +2424,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         );
       }
       if (m.type === "progress") {
+        // (drawn as a run draws what it reported: rendered, not its
+        // Markdown source; the same progress moves between here and its
+        // run as the run is read, and must not change its look when it does)
+        const files = filesFor(target.hubId, m.attachments);
+        const rest = filesBelow(m.body, files);
         const line = (
-          <div className="conv-progress" key={m.id} title={clockTime(m.created_at)}>
-            <span className="conv-progress-dot" aria-hidden />
-            <span>{m.body}</span>
-          </div>
+          <ol className="trace-reports conv-progress" key={m.id} data-msg={m.id} aria-label={L("进展", "Progress")}>
+            <li className="trace-report">
+              <span className="trace-report-dot" aria-hidden />
+              <div className="trace-report-text">
+                <TranslatableBody id={m.id} body={m.body} files={files} />
+                {rest.length > 0 && <div className="trace-report-files"><MessageAttachments hubId={target.hubId} items={rest} /></div>}
+                <PageCards body={m.body} />
+              </div>
+              <time className="trace-report-time" dateTime={m.created_at}>{clockTime(m.created_at)}</time>
+            </li>
+          </ol>
         );
         if (!observed) return line;
         // Watching two nodes, progress is folded under the answer, or shown
@@ -2550,7 +2592,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
-            {m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
+            {m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自己定的", "Scheduled by itself")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
             {m.workflow && !bySystem && <span className="conv-auto" data-testid="via-workflow" title={L("工作流里的一步，由工作区替你发出", "A step of a workflow, sent for you by the workspace")}>{L("工作流", "Workflow")}</span>}
             {receipt && <span className="conv-receipt" title={receipt.title}>{receipt.text}</span>}
             {/* (a workflow's card says a failure itself, in its own words) */}
@@ -2674,6 +2716,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ] : []),
     ...(!termMode && pins ? [{ label: L("置顶一个网址", "Pin an address"), icon: PinIcon, onSelect: () => setPinAdding(true) }] : []),
     // 设定目标 (myco goal): woken on schedule to push it, until it is done.
+    ...(!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" ? [{ label: L("定时唤醒", "Wakeups"), icon: Clock, onSelect: () => setWakeOpen(true) }] : []),
     ...(!termMode && !observed && goals.supported && !goals.current && agent && agentKind(agent) === "agent"
       ? [{ label: L("设定目标", "Set a goal"), icon: Target, onSelect: () => setGoalOpen(true) }] : []),
     // (bare: the header has no find button, so find is here)
@@ -2683,6 +2726,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ...(hoEntry.show ? [{ label: hoEntry.why ? L("换一个来接着做（现在不行）", "Hand over (not now)") : L("换一个来接着做", "Hand over to another session"), icon: ArrowRightLeft, disabled: !!hoEntry.why, onSelect: () => openHandover({ hubId: target.hubId, name: target.agent }) }] : []),
     ...(!observed && (shown?.length || 0) > 0 ? [{ label: L("导出这段对话", "Export this conversation"), icon: Download, onSelect: () => setExporting(true) }] : []),
   ].filter((it, i, all) => it !== "sep" || i < all.length - 1);
+  // "/" in the box: setting a goal and exporting first, then the rest of
+  // the ⋯ menu's things, and stopping what it is doing.
+  const slashCommands: SlashCommand[] = termMode || shellMode || observed ? [] : [
+    ...(wakes.supported && agent && agentKind(agent) === "agent" ? [{ key: "wake", label: L("定时唤醒", "Wakeups"), icon: Clock, aliases: ["huanxing", "唤醒"], run: () => setWakeOpen(true) }] : []),
+    ...(goals.supported && !goals.current && agent && agentKind(agent) === "agent"
+      ? [{ key: "goal", label: L("设定目标", "Set a goal"), hint: L("按时叫醒它推进", "woken to push it"), icon: Target, aliases: ["mubiao", "目标"], run: () => setGoalOpen(true) }] : []),
+    ...((shown?.length || 0) > 0 ? [{ key: "export", label: L("导出这段对话", "Export this conversation"), icon: Download, aliases: ["daochu", "导出"], run: () => setExporting(true) }] : []),
+    { key: "find", label: L("在这段对话里找", "Find in this chat"), hint: `${mod}F`, icon: Search, aliases: ["search", "sousuo", "zhao", "找"], run: () => setSearching(true) },
+    { key: "files", label: L("文件和应用", "Files and apps"), icon: Images, aliases: ["wenjian", "apps", "文件"], run: () => setFilesOpen(true) },
+    ...(pins ? [{ key: "pin", label: L("置顶一个网址", "Pin an address"), icon: PinIcon, aliases: ["zhiding", "置顶"], run: () => setPinAdding(true) }] : []),
+    ...(hoEntry.show && !hoEntry.why ? [{ key: "handover", label: L("换一个来接着做", "Hand over to another session"), icon: ArrowRightLeft, aliases: ["jieli", "交接"], run: () => openHandover({ hubId: target.hubId, name: target.agent }) }] : []),
+    { key: "focus", label: L("专注模式", "Focus mode"), hint: focusKey(), icon: FocusIcon, aliases: ["zhuanzhu", "专注"], run: () => toggleFocus(rootRef.current) },
+    { key: "background", label: L("聊天背景", "Chat background"), icon: Paintbrush, aliases: ["bg", "beijing", "背景"], run: () => setBgOpen(true) },
+    // (last: "/" then Enter must not stop it by accident)
+    ...(openTask ? [{ key: "stop", label: L("停止当前任务", "Stop the current task"), icon: Square, aliases: ["tingzhi", "停止"], run: () => { void stop(openTask); } }] : []),
+  ];
+  const slash = useSlashMenu(slashCommands, draft, () => { writeDraft(""); chatHistory.reset(); });
   // A project's home shows this chat's ⋯ menu in its own header.
   if (moreRef) moreRef.current = (anchor: HTMLElement) => headMenu.openUnder(anchor, headMore);
   // Everything sent in the chat so far (what is loaded), for 文件和应用:
@@ -2773,6 +2833,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 <MoreHorizontal />
               </button>
             )}
+            {!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" && <WakeButton wakes={wakes.list} onClick={() => setWakeOpen(true)} />}
             {!termMode && (
               <button type="button" className={cn("app-btn app-btn-plain conv-head-find", headActions && "sp-pane-btn", searching && "is-on")} onClick={() => setSearching((v) => !v)}
                 title={L(E`在这段对话里找（${mod}F）`, E`Find in this chat (${mod}F)`)} aria-label={L("在这段对话里找", "Find in this chat")}>
@@ -2796,6 +2857,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       </div>
       {pinMenu.element}
       {headMenu.element}
+      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} hubId={target.hubId} agent={target.agent} name={agentName}
         project={target.project} onStarted={goals.put} />
       {!termMode && <ChatBgDialog open={bgOpen} onClose={() => setBgOpen(false)} chat={chatKey(target.hubId, target.agent)} name={agentName} />}
@@ -3019,10 +3081,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 ? L("这个会话正开在别处，任务在等它空出来。", "This session is open somewhere else; the task waits until it is free.")
                 : L("这个会话正开在别处（终端、编辑器或桌面版），现在发的消息要等它空出来才会处理。", "This session is open somewhere else (a terminal, an editor or a desktop app); messages wait until it is free.")}
             </span>
-            {forkable && onOpen && (
-              <button type="button" className="conv-steer-btn" disabled={copying} onClick={() => void copyAndContinue()}
-                title={L("复制一个一模一样的它（同一台电脑、同一个文件夹），在副本里接着做；原来的不动", "Copy this session into a new node (same machine and folder) and carry on there; the original session is left alone")}>
-                {copying ? L("正在复制…", "Copying…") : openTask ? L("复制一份接着做", "Continue in a copy") : L("复制一份来对话", "Talk to a copy")}
+            {copyEntry.show && onOpen && (
+              <button type="button" className="conv-steer-btn" disabled={copying || !!copyEntry.why} onClick={() => void copyAndContinue()}
+                title={copyEntry.why || L("复制一个一模一样的它（同一台电脑、同一个文件夹），在副本里接着做；原来的不动", "Copy this session into a new node (same machine and folder) and carry on there; the original session is left alone")}>
+                {copying ? L("正在复制…", "Copying…") : L("复制一份", "Fork a copy")}
+                {copyEntry.why && <span className="app-small-note">{copyEntry.why}</span>}
               </button>
             )}
             {openTask && (
@@ -3147,11 +3210,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           </div>
         )}
         <div className="conv-compose-box" onClick={() => inputRef.current?.focus()} {...dropFiles(att.add)}>
+          {slash.menu}
           <AttachList items={att.items} onRemove={att.remove} />
           <textarea
             ref={inputRef}
             className="conv-compose-input"
             value={draft}
+            aria-expanded={slash.open || undefined}
             onChange={(e) => { writeDraft(e.target.value); chatHistory.reset(); }}
             onPaste={(e) => {
               const files = pastedFiles(e);

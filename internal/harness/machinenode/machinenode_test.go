@@ -555,3 +555,35 @@ func TestForkRefusesAnUnstartedNewSession(t *testing.T) {
 		t.Fatalf("forked a non-existent native session: %+v", got)
 	}
 }
+
+type checkedForkCLI struct {
+	forkCLI
+	check func(context.Context, harness.Request) error
+}
+
+func (f checkedForkCLI) CheckFork(ctx context.Context, req harness.Request) error {
+	return f.check(ctx, req)
+}
+
+func TestForkCapabilityRefusedBeforeEnrollment(t *testing.T) {
+	r := newRig(t)
+	// The policy resolves symlinks and Windows short names before preflight.
+	wantDir, err := filepath.EvalSymlinks(filepath.Join(r.home, "code", "app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	r.node.Deps.NewHarness = func(string, harness.Options) (harness.Harness, error) {
+		return checkedForkCLI{forkCLI{r.cli}, func(_ context.Context, req harness.Request) error {
+			checked++
+			if !req.Fork || req.SessionID != "session-source" || req.Workdir != wantDir {
+				t.Fatalf("preflight context: %+v; want directory %q", req, wantDir)
+			}
+			return harness.ErrForkUnsupported
+		}}, nil
+	}
+	res := r.run(t, "lead", api.SpawnRequest{CLI: "kimi", Dir: "~/code/app", Name: "copy", ForkFrom: "session-source"})
+	if !res.Denied || checked != 1 || len(r.enrolled) != 0 || r.spawned != 0 || r.cli.got.Prompt != "" {
+		t.Fatalf("refusal: %+v checked=%d enrolled=%d", res, checked, len(r.enrolled))
+	}
+}

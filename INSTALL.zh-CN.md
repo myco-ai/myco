@@ -482,6 +482,13 @@ runner:
 ```
 预设也可以用 `runner.template` 只覆盖其中几个字段，比如 `template: { binary: /opt/bin/pi }`。
 
+会话菜单里的「复制一份」会在原电脑上创建保留历史的独立会话。Claude Code 和 Codex
+使用原生复制；Pi 需要支持 `--fork`，其他 ACP CLI 需要明确声明 `session/fork`。
+不可用时菜单项会置灰并写明原因，包括云端或仅靠收件箱接收的会话、电脑离线、CLI
+版本不支持等。在电脑上更新 myco 后，运行一次 ACP 会话即可确认能力。自定义模板
+只有在存在真正的原生复制命令时才能设置 `fork_args`，并且必须返回新会话 ID，不能
+继续原会话。参见[会话复制说明](docs/delivery.md#copying-a-conversation)。
+
 ### 4.5 每台机器一个 runner
 
 在本机通过 `myco agent enroll` 入网的会话，每个都会得到一份自己的身份文件 `~/.myco/agents/<agent>.yaml`，里面记录了它的 session_id。在某个会话里执行 `myco` 命令时，CLI 会按当前会话 ID **自动选用它自己的身份**，所以同一台机器上的多个会话不会互相覆盖。
@@ -1414,6 +1421,8 @@ Claude 和 Codex 订阅额度可以在账号标识匹配的 agent 与电脑间�
 预设地址依据 [方舟](https://docs.volcengine.com/docs/ark/APICallGuide?lang=zh)、[DeepSeek](https://api-docs.deepseek.com/)、[Kimi](https://platform.kimi.com/docs/get-api-key)、[GLM](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction)、[OpenRouter](https://openrouter.ai/docs/quickstart) 和 [OpenAI](https://platform.openai.com/docs/api-reference/chat) 官方文档。
 
 统一 MCP 工具支持按工作区配置、按项目开关；OAuth 与密钥保存在每台电脑。命令、登录与支持范围见 [Shared MCP tools](docs/mcp.md)。
+
+Mac 听写默认使用 **系统** 识别。要使用豆包，请明确选择 **设置 › 语音 › 语音输入 › 语音输入识别 › 豆包**，在 [火山引擎控制台](https://console.volcengine.com/) 开通 **豆包流式语音识别**，将该密钥粘贴到 **识别密钥**。识别可使用独立密钥；未单独保存时使用 **语音合成 › 豆包语音** 的密钥，设置页会明确说明。语音合成不会使用识别密钥。仅保存合成密钥不会启用豆包听写；旧的「自动」设置也使用系统识别。启动失败时会提示并回退；听写中断线会保留已有文字并结束识别。音频发送给所选识别服务，myco 不保存录音。识别选择只存在这台电脑，Windows 语音输入和语音聊天仍用系统识别。
 
 ### 自然语音和聊天前台
 

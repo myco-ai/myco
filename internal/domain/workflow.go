@@ -758,12 +758,37 @@ type RunState struct {
 	// Blocked remembers terminal failures and work cancelled by a run ending.
 	// Handled error routes do not add a blocker. Manual retry replaces only
 	// the facts within its graph scope.
-	Blocked map[string]string   `json:"blocked,omitempty"`
-	Edges   map[string]int      `json:"edges,omitempty"`
-	Joins   map[string][]string `json:"joins,omitempty"`
+	Blocked map[string]string `json:"blocked,omitempty"`
+	// BlockCauses retains independent failure facts even at shared handlers.
+	// Missing facts are legacy and never inferred from the graph alone.
+	BlockCauses map[string][]WorkflowBlockCause           `json:"block_causes,omitempty"`
+	StepParents map[string][]WorkflowStepAttempt          `json:"step_parents,omitempty"`
+	JoinParents map[string]map[string]WorkflowStepAttempt `json:"join_parents,omitempty"`
+	Edges       map[string]int                            `json:"edges,omitempty"`
+	Joins       map[string][]string                       `json:"joins,omitempty"`
 	// JoinIn is what each step that arrived at a join carried, by step.
 	JoinIn map[string]map[string]any `json:"join_in,omitempty"`
 }
+
+// WorkflowStepAttempt is an immutable activation identity, independent of time.
+type WorkflowStepAttempt struct {
+	ID      string `json:"id"`
+	Step    string `json:"step"`
+	Attempt int    `json:"attempt"`
+}
+
+// WorkflowBlockCause is one unresolved failure and the walk that caused it.
+// An empty Path records a legacy/unknown cause and is kept conservatively.
+type WorkflowBlockCause struct {
+	Reason string                `json:"reason"`
+	Path   []WorkflowStepAttempt `json:"path,omitempty"`
+}
+
+// Cancellation provenance is intentionally absent on legacy attempts.
+const (
+	StepCancelRunEnded = "run_ended"
+	StepCancelManual   = "manual"
+)
 
 // RunStep is one start of a step in a run (a step in a loop runs several
 // times: Attempt counts them).
@@ -785,6 +810,8 @@ type RunStep struct {
 	Error   string
 	Retries int
 	Bounced bool
+
+	CancelReason string // run_ended, manual, or empty for legacy attempts
 	// Bounces counts the times its result was sent back (v0.21.1).
 	Bounces int
 	// Tasks are the tasks it sent, oldest first: the first, retries and

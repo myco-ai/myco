@@ -90,7 +90,9 @@ func startHubWithClock(t *testing.T, db string, p app.MessagePolicy, clock app.C
 func (x *hub) stop() {
 	if x.srv != nil {
 		x.srv.Close()
-		x.h.Close()
+		if err := x.h.Close(); err != nil {
+			x.t.Errorf("close Hub: %v", err)
+		}
 		x.srv = nil
 	}
 }

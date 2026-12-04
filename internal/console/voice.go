@@ -72,8 +72,11 @@ type VoiceHints interface {
 
 // VoiceConfig is what the person chose for voice (no keys).
 type VoiceConfig struct {
-	LLMBaseURL string `json:"llm_base_url,omitempty"`
-	LLMModel   string `json:"llm_model,omitempty"`
+	// InputRecognition is this computer's dictation recognizer: system or
+	// doubao. Legacy auto and empty mean system.
+	InputRecognition string `json:"input_recognition,omitempty"`
+	LLMBaseURL       string `json:"llm_base_url,omitempty"`
+	LLMModel         string `json:"llm_model,omitempty"`
 	// TTSProvider: the speech service the voice speaks with (voice_sync.go
 	// lists them); "" is the default one.
 	TTSProvider string `json:"tts_provider,omitempty"`
@@ -211,6 +214,9 @@ func (v *voice) stored() VoiceConfig {
 // default voice where none is chosen.
 func (v *voice) config() VoiceConfig {
 	c := v.stored()
+	if c.InputRecognition == "" || c.InputRecognition == "auto" {
+		c.InputRecognition = "system"
+	}
 	if ttsProviderOf(c.TTSProvider) == nil || c.TTSProvider == "" {
 		c.TTSProvider = defaultTTSProvider
 	}
@@ -419,7 +425,7 @@ func (b *Backend) voiceResponse(w http.ResponseWriter, r *http.Request) {
 	ready := b.Voice != nil && c.LLMBaseURL != "" && c.LLMModel != "" && llm != "" && tts != ""
 	writeJSON(w, http.StatusOK, map[string]any{
 		"available": b.Voice != nil, "ready": ready, "config": c, "has_llm_key": llm != "", "has_tts_key": tts != "",
-		"session": session,
+		"session": session, "has_asr_key": b.savedASRKey() != "", "has_asr_fallback_key": b.ttsKey("doubao") != "",
 		// The speech services this App can speak with (the pages draw
 		// these), and how the hubs stand with the settings.
 		"tts_providers": b.voiceTTSProviders(), "share": c.shares(), "sync": b.lastVoiceSync(),
@@ -429,16 +435,28 @@ func (b *Backend) voiceResponse(w http.ResponseWriter, r *http.Request) {
 func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		VoiceConfig
-		LLMKey   string `json:"llm_key"`
-		TTSKey   string `json:"tts_key"`
-		ClearLLM bool   `json:"clear_llm_key"`
-		ClearTTS bool   `json:"clear_tts_key"`
+		Recognition *string `json:"input_recognition"`
+		LLMKey      string  `json:"llm_key"`
+		TTSKey      string  `json:"tts_key"`
+		ASRKey      string  `json:"asr_key"`
+		ClearLLM    bool    `json:"clear_llm_key"`
+		ClearTTS    bool    `json:"clear_tts_key"`
+		ClearASR    bool    `json:"clear_asr_key"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	c := in.VoiceConfig
+	if in.Recognition != nil {
+		c.InputRecognition = *in.Recognition
+	}
 	trimVoiceConfig(&c)
+	switch c.InputRecognition {
+	case "", "auto", "doubao", "system":
+	default:
+		writeErr(w, &client.Error{Status: 400, Code: "invalid_argument", Message: "input_recognition must be auto, doubao or system"})
+		return
+	}
 	if err := validateSpeechConfig(c); err != nil {
 		writeErr(w, &client.Error{Status: 400, Code: "invalid_argument", Message: err.Error()})
 		return
@@ -460,6 +478,9 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	v.sync.changing.Lock()
 	defer v.sync.changing.Unlock()
 	was := v.stored()
+	if in.Recognition == nil {
+		c.InputRecognition = was.InputRecognition
+	}
 	if c.Share == nil {
 		c.Share = was.Share
 	}
@@ -490,6 +511,10 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := set(ttsSecret(c.TTSProvider), in.TTSKey, in.ClearTTS); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if err := set(voiceASRSecret, in.ASRKey, in.ClearASR); err != nil {
 		writeErr(w, err)
 		return
 	}

@@ -80,7 +80,7 @@ Before you finish a change, run `make vet` and `make test`. Run `make smoke` whe
 - **API changes.**
   - Update `internal/api` (the shared contract), `docs/api.md`, and the web types in `web/src/lib`.
   - Keep old clients working: runners and hubs are upgraded at different times.
-- **Schema changes.** Add migrations in `internal/infra/sqlite`. Existing hub databases must upgrade in place.
+- **Schema changes.** Add migrations in `internal/infra/sqlite`. Existing hub databases must upgrade in place. Keep fresh `CREATE TABLE` definitions in sync with additive migrations so new databases do not replay every `ALTER TABLE`; retain the migrations for existing databases.
 - **Tests.**
   - Prefer unit tests next to the code.
   - Use `internal/integration` for flows across hub, client and CLI.

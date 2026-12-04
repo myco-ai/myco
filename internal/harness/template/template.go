@@ -81,6 +81,9 @@ func Build(name string, spec harness.TemplateSpec, opts harness.Options) (harnes
 			return out
 		}}
 	}
+	if len(spec.ForkArgs) > 0 {
+		return &forkingTemplate{t}, nil
+	}
 	return t, nil
 }
 
@@ -109,6 +112,9 @@ func (t *tmpl) argv(req harness.Request) (args []string, stdin string, resumed b
 	base := t.spec.Args
 	if req.SessionID != "" && len(t.spec.ResumeArgs) > 0 {
 		base, resumed = t.spec.ResumeArgs, true
+	}
+	if req.Fork {
+		base, resumed = t.spec.ForkArgs, false
 	}
 	vars := map[string]string{"{session}": req.SessionID, "{workdir}": req.Workdir, "{model}": t.opts.Model}
 	usesPrompt := false
@@ -146,11 +152,21 @@ func (t *tmpl) argv(req harness.Request) (args []string, stdin string, resumed b
 }
 
 func (t *tmpl) Run(ctx context.Context, req harness.Request) (harness.Result, error) {
+	if req.Fork && (req.SessionID == "" || len(t.spec.ForkArgs) == 0) {
+		return harness.Result{}, harness.ErrForkUnsupported
+	}
 	args, stdin, resumed := t.argv(req)
 	out, runErr := harness.Exec(ctx, harness.Process{
 		Binary: t.spec.Binary, Args: args, Stdin: stdin, Workdir: req.Workdir, Env: req.Env,
 	})
 	res, failure := t.parse(out.Stdout)
+	if req.Fork && (res.SessionID == "" || res.SessionID == req.SessionID) {
+		res.SessionID = "" // An error result must never bind the copy to its source.
+		if runErr != nil {
+			return res, runErr
+		}
+		return res, errors.New("the CLI did not create a distinct fork session")
+	}
 	if res.SessionID == "" && resumed {
 		res.SessionID = req.SessionID
 	}

@@ -46,3 +46,42 @@ func TestWorkflowRetryScopeAndIndependentJoinState(t *testing.T) {
 		t.Fatalf("old state incompatible: %+v %v", old, err)
 	}
 }
+
+func TestWorkflowRetryCausalFactsKeepUnknownAndIndependentOrigins(t *testing.T) {
+	d, err := domain.ParseWorkflowDef([]byte(`{"name":"causes","steps":[{"id":"a","agent":"a","prompt":"a"},{"id":"b","agent":"b","prompt":"b"},{"id":"h","agent":"h","prompt":"h"}],"edges":[{"from":"a","to":"b"},{"from":"a","to":"h","onError":true},{"from":"b","to":"h","onError":true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := domain.WorkflowStepAttempt{ID: "rs_a", Step: "a", Attempt: 1}
+	b := domain.WorkflowStepAttempt{ID: "rs_b", Step: "b", Attempt: 2}
+	h := domain.WorkflowStepAttempt{ID: "rs_h", Step: "h", Attempt: 2}
+	s := domain.RunState{Blocked: map[string]string{"h": "unknown old cause"}}
+	s.RecordBlock("h", "a failed", []domain.WorkflowStepAttempt{h, a})
+	s.RecordBlock("h", "b failed", []domain.WorkflowStepAttempt{h, b})
+	s.PrepareRetry(d, "b")
+	if len(s.BlockCauses["h"]) != 2 || s.Blocked["h"] != "a failed" {
+		t.Fatalf("unknown/independent causes lost: %+v", s)
+	}
+	s.PrepareRetry(d, "a")
+	if len(s.Blocked) != 0 {
+		t.Fatalf("owned handler not reset: %+v", s)
+	}
+}
+
+func TestWorkflowRetryKeepsSharedCancellationUntilItActuallyRuns(t *testing.T) {
+	d, err := domain.ParseWorkflowDef([]byte(`{"name":"cancel-shared","steps":[{"id":"split","agent":"a","prompt":"split","dispatch":"all"},{"id":"left","agent":"a","prompt":"left"},{"id":"right","agent":"a","prompt":"right"},{"id":"shared","agent":"a","prompt":"shared"}],"edges":[{"from":"split","to":"left"},{"from":"split","to":"right"},{"from":"left","to":"shared"},{"from":"right","to":"shared"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := domain.RunState{}
+	ref := domain.WorkflowStepAttempt{ID: "rs_shared", Step: "shared", Attempt: 1}
+	s.RecordBlock("shared", "incomplete", []domain.WorkflowStepAttempt{ref})
+	s.PrepareRetry(d, "right")
+	if s.Blocked["shared"] == "" {
+		t.Fatal("shared cancelled sibling cleared before it ran")
+	}
+	s.ClearActivationBlocks(d, "shared", []domain.WorkflowStepAttempt{{ID: "rs_right", Step: "right", Attempt: 2}})
+	if len(s.Blocked) != 0 {
+		t.Fatalf("actually restarted shared node stayed blocked: %+v", s)
+	}
+}

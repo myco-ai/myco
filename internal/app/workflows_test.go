@@ -19,18 +19,19 @@ import (
 )
 
 type wfEnv struct {
-	repo   *sqlite.WorkflowRepo
-	t      *testing.T
-	ctx    context.Context
-	clock  *fakeClock
-	svc    *app.WorkflowService
-	msgs   *app.MessageService
-	agents map[string]*domain.Agent
-	alice  app.Caller
-	aut    *app.AutomationService
-	reg    *app.AgentService
-	files  *sqlite.FileRepo
-	traces *sqlite.TraceRepo
+	repo     *sqlite.WorkflowRepo
+	t        *testing.T
+	ctx      context.Context
+	clock    *fakeClock
+	svc      *app.WorkflowService
+	msgs     *app.MessageService
+	agents   map[string]*domain.Agent
+	alice    app.Caller
+	aut      *app.AutomationService
+	reg      *app.AgentService
+	files    *sqlite.FileRepo
+	traces   *sqlite.TraceRepo
+	projects *sqlite.ProjectRepo
 }
 
 func newWF(t *testing.T, names ...string) *wfEnv {
@@ -44,6 +45,11 @@ func newWF(t *testing.T, names ...string) *wfEnv {
 	ar, mr := sqlite.NewAgentRepo(db), sqlite.NewMessageRepo(db)
 	msgs := app.NewMessageService(ar, mr, notify.NewMemory(), security.IDs{}, clock, app.DefaultMessagePolicy())
 	reg := app.NewAgentService(ar, security.Tokens{}, security.IDs{}, clock, time.Minute, nil)
+	aliases := sqlite.NewAliasRepo(db)
+	reg.SetAliases(aliases)
+	msgs.SetAliases(aliases)
+	projects := sqlite.NewProjectRepo(db)
+	msgs.SetProjects(projects)
 	repo := sqlite.NewWorkflowRepo(db)
 	svc := app.NewWorkflowService(repo, msgs, mr, security.IDs{}, clock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	aut := app.NewAutomationService(sqlite.NewAutomationRepo(db), msgs, mr, security.Tokens{}, security.IDs{}, clock, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -52,7 +58,7 @@ func newWF(t *testing.T, names ...string) *wfEnv {
 	msgs.SetFiles(files)
 	svc.SetTraces(traces)
 	e := &wfEnv{repo: repo, t: t, ctx: context.Background(), clock: clock, svc: svc, msgs: msgs, agents: map[string]*domain.Agent{},
-		alice: app.Caller{Name: "alice", MemberID: "mem_1"}, aut: aut, reg: reg, files: files, traces: traces}
+		alice: app.Caller{Name: "alice", MemberID: "mem_1"}, aut: aut, reg: reg, files: files, traces: traces, projects: projects}
 	for _, n := range names {
 		in := app.RegisterInput{Name: n}
 		if strings.HasPrefix(n, "box") {
