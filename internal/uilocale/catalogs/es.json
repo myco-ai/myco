@@ -3819,5 +3819,6 @@
   "All paused": "Todos en pausa",
   "Waiting for the next wakeup": "Esperando la próxima activación",
   "{0} wakeups · {1}": "{0} activaciones · {1}",
-  "No wakeups yet.": "Todavía no hay activaciones."
+  "No wakeups yet.": "Todavía no hay activaciones.",
+  "Upgrade requested, but this workspace has not switched to {0} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:": "Se solicitó la actualización, pero este espacio de trabajo aún no usa {0}. Puede que siga descargándose o reiniciándose; actualiza más tarde. Si no cambia, ejecuta esto en el servidor:"
 }

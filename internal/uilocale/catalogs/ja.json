@@ -3819,5 +3819,6 @@
   "All paused": "すべて一時停止中",
   "Waiting for the next wakeup": "次のウェイクアップを待機中",
   "{0} wakeups · {1}": "ウェイクアップ {0} 件 · {1}",
-  "No wakeups yet.": "ウェイクアップはまだありません。"
+  "No wakeups yet.": "ウェイクアップはまだありません。",
+  "Upgrade requested, but this workspace has not switched to {0} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:": "アップグレードをリクエストしましたが、このワークスペースはまだ {0} に切り替わっていません。ダウンロード中または再起動中かもしれません。後で更新してください。変わらない場合は、サーバーで次を実行してください："
 }

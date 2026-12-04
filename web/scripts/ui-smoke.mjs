@@ -46,6 +46,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",impo
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./fork.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./upgrade.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 // (the hub's goal messages read as the App's cards: their parser, on its own)
@@ -9927,6 +9928,49 @@ async function runMatrix(browser, size, scheme) {
       } finally {
         await setVersion("0.19.23");
         await closeSettings(page);
+      }
+    });
+
+    await step("设置 · 升级工作区超时可重试", async () => {
+      await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.16.9" } });
+      const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "zh-CN", deviceScaleFactor: Number(process.env.UI_SMOKE_SCALE) || 1 });
+      // Accelerate only the poll sleeps in this isolated page. All 100 real
+      // version reads still run; the pure regression verifies the 5 min bound.
+      await preview.addInitScript(({ scheme }) => {
+        localStorage.setItem("myco-lang", "zh"); localStorage.setItem("myco-theme", scheme);
+        const original = window.setTimeout.bind(window);
+        window.setTimeout = (fn, ms, ...args) => original(fn, ms === 3000 ? 0 : ms, ...args);
+      }, { scheme });
+      const check = await preview.newPage(); watchPage(check, size, scheme);
+      let requests = 0, release;
+      const accepted = new Promise(resolve => { release = resolve; });
+      await preview.route(/\/app\/hubs\/hub_studio\/upgrade$/, async route => {
+        requests++;
+        if (requests === 1) { await accepted; await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ from: "v0.16.9", to: "v0.17.2", via: "service" }) }); }
+        else await route.fulfill({ response: await route.fetch() });
+      });
+      try {
+        await check.goto(`${r.base}/?lang=zh`); await check.locator(".app-shell").waitFor();
+        await go(check, "设置", narrow);
+        await clickVisible(check, check.locator(".app-settings-tab", { hasText: "工作区" }).first());
+        const up = check.locator('[data-testid=hub-upgrade][data-hub-id=hub_studio]');
+        await clickVisible(check, up.getByRole("button", { name: "升级工作区", exact: true }));
+        const busy = up.getByRole("button", { name: "正在升级，等它重启…", exact: true });
+        await busy.waitFor(); if (await busy.isEnabled()) throw Error("Upgrade must stay busy while awaiting confirmation");
+        release();
+        const pending = up.getByTestId("hub-upgrade-pending"); await pending.waitFor({ timeout: 20_000 });
+        if ((await up.locator(".mu-text").innerText()).includes("已升级")) throw Error("An unconfirmed upgrade must not report success");
+        await pending.getByText(/工作区还没换上 v0.17.2/).waitFor();
+        await up.locator("code", { hasText: "sudo myco upgrade" }).waitFor();
+        const retry = up.getByRole("button", { name: "重试", exact: true });
+        if (!(await retry.isEnabled()) || requests !== 1) throw Error("Timed-out upgrades need an enabled retry button");
+        await settle(check, 300); await shot(check, size, scheme, "settings-hub-upgrade-timeout");
+        await clickVisible(check, retry);
+        await up.locator(".mu-text", { hasText: "已升级到 v0.17.2" }).waitFor({ timeout: 15_000 });
+        if (requests !== 2) throw Error("Retry must submit one new upgrade request");
+      } finally {
+        release(); await preview.close();
+        await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.19.23" } });
       }
     });
 
