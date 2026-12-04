@@ -3824,5 +3824,12 @@
   "Wake after": "깨우기까지 시간",
   "This time tomorrow": "내일 이 시간",
   "Condition checks are for agents or people familiar with commands.": "조건 확인은 agent 또는 명령어에 익숙한 사람을 위한 기능입니다.",
-  "1 wakeup · {0}": "깨우기 1개 · {0}"
+  "1 wakeup · {0}": "깨우기 1개 · {0}",
+  "Waiting until idle": "작업이 끝나기를 기다리는 중",
+  "Waiting for quota": "사용 한도 복구 대기 중",
+  "Daily wakeup limit reached": "일일 깨우기 한도에 도달함",
+  "Wakeup deferred": "깨우기가 연기됨",
+  "Deferred once": "1회 연기",
+  "Deferred {0} times": "{0}회 연기",
+  "Deferred": "연기됨"
 }

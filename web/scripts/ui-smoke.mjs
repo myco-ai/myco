@@ -6542,6 +6542,42 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    await step("定时唤醒 · 推迟原因", async () => {
+      const fixture = await page.request.post(`${r.base}/app/mock/wakes-weekdays`);
+      const id = (await fixture.json()).wake.id;
+      const defer = async (reason, count) => {
+        const out = await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason, count } });
+        if (!out.ok()) throw Error(`deferral fixture failed: ${out.status()}`);
+      };
+      try {
+        await defer('busy', 3);
+        await openMember(page, narrow, '聊天', 'legacy-codex');
+        await page.getByTestId('wake-open').click();
+        const row = page.locator('.wake-manager .wake-row', { hasText: '工作日回顾' });
+        await row.getByText('等它忙完 · 已推迟 3 次', { exact: true }).waitFor();
+        await settle(page, 250); await shot(page, size, scheme, 'wake-busy-deferred');
+        for (const [reason, label] of [['quota', '等待额度恢复'], ['policy off', '策略已关闭'], ['daily limit', '达到每日唤醒上限']]) {
+          await defer(reason, 4);
+          await row.getByText(`${label} · 已推迟 4 次`, { exact: true }).waitFor();
+        }
+        // Older Hubs only have last_run.error, and no persisted counter.
+        await defer('busy', undefined);
+        await row.getByText('等它忙完 · 已推迟 1 次', { exact: true }).waitFor();
+        const delivered = page.waitForResponse(response => new URL(response.url()).pathname === `/app/hubs/hub_studio/wakes/${id}/run` && response.request().method() === 'POST');
+        await row.getByRole('button', { name: '运行', exact: true }).click();
+        const taskId = (await (await delivered).json()).run.message_id;
+        await row.getByText(/已唤醒/).waitFor();
+        if ((await row.textContent()).includes('已推迟')) throw Error('Successful delivery kept the current deferral hint');
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
+        const task = page.locator(`[data-msg="${taskId}"]`);
+        await task.getByTestId('self-wake').waitFor();
+        await task.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+      } finally {
+        await page.keyboard.press('Escape').catch(() => {});
+        await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${id}`);
+      }
+    });
+
     await step("定时唤醒 · 多条仍能聊天", async () => {
       const ids = [];
       try {

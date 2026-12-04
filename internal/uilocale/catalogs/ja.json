@@ -3824,5 +3824,12 @@
   "Wake after": "起動までの時間",
   "This time tomorrow": "明日の同じ時刻",
   "Condition checks are for agents or people familiar with commands.": "条件チェックは agent またはコマンドに詳しい方向けです。",
-  "1 wakeup · {0}": "ウェイクアップ 1 件 · {0}"
+  "1 wakeup · {0}": "ウェイクアップ 1 件 · {0}",
+  "Waiting until idle": "処理が終わるまで待機中",
+  "Waiting for quota": "利用枠の回復を待機中",
+  "Daily wakeup limit reached": "1日の起動上限に達しました",
+  "Wakeup deferred": "起動を延期しました",
+  "Deferred once": "1回延期",
+  "Deferred {0} times": "{0}回延期",
+  "Deferred": "延期済み"
 }

@@ -2722,6 +2722,16 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // Persisted skip metadata as returned by an updated Hub.
+  if (parts.join("/") === "app/mock/wake-deferral" && method === "POST") {
+    const b = await readBody(req), hub = state.hubs.find(h => h.id === "hub_studio");
+    const w = (hub.wakes || []).find(w => w.id === b.id);
+    if (!w) return fail(res, 404, "not_found", "Wake not found");
+    w.skipped_count = b.count; w.last_skip_reason = b.reason;
+    w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
+    return send(res, 200, { wake: w });
+  }
+
   // A weekday wake for schedule copy and screenshots; leave unrelated fixtures intact.
   if (parts.join("/") === "app/mock/wakes-weekdays" && method === "POST") {
     const hub = state.hubs.find(h => h.id === "hub_studio");

@@ -361,6 +361,7 @@ func Build(o Options) (*Hub, error) {
 	goals := app.NewGoalService(sqlite.NewGoalRepo(db), agentsRepo, messages, projectSvc, audit, bus, ids, clock)
 	srv.SetGoals(goals)
 	wakes := app.NewWakeService(automations, agentsRepo, sqlite.NewSettingRepo(db), sqlite.NewMemberRepo(db), superagents, projectSvc, machineSvc, bus)
+	wakes.SetOverview(overview)
 	wakes.SetWatches(watches)
 	srv.SetWakes(wakes)
 	var connect *app.ConnectService

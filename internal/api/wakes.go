@@ -4,6 +4,8 @@ import "time"
 
 // Wake is an agent's own scheduled note; its sender and recipient are Agent.
 type Wake struct {
+	SkippedCount   int            `json:"skipped_count,omitempty"`
+	LastSkipReason string         `json:"last_skip_reason,omitempty"`
 	ID             string         `json:"id"`
 	Agent          string         `json:"agent"`
 	Name           string         `json:"name"`

@@ -3824,5 +3824,12 @@
   "Wake after": "Ativar após",
   "This time tomorrow": "Amanhã a esta hora",
   "Condition checks are for agents or people familiar with commands.": "As verificações de condições são para agentes ou pessoas familiarizadas com comandos.",
-  "1 wakeup · {0}": "1 ativação · {0}"
+  "1 wakeup · {0}": "1 ativação · {0}",
+  "Waiting until idle": "Aguardando o fim da tarefa",
+  "Waiting for quota": "Aguardando cota disponível",
+  "Daily wakeup limit reached": "Limite diário de ativações atingido",
+  "Wakeup deferred": "Ativação adiada",
+  "Deferred once": "Adiada uma vez",
+  "Deferred {0} times": "Adiada {0} vezes",
+  "Deferred": "Adiada"
 }

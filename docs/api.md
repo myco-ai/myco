@@ -2455,10 +2455,18 @@ Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000
 `skip`, or `queue`. PATCH takes `{enabled: boolean}`. GET list returns
 `{wakes: Wake[]}`. A Wake contains `id`, `agent`, `name`, `note`, `project?`,
 `cron?`, `tz?`, `at?`, `starts_at?`, `ends_at?`, `enabled`, `busy`,
-`disabled_reason?`, `next_run_at?`, and `last_run?` (the existing AutomationRun
+`disabled_reason?`, `next_run_at?`, `skipped_count?`, `last_skip_reason?`, and `last_run?` (the existing AutomationRun
 contract). Mutations return `{status, wake?, run?, approval_id?}`. Ask-policy
 creation returns `status: pending` and its approval id without creating a wake;
 normal changes return `applied`, previews `dry_run`.
+
+`skipped_count` persists the number of skipped wake attempts since this counter
+was introduced (existing records start at zero on upgrade);
+`last_skip_reason` is the latest reason (`busy`, `quota`, `policy off`,
+`daily limit`, or another run skip reason). Both fields are optional additions.
+A one-off retries busy skips once per minute and, 30 minutes after its original
+due time, bypasses only the busy gate. Busy follows the App live/stale activity
+window; held, asking, stale tasks and old queued tasks do not count.
 
 `GET|PATCH /v1/wakes/policy?agent=name` reads/sets `{policy: allow|ask|off}`.
 Only the owner or administrator may access it. Default is Allow. Ask approves a

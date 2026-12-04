@@ -29,6 +29,17 @@ export function useWakes(hubId: string, agent: string) {
   return { list, supported, refresh };
 }
 const conditionState = (w: Wake) => w.waiting_reason === "waiting_for_runner" ? L("等待 runner", "Waiting for runner") : w.waiting_reason === "policy_off" ? L("策略已关闭", "Policy is off") : w.waiting_reason === "not_started" ? L("尚未开始", "Not started") : w.waiting_reason === "unavailable" ? L("条件不可用", "Condition unavailable") : "";
+function deferredState(w: Wake) {
+  if (w.last_run?.outcome !== "skipped") return "";
+  const reason = w.last_skip_reason || w.last_run.error?.replace(/^skipped: /, "") || "";
+  const label = reason === "busy" ? L("等它忙完", "Waiting until idle")
+    : reason === "quota" ? L("等待额度恢复", "Waiting for quota")
+      : reason === "policy off" ? L("策略已关闭", "Policy is off")
+        : reason === "daily limit" ? L("达到每日唤醒上限", "Daily wakeup limit reached")
+          : reason === "expired" ? L("已过期", "Expired") : L("唤醒已推迟", "Wakeup deferred");
+  const count = Math.max(1, w.skipped_count || 0);
+  return `${label} · ${count === 1 ? L("已推迟 1 次", "Deferred once") : L(E`已推迟 ${count} 次`, E`Deferred ${count} times`)}`;
+}
 const when = (iso?: string) => iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
 function conditionInterval(seconds = 0) {
@@ -73,8 +84,8 @@ export function WakeBar({ hubId, wakes, onChanged }: { hubId: string; wakes: Wak
   return <div ref={attachList} className="wake-list" data-testid="wake-bar">
     {wakes.map((w) => <div key={w.id} className="watch-bar wake-row" data-wake={w.id} onContextMenu={(e) => menu.open(e, items(w))}>
       <Clock size={14} className="wake-icon" />
-      <div className="wake-copy"><b>{w.name}</b><span>{w.enabled ? (conditionState(w) || (w.next_run_at ? L(E`下次 ${when(w.next_run_at)}`, E`Next ${when(w.next_run_at)}`) : L("已启用", "Enabled"))) : L("已暂停", "Paused")}</span>
-        <small>{w.cmd ? conditionInterval(w.every_sec) : w.cron ? `${describe(w.cron)} · ${w.tz || "UTC"}` : when(w.at)}{w.last_run && <> · {L("上次", "Last")} {when(w.last_run.at)} · {w.last_run.outcome === "sent" ? L("已唤醒", "Delivered") : w.last_run.outcome === "skipped" ? L("已跳过", "Skipped") : L("失败", "Failed")}</>}</small>
+      <div className="wake-copy"><b>{w.name}</b><span>{w.enabled ? (conditionState(w) || deferredState(w) || (w.next_run_at ? L(E`下次 ${when(w.next_run_at)}`, E`Next ${when(w.next_run_at)}`) : L("已启用", "Enabled"))) : L("已暂停", "Paused")}</span>
+        <small>{w.cmd ? conditionInterval(w.every_sec) : w.cron ? `${describe(w.cron)} · ${w.tz || "UTC"}` : when(w.at)}{w.last_run && <> · {L("上次", "Last")} {when(w.last_run.at)} · {w.last_run.outcome === "sent" ? L("已唤醒", "Delivered") : w.last_run.outcome === "skipped" ? L("已推迟", "Deferred") : L("失败", "Failed")}</>}</small>
         {w.cmd && <small className="wake-condition" title={w.cmd}><code>{w.cmd}</code>{w.last_check && <> · {L("上次检查", "Last check")} {when(w.last_check.at)}: {w.last_check.result || (w.last_check.matched ? L("已匹配", "Matched") : L("未匹配", "Not matched"))}</>}</small>}
       </div>
       <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => void act(w, "run")}>{L("运行", "Run")}</button>

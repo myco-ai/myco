@@ -47,18 +47,38 @@ day across the agent's wakes. The daily counter survives restarts and deletion
 of wakes. Dispatch reserves a slot first, so a failed dispatch can conservatively
 consume a slot. When capped the owner receives one notice for the day.
 
-The default busy policy skips while a task or an earlier undelivered wake is
-open. `--busy queue` permits queuing explicitly. A known exhausted account quota
-skips delivery; unknown quota does not claim exhaustion. Skips and failures are
-recorded in automation run history; the last result is shown on the wake. A busy
-one-off is retried no sooner than a minute later. Recurring schedules advance
-from the current time rather than replaying every missed slot.
+The default busy policy defers only while a task has recent activity. It uses
+`Message.LastActive` (recipient activity or its last state transition) and the
+same live/stale window as the App's unfinished-task indicator: 5 minutes for a
+runner, 30 minutes for an inbox session (10 minutes if overview configuration is
+unavailable). Held tasks and tasks waiting for an answer do not count. A queued
+task counts only if it was created within that window; changing an old queued
+task does not make it busy again. An old, unclosed acked task cannot block wakes
+forever. `--busy queue` bypasses this busy check explicitly.
+
+A one-off delayed by busy retries once per minute. Starting 30 minutes after its
+original scheduled time it queues normally even if the agent is still working;
+the original deadline survives retries and Hub restarts. This bypass applies
+only to busy: known exhausted quota, owner policy Off, and the daily cap still
+prevent delivery. Unknown quota does not claim exhaustion. Recurring schedules
+skip that occurrence and advance from the current time, without replaying
+missed slots.
+
+Each wake persists `skipped_count` (skipped attempts since this counter was
+introduced) and `last_skip_reason`. Existing records start at zero on upgrade;
+their older run history remains available.
+The App shows **Waiting until idle · Deferred N times**, or the quota, policy,
+or daily-limit reason. Run history retains the time and outcome; successful
+delivery removes the current deferral hint while keeping the historical count.
 
 Wakes share the Hub's automation scheduler and storage but do not appear among
 owner automations. They are sent with the agent as both sender and recipient,
 marked **Scheduled by itself** with a clock. Existing automations and clients
 retain their behavior. New CLI calls to older Hubs return structured
-`unsupported` errors. Upgrade the Hub to enable this feature.
+`unsupported` errors. Upgrade the Hub to enable this feature and this activity-aware busy fix. Wakeups
+use the existing `task` type, not a new message type; older Codex and Claude
+runners handle them through their ordinary inbox/ACK/reply path. Older Apps
+ignore the new optional deferral fields and keep showing their last-run result.
 
 For waiting inside an existing task use `message hold --until` or a bounded
 `watch`; for sustained goal-directed work use goals. Wakes must not replace

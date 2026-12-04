@@ -14,6 +14,7 @@ const (
 	MaxEnabledWakes  = 10
 	MaxDailyWakes    = 48
 	WakeApprovalKind = "wake"
+	MaxWakeBusyDelay = 30 * time.Minute
 )
 
 type WakeService struct {
@@ -26,6 +27,7 @@ type WakeService struct {
 	machines  *MachineService
 	bus       *EventBus
 	watches   *WatchService
+	overview  *OverviewService
 }
 type WakeInput struct {
 	Command     string `json:"cmd,omitempty"`
@@ -58,6 +60,29 @@ func NewWakeService(a *AutomationService, agents domain.AgentRepository, setting
 	approvals.SetTyped(WakeApprovalKind, s)
 	return s
 }
+
+// SetOverview shares the App's live/stale window (runner versus session).
+func (s *WakeService) SetOverview(o *OverviewService) { s.overview = o }
+
+func (s *WakeService) busyTask(m *domain.Message, a *domain.Agent, now time.Time) bool {
+	if m.Type != domain.TypeTask || m.Status.Terminal() || m.Status == domain.StatusHeld || m.Asking != "" {
+		return false
+	}
+	window := 10 * time.Minute
+	if s.overview != nil {
+		window = s.overview.staleAfter(a)
+	}
+	at := m.LastActive()
+	// A stale queued task cannot be made busy again by unrelated updates.
+	if m.Status == domain.StatusQueued {
+		at = m.CreatedAt
+	}
+	if at.IsZero() {
+		at = m.CreatedAt
+	}
+	return !at.IsZero() && now.Before(at.Add(window))
+}
+
 func (s *WakeService) target(ctx context.Context, by Actor, target string) (*domain.Agent, error) {
 	if by.Agent != nil {
 		if target != "" && target != string(by.Agent.Name) {
@@ -544,6 +569,8 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if domain.IsCode(e, domain.CodeNotFound) || e == nil && w.Inputs["wake_agent_id"] != a.ID {
 		w.Enabled, w.DisabledReason, w.NextRunAt = false, "agent removed", time.Time{}
 		r.Outcome, r.Error = domain.RunSkipped, "skipped: agent removed"
+		w.SkippedCount++
+		w.LastSkipReason = "agent removed"
 		if e = s.autos.repo.Save(ctx, w); e != nil {
 			return nil, e
 		}
@@ -568,31 +595,16 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	} else if w.StartsAt.After(now) && !w.Once {
 		skip = "active period has not started"
 	}
-	if skip == "" && w.SkipIfBusy {
+	// Only busy has a bounded one-off deferral. Quota/policy/cap remain gates.
+	if skip == "" && w.SkipIfBusy && !(w.Once && !w.StartsAt.IsZero() && !now.Before(w.StartsAt.Add(MaxWakeBusyDelay))) {
 		open, e := s.autos.msgRepo.ListOpen(ctx, a.Name, -1)
 		if e != nil {
 			return nil, e
 		}
 		for _, m := range open {
-			if m.Type == domain.TypeTask && m.Status != domain.StatusHeld {
+			if s.busyTask(m, a, now) {
 				skip = "busy"
 				break
-			}
-		}
-		all, e := s.autos.repo.List(ctx)
-		if e != nil {
-			return nil, e
-		}
-		for _, other := range all {
-			if other.Kind == "wake" && other.To == a.Name && other.Inputs["wake_agent_id"] == a.ID && other.LastTask != "" {
-				m, e := s.autos.msgRepo.Get(ctx, other.LastTask)
-				if e != nil && !domain.IsCode(e, domain.CodeNotFound) {
-					return nil, e
-				}
-				if e == nil && !m.Status.Terminal() {
-					skip = "busy"
-					break
-				}
 			}
 		}
 	}
@@ -627,6 +639,8 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if skip != "" {
 		r.Outcome = domain.RunSkipped
 		r.Error = "skipped: " + skip
+		w.SkippedCount++
+		w.LastSkipReason = skip
 		if w.Once && w.Enabled {
 			w.NextRunAt = now.Add(time.Minute)
 		}

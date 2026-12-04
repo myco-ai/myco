@@ -18,12 +18,12 @@ func NewAutomationRepo(db *sql.DB) *AutomationRepo { return &AutomationRepo{db: 
 
 var _ domain.AutomationRepository = (*AutomationRepo)(nil)
 
-const autCols = `id, name, owner, owner_id, from_agent, to_agent, project, body, cron, tz, webhook_hash, skip_if_busy, enabled, created_at, updated_at, next_run_at, last_task, workflow, inputs, starts_at, ends_at, once_only, disabled_reason, created_by, approved_by, project_scoped, kind, cond_cmd, cond_match, cond_every_sec, cond_mode, cooldown_sec, last_fired_at`
+const autCols = `id, name, owner, owner_id, from_agent, to_agent, project, body, cron, tz, webhook_hash, skip_if_busy, enabled, created_at, updated_at, next_run_at, last_task, workflow, inputs, starts_at, ends_at, once_only, disabled_reason, created_by, approved_by, project_scoped, kind, cond_cmd, cond_match, cond_every_sec, cond_mode, cooldown_sec, last_fired_at, skipped_count, last_skip_reason`
 
 func (r *AutomationRepo) Create(ctx context.Context, a *domain.Automation) error {
-	_, err := r.db.ExecContext(ctx, `INSERT INTO automations (`+autCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := r.db.ExecContext(ctx, `INSERT INTO automations (`+autCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.Name, a.Owner, a.OwnerID, a.From, a.To, a.Project, a.Body, a.Cron, a.TZ, a.WebhookHash, a.SkipIfBusy, a.Enabled,
-		ms(a.CreatedAt), ms(a.UpdatedAt), ms(a.NextRunAt), a.LastTask, a.Workflow, inputsJSON(a.Inputs), ms(a.StartsAt), ms(a.EndsAt), a.Once, a.DisabledReason, a.CreatedBy, a.ApprovedBy, a.ProjectScoped, a.Kind, a.CondCmd, a.CondMatch, a.CondEverySec, a.CondMode, a.CooldownSec, ms(a.LastFiredAt))
+		ms(a.CreatedAt), ms(a.UpdatedAt), ms(a.NextRunAt), a.LastTask, a.Workflow, inputsJSON(a.Inputs), ms(a.StartsAt), ms(a.EndsAt), a.Once, a.DisabledReason, a.CreatedBy, a.ApprovedBy, a.ProjectScoped, a.Kind, a.CondCmd, a.CondMatch, a.CondEverySec, a.CondMode, a.CooldownSec, ms(a.LastFiredAt), a.SkippedCount, a.LastSkipReason)
 	if isUniqueViolation(err) {
 		return domain.Errf(domain.CodeConflict, "automation %s exists", a.ID)
 	}
@@ -32,9 +32,9 @@ func (r *AutomationRepo) Create(ctx context.Context, a *domain.Automation) error
 
 func (r *AutomationRepo) Save(ctx context.Context, a *domain.Automation) error {
 	res, err := r.db.ExecContext(ctx, `UPDATE automations SET name=?, to_agent=?, project=?, body=?, cron=?, tz=?, webhook_hash=?,
-		skip_if_busy=?, enabled=?, updated_at=?, next_run_at=?, last_task=?, workflow=?, inputs=?, starts_at=?, ends_at=?, once_only=?, disabled_reason=?, created_by=?, approved_by=?, project_scoped=?, kind=?, cond_cmd=?, cond_match=?, cond_every_sec=?, cond_mode=?, cooldown_sec=?, last_fired_at=? WHERE id=?`,
+		skip_if_busy=?, enabled=?, updated_at=?, next_run_at=?, last_task=?, workflow=?, inputs=?, starts_at=?, ends_at=?, once_only=?, disabled_reason=?, created_by=?, approved_by=?, project_scoped=?, kind=?, cond_cmd=?, cond_match=?, cond_every_sec=?, cond_mode=?, cooldown_sec=?, last_fired_at=?, skipped_count=?, last_skip_reason=? WHERE id=?`,
 		a.Name, a.To, a.Project, a.Body, a.Cron, a.TZ, a.WebhookHash, a.SkipIfBusy, a.Enabled, ms(a.UpdatedAt), ms(a.NextRunAt), a.LastTask,
-		a.Workflow, inputsJSON(a.Inputs), ms(a.StartsAt), ms(a.EndsAt), a.Once, a.DisabledReason, a.CreatedBy, a.ApprovedBy, a.ProjectScoped, a.Kind, a.CondCmd, a.CondMatch, a.CondEverySec, a.CondMode, a.CooldownSec, ms(a.LastFiredAt), a.ID)
+		a.Workflow, inputsJSON(a.Inputs), ms(a.StartsAt), ms(a.EndsAt), a.Once, a.DisabledReason, a.CreatedBy, a.ApprovedBy, a.ProjectScoped, a.Kind, a.CondCmd, a.CondMatch, a.CondEverySec, a.CondMode, a.CooldownSec, ms(a.LastFiredAt), a.SkippedCount, a.LastSkipReason, a.ID)
 	if err != nil {
 		return internal(err)
 	}
@@ -52,7 +52,7 @@ func scanAutomation(s scanner) (*domain.Automation, error) {
 		inputs                 string
 	)
 	err := s.Scan(&a.ID, &a.Name, &a.Owner, &a.OwnerID, &a.From, &a.To, &a.Project, &a.Body, &a.Cron, &a.TZ, &a.WebhookHash,
-		&a.SkipIfBusy, &a.Enabled, &created, &updated, &next, &a.LastTask, &a.Workflow, &inputs, &starts, &ends, &a.Once, &a.DisabledReason, &a.CreatedBy, &a.ApprovedBy, &a.ProjectScoped, &a.Kind, &a.CondCmd, &a.CondMatch, &a.CondEverySec, &a.CondMode, &a.CooldownSec, &fired)
+		&a.SkipIfBusy, &a.Enabled, &created, &updated, &next, &a.LastTask, &a.Workflow, &inputs, &starts, &ends, &a.Once, &a.DisabledReason, &a.CreatedBy, &a.ApprovedBy, &a.ProjectScoped, &a.Kind, &a.CondCmd, &a.CondMatch, &a.CondEverySec, &a.CondMode, &a.CooldownSec, &fired, &a.SkippedCount, &a.LastSkipReason)
 	if err != nil {
 		return nil, err
 	}
