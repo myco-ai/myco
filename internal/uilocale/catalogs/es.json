@@ -163,7 +163,7 @@
   "{0} message": "{0} mensaje",
   "{0} messages": "{0} mensajes",
   "{0} messages with {1}, saved to Downloads.": "{0} mensajes con {1}, guardados en Descargas.",
-  "{0} min": "{0} minutos",
+  "{0} min": "{0} min",
   "{0} min ago": "Hace {0} minutos",
   "{0} min left": "Quedan {0} minutos",
   "{0} models": "{0} modelos",
@@ -3820,5 +3820,9 @@
   "Waiting for the next wakeup": "Esperando la próxima activación",
   "{0} wakeups · {1}": "{0} activaciones · {1}",
   "No wakeups yet.": "Todavía no hay activaciones.",
-  "Upgrade requested, but this workspace has not switched to {0} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:": "Se solicitó la actualización, pero este espacio de trabajo aún no usa {0}. Puede que siga descargándose o reiniciándose; actualiza más tarde. Si no cambia, ejecuta esto en el servidor:"
+  "Upgrade requested, but this workspace has not switched to {0} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:": "Se solicitó la actualización, pero este espacio de trabajo aún no usa {0}. Puede que siga descargándose o reiniciándose; actualiza más tarde. Si no cambia, ejecuta esto en el servidor:",
+  "Wake after": "Activar dentro de",
+  "This time tomorrow": "Mañana a esta hora",
+  "Condition checks are for agents or people familiar with commands.": "Las comprobaciones de condiciones son para agentes o personas familiarizadas con comandos.",
+  "1 wakeup · {0}": "1 activación · {0}"
 }

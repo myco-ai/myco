@@ -163,7 +163,7 @@
   "{0} message": "{0} メッセージ",
   "{0} messages": "{0} 件のメッセージ",
   "{0} messages with {1}, saved to Downloads.": "{1} を含む {0} 件のメッセージがダウンロードに保存されました。",
-  "{0} min": "{0}分",
+  "{0} min": "{0} 分",
   "{0} min ago": "{0}分前",
   "{0} min left": "残り {0} 分",
   "{0} models": "{0} 個のモデル",
@@ -3820,5 +3820,9 @@
   "Waiting for the next wakeup": "次のウェイクアップを待機中",
   "{0} wakeups · {1}": "ウェイクアップ {0} 件 · {1}",
   "No wakeups yet.": "ウェイクアップはまだありません。",
-  "Upgrade requested, but this workspace has not switched to {0} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:": "アップグレードをリクエストしましたが、このワークスペースはまだ {0} に切り替わっていません。ダウンロード中または再起動中かもしれません。後で更新してください。変わらない場合は、サーバーで次を実行してください："
+  "Upgrade requested, but this workspace has not switched to {0} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:": "アップグレードをリクエストしましたが、このワークスペースはまだ {0} に切り替わっていません。ダウンロード中または再起動中かもしれません。後で更新してください。変わらない場合は、サーバーで次を実行してください：",
+  "Wake after": "起動までの時間",
+  "This time tomorrow": "明日の同じ時刻",
+  "Condition checks are for agents or people familiar with commands.": "条件チェックは agent またはコマンドに詳しい方向けです。",
+  "1 wakeup · {0}": "ウェイクアップ 1 件 · {0}"
 }

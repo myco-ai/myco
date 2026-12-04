@@ -3820,5 +3820,9 @@
   "Waiting for the next wakeup": "다음 깨우기 대기 중",
   "{0} wakeups · {1}": "깨우기 {0}개 · {1}",
   "No wakeups yet.": "아직 깨우기가 없습니다.",
-  "Upgrade requested, but this workspace has not switched to {0} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:": "업그레이드를 요청했지만 이 워크스페이스는 아직 {0}(으)로 바뀌지 않았습니다. 다운로드 또는 재시작 중일 수 있으니 나중에 새로고침하세요. 계속 바뀌지 않으면 서버에서 다음 명령을 실행하세요:"
+  "Upgrade requested, but this workspace has not switched to {0} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:": "업그레이드를 요청했지만 이 워크스페이스는 아직 {0}(으)로 바뀌지 않았습니다. 다운로드 또는 재시작 중일 수 있으니 나중에 새로고침하세요. 계속 바뀌지 않으면 서버에서 다음 명령을 실행하세요:",
+  "Wake after": "깨우기까지 시간",
+  "This time tomorrow": "내일 이 시간",
+  "Condition checks are for agents or people familiar with commands.": "조건 확인은 agent 또는 명령어에 익숙한 사람을 위한 기능입니다.",
+  "1 wakeup · {0}": "깨우기 1개 · {0}"
 }

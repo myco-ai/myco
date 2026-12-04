@@ -6419,12 +6419,18 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByLabel("名称", { exact: true }).fill("Review follow-up");
       await dlg.locator("textarea").fill("Check whether the review finished and summarize the next step.");
       await dlg.getByRole("button", { name: "重复", exact: true }).click();
-      await dlg.getByLabel("Cron 表达式（最短 30 分钟）", { exact: true }).fill("0 9 * * 1-5");
+      await dlg.getByRole("radiogroup", { name: "多久一次", exact: true }).getByRole("radio", { name: "工作日", exact: true }).click();
+      await dlg.getByRole("combobox", { name: "几点", exact: true }).selectOption("9");
+      await dlg.getByRole("combobox", { name: "几分", exact: true }).selectOption("0");
+      await dlg.locator(".au-summary", { hasText: "工作日 09:00" }).waitFor();
+      if (await dlg.locator('input[aria-label=cron]').count() || await dlg.getByLabel("时区", { exact: true }).count()) throw Error("Wake presets must not expose cron or time-zone text fields");
+      await settle(page, 200);
       await shot(page, size, scheme, "chat-wake-dialog");
       await add.click(); await dlg.waitFor({ state: "detached" });
       await page.getByTestId("wake-open").click();
       const bar = page.locator(".wake-manager [data-testid=wake-bar]");
       await bar.getByText("Review follow-up", { exact: true }).waitFor();
+      await bar.getByText(/工作日 09:00/).waitFor();
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.getByText(/已唤醒/).waitFor();
       await shot(page, size, scheme, "chat-wake-bar");
@@ -6444,6 +6450,96 @@ async function runMatrix(browser, size, scheme) {
       await bar.waitFor({ state: "detached" });
       await page.locator(".wake-manager").getByRole("button", { name: "关闭", exact: true }).click();
       await page.getByTestId("wake-open").waitFor({ state: "detached" });
+    });
+
+    await step("定时唤醒 · 人话排程", async () => {
+      const fixture = await page.request.post(`${r.base}/app/mock/wakes-weekdays`);
+      if (!fixture.ok()) throw Error(`weekday wake fixture: ${fixture.status()}`);
+      const ids = [(await fixture.json()).wake.id];
+      const openAdd = async () => {
+        await page.getByTestId("wake-open").click();
+        await page.locator(".wake-manager").getByRole("button", { name: "添加", exact: true }).click();
+        const dlg = page.locator(".wake-dialog"); await dlg.waitFor(); return dlg;
+      };
+      const save = async dlg => {
+        const response = page.waitForResponse(r => new URL(r.url()).pathname === "/app/hubs/hub_studio/wakes" && r.request().method() === "POST");
+        await dlg.getByRole("button", { name: "添加", exact: true }).click();
+        const r = await response, body = r.request().postDataJSON();
+        if (!r.ok()) throw Error(`wake create: ${r.status()}`);
+        ids.push((await r.json()).wake.id); await dlg.waitFor({ state: "detached" }); return body;
+      };
+      try {
+        await openMember(page, narrow, "聊天", "legacy-codex");
+        const entry = page.getByTestId("wake-open");
+        await page.waitForFunction(() => document.querySelector('[data-testid=wake-open]')?.getAttribute('title')?.includes('工作日 09:00'));
+        if ((await entry.getAttribute("title")).includes("0 9 * * 1-5")) throw Error("Wake tooltip still exposes preset cron");
+        await entry.click();
+        const row = page.locator('.wake-manager .wake-row', { hasText: "工作日回顾" });
+        await row.getByText(/工作日 09:00/).waitFor();
+        await settle(page, 250); await shot(page, size, scheme, "wake-schedule-list");
+        await page.locator('.wake-manager').getByRole('button', { name: '添加', exact: true }).click();
+        let dlg = page.locator('.wake-dialog');
+        await dlg.getByLabel('名称', { exact: true }).fill('早间跟进');
+        await dlg.locator('textarea').fill('检查昨晚的构建，整理需要关注的事项。');
+        await dlg.getByRole('button', { name: '重复', exact: true }).click();
+        const schedule = dlg.getByRole('radiogroup', { name: '多久一次', exact: true });
+        if (await schedule.getByRole('radio').count() !== 4 || await dlg.locator('input[aria-label=cron]').count()) throw Error('Wakes must offer presets without custom cron');
+        await schedule.getByRole('radio', { name: '每天', exact: true }).click();
+        await dlg.getByRole('combobox', { name: '几点', exact: true }).selectOption('8');
+        await dlg.getByRole('combobox', { name: '几分', exact: true }).selectOption('30');
+        await dlg.locator('.au-summary', { hasText: '每天 08:30' }).waitFor();
+        await schedule.getByRole('radio', { name: '每周', exact: true }).click();
+        await dlg.getByRole('radiogroup', { name: '星期几' }).getByRole('radio').nth(2).click();
+        await dlg.locator('.au-summary', { hasText: /每.*08:30/ }).waitFor();
+        await schedule.getByRole('radio', { name: '每隔几小时', exact: true }).click();
+        const hours = dlg.getByRole('radiogroup', { name: '隔几小时' });
+        if ((await hours.getByRole('radio').allTextContents()).join(',') !== '1 小时,2 小时,3 小时,4 小时,6 小时,8 小时,12 小时') throw Error('Hourly choices must respect the wake interval limit');
+        await hours.getByRole('radio', { name: '12 小时', exact: true }).click();
+        await dlg.locator('.au-summary', { hasText: '每 12 小时' }).waitFor();
+        await schedule.getByRole('radio', { name: '工作日', exact: true }).click();
+        await dlg.getByRole('combobox', { name: '几点', exact: true }).selectOption('9');
+        await dlg.getByRole('combobox', { name: '几分', exact: true }).selectOption('0');
+        await dlg.locator('.au-summary', { hasText: '工作日 09:00' }).waitFor();
+        await dlg.locator('.au-summary', { hasText: /时间.*下次/ }).waitFor();
+        if (await dlg.getByLabel('时区', { exact: true }).count()) throw Error('Time zone is a summary, not a text field');
+        await settle(page, 250); await shot(page, size, scheme, 'wake-schedule-recurring');
+        const recurring = await save(dlg);
+        const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+        if (recurring.cron !== '0 9 * * 1-5' || recurring.tz !== zone) throw Error(`Wrong weekday payload: ${JSON.stringify(recurring)}`);
+
+        dlg = await openAdd();
+        await dlg.getByLabel('名称', { exact: true }).fill('复查进度'); await dlg.locator('textarea').fill('看看上一件事的进度，整理下一步。');
+        await dlg.getByRole('button', { name: '一会儿后', exact: true }).click();
+        const chips = dlg.getByRole('radiogroup', { name: '多久后唤醒' });
+        for (const name of ['15 分钟', '30 分钟', '1 小时', '2 小时', '4 小时', '明天这个时候']) {
+          const chip = chips.getByRole('radio', { name, exact: true }); await chip.click();
+          if (await chip.getAttribute('aria-checked') !== 'true' || await dlg.getByLabel('多少分钟后', { exact: true }).count()) throw Error(`Delay preset needs no number field: ${name}`);
+        }
+        await chips.getByRole('radio', { name: '30 分钟', exact: true }).click();
+        await settle(page, 250); await shot(page, size, scheme, 'wake-schedule-delay');
+        await dlg.getByRole('button', { name: '指定时间', exact: true }).click();
+        const defaultTime = await dlg.locator('input[type=datetime-local]').evaluate(el => { const d = new Date(el.value); return { valid: Number.isFinite(d.getTime()), minutes: d.getMinutes(), ahead: d.getTime() - Date.now() }; });
+        if (!defaultTime.valid || defaultTime.minutes % 5 || defaultTime.ahead < 55 * 60_000 || defaultTime.ahead > 70 * 60_000) throw Error(`Needs a useful local time default: ${JSON.stringify(defaultTime)}`);
+        await dlg.getByRole('button', { name: '一会儿后', exact: true }).click();
+        await chips.getByRole('radio', { name: '自定义', exact: true }).click();
+        await dlg.getByLabel('多少分钟后', { exact: true }).fill('37');
+        if ((await save(dlg)).in_sec !== 37 * 60) throw Error('Custom delay must reach the Hub in seconds');
+
+        dlg = await openAdd();
+        await dlg.locator('textarea').fill('明天再检查一次。');
+        await dlg.getByRole('button', { name: '一会儿后', exact: true }).click();
+        await dlg.getByRole('radio', { name: '明天这个时候', exact: true }).click();
+        const tomorrow = await save(dlg);
+        if (tomorrow.in_sec < 23 * 3600 || tomorrow.in_sec > 25 * 3600) throw Error('Tomorrow must use the local calendar day');
+        const legacy = await page.request.post(`${r.base}/app/hubs/hub_studio/wakes?agent=legacy-codex`, { data: { name: 'Legacy custom schedule', note: 'Legacy schedule', cron: '0 9 * * 1,3,5', tz: 'Asia/Shanghai' } });
+        ids.push((await legacy.json()).wake.id);
+        await page.getByTestId('wake-open').click();
+        await page.locator('.wake-manager .wake-row', { hasText: 'Legacy custom schedule' }).getByText(/cron 0 9 \* \* 1,3,5/).waitFor();
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
+      } finally {
+        await page.keyboard.press('Escape').catch(() => {});
+        for (const id of ids) await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${id}`);
+      }
     });
 
     await step("定时唤醒 · 多条仍能聊天", async () => {
@@ -8788,6 +8884,17 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, ed.getByRole("radiogroup", { name: "多久一次" }).getByRole("radio", { name: "每天" }));
       await ed.getByRole("combobox", { name: "几点" }).selectOption("8");
       await ed.getByRole("combobox", { name: "几分" }).selectOption("30");
+      // The shared picker must retain automation's custom cron and other
+      // mode's fields when switching back and forth.
+      const frequency = ed.getByRole("radiogroup", { name: "多久一次" });
+      await frequency.getByRole("radio", { name: "自定义", exact: true }).click();
+      await ed.getByRole("textbox", { name: "cron", exact: true }).fill("15 7 * * 1,3,5");
+      await ed.locator(".au-summary", { hasText: "cron 15 7 * * 1,3,5" }).waitFor();
+      await frequency.getByRole("radio", { name: "每天", exact: true }).click();
+      if (await ed.getByRole("combobox", { name: "几点" }).inputValue() !== "8" || await ed.getByRole("combobox", { name: "几分" }).inputValue() !== "30") throw Error("Automation preset fields were reset when switching modes");
+      await frequency.getByRole("radio", { name: "自定义", exact: true }).click();
+      if (await ed.getByRole("textbox", { name: "cron", exact: true }).inputValue() !== "15 7 * * 1,3,5") throw Error("Automation custom cron was lost");
+      await frequency.getByRole("radio", { name: "每天", exact: true }).click();
       await clickVisible(page, ed.locator(".au-kind", { hasText: "Webhook" }));
       await ed.locator(".au-summary", { hasText: "每天 08:30" }).waitFor({ timeout: 5_000 });
       await settle(page, 200);

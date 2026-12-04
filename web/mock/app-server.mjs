@@ -25,6 +25,27 @@ let pendingLink = process.env.MOCK_PENDING_LINK || "";
 const iso = (offsetSec = 0) => new Date(Date.now() - offsetSec * 1000).toISOString();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Next time for the UI's schedule presets, in the requested zone. This is
+// fixture data, not a full cron engine; other expressions retain a placeholder.
+function nextWakeCron(cron, tz = "UTC") {
+  const fallback = () => new Date(Date.now() + 3600e3).toISOString();
+  const f = cron.trim().split(/\s+/);
+  if (f.length !== 5 || !/^\d+$/.test(f[0]) || f[2] !== "*" || f[3] !== "*" || !/^(\*|1-5|[0-7])$/.test(f[4]) || !/^(\*|\*\/\d+|\d+)$/.test(f[1])) return fallback();
+  try {
+    const fmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const next = new Date(Date.now()); next.setSeconds(0, 0);
+    for (let i = 0; i < 8 * 24 * 60; i++) {
+      next.setMinutes(next.getMinutes() + 1);
+      const p = Object.fromEntries(fmt.formatToParts(next).map(x => [x.type, x.value]));
+      const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday), hour = +p.hour;
+      const hourOK = f[1] === "*" || (f[1].startsWith("*/") ? hour % +f[1].slice(2) === 0 : hour === +f[1]);
+      const dayOK = f[4] === "*" || (f[4] === "1-5" ? day >= 1 && day <= 5 : day === +f[4] % 7);
+      if (+p.minute === +f[0] && hourOK && dayOK) return next.toISOString();
+    }
+  } catch { /* invalid legacy zone: retain a usable fixture */ }
+  return fallback();
+}
+
 // The models a computer's Codex lists (its models cache), as runners from
 // v0.21.1 report them.
 const CODEX_MODELS = [
@@ -2701,6 +2722,14 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // A weekday wake for schedule copy and screenshots; leave unrelated fixtures intact.
+  if (parts.join("/") === "app/mock/wakes-weekdays" && method === "POST") {
+    const hub = state.hubs.find(h => h.id === "hub_studio");
+    const wake = { id: "wak_weekdays_demo", agent: "legacy-codex", name: "工作日回顾", note: "检查昨天的构建并整理要跟进的事项。", cron: "0 9 * * 1-5", tz: "Asia/Shanghai", enabled: true, busy: "skip", next_run_at: nextWakeCron("0 9 * * 1-5", "Asia/Shanghai") };
+    hub.wakes = [...(hub.wakes || []).filter(w => w.id !== wake.id), wake];
+    return send(res, 200, { wake });
+  }
+
   // /app/mock/hub-version {version} — how old the studio workspace's myco is.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "hub-version" && parts.length === 3) {
     if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
@@ -4884,13 +4913,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts.length === 4 && method === "GET") return send(res, 200, { wakes: hub.wakes.filter(w => w.agent === agent) });
       if (parts.length === 4 && method === "POST") {
-        const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: "skip", next_run_at: b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
+        const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: "skip", next_run_at: b.cron ? nextWakeCron(b.cron, b.tz) : b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
         if (b.cmd) Object.assign(w, { next_run_at: new Date(Date.now() + b.every_sec * 1000).toISOString(), cond_mode: b.each_match ? "each" : "edge", cooldown_sec: b.cooldown_sec ?? 1800, waiting_reason: "waiting_for_runner" });
         hub.wakes.push(w); return send(res, 201, { status: "applied", wake: w });
       }
       const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");
       if (method === "DELETE") { hub.wakes = hub.wakes.filter(x => x !== w); return send(res, 200, { status: "applied" }); }
-      if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? new Date(Date.now() + (w.cmd ? w.every_sec * 1000 : 1800000)).toISOString() : undefined; if (w.cmd) w.waiting_reason = b.enabled ? "waiting_for_runner" : "paused"; }
+      if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? (w.cron ? nextWakeCron(w.cron, w.tz) : new Date(Date.now() + (w.cmd ? w.every_sec * 1000 : 1800000)).toISOString()) : undefined; if (w.cmd) w.waiting_reason = b.enabled ? "waiting_for_runner" : "paused"; }
       if (parts[5] === "run" && w.cmd) {
         w.waiting_reason = ""; w.last_check = { at: iso(0), result: "pending", matched: false }; w.next_run_at = new Date(Date.now() + w.every_sec * 1000).toISOString();
         return send(res, 200, { status: "applied", wake: w });

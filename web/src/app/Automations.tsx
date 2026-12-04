@@ -12,7 +12,8 @@ import { CopyButton } from "@/app/copy";
 import { PageHero, SectionHead, SectionSkeleton } from "@/app/PageHero";
 import { RowsSkeleton } from "@/app/Skeleton";
 import { ConfirmDialog, ErrorText, Modal } from "@/app/dialogs";
-import { describe, fromCron, localZone, nextRun, soonLabel, toCron, weekChips, type Every } from "@/app/schedule";
+import { describe, fromCron, localZone, soonLabel, toCron, type Every } from "@/app/schedule";
+import { ScheduleEditor, createScheduleDraft, scheduleEvery } from "@/app/ScheduleEditor";
 import { L, E, locale } from "@/lib/i18n";
 import { bytes, cn, timeAgo } from "@/lib/utils";
 
@@ -469,16 +470,6 @@ function CallContent({ hubId, r }: { hubId: string; r: AutomationRun }) {
 }
 
 
-type Mode = "daily" | "weekdays" | "weekly" | "hours" | "cron";
-const modes = (): { mode: Mode; label: string }[] => [
-  { mode: "daily", label: L("每天", "Daily") },
-  { mode: "weekdays", label: L("工作日", "Weekdays") },
-  { mode: "weekly", label: L("每周", "Weekly") },
-  { mode: "hours", label: L("每隔几小时", "Hourly") },
-  { mode: "cron", label: L("自定义", "Custom") },
-];
-const pad = (n: number) => String(n).padStart(2, "0");
-
 function AutomationEditor({ hubId, rows, editing, now, onClose, onChanged }: {
   hubId: string; rows: AgentRow[]; editing: Editing | null; now: number; onClose: () => void; onChanged: () => void;
 }) {
@@ -492,12 +483,8 @@ function AutomationEditor({ hubId, rows, editing, now, onClose, onChanged }: {
   const [ends, setEnds] = useState("");
   const [once, setOnce] = useState(false);
   const [timed, setTimed] = useState(true);
-  const [mode, setMode] = useState<Mode>("weekdays");
-  const [hour, setHour] = useState(9);
-  const [minute, setMinute] = useState(0);
-  const [day, setDay] = useState(1);
-  const [hours, setHours] = useState(2);
-  const [cron, setCron] = useState("0 9 * * 1-5");
+  const [schedule, setSchedule] = useState(() => createScheduleDraft({ kind: "weekdays", hour: 9, minute: 0 }));
+  const { mode, cron } = schedule;
   const [tz, setTz] = useState(localZone());
   const [hook, setHook] = useState(false);
   const [skip, setSkip] = useState(true);
@@ -512,14 +499,7 @@ function AutomationEditor({ hubId, rows, editing, now, onClose, onChanged }: {
   const [secret, setSecret] = useState<{ url: string; secret: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const key = !editing ? "" : "start" in editing ? `new:${editing.start.name}` : editing.id;
-  const setEvery = (e: Every) => {
-    setMode(e.kind);
-    if (e.kind === "cron") { setCron(e.cron); return; }
-    setMinute(e.minute);
-    if (e.kind === "hours") setHours(e.every); else setHour(e.hour);
-    if (e.kind === "weekly") setDay(e.day);
-    setCron(toCron(e));
-  };
+  const setEvery = (e: Every) => setSchedule((previous) => createScheduleDraft(e, previous));
   useEffect(() => {
     if (!editing) return;
     setError(null); setSecret(null); setDeleting(false);
@@ -528,8 +508,7 @@ function AutomationEditor({ hubId, rows, editing, now, onClose, onChanged }: {
       const s = editing.start;
       setName(s.name); setTo(agents[0]?.st.agent.name || ""); setBody(s.body); setTimed(!!s.every); setHook(s.hook); setSkip(true);
       setTarget("task"); setWfId(""); setWfInputs({});
-      setTz(localZone()); setHour(9); setMinute(0); setDay(1); setHours(2);
-      setEvery(s.every || blank.every!);
+      setTz(localZone()); setSchedule(createScheduleDraft(s.every || blank.every!));
       return;
     }
     setStarts(boundLocal(editing.starts_at)); setEnds(boundLocal(editing.ends_at)); setOnce(!!editing.once);
@@ -556,11 +535,7 @@ function AutomationEditor({ hubId, rows, editing, now, onClose, onChanged }: {
   }, [hubId, wfId]);
   if (!editing) return null;
 
-  const every: Every = mode === "daily" ? { kind: "daily", hour, minute }
-    : mode === "weekdays" ? { kind: "weekdays", hour, minute }
-      : mode === "weekly" ? { kind: "weekly", day, hour, minute }
-        : mode === "hours" ? { kind: "hours", every: hours, minute }
-          : { kind: "cron", cron };
+  const every = scheduleEvery(schedule);
   const cronOk = cron.trim().split(/\s+/).length === 5;
   const wfProps = Object.entries(wfDef?.inputs?.properties || {});
   const wfMissing = target === "workflow" && !hook ? (wfDef?.inputs?.required || []).find((k) => !(wfInputs[k] || "").trim()) : undefined;
@@ -571,7 +546,6 @@ function AutomationEditor({ hubId, rows, editing, now, onClose, onChanged }: {
       : !body.trim() ? L("还没写让它做什么", "Say what to ask")
         : !timed && !hook ? L("选一种触发方式：定时或 Webhook", "Pick when: on a schedule, or by webhook")
           : timed && mode === "cron" && !cronOk ? L("cron 要写 5 段", "A cron has 5 fields") : "";
-  const next = timed && tz === localZone() ? nextRun(every, new Date(now)) : null;
   const toRow = agents.find((r) => r.st.agent.name === to);
 
   const save = async () => {
@@ -624,7 +598,6 @@ function AutomationEditor({ hubId, rows, editing, now, onClose, onChanged }: {
     );
   }
 
-  const minutes = [...new Set([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, minute])].sort((x, y) => x - y);
   return (
     <>
       <Modal open={!deleting} onOpenChange={(o) => !o && !busy && onClose()} title={a ? L("编辑自动化", "Edit automation") : L("新建自动化", "New automation")}
@@ -697,52 +670,7 @@ function AutomationEditor({ hubId, rows, editing, now, onClose, onChanged }: {
               </button>
             </div>
             {timed && (
-              <div className="au-sched">
-                <div className="seg seg-sm seg-fill" role="radiogroup" aria-label={L("多久一次", "How often")}>
-                  {modes().map((m) => (
-                    <button key={m.mode} type="button" role="radio" aria-checked={mode === m.mode} className={cn("seg-btn", mode === m.mode && "active")}
-                      onClick={() => setMode(m.mode)} disabled={busy}>{m.label}</button>
-                  ))}
-                </div>
-                {mode === "weekly" && (
-                  <div className="au-chips" role="radiogroup" aria-label={L("星期几", "Which day")}>
-                    {weekChips().map((d) => (
-                      <button key={d.day} type="button" role="radio" aria-checked={day === d.day} className={cn("au-chip", day === d.day && "is-on")}
-                        onClick={() => setDay(d.day)} disabled={busy}>{d.label}</button>
-                    ))}
-                  </div>
-                )}
-                {mode === "hours" && (
-                  <div className="au-chips" role="radiogroup" aria-label={L("隔几小时", "How many hours")}>
-                    {[1, 2, 3, 4, 6, 8, 12].map((n) => (
-                      <button key={n} type="button" role="radio" aria-checked={hours === n} className={cn("au-chip", hours === n && "is-on")}
-                        onClick={() => setHours(n)} disabled={busy}>{L(E`${n} 小时`, E`${n} h`)}</button>
-                    ))}
-                  </div>
-                )}
-                {mode === "cron" ? (
-                  <input className="app-input mono au-cron" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 9 * * 1-5" disabled={busy} aria-label="cron" />
-                ) : (
-                  <div className="au-time">
-                    <span>{mode === "hours" ? L("在每个整点后第", "At minute") : L("几点", "At")}</span>
-                    {mode !== "hours" && (
-                      <select className="app-select-field" value={hour} onChange={(e) => setHour(+e.target.value)} disabled={busy} aria-label={L("几点", "Hour")}>
-                        {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{pad(h)}</option>)}
-                      </select>
-                    )}
-                    {mode !== "hours" && <span>:</span>}
-                    <select className="app-select-field" value={minute} onChange={(e) => setMinute(+e.target.value)} disabled={busy} aria-label={L("几分", "Minute")}>
-                      {minutes.map((m) => <option key={m} value={m}>{pad(m)}</option>)}
-                    </select>
-                    {mode === "hours" && <span>{L("分", "")}</span>}
-                  </div>
-                )}
-                <div className="au-summary">
-                  {describe(toCron(every))}
-                  <span>{L(E`${tz} 时间`, E`${tz} time`)}</span>
-                  {next && <span>{L(E`下次 ${soonLabel(next, new Date(now))}`, E`next ${soonLabel(next, new Date(now))}`)}</span>}
-                </div>
-              </div>
+              <ScheduleEditor value={schedule} onChange={setSchedule} tz={tz} now={now} disabled={busy} />
             )}
             {hook && !timed && <div className="au-summary au-hook-note">{L("保存后给出调用地址和密钥。", "The address and secret come after saving.")}</div>}
           </div>

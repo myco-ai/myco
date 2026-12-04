@@ -10,6 +10,16 @@ last run, with Run and Pause / Resume / Remove actions, and **Add** opens the
 scheduling form. The Inspector keeps the complete list. Wakeups do not take up
 space above the chat messages.
 
+The form offers common delays (15 or 30 minutes, 1 / 2 / 4 hours, or this time
+tomorrow); **Custom** reveals a minutes field. **At a time** starts with a local
+time about an hour ahead, rounded to five minutes. **Recurring** uses the same
+schedule picker as automations: daily, weekdays, a day of the week, or every
+1 / 2 / 3 / 4 / 6 / 8 / 12 hours. Its summary shows the local time zone and the
+next run; there is no cron or time-zone text field. Lists describe recognized
+schedules in words, while older custom expressions keep their cron fallback.
+Use the CLI for other expressions or zones. **Condition** is the last tab and
+is intended for agents or people familiar with commands.
+
 ```sh
 myco wake add --in 45m --note "Check whether the review finished"
 myco wake add --name morning --cron "0 9 * * 1-5" --tz Asia/Shanghai --note "Summarize overnight CI"
