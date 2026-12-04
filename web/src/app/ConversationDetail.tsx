@@ -53,7 +53,7 @@ import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
-import { WakeBar, WakeDialog, useWakes } from "@/app/Wakes";
+import { WakeButton, WakeDialog, useWakes } from "@/app/Wakes";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
 import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
 import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
@@ -2833,6 +2833,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 <MoreHorizontal />
               </button>
             )}
+            {!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" && <WakeButton wakes={wakes.list} onClick={() => setWakeOpen(true)} />}
             {!termMode && (
               <button type="button" className={cn("app-btn app-btn-plain conv-head-find", headActions && "sp-pane-btn", searching && "is-on")} onClick={() => setSearching((v) => !v)}
                 title={L(E`在这段对话里找（${mod}F）`, E`Find in this chat (${mod}F)`)} aria-label={L("在这段对话里找", "Find in this chat")}>
@@ -2851,13 +2852,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           one block on its own surface, apart from the messages. */}
       <div className="conv-tops" data-testid="conv-tops">
         {pinnedPlan && <PlanBar key={planTask} taskId={planTask} items={pinnedPlan.items} live={planTask === atWorkId} />}
-        <WakeBar hubId={target.hubId} wakes={wakes.list} onChanged={wakes.refresh} />
         <GoalBar hubId={target.hubId} goal={goals.current} onChanged={goals.put} />
         <WatchBar hubId={target.hubId} watches={watches.active} onChanged={watches.put} />
       </div>
       {pinMenu.element}
       {headMenu.element}
-      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} />
+      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} hubId={target.hubId} agent={target.agent} name={agentName}
         project={target.project} onStarted={goals.put} />
       {!termMode && <ChatBgDialog open={bgOpen} onClose={() => setBgOpen(false)} chat={chatKey(target.hubId, target.agent)} name={agentName} />}

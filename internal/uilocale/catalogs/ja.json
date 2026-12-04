@@ -3815,5 +3815,9 @@
   "Check condition every {0} hr": "{0} 時間ごとに条件を確認",
   "Check condition every {0} min": "{0} 分ごとに条件を確認",
   "Check condition every {0} sec": "{0} 秒ごとに条件を確認",
-  "Deliver this note when the condition is met; skip while busy by default.": "条件が満たされたらこのメモを届けます。処理中は既定でスキップします。"
+  "Deliver this note when the condition is met; skip while busy by default.": "条件が満たされたらこのメモを届けます。処理中は既定でスキップします。",
+  "All paused": "すべて一時停止中",
+  "Waiting for the next wakeup": "次のウェイクアップを待機中",
+  "{0} wakeups · {1}": "ウェイクアップ {0} 件 · {1}",
+  "No wakeups yet.": "ウェイクアップはまだありません。"
 }

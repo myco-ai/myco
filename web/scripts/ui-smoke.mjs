@@ -6362,7 +6362,11 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByLabel("冷却时间（分钟）", { exact: true }).fill("30");
       await shot(page, size, scheme, "wake-condition-dialog");
       await dlg.getByRole("button", { name: "添加", exact: true }).click(); await dlg.waitFor({ state: "detached" });
-      const bar = page.locator(".conv-detail .wake-row", { hasText: "Build condition" });
+      await page.getByTestId("wake-warning").waitFor();
+      await page.getByTestId("wake-open").hover(); await page.getByRole("tooltip").waitFor(); await settle(page, 300);
+      await shot(page, size, scheme, "wake-condition-header");
+      await page.getByTestId("wake-open").click();
+      const bar = page.locator(".wake-manager .wake-row", { hasText: "Build condition" });
       await bar.getByText("等待 runner", { exact: true }).waitFor();
       await bar.getByText("printf pending", { exact: true }).waitFor();
       await bar.locator("small").filter({ hasText: "每 5 分钟检查条件" }).waitFor();
@@ -6372,30 +6376,35 @@ async function runMatrix(browser, size, scheme) {
       const hourlyID = (await hourly.json()).wake.id;
       const english = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "en-US" });
       try {
-        await page.locator('.conv-detail .wake-row', { hasText: "Hourly condition" }).getByText("每 1 小时检查条件", { exact: true }).waitFor();
+        await page.locator('.wake-manager .wake-row', { hasText: "Hourly condition" }).getByText("每 1 小时检查条件", { exact: true }).waitFor();
         await english.addInitScript(() => { localStorage.setItem("myco-lang", "en"); });
         const ep = await english.newPage(); watchPage(ep, size, scheme);
         await ep.goto(`${r.base}/?lang=en`); await ep.locator(".app-shell").waitFor();
         await openMember(ep, narrow, "聊天", "legacy-codex");
-        await ep.locator('.conv-detail .wake-row', { hasText: "Build condition" }).getByText("Check condition every 5 min", { exact: true }).waitFor();
-        await ep.locator('.conv-detail .wake-row', { hasText: "Hourly condition" }).getByText("Check condition every 1 hr", { exact: true }).waitFor();
-        await ep.locator(".conv-head").getByRole("button", { name: "More", exact: true }).click();
-        await ep.getByRole("menuitem", { name: "Wakeups", exact: true }).click();
+        await ep.getByTestId("wake-open").click();
+        await ep.locator('.wake-manager .wake-row', { hasText: "Build condition" }).getByText("Check condition every 5 min", { exact: true }).waitFor();
+        await ep.locator('.wake-manager .wake-row', { hasText: "Hourly condition" }).getByText("Check condition every 1 hr", { exact: true }).waitFor();
+        await ep.locator(".wake-manager").getByRole("button", { name: "Add", exact: true }).click();
         const ed = ep.locator(".wake-dialog");
         await ed.getByRole("button", { name: "Condition", exact: true }).click();
         await ed.getByText("Deliver this note when the condition is met; skip while busy by default.", { exact: true }).waitFor();
       } finally { await english.close(); await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${hourlyID}`); }
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.locator(".wake-condition").filter({ hasText: "pending" }).waitFor();
-      await page.waitForFunction(() => document.querySelector('.conv-detail .wake-condition')?.textContent?.includes('上次检查'));
+      await page.waitForFunction(() => document.querySelector('.wake-manager .wake-condition')?.textContent?.includes('上次检查'));
       await shot(page, size, scheme, "wake-condition-bar");
       await bar.getByRole("button", { name: "唤醒操作" }).click();
-      await page.getByRole("menuitem", { name: "暂停", exact: true }).click();
+      const pause = page.getByRole("menuitem", { name: "暂停", exact: true });
+      await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
+      await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowUp');
+      if (!(await pause.evaluate(el => el === document.activeElement))) throw Error('Wake menu keyboard focus escaped the dialog');
+      await page.keyboard.press('Enter');
       await bar.getByText("已暂停", { exact: true }).waitFor();
       await bar.getByRole("button", { name: "唤醒操作" }).click();
       await page.getByRole("menuitem", { name: "移除", exact: true }).click();
       await page.locator(".app-confirm").getByRole("button", { name: "移除", exact: true }).click();
       await bar.waitFor({ state: "detached" });
+      await page.locator(".wake-manager").getByRole("button", { name: "关闭", exact: true }).click();
     });
 
     await step("单聊 · 定时唤醒", async () => {
@@ -6412,13 +6421,18 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByLabel("Cron 表达式（最短 30 分钟）", { exact: true }).fill("0 9 * * 1-5");
       await shot(page, size, scheme, "chat-wake-dialog");
       await add.click(); await dlg.waitFor({ state: "detached" });
-      const bar = page.locator(".conv-detail [data-testid=wake-bar]");
+      await page.getByTestId("wake-open").click();
+      const bar = page.locator(".wake-manager [data-testid=wake-bar]");
       await bar.getByText("Review follow-up", { exact: true }).waitFor();
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.getByText(/已唤醒/).waitFor();
       await shot(page, size, scheme, "chat-wake-bar");
       await bar.getByRole("button", { name: "唤醒操作" }).click();
-      await page.getByRole("menuitem", { name: "暂停", exact: true }).click();
+      const pause = page.getByRole("menuitem", { name: "暂停", exact: true });
+      await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
+      await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowUp');
+      if (!(await pause.evaluate(el => el === document.activeElement))) throw Error('Wake menu keyboard focus escaped the dialog');
+      await page.keyboard.press('Enter');
       await bar.getByText("已暂停", { exact: true }).waitFor();
       await bar.getByRole("button", { name: "唤醒操作" }).click();
       await page.getByRole("menuitem", { name: "继续", exact: true }).click();
@@ -6427,6 +6441,8 @@ async function runMatrix(browser, size, scheme) {
       await page.getByRole("menuitem", { name: "移除", exact: true }).click();
       await page.locator(".app-confirm").getByRole("button", { name: "移除", exact: true }).click();
       await bar.waitFor({ state: "detached" });
+      await page.locator(".wake-manager").getByRole("button", { name: "关闭", exact: true }).click();
+      await page.getByTestId("wake-open").waitFor({ state: "detached" });
     });
 
     await step("定时唤醒 · 多条仍能聊天", async () => {
@@ -6438,14 +6454,38 @@ async function runMatrix(browser, size, scheme) {
           ids.push((await res.json()).wake.id);
         }
         await openMember(page, narrow, "聊天", "legacy-codex");
-        await page.waitForFunction(() => document.querySelectorAll('.conv-detail [data-testid=wake-bar] .wake-row').length === 10, null, { timeout: 10_000 });
-        const layout = await page.evaluate(() => {
-          const bar = document.querySelector('.conv-detail [data-testid=wake-bar]');
-          const input = document.querySelector('.conv-detail .conv-compose-input').getBoundingClientRect();
-          return { height: bar.clientHeight, total: bar.scrollHeight, bottom: input.bottom, viewport: innerHeight };
-        });
-        if (layout.height > layout.viewport * .25 || layout.total <= layout.height || layout.bottom > layout.viewport) throw new Error(`十条唤醒也要留下聊天空间：${JSON.stringify(layout)}`);
+        const entry = page.getByTestId("wake-open");
+        await entry.getByText("10", { exact: true }).waitFor();
+        if (await page.locator('.conv-tops [data-testid=wake-bar]').count()) throw Error("Wake settings must not occupy the live-work bars");
+        const input = await page.locator('.conv-detail .conv-compose-input').boundingBox();
+        if (!input || input.y + input.height > size.height) throw Error("Wakeups obstruct the composer");
+        const label = await entry.getAttribute("aria-label");
+        if (!label.includes("10 个定时唤醒") || !label.includes("下次")) throw Error(`Missing next wake: ${label}`);
+        await entry.hover(); await page.getByRole("tooltip").waitFor(); await settle(page, 300);
+        const tip = await page.locator(".wake-tooltip").boundingBox();
+        if (!tip || tip.x < 0 || tip.x + tip.width > size.width) throw Error(`Wake tooltip clipped: ${JSON.stringify(tip)}`);
+        await shot(page, size, scheme, "chat-wake-header-tooltip");
+        await entry.click();
+        const list = page.locator('.wake-manager .wake-manager-list');
+        await list.locator('.wake-row').nth(9).waitFor();
+        const layout = await list.evaluate(el => ({ height: el.clientHeight, total: el.scrollHeight }));
+        if (layout.total <= layout.height) throw Error(`Wake list must scroll: ${JSON.stringify(layout)}`);
+        await settle(page, 300);
         await shot(page, size, scheme, "chat-wake-list-scroll");
+        await page.locator('.wake-manager').getByRole('button', { name: '添加', exact: true }).click();
+        await page.locator('.wake-dialog textarea').fill('Check the next step.');
+        await shot(page, size, scheme, "chat-wake-add-form");
+        await page.locator('.wake-dialog').getByRole('button', { name: '返回', exact: true }).click();
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
+        // Paused rows must not supply the next time; all-paused is explicit.
+        for (const id of ids) await page.request.patch(`${r.base}/app/hubs/hub_studio/wakes/${id}`, { data: { enabled: false } });
+        await page.waitForFunction(() => document.querySelector('[data-testid=wake-open]')?.getAttribute('aria-label')?.includes('已全部暂停'));
+        const resumed = await page.request.patch(`${r.base}/app/hubs/hub_studio/wakes/${ids[9]}`, { data: { enabled: true } });
+        const next = (await resumed.json()).wake.next_run_at;
+        await page.waitForFunction((next) => {
+          const label = document.querySelector('[data-testid=wake-open]')?.getAttribute('aria-label') || '';
+          return !label.includes('已全部暂停') && label.includes(new Date(next).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+        }, next);
       } finally {
         for (const id of ids) await fetch(`http://${HOST}:${mockPort()}/app/hubs/hub_studio/wakes/${id}`, { method: "DELETE" });
       }

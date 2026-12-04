@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Clock, MoreHorizontal, Pause, Play, Trash2 } from "lucide-react";
 import { appApi, errorMessage } from "@/appapi";
 import type { Wake, WakeInput } from "@/api";
@@ -35,11 +35,28 @@ function conditionInterval(seconds = 0) {
   return L(E`每 ${seconds} 秒检查条件`, E`Check condition every ${seconds} sec`);
 }
 
+/** Long-lived wake settings belong in the header, apart from live work. */
+export function WakeButton({ wakes, onClick }: { wakes: Wake[]; onClick: () => void }) {
+  const tooltipId = useId();
+  if (!wakes.length) return null;
+  const enabled = wakes.filter((w) => w.enabled);
+  const next = enabled.map((w) => w.next_run_at).filter((at): at is string => !!at && Number.isFinite(Date.parse(at))).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const status = !enabled.length ? L("已全部暂停", "All paused") : next ? L(E`下次 ${when(next)}`, E`Next ${when(next)}`) : L("等待下次唤醒", "Waiting for the next wakeup");
+  const label = L(E`${wakes.length} 个定时唤醒 · ${status}`, E`${wakes.length} wakeups · ${status}`);
+  const warning = enabled.some((w) => !!w.cmd && !!w.waiting_reason && w.waiting_reason !== "paused");
+  return <button type="button" className="app-btn app-btn-plain conv-head-find wake-head-button" data-testid="wake-open" title={label} aria-label={label} aria-describedby={tooltipId} aria-haspopup="dialog" onClick={onClick}>
+    <Clock /><span>{wakes.length}</span>{warning && <span className="dot is-warn wake-warning" data-testid="wake-warning" aria-hidden="true" />}
+    <span role="tooltip" id={tooltipId} className="wake-tooltip">{label}</span>
+  </button>;
+}
+
 export function WakeBar({ hubId, wakes, onChanged }: { hubId: string; wakes: Wake[]; onChanged: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [remove, setRemove] = useState<Wake | null>(null);
-  const menu = useContextMenu();
+  const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
+  const menu = useContextMenu("wake-menu", menuHost);
+  const attachList = useCallback((node: HTMLDivElement | null) => setMenuHost(node?.closest<HTMLElement>(".wake-manager") || null), []);
   const act = async (wake: Wake, action: "pause" | "resume" | "remove" | "run") => {
     setBusy(wake.id); setError("");
     try { await appApi.wakeAction(hubId, wake.id, action); onChanged(); setRemove(null); }
@@ -50,7 +67,7 @@ export function WakeBar({ hubId, wakes, onChanged }: { hubId: string; wakes: Wak
     { label: L("移除", "Remove"), icon: Trash2, danger: true, disabled: !!busy, onSelect: () => setRemove(w) },
   ];
   if (!wakes.length) return null;
-  return <div className="wake-list" data-testid="wake-bar">
+  return <div ref={attachList} className="wake-list" data-testid="wake-bar">
     {wakes.map((w) => <div key={w.id} className="watch-bar wake-row" data-wake={w.id} onContextMenu={(e) => menu.open(e, items(w))}>
       <Clock size={14} className="wake-icon" />
       <div className="wake-copy"><b>{w.name}</b><span>{w.enabled ? (conditionState(w) || (w.next_run_at ? L(E`下次 ${when(w.next_run_at)}`, E`Next ${when(w.next_run_at)}`) : L("已启用", "Enabled"))) : L("已暂停", "Paused")}</span>
@@ -84,7 +101,10 @@ export function WakePolicy({ hubId, agent }: { hubId: string; agent: string }) {
     {error && <span className="app-error-text">{error}</span>}
   </div>;
 }
-export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded }: { open: boolean; onOpenChange: (open: boolean) => void; hubId: string; agent: string; project?: string; onAdded: () => void }) {
+export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded, wakes }: { open: boolean; onOpenChange: (open: boolean) => void; hubId: string; agent: string; project?: string; onAdded: () => void; wakes: Wake[] }) {
+  const [adding, setAdding] = useState(false);
+  // Snapshot the entry view on opening; background refreshes keep drafts intact.
+  useEffect(() => { if (open) setAdding(!wakes.length); }, [open, hubId, agent]);
   const [mode, setMode] = useState<"in" | "at" | "cron" | "condition">("in");
   const [name, setName] = useState(""); const [note, setNote] = useState("");
   const [delay, setDelay] = useState("45"); const [at, setAt] = useState(""); const [cron, setCron] = useState("0 9 * * 1-5"); const [tz, setTZ] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
@@ -105,6 +125,12 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded 
       await appApi.addWake(hubId, agent, input); onAdded(); onOpenChange(false); setNote(""); setName("");
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   };
+  if (!adding) return <Modal open={open} onOpenChange={onOpenChange} title={L("定时唤醒", "Wakeups")} className="goal-dialog wake-manager">
+    <div className="wake-manager-list"><WakeBar hubId={hubId} wakes={wakes} onChanged={onAdded} />
+      {!wakes.length && <p className="app-empty-note">{L("还没有定时唤醒。", "No wakeups yet.")}</p>}
+    </div>
+    <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => onOpenChange(false)}>{L("关闭", "Close")}</button><button type="button" className="app-btn app-btn-primary" onClick={() => setAdding(true)}>{L("添加", "Add")}</button></div>
+  </Modal>;
   return <Modal open={open} onOpenChange={onOpenChange} title={L("定时唤醒", "Wakeups")} className="goal-dialog wake-dialog" description={mode === "condition" ? L("条件满足时把这条便条交给它；正忙时默认跳过。", "Deliver this note when the condition is met; skip while busy by default.") : L("到时间把这条便条交给它；正忙时默认跳过。", "Deliver this note at the scheduled time; skip while busy by default.")}>
     <label className="app-field"><span className="app-field-label">{L("名称", "Name")}</span><input className="app-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
     <label className="app-field"><span className="app-field-label">{L("给自己的便条", "Note for itself")}</span><textarea className="app-input goal-textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></label>
@@ -121,6 +147,6 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded 
       <label className="app-field"><span><input type="checkbox" checked={each} onChange={(e) => setEach(e.target.checked)} /> {L("每次匹配都唤醒（仍遵守冷却时间）", "Wake on each match (cooldown still applies)")}</span></label>
     </>}
     {error && <div className="app-error-text">{error}</div>}
-    <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => onOpenChange(false)} disabled={busy}>{L("取消", "Cancel")}</button><button type="button" className="app-btn app-btn-primary" disabled={!note.trim() || busy} onClick={() => void add()}>{L("添加", "Add")}</button></div>
+    <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => wakes.length ? setAdding(false) : onOpenChange(false)} disabled={busy}>{wakes.length ? L("返回", "Back") : L("取消", "Cancel")}</button><button type="button" className="app-btn app-btn-primary" disabled={!note.trim() || busy} onClick={() => void add()}>{L("添加", "Add")}</button></div>
   </Modal>;
 }

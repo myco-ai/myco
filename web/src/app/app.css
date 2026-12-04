@@ -11284,9 +11284,15 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .slash-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; }
 .slash-key { margin-left: auto; flex: none; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
 
-/* Self wakeups share the chat's compact goal/watch surface. */
+/* Self wakeups live in a settings sheet; Inspector keeps the same rows. */
 .wake-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.conv-tops > .wake-list { max-height: min(24vh, 180px); overflow-y: auto; }
+.wake-menu { z-index: 62; pointer-events: auto; }
+.wake-manager-list { max-height: 55vh; overflow-y: auto; }
+.wake-head-button { position: relative; gap: 4px; width: auto; font-size: 12px; }
+.wake-head-button .wake-warning { width: 5px; height: 5px; background: var(--amber); position: absolute; top: 5px; right: 2px; }
+/* Anchor to the button so App text-size zoom does not scale portal coordinates twice. */
+.wake-head-button .wake-tooltip { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 70; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 6px 10px; border-radius: 6px; background: var(--fg); color: var(--bg); box-shadow: var(--pop-shadow); font-size: 12px; font-weight: 400; text-align: left; white-space: normal; pointer-events: none; }
+.wake-head-button:hover .wake-tooltip, .wake-head-button:focus-visible .wake-tooltip { display: block; }
 .wake-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
 .wake-icon { flex: none; color: var(--muted); }
 .wake-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }

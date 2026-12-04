@@ -2,9 +2,13 @@
 
 A wakeup delivers an agent's own earlier note to itself as an ordinary task.
 It grants no new permission and never impersonates the owner. Open **Wakeups**
-beside **Set a goal** in the conversation menu or slash commands to add one.
-The compact list above the chat and in the Inspector shows the next and last
-run, with Run and Pause / Resume / Remove actions.
+beside **Set a goal** in the conversation menu or slash commands. When wakeups
+exist, a clock button in the conversation header shows their count; hover to see
+the nearest enabled run, or that all are paused. A warning dot marks conditions
+waiting to be checked. Click it to manage wakeups: the list shows the next and
+last run, with Run and Pause / Resume / Remove actions, and **Add** opens the
+scheduling form. The Inspector keeps the complete list. Wakeups do not take up
+space above the chat messages.
 
 ```sh
 myco wake add --in 45m --note "Check whether the review finished"

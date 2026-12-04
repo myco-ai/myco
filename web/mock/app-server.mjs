@@ -4890,7 +4890,7 @@ const server = http.createServer(async (req, res) => {
       }
       const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");
       if (method === "DELETE") { hub.wakes = hub.wakes.filter(x => x !== w); return send(res, 200, { status: "applied" }); }
-      if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? new Date(Date.now() + 1800000).toISOString() : undefined; }
+      if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? new Date(Date.now() + (w.cmd ? w.every_sec * 1000 : 1800000)).toISOString() : undefined; if (w.cmd) w.waiting_reason = b.enabled ? "waiting_for_runner" : "paused"; }
       if (parts[5] === "run" && w.cmd) {
         w.waiting_reason = ""; w.last_check = { at: iso(0), result: "pending", matched: false }; w.next_run_at = new Date(Date.now() + w.every_sec * 1000).toISOString();
         return send(res, 200, { status: "applied", wake: w });

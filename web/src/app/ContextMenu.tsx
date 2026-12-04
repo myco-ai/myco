@@ -42,7 +42,7 @@ function scales(): { zoom: number; ev: number; rect: number } {
 /** A right-click menu for a row: call open(event, items) from onContextMenu
  * and render `element` once anywhere in the page. It closes on a click
  * elsewhere, Escape, its source scrolling, resizing or the window losing focus. */
-export function useContextMenu(className?: string): {
+export function useContextMenu(className?: string, portalHost?: HTMLElement | null): {
   open: (e: MouseEvent, items: MenuItem[]) => void;
   /** The same menu dropped under a button, right edges aligned. */
   openUnder: (el: Element, items: MenuItem[]) => void;
@@ -130,12 +130,25 @@ export function useContextMenu(className?: string): {
     buttons[next]?.focus();
   };
 
+  // A dialog's focus trap must also contain its menus. Its transform makes
+  // fixed coordinates local, so translate the viewport point and keep the
+  // menu inside the sheet's clipping bounds. Other menus stay on the body.
+  const menuPosition = () => {
+    if (!menu || !portalHost) return { left: menu?.x, top: menu?.y, minWidth: WIDTH };
+    const bounds = portalHost.getBoundingClientRect(), scale = scales().rect;
+    const width = bounds.width / scale, height = bounds.height / scale;
+    return {
+      left: Math.max(4, Math.min(menu.x - bounds.left / scale, width - WIDTH - 4)),
+      top: Math.max(4, Math.min(menu.y - bounds.top / scale, height - heightOf(menu.items) - 4)),
+      minWidth: WIDTH,
+    };
+  };
   const element = menu
     ? createPortal(
       <div
         className={cn("app-portal conv-menu", className)}
         role="menu"
-        style={{ left: menu.x, top: menu.y, minWidth: WIDTH }}
+        style={menuPosition()}
         onMouseDown={(e) => e.stopPropagation()}
         onContextMenu={(e) => e.preventDefault()}
         onKeyDown={onKeyDown}
@@ -161,7 +174,7 @@ export function useContextMenu(className?: string): {
           </button>
         ))}
       </div>,
-      document.body,
+      portalHost || document.body,
     )
     : null;
 
