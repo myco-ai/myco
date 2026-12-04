@@ -3831,5 +3831,9 @@
   "Wakeup deferred": "起動を延期しました",
   "Deferred once": "1回延期",
   "Deferred {0} times": "{0}回延期",
-  "Deferred": "延期済み"
+  "Deferred": "延期済み",
+  "Click again to mark all {0} done": "もう一度押すと {0} 件すべて完了にします",
+  "Close all of these without a reply: they are done, or no longer needed": "返信せずにすべて閉じる：完了済み、または不要になったもの",
+  "Mark all done ({0})": "すべて完了にする（{0}）",
+  "Marking…": "完了にしています…"
 }

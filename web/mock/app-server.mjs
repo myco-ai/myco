@@ -1321,6 +1321,14 @@ const heldForOther = makeMessage({
   status: "held", asking: "msg_grok_q", body: "给官网首页写三条 slogan 候选。",
   created_at: iso(3 * 3600), updated_at: iso(2 * 3600),
 });
+// Two more PM gave it, still open with it: with these the list is long
+// enough for 全部标记完成 ("单聊 · 在等别的 agent 回答").
+const heldOthersMore = [
+  makeMessage({ id: "msg_grok_more1", thread_id: "th_grok_more1", from: "pm-codex", to: "grok-agent-7c2e", type: "task",
+    status: "acked", body: "把 FAQ 页的问题按点击量重新排一下。", created_at: iso(5 * 3600), updated_at: iso(4 * 3600) }),
+  makeMessage({ id: "msg_grok_more2", thread_id: "th_grok_more2", from: "pm-codex", to: "grok-agent-7c2e", type: "task",
+    status: "acked", body: "检查一下下载页的三个按钮都能下对的文件。", created_at: iso(6 * 3600), updated_at: iso(5 * 3600) }),
+];
 // Tasks the UI smoke ends itself (POST /app/mock/finish {id}), when it has
 // done what it does while they run ("单聊 · 排队依次发"): a slow runner
 // cannot let the mock's own clock end them first.
@@ -2053,8 +2061,11 @@ function agentStatus(a) {
   const atWork = working
     ? [stuck || makeMessage({ ...(a.current_id ? { id: a.current_id } : {}), thread_id: a.current_thread || "th_release", from: a.current_from || "alice", to: a.name, status: "acked", body: a.status_text || "处理中…" })]
     : [];
-  if (heldForOtherOn && a.name === heldForOther.to && heldForOther.status === "held" && !dismissed.has(heldForOther.id)) {
-    return { agent: a, state: a.online ? "pending" : "offline", queued: 0, in_progress: 0, held: 1, asking: 1, receiving: a.online ? "session" : undefined, current: [heldForOther] };
+  const heldOpen = heldForOther.status === "held" && !dismissed.has(heldForOther.id);
+  const moreOpen = heldOthersMore.filter((m) => m.status === "acked" && !dismissed.has(m.id));
+  if (heldForOtherOn && a.name === heldForOther.to && (heldOpen || moreOpen.length)) {
+    return { agent: a, state: a.online ? "pending" : "offline", queued: 0, in_progress: moreOpen.length, held: heldOpen ? 1 : 0, asking: heldOpen ? 1 : 0,
+      receiving: a.online ? "session" : undefined, current: [...(heldOpen ? [heldForOther] : []), ...moreOpen] };
   }
   const asking = askingBy.get(a.name);
   if (asking) {
@@ -2395,6 +2406,7 @@ const server = http.createServer(async (req, res) => {
     heldForOther.status = "held";
     delete heldForOther.error;
     dismissed.delete(heldForOther.id);
+    for (const m of heldOthersMore) { m.status = "acked"; delete m.error; dismissed.delete(m.id); }
     const hub = state.hubs.find((h) => h.id === "hub_studio") || state.hubs[0];
     stuckTask.status = "acked";
     delete stuckTask.error;
@@ -2782,6 +2794,7 @@ const server = http.createServer(async (req, res) => {
     heldForOther.status = "held";
     delete heldForOther.error;
     dismissed.delete(heldForOther.id);
+    for (const m of heldOthersMore) { m.status = "acked"; delete m.error; dismissed.delete(m.id); }
     return send(res, 200, { ok: true });
   }
 
@@ -4291,6 +4304,7 @@ const server = http.createServer(async (req, res) => {
       let task = Object.values(hub.threads || {}).flat().find((m) => m.id === parts[4]);
       if (!task) task = [...stuckCurrent.values()].find((m) => m.id === parts[4]);
       if (!task && parts[4] === heldForOther.id) task = heldForOther;
+      if (!task) task = heldOthersMore.find((m) => m.id === parts[4]);
       if (!task) return fail(res, 404, "not_found", "没有这条消息");
       // Who sent it, or someone who manages the hub.
       if (!task.from.startsWith("@console:") && !whoami(hub)?.can_manage) {

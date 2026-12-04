@@ -1959,6 +1959,31 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       setResending(null);
     }
   };
+  // All of them at once (a long list): one after another, stopping at the
+  // first that fails (the ones done stay done). Asked once on the button.
+  const [allBusy, setAllBusy] = useState(false);
+  const [allConfirm, setAllConfirm] = useState(false);
+  useEffect(() => {
+    if (!allConfirm) return;
+    const t = window.setTimeout(() => setAllConfirm(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [allConfirm]);
+  const settleAll = async (tasks: Message[]) => {
+    setStopError(null);
+    setAllBusy(true);
+    try {
+      for (const t of tasks) {
+        await appApi.dismissMessage(target.hubId, t.id);
+        setSettled((s) => new Set(s).add(t.id));
+      }
+      onRefresh?.();
+    } catch (e) {
+      setStopError(e);
+    } finally {
+      setAllBusy(false);
+      setAllConfirm(false);
+    }
+  };
   // Its profile, over this page (the head's face or name): nothing moves.
   const openProfileHere = () => window.dispatchEvent(new CustomEvent("myco-open-profile", { detail: { hubId: target.hubId, name: target.agent, stay: true } }));
 
@@ -3149,6 +3174,20 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             </div>
             <ErrorText error={stopError} />
             <div className="app-modal-actions">
+              {(() => {
+                const left = elsewhere.filter((m) => !settled.has(m.id));
+                if (!canClose || left.length < 2) return null;
+                return (
+                  <button type="button" className={cn("app-btn", allConfirm && "app-btn-primary")} disabled={allBusy || !!resending} data-testid="elsewhere-all-done"
+                    style={{ marginRight: "auto" }}
+                    title={L("不回复，把这些都关掉：已经做完了，或者不用再做", "Close all of these without a reply: they are done, or no longer needed")}
+                    onClick={() => { if (allConfirm) void settleAll(left); else setAllConfirm(true); }}>
+                    {allBusy ? L("正在标记…", "Marking…")
+                      : allConfirm ? L(E`再点一次，把 ${left.length} 条都标记完成`, E`Click again to mark all ${left.length} done`)
+                        : L(E`全部标记完成（${left.length}）`, E`Mark all done (${left.length})`)}
+                  </button>
+                );
+              })()}
               <button type="button" className="app-btn" onClick={() => setElsewhereOpen(false)}>{L("好了", "Done")}</button>
             </div>
           </Modal>

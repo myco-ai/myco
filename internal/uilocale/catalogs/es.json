@@ -3831,5 +3831,9 @@
   "Wakeup deferred": "Activación aplazada",
   "Deferred once": "Aplazada una vez",
   "Deferred {0} times": "Aplazada {0} veces",
-  "Deferred": "Aplazada"
+  "Deferred": "Aplazada",
+  "Click again to mark all {0} done": "Haz clic otra vez para marcar las {0} como hechas",
+  "Close all of these without a reply: they are done, or no longer needed": "Ciérralas todas sin responder: están hechas o ya no hacen falta",
+  "Mark all done ({0})": "Marcar todas como hechas ({0})",
+  "Marking…": "Marcando…"
 }

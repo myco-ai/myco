@@ -3831,5 +3831,9 @@
   "Wakeup deferred": "깨우기가 연기됨",
   "Deferred once": "1회 연기",
   "Deferred {0} times": "{0}회 연기",
-  "Deferred": "연기됨"
+  "Deferred": "연기됨",
+  "Click again to mark all {0} done": "한 번 더 누르면 {0}개를 모두 완료로 표시합니다",
+  "Close all of these without a reply: they are done, or no longer needed": "답장 없이 모두 닫기: 이미 끝났거나 더 필요 없음",
+  "Mark all done ({0})": "모두 완료로 표시 ({0})",
+  "Marking…": "표시하는 중…"
 }

@@ -6856,6 +6856,18 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "conversation-elsewhere-dialog");
       await clickVisible(page, row.getByRole("button", { name: "停止" }));
       await row.waitFor({ state: "detached", timeout: 15_000 });
+      // Many left: all marked done at once (asked once on the button).
+      const all = page.locator("[data-testid=elsewhere-all-done]");
+      const left = await list.locator("[data-testid=elsewhere-item]").count();
+      if (left >= 2) {
+        if (!compactText(await all.innerText()).includes(`全部标记完成（${left}）`)) throw new Error(`应有「全部标记完成（${left}）」`);
+        await clickVisible(page, all);
+        if (!compactText(await all.innerText()).includes("再点一次")) throw new Error("全部标记完成应先让你再点一次确认");
+        if ((await list.locator("[data-testid=elsewhere-item]").count()) !== left) throw new Error("点第一次不该就标记");
+        await clickVisible(page, all);
+        await list.getByText("都处理完了。").waitFor({ timeout: 20_000 });
+        if (await all.count()) throw new Error("都处理完后不该再有全部标记完成");
+      } else if (await all.count()) throw new Error("只剩一条时不需要「全部标记完成」");
       await clickVisible(page, page.locator(".app-modal").getByRole("button", { name: "好了" }));
       await list.waitFor({ state: "detached", timeout: 5_000 });
       } finally {
