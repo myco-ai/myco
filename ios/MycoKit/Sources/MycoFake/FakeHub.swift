@@ -1364,6 +1364,11 @@ public actor FakeHub: HubAPI {
         return projectList[index]
     }
 
+    /// A node that joined: a terminal, another agent (for tests).
+    public func addNode(_ node: Agent, state: String = "idle") {
+        agents.append(AgentStatus(agent: node, state: state))
+    }
+
     public func allowSenders(_ senders: [String], to agent: String) async throws {
         try await check()
         allowed[agent, default: []].append(contentsOf: senders)

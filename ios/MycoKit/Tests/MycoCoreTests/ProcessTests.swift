@@ -397,6 +397,31 @@ struct ConversationProcessTests {
         #expect(!theirs.items.contains { if case .handoff = $0.kind { return true } else { return false } })
     }
 
+    @Test func whatAnAgentRunsOnATerminalIsNotACardInTheChat() async throws {
+        let hub = FakeHub()
+        await hub.addNode(Agent(
+            id: "agt_wsl", name: "wsl-shell", binding: Binding(harness: "exec", workdir: "~/code/myco"), kind: "shell", machineId: "mach_studio"))
+        try await hub.addProjectMember("wsl-shell", to: "myco-ios")
+        let now = Date()
+        await hub.add(Message(id: "sh1", from: "cloud-lead", to: "wsl-shell", threadId: "sh1", body: "gh api repos/myco/actions/runs", status: "done",
+                              project: "myco-ios", createdAt: now))
+        await hub.add(Message(id: "sh1r", from: "wsl-shell", to: "cloud-lead", threadId: "sh1", replyTo: "sh1", type: "reply",
+                              body: #"{"exitcode":0,"stdout":"queued"}"#, status: "done", project: "myco-ios", createdAt: now))
+        let session = WorkspaceSession(id: "demo", name: "Demo", hub: hub)
+        await session.refresh()
+        for model in [ConversationModel(session: session, agent: "cloud-lead", project: "myco-ios"), ConversationModel(session: session, agent: "cloud-lead")] {
+            await model.reload()
+            let cards = model.items.compactMap { item -> Handoff? in
+                if case .handoff(let card) = item.kind { return card }
+                return nil
+            }
+            // Its work with the agents is there; its commands to the terminal are not.
+            #expect(!cards.isEmpty || model.project == nil)
+            #expect(!cards.contains { $0.other == "wsl-shell" })
+            #expect(!model.items.contains { $0.id.hasPrefix("sh1") })
+        }
+    }
+
     @Test func aProjectsPageShowsWhatItsCoordinatorAndMembersHandedEachOther() async {
         let session = WorkspaceSession(id: "demo", name: "Demo", hub: FakeHub())
         await session.refresh()

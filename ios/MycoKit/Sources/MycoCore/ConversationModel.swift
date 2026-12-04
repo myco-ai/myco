@@ -599,6 +599,13 @@ public final class ConversationModel {
         name.hasPrefix("@") || (session.agent(name).map { Naming.kind(of: $0) == .human } ?? false)
     }
 
+    /// A terminal or a computer: what an agent runs there is its tools at
+    /// work, not a conversation. Not shown as a card in a chat (the
+    /// desktop app keeps those exchanges on a page of their own).
+    private func isTerminal(_ name: String) -> Bool {
+        session.agent(name).map { [.shell, .machine].contains(Naming.kind(of: $0)) } ?? false
+    }
+
     private func show(cards: [Handoff]) {
         self.cards = cards
         let me = self.me
@@ -632,6 +639,7 @@ public final class ConversationModel {
                         && !isPerson(message.from) && !isPerson(message.to)
                 }, and: agent)
         }
+        handoffs.removeAll { isTerminal($0.other) }
         // A long session's steps and updates, under the message they
         // came after (see RunWindows).
         let reports = Dictionary(grouping: all.values.filter { $0.type == "progress" }, by: { $0.replyTo ?? $0.threadId })
@@ -802,7 +810,7 @@ public final class ConversationModel {
             var others = ProjectFeed.colleagues(of: agent, in: home, coordinator: agent)
             for peer in (try? await hub.peers(of: agent)) ?? [] where !others.contains(peer) && !isPerson(peer) {
                 let kind = session.agent(peer).map(Naming.kind(of:)) ?? .agent
-                if kind == .agent || found.members.contains(where: { $0.name == peer }) { others.append(peer) }
+                if kind == .agent { others.append(peer) }
             }
             let pages = await Self.gather(Array(others.filter { !isPerson($0) && $0 != mine }.prefix(Self.maxColleagues))) { other in
                 try? await hub.exchanges(between: other, and: agent, before: nil)
@@ -814,12 +822,10 @@ public final class ConversationModel {
         for project in scanned {
             let names = ProjectFeed.colleagues(of: agent, in: feed(project), coordinator: session.coordinator(of: project))
             // Other AIs only: what it ran on a terminal (demo-shell running
-            // ls) is its tools at work, not work handed to someone; a
-            // terminal the project lists still shows.
-            let listed = Set(project.members.map(\.name))
+            // ls) is its tools at work, not work handed to someone.
             for name in names where !colleagues.contains(name) {
                 let kind = session.agent(name).map(Naming.kind(of:)) ?? .agent
-                if kind == .agent || listed.contains(name) { colleagues.append(name) }
+                if kind == .agent { colleagues.append(name) }
             }
         }
         // And its exchanges with each colleague, together too.
