@@ -13,6 +13,10 @@ It was checked against the public desktop and iOS sources on December 4, 2026.
 | Usage limits | Shared-account snapshots, remaining percentages, near-limit warnings, expired windows, observation times and local authentication failures | Account/provider setup and manual usage refresh remain on the computer |
 | Lists | State filters, most-recent conversation order, answer previews and terminal-node exclusion | iOS-style grouping/custom ordering and unread/search behavior are not fully ported |
 | Starting work | Existing conversations/projects can be opened | Creating conversations on computers, selecting local sessions/folders, creating projects and full member management remain to be ported from iOS |
+| Composer commands and forks | Ordinary text input | Desktop slash-command menus, conversation forks and local-session imports are not implemented |
+| Scheduled conversation wakeups | Not implemented | Desktop schedule presets, conditions and owner-policy controls still need a native Android flow |
+| Work from elsewhere | The current direct/project conversation | Desktop bulk completion and richer inter-agent handover controls remain incomplete |
+| Connectors | Not implemented | Desktop connector authorization, account import and per-conversation tool controls are not advertised on Android |
 | Model settings | Basic model/effort settings in conversation details | The composer's full model/access controls and provider-list refresh remain incomplete |
 | Speech | Installed Android speech provider returns text to the draft, for review before sending | Inline continuous dictation, Doubao recognition choice and voice calls are not implemented. No cloud recognition is enabled implicitly |
 | Notifications | Foreground refresh | Local notifications, quiet hours and off-screen workspace refresh are not implemented |

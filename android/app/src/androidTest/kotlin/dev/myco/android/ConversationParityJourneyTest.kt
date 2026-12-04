@@ -85,6 +85,13 @@ class ConversationParityJourneyTest {
             app.onNode(hasSetTextAction()).assertTextContains("2")
             assertTrue(hub.steers.isEmpty())
             assertEquals(0, hub.sends)
+            app.onNodeWithTag("pinned_plan").assertIsDisplayed()
+            app.onNode(hasSetTextAction()).performClick().assertIsFocused()
+            app.waitUntil(5_000) {
+                app.onAllNodesWithTag("pinned_plan").fetchSemanticsNodes().isEmpty()
+            }
+            app.onNodeWithTag("usage_bar").assertDoesNotExist()
+            app.onNodeWithTag("question_bar").assertIsDisplayed()
             app.onNodeWithContentDescription("Send answer").assertIsDisplayed().performClick()
             app.waitUntil(10_000) { hub.steers.isNotEmpty() }
             assertEquals("old" to "2", hub.steers.single())
@@ -135,7 +142,8 @@ class ConversationParityJourneyTest {
             mount(hub)
             app.onNodeWithTag("pinned_plan").assertIsDisplayed()
             app.onNodeWithText("Plan · 1 of 2 done").performClick()
-            app.onNode(hasText("Check the phone layout") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            app.onNode(hasText("Check the phone layout") and hasAnyAncestor(isDialog()))
+                .assertIsDisplayed()
             app.onNodeWithText("Done").performClick()
             app.onNodeWithContentDescription("Close pinned plan").performClick()
             app.waitUntil(5_000) {
@@ -169,7 +177,8 @@ class ConversationParityJourneyTest {
                 .assertIsDisplayed()
             app.onNodeWithText("Close").performClick()
             // Cards remain readable and their full source can be inspected.
-            app.onNodeWithTag("chat_messages", useUnmergedTree = true).performScrollToNode(hasTestTag("system_GoalNote"))
+            app.onNodeWithTag("chat_messages", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("system_GoalNote"))
             app.onNodeWithText("Goal achieved").assertIsDisplayed()
         } finally {
             runBlocking { DeviceStore(app.activity).remove(identity) }
