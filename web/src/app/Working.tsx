@@ -165,7 +165,7 @@ export function Elapsed({ since, className }: { since: string; className?: strin
   return <span className={className}>{elapsed(now - start)}</span>;
 }
 
-export function WorkingLine({ name, since, status, startup, side, behind = 0 }: {
+export function WorkingLine({ name, since, status, startup, side, behind = 0, idle = false }: {
   /** who is working */
   name: string;
   /** when it took the task (for the clock) */
@@ -177,12 +177,15 @@ export function WorkingLine({ name, since, status, startup, side, behind = 0 }: 
   side: "left" | "right";
   /** more tasks for it waiting behind this one */
   behind?: number;
+  /** not at work as far as can be seen (back waiting for messages): the
+   *  mushroom stands */
+  idle?: boolean;
 }) {
   const verb = useVerb(!status && !startup);
   const text = startup || status || verb;
   return (
-    <div className={cn("work-line", side === "right" && "is-right")} role="status" aria-live="off">
-      <Mushroom />
+    <div className={cn("work-line", side === "right" && "is-right", idle && "is-idle")} role="status" aria-live="off">
+      <Mushroom idle={idle} />
       <div className="work-text">
         <span className="work-name">{name}</span>
         {/* keyed, so a new verb fades in */}

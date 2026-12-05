@@ -3993,6 +3993,26 @@ async function runMatrix(browser, size, scheme) {
 
     // A session that reads its own inbox, off doing something else: what
     // you sent waits, and the receipt says why (not a bare 还没开始看).
+    // A session that said its piece in a message of its own and went back
+    // to its inbox, the task still open: the line at the foot says so (and
+    // stands still), not a playful verb for minutes.
+    await step("单聊 · 说完回收件箱", async () => {
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("说完回收件箱的一条");
+      await box.press("Enter");
+      await page.locator(".conv-detail .conv-msg", { hasText: "思路先说一下" }).waitFor({ timeout: 15_000 });
+      const line = page.locator(".conv-detail .work-line");
+      await page.waitForFunction(() => (document.querySelector(".conv-detail .work-line")?.textContent || "").includes("回到收件箱"), null, { timeout: 15_000 })
+        .catch(async () => { throw new Error(`会话回到收件箱后，底部应说它在等新消息、这条可能没关，实际「${compactText(await line.innerText().catch(() => ""))}」`); });
+      if (!(await line.locator(".work-sprite.is-idle").count())) throw new Error("回到收件箱等消息时，小蘑菇应站着不动");
+      await settle(page, 200);
+      await shot(page, size, scheme, "conversation-session-back-in-inbox");
+      await page.locator(".conv-detail .conv-send.is-stop").click().catch(() => undefined);
+      await noRound(page);
+    });
+
     // Marked done without a reply: not a bare message with nothing under it.
     await step("单聊 · 做完没回话", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");

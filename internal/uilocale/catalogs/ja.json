@@ -3835,5 +3835,7 @@
   "Click again to mark all {0} done": "もう一度押すと {0} 件すべて完了にします",
   "Close all of these without a reply: they are done, or no longer needed": "返信せずにすべて閉じる：完了済み、または不要になったもの",
   "Mark all done ({0})": "すべて完了にする（{0}）",
-  "Marking…": "完了にしています…"
+  "Marking…": "完了にしています…",
+  "Back in its inbox, waiting: this one may be done but not closed; ask it": "受信箱に戻って待っています。これは終わったのに閉じていないかもしれません。聞いてみてください",
+  "Busy in its session (left its inbox {0}), no progress yet": "セッションで作業中（{0}に受信箱を離れました）、まだ進捗なし"
 }

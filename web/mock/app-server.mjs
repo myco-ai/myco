@@ -1476,6 +1476,19 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
     });
     return;
   }
+  // A session that says its piece as a message of its own, leaves the task
+  // open and goes back to waiting on its inbox: the line at the foot says
+  // so, not a playful verb (the UI smoke "单聊 · 说完回收件箱").
+  if (preview && /说完回收件箱/.test(preview.body)) {
+    const a = hub.agents.find((x) => x.name === agent);
+    later(300, () => Object.assign(preview, { status: "acked", updated_at: iso(0) }));
+    later(900, () => {
+      const msgs = hub.threads[threadId];
+      if (msgs) msgs.push(makeMessage({ thread_id: threadId, from: agent, to: asker, type: "note", status: "done", body: "思路先说一下：分三步做，第一步最关键。你看行的话我就开始。", created_at: iso(0), updated_at: iso(0) }));
+    });
+    later(1500, () => { if (a) Object.assign(a, { inbox_wait: "open", inbox_wait_at: iso(0) }); });
+    return;
+  }
   // Done without a word back (an agent that closes it silently): the chat
   // says so under it (the UI smoke "单聊 · 做完没回话").
   if (preview && /做完不回/.test(preview.body)) {

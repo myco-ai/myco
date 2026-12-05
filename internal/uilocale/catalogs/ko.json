@@ -3835,5 +3835,7 @@
   "Click again to mark all {0} done": "한 번 더 누르면 {0}개를 모두 완료로 표시합니다",
   "Close all of these without a reply: they are done, or no longer needed": "답장 없이 모두 닫기: 이미 끝났거나 더 필요 없음",
   "Mark all done ({0})": "모두 완료로 표시 ({0})",
-  "Marking…": "표시하는 중…"
+  "Marking…": "표시하는 중…",
+  "Back in its inbox, waiting: this one may be done but not closed; ask it": "받은편지함으로 돌아가 기다리는 중: 이 일은 끝났지만 닫히지 않았을 수 있어요. 물어보세요",
+  "Busy in its session (left its inbox {0}), no progress yet": "세션에서 작업 중({0} 받은편지함을 떠남), 아직 진행 보고 없음"
 }
