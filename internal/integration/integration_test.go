@@ -1426,3 +1426,48 @@ func TestInboxPullNamesTasksLeftOpen(t *testing.T) {
 		t.Fatalf("still open after the reply: %+v", pulled.Open)
 	}
 }
+
+// A message sent to whoever gave you a task you acked and never closed
+// carries a hint: a send does not close the task, a reply does.
+func TestSendToTaskSenderHintsReply(t *testing.T) {
+	home := isolatedHome(t)
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	alice := newCLI(t, h, filepath.Join(home, "alice.yaml"))
+	bob := newCLI(t, h, filepath.Join(home, "bob.yaml"))
+	carol := newCLI(t, h, filepath.Join(home, "carol.yaml"))
+	alice.must(c, "agent", "register", "--name", "alice")
+	bob.must(c, "agent", "register", "--name", "bob")
+	carol.must(c, "agent", "register", "--name", "carol")
+	var sent api.SendResponse
+	if err := json.Unmarshal([]byte(alice.must(c, "message", "send", "--to", "bob", "--body", "a job")), &sent); err != nil {
+		t.Fatal(err)
+	}
+	bob.must(c, "inbox", "pull")
+	bob.must(c, "message", "ack", "--id", sent.Message.ID)
+	var out struct {
+		Message api.Message `json:"message"`
+		Hint    string      `json:"hint"`
+	}
+	if err := json.Unmarshal([]byte(bob.must(c, "message", "send", "--to", "alice", "--type", "note", "--body", "done, here it is")), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Message.ID == "" || !strings.Contains(out.Hint, sent.Message.ID) || !strings.Contains(out.Hint, "message reply") {
+		t.Fatalf("send to the task's sender: %+v", out)
+	}
+	out.Hint = ""
+	if err := json.Unmarshal([]byte(bob.must(c, "message", "send", "--to", "carol", "--type", "note", "--body", "fyi")), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Hint != "" {
+		t.Fatalf("hint on a send to someone else: %q", out.Hint)
+	}
+	bob.must(c, "message", "reply", "--id", sent.Message.ID, "--body", "done")
+	out.Hint = ""
+	if err := json.Unmarshal([]byte(bob.must(c, "message", "send", "--to", "alice", "--type", "note", "--body", "one more thing")), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Hint != "" {
+		t.Fatalf("hint after the task was replied: %q", out.Hint)
+	}
+}
