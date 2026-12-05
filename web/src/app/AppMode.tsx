@@ -615,10 +615,42 @@ export default function AppMode({ initialHubs, initialInfo }: {
   const sa = useSuperagent(hubId || undefined);
   const saName = sa?.state?.agent?.name;
   const newConversations = useNewConversations();
+  // A workspace's dot: green while someone is on work that has not gone quiet,
+  // amber when all the work in progress may be stuck (it was picked up, but
+  // nothing is moving). A node with both reads as working: something is live.
+  // An agent waiting on your decision comes first: amber, saying so.
+  // Tasks left open with no life in them (the hub says so: stale) only get a
+  // quiet ring: nothing is running; their chat says which and offers to
+  // close them.
+  const askingYou = asksYou;
+  const workDot = (rs: AgentRow[]): "asking" | "busy" | "stuck" | "open" | null => {
+    // Amber "needs your decision" only for a question to you: a task you
+    // gave it, held on a question back to you. One to another agent (it
+    // asked whoever gave it the task) only leaves something open.
+    if (rs.some((r) => askingYou(r))) return "asking";
+    let busy = false;
+    let stuck = false;
+    let open = false;
+    for (const r of rs) {
+      if ((r.st.stale || 0) > 0 || (r.st.asking || 0) > 0) open = true;
+      if (r.st.state !== "working" || r.st.in_progress <= 0) continue;
+      // A hub that tells live from stale: what it calls in progress runs.
+      if (r.st.stale !== undefined || r.st.in_progress > stuckCounts(r.st, now, r.hub.seen_at).in_progress) busy = true;
+      else stuck = true;
+    }
+    return busy ? "busy" : stuck ? "stuck" : open ? "open" : null;
+  };
   const chatRows = useMemo(() => {
     const at = new Map(recentChats().filter((c) => c.hubId === hubId).map((c) => [c.agent, c.at]));
     const name = (r: AgentRow) => nodeName(r.st.agent, r.hub);
-    const busy = (r: AgentRow) => ((r.st.asking || 0) > 0 ? 0 : r.st.state === "working" ? 1 : r.st.state === "offline" ? 3 : 2);
+    // Busy first: by the dot each row shows (workDot), so the green ones
+    // (at work now) lead, then a question to you, maybe stuck, something
+    // left open, idle, away. (A question to another agent, or acked work
+    // gone quiet, is not "busy": its dot is the open ring.)
+    const busy = (r: AgentRow) => {
+      const d = workDot([r]);
+      return d === "busy" ? 0 : d === "asking" ? 1 : d === "stuck" ? 2 : d === "open" ? 3 : r.st.state === "offline" ? 5 : 4;
+    };
     const pin = (r: AgentRow) => { const i = pinned.indexOf(r.st.agent.name); return i < 0 ? Infinity : i; };
     const pending = new Set([...newConversations.values()].filter((job) => job.hubId === hubId).map((job) => job.agent));
     return people.filter((r) => r.st.agent.name !== saName && !pending.has(r.st.agent.name)).sort((a, b) => (pin(a) === pin(b) ? 0 : pin(a) < pin(b) ? -1 : 1) || (chatSort === "name" ? name(a).localeCompare(name(b))
@@ -1262,31 +1294,6 @@ export default function AppMode({ initialHubs, initialInfo }: {
     : page === "about" ? L("项目资料", "Project notes")
     // A project says its own name, larger, just below.
     : "";
-  // A workspace's dot: green while someone is on work that has not gone quiet,
-  // amber when all the work in progress may be stuck (it was picked up, but
-  // nothing is moving). A node with both reads as working: something is live.
-  // An agent waiting on your decision comes first: amber, saying so.
-  // Tasks left open with no life in them (the hub says so: stale) only get a
-  // quiet ring: nothing is running; their chat says which and offers to
-  // close them.
-  const askingYou = asksYou;
-  const workDot = (rs: AgentRow[]): "asking" | "busy" | "stuck" | "open" | null => {
-    // Amber "needs your decision" only for a question to you: a task you
-    // gave it, held on a question back to you. One to another agent (it
-    // asked whoever gave it the task) only leaves something open.
-    if (rs.some((r) => askingYou(r))) return "asking";
-    let busy = false;
-    let stuck = false;
-    let open = false;
-    for (const r of rs) {
-      if ((r.st.stale || 0) > 0 || (r.st.asking || 0) > 0) open = true;
-      if (r.st.state !== "working" || r.st.in_progress <= 0) continue;
-      // A hub that tells live from stale: what it calls in progress runs.
-      if (r.st.stale !== undefined || r.st.in_progress > stuckCounts(r.st, now, r.hub.seen_at).in_progress) busy = true;
-      else stuck = true;
-    }
-    return busy ? "busy" : stuck ? "stuck" : open ? "open" : null;
-  };
 
   return (
     <div key={lang()} className={cn("app-shell", isMac && "shell-mac", collapsed && "collapsed", focusMode && "is-focus")}

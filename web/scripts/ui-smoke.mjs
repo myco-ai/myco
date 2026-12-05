@@ -3544,6 +3544,18 @@ async function runMatrix(browser, size, scheme) {
       const sorted = await page.evaluate((xs) => [...xs].sort((a, b) => a.localeCompare(b)), names);
       if (names.join("|") !== sorted.join("|")) throw new Error(`按名字排序不对：${names.join(" / ")}`);
       await shot(page, size, scheme, "sidebar-chats");
+      // Busy first: by the dot each shows. The green ones (at work now)
+      // lead; a ring (left open, or a question to another agent) is not busy.
+      await clickVisible(page, page.locator(".sp-nav-chat-sort"));
+      await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "在忙的在前" }));
+      await page.waitForTimeout(300);
+      const ranks = await page.evaluate(() => [...document.querySelectorAll(".sp-nav-chat-list .sp-nav-person:not(.is-pinned)")].map((el) => {
+        const d = el.querySelector(".sp-nav-busy");
+        if (!d) return el.classList.contains("is-away") ? 5 : 4;
+        return d.classList.contains("is-asking") ? 1 : d.classList.contains("is-stuck") ? 2 : d.classList.contains("is-open") ? 3 : 0;
+      }));
+      if (!ranks.includes(0)) throw new Error("模拟数据里应有正在干活（绿点）的会话");
+      if (ranks.some((r, i) => i > 0 && r < ranks[i - 1])) throw new Error(`在忙的在前：绿点应排最前，然后是等你回答、可能卡住、留着没关的，最后空闲和离线，实际 ${ranks.join(",")}`);
       await clickVisible(page, page.locator(".sp-nav-chat-sort"));
       await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "最近聊过的在前" }));
       // Pinned: on top whatever the order, with a small pin; unpinned again.
