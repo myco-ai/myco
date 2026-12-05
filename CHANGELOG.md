@@ -4,21 +4,36 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.9
+## v0.24.10
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Bound self-wakeup deferrals using task activity ` (4c4368dc)
-- App: ` Use human-readable wakeup schedule controls ` (57d9e8dc)
-- App: ` Confirm workspace version before reporting upgrade success ` (f103244c)
+- App: ` Chat: no quote put on a supplement you sent ` (e55980ae)
+- Android: ` Preserve task stop controls while answering Android questions ` (63183ccf)
+- Android: ` Verify compact Android composer with keyboard and large fonts ` (054c935c)
+- Android: ` Align Android question replies, plan pinning and shared usage cards ` (58f07195)
+- App: ` Open work from elsewhere: mark all done at once ` (e9f5d6cb)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Bound self-wakeup deferrals using task activity ` (4c4368dc)
-- 桌面应用：` Use human-readable wakeup schedule controls ` (57d9e8dc)
-- 桌面应用：` Confirm workspace version before reporting upgrade success ` (f103244c)
+- 桌面应用：` Chat: no quote put on a supplement you sent ` (e55980ae)
+- 安卓客户端：` Preserve task stop controls while answering Android questions ` (63183ccf)
+- 安卓客户端：` Verify compact Android composer with keyboard and large fonts ` (054c935c)
+- 安卓客户端：` Align Android question replies, plan pinning and shared usage cards ` (58f07195)
+- 桌面应用：` Open work from elsewhere: mark all done at once ` (e9f5d6cb)
 
-https://github.com/myco-ai/myco/compare/13450eccfa17dcfef6fd022ef8e035b1ea5a0d7d...4c4368dc640962e97eade2b3dbd5bd954af66a4e
+https://github.com/myco-ai/myco/compare/4c4368dc640962e97eade2b3dbd5bd954af66a4e...e55980ae59f21e886be60ac5cb887e761b0d080e
+
+## v0.24.9
+
+
+- Hub: wakeups set to skip while the agent is busy now consider recent task activity. A one-time wakeup can pass the busy check 30 minutes after its scheduled time; policy, quota and daily limits still apply.
+- App: when upgrading another workspace, success appears only after that workspace reports the requested version. If it remains unconfirmed, the App shows a pending message with refresh, retry and server-command guidance.
+
+**中文**
+
+- Hub：设置为忙时跳过的唤醒现在依据任务的近期活动判断 Agent 是否忙碌。一次性唤醒到预定时间 30 分钟后可越过忙碌检查；策略、额度和每日上限仍然生效。
+- 桌面应用：升级其他工作区时，只有该工作区回报达到目标版本后才显示成功。若仍未确认，应用会提示等待，并提供刷新、重试和服务器命令指引。
 
 ## v0.24.8
 
