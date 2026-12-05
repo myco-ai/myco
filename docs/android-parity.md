@@ -2,7 +2,7 @@
 
 The Android app follows the desktop and iOS behavior, but is still a preview.
 The table below describes implemented behavior, not a promise of full parity.
-It was checked against the public desktop and iOS sources on December 4, 2026.
+It was checked against the public desktop and iOS sources on December 5, 2026.
 
 | Area | Android coverage | Remaining difference |
 | --- | --- | --- |
@@ -52,7 +52,8 @@ there is no coordinator; this does not grant extra terminal access.
 A partially created project stays available if an upload fails. Continue retries
 only files not confirmed uploaded, using the same project address. Dismissing
 a draft removes the local intent, not the created project, conversation or task.
-Document-provider permission changes can require picking a file again. This
+Document-provider permission changes can require **Re-pick unfinished files**
+with the same names; confirmed files cannot be replaced through this recovery. This
 preview does not yet import computer-local session history or retain a global
 background creation service after the application is stopped.
 

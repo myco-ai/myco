@@ -125,6 +125,8 @@ class CreationController(
                     store.creation(key) ?: CreationDraft(project = project),
                     loaded = true,
                 )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             mutable.update { it.copy(error = e.message ?: "Could not read the draft") }
         }
@@ -137,11 +139,31 @@ class CreationController(
             mutex.withLock {
                 try {
                     store.saveCreation(key, mutable.value.draft)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     mutable.update { it.copy(error = "Could not save the draft") }
                 }
             }
         }
+    }
+
+    /** Re-authorize only unfinished documents before a first task has been sent. */
+    suspend fun repick(files: List<CreationFile>) = mutex.withLock {
+        val d = mutable.value.draft
+        check(!mutable.value.busy && !d.messageAttempted && !d.done) {
+            "This request is already being sent"
+        }
+        require(
+            CreationRules.allowedFiles(files) &&
+                files.all { f -> d.files.any { it.name == f.name && !it.uploaded } }
+        ) {
+            "Pick the unfinished files using the same names"
+        }
+        val next =
+            d.copy(files = d.files.map { old -> files.firstOrNull { it.name == old.name } ?: old })
+        store.saveCreation(key, next)
+        mutable.update { it.copy(draft = next, error = null) }
     }
 
     private suspend fun save(draft: CreationDraft) {
@@ -158,6 +180,8 @@ class CreationController(
             val empty = CreationDraft(project = project, machine = before.machine, cli = before.cli)
             store.saveCreation(key, empty)
             mutable.update { it.copy(draft = empty, error = null, phase = "") }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             mutable.update { it.copy(draft = before, error = "Could not clear the saved draft") }
         }

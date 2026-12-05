@@ -131,6 +131,47 @@ class CreationTest {
     }
 
     @Test
+    fun repickingPreservesConfirmedFilesAndCannotReplaceThem() = runTest {
+        val store =
+            Store().apply {
+                value =
+                    CreationDraft(
+                        requestId = "frozen",
+                        files =
+                            listOf(
+                                CreationFile("content://a", "a.txt", "text/plain", uploaded = true),
+                                CreationFile("content://b", "b.txt", "text/plain"),
+                            ),
+                    )
+            }
+        val c = controller(Server(), store, this, true)
+        c.load()
+        c.repick(listOf(CreationFile("content://new-b", "b.txt", "text/plain")))
+        assertEquals("content://a", store.value!!.files.first().uri)
+        assertEquals("content://new-b", store.value!!.files.last().uri)
+        try {
+            c.repick(listOf(CreationFile("content://new-a", "a.txt", "text/plain")))
+            fail("Confirmed files are immutable")
+        } catch (_: IllegalArgumentException) {}
+    }
+
+    @Test
+    fun aFailedClearKeepsTheFrozenIntentAndCannotStartASecondCopy() = runTest {
+        val server = Server().apply { loseSpawn = true }
+        val store = Store()
+        val c = controller(server, store, this)
+        prepare(c)
+        runCurrent()
+        c.run(info, machine)
+        store.fail = true
+        c.clear()
+        store.fail = false
+        assertTrue(c.state.value.unknownSpawn)
+        c.run(info, machine)
+        assertEquals(1, server.spawns)
+    }
+
+    @Test
     fun titleAddressAndFolderRulesMatchThePhoneContract() {
         assertEquals("First useful line", CreationRules.title("\n First   useful line\nMore"))
         assertEquals("p-ab12", CreationRules.address("中文项目", "ab12"))

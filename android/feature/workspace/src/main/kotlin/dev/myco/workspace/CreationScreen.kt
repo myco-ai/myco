@@ -168,11 +168,14 @@ internal fun CreationScreen(
                                 )
                             }
                         }
-                    val files = controller.state.value.draft.files + selected
-                    require(CreationRules.allowedFiles(files)) {
-                        "Choose different plain file names"
+                    if (controller.state.value.frozen) controller.repick(selected)
+                    else {
+                        val files = controller.state.value.draft.files + selected
+                        require(CreationRules.allowedFiles(files)) {
+                            "Choose different plain file names"
+                        }
+                        controller.edit { it.copy(files = files) }
                     }
-                    controller.edit { it.copy(files = files) }
                     pickError = null
                 } catch (e: CancellationException) {
                     throw e
@@ -281,7 +284,7 @@ internal fun CreationScreen(
                     )
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 infoError?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
+                    Text(creationFailure(it), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { reload++ }) { Text(words("刷新电脑", "Refresh computers")) }
                 }
                 Box {
@@ -325,6 +328,15 @@ internal fun CreationScreen(
                                 words("留空，在 $it 下新建", "Leave empty for a new folder in $it")
                             } ?: words("完整路径或 ~/…", "Full path or ~/…")
                         )
+                    },
+                    supportingText = {
+                        if (d.folder.isBlank() && info?.newDir != null)
+                            Text(
+                                words(
+                                    "留空，在 ${info?.newDir} 下新建",
+                                    "Leave empty for a new folder in ${info?.newDir}",
+                                )
+                            )
                     },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("creation_folder"),
@@ -383,9 +395,17 @@ internal fun CreationScreen(
                         }
                 }
             }
-            TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !state.frozen) {
+            TextButton(
+                onClick = { picker.launch(arrayOf("*/*")) },
+                enabled =
+                    !state.busy &&
+                        (!state.frozen || (!d.messageAttempted && d.files.any { !it.uploaded })),
+            ) {
                 Icon(Icons.Outlined.AttachFile, null)
-                Text(words("添加资料", "Add files"))
+                Text(
+                    if (state.frozen) words("重新选择未上传资料", "Re-pick unfinished files")
+                    else words("添加资料", "Add files")
+                )
             }
             Text(
                 if (projectMode) words("每个文件最多 20 MiB。", "Up to 20 MiB per file.")
@@ -394,7 +414,7 @@ internal fun CreationScreen(
             )
             (pickError ?: state.error)?.let {
                 Text(
-                    it,
+                    creationFailure(it),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("creation_error"),
                 )
@@ -485,3 +505,26 @@ internal fun CreationScreen(
             },
         )
 }
+
+@Composable
+private fun creationFailure(raw: String): String =
+    when (raw) {
+        "Could not save the draft" -> words("草稿保存失败，请重试。", raw)
+        "Could not read the draft" -> words("草稿读取失败，请重试。", raw)
+        "Could not clear the saved draft" -> words("草稿未清除，请重试。", raw)
+        "Refresh this computer before starting" -> words("开始前，请刷新这台电脑。", raw)
+        "Choose an online computer that can start sessions" -> words("请选择能创建会话的在线电脑。", raw)
+        "Install and sign in to this AI on the computer first" -> words("请先在电脑上安装并登录这个 AI。", raw)
+        "Choose a folder allowed by this computer" -> words("请选择这台电脑允许的文件夹。", raw)
+        "Choose a folder on this computer" -> words("请选择这台电脑上的文件夹。", raw)
+        "Use a project name of 1–80 characters" -> words("项目名字请用 1–80 个字符，保持一行。", raw)
+        "Use different plain file names for the files",
+        "Choose different plain file names" -> words("文件名不能重复，也不能包含文件夹路径。", raw)
+        "Pick the unfinished files using the same names" -> words("请重新选择同名的未上传文件。", raw)
+        "This file is too large" -> words("文件超过大小上限。", raw)
+        "The computer may already have created the conversation. Refresh the list and open it; do not start another copy." ->
+            words("电脑可能已经建好了会话，请刷新列表确认，避免重复创建。", raw)
+        "Update myco on this computer to start from the phone" ->
+            words("请更新这台电脑上的 myco，再从手机创建会话。", raw)
+        else -> raw
+    }

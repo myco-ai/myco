@@ -84,7 +84,9 @@ class CreationJourneyTest {
     }
 
     private fun type(tag: String, text: String) {
-        app.onNodeWithTag(tag).performScrollTo().performTextInput(text)
+        val field = hasTestTag(tag) and hasSetTextAction()
+        app.waitUntil(10_000) { app.onAllNodes(field).fetchSemanticsNodes().size == 1 }
+        app.onNode(field).performScrollTo().performTextInput(text)
     }
 
     private fun submit() {
