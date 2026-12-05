@@ -38,6 +38,7 @@ class HubClient(
         query: Map<String, String> = emptyMap(),
         body: ByteArray? = null,
         contentType: String = "application/json",
+        timeoutSeconds: Long = 60,
     ): ByteArray {
         val url =
             base
@@ -61,7 +62,15 @@ class HubClient(
                 }
                 .build()
         return suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
+            val transport =
+                if (timeoutSeconds == 60L) client
+                else
+                    client
+                        .newBuilder()
+                        .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                        .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                        .build()
+            val call = transport.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(
                 object : Callback {
@@ -113,6 +122,66 @@ class HubClient(
             request("GET", listOf("v1", "projects")).jsonObject["projects"]
                 ?: JsonArray(emptyList())
         )
+
+    override suspend fun machines(): List<Machine> =
+        HubJson.decodeFromJsonElement(
+            request("GET", listOf("v1", "machines")).jsonObject["machines"]
+                ?: JsonArray(emptyList())
+        )
+
+    override suspend fun spawn(machine: String, request: SpawnRequest): SpawnResult =
+        HubJson.decodeFromString(
+            raw(
+                    "POST",
+                    listOf("v1", "machines", machine, "spawn"),
+                    body = HubJson.encodeToJsonElement(request).toString().toByteArray(),
+                    timeoutSeconds = 330,
+                )
+                .decodeToString()
+        )
+
+    override suspend fun createProject(name: String, title: String, goal: String): Project =
+        HubJson.decodeFromJsonElement(
+            request(
+                "POST",
+                listOf("v1", "projects"),
+                body =
+                    buildJsonObject {
+                        put("name", name)
+                        put("title", title)
+                        if (goal.isNotBlank()) put("goal", goal)
+                    },
+            )
+        )
+
+    override suspend fun project(name: String): Project = get("v1", "projects", name)
+
+    override suspend fun setProjectMember(project: String, agent: String, role: String?): Project =
+        HubJson.decodeFromJsonElement(
+            request(
+                "PUT",
+                listOf("v1", "projects", project, "members", agent),
+                body =
+                    buildJsonObject {
+                        if (role != null) put("role", role)
+                    },
+            )
+        )
+
+    override suspend fun uploadProjectFile(
+        project: String,
+        name: String,
+        contentType: String,
+        data: ByteArray,
+    ) {
+        require(data.size <= 20 * 1024 * 1024) { "Project files must be at most 20 MiB" }
+        raw(
+            "PUT",
+            listOf("v1", "projects", project, "files", name),
+            body = data,
+            contentType = contentType,
+        )
+    }
 
     override suspend fun recent(query: String): List<Recent> =
         HubJson.decodeFromJsonElement(

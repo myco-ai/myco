@@ -21,6 +21,50 @@ class HubIntegrationTest {
         val identity = console.whoami()
         assertTrue(identity.sender.startsWith("@console:"))
         assertTrue(console.overview().agents.any { it.agent.name == value("name") })
+        val projectName = "android-create-" + java.util.UUID.randomUUID().toString().take(8)
+        val project =
+            console.createProject(projectName, "Phone project", "A real native-client project")
+        assertEquals(projectName, project.name)
+        val joined = console.setProjectMember(project.name, value("name"), "coordinator")
+        assertTrue(joined.members.any { it.name == value("name") && it.role == "coordinator" })
+        console.uploadProjectFile(
+            project.name,
+            "requirements.txt",
+            "text/plain",
+            "Project file".toByteArray(),
+        )
+        val key = java.util.UUID.randomUUID().toString()
+        val first =
+            console.send(
+                SendRequest(
+                    value("name"),
+                    "First project task",
+                    project = project.name,
+                    idempotencyKey = key,
+                )
+            )
+        val duplicate =
+            console.send(
+                SendRequest(
+                    value("name"),
+                    "First project task",
+                    project = project.name,
+                    idempotencyKey = key,
+                )
+            )
+        assertEquals(first.id, duplicate.id)
+        // Keep the existing inbox assertion about the later direct task isolated.
+        agent.request(
+            "POST",
+            listOf("v1", "inbox", "pull"),
+            body = buildJsonObject { put("limit", 10) },
+        )
+        agent.request("POST", listOf("v1", "messages", first.id, "ack"))
+        agent.request(
+            "POST",
+            listOf("v1", "messages", first.id, "reply"),
+            body = buildJsonObject { put("body", "Project started") },
+        )
         val bytes = "Android attachment".toByteArray()
         val file = console.upload("notes.txt", "text/plain", bytes)
         val task =

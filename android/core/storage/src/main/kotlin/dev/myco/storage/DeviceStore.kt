@@ -28,7 +28,7 @@ import kotlinx.serialization.encodeToString
 private val Context.settings by preferencesDataStore("device")
 
 /** Credentials, drafts and cached conversations are encrypted with a device-only key. */
-class DeviceStore(context: Context) : WorkspaceStore, ConversationStore {
+class DeviceStore(context: Context) : WorkspaceStore, ConversationStore, CreationStore {
     private val context = context.applicationContext
     private val lock = Mutex()
     private val crypto = DeviceCipher()
@@ -141,6 +141,14 @@ class DeviceStore(context: Context) : WorkspaceStore, ConversationStore {
                 throw e
             }
         }
+
+    override suspend fun creation(key: String): CreationDraft? = lock.withLock {
+        read(key, "creation")?.let { HubJson.decodeFromString<CreationDraft>(it) }
+    }
+
+    override suspend fun saveCreation(key: String, draft: CreationDraft) = lock.withLock {
+        write(key, "creation", HubJson.encodeToString(draft))
+    }
 
     override suspend fun pending(key: String): List<PendingSend> = lock.withLock {
         read(key, "pending")?.let { HubJson.decodeFromString(it) } ?: emptyList()

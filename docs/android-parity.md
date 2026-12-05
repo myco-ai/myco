@@ -12,7 +12,7 @@ It was checked against the public desktop and iOS sources on December 4, 2026.
 | Plans | Progress checklists and TodoWrite trace checklists appear in a pinned bar. Completion hides the bar; closing it is stored locally per conversation and survives reopening | The process timeline still has simpler presentation than desktop/iOS |
 | Usage limits | Shared-account snapshots, remaining percentages, near-limit warnings, expired windows, observation times and local authentication failures | Account/provider setup and manual usage refresh remain on the computer |
 | Lists | State filters, most-recent conversation order, answer previews and terminal-node exclusion | iOS-style grouping/custom ordering and unread/search behavior are not fully ported |
-| Starting work | Existing conversations/projects can be opened | Creating conversations on computers, selecting local sessions/folders, creating projects and full member management remain to be ported from iOS |
+| Starting work | Create projects with goals/files; start a conversation on a selected computer/AI/folder, including a project’s first conversation | Importing existing local sessions and full member management remain to be ported from iOS |
 | Composer commands and forks | Ordinary text input | Desktop slash-command menus, conversation forks and local-session imports are not implemented |
 | Scheduled conversation wakeups | Not implemented | Desktop schedule presets, conditions and owner-policy controls still need a native Android flow |
 | Work from elsewhere | The current direct/project conversation | Desktop bulk completion and richer inter-agent handover controls remain incomplete |
@@ -23,6 +23,38 @@ It was checked against the public desktop and iOS sources on December 4, 2026.
 | Files | File selection, upload, download/open and app document export through the system picker | Camera capture, image normalization and gallery/media acceptance need further work |
 | Embedded apps | Existing state/data/storage/network/media/remote bridges and page deep links | New desktop bridges, page-owned attachment APIs and strict account/page isolation are not claimed. Unsupported native features must not be advertised |
 | Settings | Persistent appearance/language, device-local workspace name | Full language catalog, proxy settings, chat backgrounds and device management remain incomplete |
+
+## Creating work on the phone
+
+Use **+** in Chats to start a conversation, or **+** in Projects to create a
+project. Inside a project, **+** starts a conversation in that project. Choose
+a connected computer and an installed, signed-in AI, then write the first
+message. A folder can be selected or typed; leaving it empty uses a new folder
+inside the computer's configured location. Access is at most workspace, capped
+by the computer's read-only setting. The computer remains authoritative for
+folder and access checks. The phone never runs the AI locally.
+
+Project names are one line of up to 80 characters. The goal is optional.
+Documents use the system picker: up to 20 MiB per project file and 50 MiB per
+conversation attachment. Duplicate or path-like file names are refused. Files
+are read one at a time, with a size bound even when the provider omits metadata.
+
+The frozen draft, uploaded file IDs and confirmed results are encrypted on this
+device. Leaving the form does not cancel an active creation while the workspace
+is open. Reopening after an interruption requires **Continue**; it never retries
+a spawn automatically. A lost spawn response leaves the draft locked: refresh
+the conversation list and inspect what the computer created before starting
+again. A confirmed session is reused after a membership or upload failure.
+The first task has a stable idempotency key across retries and is sent only
+after project membership is confirmed. The first AI becomes coordinator when
+there is no coordinator; this does not grant extra terminal access.
+
+A partially created project stays available if an upload fails. Continue retries
+only files not confirmed uploaded, using the same project address. Dismissing
+a draft removes the local intent, not the created project, conversation or task.
+Document-provider permission changes can require picking a file again. This
+preview does not yet import computer-local session history or retain a global
+background creation service after the application is stopped.
 
 ## Recent conversation behavior
 

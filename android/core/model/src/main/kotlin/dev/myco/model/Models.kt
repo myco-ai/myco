@@ -70,6 +70,7 @@ data class Agent(
     val owner: String? = null,
     @SerialName("owner_id") val ownerId: String? = null,
     @SerialName("status_text") val statusText: String? = null,
+    @SerialName("machine_id") val machineId: String? = null,
 ) {
     val title
         get() = displayName?.takeIf { it.isNotBlank() } ?: name
@@ -171,6 +172,7 @@ data class SendRequest(
     val project: String? = null,
     val after: String? = null,
     val attachments: List<String> = emptyList(),
+    @SerialName("idempotency_key") val idempotencyKey: String? = null,
 )
 
 @Serializable
@@ -205,6 +207,26 @@ class HubException(val status: Int, val failure: HubFailure) : Exception(failure
 
 /** Per-workspace port; implementations own transport, never UI or persistence. */
 interface Hub {
+    suspend fun machines(): List<Machine> = error("This client cannot list computers")
+
+    suspend fun spawn(machine: String, request: SpawnRequest): SpawnResult =
+        error("This client cannot start sessions")
+
+    suspend fun createProject(name: String, title: String, goal: String): Project =
+        error("This client cannot create projects")
+
+    suspend fun project(name: String): Project = projects().first { it.name == name }
+
+    suspend fun setProjectMember(project: String, agent: String, role: String? = null): Project =
+        error("This client cannot add project members")
+
+    suspend fun uploadProjectFile(
+        project: String,
+        name: String,
+        contentType: String,
+        data: ByteArray,
+    ): Unit = error("This client cannot upload project files")
+
     suspend fun whoami(): Whoami
 
     suspend fun overview(): Overview
