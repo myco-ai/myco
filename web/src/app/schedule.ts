@@ -56,7 +56,16 @@ export function describe(cron: string): string {
     case "hours": return e.every === 1
       ? L(E`每小时（第 ${e.minute} 分）`, E`Every hour at :${String(e.minute).padStart(2, "0")}`)
       : L(E`每 ${e.every} 小时（第 ${e.minute} 分）`, E`Every ${e.every} hours at :${String(e.minute).padStart(2, "0")}`);
-    case "cron": return `cron ${e.cron}`;
+    case "cron": {
+      // Every few minutes (a wake's "*/30 * * * *") reads in words too.
+      const f = e.cron.split(/\s+/);
+      if (f.length === 5 && f.slice(1).every((x) => x === "*")) {
+        const n = f[0] === "*" ? 1 : /^\*\/\d+$/.test(f[0]) ? +f[0].slice(2) : 0;
+        if (n === 1) return L("每分钟", "Every minute");
+        if (n > 1 && n < 60) return L(E`每 ${n} 分钟`, E`Every ${n} min`);
+      }
+      return `cron ${e.cron}`;
+    }
   }
 }
 

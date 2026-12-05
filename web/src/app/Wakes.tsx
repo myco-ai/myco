@@ -6,7 +6,8 @@ import { L, E } from "@/lib/i18n";
 import { ConfirmDialog, Modal } from "@/app/dialogs";
 import type { MenuItem } from "@/app/ContextMenu";
 import { useContextMenu } from "@/app/ContextMenu";
-import { describe, localZone, toCron } from "@/app/schedule";
+import { describe, localZone, soonLabel, toCron } from "@/app/schedule";
+import { MarkdownField } from "@/app/MarkdownField";
 import { ScheduleEditor, createScheduleDraft, scheduleEvery } from "@/app/ScheduleEditor";
 
 export function useWakes(hubId: string, agent: string) {
@@ -40,7 +41,15 @@ function deferredState(w: Wake) {
   const count = Math.max(1, w.skipped_count || 0);
   return `${label} · ${count === 1 ? L("已推迟 1 次", "Deferred once") : L(E`已推迟 ${count} 次`, E`Deferred ${count} times`)}`;
 }
-const when = (iso?: string) => iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+/** A wake's moment in the App's language: 今天 07:00, 明天 07:00, 12月5日 07:00. */
+const when = (iso?: string) => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? soonLabel(new Date(t), new Date()) : "";
+};
+/** How often or when it wakes, in words; the zone only when it is not this computer's. */
+const scheduleOf = (w: Wake) => w.cmd ? conditionInterval(w.every_sec)
+  : w.cron ? ((w.tz || "UTC") !== localZone() ? `${describe(w.cron)} · ${w.tz || "UTC"}` : describe(w.cron))
+    : w.at ? L(E`一次 · ${when(w.at)}`, E`Once · ${when(w.at)}`) : "";
 
 function conditionInterval(seconds = 0) {
   if (seconds >= 3600 && seconds % 3600 === 0) return L(E`每 ${seconds / 3600} 小时检查条件`, E`Check condition every ${seconds / 3600} hr`);
@@ -58,9 +67,19 @@ export function WakeButton({ wakes, onClick }: { wakes: Wake[]; onClick: () => v
   const count = wakes.length === 1 ? L(E`1 个定时唤醒 · ${status}`, E`1 wakeup · ${status}`) : L(E`${wakes.length} 个定时唤醒 · ${status}`, E`${wakes.length} wakeups · ${status}`);
   const label = wakes.length === 1 && wakes[0].cron ? `${count} · ${describe(wakes[0].cron)}` : count;
   const warning = enabled.some((w) => !!w.cmd && !!w.waiting_reason && w.waiting_reason !== "paused");
-  return <button type="button" className="app-btn app-btn-plain conv-head-find wake-head-button" data-testid="wake-open" title={label} aria-label={label} aria-describedby={tooltipId} aria-haspopup="dialog" onClick={onClick}>
+  const shown = wakes.slice(0, 4);
+  // One hover card (no title attribute: the system's own tooltip would show beside it).
+  return <button type="button" className="app-btn app-btn-plain conv-head-find wake-head-button" data-testid="wake-open" aria-label={label} aria-describedby={tooltipId} aria-haspopup="dialog" onClick={onClick}>
     <Clock /><span>{wakes.length}</span>{warning && <span className="dot is-warn wake-warning" data-testid="wake-warning" aria-hidden="true" />}
-    <span role="tooltip" id={tooltipId} className="wake-tooltip">{label}</span>
+    <span role="tooltip" id={tooltipId} className="wake-tooltip">
+      <span className="wake-tip-head">{count}</span>
+      {shown.map((w) => <span key={w.id} className={`wake-tip-row${w.enabled ? "" : " is-off"}`}>
+        <span className="wake-tip-name">{w.name || L("定时唤醒", "Wakeup")}</span>
+        <span className="wake-tip-meta">{[scheduleOf(w), !w.enabled ? L("已暂停", "Paused") : w.next_run_at ? L(E`下次 ${when(w.next_run_at)}`, E`Next ${when(w.next_run_at)}`) : ""].filter(Boolean).join(" · ")}</span>
+      </span>)}
+      {wakes.length > shown.length && <span className="wake-tip-more">{L(E`还有 ${wakes.length - shown.length} 个`, E`${wakes.length - shown.length} more`)}</span>}
+      <span className="wake-tip-foot">{L("点击管理", "Click to manage")}</span>
+    </span>
   </button>;
 }
 
@@ -85,7 +104,7 @@ export function WakeBar({ hubId, wakes, onChanged }: { hubId: string; wakes: Wak
     {wakes.map((w) => <div key={w.id} className="watch-bar wake-row" data-wake={w.id} onContextMenu={(e) => menu.open(e, items(w))}>
       <Clock size={14} className="wake-icon" />
       <div className="wake-copy"><b>{w.name}</b><span>{w.enabled ? (conditionState(w) || deferredState(w) || (w.next_run_at ? L(E`下次 ${when(w.next_run_at)}`, E`Next ${when(w.next_run_at)}`) : L("已启用", "Enabled"))) : L("已暂停", "Paused")}</span>
-        <small>{w.cmd ? conditionInterval(w.every_sec) : w.cron ? `${describe(w.cron)} · ${w.tz || "UTC"}` : when(w.at)}{w.last_run && <> · {L("上次", "Last")} {when(w.last_run.at)} · {w.last_run.outcome === "sent" ? L("已唤醒", "Delivered") : w.last_run.outcome === "skipped" ? L("已推迟", "Deferred") : L("失败", "Failed")}</>}</small>
+        <small>{scheduleOf(w)}{w.last_run && <> · {L("上次", "Last")} {when(w.last_run.at)} · {w.last_run.outcome === "sent" ? L("已唤醒", "Delivered") : w.last_run.outcome === "skipped" ? L("已推迟", "Deferred") : L("失败", "Failed")}</>}</small>
         {w.cmd && <small className="wake-condition" title={w.cmd}><code>{w.cmd}</code>{w.last_check && <> · {L("上次检查", "Last check")} {when(w.last_check.at)}: {w.last_check.result || (w.last_check.matched ? L("已匹配", "Matched") : L("未匹配", "Not matched"))}</>}</small>}
       </div>
       <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => void act(w, "run")}>{L("运行", "Run")}</button>
@@ -135,7 +154,7 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
   const tz = localZone();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!open || !adding || mode !== "cron") return;
+    if (!open || !adding || mode === "condition") return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -169,10 +188,17 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
     </div>
     <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => onOpenChange(false)}>{L("关闭", "Close")}</button><button type="button" className="app-btn app-btn-primary" onClick={() => setAdding(true)}>{L("添加", "Add")}</button></div>
   </Modal>;
-  return <Modal open={open} onOpenChange={onOpenChange} title={L("定时唤醒", "Wakeups")} className="goal-dialog wake-dialog" description={mode === "condition" ? L("条件满足时把这条便条交给它；正忙时默认跳过。", "Deliver this note when the condition is met; skip while busy by default.") : L("到时间把这条便条交给它；正忙时默认跳过。", "Deliver this note at the scheduled time; skip while busy by default.")}>
-    <label className="app-field"><span className="app-field-label">{L("名称", "Name")}</span><input className="app-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
-    <label className="app-field"><span className="app-field-label">{L("给自己的便条", "Note for itself")}</span><textarea className="app-input goal-textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+  const soon = mode === "in" ? (() => {
+    const start = now, tomorrow = new Date(start); tomorrow.setDate(tomorrow.getDate() + 1);
+    const minutes = delayChoice === "tomorrow" ? (tomorrow.getTime() - start) / 60000 : Number(delayChoice === "custom" ? delay : delayChoice);
+    return Number.isFinite(minutes) && minutes >= 1 ? soonLabel(new Date(start + minutes * 60000), new Date(start)) : "";
+  })() : mode === "at" && Number.isFinite(Date.parse(at)) ? soonLabel(new Date(Date.parse(at)), new Date(now)) : "";
+  const submit = () => { if (note.trim() && !busy) void add(); };
+  return <Modal open={open} onOpenChange={onOpenChange} title={L("新建定时唤醒", "New wakeup")} className="goal-dialog wake-dialog" description={mode === "condition" ? L("条件满足时把下面的内容发给它；它正忙时默认跳过。", "When the condition is met, send it the prompt below; skipped by default while it is busy.") : L("到时间把下面的内容发给它；它正忙时默认跳过。", "At the set time, send it the prompt below; skipped by default while it is busy.")}>
+    <label className="app-field"><span className="app-field-label">{L("名称", "Name")}</span><input className="app-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={L("例如：每天早上看一下邮件", "e.g. Check the inbox every morning")} /></label>
+    <div className="app-field wake-when"><span className="app-field-label">{L("什么时候", "When")}</span>
     <div className="seg">{([["in", L("一会儿后", "After a delay")], ["at", L("指定时间", "At a time")], ["cron", L("重复", "Recurring")], ["condition", L("条件", "Condition")]] as const).map(([value, text]) => <button type="button" key={value} aria-pressed={mode === value} className={`seg-btn${mode === value ? " active" : ""}`} onClick={() => { if (value === "at" && !atEdited) setAt(defaultWakeAt()); setMode(value); }}>{text}</button>)}</div>
+    </div>
     {mode === "in" && <div className="app-field">
       <div className="au-chips" role="radiogroup" aria-label={L("多久后唤醒", "Wake after")}>
         {[["15", L(E`${15} 分钟`, E`${15} min`)], ["30", L(E`${30} 分钟`, E`${30} min`)], ["60", L(E`${1} 小时`, E`${1} h`)], ["120", L(E`${2} 小时`, E`${2} h`)], ["240", L(E`${4} 小时`, E`${4} h`)], ["tomorrow", L("明天这个时候", "This time tomorrow")], ["custom", L("自定义", "Custom")]].map(([value, text]) => <button key={value} type="button" role="radio" aria-checked={delayChoice === value} className={`au-chip${delayChoice === value ? " is-on" : ""}`} onClick={() => setDelayChoice(value)}>{text}</button>)}
@@ -190,6 +216,9 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
       <label className="app-field"><span className="app-field-label">{L("冷却时间（分钟）", "Cooldown (minutes)")}</span><input className="app-input" type="number" min={0} value={cooldown} onChange={(e) => setCooldown(e.target.value)} /></label>
       <label className="app-field"><span><input type="checkbox" checked={each} onChange={(e) => setEach(e.target.checked)} /> {L("每次匹配都唤醒（仍遵守冷却时间）", "Wake on each match (cooldown still applies)")}</span></label>
     </>}
+    {soon && <p className="app-field-hint wake-soon" data-testid="wake-soon">{L(E`将在 ${soon} 唤醒`, E`Wakes ${soon}`)}</p>}
+    <MarkdownField label={L("唤醒内容", "Wakeup prompt")} value={note} onChange={setNote} rows={7} maxLength={8192} disabled={busy} onSubmit={submit} testId="wake-note"
+      placeholder={L("到时间它会收到这段话，像你发给它的一条消息。\n\n例如：\n## 看一下邮件\n- 有新的合作邮件就起草回复\n- [ ] 把要我决定的列出来", "It gets this when it wakes, like a message from you.\n\nFor example:\n## Check the inbox\n- Draft replies to new partnership emails\n- [ ] List what needs my decision")} />
     {error && <div className="app-error-text">{error}</div>}
     <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => wakes.length ? setAdding(false) : onOpenChange(false)} disabled={busy}>{wakes.length ? L("返回", "Back") : L("取消", "Cancel")}</button><button type="button" className="app-btn app-btn-primary" disabled={!note.trim() || busy} onClick={() => void add()}>{L("添加", "Add")}</button></div>
   </Modal>;

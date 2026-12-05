@@ -176,6 +176,8 @@ Choose by "how important this action is, and where it is", not by taste.
 - Wrap a field in `label.app-field`, with its label in `.app-field-label`. Required fields get no asterisk; optional ones say " (optional)" in the label.
 - By default a form shows only what must be filled in. The rest goes in `details.app-advanced` ("More: …").
 - For a choice of two or three, use the segmented control `.seg`. Tabs in a dialog use `.seg.seg-fill` to fill the row; in Settings they are as wide as their content and aligned right.
+- A longer text the agent reads as Markdown (a prompt, a wakeup's note) uses `MarkdownField` (`MarkdownField.tsx`): a box with Write / Preview, a one-line Markdown hint under it, Enter on a list line starts the next item (an empty one ends the list), Tab indents a list line, and ⌘/Ctrl+Enter submits. Do not use a three-line `textarea` for these.
+- Times shown to people follow the App's language (`soonLabel` in `schedule.ts`: 今天 07:00, 明天 07:00, 12月5日 07:00), never the browser's own `toLocaleString(undefined, …)`. A hover card is one element: do not also put a `title` on its trigger, or the system's tooltip shows beside it.
 - To turn an option on or off in forms and settings, use the switch `.app-switch` (`role="switch"`, with `aria-label` saying what a click does); on is green. List rows and details headers get no switches: disable / enable, pause and the like go in the ⋯ menu. Options in forms still use checkboxes.
 
 ### 6.3 Lists and rows

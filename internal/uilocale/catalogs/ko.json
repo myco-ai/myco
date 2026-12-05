@@ -3837,5 +3837,21 @@
   "Mark all done ({0})": "모두 완료로 표시 ({0})",
   "Marking…": "표시하는 중…",
   "Back in its inbox, waiting: this one may be done but not closed; ask it": "받은편지함으로 돌아가 기다리는 중: 이 일은 끝났지만 닫히지 않았을 수 있어요. 물어보세요",
-  "Busy in its session (left its inbox {0}), no progress yet": "세션에서 작업 중({0} 받은편지함을 떠남), 아직 진행 보고 없음"
+  "Busy in its session (left its inbox {0}), no progress yet": "세션에서 작업 중({0} 받은편지함을 떠남), 아직 진행 보고 없음",
+  "At the set time, send it the prompt below; skipped by default while it is busy.": "정한 시간에 아래 내용을 보냅니다. 작업 중이면 기본적으로 건너뜁니다.",
+  "Click to manage": "클릭해서 관리",
+  "e.g. Check the inbox every morning": "예: 매일 아침 메일 확인하기",
+  "Every {0} min": "{0}분마다",
+  "Every minute": "매분",
+  "It gets this when it wakes, like a message from you.\n\nFor example:\n## Check the inbox\n- Draft replies to new partnership emails\n- [ ] List what needs my decision": "깨어날 때 이 내용을 받습니다. 당신이 보낸 메시지처럼요.\n\n예:\n## 메일 확인\n- 새 제휴 메일에는 답장 초안 작성\n- [ ] 내가 결정할 일 정리",
+  "Markdown: # heading, - list, - [ ] to-do": "Markdown 지원: # 제목, - 목록, - [ ] 할 일",
+  "New wakeup": "새 깨우기",
+  "Nothing to preview yet.": "아직 미리 볼 내용이 없습니다.",
+  "Once · {0}": "한 번 · {0}",
+  "Preview": "미리보기",
+  "Wakes {0}": "{0}에 깨웁니다",
+  "Wakeup": "깨우기",
+  "Wakeup prompt": "깨울 때 보낼 내용",
+  "When the condition is met, send it the prompt below; skipped by default while it is busy.": "조건이 맞으면 아래 내용을 보냅니다. 작업 중이면 기본적으로 건너뜁니다.",
+  "Write": "작성"
 }

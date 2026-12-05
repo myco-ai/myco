@@ -6387,9 +6387,9 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByLabel("名称", { exact: true }).fill("Build condition");
       await dlg.locator("textarea").fill("Review the build when it fails.");
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
-      await dlg.getByText("条件满足时把这条便条交给它；正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("条件满足时把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
       await dlg.getByRole("button", { name: "重复", exact: true }).click();
-      await dlg.getByText("到时间把这条便条交给它；正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("到时间把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
       await dlg.getByLabel("检查命令", { exact: true }).fill("printf pending");
       await dlg.getByLabel("检查间隔（分钟）", { exact: true }).fill("5");
@@ -6422,7 +6422,7 @@ async function runMatrix(browser, size, scheme) {
         await ep.locator(".wake-manager").getByRole("button", { name: "Add", exact: true }).click();
         const ed = ep.locator(".wake-dialog");
         await ed.getByRole("button", { name: "Condition", exact: true }).click();
-        await ed.getByText("Deliver this note when the condition is met; skip while busy by default.", { exact: true }).waitFor();
+        await ed.getByText("When the condition is met, send it the prompt below; skipped by default while it is busy.", { exact: true }).waitFor();
       } finally { await english.close(); await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${hourlyID}`); }
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.locator(".wake-condition").filter({ hasText: "pending" }).waitFor();
@@ -6451,7 +6451,18 @@ async function runMatrix(browser, size, scheme) {
       const add = dlg.getByRole("button", { name: "添加", exact: true });
       if (await add.isEnabled()) throw new Error("空便条不能添加唤醒");
       await dlg.getByLabel("名称", { exact: true }).fill("Review follow-up");
-      await dlg.locator("textarea").fill("Check whether the review finished and summarize the next step.");
+      // The prompt is Markdown: Enter on a list line starts the next item; Preview shows it.
+      const note = dlg.getByTestId("wake-note").locator("textarea");
+      await note.click(); await page.keyboard.type("## Review"); await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("- [ ] tests pass"); await page.keyboard.press("Enter"); await page.keyboard.type("summarize next step");
+      const typed = await note.inputValue();
+      if (typed !== "## Review\n- [ ] tests pass\n- [ ] summarize next step") throw Error(`List did not continue: ${JSON.stringify(typed)}`);
+      await dlg.getByRole("tab", { name: "预览", exact: true }).click();
+      const preview = dlg.getByTestId("wake-note-preview");
+      await preview.locator("h2", { hasText: "Review" }).waitFor();
+      if (await preview.locator("li").count() !== 2) throw Error("Markdown preview should show two to-dos");
+      await settle(page, 200); await shot(page, size, scheme, "chat-wake-dialog-preview");
+      await dlg.getByRole("tab", { name: "编辑", exact: true }).click();
       await dlg.getByRole("button", { name: "重复", exact: true }).click();
       await dlg.getByRole("radiogroup", { name: "多久一次", exact: true }).getByRole("radio", { name: "工作日", exact: true }).click();
       await dlg.getByRole("combobox", { name: "几点", exact: true }).selectOption("9");
@@ -6505,8 +6516,10 @@ async function runMatrix(browser, size, scheme) {
       try {
         await openMember(page, narrow, "聊天", "legacy-codex");
         const entry = page.getByTestId("wake-open");
-        await page.waitForFunction(() => document.querySelector('[data-testid=wake-open]')?.getAttribute('title')?.includes('工作日 09:00'));
-        if ((await entry.getAttribute("title")).includes("0 9 * * 1-5")) throw Error("Wake tooltip still exposes preset cron");
+        await page.waitForFunction(() => document.querySelector('[data-testid=wake-open]')?.getAttribute('aria-label')?.includes('工作日 09:00'));
+        if ((await entry.getAttribute("aria-label")).includes("0 9 * * 1-5")) throw Error("Wake tooltip still exposes preset cron");
+        // One hover card: a title attribute would add the system's tooltip beside it.
+        if (await entry.getAttribute("title") !== null) throw Error("Wake button shows two tooltips");
         await entry.click();
         const row = page.locator('.wake-manager .wake-row', { hasText: "工作日回顾" });
         await row.getByText(/工作日 09:00/).waitFor();
@@ -6631,6 +6644,11 @@ async function runMatrix(browser, size, scheme) {
         await entry.hover(); await page.getByRole("tooltip").waitFor(); await settle(page, 300);
         const tip = await page.locator(".wake-tooltip").boundingBox();
         if (!tip || tip.x < 0 || tip.x + tip.width > size.width) throw Error(`Wake tooltip clipped: ${JSON.stringify(tip)}`);
+        const tipText = await page.locator(".wake-tooltip").innerText();
+        if (/\b(AM|PM|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.test(tipText) || !/(今天|明天) \d\d:\d\d/.test(tipText)) throw Error(`Wake times must follow the App's language: ${tipText}`);
+        const tipBg = await page.locator(".wake-tooltip").evaluate((el) => getComputedStyle(el).backgroundColor);
+        const card = await page.evaluate(() => { const d = document.createElement("div"); d.style.background = "var(--card)"; document.querySelector(".app-shell").appendChild(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; });
+        if (tipBg !== card) throw Error(`Wake hover card should use the card colour (${card}), got ${tipBg}`);
         await shot(page, size, scheme, "chat-wake-header-tooltip");
         await entry.click();
         const list = page.locator('.wake-manager .wake-manager-list');
@@ -6651,7 +6669,8 @@ async function runMatrix(browser, size, scheme) {
         const next = (await resumed.json()).wake.next_run_at;
         await page.waitForFunction((next) => {
           const label = document.querySelector('[data-testid=wake-open]')?.getAttribute('aria-label') || '';
-          return !label.includes('已全部暂停') && label.includes(new Date(next).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+          const d = new Date(next), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          return !label.includes('已全部暂停') && new RegExp(`下次 (今天|明天|周.|\\d+月\\d+日) ${hm}`).test(label);
         }, next);
       } finally {
         for (const id of ids) await fetch(`http://${HOST}:${mockPort()}/app/hubs/hub_studio/wakes/${id}`, { method: "DELETE" });

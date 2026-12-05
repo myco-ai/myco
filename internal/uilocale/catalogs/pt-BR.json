@@ -3837,5 +3837,21 @@
   "Mark all done ({0})": "Marcar todas como feitas ({0})",
   "Marking…": "Marcando…",
   "Back in its inbox, waiting: this one may be done but not closed; ask it": "De volta à caixa de entrada, esperando: isto pode estar feito mas não fechado; pergunte",
-  "Busy in its session (left its inbox {0}), no progress yet": "Ocupado na sessão (saiu da caixa de entrada {0}), sem progresso ainda"
+  "Busy in its session (left its inbox {0}), no progress yet": "Ocupado na sessão (saiu da caixa de entrada {0}), sem progresso ainda",
+  "At the set time, send it the prompt below; skipped by default while it is busy.": "No horário definido, envia o texto abaixo; se estiver ocupado, é pulado por padrão.",
+  "Click to manage": "Clique para gerenciar",
+  "e.g. Check the inbox every morning": "ex.: Ver o e-mail toda manhã",
+  "Every {0} min": "A cada {0} min",
+  "Every minute": "A cada minuto",
+  "It gets this when it wakes, like a message from you.\n\nFor example:\n## Check the inbox\n- Draft replies to new partnership emails\n- [ ] List what needs my decision": "Ele recebe isto ao acordar, como uma mensagem sua.\n\nPor exemplo:\n## Ver o e-mail\n- Rascunhar respostas a novos e-mails de parceria\n- [ ] Listar o que precisa da minha decisão",
+  "Markdown: # heading, - list, - [ ] to-do": "Markdown: # título, - lista, - [ ] tarefa",
+  "New wakeup": "Novo despertar",
+  "Nothing to preview yet.": "Ainda não há nada para pré-visualizar.",
+  "Once · {0}": "Uma vez · {0}",
+  "Preview": "Pré-visualizar",
+  "Wakes {0}": "Acorda {0}",
+  "Wakeup": "Despertar",
+  "Wakeup prompt": "Texto ao despertar",
+  "When the condition is met, send it the prompt below; skipped by default while it is busy.": "Quando a condição for atendida, envia o texto abaixo; se estiver ocupado, é pulado por padrão.",
+  "Write": "Escrever"
 }

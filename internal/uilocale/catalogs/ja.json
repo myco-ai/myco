@@ -3837,5 +3837,21 @@
   "Mark all done ({0})": "すべて完了にする（{0}）",
   "Marking…": "完了にしています…",
   "Back in its inbox, waiting: this one may be done but not closed; ask it": "受信箱に戻って待っています。これは終わったのに閉じていないかもしれません。聞いてみてください",
-  "Busy in its session (left its inbox {0}), no progress yet": "セッションで作業中（{0}に受信箱を離れました）、まだ進捗なし"
+  "Busy in its session (left its inbox {0}), no progress yet": "セッションで作業中（{0}に受信箱を離れました）、まだ進捗なし",
+  "At the set time, send it the prompt below; skipped by default while it is busy.": "指定した時刻に下の内容を送ります。作業中の場合は既定でスキップします。",
+  "Click to manage": "クリックして管理",
+  "e.g. Check the inbox every morning": "例：毎朝メールを確認する",
+  "Every {0} min": "{0} 分ごと",
+  "Every minute": "毎分",
+  "It gets this when it wakes, like a message from you.\n\nFor example:\n## Check the inbox\n- Draft replies to new partnership emails\n- [ ] List what needs my decision": "起きたときにこの内容を受け取ります。あなたからのメッセージと同じです。\n\n例：\n## メールを確認\n- 新しい提携メールには返信の下書きを作る\n- [ ] 私が決めるべきことを一覧にする",
+  "Markdown: # heading, - list, - [ ] to-do": "Markdown 対応：# 見出し、- リスト、- [ ] ToDo",
+  "New wakeup": "新しいウェイクアップ",
+  "Nothing to preview yet.": "まだプレビューする内容がありません。",
+  "Once · {0}": "1 回 · {0}",
+  "Preview": "プレビュー",
+  "Wakes {0}": "{0} に起こします",
+  "Wakeup": "ウェイクアップ",
+  "Wakeup prompt": "ウェイクアップの内容",
+  "When the condition is met, send it the prompt below; skipped by default while it is busy.": "条件を満たしたら下の内容を送ります。作業中の場合は既定でスキップします。",
+  "Write": "編集"
 }
