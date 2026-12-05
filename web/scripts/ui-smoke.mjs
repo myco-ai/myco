@@ -4129,11 +4129,11 @@ async function runMatrix(browser, size, scheme) {
       await box.press("Enter");
       await sent;
       // In time: sent after the newer task's answer, it is drawn there (at
-      // the foot, quoting the older task it adds to), not back up inside
-      // the older task's run above that answer.
+      // the foot, as you wrote it: no quote of the older task put on it),
+      // not back up inside the older task's run above that answer.
       const added = page.locator(".conv-detail .conv-msg.is-me", { hasText: "再检查旧任务的链接" }).last();
       await added.waitFor({ timeout: 10000 });
-      if (!(await added.innerText()).includes("保留任务")) throw new Error("补充给旧任务的话应引用那条旧任务");
+      if (await added.locator(".conv-quote").count()) throw new Error("补充给旧任务的话不该自动加上引用");
       const below = await page.evaluate(([a, r]) => {
         const add = [...document.querySelectorAll(".conv-detail .conv-msg.is-me")].filter((e) => e.textContent.includes(a)).pop();
         const rep = document.querySelector(`[data-msg="${r}"]`);
@@ -4603,6 +4603,8 @@ async function runMatrix(browser, size, scheme) {
       await sendFromElsewhere("hub_studio", "review-cloud", "第二件：顺便看看下载页的链接",{thread_id:firstTask.thread_id});
       const quoted=page.locator(".conv-detail .conv-quote-text", { hasText: "第一件" }).last();
       await quoted.waitFor({ timeout: 25_000 });
+      // (only answers quote: what you sent, a supplement too, never gets one)
+      if (await page.locator(".conv-detail .conv-msg.is-me .conv-quote").count()) throw new Error("自己发的消息（包括补充）不该自动加上引用");
       await noRound(page);
       // A stopped task from an earlier case may legitimately retain its
       // own trace footer. Check the new turns, after this case's question.
