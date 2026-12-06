@@ -6737,6 +6737,7 @@ async function runMatrix(browser, size, scheme) {
           coordinatorWake = (await fixture.json()).wake.id;
           await ep.getByTestId("wake-open").click();
           await ep.locator(".wake-manager").getByText(language === "en" ? "Scheduled by studio-coordinator" : "由 studio-coordinator 安排", { exact: true }).waitFor();
+          await settle(ep, 350);
           await shot(ep, size, scheme, `wake-material-coordinator-${language}`);
         } catch (error) { await shot(ep, size, scheme, `wake-material-error-${language}`); throw error; } finally { if (coordinatorWake) await ep.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${coordinatorWake}`); await preview.close(); }
       }
