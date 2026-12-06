@@ -3915,5 +3915,8 @@
   "Upgrade this computer, then continue automatically.": "このコンピューターを更新し、自動で続行します。",
   "Upgrading from the App is unavailable. Contact an administrator.": "Appから更新できません。管理者にご連絡ください。",
   "Upgrading restarts myco on this computer and interrupts running tasks, then continues automatically.": "更新するとこのコンピューターのmycoが再起動し、実行中のタスクは中断されます。その後自動で続行します。",
-  "Waiting for the upgrade to finish…": "更新の完了を待っています…"
+  "Waiting for the upgrade to finish…": "更新の完了を待っています…",
+  "Progress screenshots": "進捗のスクリーンショット",
+  "Put the screenshots away": "スクリーンショットをしまう",
+  "Put away until a newer one arrives": "新しいものが届くまでしまう"
 }

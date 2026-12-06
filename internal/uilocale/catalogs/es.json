@@ -3915,5 +3915,8 @@
   "Upgrade this computer, then continue automatically.": "Actualiza este equipo para continuar automáticamente.",
   "Upgrading from the App is unavailable. Contact an administrator.": "No se puede actualizar desde la App. Contacta con un administrador.",
   "Upgrading restarts myco on this computer and interrupts running tasks, then continues automatically.": "La actualización reinicia myco en este equipo e interrumpe las tareas en curso; después continúa automáticamente.",
-  "Waiting for the upgrade to finish…": "Esperando a que termine la actualización…"
+  "Waiting for the upgrade to finish…": "Esperando a que termine la actualización…",
+  "Progress screenshots": "Capturas del progreso",
+  "Put the screenshots away": "Guardar las capturas",
+  "Put away until a newer one arrives": "Guardar hasta que llegue una más reciente"
 }

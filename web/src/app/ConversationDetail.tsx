@@ -70,6 +70,7 @@ import { chatQueueKey, keepQueue, queueOf, queuedId, type Queued } from "@/app/q
 import { hubAtLeast, hubHasHandover } from "@/app/hubVersion";
 import { HandoverDivider, handoverEntry, openHandover, useHandovers } from "@/app/Handover";
 import { ApprovalStrip, GrantStrip } from "@/app/Superagent";
+import { ProgressShots, type ProgressShot } from "@/app/ProgressShots";
 
 export interface ConversationTarget {
   hubId: string;
@@ -1520,6 +1521,25 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const footLive = !!working && !working.queued && !runnerQueueText(rowOf(working.task.to)?.st.agent,working.task.id)
     && (!liveRun || new Date(working.task.created_at).getTime() > new Date(liveRun.created_at).getTime());
   const liveId = footLive ? "" : liveRun?.id || "";
+  // Screenshots from the progress of tasks still open here, newest first:
+  // kept in reach over the foot of the chat (ProgressShots).
+  const floatShots: ProgressShot[] = (() => {
+    if (termMode || observed || !shown) return [];
+    const seen = new Set<string>();
+    const out: ProgressShot[] = [];
+    for (const m of shown) {
+      if (m.type !== "task" || !isOpen(traceStatuses.get(m.id) || m.status) || answerOf.has(m.id)) continue;
+      for (const p of progressOf.get(m.id) || []) {
+        if (p.unreadable) continue;
+        for (const a of p.attachments || []) {
+          if (!isPicture(a) || seen.has(a.file_id)) continue;
+          seen.add(a.file_id);
+          out.push({ a, msg: p.id, at: p.created_at });
+        }
+      }
+    }
+    return out.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+  })();
   // The one at work, wherever its loading is (another waits behind it).
   const atWorkId = liveId || (footLive && working ? working.task.id : "");
   // Its plan, pinned at the top (PlanBar): the newest any of its parts
@@ -2943,6 +2963,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           }}>{L("撤销", "Undo")}</button>
         </div>
       )}
+      {floatShots.length > 0 && <ProgressShots hubId={target.hubId} shots={floatShots} scroller={scrollRef} />}
       {away && (() => {
         const fresh = (visible || []).filter((m) => !isMe(m.from, row?.hub) && m.type !== "progress" && (firstSeen.get(m.id) ?? 0) > awaySince.current).length;
         const label = fresh ? L(E`${fresh} 条新消息`, E`${fresh} new`) : L("回到底部", "Back to the bottom");

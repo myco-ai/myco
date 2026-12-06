@@ -6206,6 +6206,35 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".conv-head button").first());
     });
 
+    // A screenshot an agent showed with its progress, buried by later
+    // messages while its task is still open: it floats over the foot of the
+    // chat (not while the chat shows it), opens full size, and × puts it away.
+    await step("单聊 · 进度截图浮在输入框上方", async () => {
+      await fetch(`http://${HOST}:${mockPort()}/app/mock/progress-shot`, { method: "POST" });
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      const float = page.locator(".conv-detail [data-testid=progress-shots]");
+      await float.waitFor({ timeout: 15_000 });
+      if ((await float.locator(".conv-floatshots-pic").count()) !== 1) throw new Error("进度截图应浮出一张");
+      const fb = await float.boundingBox();
+      const cb = await page.locator(".conv-detail .conv-compose-box").boundingBox();
+      if (!fb || !cb || fb.y + fb.height > cb.y + 1) throw new Error("浮出的截图应在输入框上方，不压住输入框");
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-progress-shots");
+      // Scrolled back to it (as a person scrolls): no copy over it.
+      const sb = await page.locator(".conv-detail .conv-scroll").boundingBox();
+      await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+      for (let i = 0; i < 40 && await float.count(); i++) { await page.mouse.wheel(0, -250); await page.waitForTimeout(120); }
+      await float.waitFor({ state: "detached", timeout: 5_000 });
+      await page.locator(".conv-detail .conv-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await float.waitFor({ timeout: 5_000 });
+      await clickVisible(page, float.locator(".conv-floatshots-pic").first());
+      await page.locator(".lightbox").waitFor({ timeout: 5_000 });
+      await page.keyboard.press("Escape");
+      await page.locator(".lightbox").waitFor({ state: "detached", timeout: 5_000 });
+      await clickVisible(page, float.getByRole("button", { name: "收起进度截图" }));
+      await float.waitFor({ state: "detached", timeout: 5_000 });
+    });
+
     // A question that comes after a later task was answered: in the chat
     // below that answer (in time), with its choices, answered for the task
     // it was asked on (not drawn dead inside the answered run).

@@ -2776,6 +2776,28 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // /app/mock/progress-shot — a task to MCP Claude still at work, whose
+  // progress carried a screenshot, then a later question and a long answer
+  // that push the screenshot out of view (it floats over the chat's foot).
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "progress-shot" && parts.length === 3) {
+    if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const agent = "mcp-claude";
+    const t = "th_progress_shot";
+    const pic = { file_id: "f_demo_shot_float", name: "登录页进度.png", size: DEMO_PNG.length, sha256: "", content_type: "image/png" };
+    const work = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
+      body: "把登录页改成新设计，边改边给我看截图", created_at: iso(900), updated_at: iso(30) });
+    const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: work.id,
+      body: "表单和按钮换好了，先看看现在的样子。", attachments: [pic], created_at: iso(840), updated_at: iso(840) });
+    const ask = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "done",
+      body: "顺便说说登录失败时现在怎么提示？", created_at: iso(600), updated_at: iso(540) });
+    const ans = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "reply", status: "done", reply_to: ask.id,
+      body: "现在是这样提示的：\n\n" + Array.from({ length: 14 }, (_, i) => `${i + 1}. ${"密码错误、账号锁定、网络断开各有一句提示，都在表单下方，红字一行。".slice(0, 18 + (i % 4) * 6)}`).join("\n"),
+      created_at: iso(540), updated_at: iso(540) });
+    hub.threads[t] = [work, said, ask, ans];
+    return send(res, 200, { task: work.id, progress: said.id });
+  }
+
   // /app/mock/late-ask — a question that comes after its run went quiet:
   // a long task to MCP Claude still open, a later task answered, then the long
   // one asks (it shows in the chat, in time, answerable).

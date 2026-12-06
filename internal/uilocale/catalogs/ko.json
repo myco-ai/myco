@@ -3915,5 +3915,8 @@
   "Upgrade this computer, then continue automatically.": "이 컴퓨터를 업그레이드한 후 자동으로 계속합니다.",
   "Upgrading from the App is unavailable. Contact an administrator.": "App에서 업그레이드할 수 없습니다. 관리자에게 문의하세요.",
   "Upgrading restarts myco on this computer and interrupts running tasks, then continues automatically.": "업그레이드하면 이 컴퓨터의 myco가 재시작되어 실행 중인 작업이 중단되며, 이후 자동으로 계속됩니다.",
-  "Waiting for the upgrade to finish…": "업그레이드 완료 대기 중…"
+  "Waiting for the upgrade to finish…": "업그레이드 완료 대기 중…",
+  "Progress screenshots": "진행 스크린샷",
+  "Put the screenshots away": "스크린샷 접기",
+  "Put away until a newer one arrives": "새 스크린샷이 올 때까지 접기"
 }
