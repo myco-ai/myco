@@ -2,9 +2,11 @@ package dev.myco.workspace
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
@@ -12,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
@@ -22,6 +25,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.myco.chat.ChatScreen
 import dev.myco.chat.Markdown
 import dev.myco.conversation.ConversationController
+import dev.myco.conversation.ConversationFilter
+import dev.myco.conversation.ConversationLists
+import dev.myco.conversation.CreationController
 import dev.myco.model.*
 import dev.myco.network.HubClient
 import dev.myco.network.PageLinks
@@ -55,10 +61,15 @@ fun WorkspaceScreen(
     var loaded by remember(workspace.id) { mutableStateOf(false) }
     var workspaceMenu by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var chatFilter by rememberSaveable(workspace.id) { mutableStateOf(ConversationFilter.All) }
     var refresh by remember { mutableIntStateOf(0) }
     var failures by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
+    val creationStore = conversations as? CreationStore
+    val creators =
+        remember(workspace.id, hub, creationStore) { mutableMapOf<String, CreationController>() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var openedPage by remember(workspace.id) { mutableStateOf<JsonElement?>(null) }
@@ -130,6 +141,57 @@ fun WorkspaceScreen(
         selectedProject = null
     }
     val me = who?.sender
+    if (route.startsWith("create:") && creationStore != null) {
+        val projectMode = route == "create:project"
+        val projectName = if (projectMode) null else selectedProject
+        val creationKey = if (projectMode) "project" else "chat:${projectName.orEmpty()}"
+        val creator =
+            creators.getOrPut(creationKey) {
+                CreationController(
+                    hub,
+                    creationStore,
+                    "${workspace.id}:create:$creationKey",
+                    scope,
+                    projectMode,
+                    projectName,
+                ) {
+                    readCreationFile(context, it, (if (projectMode) 20 else 50) * 1024 * 1024)
+                }
+            }
+        BackHandler { route = if (projectName != null) "project:$projectName" else "" }
+        CreationScreen(
+            creator,
+            projectMode,
+            projects.firstOrNull { it.name == projectName }?.displayTitle,
+            hub,
+            overview.agents,
+            scope,
+            { route = if (projectName != null) "project:$projectName" else "" },
+            { draft ->
+                scope.launch {
+                    if (projectMode && draft.project != null) {
+                        val made =
+                            try {
+                                hub.project(requireNotNull(draft.project))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                Project(requireNotNull(draft.project), draft.title, draft.body)
+                            }
+                        projects = projects.filterNot { it.name == made.name } + made
+                        route = "project:${made.name}"
+                        tab = 1
+                    } else if (draft.agent != null) {
+                        selectedProject = draft.project
+                        route = "chat:${draft.agent}"
+                    }
+                    if (draft.done) creator.clear()
+                    refresh++
+                }
+            },
+        )
+        return
+    }
     if (route.startsWith("chat:") && me != null) {
         val name = route.removePrefix("chat:")
         val title = overview.agents.firstOrNull { it.agent.name == name }?.agent?.title ?: name
@@ -189,6 +251,12 @@ fun WorkspaceScreen(
                 project,
                 overview.agents,
                 { route = "" },
+                if (creationStore != null)
+                    ({
+                        selectedProject = project.name
+                        route = "create:chat"
+                    })
+                else null,
                 { name ->
                     selectedProject = project.name
                     route = "chat:$name"
@@ -239,6 +307,19 @@ fun WorkspaceScreen(
                     }
                 },
                 actions = {
+                    if (creationStore != null && tab in 0..1)
+                        IconButton(
+                            onClick = {
+                                selectedProject = null
+                                route = if (tab == 0) "create:chat" else "create:project"
+                            }
+                        ) {
+                            Icon(
+                                Icons.Outlined.Add,
+                                if (tab == 0) words("新建会话", "New conversation")
+                                else words("新建项目", "New project"),
+                            )
+                        }
                     IconButton(onClick = { refresh++ }) {
                         Icon(Icons.Outlined.Refresh, words("刷新", "Refresh"))
                     }
@@ -251,7 +332,7 @@ fun WorkspaceScreen(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 listOf(
-                        Triple(words("对话", "Chats"), Icons.Outlined.ChatBubbleOutline, 0),
+                        Triple(words("会话", "Chats"), Icons.Outlined.ChatBubbleOutline, 0),
                         Triple(words("项目", "Projects"), Icons.Outlined.FolderOpen, 1),
                         Triple(words("工作台", "Workbench"), Icons.Outlined.GridView, 2),
                     )
@@ -286,7 +367,34 @@ fun WorkspaceScreen(
             }
             when (tab) {
                 0 -> {
-                    val candidates = overview.agents.filter { it.agent.kind != "machine" }
+                    val candidates =
+                        overview.agents.filter { !ConversationLists.terminal(it.agent) }
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ConversationFilter.entries.forEach { filter ->
+                            FilterChip(
+                                selected = chatFilter == filter,
+                                onClick = { chatFilter = filter },
+                                label = {
+                                    Text(
+                                        when (filter) {
+                                            ConversationFilter.All -> words("全部", "All")
+                                            ConversationFilter.NeedsInput ->
+                                                words("等你回答", "Needs input")
+                                            ConversationFilter.Working -> words("处理中", "Working")
+                                            ConversationFilter.Queued -> words("排队中", "Queued")
+                                            ConversationFilter.Idle -> words("空闲", "Idle")
+                                            ConversationFilter.Offline -> words("离线", "Offline")
+                                        }
+                                    )
+                                },
+                            )
+                        }
+                    }
                     val ordering = recent.mapNotNull { row ->
                         row.participants.firstOrNull { it != me }
                             ?: row.last.let { if (it.from == me) it.to else it.from }
@@ -299,13 +407,26 @@ fun WorkspaceScreen(
                                 }
                             }
                             .filter {
-                                query.isBlank() ||
-                                    (it.agent.title + it.agent.description).contains(query, true)
+                                (chatFilter == ConversationFilter.All ||
+                                    ConversationLists.group(it) == chatFilter) &&
+                                    (query.isBlank() ||
+                                        (it.agent.title + it.agent.description).contains(
+                                            query,
+                                            true,
+                                        ))
                             }
                     if (agents.isEmpty())
                         Empty(
-                            words("还没有对话", "No conversations yet"),
-                            words("添加成员后，就可以开始交流", "Connect an agent to start talking"),
+                            if (chatFilter != ConversationFilter.All || query.isNotBlank())
+                                words("没有符合条件的会话", "No matching conversations")
+                            else words("还没有会话", "No conversations yet"),
+                            if (chatFilter != ConversationFilter.All || query.isNotBlank())
+                                words("试试其他筛选或搜索", "Try another filter or search")
+                            else
+                                words(
+                                    "点右上角加号，开始新会话",
+                                    "Use the plus button to start a conversation",
+                                ),
                         )
                     LazyColumn(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
@@ -318,7 +439,7 @@ fun WorkspaceScreen(
                                             row.last.to == item.agent.name ||
                                             row.last.from == item.agent.name
                                     }
-                                    ?.last
+                                    ?.let { it.answer ?: it.last }
                             PersonRow(item, last?.readableBody ?: item.agent.description) {
                                 if (me != null) route = "chat:${item.agent.name}"
                             }
@@ -332,7 +453,10 @@ fun WorkspaceScreen(
                     if (filtered.isEmpty())
                         Empty(
                             words("还没有项目", "No projects yet"),
-                            words("在电脑上创建的项目会显示在这里", "Projects from your workspace appear here"),
+                            words(
+                                "点右上角加号，创建第一个项目",
+                                "Use the plus button to create your first project",
+                            ),
                         )
                     LazyColumn(contentPadding = PaddingValues(12.dp)) {
                         items(filtered, key = { it.name }) { item ->
@@ -447,12 +571,19 @@ private fun ProjectScreen(
     project: Project,
     agents: List<AgentStatus>,
     back: () -> Unit,
+    create: (() -> Unit)?,
     chat: (String) -> Unit,
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(project.displayTitle) },
+                actions = {
+                    if (create != null)
+                        IconButton(onClick = create) {
+                            Icon(Icons.Outlined.Add, words("新建会话", "New conversation"))
+                        }
+                },
                 navigationIcon = {
                     IconButton(onClick = back) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, words("返回", "Back"))

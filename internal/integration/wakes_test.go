@@ -10,6 +10,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
+	"github.com/myco-ai/myco/internal/domain"
 	"github.com/myco-ai/myco/internal/infra/sqlite"
 )
 
@@ -282,5 +283,112 @@ func TestWakeProjectCoordinatorPauseOnly(t *testing.T) {
 	}
 	if _, e = coord.AddWake(c, "worker", api.WakeInput{Note: "x", InSec: 60}, false); e == nil {
 		t.Fatal("coordinator created for another agent")
+	}
+}
+
+// The Hub's real scheduler, persisted SQLite state, HTTP DTO, inbox and reply
+// chain all see an ordinary self-sent task; no runner protocol upgrade is needed.
+func TestWakeStaleTaskAndBoundedBusyDeferralEndToEnd(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		t.Run(map[bool]string{false: "stale", true: "active capped"}[active], func(t *testing.T) {
+			c := ctx(t)
+			initial := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+			clock := &cloudQuotaClock{}
+			clock.at.Store(initial.UnixNano())
+			path := filepath.Join(t.TempDir(), "hub.db")
+			h := startHubWithClock(t, path, app.DefaultMessagePolicy(), clock)
+			worker := h.client(h.register(api.RegisterRequest{Name: "worker", Binding: api.Binding{Harness: "inbox", SessionID: "worker"}, AllowFrom: []string{"worker"}}))
+			old, err := worker.Send(c, api.SendRequest{To: "worker", Body: "unfinished earlier task"}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pending, err := worker.Pull(c, 10, 0)
+			if err != nil || len(pending) != 1 {
+				t.Fatalf("pull old: %+v %v", pending, err)
+			}
+			if err = worker.Ack(c, old.Message.ID); err != nil {
+				t.Fatal(err)
+			}
+			now := initial.Add(2 * time.Hour)
+			clock.at.Store(now.UnixNano())
+			added, err := worker.AddWake(c, "", api.WakeInput{InSec: 60, Note: "follow up on the review"}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now = now.Add(time.Minute)
+			clock.at.Store(now.UnixNano())
+			db, err := sqlite.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			mr := sqlite.NewMessageRepo(db)
+			if active {
+				if err = mr.TouchActive(c, old.Message.ID, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.h.Automations.RunDue(c)
+			if active {
+				w, err := worker.Wake(c, added.Wake.ID)
+				if err != nil || w.SkippedCount != 1 || w.LastSkipReason != "busy" || w.LastRun.Outcome != "skipped" {
+					t.Fatalf("deferred DTO: %+v %v", w, err)
+				}
+				inbox, err := worker.Pull(c, 10, 0)
+				if err != nil || len(inbox) != 0 {
+					t.Fatalf("sent while active: %+v %v", inbox, err)
+				}
+				now = now.Add(app.MaxWakeBusyDelay)
+				clock.at.Store(now.UnixNano())
+				if err = mr.TouchActive(c, old.Message.ID, now); err != nil {
+					t.Fatal(err)
+				}
+				// Crossing the busy cap must not override owner policy Off.
+				off := "off"
+				if _, err = h.admin().WakePolicy(c, "worker", &off, false); err != nil {
+					t.Fatal(err)
+				}
+				h.h.Automations.RunDue(c)
+				blocked, err := worker.Wake(c, added.Wake.ID)
+				if err != nil || blocked.LastSkipReason != "policy off" || blocked.SkippedCount != 2 {
+					t.Fatalf("policy gate after busy cap: %+v %v", blocked, err)
+				}
+				if _, err = h.admin().WakePolicy(c, "worker", ptr("allow"), false); err != nil {
+					t.Fatal(err)
+				}
+				now = now.Add(time.Minute)
+				clock.at.Store(now.UnixNano())
+				h.h.Automations.RunDue(c)
+			}
+			inbox, err := worker.Pull(c, 10, 0)
+			if err != nil || len(inbox) != 1 {
+				t.Fatalf("wake inbox: %+v %v", inbox, err)
+			}
+			m := inbox[0]
+			if m.From != "worker" || m.To != "worker" || m.Type != "task" || m.Automation != added.Wake.ID || !strings.Contains(m.Body, "Scheduled by itself") {
+				t.Fatalf("wake identity: %+v", m)
+			}
+			if err = worker.Ack(c, m.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = worker.Reply(c, m.ID, "followed up", false); err != nil {
+				t.Fatal(err)
+			}
+			thread, err := worker.Thread(c, m.ThreadID)
+			if err != nil || len(thread) < 2 {
+				t.Fatalf("visible thread: %+v %v", thread, err)
+			}
+			saved, err := sqlite.NewAutomationRepo(db).Get(c, added.Wake.ID)
+			if err != nil || saved.Enabled || saved.LastTask != m.ID {
+				t.Fatalf("consumed: %+v %v", saved, err)
+			}
+			if active && saved.SkippedCount != 2 {
+				t.Fatalf("persisted skip count: %+v", saved)
+			}
+			current, err := mr.Get(c, m.ID)
+			if err != nil || current.Status != domain.StatusDone {
+				t.Fatalf("runner-compatible reply: %+v %v", current, err)
+			}
+		})
 	}
 }

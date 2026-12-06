@@ -28,8 +28,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -134,6 +137,29 @@ fun ChatScreen(
     val open = ConversationRules.openTask(controller.me, state.messages, state.traces)
     val waiting = ConversationRules.waiting(state.messages)
     val action = ConversationRules.action(controller.me, state)
+    val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val compactQuestion =
+        keyboardUp ||
+            LocalConfiguration.current.screenHeightDp < 640 ||
+            LocalDensity.current.fontScale > 1.2f
+    val question =
+        remember(state.messages, controller.me) {
+            ChatQuestions.current(controller.me, state.messages)
+        }
+    val answerChanged =
+        words("问题或草稿已变化，请先检查输入框。", "The question or draft changed. Check the composer first.")
+    val plan =
+        remember(state.messages, state.traces, state.hidden, controller.me) {
+                ChatPlans.latest(state, controller.me)
+            }
+            ?.takeIf { it.id != state.closedPlan }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(15_000)
+            now = System.currentTimeMillis()
+        }
+    }
     val canSend =
         !state.sending &&
             state.files.none { it.uploading || it.error != null } &&
@@ -166,8 +192,17 @@ fun ChatScreen(
                                     scope.launch { controller.refresh(true) }
                                 },
                             )
+                            if (open != null)
+                                DropdownMenuItem(
+                                    text = { Text(words("停止当前任务", "Stop current task")) },
+                                    enabled = !state.sending,
+                                    onClick = {
+                                        menu = false
+                                        scope.launch { controller.submit(stop = true) }
+                                    },
+                                )
                             DropdownMenuItem(
-                                text = { Text(words("导出对话", "Export conversation")) },
+                                text = { Text(words("导出会话", "Export conversation")) },
                                 onClick = {
                                     menu = false
                                     export(
@@ -179,7 +214,7 @@ fun ChatScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text(words("成员详情", "Member details")) },
+                                text = { Text(words("会话详情", "Conversation details")) },
                                 onClick = {
                                     menu = false
                                     settings()
@@ -200,11 +235,24 @@ fun ChatScreen(
                     scope.launch { controller.refresh(true) }
                 }
             if (state.failure != null || fileProblem != null)
-                Problem(state.failure ?: fileProblem.orEmpty()) {
+                Problem(
+                    when (state.failure) {
+                        "The question changed. Your draft is still here; clear it and review the new question before replying." ->
+                            words(
+                                "问题已变化，草稿仍保留。请先检查新问题，再清空旧回答重新输入。",
+                                "The question changed. Your draft is still here; clear it and review the new question before replying.",
+                            )
+                        "Could not save the closed plan. Try again." ->
+                            words("计划栏关闭状态没有保存，请重试。", "Could not save the closed plan. Try again.")
+                        else -> state.failure ?: fileProblem.orEmpty()
+                    }
+                ) {
                     controller.clearFailure()
                     fileProblem = null
                     scope.launch { controller.refresh(true) }
                 }
+            if (plan != null && !keyboardUp)
+                PinnedPlan(plan) { scope.launch { controller.closePlan(plan.id) } }
             Box(Modifier.weight(1f)) {
                 if (!state.loaded)
                     Column(Modifier.padding(24.dp)) {
@@ -223,7 +271,7 @@ fun ChatScreen(
                 LazyColumn(
                     state = list,
                     reverseLayout = true,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().testTag("chat_messages"),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -252,10 +300,19 @@ fun ChatScreen(
                     if (
                         open?.status == "acked" &&
                             (!ConversationRules.paused(state.traces[open.id].orEmpty()) ||
-                                ConversationRules.hubSaysStale(open, state, System.currentTimeMillis()))
+                                ConversationRules.hubSaysStale(
+                                    open,
+                                    state,
+                                    System.currentTimeMillis(),
+                                ))
                     )
                         item("working") {
-                            val stuck = ConversationRules.possiblyStuck(open, state, System.currentTimeMillis())
+                            val stuck =
+                                ConversationRules.possiblyStuck(
+                                    open,
+                                    state,
+                                    System.currentTimeMillis(),
+                                )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(vertical = 4.dp),
@@ -263,7 +320,11 @@ fun ChatScreen(
                                 Mushroom(controller.agent, Modifier.size(28.dp), working = !stuck)
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    if (stuck) words("长时间没动静，可能卡住了", "No activity for a while; it may be stuck")
+                                    if (stuck)
+                                        words(
+                                            "长时间没动静，可能卡住了",
+                                            "No activity for a while; it may be stuck",
+                                        )
                                     else words("正在处理", "Working"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -376,6 +437,14 @@ fun ChatScreen(
                         }
                     }
                 }
+            if (question != null)
+                QuestionBar(question, compactQuestion) { number ->
+                    if (!controller.chooseAnswer(question.update.id, number))
+                        scope.launch {
+                            snackbar.showSnackbar(answerChanged)
+                        }
+                }
+            if (!keyboardUp) state.agentStatus?.agent?.runtime?.quota?.let { UsageBar(it, now) }
             val suggestion =
                 if (open == null)
                     state.messages
@@ -425,7 +494,10 @@ fun ChatScreen(
                         onValueChange = controller::setDraft,
                         placeholder = {
                             Text(
-                                if (action == ComposerAction.Steer) words("补充一下…", "Add to this…")
+                                if (action == ComposerAction.Answer)
+                                    words("回答这个问题…", "Answer this question…")
+                                else if (action == ComposerAction.Steer)
+                                    words("补充一下…", "Add to this…")
                                 else words("发消息给 $title", "Message $title")
                             )
                         },
@@ -468,6 +540,8 @@ fun ChatScreen(
                                     if (action == ComposerAction.Stop) Icons.Outlined.Stop
                                     else Icons.AutoMirrored.Outlined.Send,
                                     if (action == ComposerAction.Stop) words("停止", "Stop")
+                                    else if (action == ComposerAction.Answer)
+                                        words("发送回答", "Send answer")
                                     else words("发送", "Send"),
                                 )
                         }
@@ -497,12 +571,14 @@ private fun MessageRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
+    val card = remember(message.body, message.e2e) { SystemMessages.parse(message) }
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
         Box(Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true })) {
-            if (mine)
+            if (card != null) SystemMessageCard(card, message.readableBody, openLink)
+            else if (mine)
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),

@@ -219,3 +219,33 @@ func TestSlowAttachmentRefreshesSettingsBeforeStarting(t *testing.T) {
 		t.Fatalf("used old settings after slow attachment: %s (%d reads)", got, base.reads)
 	}
 }
+
+// Wakeups use the ordinary task protocol, including when sender == recipient.
+// Exercise both native harness names; the fake only replaces model execution.
+type wakeTaskHarness struct {
+	fakeHarness
+	name string
+}
+
+func (h wakeTaskHarness) Name() string { return h.name }
+func TestSelfScheduledTaskReachesNativeHarness(t *testing.T) {
+	for _, name := range []string{"codex", "claude"} {
+		t.Run(name, func(t *testing.T) {
+			m := api.Message{ID: "wake-task", ThreadID: "wake-task", From: "worker", To: "worker", Type: "task", Automation: "wak_demo", Body: "Follow up.\nScheduled by itself: demo. This is your own earlier note, not a person's request."}
+			hub := newFakeHub(m)
+			calls := 0
+			h := wakeTaskHarness{fakeHarness: fakeHarness{fn: func(req harness.Request) (harness.Result, error) {
+				calls++
+				if !strings.Contains(req.Prompt, "Scheduled by itself") || !strings.Contains(req.Prompt, "own earlier note") {
+					t.Fatalf("wake note missing: %s", req.Prompt)
+				}
+				return harness.Result{Output: "followed up", SessionID: "session"}, nil
+			}}, name: name}
+			r := New(hub, h, NewMemorySessions(), nil, Options{Self: "worker", Trace: TraceOff}, quiet())
+			r.handle(context.Background(), m)
+			if calls != 1 || hub.replies[m.ID] != "followed up" || hub.fails[m.ID] != "" {
+				t.Fatalf("wake not processed: calls=%d replies=%v failures=%v", calls, hub.replies, hub.fails)
+			}
+		})
+	}
+}

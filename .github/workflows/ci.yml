@@ -456,6 +456,7 @@ jobs:
             web/ui-smoke/*settings-voice*.png
             web/ui-smoke/*dictation*.png
             web/ui-smoke/*runner-idle-update-*.png
+            web/ui-smoke/*wake*.png
           retention-days: 7
           if-no-files-found: ignore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

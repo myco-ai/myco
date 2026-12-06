@@ -14,6 +14,7 @@ const (
 	MaxEnabledWakes  = 10
 	MaxDailyWakes    = 48
 	WakeApprovalKind = "wake"
+	MaxWakeBusyDelay = 30 * time.Minute
 )
 
 type WakeService struct {
@@ -26,6 +27,7 @@ type WakeService struct {
 	machines  *MachineService
 	bus       *EventBus
 	watches   *WatchService
+	overview  *OverviewService
 }
 type WakeInput struct {
 	Command     string `json:"cmd,omitempty"`
@@ -58,6 +60,29 @@ func NewWakeService(a *AutomationService, agents domain.AgentRepository, setting
 	approvals.SetTyped(WakeApprovalKind, s)
 	return s
 }
+
+// SetOverview shares the App's live/stale window (runner versus session).
+func (s *WakeService) SetOverview(o *OverviewService) { s.overview = o }
+
+func (s *WakeService) busyTask(m *domain.Message, a *domain.Agent, now time.Time) bool {
+	if m.Type != domain.TypeTask || m.Status.Terminal() || m.Status == domain.StatusHeld || m.Asking != "" {
+		return false
+	}
+	window := 10 * time.Minute
+	if s.overview != nil {
+		window = s.overview.staleAfter(a)
+	}
+	at := m.LastActive()
+	// A stale queued task cannot be made busy again by unrelated updates.
+	if m.Status == domain.StatusQueued {
+		at = m.CreatedAt
+	}
+	if at.IsZero() {
+		at = m.CreatedAt
+	}
+	return !at.IsZero() && now.Before(at.Add(window))
+}
+
 func (s *WakeService) target(ctx context.Context, by Actor, target string) (*domain.Agent, error) {
 	if by.Agent != nil {
 		if target != "" && target != string(by.Agent.Name) {
@@ -133,6 +158,9 @@ func (s *WakeService) canSee(ctx context.Context, by Actor, a *domain.Automation
 	if by.Agent == nil && by.Via == nil && by.Manages() {
 		return true
 	}
+	if by.Agent != nil && a.Inputs["wake_coordinator_id"] != "" && a.Inputs["wake_coordinator_id"] == by.Agent.ID {
+		return true // A creator may still pause/remove a wake after scope is revoked.
+	}
 	target, err := s.agents.Get(ctx, a.To)
 	if err != nil {
 		return domain.IsCode(err, domain.CodeNotFound) && by.Agent == nil && by.Via == nil && by.Owns(a.OwnerID)
@@ -141,7 +169,7 @@ func (s *WakeService) canSee(ctx context.Context, by Actor, a *domain.Automation
 		return by.Agent == nil && by.Via == nil && by.Owns(a.OwnerID)
 	}
 	if by.Agent != nil {
-		return by.Agent.ID == target.ID || s.coordinator(ctx, by, a)
+		return by.Agent.ID == target.ID || a.Inputs["wake_coordinator_id"] == by.Agent.ID || s.coordinator(ctx, by, a)
 	}
 	return by.Via == nil && by.Owns(target.Owner)
 }
@@ -164,15 +192,18 @@ func (s *WakeService) Get(ctx context.Context, by Actor, id string) (*Automation
 	return o, nil
 }
 func (s *WakeService) List(ctx context.Context, by Actor, target string) ([]*AutomationOut, error) {
+	return s.ListInProject(ctx, by, target, "")
+}
+func (s *WakeService) ListInProject(ctx context.Context, by Actor, target, project string) ([]*AutomationOut, error) {
 	if by.Agent != nil && target != "" && target != string(by.Agent.Name) {
-		// Coordinators may explicitly inspect a project's members, but never create for them.
+		// Coordinators may explicitly inspect project members' wakeups.
 		all, e := s.autos.repo.List(ctx)
 		if e != nil {
 			return nil, e
 		}
 		out := []*AutomationOut{}
 		for _, a := range all {
-			if string(a.To) == target && s.canSee(ctx, by, a) {
+			if string(a.To) == target && (project == "" || a.Project == project) && s.canSee(ctx, by, a) {
 				o, e := s.Get(ctx, by, a.ID)
 				if e != nil {
 					return nil, e
@@ -191,7 +222,7 @@ func (s *WakeService) List(ctx context.Context, by Actor, target string) ([]*Aut
 	}
 	out := []*AutomationOut{}
 	for _, a := range all {
-		if (target == "" || string(a.To) == target) && s.canSee(ctx, by, a) {
+		if (target == "" || string(a.To) == target) && (project == "" || a.Project == project) && s.canSee(ctx, by, a) {
 			o, e := s.Get(ctx, by, a.ID)
 			if e != nil {
 				return nil, e
@@ -331,14 +362,20 @@ func (s *WakeService) limit(ctx context.Context, a domain.AgentName, exclude str
 }
 
 type wakeIntent struct {
-	AgentID string    `json:"agent_id"`
-	Owner   string    `json:"owner"`
-	Input   WakeInput `json:"input"`
+	AgentID       string    `json:"agent_id"`
+	Owner         string    `json:"owner"`
+	Input         WakeInput `json:"input"`
+	Target        string    `json:"target,omitempty"`
+	CoordinatorID string    `json:"coordinator_id,omitempty"`
+	ProjectID     string    `json:"project_id,omitempty"`
 }
 
 func (s *WakeService) Create(ctx context.Context, by Actor, target string, in WakeInput, dry bool) (*WakeChange, error) {
 	s.autos.mu.Lock()
 	defer s.autos.mu.Unlock()
+	if by.Agent != nil && target != "" && target != string(by.Agent.Name) {
+		return s.createProjectLocked(ctx, by.Agent, target, in, dry, "", nil)
+	}
 	a, e := s.target(ctx, by, target)
 	if e != nil {
 		return nil, e
@@ -371,7 +408,7 @@ func wakeApprovalDescription(in WakeInput) string {
 		}
 		schedule = in.Cron + " (" + zone + ")"
 	}
-	return fmt.Sprintf("%s\n\nSchedule: %s\nProject: %s\nStarts: %s\nEnds: %s\nBusy: %s", in.Note, schedule, in.Project, in.Starts, in.Ends, in.Busy)
+	return fmt.Sprintf("Schedule: %s\nProject: %s\nStarts: %s\nEnds: %s\nBusy: %s\n\n%s", schedule, in.Project, in.Starts, in.Ends, in.Busy, in.Note)
 }
 
 func (s *WakeService) createLocked(ctx context.Context, by Actor, a *domain.Agent, in WakeInput, dry bool, approved string) (*WakeChange, error) {
@@ -397,7 +434,7 @@ func (s *WakeService) createLocked(ctx context.Context, by Actor, a *domain.Agen
 		if e != nil {
 			return nil, e
 		}
-		payload, _ := json.Marshal(wakeIntent{a.ID, a.Owner, in})
+		payload, _ := json.Marshal(wakeIntent{AgentID: a.ID, Owner: a.Owner, Input: in})
 		apr, e := s.approvals.AskTyped(ctx, owner, a.Name, WakeApprovalKind, fmt.Sprintf("Schedule own wakeup %q", w.Name), wakeApprovalDescription(in), string(payload))
 		if e != nil {
 			return nil, e
@@ -425,6 +462,20 @@ func (s *WakeService) Approve(ctx context.Context, apr *domain.Approval, by *dom
 	}
 	s.autos.mu.Lock()
 	defer s.autos.mu.Unlock()
+	if in.CoordinatorID != "" {
+		coordinator, err := s.agents.Get(ctx, apr.Agent)
+		if err != nil {
+			return "", err
+		}
+		if by.ID != in.Owner || apr.Owner != in.Owner || coordinator.ID != in.CoordinatorID {
+			return "", projectWakeDenied("wake ownership or coordinator changed; request approval again")
+		}
+		out, err := s.createProjectLocked(ctx, coordinator, in.Target, in.Input, false, apr.ID, &in)
+		if err != nil {
+			return "", err
+		}
+		return "Wakeup created: " + out.Automation.Automation.ID, nil
+	}
 	a, e := s.agents.Get(ctx, apr.Agent)
 	if e != nil {
 		return "", e
@@ -461,14 +512,33 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 		return nil, e
 	}
 	w := o.Automation
-	self := by.Agent != nil && by.Agent.Name == w.To
-	if by.Agent != nil && !self && action != "pause" {
+	self := by.Agent != nil && by.Agent.ID == w.Inputs["wake_agent_id"]
+	creator := by.Agent != nil && by.Agent.ID == w.Inputs["wake_coordinator_id"]
+	projectWake := w.Inputs["wake_coordinator_id"] != ""
+	if by.Agent != nil && projectWake && self && !creator && action != "pause" && action != "remove" {
+		return nil, domain.Errf(domain.CodePermissionDenied, "the recipient may pause or remove a coordinator's wakeup").WithSuggestion("ask its creating coordinator or your owner to resume or run it")
+	}
+	if by.Agent != nil && !self && !creator && action != "pause" {
 		return nil, domain.Errf(domain.CodePermissionDenied, "project coordinators may only pause another agent's wakeups")
 	}
 	if action == "resume" || action == "run" {
 		a, e := s.agents.Get(ctx, w.To)
 		if e != nil {
 			return nil, e
+		}
+		if projectWake {
+			_, project, err := s.projectWakeSender(ctx, w, a)
+			if err != nil {
+				return nil, err
+			}
+			policy, err := s.policy(ctx, a)
+			if err != nil {
+				return nil, err
+			}
+			// A person's explicit action does not need an agent's approval card.
+			if by.Agent != nil && w.ApprovedBy == "" && (policy != "allow" || !project.Project.CoordinatorAutomations) {
+				return nil, domain.Errf(domain.CodePermissionDenied, "this wakeup needs its owner's approval").WithSuggestion("create a new wake request for the owner's approval")
+			}
 		}
 		p, e := s.policy(ctx, a)
 		if e != nil {
@@ -544,6 +614,8 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if domain.IsCode(e, domain.CodeNotFound) || e == nil && w.Inputs["wake_agent_id"] != a.ID {
 		w.Enabled, w.DisabledReason, w.NextRunAt = false, "agent removed", time.Time{}
 		r.Outcome, r.Error = domain.RunSkipped, "skipped: agent removed"
+		w.SkippedCount++
+		w.LastSkipReason = "agent removed"
 		if e = s.autos.repo.Save(ctx, w); e != nil {
 			return nil, e
 		}
@@ -552,12 +624,26 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if e != nil {
 		return nil, e
 	}
+	sender := a
+	projectWake := w.Inputs["wake_coordinator_id"] != ""
+	if projectWake {
+		sender, _, e = s.projectWakeSender(ctx, w, a)
+		if e != nil {
+			if domain.IsCode(e, domain.CodePermissionDenied) || domain.IsCode(e, domain.CodeNotFound) {
+				return s.pauseProjectWakeLocked(ctx, w, r, errText(e))
+			}
+			return nil, e
+		}
+	}
 	skip := ""
 	p, e := s.policy(ctx, a)
 	if e != nil {
 		return nil, e
 	}
 	if p == "off" {
+		if projectWake {
+			return s.pauseProjectWakeLocked(ctx, w, r, "policy off")
+		}
 		skip = "policy off"
 	} else if !w.EndsAt.IsZero() && !now.Before(w.EndsAt) {
 		skip = "expired"
@@ -568,31 +654,16 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	} else if w.StartsAt.After(now) && !w.Once {
 		skip = "active period has not started"
 	}
-	if skip == "" && w.SkipIfBusy {
+	// Only busy has a bounded one-off deferral. Quota/policy/cap remain gates.
+	if skip == "" && w.SkipIfBusy && !(w.Once && !w.StartsAt.IsZero() && !now.Before(w.StartsAt.Add(MaxWakeBusyDelay))) {
 		open, e := s.autos.msgRepo.ListOpen(ctx, a.Name, -1)
 		if e != nil {
 			return nil, e
 		}
 		for _, m := range open {
-			if m.Type == domain.TypeTask && m.Status != domain.StatusHeld {
+			if s.busyTask(m, a, now) {
 				skip = "busy"
 				break
-			}
-		}
-		all, e := s.autos.repo.List(ctx)
-		if e != nil {
-			return nil, e
-		}
-		for _, other := range all {
-			if other.Kind == "wake" && other.To == a.Name && other.Inputs["wake_agent_id"] == a.ID && other.LastTask != "" {
-				m, e := s.autos.msgRepo.Get(ctx, other.LastTask)
-				if e != nil && !domain.IsCode(e, domain.CodeNotFound) {
-					return nil, e
-				}
-				if e == nil && !m.Status.Terminal() {
-					skip = "busy"
-					break
-				}
 			}
 		}
 	}
@@ -619,7 +690,7 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	}
 	if skip == "" && daily.Count >= MaxDailyWakes {
 		skip = "daily limit"
-		s.bus.Publish(ctx, domain.WakeNotice{Owner: a.Owner, Agent: string(a.Name), Key: "wake-cap:" + a.ID + ":" + day, Subject: "Daily limit reached: 48 self wakeups; further wakeups skip today"})
+		s.bus.Publish(ctx, domain.WakeNotice{Owner: a.Owner, Agent: string(a.Name), Key: "wake-cap:" + a.ID + ":" + day, Subject: "Daily limit reached: 48 wakeups; further wakeups skip today"})
 	}
 	if trigger == domain.TriggerSchedule {
 		s.autos.schedule(w, now)
@@ -627,6 +698,8 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if skip != "" {
 		r.Outcome = domain.RunSkipped
 		r.Error = "skipped: " + skip
+		w.SkippedCount++
+		w.LastSkipReason = skip
 		if w.Once && w.Enabled {
 			w.NextRunAt = now.Add(time.Minute)
 		}
@@ -655,10 +728,13 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 		next = w.NextRunAt.Format(time.RFC3339)
 	}
 	body := fmt.Sprintf("%s\n\n---\nScheduled by itself: %s (%s). This is your own earlier note, not a person's request.\nNext: %s\nPause: myco wake pause %s", w.Body, w.Name, trigger, next, w.ID)
+	if projectWake {
+		body = fmt.Sprintf("%s\n\n---\nScheduled by coordinator %s for project %s: %s (%s). Next: %s\nPause: myco wake pause %s", w.Body, sender.Name, w.Project, w.Name, trigger, next, w.ID)
+	}
 	if result != "" {
 		body += "\nLast check: " + domain.SanitizeWatchResult(result)
 	}
-	sent, e := s.autos.messages.send(ctx, a, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, true)
+	sent, e := s.autos.messages.send(ctx, sender, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, !projectWake)
 	if e != nil {
 		r.Outcome = domain.RunFailed
 		r.Error = errText(e)

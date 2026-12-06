@@ -19,8 +19,11 @@ func wakeError(e error) error {
 	return e
 }
 func (c *Client) Wakes(ctx context.Context, agent string) (*api.WakeList, error) {
+	return c.WakesInProject(ctx, agent, "")
+}
+func (c *Client) WakesInProject(ctx context.Context, agent, project string) (*api.WakeList, error) {
 	var out api.WakeList
-	e := c.do(ctx, http.MethodGet, "/v1/wakes", url.Values{"agent": {agent}}, nil, &out)
+	e := c.do(ctx, http.MethodGet, "/v1/wakes", url.Values{"agent": {agent}, "project": {project}}, nil, &out)
 	return &out, wakeError(e)
 }
 func (c *Client) Wake(ctx context.Context, id string) (*api.Wake, error) {

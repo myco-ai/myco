@@ -11,6 +11,25 @@ export function hubAtLeast(version: string | undefined, want: string): boolean {
   return true;
 }
 
+/** Confirm the restarted workspace itself reports the requested version.
+ * An accepted upgrade request alone is not evidence that it has upgraded.
+ * Read failures during download/restart consume the same bounded wait.
+ */
+export async function waitForHubVersion(
+  want: string,
+  readVersion: () => Promise<string | undefined>,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<boolean> {
+  const target = want.replace(/^v/i, "");
+  if (!target) return false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    await sleep(3000);
+    const version = await readVersion().catch(() => undefined);
+    if (version && hubAtLeast(version, target)) return true;
+  }
+  return false;
+}
+
 /** Whether a hub was built after v0.19.4: a later release (v0.19.5+), or a
  *  build from a later main, which reports a version like
  *  `v0.19.4-13-g8484653` above the last release without a new tag. Features

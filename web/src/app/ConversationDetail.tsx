@@ -1959,6 +1959,31 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       setResending(null);
     }
   };
+  // All of them at once (a long list): one after another, stopping at the
+  // first that fails (the ones done stay done). Asked once on the button.
+  const [allBusy, setAllBusy] = useState(false);
+  const [allConfirm, setAllConfirm] = useState(false);
+  useEffect(() => {
+    if (!allConfirm) return;
+    const t = window.setTimeout(() => setAllConfirm(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [allConfirm]);
+  const settleAll = async (tasks: Message[]) => {
+    setStopError(null);
+    setAllBusy(true);
+    try {
+      for (const t of tasks) {
+        await appApi.dismissMessage(target.hubId, t.id);
+        setSettled((s) => new Set(s).add(t.id));
+      }
+      onRefresh?.();
+    } catch (e) {
+      setStopError(e);
+    } finally {
+      setAllBusy(false);
+      setAllConfirm(false);
+    }
+  };
   // Its profile, over this page (the head's face or name): nothing moves.
   const openProfileHere = () => window.dispatchEvent(new CustomEvent("myco-open-profile", { detail: { hubId: target.hubId, name: target.agent, stay: true } }));
 
@@ -2400,16 +2425,6 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // The newest message shown: one above it still growing in finishes at
   // once (it would read out of order).
   const newestId = visible[visible.length - 1]?.id;
-  // Your newest task sent before a message (for a supplement: whether the
-  // task it went to is the one you were on).
-  const latestTaskBefore = (m: Message): string | undefined => {
-    let best: Message | undefined;
-    for (const x of shown || []) {
-      if (x.type !== "task" || !isMe(x.from, row?.hub) || x.created_at > m.created_at) continue;
-      if (!best || x.created_at > best.created_at) best = x;
-    }
-    return best?.id;
-  };
   const renderMessage = (m: Message, showName = true) => {
       if (m.type === "progress" && m.ask && !observed) {
         // A question no run shows (its run was answered before it came):
@@ -2497,10 +2512,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // it is never an answer to nothing. Watching two nodes, its progress
       // folds under it (in your own chats it is in the run).
       const answers = taskOfAnswer.get(m.id);
-      // A supplement drawn where it was sent quotes its task only when that
-      // could be mistaken: it went to an older task than your latest one
-      // before it. Added to the one you are on, it needs no quote.
-      const quoted = answers || (m.type === "steer" && !m.answers && m.reply_to && latestTaskBefore(m) !== m.reply_to ? m.reply_to : undefined);
+      // (what you sent yourself, a supplement too, is never given a quote
+      // you did not write: it read as if you had replied to that message)
+      const quoted = answers;
       const asked = quoted ? shown?.find((x) => x.id === quoted) : undefined;
       // (an answer naming a message not loaded here quotes "an earlier one")
       const quote = !!quoted && prevShown.get(m.id) !== quoted && (!!asked || !!m.reply_to);
@@ -3050,8 +3064,19 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               const reports = [liveRun.id, ...(borrowOf.get(liveRun.id)?.ids || [])].flatMap((id) => progressOf.get(id) || []);
               // (else what it waits for: helpers it started, which may take
               // minutes with nothing said)
-              const status = currentWorkStatus(liveRun, reports, rowOf(by)?.st.agent, now, since) || runWaiting.get(liveRun.id);
-              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" />;
+              // A session that reads its own inbox and has said nothing since:
+              // back in its inbox (waiting for messages: this one may be done
+              // but not closed), or out of it (busy in its session, no word).
+              const st = rowOf(by)?.st;
+              const inSession = !!st && (st.receiving === "session" || isInbox(st.agent));
+              const waitAt = st?.inbox_wait_at ? new Date(st.inbox_wait_at).getTime() : 0;
+              const backInInbox = inSession && st?.inbox_wait === "open" && waitAt >= new Date(since).getTime();
+              const sessionLine = !inSession || !st?.inbox_wait ? undefined
+                : backInInbox ? L("回到收件箱在等新消息了：这条可能做完了还没关，可以问一句", "Back in its inbox, waiting: this one may be done but not closed; ask it")
+                  : st.inbox_wait === "closed" ? L(E`在会话里忙（${timeAgo(st.inbox_wait_at, now)}离开收件箱），还没报进度`, E`Busy in its session (left its inbox ${timeAgo(st.inbox_wait_at, now)}), no progress yet`)
+                    : undefined;
+              const status = currentWorkStatus(liveRun, reports, st?.agent, now, since) || runWaiting.get(liveRun.id) || sessionLine;
+              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" idle={backInInbox && status === sessionLine} />;
             })()}
             {working && footLive && (
               <WorkingLine key={working.task.id} name={nameOf(working.task.to)} since={working.task.created_at}
@@ -3149,6 +3174,20 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             </div>
             <ErrorText error={stopError} />
             <div className="app-modal-actions">
+              {(() => {
+                const left = elsewhere.filter((m) => !settled.has(m.id));
+                if (!canClose || left.length < 2) return null;
+                return (
+                  <button type="button" className={cn("app-btn", allConfirm && "app-btn-primary")} disabled={allBusy || !!resending} data-testid="elsewhere-all-done"
+                    style={{ marginRight: "auto" }}
+                    title={L("不回复，把这些都关掉：已经做完了，或者不用再做", "Close all of these without a reply: they are done, or no longer needed")}
+                    onClick={() => { if (allConfirm) void settleAll(left); else setAllConfirm(true); }}>
+                    {allBusy ? L("正在标记…", "Marking…")
+                      : allConfirm ? L(E`再点一次，把 ${left.length} 条都标记完成`, E`Click again to mark all ${left.length} done`)
+                        : L(E`全部标记完成（${left.length}）`, E`Mark all done (${left.length})`)}
+                  </button>
+                );
+              })()}
               <button type="button" className="app-btn" onClick={() => setElsewhereOpen(false)}>{L("好了", "Done")}</button>
             </div>
           </Modal>

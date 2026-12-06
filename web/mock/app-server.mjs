@@ -25,6 +25,27 @@ let pendingLink = process.env.MOCK_PENDING_LINK || "";
 const iso = (offsetSec = 0) => new Date(Date.now() - offsetSec * 1000).toISOString();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Next time for the UI's schedule presets, in the requested zone. This is
+// fixture data, not a full cron engine; other expressions retain a placeholder.
+function nextWakeCron(cron, tz = "UTC") {
+  const fallback = () => new Date(Date.now() + 3600e3).toISOString();
+  const f = cron.trim().split(/\s+/);
+  if (f.length !== 5 || !/^\d+$/.test(f[0]) || f[2] !== "*" || f[3] !== "*" || !/^(\*|1-5|[0-7])$/.test(f[4]) || !/^(\*|\*\/\d+|\d+)$/.test(f[1])) return fallback();
+  try {
+    const fmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const next = new Date(Date.now()); next.setSeconds(0, 0);
+    for (let i = 0; i < 8 * 24 * 60; i++) {
+      next.setMinutes(next.getMinutes() + 1);
+      const p = Object.fromEntries(fmt.formatToParts(next).map(x => [x.type, x.value]));
+      const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday), hour = +p.hour;
+      const hourOK = f[1] === "*" || (f[1].startsWith("*/") ? hour % +f[1].slice(2) === 0 : hour === +f[1]);
+      const dayOK = f[4] === "*" || (f[4] === "1-5" ? day >= 1 && day <= 5 : day === +f[4] % 7);
+      if (+p.minute === +f[0] && hourOK && dayOK) return next.toISOString();
+    }
+  } catch { /* invalid legacy zone: retain a usable fixture */ }
+  return fallback();
+}
+
 // The models a computer's Codex lists (its models cache), as runners from
 // v0.21.1 report them.
 const CODEX_MODELS = [
@@ -1300,6 +1321,14 @@ const heldForOther = makeMessage({
   status: "held", asking: "msg_grok_q", body: "给官网首页写三条 slogan 候选。",
   created_at: iso(3 * 3600), updated_at: iso(2 * 3600),
 });
+// Two more PM gave it, still open with it: with these the list is long
+// enough for 全部标记完成 ("单聊 · 在等别的 agent 回答").
+const heldOthersMore = [
+  makeMessage({ id: "msg_grok_more1", thread_id: "th_grok_more1", from: "pm-codex", to: "grok-agent-7c2e", type: "task",
+    status: "acked", body: "把 FAQ 页的问题按点击量重新排一下。", created_at: iso(5 * 3600), updated_at: iso(4 * 3600) }),
+  makeMessage({ id: "msg_grok_more2", thread_id: "th_grok_more2", from: "pm-codex", to: "grok-agent-7c2e", type: "task",
+    status: "acked", body: "检查一下下载页的三个按钮都能下对的文件。", created_at: iso(6 * 3600), updated_at: iso(5 * 3600) }),
+];
 // Tasks the UI smoke ends itself (POST /app/mock/finish {id}), when it has
 // done what it does while they run ("单聊 · 排队依次发"): a slow runner
 // cannot let the mock's own clock end them first.
@@ -1445,6 +1474,19 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
       msgs.push(makeMessage({ thread_id: threadId, from: agent, to: asker, type: "reply", status: "done", reply_to: taskId, body: "release 那边做完了。", created_at: iso(0), updated_at: iso(0) }));
       Object.assign(preview, { status: "done", updated_at: iso(0) });
     });
+    return;
+  }
+  // A session that says its piece as a message of its own, leaves the task
+  // open and goes back to waiting on its inbox: the line at the foot says
+  // so, not a playful verb (the UI smoke "单聊 · 说完回收件箱").
+  if (preview && /说完回收件箱/.test(preview.body)) {
+    const a = hub.agents.find((x) => x.name === agent);
+    later(300, () => Object.assign(preview, { status: "acked", updated_at: iso(0) }));
+    later(900, () => {
+      const msgs = hub.threads[threadId];
+      if (msgs) msgs.push(makeMessage({ thread_id: threadId, from: agent, to: asker, type: "note", status: "done", body: "思路先说一下：分三步做，第一步最关键。你看行的话我就开始。", created_at: iso(0), updated_at: iso(0) }));
+    });
+    later(1500, () => { if (a) Object.assign(a, { inbox_wait: "open", inbox_wait_at: iso(0) }); });
     return;
   }
   // Done without a word back (an agent that closes it silently): the chat
@@ -2032,8 +2074,11 @@ function agentStatus(a) {
   const atWork = working
     ? [stuck || makeMessage({ ...(a.current_id ? { id: a.current_id } : {}), thread_id: a.current_thread || "th_release", from: a.current_from || "alice", to: a.name, status: "acked", body: a.status_text || "处理中…" })]
     : [];
-  if (heldForOtherOn && a.name === heldForOther.to && heldForOther.status === "held" && !dismissed.has(heldForOther.id)) {
-    return { agent: a, state: a.online ? "pending" : "offline", queued: 0, in_progress: 0, held: 1, asking: 1, receiving: a.online ? "session" : undefined, current: [heldForOther] };
+  const heldOpen = heldForOther.status === "held" && !dismissed.has(heldForOther.id);
+  const moreOpen = heldOthersMore.filter((m) => m.status === "acked" && !dismissed.has(m.id));
+  if (heldForOtherOn && a.name === heldForOther.to && (heldOpen || moreOpen.length)) {
+    return { agent: a, state: a.online ? "pending" : "offline", queued: 0, in_progress: moreOpen.length, held: heldOpen ? 1 : 0, asking: heldOpen ? 1 : 0,
+      receiving: a.online ? "session" : undefined, current: [...(heldOpen ? [heldForOther] : []), ...moreOpen] };
   }
   const asking = askingBy.get(a.name);
   if (asking) {
@@ -2374,6 +2419,7 @@ const server = http.createServer(async (req, res) => {
     heldForOther.status = "held";
     delete heldForOther.error;
     dismissed.delete(heldForOther.id);
+    for (const m of heldOthersMore) { m.status = "acked"; delete m.error; dismissed.delete(m.id); }
     const hub = state.hubs.find((h) => h.id === "hub_studio") || state.hubs[0];
     stuckTask.status = "acked";
     delete stuckTask.error;
@@ -2627,7 +2673,7 @@ const server = http.createServer(async (req, res) => {
       Object.assign(a, { kind: "action_grant", payload: { grant_id: g.id, browser_control: requested.includes("browser.control") }, method: "", path: "",
         what: body.what || `${requested.includes("remote.desktop.control") ? "看并操作" : "看"}电脑 ${g.target_name} 的屏幕（键盘和鼠标），5 分钟` });
     }
-    if (["project_invite", "project_automation"].includes(body.kind)) Object.assign(a, {kind: body.kind, payload: body.payload || {project: "website", project_title: "官网改版", display_name: "文档助手"}, method: "", path: ""});
+    if (["project_invite", "project_automation", "wake"].includes(body.kind)) Object.assign(a, {kind: body.kind, payload: body.payload || {project: "website", project_title: "官网改版", display_name: "文档助手"}, method: "", path: ""});
     (state.approvals[hub.id] ||= []).push(a);
     return send(res, 201, a);
   }
@@ -2701,6 +2747,25 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // Persisted skip metadata as returned by an updated Hub.
+  if (parts.join("/") === "app/mock/wake-deferral" && method === "POST") {
+    const b = await readBody(req), hub = state.hubs.find(h => h.id === "hub_studio");
+    const w = (hub.wakes || []).find(w => w.id === b.id);
+    if (!w) return fail(res, 404, "not_found", "Wake not found");
+    w.skipped_count = b.count; w.last_skip_reason = b.reason;
+    if (b.created_by) w.created_by = b.created_by;
+    w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
+    return send(res, 200, { wake: w });
+  }
+
+  // A weekday wake for schedule copy and screenshots; leave unrelated fixtures intact.
+  if (parts.join("/") === "app/mock/wakes-weekdays" && method === "POST") {
+    const hub = state.hubs.find(h => h.id === "hub_studio");
+    const wake = { id: "wak_weekdays_demo", agent: "legacy-codex", name: "工作日回顾", note: "检查昨天的构建并整理要跟进的事项。", cron: "0 9 * * 1-5", tz: "Asia/Shanghai", enabled: true, busy: "skip", next_run_at: nextWakeCron("0 9 * * 1-5", "Asia/Shanghai") };
+    hub.wakes = [...(hub.wakes || []).filter(w => w.id !== wake.id), wake];
+    return send(res, 200, { wake });
+  }
+
   // /app/mock/hub-version {version} — how old the studio workspace's myco is.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "hub-version" && parts.length === 3) {
     if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
@@ -2743,6 +2808,7 @@ const server = http.createServer(async (req, res) => {
     heldForOther.status = "held";
     delete heldForOther.error;
     dismissed.delete(heldForOther.id);
+    for (const m of heldOthersMore) { m.status = "acked"; delete m.error; dismissed.delete(m.id); }
     return send(res, 200, { ok: true });
   }
 
@@ -3299,8 +3365,10 @@ const server = http.createServer(async (req, res) => {
       const name = agent.display_name || agent.name;
       const at = (ms, f) => v.timers.push(setTimeout(f, ms));
       // It speaks first, as when picking up the phone.
-      at(150, () => { v.st = "speaking"; line("assistant", "我在，有什么要我做的？"); });
-      at(450, () => { v.st = "listening"; });
+      let hello = 0;
+      at(150, () => { v.st = "speaking"; hello = line("assistant", "我在，"); });
+      // Cut off by you speaking; its words arrive after that.
+      at(450, () => { v.st = "listening"; line("assistant", "我在，有什么要我做的？", { id: hello, interrupted: true }); });
       at(600, () => line("hearing", "帮我看一下"));
       at(1100, () => line("hearing", "帮我看一下下载页的链接对不对"));
       at(1500, () => { line("user", "帮我看一下下载页的链接对不对"); v.st = "thinking"; });
@@ -3322,6 +3390,8 @@ const server = http.createServer(async (req, res) => {
       });
       let said = "";
       const a = { id: 0 };
+      // A voice line before its words (the App shows none of it).
+      at(2300, () => line("assistant", ""));
       at(2400, () => { v.st = "speaking"; a.id = line("assistant", "好，我这就去核对，"); said = "好，我这就去核对，"; });
       at(2900, () => { said += "核对完我告诉你。"; line("assistant", said, { id: a.id }); });
       at(3600, () => { v.st = "listening"; });
@@ -3329,6 +3399,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (parts[2] === "stop" && method === "POST") { stopAll(); v.on = false; v.st = "idle"; return send(res, 200, info()); }
     if (parts[2] === "mute" && method === "POST") { const b = await readBody(req); v.muted = !!b?.muted; return send(res, 200, info()); }
+    // Loudness 0..1 of the mic and of the voice, as the Mac's audio reports
+    // it: a made-up wave on the side that is active.
+    if (parts[2] === "levels" && method === "GET") {
+      if (!v.on) return send(res, 200, { available: true, in: 0, out: 0 });
+      const t = Date.now() / 1000;
+      const wave = Math.round((0.45 + 0.35 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 1.7 + 1))) * 1000) / 1000;
+      return send(res, 200, { available: true, in: v.st === "listening" && !v.muted ? wave : 0, out: v.st === "speaking" ? wave : 0 });
+    }
     if (parts[2] === "events" && method === "GET") {
       const after = Number(url.searchParams.get("after") || 0);
       // A short wait for something new, like the App's long-poll.
@@ -4252,6 +4330,7 @@ const server = http.createServer(async (req, res) => {
       let task = Object.values(hub.threads || {}).flat().find((m) => m.id === parts[4]);
       if (!task) task = [...stuckCurrent.values()].find((m) => m.id === parts[4]);
       if (!task && parts[4] === heldForOther.id) task = heldForOther;
+      if (!task) task = heldOthersMore.find((m) => m.id === parts[4]);
       if (!task) return fail(res, 404, "not_found", "没有这条消息");
       // Who sent it, or someone who manages the hub.
       if (!task.from.startsWith("@console:") && !whoami(hub)?.can_manage) {
@@ -4884,13 +4963,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts.length === 4 && method === "GET") return send(res, 200, { wakes: hub.wakes.filter(w => w.agent === agent) });
       if (parts.length === 4 && method === "POST") {
-        const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: "skip", next_run_at: b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
+        const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: "skip", next_run_at: b.cron ? nextWakeCron(b.cron, b.tz) : b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
         if (b.cmd) Object.assign(w, { next_run_at: new Date(Date.now() + b.every_sec * 1000).toISOString(), cond_mode: b.each_match ? "each" : "edge", cooldown_sec: b.cooldown_sec ?? 1800, waiting_reason: "waiting_for_runner" });
         hub.wakes.push(w); return send(res, 201, { status: "applied", wake: w });
       }
       const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");
       if (method === "DELETE") { hub.wakes = hub.wakes.filter(x => x !== w); return send(res, 200, { status: "applied" }); }
-      if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? new Date(Date.now() + (w.cmd ? w.every_sec * 1000 : 1800000)).toISOString() : undefined; if (w.cmd) w.waiting_reason = b.enabled ? "waiting_for_runner" : "paused"; }
+      if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? (w.cron ? nextWakeCron(w.cron, w.tz) : new Date(Date.now() + (w.cmd ? w.every_sec * 1000 : 1800000)).toISOString()) : undefined; if (w.cmd) w.waiting_reason = b.enabled ? "waiting_for_runner" : "paused"; }
       if (parts[5] === "run" && w.cmd) {
         w.waiting_reason = ""; w.last_check = { at: iso(0), result: "pending", matched: false }; w.next_run_at = new Date(Date.now() + w.every_sec * 1000).toISOString();
         return send(res, 200, { status: "applied", wake: w });

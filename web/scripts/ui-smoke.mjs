@@ -46,6 +46,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",impo
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./fork.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./upgrade.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 // (the hub's goal messages read as the App's cards: their parser, on its own)
@@ -2606,25 +2607,37 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, page.locator(".pg-pane.sp-pane-right").getByRole("button", { name: "关掉这一栏" }));
         await page.locator(".pg-pane.sp-pane-right").first().waitFor({ state: "detached", timeout: 5_000 });
       }
-      await clickVisible(page, page.locator(".sp-side .sp-side-add:visible, .sp-strip-face.is-add:visible"));
-      await pane.locator(".conv-compose-input").fill("检查项目的移动端排版");
-      const member = page.waitForResponse((response) => response.request().method() === "PUT" &&
-        /\/projects\/[^/]+\/members\//.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).catch(() => null);
-      const message = page.waitForResponse((response) => response.request().method() === "POST" &&
-        /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).then(async (response) => ({
-        at: performance.now(), item: await response.json(),
-      }), () => null);
-      const start = performance.now();
-      await pane.locator(".conv-compose-input").press("Enter");
-      const [receipt, membership] = await Promise.all([message, member]);
-      if (!receipt || !membership) throw new Error(`项目发送应加入成员并发送：${(await pane.innerText().catch(() => "")).slice(-500)}`);
-      const { at, item } = receipt;
-      if (!item.project) throw new Error("第一条消息应归入项目");
-      log(`    project conversation mock accepted ${Math.round(at - start)} ms (no artificial delay)`);
-      await pane.waitFor({ state: "detached", timeout: 30_000 });
-      const projectChat = page.locator(".conv-detail", { hasText: "检查项目的移动端排版" });
-      await projectChat.locator(".conv-msg").getByText("检查项目的移动端排版", { exact: true }).waitFor();
-      await clickVisible(page, projectChat.getByRole("button", { name: "关掉这一栏" }));
+      // An overview is a background snapshot, not the send receipt. Keep it
+      // at the pre-spawn state: the first task must still become a real chat.
+      const overviewBeforeSpawn = await (await page.request.get(`${r.base}/app/overview`)).json();
+      const staleOverview = route => route.fulfill({ json: overviewBeforeSpawn });
+      await page.route("**/app/overview", staleOverview);
+      try {
+        await clickVisible(page, page.locator(".sp-side .sp-side-add:visible, .sp-strip-face.is-add:visible"));
+        await pane.locator(".conv-compose-input").fill("检查项目的移动端排版");
+        const member = page.waitForResponse((response) => response.request().method() === "PUT" &&
+          /\/projects\/[^/]+\/members\//.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).catch(() => null);
+        const message = page.waitForResponse((response) => response.request().method() === "POST" &&
+          /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).then(async (response) => ({
+          at: performance.now(), item: await response.json(),
+        }), () => null);
+        const start = performance.now();
+        await pane.locator(".conv-compose-input").press("Enter");
+        const [receipt, membership] = await Promise.all([message, member]);
+        if (!receipt || !membership) throw new Error(`项目发送应加入成员并发送：${(await pane.innerText().catch(() => "")).slice(-500)}`);
+        const { at, item } = receipt;
+        if (!item.project) throw new Error("第一条消息应归入项目");
+        log(`    project conversation mock accepted ${Math.round(at - start)} ms (no artificial delay)`);
+        if (overviewBeforeSpawn.hubs.some(h => h.overview?.agents.some(st => st.agent.name === item.to))) throw new Error("新会话不应已在旧概览中");
+        // Wait for the authoritative handoff, not an animation or any draft
+        // matching the reusable pane locator (which can point at a later draft).
+        const projectChat = page.locator(".conv-detail:not([data-testid=draft-conversation])", { hasText: "检查项目的移动端排版" });
+        await projectChat.locator(".conv-msg").getByText("检查项目的移动端排版", { exact: true }).waitFor({ timeout: 5000 });
+        if (await pane.count()) throw new Error("首条消息已发送，草稿应交给真实会话");
+        await clickVisible(page, projectChat.getByRole("button", { name: "关掉这一栏" }));
+      } finally {
+        await page.unroute("**/app/overview", staleOverview);
+      }
     });
 
     await step("会话导入 · t3code", async () => {
@@ -3543,6 +3556,18 @@ async function runMatrix(browser, size, scheme) {
       const sorted = await page.evaluate((xs) => [...xs].sort((a, b) => a.localeCompare(b)), names);
       if (names.join("|") !== sorted.join("|")) throw new Error(`按名字排序不对：${names.join(" / ")}`);
       await shot(page, size, scheme, "sidebar-chats");
+      // Busy first: by the dot each shows. The green ones (at work now)
+      // lead; a ring (left open, or a question to another agent) is not busy.
+      await clickVisible(page, page.locator(".sp-nav-chat-sort"));
+      await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "在忙的在前" }));
+      await page.waitForTimeout(300);
+      const ranks = await page.evaluate(() => [...document.querySelectorAll(".sp-nav-chat-list .sp-nav-person:not(.is-pinned)")].map((el) => {
+        const d = el.querySelector(".sp-nav-busy");
+        if (!d) return el.classList.contains("is-away") ? 5 : 4;
+        return d.classList.contains("is-asking") ? 1 : d.classList.contains("is-stuck") ? 2 : d.classList.contains("is-open") ? 3 : 0;
+      }));
+      if (!ranks.includes(0)) throw new Error("模拟数据里应有正在干活（绿点）的会话");
+      if (ranks.some((r, i) => i > 0 && r < ranks[i - 1])) throw new Error(`在忙的在前：绿点应排最前，然后是等你回答、可能卡住、留着没关的，最后空闲和离线，实际 ${ranks.join(",")}`);
       await clickVisible(page, page.locator(".sp-nav-chat-sort"));
       await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "最近聊过的在前" }));
       // Pinned: on top whatever the order, with a small pin; unpinned again.
@@ -3788,8 +3813,8 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, cli);
         await clickVisible(page, draft.getByRole("menuitemradio", { name: /Codex/ }));
       }
-      // Hold only the registration read. Spawn, message send, and trace all
-      // go to the mock Hub, so the first trace must also work in the draft.
+      // Keep the overview stale. The accepted conversation must show its
+      // first trace even before background registration catches up.
       const overview = "**/app/overview**";
       const beforeSpawn = await (await fetch(`http://${HOST}:${mockPort()}/app/overview`)).json();
       const holdRegistration = async (route) => route.fulfill({ json: beforeSpawn });
@@ -3799,7 +3824,7 @@ async function runMatrix(browser, size, scheme) {
         const input = draft.locator(".conv-compose-input");
         await input.fill("启动阶段演示");
         await input.press("Enter");
-        await draft.getByTestId("run-startup").getByText("正在打开会话…", { exact: true }).waitFor({ timeout: 20_000 });
+        await phase.getByText("正在打开会话…", { exact: true }).waitFor({ timeout: 20_000 });
         await shot(page, size, scheme, "startup-phase-zh");
       } finally {
         await page.unroute(overview, holdRegistration);
@@ -3980,6 +4005,26 @@ async function runMatrix(browser, size, scheme) {
 
     // A session that reads its own inbox, off doing something else: what
     // you sent waits, and the receipt says why (not a bare 还没开始看).
+    // A session that said its piece in a message of its own and went back
+    // to its inbox, the task still open: the line at the foot says so (and
+    // stands still), not a playful verb for minutes.
+    await step("单聊 · 说完回收件箱", async () => {
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("说完回收件箱的一条");
+      await box.press("Enter");
+      await page.locator(".conv-detail .conv-msg", { hasText: "思路先说一下" }).waitFor({ timeout: 15_000 });
+      const line = page.locator(".conv-detail .work-line");
+      await page.waitForFunction(() => (document.querySelector(".conv-detail .work-line")?.textContent || "").includes("回到收件箱"), null, { timeout: 15_000 })
+        .catch(async () => { throw new Error(`会话回到收件箱后，底部应说它在等新消息、这条可能没关，实际「${compactText(await line.innerText().catch(() => ""))}」`); });
+      if (!(await line.locator(".work-sprite.is-idle").count())) throw new Error("回到收件箱等消息时，小蘑菇应站着不动");
+      await settle(page, 200);
+      await shot(page, size, scheme, "conversation-session-back-in-inbox");
+      await page.locator(".conv-detail .conv-send.is-stop").click().catch(() => undefined);
+      await noRound(page);
+    });
+
     // Marked done without a reply: not a bare message with nothing under it.
     await step("单聊 · 做完没回话", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
@@ -4128,11 +4173,11 @@ async function runMatrix(browser, size, scheme) {
       await box.press("Enter");
       await sent;
       // In time: sent after the newer task's answer, it is drawn there (at
-      // the foot, quoting the older task it adds to), not back up inside
-      // the older task's run above that answer.
+      // the foot, as you wrote it: no quote of the older task put on it),
+      // not back up inside the older task's run above that answer.
       const added = page.locator(".conv-detail .conv-msg.is-me", { hasText: "再检查旧任务的链接" }).last();
       await added.waitFor({ timeout: 10000 });
-      if (!(await added.innerText()).includes("保留任务")) throw new Error("补充给旧任务的话应引用那条旧任务");
+      if (await added.locator(".conv-quote").count()) throw new Error("补充给旧任务的话不该自动加上引用");
       const below = await page.evaluate(([a, r]) => {
         const add = [...document.querySelectorAll(".conv-detail .conv-msg.is-me")].filter((e) => e.textContent.includes(a)).pop();
         const rep = document.querySelector(`[data-msg="${r}"]`);
@@ -4602,6 +4647,8 @@ async function runMatrix(browser, size, scheme) {
       await sendFromElsewhere("hub_studio", "review-cloud", "第二件：顺便看看下载页的链接",{thread_id:firstTask.thread_id});
       const quoted=page.locator(".conv-detail .conv-quote-text", { hasText: "第一件" }).last();
       await quoted.waitFor({ timeout: 25_000 });
+      // (only answers quote: what you sent, a supplement too, never gets one)
+      if (await page.locator(".conv-detail .conv-msg.is-me .conv-quote").count()) throw new Error("自己发的消息（包括补充）不该自动加上引用");
       await noRound(page);
       // A stopped task from an earlier case may legitimately retain its
       // own trace footer. Check the new turns, after this case's question.
@@ -6352,9 +6399,9 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByLabel("名称", { exact: true }).fill("Build condition");
       await dlg.locator("textarea").fill("Review the build when it fails.");
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
-      await dlg.getByText("条件满足时把这条便条交给它；正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("条件满足时把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
       await dlg.getByRole("button", { name: "重复", exact: true }).click();
-      await dlg.getByText("到时间把这条便条交给它；正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("到时间把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
       await dlg.getByLabel("检查命令", { exact: true }).fill("printf pending");
       await dlg.getByLabel("检查间隔（分钟）", { exact: true }).fill("5");
@@ -6387,7 +6434,7 @@ async function runMatrix(browser, size, scheme) {
         await ep.locator(".wake-manager").getByRole("button", { name: "Add", exact: true }).click();
         const ed = ep.locator(".wake-dialog");
         await ed.getByRole("button", { name: "Condition", exact: true }).click();
-        await ed.getByText("Deliver this note when the condition is met; skip while busy by default.", { exact: true }).waitFor();
+        await ed.getByText("When the condition is met, send it the prompt below; skipped by default while it is busy.", { exact: true }).waitFor();
       } finally { await english.close(); await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${hourlyID}`); }
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.locator(".wake-condition").filter({ hasText: "pending" }).waitFor();
@@ -6416,14 +6463,34 @@ async function runMatrix(browser, size, scheme) {
       const add = dlg.getByRole("button", { name: "添加", exact: true });
       if (await add.isEnabled()) throw new Error("空便条不能添加唤醒");
       await dlg.getByLabel("名称", { exact: true }).fill("Review follow-up");
-      await dlg.locator("textarea").fill("Check whether the review finished and summarize the next step.");
+      // The prompt is Markdown: Enter on a list line starts the next item; Preview shows it.
+      const note = dlg.getByTestId("wake-note").locator("textarea");
+      await note.click(); await page.keyboard.type("## Review"); await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("- [ ] tests pass"); await page.keyboard.press("Enter"); await page.keyboard.type("summarize next step");
+      const typed = await note.inputValue();
+      if (typed !== "## Review\n- [ ] tests pass\n- [ ] summarize next step") throw Error(`List did not continue: ${JSON.stringify(typed)}`);
+      await dlg.getByRole("tab", { name: "预览", exact: true }).click();
+      const preview = dlg.getByTestId("wake-note-preview");
+      await preview.locator("h2", { hasText: "Review" }).waitFor();
+      if (await preview.locator("li").count() !== 2) throw Error("Markdown preview should show two to-dos");
+      await settle(page, 200); await shot(page, size, scheme, "chat-wake-dialog-preview");
+      await dlg.getByRole("tab", { name: "编辑", exact: true }).click();
       await dlg.getByRole("button", { name: "重复", exact: true }).click();
-      await dlg.getByLabel("Cron 表达式（最短 30 分钟）", { exact: true }).fill("0 9 * * 1-5");
+      await dlg.getByRole("radiogroup", { name: "多久一次", exact: true }).getByRole("radio", { name: "工作日", exact: true }).click();
+      await dlg.getByRole("combobox", { name: "几点", exact: true }).selectOption("9");
+      await dlg.getByRole("combobox", { name: "几分", exact: true }).selectOption("0");
+      await dlg.locator(".au-summary", { hasText: "工作日 09:00" }).waitFor();
+      if (await dlg.locator('input[aria-label=cron]').count() || await dlg.getByLabel("时区", { exact: true }).count()) throw Error("Wake presets must not expose cron or time-zone text fields");
+      await settle(page, 200);
       await shot(page, size, scheme, "chat-wake-dialog");
       await add.click(); await dlg.waitFor({ state: "detached" });
       await page.getByTestId("wake-open").click();
       const bar = page.locator(".wake-manager [data-testid=wake-bar]");
       await bar.getByText("Review follow-up", { exact: true }).waitFor();
+      await bar.getByText(/工作日 09:00/).waitFor();
+      const wakeId = await bar.locator("[data-wake]").getAttribute("data-wake");
+      await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id: wakeId, count: 0, reason: "", created_by: "studio-coordinator" } });
+      await bar.getByText("由 studio-coordinator 安排", { exact: true }).waitFor();
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.getByText(/已唤醒/).waitFor();
       await shot(page, size, scheme, "chat-wake-bar");
@@ -6445,6 +6512,134 @@ async function runMatrix(browser, size, scheme) {
       await page.getByTestId("wake-open").waitFor({ state: "detached" });
     });
 
+    await step("定时唤醒 · 人话排程", async () => {
+      const fixture = await page.request.post(`${r.base}/app/mock/wakes-weekdays`);
+      if (!fixture.ok()) throw Error(`weekday wake fixture: ${fixture.status()}`);
+      const ids = [(await fixture.json()).wake.id];
+      const openAdd = async () => {
+        await page.getByTestId("wake-open").click();
+        await page.locator(".wake-manager").getByRole("button", { name: "添加", exact: true }).click();
+        const dlg = page.locator(".wake-dialog"); await dlg.waitFor(); return dlg;
+      };
+      const save = async dlg => {
+        const response = page.waitForResponse(r => new URL(r.url()).pathname === "/app/hubs/hub_studio/wakes" && r.request().method() === "POST");
+        await dlg.getByRole("button", { name: "添加", exact: true }).click();
+        const r = await response, body = r.request().postDataJSON();
+        if (!r.ok()) throw Error(`wake create: ${r.status()}`);
+        ids.push((await r.json()).wake.id); await dlg.waitFor({ state: "detached" }); return body;
+      };
+      try {
+        await openMember(page, narrow, "聊天", "legacy-codex");
+        const entry = page.getByTestId("wake-open");
+        await page.waitForFunction(() => document.querySelector('[data-testid=wake-open]')?.getAttribute('aria-label')?.includes('工作日 09:00'));
+        if ((await entry.getAttribute("aria-label")).includes("0 9 * * 1-5")) throw Error("Wake tooltip still exposes preset cron");
+        // One hover card: a title attribute would add the system's tooltip beside it.
+        if (await entry.getAttribute("title") !== null) throw Error("Wake button shows two tooltips");
+        await entry.click();
+        const row = page.locator('.wake-manager .wake-row', { hasText: "工作日回顾" });
+        await row.getByText(/工作日 09:00/).waitFor();
+        await settle(page, 250); await shot(page, size, scheme, "wake-schedule-list");
+        await page.locator('.wake-manager').getByRole('button', { name: '添加', exact: true }).click();
+        let dlg = page.locator('.wake-dialog');
+        await dlg.getByLabel('名称', { exact: true }).fill('早间跟进');
+        await dlg.locator('textarea').fill('检查昨晚的构建，整理需要关注的事项。');
+        await dlg.getByRole('button', { name: '重复', exact: true }).click();
+        const schedule = dlg.getByRole('radiogroup', { name: '多久一次', exact: true });
+        if (await schedule.getByRole('radio').count() !== 4 || await dlg.locator('input[aria-label=cron]').count()) throw Error('Wakes must offer presets without custom cron');
+        await schedule.getByRole('radio', { name: '每天', exact: true }).click();
+        await dlg.getByRole('combobox', { name: '几点', exact: true }).selectOption('8');
+        await dlg.getByRole('combobox', { name: '几分', exact: true }).selectOption('30');
+        await dlg.locator('.au-summary', { hasText: '每天 08:30' }).waitFor();
+        await schedule.getByRole('radio', { name: '每周', exact: true }).click();
+        await dlg.getByRole('radiogroup', { name: '星期几' }).getByRole('radio').nth(2).click();
+        await dlg.locator('.au-summary', { hasText: /每.*08:30/ }).waitFor();
+        await schedule.getByRole('radio', { name: '每隔几小时', exact: true }).click();
+        const hours = dlg.getByRole('radiogroup', { name: '隔几小时' });
+        if ((await hours.getByRole('radio').allTextContents()).join(',') !== '1 小时,2 小时,3 小时,4 小时,6 小时,8 小时,12 小时') throw Error('Hourly choices must respect the wake interval limit');
+        await hours.getByRole('radio', { name: '12 小时', exact: true }).click();
+        await dlg.locator('.au-summary', { hasText: '每 12 小时' }).waitFor();
+        await schedule.getByRole('radio', { name: '工作日', exact: true }).click();
+        await dlg.getByRole('combobox', { name: '几点', exact: true }).selectOption('9');
+        await dlg.getByRole('combobox', { name: '几分', exact: true }).selectOption('0');
+        await dlg.locator('.au-summary', { hasText: '工作日 09:00' }).waitFor();
+        await dlg.locator('.au-summary', { hasText: /时间.*下次/ }).waitFor();
+        if (await dlg.getByLabel('时区', { exact: true }).count()) throw Error('Time zone is a summary, not a text field');
+        await settle(page, 250); await shot(page, size, scheme, 'wake-schedule-recurring');
+        const recurring = await save(dlg);
+        const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+        if (recurring.cron !== '0 9 * * 1-5' || recurring.tz !== zone) throw Error(`Wrong weekday payload: ${JSON.stringify(recurring)}`);
+
+        dlg = await openAdd();
+        await dlg.getByLabel('名称', { exact: true }).fill('复查进度'); await dlg.locator('textarea').fill('看看上一件事的进度，整理下一步。');
+        await dlg.getByRole('button', { name: '一会儿后', exact: true }).click();
+        const chips = dlg.getByRole('radiogroup', { name: '多久后唤醒' });
+        for (const name of ['15 分钟', '30 分钟', '1 小时', '2 小时', '4 小时', '明天这个时候']) {
+          const chip = chips.getByRole('radio', { name, exact: true }); await chip.click();
+          if (await chip.getAttribute('aria-checked') !== 'true' || await dlg.getByLabel('多少分钟后', { exact: true }).count()) throw Error(`Delay preset needs no number field: ${name}`);
+        }
+        await chips.getByRole('radio', { name: '30 分钟', exact: true }).click();
+        await settle(page, 250); await shot(page, size, scheme, 'wake-schedule-delay');
+        await dlg.getByRole('button', { name: '指定时间', exact: true }).click();
+        const defaultTime = await dlg.locator('input[type=datetime-local]').evaluate(el => { const d = new Date(el.value); return { valid: Number.isFinite(d.getTime()), minutes: d.getMinutes(), ahead: d.getTime() - Date.now() }; });
+        if (!defaultTime.valid || defaultTime.minutes % 5 || defaultTime.ahead < 55 * 60_000 || defaultTime.ahead > 70 * 60_000) throw Error(`Needs a useful local time default: ${JSON.stringify(defaultTime)}`);
+        await dlg.getByRole('button', { name: '一会儿后', exact: true }).click();
+        await chips.getByRole('radio', { name: '自定义', exact: true }).click();
+        await dlg.getByLabel('多少分钟后', { exact: true }).fill('37');
+        if ((await save(dlg)).in_sec !== 37 * 60) throw Error('Custom delay must reach the Hub in seconds');
+
+        dlg = await openAdd();
+        await dlg.locator('textarea').fill('明天再检查一次。');
+        await dlg.getByRole('button', { name: '一会儿后', exact: true }).click();
+        await dlg.getByRole('radio', { name: '明天这个时候', exact: true }).click();
+        const tomorrow = await save(dlg);
+        if (tomorrow.in_sec < 23 * 3600 || tomorrow.in_sec > 25 * 3600) throw Error('Tomorrow must use the local calendar day');
+        const legacy = await page.request.post(`${r.base}/app/hubs/hub_studio/wakes?agent=legacy-codex`, { data: { name: 'Legacy custom schedule', note: 'Legacy schedule', cron: '0 9 * * 1,3,5', tz: 'Asia/Shanghai' } });
+        ids.push((await legacy.json()).wake.id);
+        await page.getByTestId('wake-open').click();
+        await page.locator('.wake-manager .wake-row', { hasText: 'Legacy custom schedule' }).getByText(/cron 0 9 \* \* 1,3,5/).waitFor();
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
+      } finally {
+        await page.keyboard.press('Escape').catch(() => {});
+        for (const id of ids) await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${id}`);
+      }
+    });
+
+    await step("定时唤醒 · 推迟原因", async () => {
+      const fixture = await page.request.post(`${r.base}/app/mock/wakes-weekdays`);
+      const id = (await fixture.json()).wake.id;
+      const defer = async (reason, count) => {
+        const out = await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason, count } });
+        if (!out.ok()) throw Error(`deferral fixture failed: ${out.status()}`);
+      };
+      try {
+        await defer('busy', 3);
+        await openMember(page, narrow, '聊天', 'legacy-codex');
+        await page.getByTestId('wake-open').click();
+        const row = page.locator('.wake-manager .wake-row', { hasText: '工作日回顾' });
+        await row.getByText('等它忙完 · 已推迟 3 次', { exact: true }).waitFor();
+        await settle(page, 250); await shot(page, size, scheme, 'wake-busy-deferred');
+        for (const [reason, label] of [['quota', '等待额度恢复'], ['policy off', '策略已关闭'], ['daily limit', '达到每日唤醒上限']]) {
+          await defer(reason, 4);
+          await row.getByText(`${label} · 已推迟 4 次`, { exact: true }).waitFor();
+        }
+        // Older Hubs only have last_run.error, and no persisted counter.
+        await defer('busy', undefined);
+        await row.getByText('等它忙完 · 已推迟 1 次', { exact: true }).waitFor();
+        const delivered = page.waitForResponse(response => new URL(response.url()).pathname === `/app/hubs/hub_studio/wakes/${id}/run` && response.request().method() === 'POST');
+        await row.getByRole('button', { name: '运行', exact: true }).click();
+        const taskId = (await (await delivered).json()).run.message_id;
+        await row.getByText(/已唤醒/).waitFor();
+        if ((await row.textContent()).includes('已推迟')) throw Error('Successful delivery kept the current deferral hint');
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
+        const task = page.locator(`[data-msg="${taskId}"]`);
+        await task.getByTestId('self-wake').waitFor();
+        await task.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+      } finally {
+        await page.keyboard.press('Escape').catch(() => {});
+        await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${id}`);
+      }
+    });
+
     await step("定时唤醒 · 多条仍能聊天", async () => {
       const ids = [];
       try {
@@ -6464,6 +6659,11 @@ async function runMatrix(browser, size, scheme) {
         await entry.hover(); await page.getByRole("tooltip").waitFor(); await settle(page, 300);
         const tip = await page.locator(".wake-tooltip").boundingBox();
         if (!tip || tip.x < 0 || tip.x + tip.width > size.width) throw Error(`Wake tooltip clipped: ${JSON.stringify(tip)}`);
+        const tipText = await page.locator(".wake-tooltip").innerText();
+        if (/\b(AM|PM|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.test(tipText) || !/(今天|明天) \d\d:\d\d/.test(tipText)) throw Error(`Wake times must follow the App's language: ${tipText}`);
+        const tipBg = await page.locator(".wake-tooltip").evaluate((el) => getComputedStyle(el).backgroundColor);
+        const card = await page.evaluate(() => { const d = document.createElement("div"); d.style.background = "var(--card)"; document.querySelector(".app-shell").appendChild(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; });
+        if (tipBg !== card) throw Error(`Wake hover card should use the card colour (${card}), got ${tipBg}`);
         await shot(page, size, scheme, "chat-wake-header-tooltip");
         await entry.click();
         const list = page.locator('.wake-manager .wake-manager-list');
@@ -6484,11 +6684,30 @@ async function runMatrix(browser, size, scheme) {
         const next = (await resumed.json()).wake.next_run_at;
         await page.waitForFunction((next) => {
           const label = document.querySelector('[data-testid=wake-open]')?.getAttribute('aria-label') || '';
-          return !label.includes('已全部暂停') && label.includes(new Date(next).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+          const d = new Date(next), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          return !label.includes('已全部暂停') && new RegExp(`下次 (今天|明天|周.|\\d+月\\d+日) ${hm}`).test(label);
         }, next);
       } finally {
         for (const id of ids) await fetch(`http://${HOST}:${mockPort()}/app/hubs/hub_studio/wakes/${id}`, { method: "DELETE" });
       }
+    });
+
+    await step("定时唤醒 · 协调者审批", async () => {
+      await go(page, "官网改版", narrow);
+      const note = "核对审查结果。".repeat(120) + "最终检查点：报告剩余事项。";
+      const response = await page.request.post(`${r.base}/app/mock/superagent-ask`, { data: {
+        agent: "pm-codex", kind: "wake", what: "pm-codex schedules a wakeup for docs-claude in website",
+        reason: "Schedule: 2700s after approval", payload: { target: "docs-claude", input: { project: "website", note, in_sec: 2700 } },
+      } });
+      if (!response.ok()) throw Error("Wake approval mock failed");
+      const card = page.locator(".sp-home [data-testid=approvals] .sa-approval");
+      await card.getByText("只批准这条唤醒的便条和时间安排。任务由所列 Agent 发出，不代表你的新指令。", { exact: true }).waitFor();
+      if ((await card.innerText()).includes("便条由它发给自己")) throw Error("Coordinator wake described as self-sent");
+      await card.getByText("查看任务内容", { exact: true }).click();
+      await card.locator(".sa-approval-content", { hasText: "最终检查点：报告剩余事项。" }).waitFor();
+      await shot(page, size, scheme, "coordinator-wake-approval");
+      await card.getByRole("button", { name: "不同意", exact: true }).click();
+      await card.waitFor({ state: "hidden" });
     });
 
     await step("定时唤醒 · 宣传图", async () => {
@@ -6497,6 +6716,7 @@ async function runMatrix(browser, size, scheme) {
         const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: language === "en" ? "en-US" : "zh-CN", deviceScaleFactor: 2 });
         await preview.addInitScript(({ language, scheme }) => { localStorage.setItem("myco-lang", language); localStorage.setItem("myco-theme", scheme); }, { language, scheme });
         const ep = await preview.newPage(); watchPage(ep, size, scheme);
+        let coordinatorWake;
         try {
           await ep.goto(`${r.base}/?lang=${language}`); await ep.locator(".app-shell").waitFor();
           await openMember(ep, false, "聊天", "legacy-codex");
@@ -6507,7 +6727,19 @@ async function runMatrix(browser, size, scheme) {
           await dlg.locator("textarea").fill(language === "en" ? "Check the overnight build and summarize what needs attention." : "检查昨晚的构建结果，整理需要关注的事项。");
           await dlg.getByRole("button", { name: language === "en" ? "Recurring" : "重复", exact: true }).click();
           await shot(ep, size, scheme, `wake-material-dialog-${language}`);
-        } catch (error) { await shot(ep, size, scheme, `wake-material-error-${language}`); throw error; } finally { await preview.close(); }
+          await ep.keyboard.press("Escape"); await dlg.waitFor({ state: "detached" });
+          const fixture = await ep.request.post(`${r.base}/app/hubs/hub_studio/wakes?agent=legacy-codex`, { data: {
+            name: language === "en" ? "Review check-in in 45 minutes" : "45 分钟后跟进审查",
+            note: language === "en" ? "Check the review and report what remains." : "检查审查进度，报告剩余事项。",
+            in_sec: 2700, project: "website", created_by: "studio-coordinator",
+          } });
+          if (!fixture.ok()) throw Error("Coordinator wake fixture failed");
+          coordinatorWake = (await fixture.json()).wake.id;
+          await ep.getByTestId("wake-open").click();
+          await ep.locator(".wake-manager").getByText(language === "en" ? "Scheduled by studio-coordinator" : "由 studio-coordinator 安排", { exact: true }).waitFor();
+          await settle(ep, 350);
+          await shot(ep, size, scheme, `wake-material-coordinator-${language}`);
+        } catch (error) { await shot(ep, size, scheme, `wake-material-error-${language}`); throw error; } finally { if (coordinatorWake) await ep.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${coordinatorWake}`); await preview.close(); }
       }
     });
 
@@ -6723,6 +6955,18 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "conversation-elsewhere-dialog");
       await clickVisible(page, row.getByRole("button", { name: "停止" }));
       await row.waitFor({ state: "detached", timeout: 15_000 });
+      // Many left: all marked done at once (asked once on the button).
+      const all = page.locator("[data-testid=elsewhere-all-done]");
+      const left = await list.locator("[data-testid=elsewhere-item]").count();
+      if (left >= 2) {
+        if (!compactText(await all.innerText()).includes(`全部标记完成（${left}）`)) throw new Error(`应有「全部标记完成（${left}）」`);
+        await clickVisible(page, all);
+        if (!compactText(await all.innerText()).includes("再点一次")) throw new Error("全部标记完成应先让你再点一次确认");
+        if ((await list.locator("[data-testid=elsewhere-item]").count()) !== left) throw new Error("点第一次不该就标记");
+        await clickVisible(page, all);
+        await list.getByText("都处理完了。").waitFor({ timeout: 20_000 });
+        if (await all.count()) throw new Error("都处理完后不该再有全部标记完成");
+      } else if (await all.count()) throw new Error("只剩一条时不需要「全部标记完成」");
       await clickVisible(page, page.locator(".app-modal").getByRole("button", { name: "好了" }));
       await list.waitFor({ state: "detached", timeout: 5_000 });
       } finally {
@@ -8787,6 +9031,17 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, ed.getByRole("radiogroup", { name: "多久一次" }).getByRole("radio", { name: "每天" }));
       await ed.getByRole("combobox", { name: "几点" }).selectOption("8");
       await ed.getByRole("combobox", { name: "几分" }).selectOption("30");
+      // The shared picker must retain automation's custom cron and other
+      // mode's fields when switching back and forth.
+      const frequency = ed.getByRole("radiogroup", { name: "多久一次" });
+      await frequency.getByRole("radio", { name: "自定义", exact: true }).click();
+      await ed.getByRole("textbox", { name: "cron", exact: true }).fill("15 7 * * 1,3,5");
+      await ed.locator(".au-summary", { hasText: "cron 15 7 * * 1,3,5" }).waitFor();
+      await frequency.getByRole("radio", { name: "每天", exact: true }).click();
+      if (await ed.getByRole("combobox", { name: "几点" }).inputValue() !== "8" || await ed.getByRole("combobox", { name: "几分" }).inputValue() !== "30") throw Error("Automation preset fields were reset when switching modes");
+      await frequency.getByRole("radio", { name: "自定义", exact: true }).click();
+      if (await ed.getByRole("textbox", { name: "cron", exact: true }).inputValue() !== "15 7 * * 1,3,5") throw Error("Automation custom cron was lost");
+      await frequency.getByRole("radio", { name: "每天", exact: true }).click();
       await clickVisible(page, ed.locator(".au-kind", { hasText: "Webhook" }));
       await ed.locator(".au-summary", { hasText: "每天 08:30" }).waitFor({ timeout: 5_000 });
       await settle(page, 200);
@@ -9930,6 +10185,49 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    await step("设置 · 升级工作区超时可重试", async () => {
+      await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.16.9" } });
+      const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "zh-CN", deviceScaleFactor: Number(process.env.UI_SMOKE_SCALE) || 1 });
+      // Accelerate only the poll sleeps in this isolated page. All 100 real
+      // version reads still run; the pure regression verifies the 5 min bound.
+      await preview.addInitScript(({ scheme }) => {
+        localStorage.setItem("myco-lang", "zh"); localStorage.setItem("myco-theme", scheme);
+        const original = window.setTimeout.bind(window);
+        window.setTimeout = (fn, ms, ...args) => original(fn, ms === 3000 ? 0 : ms, ...args);
+      }, { scheme });
+      const check = await preview.newPage(); watchPage(check, size, scheme);
+      let requests = 0, release;
+      const accepted = new Promise(resolve => { release = resolve; });
+      await preview.route(/\/app\/hubs\/hub_studio\/upgrade$/, async route => {
+        requests++;
+        if (requests === 1) { await accepted; await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ from: "v0.16.9", to: "v0.17.2", via: "service" }) }); }
+        else await route.fulfill({ response: await route.fetch() });
+      });
+      try {
+        await check.goto(`${r.base}/?lang=zh`); await check.locator(".app-shell").waitFor();
+        await go(check, "设置", narrow);
+        await clickVisible(check, check.locator(".app-settings-tab", { hasText: "工作区" }).first());
+        const up = check.locator('[data-testid=hub-upgrade][data-hub-id=hub_studio]');
+        await clickVisible(check, up.getByRole("button", { name: "升级工作区", exact: true }));
+        const busy = up.getByRole("button", { name: "正在升级，等它重启…", exact: true });
+        await busy.waitFor(); if (await busy.isEnabled()) throw Error("Upgrade must stay busy while awaiting confirmation");
+        release();
+        const pending = up.getByTestId("hub-upgrade-pending"); await pending.waitFor({ timeout: 20_000 });
+        if ((await up.locator(".mu-text").innerText()).includes("已升级")) throw Error("An unconfirmed upgrade must not report success");
+        await pending.getByText(/工作区还没换上 v0.17.2/).waitFor();
+        await up.locator("code", { hasText: "sudo myco upgrade" }).waitFor();
+        const retry = up.getByRole("button", { name: "重试", exact: true });
+        if (!(await retry.isEnabled()) || requests !== 1) throw Error("Timed-out upgrades need an enabled retry button");
+        await settle(check, 300); await shot(check, size, scheme, "settings-hub-upgrade-timeout");
+        await clickVisible(check, retry);
+        await up.locator(".mu-text", { hasText: "已升级到 v0.17.2" }).waitFor({ timeout: 15_000 });
+        if (requests !== 2) throw Error("Retry must submit one new upgrade request");
+      } finally {
+        release(); await preview.close();
+        await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.19.23" } });
+      }
+    });
+
     await step("电脑 · 可能卡住的命令", async () => {
       await sidebar(page, true);
       const pc = page.locator(".sp-nav-pc", { hasText: "demo-shell" });
@@ -10519,7 +10817,8 @@ async function runMatrix(browser, size, scheme) {
     });
 
     // Voice chat with one agent, in its chat (as in ChatGPT and Claude): the
-    // round button, with nothing typed, docks a bar above the box; what it passes on
+    // round button, with nothing typed, starts it full screen, which folds
+    // into a bar above the box; what it passes on
     // is in the chat as a task marked 经语音 (the trailer hidden); mute and
     // hang up are on the bar. No voice button at the top any more.
     await step("语音 · 和一个 agent 语音聊天", async () => {
@@ -10541,8 +10840,37 @@ async function runMatrix(browser, size, scheme) {
       await settle(page, 200);
       await shot(page, size, scheme, "voice-button");
       await clickVisible(page, voiceBtn);
+      // It starts full screen over the chat, as in ChatGPT: the big matrix,
+      // the whole talk (the hello too), no empty "…" lines.
+      const full = page.locator(".conv-detail .vc-full");
+      await full.waitFor({ timeout: 10_000 });
+      await full.locator(".vc-line.is-them", { hasText: "核对完我告诉你" }).waitFor({ timeout: 10_000 });
+      await full.locator(".vc-line.is-them", { hasText: "我在，有什么要我做的" }).waitFor({ timeout: 5_000 });
+      const empties = await full.locator(".vc-line").evaluateAll((ls) => ls.filter((l) => !/[^\s.…。]/.test(l.lastElementChild?.textContent || "")).length);
+      if (empties) throw new Error(`语音里不该有只写着「…」的空行，有 ${empties} 行`);
+      // The line being said now is the big one under the matrix; the ones
+      // before it are under it, newest first.
+      await full.locator(".vc-full-now .vc-line.is-them", { hasText: "核对完我告诉你" }).waitFor({ timeout: 5_000 });
+      const before = await full.locator(".vc-full-lines .vc-full-col > *").evaluateAll((els) => els.map((e) => e.textContent || ""));
+      if (!before[0]?.includes("开始做") || !before[before.length - 1]?.includes("我在，有什么要我做的")) throw new Error(`之前的话应在下面、最新的在上，实际：${before.join(" / ")}`);
+      const sizes = await full.evaluate((el) => [".vc-full-now .vc-line", ".vc-full-lines .vc-line"].map((q) => parseFloat(getComputedStyle(el.querySelector(q)).fontSize)));
+      if (!(sizes[0] > sizes[1] + 4)) throw new Error(`正在说的这句应明显更大，实际 ${sizes.join(" / ")}px`);
+      // A line cut off shows all its words, its "…" on the same line.
+      const cut = full.locator(".vc-line.is-cut", { hasText: "我在，有什么要我做的" });
+      if (((await cut.boundingBox())?.height || 99) > 30) throw new Error("被打断那句的「…」应跟在句末，不该另起一行");
+      if (await cut.locator(":scope > :last-child .vc-decode, :scope > :last-child .app-sr-only").count()) throw new Error("说完或被打断的话应整句显示，不该停在乱码");
+      await full.locator('canvas.vc-matrix[data-state="listening"]').waitFor({ timeout: 10_000 });
+      const fullBox = await full.boundingBox(), detailBox = await page.locator(".conv-detail").first().boundingBox();
+      if (!fullBox || !detailBox || Math.abs(fullBox.width - detailBox.width) > 1 || Math.abs(fullBox.height - detailBox.height) > 1) throw new Error("全屏的语音应盖满整个会话");
+      if (((await full.locator("canvas.vc-matrix").boundingBox())?.width || 0) < 180) throw new Error("全屏时点阵应是大的");
+      await settle(page, 300);
+      await shot(page, size, scheme, "voice-full");
+      // ⤡ folds it into the bar above the box, where the talk goes on.
+      await clickVisible(page, full.getByRole("button", { name: "缩小" }));
+      await full.waitFor({ state: "detached", timeout: 5_000 });
       const call = page.locator(".conv-detail .vc-bar");
       await call.waitFor({ timeout: 10_000 });
+      await call.locator(".vc-line.is-them", { hasText: "我在，有什么要我做的" }).waitFor({ timeout: 5_000 });
       if (!compactText(await call.innerText()).includes("和 Review")) throw new Error(`语音条应写明和谁聊，实际「${compactText(await call.innerText())}」`);
       await call.locator(".vc-line.is-me", { hasText: "帮我看一下下载页的链接对不对" }).waitFor({ timeout: 10_000 });
       await call.locator(".vc-line.is-them", { hasText: "核对完我告诉你" }).waitFor({ timeout: 10_000 });
@@ -10571,6 +10899,15 @@ async function runMatrix(browser, size, scheme) {
       });
       if (Math.abs(edges.dl) > 1 || Math.abs(edges.dr) > 1) throw new Error(`语音条应和输入框左右对齐，差 ${edges.dl} / ${edges.dr}px`);
       if (new Set(edges.texts).size > 1) throw new Error(`语音条里每行说的话应从同一处开始，实际 ${edges.texts.join(" / ")}`);
+      // Its picture is a dot matrix that follows the call's state, with a
+      // readout: how long the call has run and the IN/OUT levels.
+      const matrix = call.locator("canvas.vc-matrix");
+      await call.locator('canvas.vc-matrix[data-state="listening"]').waitFor({ timeout: 10_000 });
+      const box = await matrix.boundingBox();
+      // (17×13 dots; the App's text size can scale it)
+      if (!box || box.width < 80 || Math.abs(box.width / box.height - 17 / 13) > 0.02) throw new Error(`点阵应是 17×13 点，实际 ${box && `${box.width}×${box.height}`}`);
+      if (!/^\d\d:\d\d$/.test(compactText(await call.locator(".vc-clock").innerText()))) throw new Error("语音条应有通话时长 mm:ss");
+      await call.locator(".vc-meters .vc-meter i.on").first().waitFor({ timeout: 5_000 });
       await settle(page, 300);
       await shot(page, size, scheme, "voice-chat");
       // Mute; going elsewhere does not hang up: the call is in the top bar,
@@ -10585,6 +10922,7 @@ async function runMatrix(browser, size, scheme) {
       if (!(await voiceOnNow())) throw new Error("切到别的页面不该挂断语音");
       if (!compactText(await chip.innerText()).includes("Review")) throw new Error(`顶栏的通话应写明和谁，实际「${compactText(await chip.innerText())}」`);
       await chip.getByRole("button", { name: "取消静音" }).waitFor({ timeout: 5_000 });
+      await chip.locator('canvas.vc-chip-matrix[data-state="muted"]').waitFor({ timeout: 5_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "voice-chip");
       await clickVisible(page, chip.locator(".vc-chip-main"));
@@ -10599,7 +10937,7 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "聊天", narrow);
       if (narrow) await sidebar(page, false);
       await clickVisible(page, page.locator(".sp-send.is-call"));
-      const call2 = page.locator(".conv-detail .vc-bar");
+      const call2 = page.locator(".conv-detail .vc-full");
       await call2.waitFor({ timeout: 10_000 });
       await clickVisible(page, call2.getByRole("button", { name: "挂断" }));
       await call2.waitFor({ state: "detached", timeout: 5_000 });

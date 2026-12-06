@@ -5,7 +5,7 @@ import type { Machine } from "@/api";
 import type { AgentRow } from "@/app/types";
 import { ErrorText } from "@/app/dialogs";
 import { CopyButton } from "@/app/copy";
-import { hubAtLeast } from "@/app/hubVersion";
+import { hubAtLeast, waitForHubVersion } from "@/app/hubVersion";
 import { ver } from "@/app/nodes";
 import { L, E } from "@/lib/i18n";
 
@@ -163,12 +163,14 @@ export function HubUpgrade({ hubId, version, local, manages, latest, onDone }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
+  const [pending, setPending] = useState("");
   const [error, setError] = useState<unknown>(null);
-  if (!manages || (!behind(version, latest) && !done)) return null;
+  if (!manages || (!behind(version, latest) && !done && !busy)) return null;
   const tooOld = error instanceof ApiError && error.code === "too_old";
   const go = async () => {
     setBusy(true);
     setError(null);
+    setPending("");
     try {
       if (local) {
         const r = await appApi.upgradeMyco();
@@ -176,12 +178,13 @@ export function HubUpgrade({ hubId, version, local, manages, latest, onDone }: {
       } else if (hubId) {
         const r = await appApi.upgradeHub(hubId);
         // It restarts on its own: wait for the new version to answer.
-        const want = r.to.replace(/^v/, "");
-        for (let i = 0; i < 60; i++) {
-          await new Promise((res) => window.setTimeout(res, 3000));
-          const hs = await appApi.hubs().catch(() => null);
-          const v = hs?.find((h) => h.id === hubId)?.hub_version;
-          if (v && hubAtLeast(v, want)) break;
+        const confirmed = await waitForHubVersion(r.to, async () => {
+          const hubs = await appApi.hubs();
+          return hubs.find((h) => h.id === hubId)?.hub_version;
+        });
+        if (!confirmed) {
+          setPending(L(E`已请求升级，工作区还没换上 ${ver(r.to)}。可能还在下载或重启，稍后刷新看看；一直不变就在服务器上运行：`, E`Upgrade requested, but this workspace has not switched to ${ver(r.to)} yet. It may still be downloading or restarting; refresh later. If it stays unchanged, run this on the server:`));
+          return;
         }
         setDone(L(E`已升级到 ${ver(r.to)}`, E`Upgraded to ${ver(r.to)}`));
       }
@@ -193,15 +196,16 @@ export function HubUpgrade({ hubId, version, local, manages, latest, onDone }: {
     }
   };
   return (
-    <div className="app-notice mu" data-testid="hub-upgrade">
+    <div className="app-notice mu" data-testid="hub-upgrade" data-hub-id={hubId}>
       <ArrowUpCircle />
       <div>
         <div className="mu-text">{done || L(E`工作区的 myco ${ver(version)} 不是最新（最新 ${ver(latest)}）`, E`The workspace runs myco ${ver(version)}; ${ver(latest)} is out`)}</div>
         {!done && !tooOld && (
           <>
-            <div className="mu-note">{L("升级时工作区会重启，大约半分钟连不上，消息不会丢。", "It restarts while upgrading: about half a minute away; no messages are lost.")}</div>
+            <div className="mu-note" data-testid={pending ? "hub-upgrade-pending" : undefined}>{pending || L("升级时工作区会重启，大约半分钟连不上，消息不会丢。", "It restarts while upgrading: about half a minute away; no messages are lost.")}</div>
+            {pending && <div className="app-command"><code>sudo myco upgrade</code><CopyButton value="sudo myco upgrade" /></div>}
             <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={busy} onClick={() => void go()}>
-              {busy ? <><span className="app-spinner" />{L("正在升级，等它重启…", "Upgrading; waiting for it to restart…")}</> : L("升级工作区", "Upgrade the workspace")}
+              {busy ? <><span className="app-spinner" />{L("正在升级，等它重启…", "Upgrading; waiting for it to restart…")}</> : pending ? L("重试", "Retry") : L("升级工作区", "Upgrade the workspace")}
             </button>
           </>
         )}

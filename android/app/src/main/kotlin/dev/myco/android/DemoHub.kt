@@ -160,7 +160,24 @@ class DemoHub : Hub {
 class DemoStore : ConversationStore {
     private val history = mutableMapOf<String, List<Message>>()
     private val drafts = mutableMapOf<String, String>()
+    private val draftQuestions = mutableMapOf<String, String?>()
+
+    override suspend fun draftState(key: String) =
+        DraftState(drafts[key].orEmpty(), draftQuestions[key])
+
+    override suspend fun saveDraftState(key: String, state: DraftState) {
+        drafts[key] = state.text
+        draftQuestions[key] = state.questionId
+    }
+
     private val outbox = mutableMapOf<String, List<PendingSend>>()
+    private val closedPlans = mutableMapOf<String, String>()
+
+    override suspend fun closedPlan(key: String) = closedPlans[key]
+
+    override suspend fun saveClosedPlan(key: String, id: String) {
+        closedPlans[key] = id
+    }
 
     override suspend fun messages(key: String) = history[key].orEmpty()
 
@@ -172,6 +189,7 @@ class DemoStore : ConversationStore {
 
     override suspend fun saveDraft(key: String, text: String) {
         drafts[key] = text
+        draftQuestions.remove(key)
     }
 
     override suspend fun pending(key: String) = outbox[key].orEmpty()

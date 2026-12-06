@@ -1,6 +1,7 @@
-# Agent self wakeups
+# Agent wakeups
 
-A wakeup delivers an agent's own earlier note to itself as an ordinary task.
+A wakeup delivers an earlier note as an ordinary task, scheduled by the agent
+itself, its owner, or a project coordinator.
 It grants no new permission and never impersonates the owner. Open **Wakeups**
 beside **Set a goal** in the conversation menu or slash commands. When wakeups
 exist, a clock button in the conversation header shows their count; hover to see
@@ -9,6 +10,16 @@ waiting to be checked. Click it to manage wakeups: the list shows the next and
 last run, with Run and Pause / Resume / Remove actions, and **Add** opens the
 scheduling form. The Inspector keeps the complete list. Wakeups do not take up
 space above the chat messages.
+
+The form offers common delays (15 or 30 minutes, 1 / 2 / 4 hours, or this time
+tomorrow); **Custom** reveals a minutes field. **At a time** starts with a local
+time about an hour ahead, rounded to five minutes. **Recurring** uses the same
+schedule picker as automations: daily, weekdays, a day of the week, or every
+1 / 2 / 3 / 4 / 6 / 8 / 12 hours. Its summary shows the local time zone and the
+next run; there is no cron or time-zone text field. Lists describe recognized
+schedules in words, while older custom expressions keep their cron fallback.
+Use the CLI for other expressions or zones. **Condition** is the last tab and
+is intended for agents or people familiar with commands.
 
 ```sh
 myco wake add --in 45m --note "Check whether the review finished"
@@ -23,8 +34,8 @@ myco wake remove wak_example
 Use cron or an absolute time with a zone, or a relative delay. An optional
 `--project` makes the wake visible to that project's coordinators, who may pause
 it. Personal wakes stay private. Wakes bind to the immutable agent identity;
-registering the same name after removal does not inherit its old notes. An agent may only create for itself; its owner
-or a Hub administrator can use the API's `?agent=` parameter to create for it.
+registering the same name after removal does not inherit its old notes. An agent may create for itself, or for an eligible member of a project it coordinates.
+Its owner or a Hub administrator can use `--agent` (the API's `?agent=` parameter) to create for it.
 
 In agent settings, **May schedule its own wakeups** defaults to **Allow**.
 **Ask each time** requests approval for each new wake created by the agent;
@@ -37,22 +48,82 @@ day across the agent's wakes. The daily counter survives restarts and deletion
 of wakes. Dispatch reserves a slot first, so a failed dispatch can conservatively
 consume a slot. When capped the owner receives one notice for the day.
 
-The default busy policy skips while a task or an earlier undelivered wake is
-open. `--busy queue` permits queuing explicitly. A known exhausted account quota
-skips delivery; unknown quota does not claim exhaustion. Skips and failures are
-recorded in automation run history; the last result is shown on the wake. A busy
-one-off is retried no sooner than a minute later. Recurring schedules advance
-from the current time rather than replaying every missed slot.
+The default busy policy defers only while a task has recent activity. It uses
+`Message.LastActive` (recipient activity or its last state transition) and the
+same live/stale window as the App's unfinished-task indicator: 5 minutes for a
+runner, 30 minutes for an inbox session (10 minutes if overview configuration is
+unavailable). Held tasks and tasks waiting for an answer do not count. A queued
+task counts only if it was created within that window; changing an old queued
+task does not make it busy again. An old, unclosed acked task cannot block wakes
+forever. `--busy queue` bypasses this busy check explicitly.
+
+A one-off delayed by busy retries once per minute. Starting 30 minutes after its
+original scheduled time it queues normally even if the agent is still working;
+the original deadline survives retries and Hub restarts. This bypass applies
+only to busy: known exhausted quota, owner policy Off, and the daily cap still
+prevent delivery. Unknown quota does not claim exhaustion. Recurring schedules
+skip that occurrence and advance from the current time, without replaying
+missed slots.
+
+Each wake persists `skipped_count` (skipped attempts since this counter was
+introduced) and `last_skip_reason`. Existing records start at zero on upgrade;
+their older run history remains available.
+The App shows **Waiting until idle · Deferred N times**, or the quota, policy,
+or daily-limit reason. Run history retains the time and outcome; successful
+delivery removes the current deferral hint while keeping the historical count.
 
 Wakes share the Hub's automation scheduler and storage but do not appear among
-owner automations. They are sent with the agent as both sender and recipient,
+owner automations. Self wakeups are sent with the agent as both sender and recipient,
 marked **Scheduled by itself** with a clock. Existing automations and clients
 retain their behavior. New CLI calls to older Hubs return structured
-`unsupported` errors. Upgrade the Hub to enable this feature.
+`unsupported` errors. Upgrade the Hub to enable this feature and this activity-aware busy fix. Wakeups
+use the existing `task` type, not a new message type; older Codex and Claude
+runners handle them through their ordinary inbox/ACK/reply path. Older Apps
+ignore the new optional deferral fields and keep showing their last-run result.
 
 For waiting inside an existing task use `message hold --until` or a bounded
 `watch`; for sustained goal-directed work use goals. Wakes must not replace
 replies or form a polling loop.
+
+## Coordinator follow-ups
+
+As a project coordinator, schedule a check-in for work you handed out:
+
+```sh
+myco wake add --agent reviewer --project release --in 45m --note "Check the review and report what remains"
+myco wake add --agent reviewer --project release --at 2030-01-02T09:00:00+08:00 --note "Review the release checklist"
+myco wake list --project release
+```
+
+`--cron` also works. Use `myco automation create --project` for standing recurring
+work. A coordinator wake arrives as a task **from the coordinator**, within the
+project, so replies return to the coordinator. Its footer names the coordinator
+and project; the App wake list also shows **Scheduled by <coordinator>**.
+
+The project must be active, its owner active, and the target an ordinary agent
+member owned by that project owner. With coordinator scheduling enabled in
+project settings and the target's policy **Allow**, creation applies immediately.
+Otherwise the project owner receives one approval card for the exact target,
+project, coordinator, note and schedule. Pending creates no wake; a relative
+delay starts after approval. **Off** refuses the request. Approval rechecks
+membership, identities, ownership, policy, schedule and limits. A coordinator
+cannot schedule `--cmd` conditions for another agent: commands require the
+agent itself or its owner.
+
+The creating coordinator may pause, resume, run or remove its wakes; resume and
+run recheck the project permission and policy, requiring the original approval
+or current Allow plus coordinator scheduling enabled. Other project coordinators
+may only pause. The recipient may pause or remove a coordinator wake. Owner and
+administrator controls remain available. Their explicit Resume / Run needs no
+separate approval card; Off policy and the frozen project scope still apply.
+
+Before every delivery the Hub rechecks the frozen identities, active project
+and owner, coordinator role, target membership and ownership, and Off policy.
+Lost scope skips delivery, records `last_skip_reason`, and pauses the wake.
+Coordinator wakes share the recipient's busy, quota, 10-enabled and 48-per-day
+limits with its self wakeups. Ordinary sender visibility and allow-from rules
+still apply. Upgrade the Hub for cross-agent scheduling; older Hubs with self
+wakeups return a structured permission error for these requests.
 
 ## Standing command conditions
 

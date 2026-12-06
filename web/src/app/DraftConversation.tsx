@@ -181,10 +181,13 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
 
   const delivered = useRef<string>();
   useLayoutEffect(() => {
-    if (!job?.done || !job.message || delivered.current === job.message.id || !rows.some((r) => r.hub.id === hubId && r.st.agent.name === job.agent)) return;
+    // The send receipt already identifies the conversation. An overview is
+    // only a background snapshot and may not include the new agent yet.
+    // Waiting for it here strands an accepted, running task in the draft.
+    if (!job?.done || !job.message || delivered.current === job.message.id) return;
     delivered.current = job.message.id;
     onCreated(job.message);
-  }, [job, hubId, rows, onCreated]);
+  }, [job, onCreated]);
 
   const send = async () => {
     if (!canSend || currentNewConversation(key)?.busy || (!machine && !made)) return;

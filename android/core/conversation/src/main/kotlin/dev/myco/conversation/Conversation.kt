@@ -15,6 +15,7 @@ private fun timestamp(value: String): Long = runCatching {
 
 enum class ComposerAction {
     Send,
+    Answer,
     Steer,
     Stop,
 }
@@ -45,14 +46,35 @@ data class ConversationState(
     val hubStaleTasks: Set<String> = emptySet(),
     val overviewAtMs: Long = 0,
     val failure: String? = null,
+    val closedPlan: String? = null,
+    val agentStatus: AgentStatus? = null,
+    val answeringQuestion: String? = null,
 )
 
 /**
  * The same task/held/answered rules as iOS ConversationBuilder. Pure and independently testable.
  */
 object ConversationRules {
+    fun askingTask(me: String, messages: List<Message>): Message? {
+        val waiting = waiting(messages).map { it.id }.toSet()
+        val answered =
+            messages.filter { it.type in setOf("reply", "event") }.mapNotNull { it.replyTo }.toSet()
+        return messages
+            .filter {
+                it.from == me &&
+                    it.isOpen &&
+                    !it.e2e &&
+                    !it.asking.isNullOrBlank() &&
+                    it.id !in waiting &&
+                    it.id !in answered
+            }
+            .maxByOrNull { timestamp(it.createdAt) }
+    }
+
     fun hubSaysStale(task: Message, state: ConversationState, nowMs: Long): Boolean =
-        !state.stale && state.overviewAtMs > 0 && nowMs - state.overviewAtMs <= 20_000 &&
+        !state.stale &&
+            state.overviewAtMs > 0 &&
+            nowMs - state.overviewAtMs <= 20_000 &&
             task.id in state.hubStaleTasks
 
     /** A task is only possibly stuck after the last successful Hub read. */
@@ -60,12 +82,14 @@ object ConversationRules {
         if (task.status != "acked" || state.stale || state.observedAtMs == 0L) return false
         if (hubSaysStale(task, state, nowMs)) return true
         if (paused(state.traces[task.id].orEmpty())) return false
-        val last = maxOf(
-            timestamp(task.activeAt ?: task.updatedAt),
-            state.messages.filter { it.type == "progress" && it.replyTo == task.id }
-                .maxOfOrNull { timestamp(it.createdAt) } ?: 0L,
-            state.traces[task.id].orEmpty().maxOfOrNull { timestamp(it.at) } ?: 0L,
-        )
+        val last =
+            maxOf(
+                timestamp(task.activeAt ?: task.updatedAt),
+                state.messages
+                    .filter { it.type == "progress" && it.replyTo == task.id }
+                    .maxOfOrNull { timestamp(it.createdAt) } ?: 0L,
+                state.traces[task.id].orEmpty().maxOfOrNull { timestamp(it.at) } ?: 0L,
+            )
         return last > 0 && minOf(nowMs, state.observedAtMs + 20_000) - last >= 20 * 60_000
     }
 
@@ -102,6 +126,7 @@ object ConversationRules {
     }
 
     fun action(me: String, state: ConversationState): ComposerAction {
+        if (askingTask(me, state.messages) != null) return ComposerAction.Answer
         if (openTask(me, state.messages, state.traces) == null) return ComposerAction.Send
         return if (state.draft.isNotBlank() || state.files.isNotEmpty()) ComposerAction.Steer
         else ComposerAction.Stop
@@ -149,7 +174,8 @@ class ConversationController(
     suspend fun restore() {
         if (restored) return
         val cached = recover(emptyList<Message>()) { store.messages(key) }
-        val draft = recover("") { store.draft(key) }
+        val draft = recover(DraftState()) { store.draftState(key) }
+        val closed = recover<String?>(null) { store.closedPlan(key) }
         val pending =
             recover(emptyList<PendingSend>()) { store.pending(key) }
                 .map {
@@ -162,9 +188,11 @@ class ConversationController(
         mutable.update {
             it.copy(
                 messages = cached,
-                draft = if (!edited) draft else it.draft,
+                draft = if (!edited) draft.text else it.draft,
+                answeringQuestion = if (!edited) draft.questionId else it.answeringQuestion,
                 outgoing = pending,
                 loaded = cached.isNotEmpty(),
+                closedPlan = closed,
                 stale = cached.isNotEmpty(),
             )
         }
@@ -173,11 +201,48 @@ class ConversationController(
 
     fun setDraft(value: String) {
         edited = true
-        mutable.update { it.copy(draft = value) }
+        mutable.update {
+            it.copy(
+                draft = value,
+                answeringQuestion =
+                    when {
+                        value.isBlank() -> null
+                        it.draft.isBlank() -> ConversationRules.askingTask(me, it.messages)?.asking
+                        else -> it.answeringQuestion
+                    },
+            )
+        }
         draftSave?.cancel()
+        val saved = DraftState(value, mutable.value.answeringQuestion)
         draftSave = scope.launch {
             delay(250)
-            recover(Unit) { store.saveDraft(key, value) }
+            recover(Unit) { store.saveDraftState(key, saved) }
+        }
+    }
+
+    fun chooseAnswer(questionId: String, number: String): Boolean {
+        val state = mutable.value
+        val question = ChatQuestions.current(me, state.messages) ?: return false
+        if (
+            state.sending ||
+                state.draft.isNotBlank() ||
+                question.update.id != questionId ||
+                question.choices.none { it.first == number }
+        )
+            return false
+        setDraft(number)
+        return true
+    }
+
+    suspend fun closePlan(id: String) {
+        if (ChatPlans.latest(mutable.value, me)?.id != id) return
+        try {
+            store.saveClosedPlan(key, id)
+            mutable.update { it.copy(closedPlan = id) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            mutable.update { it.copy(failure = "Could not save the closed plan. Try again.") }
         }
     }
 
@@ -208,9 +273,10 @@ class ConversationController(
         overviewJob?.cancel()
         overviewJob = null
         lastOverviewAttemptMs = 0L
-        val draft = mutable.value.draft
+        val snapshot = mutable.value
+        val draft = DraftState(snapshot.draft, snapshot.answeringQuestion)
         draftSave?.cancel()
-        scope.launch(NonCancellable) { recover(Unit) { store.saveDraft(key, draft) } }
+        scope.launch(NonCancellable) { recover(Unit) { store.saveDraftState(key, draft) } }
     }
 
     private suspend fun <T> recover(default: T, operation: suspend () -> T): T =
@@ -271,10 +337,16 @@ class ConversationController(
     private suspend fun loadOverview() {
         try {
             val overview = hub.overview()
+            val agentStatus = overview.agents.firstOrNull { it.agent.name == agent }
             mutable.update {
                 it.copy(
-                    hubStaleTasks = overview.agents.firstOrNull { row -> row.agent.name == agent }
-                        ?.staleTasks.orEmpty().toSet(),
+                    agentStatus = agentStatus,
+                    hubStaleTasks =
+                        overview.agents
+                            .firstOrNull { row -> row.agent.name == agent }
+                            ?.staleTasks
+                            .orEmpty()
+                            .toSet(),
                     overviewAtMs = System.currentTimeMillis(),
                 )
             }
@@ -374,13 +446,32 @@ class ConversationController(
         }
     }
 
-    suspend fun submit(queue: Boolean = false) {
+    suspend fun submit(queue: Boolean = false, stop: Boolean = false) {
+        if (queue && stop) return
         if (!actionLock.tryLock()) return
         try {
             val current = mutable.value
-            val action = ConversationRules.action(me, current)
-            val open = ConversationRules.openTask(me, current.messages, current.traces)
+            val action = if (stop) ComposerAction.Stop else ConversationRules.action(me, current)
+            val open =
+                if (action == ComposerAction.Answer)
+                    ConversationRules.askingTask(me, current.messages)
+                else ConversationRules.openTask(me, current.messages, current.traces)
+            if (
+                action != ComposerAction.Stop &&
+                    current.answeringQuestion != null &&
+                    current.answeringQuestion != open?.asking
+            ) {
+                mutable.update {
+                    it.copy(
+                        failure =
+                            "The question changed. Your draft is still here; clear it and review the new question before replying."
+                    )
+                }
+                return
+            }
+            if (queue && action == ComposerAction.Answer) return
             if (action == ComposerAction.Stop && !queue) {
+                if (open == null) return
                 mutable.update { it.copy(sending = true) }
                 hub.stop(requireNotNull(open).id)
                 refresh()
@@ -390,12 +481,19 @@ class ConversationController(
             val body = current.draft.trim()
             val files = current.files.mapNotNull { it.file }
             if (body.isEmpty() && files.isEmpty()) return
-            val local = Outgoing(UUID.randomUUID().toString(), body, files)
+            val local =
+                Outgoing(
+                    UUID.randomUUID().toString(),
+                    body,
+                    files,
+                    questionId = if (action == ComposerAction.Answer) open?.asking else null,
+                )
             // Persist before sending: an interrupted process must not lose the person's words.
             mutable.update {
                 it.copy(
                     sending = true,
                     draft = "",
+                    answeringQuestion = null,
                     files = emptyList(),
                     outgoing = it.outgoing + local,
                     failure = null,
@@ -404,8 +502,13 @@ class ConversationController(
             draftSave?.cancel()
             try {
                 persistPending()
-                recover(Unit) { store.saveDraft(key, mutable.value.draft) }
-                if (action == ComposerAction.Steer && !queue) {
+                recover(Unit) {
+                    store.saveDraftState(
+                        key,
+                        DraftState(mutable.value.draft, mutable.value.answeringQuestion),
+                    )
+                }
+                if (action in setOf(ComposerAction.Steer, ComposerAction.Answer) && !queue) {
                     hub.steer(requireNotNull(open).id, body, files.map { it.id })
                     // Retain the local bubble until an authoritative read finishes.
                     refresh()
@@ -428,7 +531,7 @@ class ConversationController(
                     merge(listOf(sent))
                 }
                 if (
-                    action != ComposerAction.Steer ||
+                    action !in setOf(ComposerAction.Steer, ComposerAction.Answer) ||
                         queue ||
                         mutable.value.messages.any {
                             it.from == me &&
@@ -472,12 +575,24 @@ class ConversationController(
         mutable.update {
             it.copy(
                 draft = item.body,
+                answeringQuestion = item.questionId,
                 files = item.files.map { f -> PendingFile(f.id, f.name, f, false) },
-                outgoing = it.outgoing.filterNot { o -> o.id == id },
             )
         }
-        setDraft(item.body)
-        scope.launch { recover(Unit) { persistPending() } }
+        edited = true
+        draftSave?.cancel()
+        draftSave = scope.launch {
+            try {
+                // Keep the durable outbox until the recovered draft is safely stored.
+                store.saveDraftState(key, DraftState(item.body, item.questionId))
+                mutable.update { it.copy(outgoing = it.outgoing.filterNot { o -> o.id == id }) }
+                persistPending()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutable.update { it.copy(failure = words(e)) }
+            }
+        }
     }
 
     suspend fun attach(name: String, type: String, bytes: ByteArray) {

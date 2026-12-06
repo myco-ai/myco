@@ -179,6 +179,7 @@ After a session gets a task with `myco inbox pull`, it runs `myco message ack --
     - Mark done: closes the task without a reply;
     - Nudge: sends it a follow-up asking how the task is going.
   - On the agent's side: `myco inbox pull` lists the tasks it acked that are not yet closed (`open`), reminding it to reply or `done`.
+  - A common cause is an agent answering with `myco message send` to the task's sender instead of `myco message reply --id <task id>`: the send is a new message and the task stays open. `myco message send` now prints a `hint` naming the open task when its recipient gave you one you have not closed, and the skill says to answer tasks only with `reply`.
   - On the runner's side: when a result cannot be sent back to the Hub, it keeps the result and tries again every 2 minutes, instead of only logging it.
 - The "Receives" row in the App's node details shows which way is in use (`agents[].receiving` in `/v1/overview`, `session` or `runner`; `session_in_use` means it was in use recently). For a session, `inbox_wait` says whether it has `inbox wait` open right now (`open`: a message reaches it at once; `closed`, with `inbox_wait_at`: it is doing something else and reads its inbox when it waits again); a task of yours it has not opened says so in the chat. These states live only in the Hub's memory; after a Hub restart, the next pull or wait sets them up again.
 

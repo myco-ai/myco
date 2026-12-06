@@ -356,6 +356,7 @@ function automationRequestSummary(input: Record<string, unknown>): string {
 }
 function automationRequestContent(a: Approval): string {
   const input = a.payload?.input as Record<string, unknown> | undefined;
+  if (a.kind === "wake" && typeof input?.note === "string") return input.note;
   return typeof input?.body === "string" ? input.body : input?.inputs ? JSON.stringify(input.inputs, null, 2) : "";
 }
 
@@ -428,10 +429,10 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
           <ShieldQuestion className="sa-approval-icon" />
           <div className="sa-approval-text">
             <div className="sa-approval-what">{L(E`${who} 想：`, E`${who} wants to: `)}{invitationWhat(a, s?.grants)}</div>
-            {a.kind === "wake" && <div className="sa-approval-why">{L("仅批准这条定时唤醒。便条由它发给自己，不代表你的新指令。", "Approve this wakeup only. The note is sent by the agent to itself, not as a new instruction from you.")}</div>}
+            {a.kind === "wake" && <div className="sa-approval-why">{L("只批准这条唤醒的便条和时间安排。任务由所列 Agent 发出，不代表你的新指令。", "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.")}</div>}
             {a.kind === "project_automation" && <div className="sa-approval-why">{L("仅批准这一次变更，不会打开项目的长期权限。任务归项目主人所有。", "Approve this change only; ongoing coordinator access stays unchanged. The task belongs to the project owner.")}</div>}
             {a.kind === "project_automation" && !!a.payload?.input && <div className="sa-approval-why">{automationRequestSummary(a.payload.input as Record<string, unknown>)}</div>}
-            {a.kind === "project_automation" && automationRequestContent(a) && <details className="sa-approval-why"><summary>{L("查看任务内容", "Review task content")}</summary><pre className="sa-approval-content">{automationRequestContent(a)}</pre></details>}
+            {(a.kind === "project_automation" || a.kind === "wake") && automationRequestContent(a) && <details className="sa-approval-why"><summary>{L("查看任务内容", "Review task content")}</summary><pre className="sa-approval-content">{automationRequestContent(a)}</pre></details>}
             {a.kind === "project_invite" && <div className="sa-approval-why">{L("仅这一次邀请：链接 24 小时有效，只能用一次。新 agent 归项目主人所有，只作为普通会话加入。", "This invitation only: the link lasts 24 hours and works once. The new agent belongs to the project owner and joins as an ordinary conversation.")}</div>}
             {control && <div className="sa-approval-why">
               {grant && grant.target.resource?.kind !== "agent" && (

@@ -4,35 +4,75 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.8
+## v0.24.12
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Manage conversation wakeups from the header ` (13450ecc)
-- Hub: ` Avoid replaying SQLite column migrations for fresh databases ` (86658288)
-- App, CLI: ` Use readable wake intervals and condition-specific dialog copy ` (a01b2a59)
-- App, CLI, Hub: ` Add standing command conditions to agent self wakeups ` (0d95bfb6)
-- App: ` Keep wake lists compact and isolate UI smoke fixtures ` (b42bb5f0)
-- App, CLI, Hub: ` Add self wakeups with schedules, owner policy and conversation controls ` (59d4c91a)
-- Hub: ` Preflight workflow project recipients before saving and starting ` (316741df)
-- Hub: ` Restrict project task recipients to project members ` (15cac7c4)
-- App, Hub: ` Choose dictation recognition explicitly and separate its key ` (5d8a2d32)
-- App: ` Use streaming speech recognition for Mac dictation ` (b58e88de)
+- App: ` Wakeups: theme hover card, times in the App's language, Markdown prompt editor ` (e3474376)
+- Android: ` Refine Android creation recovery and native validation ` (6f9dc5f8)
+- Android: ` Create Android conversations and projects with durable partial-result recovery ` (ec1b6b19)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Manage conversation wakeups from the header ` (13450ecc)
-- Hub：` Avoid replaying SQLite column migrations for fresh databases ` (86658288)
-- 桌面应用、命令行：` Use readable wake intervals and condition-specific dialog copy ` (a01b2a59)
-- 桌面应用、命令行、Hub：` Add standing command conditions to agent self wakeups ` (0d95bfb6)
-- 桌面应用：` Keep wake lists compact and isolate UI smoke fixtures ` (b42bb5f0)
-- 桌面应用、命令行、Hub：` Add self wakeups with schedules, owner policy and conversation controls ` (59d4c91a)
-- Hub：` Preflight workflow project recipients before saving and starting ` (316741df)
-- Hub：` Restrict project task recipients to project members ` (15cac7c4)
-- 桌面应用、Hub：` Choose dictation recognition explicitly and separate its key ` (5d8a2d32)
-- 桌面应用：` Use streaming speech recognition for Mac dictation ` (b58e88de)
+- 桌面应用：` Wakeups: theme hover card, times in the App's language, Markdown prompt editor ` (e3474376)
+- 安卓客户端：` Refine Android creation recovery and native validation ` (6f9dc5f8)
+- 安卓客户端：` Create Android conversations and projects with durable partial-result recovery ` (ec1b6b19)
 
-https://github.com/myco-ai/myco/compare/8dbecb98f24b31b05acb0fa70693b3079767096a...13450eccfa17dcfef6fd022ef8e035b1ea5a0d7d
+https://github.com/myco-ai/myco/compare/140e2f4c2d2e6c56cd90eb77e7005174cd2dbc94...d902816c70a1526a16cc7e1ef8fb0a72845f77f7
+
+## v0.24.11
+
+
+- App: for an open task in a session that reads its own inbox, the working line can show whether the session is back waiting for messages or has left the inbox without reporting progress, when the Hub provides that state.
+- App: “Busy first” orders unpinned conversations by their displayed status: working, needing your decision, possibly stuck, left open, idle, then offline.
+
+**中文**
+
+- 桌面应用：对于自行读取收件箱的会话中尚未关闭的任务，若 Hub 提供相应状态，聊天底部可显示它已回到收件箱等待消息，或离开收件箱后尚未报告进展。
+- 桌面应用：“在忙的在前”按未置顶会话显示的状态排序：正在处理、等你决定、可能卡住、任务未收尾、空闲，最后是不在线。
+
+## v0.24.10
+
+
+- App: a supplement sent to an older task no longer gains a reply quote you did not write. Answers can still quote the task they address when other messages intervene.
+- Android: answers to an agent’s question target the task that asked it, even when another task is newer. The menu still offers Stop current task when work is open.
+- App: when at least two tasks from elsewhere remain open, you can mark them all done from their dialog. A second click confirms the action; tasks close without replies, one at a time, stopping if one fails.
+
+**中文**
+
+- 桌面应用：补充较早任务时，不再擅自给你的消息加上回复引用。若中间隔着其他消息，回答仍可引用对应任务。
+- Android：回答 Agent 的问题时会发给提出问题的任务，即使另有更新的任务；有未结束的任务时，菜单仍提供“停止当前任务”。
+- 桌面应用：别处交来的未完成任务至少有两条时，可在列表中全部标记完成。再次点击确认后，任务会逐条不回复地关闭；遇到失败即停止。
+
+## v0.24.9
+
+
+- Hub: wakeups set to skip while the agent is busy now consider recent task activity. A one-time wakeup can pass the busy check 30 minutes after its scheduled time; policy, quota and daily limits still apply.
+- App: when upgrading another workspace, success appears only after that workspace reports the requested version. If it remains unconfirmed, the App shows a pending message with refresh, retry and server-command guidance.
+
+**中文**
+
+- Hub：设置为忙时跳过的唤醒现在依据任务的近期活动判断 Agent 是否忙碌。一次性唤醒到预定时间 30 分钟后可越过忙碌检查；策略、额度和每日上限仍然生效。
+- 桌面应用：升级其他工作区时，只有该工作区回报达到目标版本后才显示成功。若仍未确认，应用会提示等待，并提供刷新、重试和服务器命令指引。
+
+## v0.24.8
+
+
+- App: manage an agent’s wakeups from its conversation header. The compact list shows schedules and recent results, with controls to pause, resume, run or remove a wakeup.
+- App, CLI and Hub: an agent or its owner can schedule a note to that agent for a later time or a recurring schedule. The owner can allow, require approval for, or turn off agent-created wakeups; delivery may be skipped while the agent is busy or its quota blocks work.
+- Hub: project workflows check fixed agent and computer recipients against project membership before saving or starting. A retry checks the steps it will restart, including the original recipients of explicitly resumed steps.
+- Hub: new tasks in a project, including tasks that inherit a thread’s project, require an agent recipient who belongs to that project. Reassignment follows the same rule; an authorized project computer spawn remains available.
+- App: choose System or Doubao for dictation on this Mac. System remains the default. Doubao recognition can use a separate key, falling back to the Doubao speech-synthesis key only when no recognition key is saved; speech synthesis does not use the recognition key.
+- App: with Doubao dictation selected on Mac, microphone audio is sent for streaming recognition and recognized text appears in the composer. If a key is missing or recognition cannot start, the app reports the problem and uses system recognition for that attempt.
+
+**中文**
+
+- 桌面应用：可从 Agent 的会话顶部管理定时唤醒。紧凑列表显示计划时间和最近结果，并可暂停、继续、运行或移除唤醒。
+- 桌面应用、命令行与 Hub：Agent 或其所有者可设置在指定时间或按重复计划发送给该 Agent 自己的便条。所有者可允许、要求逐次批准或关闭 Agent 自建唤醒；Agent 正忙或额度阻止执行时，发送可能被跳过。
+- Hub：项目工作流在保存或启动前，会检查固定指定的 Agent 和电脑收件人是否属于项目。重试时检查本次要重启的步骤，包括显式恢复步骤原先确定的收件人。
+- Hub：项目中的新任务，包括从会话线程继承项目的任务，要求 Agent 收件人属于该项目。改派同样遵守此规则；获授权的项目电脑派生任务仍可使用。
+- 桌面应用：可为这台 Mac 的语音输入选择“系统”或“豆包”，默认仍为系统识别。豆包识别可单独保存密钥；未保存识别密钥时才使用豆包语音合成密钥，语音合成不会使用识别密钥。
+- 桌面应用：在 Mac 上选择豆包语音输入后，麦克风音频会用于流式识别，识别出的文字显示在输入框中。缺少密钥或识别无法启动时，应用会提示原因，并在本次输入中改用系统识别。
 
 ## v0.24.7
 

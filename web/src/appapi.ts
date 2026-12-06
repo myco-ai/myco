@@ -1454,6 +1454,9 @@ export const appApi = {
   voiceStop: () => request<VoiceInfo>("POST", "app/voice/stop", {}),
   voiceMute: (muted: boolean) => request<VoiceInfo>("POST", "app/voice/mute", { muted }),
   voiceEvents: (after: number) => request<VoiceEvents>("GET", `app/voice/events?after=${after}`),
+  /** How loud you (in) and the voice (out) are now, 0..1; available false
+   *  when this App cannot say (then the call picture moves by state). */
+  voiceLevels: () => request<{ available: boolean; in: number; out: number }>("GET", "app/voice/levels"),
   /** Notices shown on this computer (the desktop app; `available` false in a browser). */
   notices: () => request<NoticeState>("GET", "app/notices"),
   /** What is on screen: the window in front, the conversation in it. Coming to one marks its notices read. */

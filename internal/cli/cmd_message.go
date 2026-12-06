@@ -76,12 +76,16 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 			}
 			wait := e.in.Duration("wait")
 			if wait <= 0 || res.Message.Type != "task" {
-				return e.p.Print(res, func(w io.Writer) {
+				out := sendResult{SendResponse: res, Hint: answerHint(openTasksOf(e.in.Ctx, c, nil), res.Message.To)}
+				return e.p.Print(out, func(w io.Writer) {
 					to := res.Message.To
 					if res.ViaAlias != "" {
 						to = fmt.Sprintf("%s (via alias %s)", to, res.ViaAlias)
 					}
 					fmt.Fprintf(w, "sent %s to %s (thread %s)\n", res.Message.ID, to, res.Message.ThreadID)
+					if out.Hint != "" {
+						fmt.Fprintln(w, out.Hint)
+					}
 				})
 			}
 			fmt.Fprintf(e.in.Stderr, "waiting up to %s for reply to %s...\n", wait, res.Message.ID)
@@ -786,6 +790,30 @@ func openTasksOf(ctx context.Context, c *client.Client, msgs []api.Message) []op
 		}
 	}
 	return out
+}
+
+// sendResult is what message send prints: the hub's answer, and a hint
+// when the message looks like the answer to a task still open.
+type sendResult struct {
+	*api.SendResponse
+	Hint string `json:"hint,omitempty"`
+}
+
+// answerHint: sent to whoever gave you a task you acked and never closed,
+// a message is not the answer to that task. The task stays open and its
+// sender's app keeps showing you at work; the answer is a reply to it.
+func answerHint(open []openTask, to string) string {
+	var ids []string
+	for _, t := range open {
+		if t.From == to {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("note: %s gave you %s, still open. A send does not close a task, and its sender keeps seeing you at work: "+
+		"if this answers it, use myco message reply --id <task id> instead (myco message fail if you cannot do it).", to, strings.Join(ids, ", "))
 }
 
 // openHint asks the agent to close what it left open.

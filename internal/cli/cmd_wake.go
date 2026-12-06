@@ -69,6 +69,9 @@ func printWakeText(out io.Writer, v any) {
 		if x.EndsAt != nil {
 			fmt.Fprintf(out, "Ends: %s\n", x.EndsAt.Format(time.RFC3339))
 		}
+		if x.CreatedBy != "" && x.CreatedBy != x.Agent {
+			fmt.Fprintf(out, "Created by: %s\n", x.CreatedBy)
+		}
 		if x.Project != "" {
 			fmt.Fprintf(out, "Project: %s\n", x.Project)
 		}
@@ -98,10 +101,10 @@ func printWakeText(out io.Writer, v any) {
 	}
 }
 func wakeCommands() *Command {
-	root := &Command{Name: "wake", Summary: "Schedule your own self-contained note for later", Long: "Wake tasks are sent from you to yourself, never on behalf of your owner. Use hold or watch for a bounded wait within the current task."}
+	root := &Command{Name: "wake", Summary: "Schedule a self-contained note for later", Long: "Wake tasks are sent from you to yourself, or from a project coordinator to a member with project-owner permission. Use hold or watch for a bounded wait within the current task."}
 	admin := Flag{Name: "admin-token-file", Kind: String, Help: "Owner/admin token file (people only)"}
-	agent := Flag{Name: "agent", Kind: String, Help: "Target/filter agent (people only; agents create for themselves)"}
-	root.Add(&Command{Name: "add", Summary: "Schedule a self wakeup (cron, at, in, or command condition)", Mutating: true, Flags: []Flag{admin, agent,
+	agent := Flag{Name: "agent", Kind: String, Help: "Target/filter agent (coordinators need --project to target a member)"}
+	root.Add(&Command{Name: "add", Summary: "Schedule a wakeup (cron, at, in, or own command condition)", Mutating: true, Flags: []Flag{admin, agent,
 		{Name: "cmd", Kind: String, Help: "Standing shell condition (full-access local runner only)"},
 		{Name: "every", Kind: Duration, Help: "Condition check interval (at least 1m)"},
 		{Name: "match", Kind: String, Help: "RE2 match on command output (default: exit 0)"},
@@ -156,12 +159,12 @@ func wakeCommands() *Command {
 		v, err := c.AddWake(e.in.Ctx, e.in.String("agent"), in, e.in.Bool("dry-run"))
 		return wakePrint(e, v, err)
 	})})
-	root.Add(&Command{Name: "list", Summary: "List your visible wakeups", Flags: []Flag{admin, agent}, Run: handler(func(e *env) error {
+	root.Add(&Command{Name: "list", Summary: "List your visible wakeups", Flags: []Flag{admin, agent, {Name: "project", Kind: String, Help: "Filter by project"}}, Run: handler(func(e *env) error {
 		c, err := e.watchClient()
 		if err != nil {
 			return err
 		}
-		v, err := c.Wakes(e.in.Ctx, e.in.String("agent"))
+		v, err := c.WakesInProject(e.in.Ctx, e.in.String("agent"), e.in.String("project"))
 		return wakePrint(e, v, err)
 	})})
 	for _, a := range []string{"show", "pause", "resume", "remove", "run"} {

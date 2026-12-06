@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
 	"github.com/myco-ai/myco/internal/cli"
+	"github.com/myco-ai/myco/internal/infra/sqlite"
 	"github.com/myco-ai/myco/internal/testutil"
 )
 
@@ -174,6 +176,42 @@ func TestAgentForkRetireWorktreeEndToEnd(t *testing.T) {
 	if err = os.WriteFile(dirty, []byte("uncommitted work\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	db, err := sqlite.Open(h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	messages := sqlite.NewMessageRepo(db)
+	// A cleanup error is stored before the machine runner replies to its task. Hold
+	// that final RPC so this ordering is exercised even on a quiet machine.
+	cleanupFailed := make(chan struct{}, 1)
+	finishCleanup := make(chan struct{})
+	delayCleanup := func(r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reply") {
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/messages/"), "/reply")
+			task, err := messages.Get(r.Context(), id)
+			if err != nil || !strings.Contains(task.Body, batch.Forks[0].ID) || !strings.Contains(task.Body, "myco-retire") {
+				return
+			}
+			select {
+			case cleanupFailed <- struct{}{}:
+			default:
+			}
+			select {
+			case <-finishCleanup:
+			case <-r.Context().Done():
+			}
+		}
+	}
+	h.rewrite.Store(&delayCleanup)
+	defer h.rewrite.Store(nil)
+	defer func() {
+		select {
+		case <-finishCleanup:
+		default:
+			close(finishCleanup)
+		}
+	}()
 	code, _, retireErr := lead.run(c, "agent", "retire", "--name", batch.Forks[0].Name, "--timeout", "10s")
 	if code == 0 || !strings.Contains(retireErr, "retire_failed") {
 		t.Fatalf("dirty cleanup did not fail clearly: %d %s", code, retireErr)
@@ -183,6 +221,38 @@ func TestAgentForkRetireWorktreeEndToEnd(t *testing.T) {
 	}
 	if _, err = h.admin().GetAgent(c, batch.Forks[0].Name); err != nil {
 		t.Fatal("failed cleanup deleted identity", err)
+	}
+	select {
+	case <-cleanupFailed:
+	case <-c.Done():
+		t.Fatal("cleanup runner never reached its result acknowledgement")
+	}
+	failedFork, err := h.admin().AgentFork(c, batch.Forks[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := messages.Get(c, failedFork.RetireMessageID)
+	if err != nil || pending.Status == "failed" || pending.Status == "done" {
+		t.Fatalf("cleanup error must precede task completion: %+v %v", pending, err)
+	}
+	close(finishCleanup)
+	// startHub serves HTTP without the production ForkService.Run scheduler.
+	// A retry before the previous task ends deliberately waits for that
+	// scheduler's next tick. Wait for the real terminal acknowledgement, not
+	// just the earlier error field, before testing a fresh dispatch here.
+	for {
+		pending, err = messages.Get(c, failedFork.RetireMessageID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pending.Status == "done" {
+			break
+		}
+		select {
+		case <-c.Done():
+			t.Fatal("cleanup task did not finish")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	if err = os.Remove(dirty); err != nil {
 		t.Fatal(err)

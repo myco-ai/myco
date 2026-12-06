@@ -9,6 +9,7 @@ package main
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
 #include <stdlib.h>
+#include <math.h>
 
 // A voice call's microphone and speaker. One audio engine does both, with
 // the system's voice processing on (echo cancellation, noise suppression,
@@ -38,6 +39,29 @@ static BOOL vActivityEnabled, vVoiceActive;
 static double vHotSeconds, vQuietSeconds;
 // Words to listen for (names, terms) during this call.
 static NSArray<NSString *> *vHints;
+// How loud the microphone and the speaker are (root mean square of the
+// latest buffer) and when each was measured: the App's call picture moves
+// with them (mycoVoiceLevels). Written on audio threads, read from Go: a
+// stale or torn float only makes one frame of the picture a little off.
+static volatile float vInRMS, vOutRMS;
+static volatile double vInAt, vOutAt;
+
+static float vRMS(AVAudioPCMBuffer *b) {
+	if (!b.floatChannelData || !b.frameLength) return 0;
+	const float *x = b.floatChannelData[0];
+	NSUInteger stride = b.format.isInterleaved ? b.format.channelCount : 1;
+	double p = 0;
+	for (AVAudioFrameCount i = 0; i < b.frameLength; i++) { double v = x[i * stride]; p += v * v; }
+	return (float)sqrt(p / b.frameLength);
+}
+
+// The levels now; one not measured in the last 0.25 s (nothing playing,
+// the call over) is 0.
+static void mycoVoiceLevels(float *in, float *out) {
+	double now = [NSDate timeIntervalSinceReferenceDate];
+	*in = (vOn && now - vInAt < 0.25) ? vInRMS : 0;
+	*out = (vOn && now - vOutAt < 0.25) ? vOutRMS : 0;
+}
 
 // The words to listen for (names, terms), newline-separated from Go, as
 // the recognizer's contextual strings; nil for none. (Retained.)
@@ -93,6 +117,7 @@ static void vTeardown(void) {
 	if (vEngine) {
 		[vEngine stop];
 		[[vEngine inputNode] removeTapOnBus:0];
+		if (vPlayer) [vPlayer removeTapOnBus:0];
 	}
 	@synchronized(vLock) {
 		vActivityEnabled = NO;
@@ -145,6 +170,8 @@ static void vStartOnMain(NSString *loc) {
 		int activity = -1;
 		@synchronized(vLock) {
 			AVAudioPCMBuffer *heard = out ? out : buffer;
+			vInRMS = vRMS(heard);
+			vInAt = [NSDate timeIntervalSinceReferenceDate];
 			if (vActivityEnabled && heard.floatChannelData && heard.frameLength) {
 				const float *samples = heard.floatChannelData[0];
 				NSUInteger stride = heard.format.isInterleaved ? heard.format.channelCount : 1;
@@ -172,6 +199,11 @@ static void vStartOnMain(NSString *loc) {
 	[vEngine attachNode:vPlayer];
 	vPlayFormat = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:24000 channels:1 interleaved:NO];
 	[vEngine connect:vPlayer to:[vEngine mainMixerNode] format:vPlayFormat];
+	// What the voice plays, as it plays: its level for the call picture.
+	[vPlayer installTapOnBus:0 bufferSize:1024 format:vPlayFormat block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
+		vOutRMS = vRMS(buffer);
+		vOutAt = [NSDate timeIntervalSinceReferenceDate];
+	}];
 	vOn = YES;
 	[vEngine prepare];
 	if (![vEngine startAndReturnError:&err]) { vTeardown(); mycoVoiceEnded("microphone"); return; }
@@ -254,6 +286,9 @@ type macVoice struct {
 
 var theVoice = &macVoice{}
 
+// The call picture moves with the Mac's levels.
+var _ console.VoiceLevels = (*macVoice)(nil)
+
 func init() { voiceAudio = theVoice }
 
 func (m *macVoice) Start(lang string, ev console.VoiceEvents) error {
@@ -281,6 +316,13 @@ func (m *macVoice) Play(pcm []byte, rate int) {
 }
 
 func (m *macVoice) Flush() { C.mycoVoiceFlush() }
+
+// Levels is how loud the microphone and the speaker are now (console.VoiceLevels).
+func (m *macVoice) Levels() (in, out float64) {
+	var i, o C.float
+	C.mycoVoiceLevels(&i, &o)
+	return float64(i), float64(o)
+}
 
 func (m *macVoice) Stop() {
 	m.mu.Lock()

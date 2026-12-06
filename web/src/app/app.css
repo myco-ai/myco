@@ -8122,31 +8122,41 @@ body.is-resizing {
 }
 
 /* VoiceBar: a voice chat with the agent, docked above the box of its chat.
-   A breathing dot for the state, the last lines of the talk, mute and hang
-   up. */
+   On the left its picture, a small dot matrix (VoiceMatrix) that moves with
+   the sound; on the right a readout line in monospace (state, time, IN/OUT
+   levels), the last lines of the talk, mute and hang up. Sci-fi by its
+   lines and motion, not by glow: light only in the status LED's 4px. */
 .vc-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   margin-bottom: 8px;
-  padding: 8px 10px 8px 12px;
+  padding: 10px 10px 10px 12px;
   border-radius: 12px;
   background: var(--card);
   box-shadow: 0 0 0 1px var(--line);
 }
-.vc-bar-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.vc-bar-state { font-size: 13px; font-weight: 500; color: var(--fg); flex: none; }
+.vc-matrix { flex: none; display: block; margin-top: 3px; color: var(--fg); }
+.vc-bar-main { flex: 1; min-width: 0; }
+.vc-bar-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.vc-bar-state, .vc-clock, .vc-meters { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+.vc-bar-state { flex: none; font-size: 11.5px; font-weight: 500; color: var(--fg); }
+.vc-clock { flex: none; font-size: 11px; color: var(--muted); }
 .vc-bar-who { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vc-dot { position: relative; width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--accent); }
-.vc-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); opacity: 0; }
-.vc-dot.is-idle { background: var(--faint); }
-.vc-dot.is-listening { animation: vc-breathe 2.6s ease-in-out infinite; }
-.vc-dot.is-thinking { animation: vc-breathe 1s ease-in-out infinite; filter: saturate(0.6); }
-.vc-dot.is-speaking { animation: vc-talk 0.42s ease-in-out infinite alternate; }
-.vc-dot.is-speaking::after { animation: vc-ripple 1.4s ease-out infinite; }
-.vc-dot.is-muted { background: var(--faint); animation: none; }
-@keyframes vc-breathe { 0%, 100% { transform: scale(0.8); opacity: 0.75; } 50% { transform: scale(1.05); opacity: 1; } }
-@keyframes vc-talk { from { transform: scale(0.85); } to { transform: scale(1.15); } }
-@keyframes vc-ripple { from { transform: scale(0.7); opacity: 0.8; } to { transform: scale(1.5); opacity: 0; } }
+.vc-led { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--faint); margin-right: -4px; }
+.vc-led.is-listening { background: var(--accent); box-shadow: 0 0 5px var(--accent); }
+.vc-led.is-speaking { background: var(--fg); box-shadow: 0 0 4px color-mix(in srgb, var(--fg) 60%, transparent); }
+.vc-led.is-thinking { background: var(--muted); animation: vc-blink 0.9s steps(2, jump-none) infinite; }
+.vc-led.is-connecting { animation: vc-blink 0.6s steps(2, jump-none) infinite; }
+@keyframes vc-blink { 50% { opacity: 0.25; } }
+.vc-meters { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--muted); }
+.vc-meter { display: inline-flex; gap: 1.5px; margin-right: 4px; }
+.vc-meter i { width: 2.5px; height: 8px; border-radius: 1px; background: var(--line-2); }
+.vc-meter i.on { background: var(--fg-2); }
+.vc-decode { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--accent); }
+.vc-caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: vc-blink 1s steps(2, jump-none) infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .vc-dot, .vc-dot::after { animation: none !important; }
+  .vc-led, .vc-caret { animation: none !important; }
 }
 .vc-bar-btn {
   display: inline-flex;
@@ -8165,7 +8175,38 @@ body.is-resizing {
 .vc-bar-btn.is-on { background: var(--fg); color: var(--card); }
 .vc-bar-btn:disabled { opacity: 0.5; cursor: default; }
 .vc-bar-btn.vc-hangup { background: var(--red); color: #fff; }
-.vc-bar-lines { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.vc-bar-lines { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; max-height: 118px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* Full screen (where a call starts, as in ChatGPT): over the chat, the big
+   matrix fading out at its edges (no frame), its readout, then the whole talk and
+   the controls. The top's ⤡ (or Esc) folds it into the bar. */
+.conv-detail:has(> .vc-full) { position: relative; }
+.vc-full { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg); animation: vc-full-in 0.18s ease-out; }
+@keyframes vc-full-in { from { opacity: 0; transform: scale(0.985); } }
+.vc-full-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--pane-head-h, 52px); padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); }
+.vc-full-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-full-who .pa { flex: none; }
+.vc-full-stage { flex: none; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: clamp(20px, 6vh, 56px) 16px 18px; }
+.vc-full-matrix { margin: 0; max-width: calc(100% - 8px); height: auto !important; }
+.vc-full-readout { display: flex; align-items: center; gap: 10px; }
+/* The line being said now: big, right under the readout, at most five
+   lines tall, following its own end (scroll up within it to read back). */
+.vc-full-now { flex: none; max-height: calc(20px * 1.55 * 5 + 8px); overflow-y: auto; padding: 4px 16px; overscroll-behavior: contain; scrollbar-width: none; }
+.vc-full-now::-webkit-scrollbar { display: none; }
+.vc-full-now .vc-line { grid-template-columns: 34px minmax(0, 1fr); font-size: 20px; line-height: 1.55; }
+.vc-full-now .vc-line-who { font-size: 12px; }
+.vc-full-now .vc-line-who.is-face { padding-top: 5px; }
+/* What was said before it: under it, newest first, smaller and fading
+   out downwards. */
+.vc-full-lines { flex: 1; min-height: 0; overflow-y: auto; margin-top: 10px; padding: 12px 16px; border-top: 1px solid var(--line); overscroll-behavior: contain; -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent); }
+.vc-full-lines .vc-line { color: var(--fg-2); }
+.vc-full-col { display: flex; flex-direction: column; gap: 6px; max-width: 620px; margin: 0 auto; }
+.vc-full .vc-line { font-size: 14px; line-height: 1.6; }
+.vc-full-now .vc-line { font-size: 20px; }
+.vc-full .vc-hint { text-align: center; font-size: 14px; }
+.vc-full-controls { flex: none; display: flex; justify-content: center; gap: 24px; padding: 14px 16px 24px; }
+.vc-bar-btn.is-big { width: 52px; height: 52px; }
+.vc-bar-btn.is-big svg { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: reduce) { .vc-full { animation: none; } }
 .vc-bar-lines:empty { display: none; }
 .vc-hint { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
 /* Who said it in a column of its own, so what was said starts in one place
@@ -8178,7 +8219,7 @@ body.is-resizing {
 .vc-line-who.is-face { display: flex; align-self: start; padding-top: 2px; }
 .vc-line-who.is-face .pa { flex: none; }
 .vc-line.is-hearing, .vc-line.is-cut { color: var(--muted); }
-.vc-line.is-cut::after { content: " …"; }
+.vc-line.is-cut > :last-child::after { content: " …"; }
 /* A line whose names were corrected: a small tag; a click shows it as heard. */
 .vc-fixed { margin-left: 6px; padding: 0 5px; border-radius: 6px; font-size: 10.5px; line-height: 16px; color: var(--muted); background: var(--hover); white-space: nowrap; vertical-align: 1px; }
 .vc-fixed.is-off { background: transparent; text-decoration: underline; }
@@ -8867,7 +8908,7 @@ body.is-resizing {
 }
 .vc-chip-main:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .vc-chip-main:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.vc-chip .vc-dot { width: 8px; height: 8px; }
+.vc-chip-matrix { flex: none; display: block; color: var(--fg); }
 .vc-chip-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; }
 .vc-chip-state { flex: none; font-size: 12px; color: var(--muted); }
 .vc-chip .vc-bar-btn { width: 24px; height: 24px; }
@@ -11291,8 +11332,17 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .wake-head-button { position: relative; gap: 4px; width: auto; font-size: 12px; }
 .wake-head-button .wake-warning { width: 5px; height: 5px; background: var(--amber); position: absolute; top: 5px; right: 2px; }
 /* Anchor to the button so App text-size zoom does not scale portal coordinates twice. */
-.wake-head-button .wake-tooltip { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 70; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 6px 10px; border-radius: 6px; background: var(--fg); color: var(--bg); box-shadow: var(--pop-shadow); font-size: 12px; font-weight: 400; text-align: left; white-space: normal; pointer-events: none; }
-.wake-head-button:hover .wake-tooltip, .wake-head-button:focus-visible .wake-tooltip { display: block; }
+/* The header clock's hover card: a popover in the theme's own card colours. */
+.wake-head-button .wake-tooltip { display: flex; flex-direction: column; gap: 6px; position: absolute; top: calc(100% + 6px); right: 0; z-index: 70; width: max-content; min-width: 200px; max-width: min(300px, calc(100vw - 32px)); padding: 10px 12px; border-radius: 10px; background: var(--card); color: var(--fg); box-shadow: var(--pop-shadow); font-size: 12px; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; pointer-events: none; opacity: 0; visibility: hidden; transform: translateY(-2px); transition: opacity 0.12s ease, transform 0.12s ease, visibility 0s linear 0.12s; }
+.wake-head-button:hover .wake-tooltip, .wake-head-button:focus-visible .wake-tooltip { opacity: 1; visibility: visible; transform: none; transition-delay: 0.25s, 0.25s, 0s; }
+.wake-tip-head { color: var(--muted); font-size: 11px; }
+.wake-tip-row { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.wake-tip-row.is-off { opacity: 0.6; }
+.wake-tip-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wake-tip-meta { color: var(--fg-2); font-size: 11.5px; }
+.wake-tip-more, .wake-tip-foot { color: var(--muted); font-size: 11px; }
+.wake-tip-foot { padding-top: 6px; border-top: 0.5px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { .wake-head-button .wake-tooltip { transition: none; transform: none; } }
 .wake-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
 .wake-icon { flex: none; color: var(--muted); }
 .wake-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
@@ -11301,4 +11351,15 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .wake-policy { padding: 10px 12px; }
 .wake-row .app-btn, .wake-row .app-icon { flex: none; }
 .wake-dialog .app-field { margin-top: 12px; }
+.app-modal.wake-dialog { width: min(600px, calc(100vw - 32px)); max-width: none; }
+.wake-when { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.wake-soon { margin: 6px 0 0; }
+/* MarkdownField: a box to write Markdown in and its preview. */
+.md-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.md-field-head .app-field-label { margin: 0; }
+.md-field-input { display: block; width: 100%; resize: vertical; min-height: 120px; max-height: 50vh; font: inherit; font-size: 13px; line-height: 1.55; tab-size: 2; }
+.md-field-preview { min-height: 120px; max-height: 50vh; overflow-y: auto; padding: 8px 10px; border-radius: 7px; background: var(--pill); font-size: 13px; }
+.md-field-preview .app-empty-note { margin: 0; }
+.md-field-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; color: var(--muted); font-size: 11px; }
+.md-field-foot .is-bad { color: var(--red); }
 .wake-condition code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: inherit; }

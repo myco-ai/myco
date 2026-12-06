@@ -18,8 +18,8 @@ import (
 	"time"
 )
 
-// The first connection still answers HTTP/2 pings, but its application stops
-// responding. Existing clients must recover without cancelling another stream.
+// The first HTTP/2 connection stops answering application requests. Existing
+// clients must recover without cancelling another stream on that connection.
 func TestNoResponseTimeoutsReplaceStuckHTTP2Connection(t *testing.T) {
 	oldBound := plainBound
 	plainBound = 3 * time.Second
@@ -66,7 +66,11 @@ func TestNoResponseTimeoutsReplaceStuckHTTP2Connection(t *testing.T) {
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
 	tr := newRecoveringTransport(func() *http.Transport {
-		base := newTransport(20*time.Millisecond, 20*time.Millisecond)
+		// Exercise request-bound recovery independently of PING recovery. A
+		// short PING timeout can discard the first connection on a slow
+		// scheduler and let the old pool answer via a new, healthy connection.
+		// TestDeadHTTP2ConnectionIsNoticedByPing covers the PING path.
+		base := newTransport(0, 0)
 		base.Proxy = nil
 		base.TLSClientConfig = &tls.Config{RootCAs: pool}
 		return base
@@ -83,7 +87,7 @@ func TestNoResponseTimeoutsReplaceStuckHTTP2Connection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if protocol.Load() != 2 {
-		t.Skipf("HTTP/2 unavailable (HTTP/%d)", protocol.Load())
+		t.Fatalf("the test needs HTTP/2, got HTTP/%d", protocol.Load())
 	}
 	inflight := make(chan error, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -121,11 +125,14 @@ func TestNoResponseTimeoutsReplaceStuckHTTP2Connection(t *testing.T) {
 	if tr.current != old || len(tr.timeouts) != 0 {
 		t.Fatal("caller/body timeout counted")
 	}
+	if got := connections.Load(); got != 1 {
+		t.Fatalf("fixture replaced its initial connection before pool recovery: %d connections", got)
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		_, err := c.Health(context.Background())
 		e, ok := AsError(err)
 		if !ok || e.Code != CodeUnavailable || !e.Retryable {
-			t.Fatalf("bounded call: %v", err)
+			t.Fatalf("bounded call: %v (connections=%d, pool_replaced=%t)", err, connections.Load(), tr.current != old)
 		}
 		if attempt == 0 && tr.current != old {
 			t.Fatal("one timeout rotated the pool")
