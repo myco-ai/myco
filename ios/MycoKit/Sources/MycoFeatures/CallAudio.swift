@@ -15,13 +15,18 @@ import MycoCore
 @MainActor
 public final class AppleVoiceAudio: VoiceAudio {
     private var line: CallLine?
+    private let meter = LevelMeter()
 
     public init() {}
+
+    public var levels: VoiceLevels {
+        line == nil ? .unknown : meter.levels
+    }
 
     public func start(language: AppLanguage) -> AsyncThrowingStream<VoiceAudioEvent, Error> {
         line?.close(nil)
         let (stream, continuation) = AsyncThrowingStream<VoiceAudioEvent, Error>.makeStream()
-        let line = CallLine(locale: Locale(identifier: language == .zh ? "zh-CN" : "en-US"), continuation: continuation)
+        let line = CallLine(locale: Locale(identifier: language == .zh ? "zh-CN" : "en-US"), continuation: continuation, meter: meter)
         self.line = line
         // Nobody listens any more: let go of the microphone.
         continuation.onTermination = { _ in line.close(nil) }
@@ -54,6 +59,7 @@ private final class CallLine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "myco.voice")
     private let locale: Locale
     private let continuation: AsyncThrowingStream<VoiceAudioEvent, Error>.Continuation
+    private let meter: LevelMeter
 
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
@@ -105,9 +111,10 @@ private final class CallLine: @unchecked Sendable {
         return "\(error.domain) \(error.code)"
     }
 
-    init(locale: Locale, continuation: AsyncThrowingStream<VoiceAudioEvent, Error>.Continuation) {
+    init(locale: Locale, continuation: AsyncThrowingStream<VoiceAudioEvent, Error>.Continuation, meter: LevelMeter) {
         self.locale = locale
         self.continuation = continuation
+        self.meter = meter
     }
 
     /// Asks for what it needs (the first time, the system asks the
@@ -230,6 +237,7 @@ private final class CallLine: @unchecked Sendable {
         // nothing in that, so it gets the first channel alone.
         heardFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: format.sampleRate, channels: 1, interleaved: false)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            self.meter.heard(buffer)
             self.feed(buffer)
         }
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
@@ -457,6 +465,7 @@ private final class CallLine: @unchecked Sendable {
                     out[index] = Float(sample) / 32768
                 }
             }
+            self.meter.queued(out, count: count, rate: Self.playRate)
             let generation = self.generation
             self.pending += 1
             player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { _ in
@@ -475,6 +484,7 @@ private final class CallLine: @unchecked Sendable {
         queue.async {
             self.generation += 1
             self.pending = 0
+            self.meter.flushed()
             guard let player = self.player, self.engine?.isRunning == true else { return }
             player.stop()
             player.play()
@@ -489,6 +499,7 @@ private final class CallLine: @unchecked Sendable {
         observers = []
         generation += 1
         pending = 0
+        meter.flushed()
         player?.stop()
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
@@ -552,5 +563,84 @@ public enum VoiceProbe {
             withUnsafeBytes(of: sample.littleEndian) { data.append(contentsOf: $0) }
         }
         return data
+    }
+}
+
+/// How loud the microphone and the voice are, for the call's picture:
+/// written on the audio's threads, read on the main one (a lock between).
+/// The voice's loudness is worked out as it is queued, a value every
+/// 20 ms, and read back at the moment it plays.
+final class LevelMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var input = 0.0
+    private var inputAt = 0.0
+    private var output: [Double] = []
+    private var outputFrom = 0.0
+    private static let step = 0.02
+
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// What the microphone just heard (its first channel).
+    func heard(_ buffer: AVAudioPCMBuffer) {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+        let stride = buffer.format.isInterleaved ? Int(buffer.format.channelCount) : 1
+        var sum: Float = 0
+        let count = Int(buffer.frameLength)
+        for frame in 0..<count {
+            let value = samples[frame * stride]
+            sum += value * value
+        }
+        let level = VoiceLevels.loudness(rms: (sum / Float(count)).squareRoot())
+        lock.lock()
+        input = level
+        inputAt = Self.now
+        lock.unlock()
+    }
+
+    /// Sound queued to play after what is queued already.
+    func queued(_ samples: UnsafePointer<Float>, count: Int, rate: Double) {
+        let chunk = max(1, Int(rate * Self.step))
+        var levels: [Double] = []
+        var start = 0
+        while start < count {
+            let end = min(count, start + chunk)
+            var sum: Float = 0
+            for index in start..<end { sum += samples[index] * samples[index] }
+            levels.append(VoiceLevels.loudness(rms: (sum / Float(end - start)).squareRoot()))
+            start = end
+        }
+        lock.lock()
+        let now = Self.now
+        // Nothing queued plays any more: this starts now.
+        if outputFrom + Double(output.count) * Self.step < now {
+            output = []
+            outputFrom = now
+        }
+        output.append(contentsOf: levels)
+        lock.unlock()
+    }
+
+    /// What was queued will not play.
+    func flushed() {
+        lock.lock()
+        output = []
+        lock.unlock()
+    }
+
+    var levels: VoiceLevels {
+        lock.lock()
+        defer { lock.unlock() }
+        let now = Self.now
+        let heard = now - inputAt < 0.3 ? input : 0
+        var played = 0.0
+        let index = Int((now - outputFrom) / Self.step)
+        if index >= 0, index < output.count { played = output[index] }
+        // (what has played is let go of)
+        if index > 100 {
+            let drop = min(index, output.count)
+            output.removeFirst(drop)
+            outputFrom += Double(drop) * Self.step
+        }
+        return VoiceLevels(available: true, input: heard, output: played)
     }
 }

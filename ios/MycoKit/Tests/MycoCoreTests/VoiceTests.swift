@@ -450,6 +450,21 @@ struct VoiceCallTests {
         setup.call.hangUp()
     }
 
+    @Test func theSameLineHeardAgainIsNotANewLine() async {
+        let setup = makeCall([.init("稍等，我去看一下 S2 的目标，看完告诉你。")], speech: SilentSpeech(perCharacter: .milliseconds(40)))
+        await started(setup)
+        setup.audio.hear("你看一下S二的目标呢", final: true)
+        await until { setup.call.state == .speaking }
+        // The recognizer starts its next stretch with the line just taken.
+        setup.audio.hear("你看一下S二的目标呢")
+        setup.audio.hear("你看一下 S二的目标呢？", final: true)
+        await until { said(setup).hasSuffix("看完告诉你。") && setup.call.state == .listening }
+        #expect(said(setup).hasSuffix("看完告诉你。"))
+        #expect(setup.call.lines.filter { $0.kind == .user || $0.kind == .hearing }.count == 1)
+        #expect(setup.audio.flushes == 0, "and the answer was not cut off")
+        setup.call.hangUp()
+    }
+
     @Test func whatIsWantedGoesToTheAgentMarkedAsSaid() async {
         let setup = makeCall([
             .init(calls: [Self.call(VoiceTools.tell, ["text": "把下载页的标题改短一点", "what": "改短标题", "their_words": "顺便把标题也改短一点"])]),

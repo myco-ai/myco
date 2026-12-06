@@ -415,6 +415,10 @@ public final class AppModel {
     static let betweenCalls: Duration = .milliseconds(600)
 
     /// The call with this agent, if it is the one that is on.
+    /// The call shows full screen over its chat (as it starts), or as the
+    /// bar above the input.
+    public var callFull = true
+
     public func call(with agent: String, in workspace: String) -> VoiceCall? {
         guard let ongoing, ongoing.agent == agent, ongoing.workspace == workspace, ongoing.call.state != .ended else { return nil }
         return ongoing.call
@@ -428,6 +432,7 @@ public final class AppModel {
         before?.call.hangUp()
         callProblem = nil
         ongoing = OngoingCall(call: new, workspace: session.id, agent: conversation.agent, name: session.displayName(of: conversation.agent))
+        callFull = true
         // In turn: the microphone is the earlier call's for a moment yet.
         if before != nil { try? await Task.sleep(for: Self.betweenCalls) }
         // (hung up meanwhile, or yet another call took its place)
@@ -936,9 +941,10 @@ struct CallStrip: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: call.muted ? "mic.slash.fill" : "waveform")
-                        .font(.footnote.weight(.semibold))
-                        .symbolEffect(.variableColor.iterative, isActive: !call.muted && call.state != .connecting)
+                    VoiceMatrix(mode: Self.mode(of: call), cols: 7, rows: 5, pitch: 3, color: .white, levels: { [weak call] in
+                        guard let levels = call?.levels, levels.available else { return .unknown }
+                        return SoundLevels(available: true, input: levels.input, output: levels.output)
+                    })
                     Text(VoiceWords.state(of: call) + " · " + ongoing.name).font(.footnote.weight(.medium)).lineLimit(1)
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).opacity(0.7)
                     Spacer(minLength: 0)
@@ -972,6 +978,16 @@ struct CallStrip: View {
         .padding(.leading, 16).padding(.trailing, 10)
         .frame(height: 40)
         .background(MycoColor.accent)
+    }
+
+    /// What the call's small picture shows.
+    static func mode(of call: VoiceCall) -> VoiceMatrix.Mode {
+        switch call.state {
+        case .connecting, .ended: return .connecting
+        case .listening: return call.muted ? .muted : .listening
+        case .thinking: return .thinking
+        case .speaking: return .speaking
+        }
     }
 }
 
