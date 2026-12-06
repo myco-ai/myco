@@ -19,7 +19,7 @@ func AsideCredentialPaths(env []string) []string {
 		home = values["HOME"]
 	}
 	var paths []string
-	for _, p := range []string{".myco", ".ssh", ".claude", ".codex", ".aws", ".azure", ".kube", ".gnupg", ".netrc", ".npmrc", ".docker/config.json", ".config/gh", ".config/glab-cli", ".config/gcloud", "Library/Keychains"} {
+	for _, p := range []string{".myco", ".ssh", ".claude", ".claude.json", ".codex", ".aws", ".azure", ".kube", ".gnupg", ".netrc", ".npmrc", ".docker/config.json", ".config/gh", ".config/glab-cli", ".config/gcloud", "Library/Keychains"} {
 		if home != "" {
 			paths = append(paths, filepath.Join(home, p))
 		}

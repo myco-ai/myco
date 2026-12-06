@@ -42,12 +42,21 @@ func (c *codex) CheckAside(ctx context.Context, req harness.Request) error {
 	}
 	defer os.RemoveAll(dir)
 	probeEnv := harness.AsideProbeEnvironment(dir)
-	version, e := harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"--version"}, Env: probeEnv, CleanEnv: true, MaxOutput: 4096})
-	if e != nil || !certifiedNativeVersion(runtime.GOOS, []byte(version.Stdout)) {
+	version, e := harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"--version"}, Workdir: dir, Env: probeEnv, CleanEnv: true, MaxOutput: 4096})
+	if e != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return harness.ErrForkUnsupported
 	}
-	_, e = harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"app-server", "generate-json-schema", "--out", dir}, Env: probeEnv, CleanEnv: true, MaxOutput: 32 << 10})
+	if !certifiedNativeVersion(runtime.GOOS, []byte(version.Stdout)) {
+		return harness.ErrForkUnsupported
+	}
+	_, e = harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"app-server", "generate-json-schema", "--out", dir}, Workdir: dir, Env: probeEnv, CleanEnv: true, MaxOutput: 32 << 10})
 	if e != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return harness.ErrForkUnsupported
 	}
 	b, e := os.ReadFile(filepath.Join(dir, "v2", "ThreadForkParams.json"))

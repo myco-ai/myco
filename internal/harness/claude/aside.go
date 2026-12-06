@@ -69,9 +69,12 @@ func (c *claude) CheckAside(ctx context.Context, req harness.Request) error {
 		return e
 	}
 	defer os.RemoveAll(probeHome)
-	out, e := harness.Exec(ctx, harness.Process{Binary: c.opts.Binary, Args: []string{"--help"}, Env: harness.AsideProbeEnvironment(probeHome), CleanEnv: true, MaxOutput: 256 << 10})
+	out, e := harness.Exec(ctx, harness.Process{Binary: c.opts.Binary, Args: []string{"--help"}, Workdir: probeHome, Env: harness.AsideProbeEnvironment(probeHome), CleanEnv: true, MaxOutput: 256 << 10})
 
 	if e != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return harness.ErrForkUnsupported
 	}
 	for _, flag := range []string{"--restricted", "--safe-mode", "--no-session-persistence", "--fork-session", "--strict-mcp-config", "--permission-prompts", "--setting-sources"} {
@@ -79,6 +82,17 @@ func (c *claude) CheckAside(ctx context.Context, req harness.Request) error {
 			c.asideCaps.Store(key, false)
 			return harness.ErrForkUnsupported
 		}
+	}
+	version, e := harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"--version"}, Workdir: probeHome, Env: harness.AsideProbeEnvironment(probeHome), CleanEnv: true, MaxOutput: 4096})
+	if e != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return harness.ErrForkUnsupported
+	}
+	if !asidePathPolicySupported(version.Stdout) {
+		c.asideCaps.Store(key, false)
+		return harness.ErrForkUnsupported
 	}
 	c.asideCaps.Store(key, true)
 	return nil
@@ -118,7 +132,7 @@ func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Res
 		return harness.Result{}, e
 	}
 	defer os.RemoveAll(dir)
-	settings := map[string]any{"env": asideProviderEnvironment(req), "disableAllHooks": true, "autoMemoryEnabled": false, "permissions": map[string]any{"allow": allowed, "deny": denied}}
+	settings := map[string]any{"env": asideProviderEnvironment(req), "disableAllHooks": true, "autoMemoryEnabled": false, "permissions": map[string]any{"allow": allowed, "deny": denied, "blockReadsOutsideWorkingDirectories": true}}
 	for k := range settings["env"].(map[string]string) {
 		if !providerKey(k) {
 			delete(settings["env"].(map[string]string), k)
@@ -212,4 +226,18 @@ func asideProviderEnvironment(req harness.Request) map[string]string {
 		}
 	}
 	return env
+}
+
+// This fail-closed file-tool boundary was introduced in 2.1.257. Scoped allow
+// rules only grant approval; they are not a replacement for the read boundary.
+func asidePathPolicySupported(version string) bool {
+	fields := strings.Fields(version)
+	if len(fields) == 0 || strings.Trim(fields[0], "0123456789.") != "" {
+		return false
+	}
+	var major, minor, patch int
+	if n, _ := fmt.Sscanf(fields[0], "%d.%d.%d", &major, &minor, &patch); n != 3 {
+		return false
+	}
+	return major > 2 || major == 2 && (minor > 1 || minor == 1 && patch >= 257)
 }

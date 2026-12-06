@@ -35,6 +35,7 @@ func TestAsideRestrictedForkDoesNotTraceOrPersist(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	t.Setenv("TEST_ASIDE_LOG", log)
 	script := `#!/bin/sh
+if [ "$1" = --version ];then echo "2.1.314 (Claude Code)";exit;fi
 if [ "$1" = --help ];then printf 'help\n' >> "$TEST_ASIDE_LOG.help"; echo '--restricted --safe-mode --no-session-persistence --fork-session --strict-mcp-config --permission-prompts --setting-sources';exit;fi
 printf '%s\n' "$@" > "$TEST_ASIDE_LOG"
 previous=
@@ -84,7 +85,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"aside-copy","r
 		t.Fatal("capability probe was not cached")
 	}
 	settings, _ := os.ReadFile(log + ".settings")
-	if !strings.Contains(string(settings), "Read(./**)") || !strings.Contains(string(settings), ".myco") || !strings.Contains(string(settings), ".ssh") {
+	if !strings.Contains(string(settings), "Read(./**)") || !strings.Contains(string(settings), ".myco") || !strings.Contains(string(settings), ".ssh") || !strings.Contains(string(settings), `"blockReadsOutsideWorkingDirectories":true`) {
 		t.Fatal("credential path restrictions missing")
 	}
 	if _, e = os.Stat(trace); !os.IsNotExist(e) {
@@ -107,5 +108,18 @@ func TestAsideDefaultProviderKeepsAuthentication(t *testing.T) {
 	env = asideProviderEnvironment(harness.Request{Provider: &harness.ProviderSettings{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "pinned"}}})
 	if env["ANTHROPIC_AUTH_TOKEN"] != "pinned" || env["ANTHROPIC_BASE_URL"] != "" {
 		t.Fatal("pinned provider not authoritative")
+	}
+}
+
+func TestAsideRequiresEnforcedWorkingDirectoryReads(t *testing.T) {
+	for _, v := range []string{"2.1.256 (Claude Code)", "2.0.99", "unknown", "2.1.257-beta"} {
+		if asidePathPolicySupported(v) {
+			t.Fatalf("unqualified CLI %s", v)
+		}
+	}
+	for _, v := range []string{"2.1.257 (Claude Code)", "2.1.314 (Claude Code)", "2.2.0", "3.0.0"} {
+		if !asidePathPolicySupported(v) {
+			t.Fatalf("supported CLI %s", v)
+		}
 	}
 }

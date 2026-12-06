@@ -35,8 +35,10 @@ The runner uses a separate, read-only fork with messaging credentials removed:
   from copied conversation knowledge; it does not inspect new source files.
   Effective machine-managed tools or hooks that remain enabled reject the fork
   before the private question is dispatched.
-- Claude requires CLI support for restricted and safe modes, fork, and disabled
-  session persistence. Only Read, Glob and Grep within the working directory are exposed; home and profile credential paths are explicitly denied. Commands, edits,
+- Claude requires version 2.1.257 or later, plus CLI support for restricted
+  and safe modes, fork, and disabled session persistence. Only Read, Glob and Grep within the working directory are exposed; home and profile credential paths are explicitly denied. The
+  `permissions.blockReadsOutsideWorkingDirectories` boundary is also enabled;
+  scoped approval rules alone do not establish that boundary. Commands, edits,
   MCP, hooks, plugins and other customizations are disabled. Managed policies
   that could override this isolation, cloud SDK credential chains, and unqualified
   platforms make consultation unavailable.
@@ -79,3 +81,6 @@ or dispatching work again. A normal idle-stream end reconnects recognition on
 the existing audio engine; an error after capture starts ends the call with a
 notice instead of silently replaying speech through System. Playback, barge-in,
 name correction and model polishing retain the existing call behavior.
+
+Claude's directory-read boundary requires the version documented in the
+[official settings reference](https://code.claude.com/docs/en/settings).
