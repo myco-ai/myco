@@ -105,6 +105,7 @@ export function WakeBar({ hubId, wakes, onChanged }: { hubId: string; wakes: Wak
       <Clock size={14} className="wake-icon" />
       <div className="wake-copy"><b>{w.name}</b><span>{w.enabled ? (conditionState(w) || deferredState(w) || (w.next_run_at ? L(E`下次 ${when(w.next_run_at)}`, E`Next ${when(w.next_run_at)}`) : L("已启用", "Enabled"))) : L("已暂停", "Paused")}</span>
         <small>{scheduleOf(w)}{w.last_run && <> · {L("上次", "Last")} {when(w.last_run.at)} · {w.last_run.outcome === "sent" ? L("已唤醒", "Delivered") : w.last_run.outcome === "skipped" ? L("已推迟", "Deferred") : L("失败", "Failed")}</>}</small>
+        {w.created_by && w.created_by !== w.agent && <small>{L(E`由 ${w.created_by} 安排`, E`Scheduled by ${w.created_by}`)}</small>}
         {w.cmd && <small className="wake-condition" title={w.cmd}><code>{w.cmd}</code>{w.last_check && <> · {L("上次检查", "Last check")} {when(w.last_check.at)}: {w.last_check.result || (w.last_check.matched ? L("已匹配", "Matched") : L("未匹配", "Not matched"))}</>}</small>}
       </div>
       <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => void act(w, "run")}>{L("运行", "Run")}</button>

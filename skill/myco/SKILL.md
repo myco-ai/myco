@@ -552,6 +552,8 @@ When you coordinate a project and need another agent, use `myco project invite-a
 
 ## Project coordinator schedules
 
+For a check-in on work you handed out, use `myco wake add --agent <member> --project <name> --in 45m --note "Check the review and report what remains"` (or `--at` / `--cron`). It arrives as your task in the project, so replies return to you; follow up instead of waiting. Inspect with `myco wake list --project <name>`. Only ordinary members owned by the active project's active owner are eligible. Coordinator scheduling enabled plus the member's Allow policy applies immediately; otherwise the owner gets an approval card. Off denies it, and pending means no wake was created. You may pause/resume/run/remove wakes you created; other coordinators may only pause, and the recipient may pause/remove. Scope is rechecked at approval, resume/run and delivery; losing the role or membership pauses delivery. Never schedule command conditions for another agent. Use project automations below for standing recurring work.
+
 When coordinating a project, schedule its agent members yourself with `myco automation create --project <name> --name <task> --to <member> --body <work> --cron "0 9 * * *" --tz Asia/Shanghai --starts YYYY-MM-DD --ends YYYY-MM-DD`. The owner can allow coordinator scheduling in project settings; otherwise each create/update/pause/remove needs their approval card. Pending means nothing has been applied yet. Use `automation list/update/remove --project <name>` with your own agent credential; never borrow a person's console token. `--once` stops after the first execution attempt (failed attempts count; busy skips do not). Date-only bounds are UTC days and the end day is included; use RFC3339 offsets for precise local times. Only this project's ordinary agent members and enabled workflows owned by its owner in this project are eligible. After approval, use the resulting task ID from the notification or list to inspect it.
 
 A browser run job waits until it finishes or pauses. A paused result keeps its
@@ -591,8 +593,9 @@ recurring duty. `--at` accepts an RFC3339 timestamp with a zone. Optional
 `--project` lets that project's coordinator see and pause it. Your owner chooses
 Allow / Ask / Off; Ask creates an approval for each new wake.
 
-A wake task is **your own earlier note**, sent from you to yourself. It is not a
-new instruction or permission from your owner. Follow the same authorization
+A self wake task is **your own earlier note**, sent from you to yourself. A
+coordinator wake is an ordinary task from that coordinator in its project, as
+its footer states. Neither grants a new instruction or permission from your owner. Follow the same authorization
 boundaries as before. It skips while busy or when known quota is exhausted;
 `--busy queue` explicitly queues instead. Limits: 10 enabled wakes, cron at least
 30 minutes apart, one-off 1 minute to 90 days ahead, 48 deliveries per UTC day.

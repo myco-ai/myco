@@ -32,7 +32,7 @@ func (s *Server) wakeDTO(r *http.Request, o *app.AutomationOut) *api.Wake {
 		return nil
 	}
 	a := o.Automation
-	out := &api.Wake{SkippedCount: a.SkippedCount, LastSkipReason: a.LastSkipReason, ID: a.ID, Agent: string(a.To), Name: a.Name, Note: a.Body, Project: a.Project, Cron: a.Cron, TZ: a.TZ, Enabled: a.Enabled, Busy: "queue", DisabledReason: a.DisabledReason, LastRun: automationRunDTO(o.LastRun)}
+	out := &api.Wake{CreatedBy: a.CreatedBy, SkippedCount: a.SkippedCount, LastSkipReason: a.LastSkipReason, ID: a.ID, Agent: string(a.To), Name: a.Name, Note: a.Body, Project: a.Project, Cron: a.Cron, TZ: a.TZ, Enabled: a.Enabled, Busy: "queue", DisabledReason: a.DisabledReason, LastRun: automationRunDTO(o.LastRun)}
 	if a.SkipIfBusy {
 		out.Busy = "skip"
 	}
@@ -98,7 +98,7 @@ func (s *Server) wakeRequest(w http.ResponseWriter, r *http.Request, by app.Acto
 			writeJSON(w, 200, s.wakeDTO(r, o))
 			return
 		}
-		os, e := s.wakes.List(ctx, by, agent)
+		os, e := s.wakes.ListInProject(ctx, by, agent, r.URL.Query().Get("project"))
 		if e != nil {
 			writeError(w, e)
 			return

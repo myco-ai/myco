@@ -1,4 +1,6 @@
 {
+  "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "이 깨우기의 메모와 일정만 승인합니다. 명시된 에이전트가 보내며, 사용자의 새 지시를 뜻하지 않습니다.",
+  "Scheduled by {0}": "{0}이(가) 예약함",
   "Initializing…": "초기화 중…",
   "Connecting tools…": "도구에 연결 중…",
   "Near limit": "한도에 가까움",

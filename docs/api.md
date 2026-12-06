@@ -2440,20 +2440,21 @@ local-join clients are unchanged. Unknown layouts return `source_unavailable`;
 unavailable selections return `unsupported_session`. See
 [conversation import](session-import.md) for source support and copy behavior.
 
-### Agent self wakeups
+### Agent wakeups
 
 Wakeups share automation storage (`kind: wake`) but have a separate permission
 boundary. `GET|POST /v1/wakes`, `GET|PATCH|DELETE /v1/wakes/{id}`, and
 `POST /v1/wakes/{id}/run` accept agent or console credentials. An agent can create
-only for itself. People pass `?agent=name` for an owned agent; administrators may
-manage any agent. A project coordinator may see and pause wakes in that active
-project, but cannot resume, run, remove or create for another agent. Personal
-wakes are private. Mutations support `?dry_run=true`.
+for itself, or pass `?agent=name` plus a body `project` for an eligible project
+member it coordinates. People pass `?agent=name` for an owned agent; administrators
+may manage any agent. `GET /v1/wakes?project=name` filters the caller's visible
+wakes by project (optionally also `agent`). Personal wakes remain private.
+Mutations support `?dry_run=true`.
 
 POST takes `{name?, note, cron?, tz?, at?, in_sec?, starts?, ends?, busy?, project?}`.
 Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000; resolved against Hub time so the minimum delay survives network latency); `busy` defaults to
 `skip`, or `queue`. PATCH takes `{enabled: boolean}`. GET list returns
-`{wakes: Wake[]}`. A Wake contains `id`, `agent`, `name`, `note`, `project?`,
+`{wakes: Wake[]}`. A Wake contains `id`, `agent`, `created_by?`, `name`, `note`, `project?`,
 `cron?`, `tz?`, `at?`, `starts_at?`, `ends_at?`, `enabled`, `busy`,
 `disabled_reason?`, `next_run_at?`, `skipped_count?`, `last_skip_reason?`, and `last_run?` (the existing AutomationRun
 contract). Mutations return `{status, wake?, run?, approval_id?}`. Ask-policy
@@ -2471,10 +2472,24 @@ window; held, asking, stale tasks and old queued tasks do not count.
 `GET|PATCH /v1/wakes/policy?agent=name` reads/sets `{policy: allow|ask|off}`.
 Only the owner or administrator may access it. Default is Allow. Ask approves a
 specific new wake; Off blocks new wakes and execution. Limits and delivery
-semantics are described in [Agent self wakeups](wakeups.md). Wake tasks carry
-`automation: wak_...`, with the agent as both `from` and `to`. They carry only
-that agent's own earlier note, never new owner authority. On old Hubs the route
-is absent (404); the new CLI maps that response to structured `unsupported`.
+semantics are described in [Agent wakeups](wakeups.md). Wake tasks carry
+`automation: wak_...`; self wakeups use the agent as both `from` and `to`, while
+coordinator wakeups use the coordinator as `from` and member as `to`, in the project.
+They never grant new owner authority. On old Hubs the route is absent (404); the
+new CLI maps that response to structured `unsupported`. Older Hubs with self-only
+wakeups return a structured `permission_denied` for cross-agent creation.
+
+Cross-agent creation requires an active project and owner, a current coordinator,
+and an ordinary agent member owned by the project owner. Policy Off denies it.
+Policy Allow plus `coordinator_automations: true` applies immediately; otherwise a
+`kind: wake` approval card pins target/owner/project/coordinator IDs and the exact
+input. Approval rechecks these constraints. The creating coordinator may
+pause/resume/run/remove; resume/run recheck scope and require the prior approval
+or current Allow plus coordinator scheduling. Other coordinators may only pause;
+the recipient may pause/remove. At fire time, revoked scope, changed identities
+or Off policy skips and pauses the wake with `last_skip_reason`. Limits are
+shared by recipient, including self wakeups. `created_by` names the creator;
+older Hubs may omit it. No cross-agent `cmd` conditions are allowed.
 
 Conditional wakeups use `cmd`, `every_sec` (at least 60), optional `match`
 (RE2; empty uses exit zero), `cooldown_sec` (default 1800; zero allowed), and

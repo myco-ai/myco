@@ -2673,7 +2673,7 @@ const server = http.createServer(async (req, res) => {
       Object.assign(a, { kind: "action_grant", payload: { grant_id: g.id, browser_control: requested.includes("browser.control") }, method: "", path: "",
         what: body.what || `${requested.includes("remote.desktop.control") ? "看并操作" : "看"}电脑 ${g.target_name} 的屏幕（键盘和鼠标），5 分钟` });
     }
-    if (["project_invite", "project_automation"].includes(body.kind)) Object.assign(a, {kind: body.kind, payload: body.payload || {project: "website", project_title: "官网改版", display_name: "文档助手"}, method: "", path: ""});
+    if (["project_invite", "project_automation", "wake"].includes(body.kind)) Object.assign(a, {kind: body.kind, payload: body.payload || {project: "website", project_title: "官网改版", display_name: "文档助手"}, method: "", path: ""});
     (state.approvals[hub.id] ||= []).push(a);
     return send(res, 201, a);
   }
@@ -2753,6 +2753,7 @@ const server = http.createServer(async (req, res) => {
     const w = (hub.wakes || []).find(w => w.id === b.id);
     if (!w) return fail(res, 404, "not_found", "Wake not found");
     w.skipped_count = b.count; w.last_skip_reason = b.reason;
+    if (b.created_by) w.created_by = b.created_by;
     w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
     return send(res, 200, { wake: w });
   }

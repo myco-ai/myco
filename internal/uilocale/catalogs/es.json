@@ -1,4 +1,6 @@
 {
+  "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "Aprueba solo la nota y el horario de esta activación. La envía el agente indicado, no como una nueva instrucción tuya.",
+  "Scheduled by {0}": "Programado por {0}",
   "Initializing…": "Inicializando…",
   "Connecting tools…": "Conectando herramientas…",
   "Near limit": "Cerca del límite",

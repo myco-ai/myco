@@ -1,6 +1,6 @@
 import type { AutomationRun } from "@/api";
 export interface Wake {
-  id: string; agent: string; name: string; note: string; project?: string;
+  id: string; agent: string; name: string; note: string; project?: string; created_by?: string;
   cron?: string; tz?: string; at?: string; starts_at?: string; ends_at?: string;
   skipped_count?: number; last_skip_reason?: string;
   enabled: boolean; busy: "skip" | "queue"; disabled_reason?: string;

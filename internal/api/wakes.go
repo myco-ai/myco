@@ -2,8 +2,9 @@ package api
 
 import "time"
 
-// Wake is an agent's own scheduled note; its sender and recipient are Agent.
+// Wake is a scheduled note for Agent, created by itself, its owner or a project coordinator.
 type Wake struct {
+	CreatedBy      string         `json:"created_by,omitempty"`
 	SkippedCount   int            `json:"skipped_count,omitempty"`
 	LastSkipReason string         `json:"last_skip_reason,omitempty"`
 	ID             string         `json:"id"`

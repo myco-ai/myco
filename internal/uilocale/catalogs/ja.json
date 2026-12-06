@@ -1,4 +1,6 @@
 {
+  "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "この起動のメモとスケジュールのみを承認します。記載されたエージェントが送信し、あなたからの新しい指示ではありません。",
+  "Scheduled by {0}": "{0} が予約",
   "Initializing…": "初期化中…",
   "Connecting tools…": "ツールに接続中…",
   "Near limit": "上限に近づいています",

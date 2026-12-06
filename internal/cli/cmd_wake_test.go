@@ -14,7 +14,7 @@ func TestWakeCLIValidationUnsupportedAndSchema(t *testing.T) {
 	s := httptest.NewServer(http.NotFoundHandler())
 	defer s.Close()
 	h := &harnessT{t, map[string]string{"MYCO_CONFIG": filepath.Join(t.TempDir(), "config.yaml"), "MYCO_HUB": s.URL, "MYCO_TOKEN": "test-token"}}
-	for _, args := range [][]string{{"wake", "list"}, {"wake", "show", "wak_example"}, {"wake", "pause", "wak_example"}, {"wake", "add", "--in", "1m", "--note", "Check"}} {
+	for _, args := range [][]string{{"wake", "list"}, {"wake", "show", "wak_example"}, {"wake", "pause", "wak_example"}, {"wake", "add", "--in", "1m", "--note", "Check"}, {"wake", "add", "--agent", "worker", "--project", "team", "--in", "1m", "--note", "Check"}} {
 		code, _, err := h.run(args...)
 		if code != ExitUsage || !strings.Contains(err, "unsupported") {
 			t.Fatalf("%v: %d %s", args, code, err)
