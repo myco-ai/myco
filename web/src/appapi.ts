@@ -1,3 +1,4 @@
+import { READ_TIMEOUT_MS } from "./lib/read-timeout";
 import type { Wake, WakeInput, WakeResult } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
@@ -665,7 +666,6 @@ export interface ConnectJob {
  *  The console bounds its own calls to a hub (12 s; 45 s for a computer's
  *  details), so this is only for a request that went missing. Writes are
  *  not cut short: some take minutes (a session starting, an upload). */
-const READ_TIMEOUT_MS = 60_000;
 
 /** A request id: 16 hex digits. */
 function newRequestId(): string {

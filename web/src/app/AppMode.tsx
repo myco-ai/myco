@@ -76,11 +76,10 @@ const SIDEBAR_KEY = "myco-app-sidebar";
 
 // One request at a time: React StrictMode mounts the window twice in dev and
 // the backend hands a pending link out only once.
-const pendingRead = refreshLane();
 let pendingInFlight: Promise<string> | null = null;
 function readPendingLink(): Promise<string> {
   if (pendingInFlight) return pendingInFlight;
-  const p = pendingRead((signal) => appApi.pendingLink(signal))
+  const p = appApi.pendingLink()
     .then((r) => r?.link || "")
     .catch(() => "")
     .finally(() => { if (pendingInFlight === p) pendingInFlight = null; });
@@ -347,8 +346,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
     return () => { cancelled = true; };
   }, []);
 
-  const overviewRead = useRef(refreshLane()).current;
-  const hubsRead = useRef(refreshLane()).current;
+  const overviewRead = useRef(refreshLane(undefined, true)).current;
+  const hubsRead = useRef(refreshLane(undefined, true)).current;
   const localRead = useRef(refreshLane()).current;
   const projectsRead = useRef(new Map<string, ReturnType<typeof refreshLane>>()).current;
   const hubVersions = useRef(new Map<string, string | undefined>());
