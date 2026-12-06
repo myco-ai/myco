@@ -71,6 +71,8 @@ type voiceCall struct {
 	utterancePrefix           string
 	committed                 string
 	committedAt               time.Time
+	committedID               int // the person's last line
+	revising                  int // that line, while they are still saying it (see heard)
 	quietAt                   time.Time
 	partialAt                 time.Time
 	endTimer                  *time.Timer
@@ -277,19 +279,39 @@ func (c *voiceCall) heard(text string, final bool) {
 	if c.utterancePrefix != "" && !strings.HasPrefix(text, c.utterancePrefix) {
 		text = c.utterancePrefix + " " + text
 	}
+	// The recognizer going on with the line just taken as said ("你有什么想法"
+	// then "你有什么想法不"): the same line, not a new one. It is changed in
+	// place, and answered once it is whole.
+	if c.partial == "" && c.committedID != 0 && time.Since(c.committedAt) < reviseWithin && continues(text, c.committed) {
+		c.revising = c.committedID
+	}
 	c.partial, c.partialAt = text, time.Now()
 	if final && c.hasActivity && c.userSpeaking {
 		c.utterancePrefix = text
 	}
 	c.lastSound = c.partialAt
 	c.v.mu.Lock()
-	c.v.add(VoiceEvent{Kind: vHearing, Text: text})
+	if c.revising != 0 {
+		c.v.revise(c.revising, text)
+	} else {
+		c.v.add(VoiceEvent{Kind: vHearing, Text: text})
+	}
 	c.v.mu.Unlock()
 	if final && (!c.hasActivity || !c.userSpeaking) {
 		c.finishUtterance()
 		return
 	}
 	c.armUtterance()
+}
+
+// reviseWithin: how soon after a line is taken as said the recognizer may
+// still be going on with it.
+const reviseWithin = 4 * time.Second
+
+// continues says whether now is was going on: the same words and more.
+func continues(now, was string) bool {
+	n, w := normalizeSpeech(now), normalizeSpeech(was)
+	return w != "" && len(n) > len(w) && strings.HasPrefix(n, w)
 }
 
 // backchannel: what people say to show they listen; not a turn.
@@ -360,6 +382,24 @@ func (c *voiceCall) finishUtterance() {
 		c.endTimer.Stop()
 		c.endTimer = nil
 	}
+	if id := c.revising; id != 0 {
+		c.revising = 0
+		if text != "" {
+			c.v.mu.Lock()
+			c.v.revise(id, text)
+			c.v.mu.Unlock()
+			for i := len(c.history) - 1; i >= 0; i-- {
+				if c.history[i].Role == "user" {
+					c.history[i].Content = text
+					break
+				}
+			}
+			c.committed, c.committedAt = text, time.Now()
+			c.startTurn()
+			c.polishLine(id, text)
+			return
+		}
+	}
 	if text == "" || backchannel[normalizeSpeech(text)] {
 		c.v.mu.Lock()
 		if n := len(c.v.events); n > 0 && c.v.events[n-1].Kind == vHearing {
@@ -374,6 +414,7 @@ func (c *voiceCall) finishUtterance() {
 	c.v.mu.Unlock()
 	c.committed = text
 	c.committedAt = time.Now()
+	c.committedID = line.ID
 	c.history = append(c.history, chatMsg{Role: "user", Content: text})
 	c.startTurn()
 	c.polishLine(line.ID, text)

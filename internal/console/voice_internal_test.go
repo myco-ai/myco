@@ -745,3 +745,40 @@ func TestVoiceCallGreetsFirst(t *testing.T) {
 		}
 	}
 }
+
+// The recognizer going on with a line just taken as said ("你有什么想法",
+// then "你有什么想法不？") changes that line in place: one line, answered
+// whole, not two.
+func TestVoiceCallGoingOnWithALineChangesItInPlace(t *testing.T) {
+	m := &scriptModel{replies: []chatMsg{
+		{Role: "assistant", Content: "这个问题我想一想，先说第一点，然后再说第二点，最后说第三点。"},
+		{Role: "assistant", Content: "我觉得可以先问清楚他们想要什么。"},
+	}, slow: 15 * time.Millisecond}
+	v, c, _ := newTestCall(t, m, &fakeHub{})
+	c.Heard("你有什么想法", true)
+	waitFor(t, "it starts answering", func() bool { return has(v, vAssistant, "这个问题") })
+	c.Heard("你有什么想法不", false)
+	c.Heard("你有什么想法不？", true)
+	waitFor(t, "the answer to the whole line", func() bool { return has(v, vAssistant, "问清楚") })
+	var mine []VoiceEvent
+	for _, e := range lines(v) {
+		if e.Kind == vUser || e.Kind == vHearing {
+			mine = append(mine, e)
+		}
+	}
+	if len(mine) != 1 || mine[0].Kind != vUser || mine[0].Text != "你有什么想法不？" {
+		t.Fatalf("want one line changed in place, got %+v", mine)
+	}
+	m.mu.Lock()
+	last := m.seen[len(m.seen)-1]
+	m.mu.Unlock()
+	var said []string
+	for _, msg := range last {
+		if msg.Role == "user" {
+			said = append(said, msg.Content)
+		}
+	}
+	if len(said) != 1 || said[0] != "你有什么想法不？" {
+		t.Fatalf("the model should hear the whole line once: %q", said)
+	}
+}

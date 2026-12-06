@@ -326,11 +326,30 @@ func (v *voice) update(id int, text string, interrupted bool) {
 	}
 }
 
-// correct puts a line's corrected text in place, keeping what was heard.
-// Holds v.mu.
+// revise changes what the person said in line id, as they go on saying it
+// (a correction of the shorter line no longer applies). Holds v.mu.
+func (v *voice) revise(id int, text string) {
+	for i := len(v.events) - 1; i >= 0; i-- {
+		if v.events[i].ID == id {
+			v.seq++
+			e := v.events[i]
+			e.Text, e.Corrected, e.Seq = text, "", v.seq
+			v.events = append(v.events[:i], v.events[i+1:]...)
+			v.events = append(v.events, e)
+			v.wakeLocked()
+			return
+		}
+	}
+}
+
+// correct puts a line's corrected text in place, keeping what was heard;
+// not when the line has changed since (revise). Holds v.mu.
 func (v *voice) correct(id int, text, heard string) {
 	for i := len(v.events) - 1; i >= 0; i-- {
 		if v.events[i].ID == id {
+			if v.events[i].Text != heard {
+				return
+			}
 			v.seq++
 			e := v.events[i]
 			e.Text, e.Corrected, e.Seq = text, heard, v.seq
