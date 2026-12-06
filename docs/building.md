@@ -223,8 +223,10 @@ checks can select `--browser webkit` or disable retry with `--no-retry`.
 ## App status refresh
 
 The App polls live workspace status independently of local computer discovery,
-pending links and project lists. Each read lane coalesces concurrent refreshes
-and aborts after 15 seconds. An auxiliary read that fails keeps its previous
+pending links and project lists. GET read lanes coalesce concurrent refreshes and share the existing 60-second
+request deadline. Overview and hub-list lanes catch up once when asked again
+during a read. The one-shot pending-link read retains its in-flight deduplication
+without a refresh-lane cancellation timer. An auxiliary read that fails keeps its previous
 value; only an overview failure marks workspace status unreachable. Hub versions
 are merged when the separate hub-list read finishes.
 
