@@ -861,6 +861,7 @@ type Error struct {
 
 // Health is returned by GET /v1/health.
 type Health struct {
+	Aside bool `json:"aside,omitempty"`
 	// Connect advertises a configured account control plane, not an active tunnel.
 	Connect bool   `json:"connect,omitempty"`
 	OK      bool   `json:"ok"`

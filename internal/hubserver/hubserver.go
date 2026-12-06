@@ -268,6 +268,7 @@ func Build(o Options) (*Hub, error) {
 		return nil, err
 	}
 	srv.SetMembers(members, audit)
+	srv.SetAsides(app.NewAsideService(agents, members))
 	superagents := app.NewSuperagentService(sqlite.NewSuperagentRepo(db), app.ObserveApprovals(sqlite.NewApprovalRepo(db), bus), agentsRepo,
 		sqlite.NewMemberRepo(db), messages, audit, ids, clock)
 	srv.SetSuperagents(superagents)

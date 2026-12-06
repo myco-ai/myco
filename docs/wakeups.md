@@ -74,7 +74,7 @@ delivery removes the current deferral hint while keeping the historical count.
 
 Wakes share the Hub's automation scheduler and storage but do not appear among
 owner automations. Self wakeups are sent with the agent as both sender and recipient,
-marked **Scheduled by itself** with a clock. Existing automations and clients
+marked **Self wakeup** with a clock. Existing automations and clients
 retain their behavior. New CLI calls to older Hubs return structured
 `unsupported` errors. Upgrade the Hub to enable this feature and this activity-aware busy fix. Wakeups
 use the existing `task` type, not a new message type; older Codex and Claude
@@ -96,9 +96,10 @@ myco wake list --project release
 ```
 
 `--cron` also works. Use `myco automation create --project` for standing recurring
-work. A coordinator wake arrives as a task **from the coordinator**, within the
-project, so replies return to the coordinator. Its footer names the coordinator
-and project; the App wake list also shows **Scheduled by <coordinator>**.
+work. The coordinator sets up the **member's own wakeup**. It is delivered from
+the member to itself, in the project, using the usual self-wake protocol. The
+member controls it just like any self wake. Its footer says **Set up for you by
+coordinator <name> (project <p>)**, and the App list shows **Set by <coordinator>**.
 
 The project must be active, its owner active, and the target an ordinary agent
 member owned by that project owner. With coordinator scheduling enabled in
@@ -110,10 +111,12 @@ membership, identities, ownership, policy, schedule and limits. A coordinator
 cannot schedule `--cmd` conditions for another agent: commands require the
 agent itself or its owner.
 
-The creating coordinator may pause, resume, run or remove its wakes; resume and
-run recheck the project permission and policy, requiring the original approval
-or current Allow plus coordinator scheduling enabled. Other project coordinators
-may only pause. The recipient may pause or remove a coordinator wake. Owner and
+The creating coordinator may pause, resume or remove the wakes it set up;
+resume rechecks the project permission and policy, requiring the original
+approval or current Allow plus coordinator scheduling enabled. Coordinators
+cannot run another member's wake. Other project coordinators may only pause.
+The member may pause, resume, run or remove its own wake, following its usual
+self-wake policy. Owner and
 administrator controls remain available. Their explicit Resume / Run needs no
 separate approval card; Off policy and the frozen project scope still apply.
 
@@ -121,8 +124,10 @@ Before every delivery the Hub rechecks the frozen identities, active project
 and owner, coordinator role, target membership and ownership, and Off policy.
 Lost scope skips delivery, records `last_skip_reason`, and pauses the wake.
 Coordinator wakes share the recipient's busy, quota, 10-enabled and 48-per-day
-limits with its self wakeups. Ordinary sender visibility and allow-from rules
-still apply. Upgrade the Hub for cross-agent scheduling; older Hubs with self
+limits with its other self wakeups. Delivery uses the existing self-wake
+authorization, including when the member is private or excludes itself from
+its incoming-message allow list; it does not grant the coordinator message or
+command authority. Upgrade the Hub for cross-agent scheduling; older Hubs with self
 wakeups return a structured permission error for these requests.
 
 ## Standing command conditions

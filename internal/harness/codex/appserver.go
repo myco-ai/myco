@@ -92,6 +92,9 @@ func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, nativ
 		cfg.args = append(cfg.args, accessArgs[access]...)
 	}
 	env := append([]string{}, os.Environ()...)
+	if req.EphemeralFork {
+		env = nil
+	}
 	env = append(env, req.Env...)
 	if req.Provider != nil {
 		cfg.args = append(cfg.args, req.Provider.ConfigArgs...)
@@ -541,7 +544,19 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 			}
 		}
 	}
+	if req.EphemeralFork {
+		for _, feature := range asideDisabledFeatures {
+			threadConfig["features."+feature] = false
+		}
+		threadConfig["web_search"] = "disabled"
+		threadConfig["approval_policy"] = "never"
+		threadConfig["sandbox_mode"] = "read-only"
+	}
 	params := map[string]any{"cwd": req.Workdir, "config": threadConfig}
+	if req.EphemeralFork {
+		params["sandbox"] = "read-only"
+		params["approvalPolicy"] = "never"
+	}
 	if model != "" {
 		params["model"] = model
 	}
@@ -555,6 +570,9 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 		method = "thread/resume"
 		if req.Fork {
 			method = "thread/fork"
+			if req.EphemeralFork {
+				params["ephemeral"] = true
+			}
 		}
 	}
 	var thread struct {

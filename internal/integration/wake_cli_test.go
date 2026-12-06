@@ -90,7 +90,19 @@ func TestWakeCoordinatorCLIEndToEnd(t *testing.T) {
 	coord.must(c, "wake", "pause", w.ID)
 	coord.must(c, "wake", "resume", w.ID)
 	var fired api.WakeResult
-	out = coord.must(c, "wake", "run", w.ID)
+	code, _, runError := coord.run(c, "wake", "run", w.ID)
+	if code != 4 {
+		t.Fatalf("coordinator forced a member wake: %d %s", code, runError)
+	}
+	memberRun, runErr := worker.ChangeWake(c, w.ID, "run", false)
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	encoded, encodeErr := json.Marshal(memberRun)
+	if encodeErr != nil {
+		t.Fatal(encodeErr)
+	}
+	out = string(encoded)
 	if e = json.Unmarshal([]byte(out), &fired); e != nil || fired.Run == nil || fired.Run.Outcome != "sent" {
 		t.Fatalf("run: %s %v", out, e)
 	}
@@ -101,11 +113,11 @@ func TestWakeCoordinatorCLIEndToEnd(t *testing.T) {
 	found := false
 	for _, m := range inbox {
 		if m.ID == fired.Run.MessageID {
-			found = m.From == "wake-coord" && m.Project == p.Name
+			found = m.From == "wake-worker" && m.To == "wake-worker" && m.Project == p.Name && strings.Contains(m.Body, "Set up for you by coordinator wake-coord (project wake-team)") && !strings.Contains(m.Body, "own earlier note")
 		}
 	}
 	if !found {
-		t.Fatal("coordinator task absent from recipient inbox")
+		t.Fatal("member self wake absent from recipient inbox")
 	}
 	coord.must(c, "wake", "remove", w.ID)
 	var denied api.WakeResult
@@ -126,11 +138,11 @@ func TestWakeCoordinatorCLIEndToEnd(t *testing.T) {
 	if _, e = owner.SetProjectCoordinatorAutomations(c, p.Name, true); e != nil {
 		t.Fatal(e)
 	}
-	code, out, errText := coord.run(c, "wake", "add", "--agent", "wake-worker", "--project", p.Name, "--cron", "0 9 * * *", "--note", "Review progress", "--dry-run")
-	if code != 10 {
-		t.Fatalf("dry run exit %d: %s", code, errText)
+	dryCode, dryOut, errText := coord.run(c, "wake", "add", "--agent", "wake-worker", "--project", p.Name, "--cron", "0 9 * * *", "--note", "Review progress", "--dry-run")
+	if dryCode != 10 {
+		t.Fatalf("dry run exit %d: %s", dryCode, errText)
 	}
-	if !strings.Contains(out, "dry_run") {
-		t.Fatal(out)
+	if !strings.Contains(dryOut, "dry_run") {
+		t.Fatal(dryOut)
 	}
 }

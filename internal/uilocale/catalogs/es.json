@@ -1,4 +1,7 @@
 {
+  "Set by {0}": "Configurado por {0}",
+  "Self wakeup": "Activación propia",
+  "Approve this note and schedule only. It is delivered as the member's own wakeup; the footer identifies who set it up.": "Aprueba solo esta nota y su horario. Se entrega como una activación propia del miembro; el pie indica quién la configuró.",
   "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "Aprueba solo la nota y el horario de esta activación. La envía el agente indicado, no como una nueva instrucción tuya.",
   "Scheduled by {0}": "Programado por {0}",
   "Initializing…": "Inicializando…",
@@ -3856,5 +3859,22 @@
   "Wakeup prompt": "Texto al despertar",
   "When the condition is met, send it the prompt below; skipped by default while it is busy.": "Cuando se cumple la condición, le envía el texto de abajo; si está ocupado, se omite por defecto.",
   "Write": "Escribir",
-  "Minimize above the box (Esc)": "Minimizar sobre el cuadro (Esc)"
+  "Minimize above the box (Esc)": "Minimizar sobre el cuadro (Esc)",
+  "Any CSS works too, e.g. another font:": "También sirve cualquier CSS, p. ej. otra fuente:",
+  "Change how the App looks with CSS: the colour variables give it a new palette, and any CSS works. You see it as you edit; it is kept on this computer only.": "Cambia el aspecto de la App con CSS: las variables de color le dan una nueva paleta y sirve cualquier CSS. Lo ves mientras editas; solo se guarda en este equipo.",
+  "Colour theme and custom themes": "Tema de color y temas personalizados",
+  "Colour theme": "Tema de color",
+  "Custom CSS": "CSS personalizado",
+  "Delete this theme?": "¿Eliminar este tema?",
+  "Each palette has a light and a dark side and works with Appearance above. You can also write your own theme in CSS, as in VS Code.": "Cada paleta tiene un lado claro y uno oscuro y funciona con la Apariencia de arriba. También puedes escribir tu propio tema en CSS, como en VS Code.",
+  "Edit theme": "Editar tema",
+  "Edit “{0}”": "Editar «{0}»",
+  "Graphite": "Grafito",
+  "If it is in use, the App goes back to the default palette.": "Si está en uso, la App vuelve a la paleta predeterminada.",
+  "Import a .css file": "Importar un archivo .css",
+  "My theme": "Mi tema",
+  "My theme: change the colours below. The first block is light, the second dark (when Appearance is Dark, or the system is).": "Mi tema: cambia los colores de abajo. El primer bloque es el claro y el segundo el oscuro (cuando la Apariencia es Oscura o lo es el sistema).",
+  "New theme": "Nuevo tema",
+  "Nord": "Nord",
+  "Solarized": "Solarized"
 }

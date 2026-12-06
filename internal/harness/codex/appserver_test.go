@@ -48,6 +48,13 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 func fakeAppServer() {
+	if len(os.Args) > 4 && os.Args[2] == "generate-json-schema" {
+		dir := os.Args[4]
+		_ = os.MkdirAll(filepath.Join(dir, "v2"), 0700)
+		_ = os.WriteFile(filepath.Join(dir, "v2", "ThreadForkParams.json"), []byte(`{"properties":{"ephemeral":{"type":"boolean"}}}`), 0600)
+		return
+	}
+
 	mode := os.Getenv("TEST_CODEX_MODE")
 	log := func(method string, params json.RawMessage) {
 		if path := os.Getenv("TEST_CODEX_LOG"); path != "" {

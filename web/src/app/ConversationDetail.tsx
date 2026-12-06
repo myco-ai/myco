@@ -2606,7 +2606,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
-            {m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自己定的", "Scheduled by itself")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
+            {m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
             {m.workflow && !bySystem && <span className="conv-auto" data-testid="via-workflow" title={L("工作流里的一步，由工作区替你发出", "A step of a workflow, sent for you by the workspace")}>{L("工作流", "Workflow")}</span>}
             {receipt && <span className="conv-receipt" title={receipt.title}>{receipt.text}</span>}
             {/* (a workflow's card says a failure itself, in its own words) */}

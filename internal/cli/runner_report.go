@@ -622,3 +622,30 @@ func (r *runtimeReporter) watchHealth(ctx context.Context, m *processwatch.Manag
 		}
 	}
 }
+
+// AsideSupport is negotiated with both the installed CLI and the Hub.
+func (r *runtimeReporter) AsideSupport(supported bool) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.base == nil {
+		r.mu.Unlock()
+		return
+	}
+	features := make([]string, 0, len(r.base.Features)+1)
+	for _, f := range r.base.Features {
+		if f != "aside" {
+			features = append(features, f)
+		}
+	}
+	if supported {
+		features = append(features, "aside")
+	}
+	changed := !reflect.DeepEqual(features, r.base.Features)
+	r.base.Features = features
+	r.mu.Unlock()
+	if changed {
+		r.flushLater()
+	}
+}

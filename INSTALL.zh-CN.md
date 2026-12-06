@@ -1205,6 +1205,10 @@ The computer details show the MCP servers, CLI skills, and plugins installed for
 
 **代理工作台**（`myco/proxy-console`）管理已有的本机 Mihomo 或 sing-box（需启用 Clash API）：查看流量、切换策略、节点测速、查看并断开连接、检查配置摘要。需要支持 `proxy.profile` / `proxy.control` 的桌面 App。凭据留在本机 App 的凭据存储中，不修改系统代理、DNS 或 TUN。没有内核时可以先看明确标注的示例预览。参见[使用说明与范围](docs/proxy-console.md)。
 
+### 配色与自定义 CSS 主题
+
+「设置 › 外观 › 配色」可选 App 的配色：默认、石墨、暖纸、北境、日晒、高对比。每套都有浅色和深色，和「浅色 / 深色 / 跟随系统」一起用。「自定义 CSS」可以像 VS Code 那样写自己的主题：从当前看到的颜色开始（CSS 变量，一段浅色、一段深色），可以改颜色、写任意 CSS，也可以导入 `.css` 文件，编辑时 App 实时显示效果。主题保存在这台电脑上，App 的所有窗口一起生效。
+
 ### 应用语言与外观
 
 官方应用会跟随桌面 App 设置的语言和深浅色，包括与系统不同的手动设置，界面和编辑器菜单支持中文、英语。已有页面升级其应用版本即可获得这些改进，页面名称、记录和正文不变。新应用版本仍能安装在旧 Hub 上；跟随 App 的手动设置需要桌面 App 提供 `preferences` 桥接能力，旧 App 保持系统外观和模板原语言。应用作者可以通过 `locales.json` 提供多语言名称和描述，参见[应用 SDK](docs/app-os.md#app-language-and-appearance)。

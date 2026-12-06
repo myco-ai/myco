@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,5 +97,63 @@ func TestVoiceHubActionsOnAHub(t *testing.T) {
 	}
 	if _, err := ha.StopCurrent(ctx); err != nil {
 		t.Fatalf("stop: %v", err)
+	}
+}
+
+// Real HTTP/auth/client path: the private transport does not create chat work.
+func TestVoiceAsideOnAHubIsPrivateAndEphemeral(t *testing.T) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "MYCO_") || strings.HasPrefix(k, "CLAUDE") {
+			t.Setenv(k, "")
+		}
+	}
+	const admin = "voice-aside-admin-token-0123456789"
+	h, e := hubserver.Build(hubserver.Options{DBPath: filepath.Join(t.TempDir(), "hub.db"), AdminToken: admin, Policy: app.DefaultMessagePolicy(), OnlineWindow: time.Minute, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if e != nil {
+		t.Fatal(e)
+	}
+	hs := httptest.NewServer(h.Handler)
+	t.Cleanup(func() { hs.Close(); h.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	owner, _ := client.New(hs.URL, admin)
+	reg, e := owner.Register(ctx, api.RegisterRequest{Name: "aside-worker"}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	bot, _ := client.New(hs.URL, reg.Token)
+	if e = bot.ReportRuntime(ctx, api.Runtime{Features: []string{"aside"}, RunnerInstance: "aside-runner"}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = bot.AskAside(ctx, "aside-worker", api.AsideRequest{CallID: "call-1234", Question: "forbidden"}); e == nil {
+		t.Fatal("agent could ask a private aside")
+	}
+	answer := make(chan *api.AsideAnswer, 1)
+	errs := make(chan error, 1)
+	go func() {
+		out, e := owner.AskAside(ctx, "aside-worker", api.AsideRequest{CallID: "call-1234", Question: "private question"})
+		answer <- out
+		errs <- e
+	}()
+	items, e := bot.PullAsides(ctx, "aside-runner", time.Second)
+	if e != nil || len(items) != 1 {
+		t.Fatalf("claim %v count=%d", e, len(items))
+	}
+	item := items[0]
+	if e = bot.AnswerAside(ctx, item.ID, api.AsideResult{Runner: "aside-runner", Claim: item.Claim, AsideAnswer: api.AsideAnswer{Answer: "private answer"}}); e != nil {
+		t.Fatal(e)
+	}
+	if out := <-answer; out.Answer != "private answer" {
+		t.Fatalf("answer unavailable: %s", out.Error)
+	}
+	if e = <-errs; e != nil {
+		t.Fatal(e)
+	}
+	if e = bot.AsideActive(ctx, item.ID, "aside-runner", item.Claim); e == nil {
+		t.Fatal("completed aside retained")
+	}
+	if msgs, e := bot.Pull(ctx, 10, 0); e != nil || len(msgs) != 0 {
+		t.Fatalf("aside became a task: %v count=%d", e, len(msgs))
 	}
 }

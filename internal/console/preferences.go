@@ -33,6 +33,7 @@ var preferenceKeys = map[string]bool{
 	"myco-onboard": true, "myco-checklist-off": true, "myco-intro-seen": true,
 	"myco-onboard-did": true, "myco-starters-off": true, "myco-plan-bar-closed": true, "myco-conversation-import-done": true, "myco-page-recovery-completed": true,
 	"myco-members-arrange": true, "myco-nav-chat-group": true,
+	"myco-palette": true, "myco-custom-themes": true,
 }
 var preferencePrefixes = []string{"myco-usage-project:", "myco-nav-pinned:", "myco-nav-order\x00", "myco-hidden-", "myco-sent\x00"}
 

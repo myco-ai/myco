@@ -2754,6 +2754,7 @@ const server = http.createServer(async (req, res) => {
     if (!w) return fail(res, 404, "not_found", "Wake not found");
     w.skipped_count = b.count; w.last_skip_reason = b.reason;
     if (b.created_by) w.created_by = b.created_by;
+    if (b.project) w.project = b.project;
     w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
     return send(res, 200, { wake: w });
   }
@@ -3364,6 +3365,13 @@ const server = http.createServer(async (req, res) => {
       const peer = typeof b.peer === "string" && b.peer.startsWith("@console:") ? b.peer : CONSOLE;
       const name = agent.display_name || agent.name;
       const at = (ms, f) => v.timers.push(setTimeout(f, ms));
+      if (process.env.MOCK_MEDIA_KIT === "1" && (b.aside_demo_lang === "zh" || b.aside_demo_lang === "en")) {
+        const T = (zh,en) => b.aside_demo_lang === "en" ? en : zh;
+        at(150,()=>{line("user",T("之前为什么选本地保存草稿？", "Why did we choose to save drafts locally?"));v.st="thinking";});
+        at(350,()=>{line("assistant",T("我查一下。", "Let me check."));v.st="thinking";});
+        at(900,()=>{line("assistant",T("当时主要是为了断网也能接着写，恢复连接后再同步。草稿冲突时保留你的版本，让你决定怎么合并。", "We wanted you to keep writing offline, then sync when connected. If drafts conflict, your version is kept so you can choose how to merge."));v.st="listening";});
+        return send(res,200,info());
+      }
       // It speaks first, as when picking up the phone.
       let hello = 0;
       at(150, () => { v.st = "speaking"; hello = line("assistant", "我在，"); });
@@ -4976,7 +4984,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
-        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.note, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.created_by && w.created_by !== w.agent ? `${w.note}\n\n---\nSelf wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).\nPause: myco wake pause ${w.id}` : w.note, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };

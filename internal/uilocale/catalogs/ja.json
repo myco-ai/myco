@@ -1,4 +1,7 @@
 {
+  "Set by {0}": "{0} が設定",
+  "Self wakeup": "自分への起動",
+  "Approve this note and schedule only. It is delivered as the member's own wakeup; the footer identifies who set it up.": "このメモとスケジュールのみを承認します。メンバー自身への起動として届き、設定者はフッターに表示されます。",
   "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "この起動のメモとスケジュールのみを承認します。記載されたエージェントが送信し、あなたからの新しい指示ではありません。",
   "Scheduled by {0}": "{0} が予約",
   "Initializing…": "初期化中…",
@@ -3856,5 +3859,22 @@
   "Wakeup prompt": "ウェイクアップの内容",
   "When the condition is met, send it the prompt below; skipped by default while it is busy.": "条件を満たしたら下の内容を送ります。作業中の場合は既定でスキップします。",
   "Write": "編集",
-  "Minimize above the box (Esc)": "入力欄の上に縮小（Esc）"
+  "Minimize above the box (Esc)": "入力欄の上に縮小（Esc）",
+  "Any CSS works too, e.g. another font:": "任意の CSS も書けます。例：フォントを変える：",
+  "Change how the App looks with CSS: the colour variables give it a new palette, and any CSS works. You see it as you edit; it is kept on this computer only.": "CSS で App の見た目を変えます。色の変数で配色が変わり、任意の CSS も使えます。編集中にそのまま反映され、このコンピューターにだけ保存されます。",
+  "Colour theme and custom themes": "配色とカスタムテーマ",
+  "Colour theme": "配色",
+  "Custom CSS": "カスタム CSS",
+  "Delete this theme?": "このテーマを削除しますか？",
+  "Each palette has a light and a dark side and works with Appearance above. You can also write your own theme in CSS, as in VS Code.": "各配色にライトとダークがあり、上の外観と組み合わせて使えます。VS Code のように CSS で自分のテーマも作れます。",
+  "Edit theme": "テーマを編集",
+  "Edit “{0}”": "「{0}」を編集",
+  "Graphite": "グラファイト",
+  "If it is in use, the App goes back to the default palette.": "使用中の場合は、デフォルトの配色に戻ります。",
+  "Import a .css file": ".css ファイルを読み込む",
+  "My theme": "マイテーマ",
+  "My theme: change the colours below. The first block is light, the second dark (when Appearance is Dark, or the system is).": "マイテーマ：下の色を変えてください。最初のブロックがライト、2 つ目がダーク（外観がダーク、またはシステムがダークのとき）です。",
+  "New theme": "新しいテーマ",
+  "Nord": "Nord",
+  "Solarized": "Solarized"
 }

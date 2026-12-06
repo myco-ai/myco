@@ -101,7 +101,7 @@ func printWakeText(out io.Writer, v any) {
 	}
 }
 func wakeCommands() *Command {
-	root := &Command{Name: "wake", Summary: "Schedule a self-contained note for later", Long: "Wake tasks are sent from you to yourself, or from a project coordinator to a member with project-owner permission. Use hold or watch for a bounded wait within the current task."}
+	root := &Command{Name: "wake", Summary: "Schedule a self-contained note for later", Long: "Wake tasks are sent from the member to itself. With project-owner permission, a coordinator may set up a member's own wakeup. Use hold or watch for a bounded wait within the current task."}
 	admin := Flag{Name: "admin-token-file", Kind: String, Help: "Owner/admin token file (people only)"}
 	agent := Flag{Name: "agent", Kind: String, Help: "Target/filter agent (coordinators need --project to target a member)"}
 	root.Add(&Command{Name: "add", Summary: "Schedule a wakeup (cron, at, in, or own command condition)", Mutating: true, Flags: []Flag{admin, agent,

@@ -600,3 +600,21 @@ const videos = {
   },
 };
 for (const s of scenes) if (videos[s.id]) s.video = videos[s.id];
+
+scenes.push({
+ id:"voice-consultation",title:"语音查阅工作上下文 / Voice consults your working context",
+ zh:"语音里问代码和旧决定，先查工作会话再回答，不为一个问题新建任务。",
+ en:"Ask about code or earlier decisions on a call: consult the working session before answering, without creating a task.",
+ tags:["App","语音","上下文"],themes:["light","dark"],
+ description:"语音通话展开面板，展示用户询问旧决定、我查一下的确认和简短回答；纯模拟资料",
+ boundary:"Synthetic voice transcript demonstrating consultation UX; no real model, speech, private session or task dispatch.",
+ prepare:async({page,T,lang,api})=>{
+  await api("/app/mock/media-interactions","POST",{lang});
+  await member(page,T);
+  await page.route("**/app/voice/start",async route=>{const body=route.request().postDataJSON();await route.continue({postData:JSON.stringify({...body,aside_demo_lang:lang})});});
+  await page.getByRole("button",{name:T("语音聊天","Voice chat"),exact:true}).last().click();
+  await page.locator(".vc-full").waitFor();
+  await page.getByText(T("之前为什么选本地保存草稿？","Why did we choose to save drafts locally?"),{exact:true}).waitFor();
+  await page.getByText(T("当时主要是为了断网也能接着写，恢复连接后再同步。草稿冲突时保留你的版本，让你决定怎么合并。","We wanted you to keep writing offline, then sync when connected. If drafts conflict, your version is kept so you can choose how to merge."),{exact:true}).waitFor();
+ }
+});

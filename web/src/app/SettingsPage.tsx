@@ -31,6 +31,7 @@ import { osWant } from "@/app/pages";
 import { LocalAgentsSection } from "@/app/LocalAgents";
 import { setSimpleMode, useSimpleMode } from "@/app/simpleMode";
 import { useUiStyle } from "@/lib/uiStyle";
+import { PalettePicker } from "@/app/PalettePicker";
 import { NAV_ENTRIES, navEntryLabel, useNavHidden } from "@/lib/navHidden";
 import type { TextSize, ThemeMode } from "@/lib/theme";
 import { setReportsOnly, useReportsOnly } from "@/app/quietRuns";
@@ -237,6 +238,7 @@ const SECTION_ABOUT: Record<Section, () => string> = {
  *  section (data-setting on it), its words in both languages. */
 const FINDABLE: { section: Section; key?: string; title: () => string; words: string }[] = [
   { section: "appearance", key: "theme", title: () => L("外观（浅色 / 深色）", "Appearance (light / dark)"), words: "外观 主题 浅色 深色 跟随系统 theme dark light appearance" },
+  { section: "appearance", key: "palette", title: () => L("配色与自定义主题", "Colour theme and custom themes"), words: "配色 主题 颜色 自定义 css 皮肤 nord solarized 高对比 palette colour color theme custom css skin contrast" },
   { section: "appearance", key: "simple-mode", title: () => L("简单模式", "Simple mode"), words: "简单模式 完整 simple mode" },
   { section: "appearance", key: "ui-style", title: () => L("界面风格（标准 / 清爽）", "Style (standard / clean)"), words: "界面风格 清爽 简洁 干净 头像 装饰 标准 style clean minimal avatars decoration" },
   { section: "appearance", key: "nav-entries", title: () => L("侧栏显示", "Sidebar entries"), words: "侧栏 导航 隐藏 显示 自动化 工作流 应用 电脑 项目 会话 终端 sidebar navigation hide show automations workflows apps computers projects conversations terminals" },
@@ -775,6 +777,14 @@ export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, 
                     </button>
                   ))}
                 </div>
+              </div>
+              <div data-setting="palette" className="app-setting-line app-setting-wrap">
+                <div className="app-setting-line-text">
+                  <b>{L("配色", "Colour theme")}</b>
+                  <span>{L("每套配色都有浅色和深色，跟上面的外观一起用。也可以用 CSS 写自己的主题，像 VS Code 那样。",
+                    "Each palette has a light and a dark side and works with Appearance above. You can also write your own theme in CSS, as in VS Code.")}</span>
+                </div>
+                <PalettePicker />
               </div>
               <div data-setting="ui-style" className="app-setting-line">
                 <div className="app-setting-line-text">

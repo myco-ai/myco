@@ -1,4 +1,7 @@
 {
+  "Set by {0}": "{0}이(가) 설정함",
+  "Self wakeup": "자기 깨우기",
+  "Approve this note and schedule only. It is delivered as the member's own wakeup; the footer identifies who set it up.": "이 메모와 일정만 승인합니다. 구성원 자신의 깨우기로 전달되며, 설정한 주체는 바닥글에 표시됩니다.",
   "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "이 깨우기의 메모와 일정만 승인합니다. 명시된 에이전트가 보내며, 사용자의 새 지시를 뜻하지 않습니다.",
   "Scheduled by {0}": "{0}이(가) 예약함",
   "Initializing…": "초기화 중…",
@@ -3856,5 +3859,22 @@
   "Wakeup prompt": "깨울 때 보낼 내용",
   "When the condition is met, send it the prompt below; skipped by default while it is busy.": "조건이 맞으면 아래 내용을 보냅니다. 작업 중이면 기본적으로 건너뜁니다.",
   "Write": "작성",
-  "Minimize above the box (Esc)": "입력창 위로 축소 (Esc)"
+  "Minimize above the box (Esc)": "입력창 위로 축소 (Esc)",
+  "Any CSS works too, e.g. another font:": "어떤 CSS든 쓸 수 있습니다. 예: 글꼴 바꾸기:",
+  "Change how the App looks with CSS: the colour variables give it a new palette, and any CSS works. You see it as you edit; it is kept on this computer only.": "CSS로 앱의 모습을 바꿉니다. 색상 변수로 배색이 바뀌고, 어떤 CSS든 쓸 수 있습니다. 편집하는 동안 바로 보이며, 이 컴퓨터에만 저장됩니다.",
+  "Colour theme and custom themes": "배색 및 사용자 테마",
+  "Colour theme": "배색",
+  "Custom CSS": "사용자 CSS",
+  "Delete this theme?": "이 테마를 삭제할까요?",
+  "Each palette has a light and a dark side and works with Appearance above. You can also write your own theme in CSS, as in VS Code.": "각 배색에는 라이트와 다크가 있어 위의 모양 설정과 함께 쓰입니다. VS Code처럼 CSS로 나만의 테마도 만들 수 있습니다.",
+  "Edit theme": "테마 편집",
+  "Edit “{0}”": "“{0}” 편집",
+  "Graphite": "그래파이트",
+  "If it is in use, the App goes back to the default palette.": "사용 중이면 기본 배색으로 돌아갑니다.",
+  "Import a .css file": ".css 파일 가져오기",
+  "My theme": "내 테마",
+  "My theme: change the colours below. The first block is light, the second dark (when Appearance is Dark, or the system is).": "내 테마: 아래 색을 바꾸세요. 첫 블록은 라이트, 두 번째는 다크(모양이 다크이거나 시스템이 다크일 때)입니다.",
+  "New theme": "새 테마",
+  "Nord": "Nord",
+  "Solarized": "Solarized"
 }

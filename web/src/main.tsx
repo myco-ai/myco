@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { initializePreferences } from "@/lib/localPreferences";
 import "./index.css";
 import { applyUiStyle } from "@/lib/uiStyle";
+import { applyPalette } from "@/lib/palette";
 
 
 // Scrollbars: a Mac shows its own thin ones only while scrolling; elsewhere
@@ -30,6 +31,7 @@ async function start() {
   await initializePreferences();
   await (await import("@/lib/i18n")).initializeLanguage();
   applyUiStyle();
+  applyPalette();
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   // The Mac app's notch island is its own little window with its own page;
   // loaded apart, so its styles (a transparent page) stay out of the app's.

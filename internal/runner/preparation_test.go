@@ -249,3 +249,26 @@ func TestSelfScheduledTaskReachesNativeHarness(t *testing.T) {
 		})
 	}
 }
+
+func TestCoordinatorSetupSelfWakeReachesNativeHarness(t *testing.T) {
+	for _, name := range []string{"codex", "claude"} {
+		t.Run(name, func(t *testing.T) {
+			note := "Follow up.\nSelf wakeup: review (schedule). Set up for you by coordinator lead (project team)."
+			m := api.Message{ID: "member-wake", ThreadID: "member-wake", From: "worker", To: "worker", Type: "task", Project: "team", Automation: "wak_member", Body: note}
+			hub := newFakeHub(m)
+			calls := 0
+			h := wakeTaskHarness{fakeHarness: fakeHarness{fn: func(req harness.Request) (harness.Result, error) {
+				calls++
+				if !strings.Contains(req.Prompt, "Set up for you by coordinator lead (project team)") || strings.Contains(req.Prompt, "your own earlier note") {
+					t.Fatalf("incorrect wake attribution: %s", req.Prompt)
+				}
+				return harness.Result{Output: "followed up", SessionID: "session"}, nil
+			}}, name: name}
+			r := New(hub, h, NewMemorySessions(), nil, Options{Self: "worker", Trace: TraceOff}, quiet())
+			r.handle(context.Background(), m)
+			if calls != 1 || hub.replies[m.ID] != "followed up" || hub.fails[m.ID] != "" {
+				t.Fatalf("self wake not processed: calls=%d replies=%v failures=%v", calls, hub.replies, hub.fails)
+			}
+		})
+	}
+}
