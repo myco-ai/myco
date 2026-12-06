@@ -147,14 +147,10 @@ final class ConversationTests: XCTestCase {
         snap("voice-entry")
         submit.tap()
 
-        // The call is a bar docked above the input.
-        let bar = app.descendants(matching: .any)["voice.bar"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the call shows above the input")
-        let input = app.descendants(matching: .any)["composer.input"]
-        XCTAssertLessThan(bar.frame.maxY, input.frame.minY + 1, "above the words")
-        XCTAssertFalse(app.buttons["composer.mic"].exists, "the microphone is the call's while it is on")
-        XCTAssertNotEqual(submit.label, "Voice chat", "one call at a time")
-        for control in [app.buttons["voice.mute"], app.buttons["voice.hangup"]] {
+        // The call starts full screen over the chat, as in ChatGPT.
+        let full = app.descendants(matching: .any)["voice.full"]
+        XCTAssertTrue(full.waitForExistence(timeout: 5), "a call starts full screen")
+        for control in [app.buttons["voice.mute"], app.buttons["voice.hangup"], app.buttons["voice.fold"]] {
             XCTAssertGreaterThanOrEqual(control.frame.width, 44, "wide enough to hit")
             XCTAssertGreaterThanOrEqual(control.frame.height, 44, "tall enough to hit")
         }
@@ -171,9 +167,26 @@ final class ConversationTests: XCTestCase {
 
         // What is wanted goes to the agent as if typed, marked as said.
         let action = app.descendants(matching: .any).matching(identifier: "voice.line.action").firstMatch
-        XCTAssertTrue(action.waitForExistence(timeout: 25), "the bar says what I started")
+        XCTAssertTrue(action.waitForExistence(timeout: 25), "the call says what I started")
         XCTAssertTrue(action.label.contains("On it:"), action.label)
         XCTAssertFalse(action.label.contains("Handed to"), action.label)
+        snap("voice-full")
+
+        // Minimized, the call is a bar docked above the input, the whole
+        // talk in it.
+        app.buttons["voice.fold"].tap()
+        let bar = app.descendants(matching: .any)["voice.bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the call shows above the input")
+        XCTAssertFalse(full.exists)
+        let input = app.descendants(matching: .any)["composer.input"]
+        XCTAssertLessThan(bar.frame.maxY, input.frame.minY + 1, "above the words")
+        XCTAssertFalse(app.buttons["composer.mic"].exists, "the microphone is the call's while it is on")
+        XCTAssertNotEqual(submit.label, "Voice chat", "one call at a time")
+        XCTAssertTrue(app.buttons["voice.expand"].exists, "and it goes full screen again")
+        for control in [app.buttons["voice.mute"], app.buttons["voice.hangup"], app.buttons["voice.expand"]] {
+            XCTAssertGreaterThanOrEqual(control.frame.width, 44, "wide enough to hit")
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44, "tall enough to hit")
+        }
         let mark = app.buttons["voice.mark"].firstMatch
         XCTAssertTrue(mark.waitForExistence(timeout: 10), "the message in the conversation carries the voice mark")
         XCTAssertTrue(app.staticTexts["顺便把标题也改短一点"].exists, "and reads as what was asked, without the note under it")
@@ -216,6 +229,9 @@ final class ConversationTests: XCTestCase {
         let submit = app.descendants(matching: .any)["composer.submit"]
         XCTAssertTrue(submit.waitForExistence(timeout: 20))
         submit.tap()
+        let fold = app.buttons["voice.fold"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 5), "it starts full screen")
+        fold.tap()
         let bar = app.descendants(matching: .any)["voice.bar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         let strip = app.buttons["call.strip"]
@@ -274,6 +290,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 5), "it says why the call ended")
         XCTAssertTrue(app.buttons["Settings"].exists, "and where to allow it")
         XCTAssertFalse(app.descendants(matching: .any)["voice.bar"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["voice.full"].exists)
     }
 
     @MainActor

@@ -667,6 +667,15 @@ struct ConversationBody: View {
             guard case .success(let urls) = result else { return }
             for url in urls { Task { await addFile(url) } }
         }
+        .fullScreenCover(isPresented: showingCallFull) {
+            if let call {
+                VoiceFullView(
+                    look: look(call),
+                    onFold: { app.callFull = false },
+                    onMute: { call.setMuted(!call.muted) },
+                    onHangUp: { call.hangUp() })
+            }
+        }
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraPicker { image in
                 guard let data = image.jpegData(compressionQuality: 0.9) else { return }
@@ -759,32 +768,29 @@ struct ConversationBody: View {
         }
     }
 
-    private func voiceBar(_ call: VoiceCall) -> some View {
-        let stage: VoiceBarView.Stage
+    /// The call as its bar and its full screen draw it: the whole talk,
+    /// without lines that have no words yet (a voice line before its text,
+    /// a hearing of nothing) and, of notices, only the newest.
+    private func look(_ call: VoiceCall) -> VoiceCallLook {
+        let stage: VoiceCallLook.Stage
         switch call.state {
         case .connecting, .ended: stage = .connecting
         case .listening: stage = .listening
         case .thinking: stage = .thinking
         case .speaking: stage = .speaking
         }
-        let words = VoiceWords.state(of: call)
-        // The talk, last few lines: what I said, what it said, what it did.
-        // (An answer not begun yet shows only while it is the last line.)
         let newest = call.lines.last?.id
         let lines = call.lines.filter { line in
-            switch line.kind {
-            case .notice: return line.id == newest
-            case .assistant: return !line.text.isEmpty || line.id == newest
-            default: return true
-            }
-        }.suffix(3)
-        return VoiceBarView(
-            stage: stage, muted: call.muted, stageText: words,
+            if line.kind == .notice { return line.id == newest }
+            return line.text.contains { !$0.isWhitespace && !".…。".contains($0) }
+        }
+        return VoiceCallLook(
+            stage: stage, muted: call.muted, stageText: VoiceWords.state(of: call),
             title: L("和 \(name) 语音聊天", "Voice chat with \(name)"),
             hint: L("说吧，比如「把登录那个 bug 修了」「做到哪了」。它说话时你随时可以打断。",
                     "Go ahead, e.g. “fix the login bug” or “how far along is it?”. Cut in any time."),
             lines: lines.map { line in
-                let kind: VoiceBarView.Line.Kind
+                let kind: VoiceCallLook.Line.Kind
                 switch line.kind {
                 case .user: kind = .me(hearing: false)
                 case .hearing: kind = .me(hearing: true)
@@ -792,12 +798,32 @@ struct ConversationBody: View {
                 case .action: kind = .action
                 case .notice: kind = .notice
                 }
-                return VoiceBarView.Line(id: line.id, kind: kind, text: line.text)
+                return VoiceCallLook.Line(id: line.id, kind: kind, text: line.text)
             },
-            meLabel: L("你", "You"), voiceLabel: name,
+            meLabel: L("你", "You"), voiceName: name, voiceFace: session.agent(model.agent).map(AvatarView.Face.of),
+            startedAt: call.startedAt,
+            levels: { [weak call] in
+                guard let levels = call?.levels, levels.available else { return .unknown }
+                return SoundLevels(available: true, input: levels.input, output: levels.output)
+            },
             muteLabel: call.muted ? L("取消静音", "Unmute") : L("静音", "Mute"), hangUpLabel: L("挂断", "Hang up"),
+            expandLabel: L("全屏", "Full screen"), foldLabel: L("缩小", "Minimize"))
+    }
+
+    private func voiceBar(_ call: VoiceCall) -> some View {
+        VoiceBarView(
+            look: look(call),
+            onExpand: { app.callFull = true },
             onMute: { call.setMuted(!call.muted) },
             onHangUp: { call.hangUp() })
+    }
+
+    /// A call starts full screen over its chat (as in ChatGPT); minimized,
+    /// it is the bar above the input.
+    private var showingCallFull: SwiftUI.Binding<Bool> {
+        SwiftUI.Binding(
+            get: { call != nil && app.callFull },
+            set: { if !$0 { app.callFull = false } })
     }
 
     // MARK: Adding files
@@ -1367,7 +1393,7 @@ struct ConversationBody: View {
                 .accessibilityIdentifier("suggestion.row")
                 .transition(.opacity)
             }
-            if let call {
+            if let call, !app.callFull {
                 voiceBar(call)
                     .padding(.horizontal, 12)
                     .padding(.top, Space.s)

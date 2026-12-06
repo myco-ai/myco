@@ -40,6 +40,39 @@ public protocol VoiceAudio: AnyObject {
     func newUtterance()
     /// Closes the microphone and the speaker.
     func stop()
+    /// How loud the microphone and the voice are now, for the call's
+    /// picture; `.unknown` when the audio cannot say (a script).
+    var levels: VoiceLevels { get }
+}
+
+extension VoiceAudio {
+    public var levels: VoiceLevels { .unknown }
+}
+
+/// How loud the person and the voice are now, each 0...1, as the call's
+/// dot matrix follows them (the desktop app's /app/voice/levels).
+public struct VoiceLevels: Sendable, Hashable {
+    /// The audio can say: without it the picture moves by the call's state alone.
+    public var available: Bool
+    /// The microphone.
+    public var input: Double
+    /// The voice being played.
+    public var output: Double
+
+    public init(available: Bool, input: Double = 0, output: Double = 0) {
+        self.available = available
+        self.input = input
+        self.output = output
+    }
+
+    public static let unknown = VoiceLevels(available: false)
+
+    /// A stretch of sound's loudness, 0 at -50 dB and below, 1 at -10 dB.
+    public static func loudness(rms: Float) -> Double {
+        guard rms > 0 else { return 0 }
+        let decibels = 20 * log10(Double(rms))
+        return min(1, max(0, (decibels + 50) / 40))
+    }
 }
 
 /// One line of the call, as its bar shows it.
@@ -127,6 +160,10 @@ public final class VoiceCall {
     }
 
     public private(set) var state: State = .connecting
+    /// When the call began (its clock counts from here).
+    public let startedAt = Date()
+    /// How loud the person and the voice are now (read often, not watched).
+    public var levels: VoiceLevels { parts.audio.levels }
     public private(set) var lines: [VoiceLine] = []
     public private(set) var muted = false
     /// Why the call ended by itself (no microphone, no permission).
@@ -157,6 +194,9 @@ public final class VoiceCall {
     /// Those words, as the recognizer gave them: what the person says
     /// next comes after them in its text.
     @ObservationIgnored private var echoed = ""
+    /// The line last taken as said, and when: the recognizer may start its
+    /// next stretch with it again.
+    @ObservationIgnored private var taken: (text: String, at: ContinuousClock.Instant)?
     /// News about tasks, waiting for a quiet moment.
     @ObservationIgnored private var news: [String] = []
     @ObservationIgnored private var watched: [String: Watched] = [:]
@@ -321,6 +361,14 @@ public final class VoiceCall {
         // What was taken for the voice's echo is still at the start of
         // the recognizer's text: the person's words are what follows it.
         let text = Self.after(echoed, in: whole)
+        // The line just taken as said, heard again (the recognizer starting
+        // its next stretch with it): not a new line, and not cutting in.
+        if partial.isEmpty, !text.isEmpty, let taken, now - taken.at < Self.reviseWithin,
+           Self.normalize(text) == Self.normalize(taken.text) {
+            residue = true
+            echoed = whole
+            return
+        }
         if turn != nil || speaking {
             guard interrupts(text) else {
                 residue = true
@@ -347,6 +395,10 @@ public final class VoiceCall {
             self.finishUtterance(cut: true)
         }
     }
+
+    /// How soon after a line is taken as said the recognizer may still
+    /// give it again (the desktop app's reviseWithin).
+    static let reviseWithin: Duration = .seconds(6)
 
     /// What people say to show they listen; not a turn.
     nonisolated static let backchannel: Set<String> = [
@@ -461,6 +513,7 @@ public final class VoiceCall {
             if let last = lines.last, last.kind == .hearing { lines.removeLast() }
             return
         }
+        taken = (text, clock.now)
         if let last = lines.last, last.kind == .hearing {
             update(last.id) {
                 $0.kind = .user
