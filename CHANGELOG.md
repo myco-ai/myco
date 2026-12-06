@@ -4,43 +4,46 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.13
+## v0.24.14
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Make inbox lease regression independent of host scheduling ` (3b133607)
-- App, Runner, Hub: ` Confirm native recognition startup and isolate private voice consultations ` (1d46bcbe)
-- Runner: ` Enforce working-directory reads for private session consultations ` (d3a3c5c7)
-- App: ` Use the selected streaming recognizer in Mac voice calls ` (70ac5e4a)
-- App, Runner, Hub: ` Bound voice consultations by owner and isolate private file access ` (c8631ac1)
-- Runner: ` Probe voice consultation capabilities only on an actual request ` (9a73e9ec)
-- App, Runner, CLI, Hub: ` Add private voice consultations through isolated session forks ` (00f5b592)
-- App: ` Give voice calls bounded project and conversation context ` (e1f72dfd)
-- App: ` App: colour palettes and custom CSS themes ` (a1f40702)
-- App, Runner, CLI, Hub: ` Keep coordinator-created wakeups under the member's own identity ` (fda7a363)
-- Hub: ` Preserve owner and admin authority over coordinator wakeups ` (42ceec79)
-- App: ` Voice: the line being said now leads; a line heard twice is one ` (d1ebad8a)
-
-6 additional production commits are listed in the comparison below.
+- Hub: ` Keep machine control changes when runtime reports overlap ` (9603ff33)
+- App: ` Complete folder permission upgrades within the App ` (716e5cdb)
+- App: ` App: machine health as a header line and its own tab ` (5152ed20)
+- App, Hub: ` Harden folder scope updates and machine operation forwarding ` (e0bc6c22)
+- App, Runner, CLI, Hub: ` Allow and add remote sessions within the App ` (930c9c00)
+- App: ` Allow a remote session's working folder from the import list ` (fe2e54a4)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Make inbox lease regression independent of host scheduling ` (3b133607)
-- 桌面应用、任务执行器、Hub：` Confirm native recognition startup and isolate private voice consultations ` (1d46bcbe)
-- 任务执行器：` Enforce working-directory reads for private session consultations ` (d3a3c5c7)
-- 桌面应用：` Use the selected streaming recognizer in Mac voice calls ` (70ac5e4a)
-- 桌面应用、任务执行器、Hub：` Bound voice consultations by owner and isolate private file access ` (c8631ac1)
-- 任务执行器：` Probe voice consultation capabilities only on an actual request ` (9a73e9ec)
-- 桌面应用、任务执行器、命令行、Hub：` Add private voice consultations through isolated session forks ` (00f5b592)
-- 桌面应用：` Give voice calls bounded project and conversation context ` (e1f72dfd)
-- 桌面应用：` App: colour palettes and custom CSS themes ` (a1f40702)
-- 桌面应用、任务执行器、命令行、Hub：` Keep coordinator-created wakeups under the member's own identity ` (fda7a363)
-- Hub：` Preserve owner and admin authority over coordinator wakeups ` (42ceec79)
-- 桌面应用：` Voice: the line being said now leads; a line heard twice is one ` (d1ebad8a)
+- Hub：` Keep machine control changes when runtime reports overlap ` (9603ff33)
+- 桌面应用：` Complete folder permission upgrades within the App ` (716e5cdb)
+- 桌面应用：` App: machine health as a header line and its own tab ` (5152ed20)
+- 桌面应用、Hub：` Harden folder scope updates and machine operation forwarding ` (e0bc6c22)
+- 桌面应用、任务执行器、命令行、Hub：` Allow and add remote sessions within the App ` (930c9c00)
+- 桌面应用：` Allow a remote session's working folder from the import list ` (fe2e54a4)
 
-另有 6 条生产提交，见下方完整比较。
+https://github.com/myco-ai/myco/compare/3b13360712bb04c412a474631bb2ff49b5f51676...9603ff337f120ddb1c53e0d808a19ea9d5baac2d
 
-https://github.com/myco-ai/myco/compare/d902816c70a1526a16cc7e1ef8fb0a72845f77f7...3b13360712bb04c412a474631bb2ff49b5f51676
+## v0.24.13
+
+
+- Mac App: choose System or Doubao recognition separately for voice calls. System remains the default; if Doubao has no key or cannot start, the call reports the problem and uses system recognition.
+- Voice calls: an agent’s human owner can ask it a private consultation question when its runner supports the feature. Consultations have availability and per-call limits.
+- App: choose from six colour themes or create a custom CSS theme in Appearance. Custom themes can be previewed while editing, imported from a CSS file, and saved on this computer.
+- App: voice calls open in a full-screen view with a dot matrix, the current spoken line and earlier lines. You can minimize the call to the chat bar; on supported Macs, the matrix and meters respond to microphone and playback levels.
+- App: when speech recognition promptly extends a line it just reported, the call revises that line instead of showing the continuation as a second utterance.
+- App: after the first message of a new conversation is accepted, the App opens that conversation without waiting for the background overview to list its agent.
+
+**中文**
+
+- Mac 桌面应用：可为语音通话单独选择“系统”或“豆包”识别，默认仍为系统识别。豆包缺少密钥或无法启动时，通话会提示原因并改用系统识别。
+- 语音通话：当 Agent 的 runner 支持该功能时，其人类所有者可向它发起私有咨询；咨询受可用状态和每通电话的次数限制。
+- 桌面应用：可在“外观”中选择六种配色，或创建自定义 CSS 主题。编辑时可实时预览、导入 CSS 文件，并将主题保存在这台电脑上。
+- 桌面应用：语音通话会以全屏视图展示点阵、当前说出的内容及此前的话语，也可缩小到聊天输入框上方。在受支持的 Mac 上，点阵和音量表会随麦克风及播放音量变化。
+- 桌面应用：语音识别很快续上刚报告的一句话时，通话会修订原句，而不是把续写内容显示为第二句话。
+- 桌面应用：新会话的首条消息获接受后，应用即可打开该会话，无需等待后台概览列出新 Agent。
 
 ## v0.24.12
 
