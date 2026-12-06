@@ -10793,7 +10793,8 @@ async function runMatrix(browser, size, scheme) {
         await pick("不分组");
         await pick("按名字");
         const names = (await side.locator(".sp-member .sp-member-name-text").allInnerTexts()).map((t) => t.trim()).slice(1, 3);
-        if (names.length === 2 && names[0].localeCompare(names[1]) > 0) throw new Error(`按名字排序应按名字排，实际 ${names.join("、")}`);
+        // (compared in the page: the App sorts in the browser's locale, where Chinese names may come first)
+        if (names.length === 2 && (await page.evaluate(([a, b]) => a.localeCompare(b), names)) > 0) throw new Error(`按名字排序应按名字排，实际 ${names.join("、")}`);
       } finally {
         await page.evaluate(() => localStorage.removeItem("myco-members-arrange"));
         await page.reload({ waitUntil: "domcontentloaded" });
