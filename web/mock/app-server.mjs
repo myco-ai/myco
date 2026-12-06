@@ -3387,6 +3387,8 @@ const server = http.createServer(async (req, res) => {
       });
       let said = "";
       const a = { id: 0 };
+      // A voice line before its words (the App shows none of it).
+      at(2300, () => line("assistant", ""));
       at(2400, () => { v.st = "speaking"; a.id = line("assistant", "好，我这就去核对，"); said = "好，我这就去核对，"; });
       at(2900, () => { said += "核对完我告诉你。"; line("assistant", said, { id: a.id }); });
       at(3600, () => { v.st = "listening"; });

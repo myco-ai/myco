@@ -10783,7 +10783,8 @@ async function runMatrix(browser, size, scheme) {
     });
 
     // Voice chat with one agent, in its chat (as in ChatGPT and Claude): the
-    // round button, with nothing typed, docks a bar above the box; what it passes on
+    // round button, with nothing typed, starts it full screen, which folds
+    // into a bar above the box; what it passes on
     // is in the chat as a task marked 经语音 (the trailer hidden); mute and
     // hang up are on the bar. No voice button at the top any more.
     await step("语音 · 和一个 agent 语音聊天", async () => {
@@ -10805,8 +10806,26 @@ async function runMatrix(browser, size, scheme) {
       await settle(page, 200);
       await shot(page, size, scheme, "voice-button");
       await clickVisible(page, voiceBtn);
+      // It starts full screen over the chat, as in ChatGPT: the big matrix,
+      // the whole talk (the hello too), no empty "…" lines.
+      const full = page.locator(".conv-detail .vc-full");
+      await full.waitFor({ timeout: 10_000 });
+      await full.locator(".vc-line.is-them", { hasText: "核对完我告诉你" }).waitFor({ timeout: 10_000 });
+      await full.locator(".vc-line.is-them", { hasText: "我在，有什么要我做的" }).waitFor({ timeout: 5_000 });
+      const empties = await full.locator(".vc-line").evaluateAll((ls) => ls.filter((l) => !/[^\s.…。]/.test(l.lastElementChild?.textContent || "")).length);
+      if (empties) throw new Error(`语音里不该有只写着「…」的空行，有 ${empties} 行`);
+      await full.locator('canvas.vc-matrix[data-state="listening"]').waitFor({ timeout: 10_000 });
+      const fullBox = await full.boundingBox(), detailBox = await page.locator(".conv-detail").first().boundingBox();
+      if (!fullBox || !detailBox || Math.abs(fullBox.width - detailBox.width) > 1 || Math.abs(fullBox.height - detailBox.height) > 1) throw new Error("全屏的语音应盖满整个会话");
+      if (((await full.locator("canvas.vc-matrix").boundingBox())?.width || 0) < 180) throw new Error("全屏时点阵应是大的");
+      await settle(page, 300);
+      await shot(page, size, scheme, "voice-full");
+      // ⤡ folds it into the bar above the box, where the talk goes on.
+      await clickVisible(page, full.getByRole("button", { name: "缩小" }));
+      await full.waitFor({ state: "detached", timeout: 5_000 });
       const call = page.locator(".conv-detail .vc-bar");
       await call.waitFor({ timeout: 10_000 });
+      await call.locator(".vc-line.is-them", { hasText: "我在，有什么要我做的" }).waitFor({ timeout: 5_000 });
       if (!compactText(await call.innerText()).includes("和 Review")) throw new Error(`语音条应写明和谁聊，实际「${compactText(await call.innerText())}」`);
       await call.locator(".vc-line.is-me", { hasText: "帮我看一下下载页的链接对不对" }).waitFor({ timeout: 10_000 });
       await call.locator(".vc-line.is-them", { hasText: "核对完我告诉你" }).waitFor({ timeout: 10_000 });
@@ -10873,7 +10892,7 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "聊天", narrow);
       if (narrow) await sidebar(page, false);
       await clickVisible(page, page.locator(".sp-send.is-call"));
-      const call2 = page.locator(".conv-detail .vc-bar");
+      const call2 = page.locator(".conv-detail .vc-full");
       await call2.waitFor({ timeout: 10_000 });
       await clickVisible(page, call2.getByRole("button", { name: "挂断" }));
       await call2.waitFor({ state: "detached", timeout: 5_000 });

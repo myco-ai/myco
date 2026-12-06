@@ -3853,5 +3853,6 @@
   "Wakeup": "Despertar",
   "Wakeup prompt": "Texto ao despertar",
   "When the condition is met, send it the prompt below; skipped by default while it is busy.": "Quando a condição for atendida, envia o texto abaixo; se estiver ocupado, é pulado por padrão.",
-  "Write": "Escrever"
+  "Write": "Escrever",
+  "Minimize above the box (Esc)": "Minimizar acima da caixa (Esc)"
 }

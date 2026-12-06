@@ -3853,5 +3853,6 @@
   "Wakeup": "깨우기",
   "Wakeup prompt": "깨울 때 보낼 내용",
   "When the condition is met, send it the prompt below; skipped by default while it is busy.": "조건이 맞으면 아래 내용을 보냅니다. 작업 중이면 기본적으로 건너뜁니다.",
-  "Write": "작성"
+  "Write": "작성",
+  "Minimize above the box (Esc)": "입력창 위로 축소 (Esc)"
 }

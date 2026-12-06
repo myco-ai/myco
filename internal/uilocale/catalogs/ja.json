@@ -3853,5 +3853,6 @@
   "Wakeup": "ウェイクアップ",
   "Wakeup prompt": "ウェイクアップの内容",
   "When the condition is met, send it the prompt below; skipped by default while it is busy.": "条件を満たしたら下の内容を送ります。作業中の場合は既定でスキップします。",
-  "Write": "編集"
+  "Write": "編集",
+  "Minimize above the box (Esc)": "入力欄の上に縮小（Esc）"
 }

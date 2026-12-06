@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AudioLines, Mic, MicOff, PhoneOff } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { AudioLines, Maximize2, Mic, MicOff, Minimize2, PhoneOff } from "lucide-react";
 import { appApi, type VoiceLine, type VoiceState } from "@/appapi";
 import { ErrorText } from "@/app/dialogs";
 import { L, lang, isChinese, E } from "@/lib/i18n";
@@ -11,11 +12,12 @@ import { VoiceMatrix, VoiceMeters, type MatrixState } from "@/app/VoiceMatrix";
 /*
  * Talking with an agent out loud, in your chat with it (voice.go), as voice
  * is in ChatGPT and Claude: with nothing typed, the box's round button
- * starts it; the call is a bar docked above the box. What you ask for goes
+ * starts it; the call opens full screen over the chat (VoiceFull) and folds
+ * into a bar docked above the box. What you ask for goes
  * to the agent as if typed (a new task, or an addition to the one at work)
  * and shows in the chat marked as said by voice; the agent's answers are
- * in the chat as always. The bar keeps only the talk itself: what you said
- * and what the voice said back, the last few lines. The call goes on when
+ * in the chat as always. Both keep the talk itself: what you said and what
+ * the voice said back, all of this call's lines. The call goes on when
  * you go elsewhere in the App (VoiceChip).
  */
 
@@ -68,9 +70,13 @@ const quiet: Live = { lines: [], state: "idle", muted: false, on: false, error: 
 let call: VoiceCall | null = null;
 let live: Live = quiet;
 let barsShown = 0; // chats showing the call's bar now
-let snap: { call: VoiceCall | null; live: Live; barsShown: number } = { call, live, barsShown };
+let expanded = true; // full screen over its chat, or folded into the bar
+let snap: { call: VoiceCall | null; live: Live; barsShown: number; expanded: boolean } = { call, live, barsShown, expanded };
 const subs = new Set<() => void>();
-const emit = () => { snap = { call, live, barsShown }; subs.forEach((f) => f()); };
+const emit = () => { snap = { call, live, barsShown, expanded }; subs.forEach((f) => f()); };
+
+/** Full screen over the chat, or the bar above its box. */
+export function setCallExpanded(on: boolean) { expanded = on; emit(); }
 let ops: Promise<unknown> = Promise.resolve();
 const inTurn = <T,>(f: () => Promise<T>): Promise<T> => {
   const p = ops.then(f, f);
@@ -89,6 +95,7 @@ export function startCall(c: { hubId: string; agent: string; peer?: string; agen
   if (call) void inTurn(() => appApi.voiceStop()).catch(() => undefined);
   call = { ...c, key: (call?.key || 0) + 1, startedAt: Date.now() };
   live = quiet;
+  expanded = true; // a call starts full screen, as in ChatGPT
   emit();
   void follow(call);
 }
@@ -200,83 +207,162 @@ function stateText(l: Live): string {
   return { idle: L("正在接通…", "Connecting…"), listening: l.muted ? L("已静音", "Muted") : L("在听", "Listening"), thinking: L("在想", "Thinking"), speaking: L("在说", "Speaking") }[l.state];
 }
 
-/** The call, docked in the chat with whom it is with (the chat says when
- *  it is: hubId and agent match). The voice is that agent: its lines carry
- *  its face, not a "Voice" label. */
+/** A line worth showing: not an empty one (a voice line that has not got
+ *  its words yet, a hearing of nothing) and, of notices, only the newest. */
+function talkOf(lines: VoiceLine[]): VoiceLine[] {
+  const last = lines[lines.length - 1];
+  return lines.filter((x) => (x.kind !== "notice" || x === last) && /[^\s.…。]/.test(x.text || ""));
+}
+
+/** Keeps a scrolled list at its end as lines come, unless you scrolled up
+ *  to read what was said before. */
+function useStickToEnd(dep: unknown) {
+  const ref = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [dep]);
+  const onScroll = () => {
+    const el = ref.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  };
+  return { ref, onScroll };
+}
+
+/** The call, in the chat with whom it is with (the chat says when it is:
+ *  hubId and agent match): full screen over the chat, or folded into a bar
+ *  above its box. The voice is that agent: its lines carry its face, not a
+ *  "Voice" label. */
 export function VoiceBar({ agent }: { agent?: Agent }) {
-  const { call: c, live: l } = useVoiceCall();
+  const { call: c, live: l, expanded: full } = useVoiceCall();
   // Lines whose corrected names were undone, shown as heard.
   const [heardAsIs, setHeardAsIs] = useState<Set<number>>(() => new Set());
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
     barsShown++;
     emit();
     return () => { barsShown--; emit(); };
   }, []);
+  useLayoutEffect(() => { setHost(anchor.current?.closest<HTMLElement>(".conv-detail") || null); }, [c, full]);
+  const talk = talkOf(l.lines);
+  const list = useStickToEnd(talk.length + (talk[talk.length - 1]?.text.length || 0) + (full ? 0.5 : 0));
   if (!c) return null;
-  // The talk, last few lines: what you said, what it said, what it did.
-  const shown = l.lines.filter((x) => x.kind !== "notice" || x === l.lines[l.lines.length - 1]).slice(-3);
-  const newest = [...shown].reverse().find((x) => x.kind === "assistant");
+  const toggleHeard = (id: number) => setHeardAsIs((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const lines = <Talk talk={talk} l={l} c={c} agent={agent} heardAsIs={heardAsIs} toggleHeard={toggleHeard} />;
+  const readout = (
+    <>
+      <span className={cn("vc-led", `is-${matrixState(l)}`)} aria-hidden />
+      <span className="vc-bar-state" aria-live="polite">{stateText(l)}</span>
+      <CallClock since={c.startedAt} />
+      <VoiceMeters on={l.on} />
+    </>
+  );
+  const label = L(E`和 ${c.agentName} 语音聊天`, E`Voice chat with ${c.agentName}`);
+  if (full) {
+    const overlay = (
+      <div className="vc-full" role="dialog" aria-label={label}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setCallExpanded(false); } }}>
+        <div className="vc-full-top">
+          <span className="vc-full-who">
+            {agent && <Avatar agent={agent} size={20} badge={false} />}
+            <span>{label}</span>
+          </span>
+          <button type="button" className="vc-bar-btn vc-fold" onClick={() => setCallExpanded(false)}
+            aria-label={L("缩小", "Minimize")} title={L("缩小到输入框上方（Esc）", "Minimize above the box (Esc)")} autoFocus>
+            <Minimize2 />
+          </button>
+        </div>
+        <div className="vc-full-stage">
+          <div className="vc-full-frame">
+            <VoiceMatrix state={matrixState(l)} on={l.on} pitch={13} className="vc-matrix vc-full-matrix" />
+          </div>
+          <div className="vc-full-readout">{readout}</div>
+        </div>
+        <div className="vc-full-lines" ref={list.ref} onScroll={list.onScroll}>
+          <div className="vc-full-col">{lines}</div>
+        </div>
+        <div className="vc-full-controls">
+          <CallButtons l={l} big />
+        </div>
+      </div>
+    );
+    return <span ref={anchor} hidden>{host && createPortal(overlay, host)}</span>;
+  }
   return (
-    <div className="vc-bar" role="region" aria-label={L(E`和 ${c.agentName} 语音聊天`, E`Voice chat with ${c.agentName}`)}
+    <div className="vc-bar" role="region" aria-label={label}
       onKeyDown={(e) => { if (e.key === "Escape") endCall(); }}>
-      <VoiceMatrix state={matrixState(l)} on={l.on} className="vc-matrix" />
+      <span ref={anchor} hidden />
+      <VoiceMatrix state={matrixState(l)} on={l.on} pitch={6} className="vc-matrix" />
       <div className="vc-bar-main">
       <div className="vc-bar-head">
-        <span className={cn("vc-led", `is-${matrixState(l)}`)} aria-hidden />
-        <span className="vc-bar-state" aria-live="polite">{stateText(l)}</span>
-        <CallClock since={c.startedAt} />
-        <VoiceMeters on={l.on} />
-        <span className="vc-bar-who">{L(E`和 ${c.agentName} 语音聊天`, E`Voice chat with ${c.agentName}`)}</span>
+        {readout}
+        <span className="vc-bar-who">{label}</span>
+        <button type="button" className="vc-bar-btn vc-unfold" onClick={() => setCallExpanded(true)}
+          aria-label={L("全屏", "Full screen")} title={L("全屏", "Full screen")}>
+          <Maximize2 />
+        </button>
         <CallButtons l={l} />
       </div>
-      <div className="vc-bar-lines">
-        {shown.length === 0 && !l.error && (
-          <p className="vc-hint">{L(`说吧，比如「把登录那个 bug 修了」「做到哪了」。它说话时你随时可以打断。切到别的页面也不会挂断。`,
-            "Go ahead, e.g. “fix the login bug” or “how far along is it?”. Cut in any time. Going to another page does not hang up.")}</p>
-        )}
-        {shown.map((x) => x.kind === "action" ? (
-          <div key={x.id} className="vc-action">{x.text}</div>
-        ) : x.kind === "notice" ? (
-          <div key={x.id} className="vc-notice" title={x.text}>{shortNotice(x.text)}</div>
-        ) : (
-          <div key={x.id} className={cn("vc-line", x.kind === "assistant" ? "is-them" : "is-me", x.kind === "hearing" && "is-hearing", x.interrupted && "is-cut")}>
-            {x.kind === "assistant" && agent ? (
-              <span className="vc-line-who is-face" title={c.agentName}>
-                <Avatar agent={agent} size={16} badge={false} />
-                <span className="app-sr-only">{c.agentName}</span>
-              </span>
-            ) : (
-              <span className="vc-line-who">{x.kind === "assistant" ? c.agentName : L("你", "You")}</span>
-            )}
-            <span>{x.kind === "assistant" ? <Decoding key={x.id} text={x.text || "…"} live={x === newest && l.state === "speaking"} /> : x.corrected && heardAsIs.has(x.id) ? x.corrected : x.text || "…"}
-            {x.kind === "hearing" && <span className="vc-caret" aria-hidden />}
-            {x.corrected && (
-              <button type="button" className={cn("vc-fixed", heardAsIs.has(x.id) && "is-off")}
-                title={heardAsIs.has(x.id) ? L("显示纠正后的", "Show the corrected line") : L(E`听到的是：${x.corrected}`, E`Heard as: ${x.corrected}`)}
-                onClick={() => setHeardAsIs((s) => { const n = new Set(s); if (n.has(x.id)) n.delete(x.id); else n.add(x.id); return n; })}>
-                {heardAsIs.has(x.id) ? L("原话", "As heard") : L("已纠正", "Corrected")}
-              </button>
-            )}</span>
-          </div>
-        ))}
-        <ErrorText error={l.error} />
-        {l.needsSetup && (
-          <button type="button" className="app-btn" onClick={openVoiceSettings}>{L("去填写语音设置", "Open voice settings")}</button>
-        )}
-      </div>
+      <div className="vc-bar-lines" ref={list.ref} onScroll={list.onScroll}>{lines}</div>
       </div>
     </div>
   );
 }
 
-function CallButtons({ l }: { l: Live }) {
+/** The talk so far: what you said, what it said, what it did. */
+function Talk({ talk, l, c, agent, heardAsIs, toggleHeard }: {
+  talk: VoiceLine[]; l: Live; c: VoiceCall; agent?: Agent; heardAsIs: Set<number>; toggleHeard: (id: number) => void;
+}) {
+  const newest = [...talk].reverse().find((x) => x.kind === "assistant");
   return (
     <>
-      <button type="button" className={cn("vc-bar-btn", l.muted && "is-on")} onClick={(e) => { e.stopPropagation(); setCallMuted(!l.muted); }} disabled={!l.on}
+      {talk.length === 0 && !l.error && (
+        <p className="vc-hint">{L(`说吧，比如「把登录那个 bug 修了」「做到哪了」。它说话时你随时可以打断。切到别的页面也不会挂断。`,
+          "Go ahead, e.g. “fix the login bug” or “how far along is it?”. Cut in any time. Going to another page does not hang up.")}</p>
+      )}
+      {talk.map((x) => x.kind === "action" ? (
+        <div key={x.id} className="vc-action">{x.text}</div>
+      ) : x.kind === "notice" ? (
+        <div key={x.id} className="vc-notice" title={x.text}>{shortNotice(x.text)}</div>
+      ) : (
+        <div key={x.id} className={cn("vc-line", x.kind === "assistant" ? "is-them" : "is-me", x.kind === "hearing" && "is-hearing", x.interrupted && "is-cut")}>
+          {x.kind === "assistant" && agent ? (
+            <span className="vc-line-who is-face" title={c.agentName}>
+              <Avatar agent={agent} size={16} badge={false} />
+              <span className="app-sr-only">{c.agentName}</span>
+            </span>
+          ) : (
+            <span className="vc-line-who">{x.kind === "assistant" ? c.agentName : L("你", "You")}</span>
+          )}
+          <span>{x.kind === "assistant" ? <Decoding key={x.id} text={x.text} live={x === newest && l.state === "speaking"} /> : x.corrected && heardAsIs.has(x.id) ? x.corrected : x.text}
+          {x.kind === "hearing" && <span className="vc-caret" aria-hidden />}
+          {x.corrected && (
+            <button type="button" className={cn("vc-fixed", heardAsIs.has(x.id) && "is-off")}
+              title={heardAsIs.has(x.id) ? L("显示纠正后的", "Show the corrected line") : L(E`听到的是：${x.corrected}`, E`Heard as: ${x.corrected}`)}
+              onClick={() => toggleHeard(x.id)}>
+              {heardAsIs.has(x.id) ? L("原话", "As heard") : L("已纠正", "Corrected")}
+            </button>
+          )}</span>
+        </div>
+      ))}
+      <ErrorText error={l.error} />
+      {l.needsSetup && (
+        <button type="button" className="app-btn" onClick={openVoiceSettings}>{L("去填写语音设置", "Open voice settings")}</button>
+      )}
+    </>
+  );
+}
+
+function CallButtons({ l, big }: { l: Live; big?: boolean }) {
+  return (
+    <>
+      <button type="button" className={cn("vc-bar-btn", big && "is-big", l.muted && "is-on")} onClick={(e) => { e.stopPropagation(); setCallMuted(!l.muted); }} disabled={!l.on}
         aria-label={l.muted ? L("取消静音", "Unmute") : L("静音", "Mute")} title={l.muted ? L("取消静音", "Unmute") : L("静音", "Mute")}>
         {l.muted ? <MicOff /> : <Mic />}
       </button>
-      <button type="button" className="vc-bar-btn vc-hangup" onClick={(e) => { e.stopPropagation(); endCall(); }} aria-label={L("挂断", "Hang up")} title={L("挂断", "Hang up")}>
+      <button type="button" className={cn("vc-bar-btn vc-hangup", big && "is-big")} onClick={(e) => { e.stopPropagation(); endCall(); }} aria-label={L("挂断", "Hang up")} title={L("挂断", "Hang up")}>
         <PhoneOff />
       </button>
     </>
