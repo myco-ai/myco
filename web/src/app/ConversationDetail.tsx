@@ -1,3 +1,4 @@
+import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
@@ -594,6 +595,15 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // and the chat says it is behind instead of calling the task stuck.
   const syncedAt = useRef(0);
   const syncOpened = useRef(Date.now());
+  const timingKey = cacheKey(target);
+  const [loadedTimingKey, setLoadedTimingKey] = useState(timingKey);
+  useLayoutEffect(() => {
+    if (messages === null || loadedTimingKey !== timingKey) return;
+    conversationStage(target.hubId, target.agent, "dom_ready");
+    let second = 0;
+    const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => conversationStage(target.hubId, target.agent, "paint_opportunity")); });
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+  }, [messages, loadedTimingKey, timingKey, target.hubId, target.agent]);
   const repoll = useRef<() => Promise<void>>(async () => undefined);
   const [repolling, setRepolling] = useState(false);
   useEffect(() => {
@@ -603,6 +613,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     // Seen before in this window: show it at once, refresh behind it.
     const key = cacheKey(target);
     const hit = recall<SeenConversation>(key);
+    setLoadedTimingKey(hit ? key : "");
+    if (hit) conversationStage(target.hubId, target.agent, "history_received", { cache: true, messages: hit.messages.length });
     setMessages(hit ? hit.messages : null);
     setLoadError(null);
     setSendError(null);
@@ -645,6 +657,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       since = changedUntil(ms);
       setLoadError(null);
       if (same) return;
+      conversationStage(target.hubId, target.agent, "history_received", { cache: false, messages: ms.length });
+      setLoadedTimingKey(key);
       setMessages(ms);
       remember(key, ms, m);
     };

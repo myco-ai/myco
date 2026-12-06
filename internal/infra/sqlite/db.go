@@ -714,6 +714,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		// before loading message bodies, ordered by update rather than creation.
 		`CREATE INDEX IF NOT EXISTS idx_messages_from_updated ON messages(from_agent, updated_at DESC, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_to_updated ON messages(to_agent, updated_at DESC, id)`,
+		// Membership filters and shell-pair refreshes range over only the
+		// requested senders/recipients, using metadata without message bodies.
+		`CREATE INDEX IF NOT EXISTS idx_messages_from_recent ON messages(from_agent, to_agent, thread_id, updated_at, project)`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_to_recent ON messages(to_agent, from_agent, thread_id, updated_at, project)`,
 		// Refresh lists and thread membership checks read metadata without
 		// fetching large message bodies from the table.
 		`CREATE INDEX IF NOT EXISTS idx_messages_recent ON messages(updated_at DESC, id, thread_id, from_agent, to_agent, project)`,

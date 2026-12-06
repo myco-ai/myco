@@ -43,6 +43,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./fork.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -2289,6 +2290,48 @@ async function runMatrix(browser, size, scheme) {
         await page.unroute("**/app/**", slow);
       }
       if (narrow) await sidebar(page, false);
+    });
+
+    await step("非项目会话 · 切换不等待列表", async () => {
+      const preview=await browser.newContext({viewport:size,colorScheme:scheme,locale:"zh-CN"});
+      let release;const gate=new Promise(resolve=>{release=resolve;});let pairs=0,released=false;let check;
+      const failures=[];
+      try {
+        await preview.addInitScript(({scheme})=>{
+          localStorage.setItem("myco-lang","zh");localStorage.setItem("myco-theme",scheme);
+          const fetch=window.fetch.bind(window);window.fetch=(input,init)=>String(input).includes("app/notices/focus")?Promise.resolve(new Response(null,{status:204})):fetch(input,init);
+        },{scheme});
+        check=await preview.newPage();check.on("pageerror",e=>failures.push(e.name));
+        await check.route(/\/app\/cache(?:[/?]|$)/,route=>route.fulfill({json:{enabled:false,entries:[]}}));
+        await check.route(/\/app\/hubs\/[^/]+\/projects$/,route=>route.fulfill({json:{projects:[]}}));
+        await check.route(/\/app\/hubs\/[^/]+\/recent(?:\?|$)/,async route=>{
+          const url=new URL(route.request().url());
+          if(url.searchParams.get("group")==="pair"&&url.searchParams.get("side")==="me"){
+            pairs++;await gate;await route.fulfill({json:{items:[{kind:"pair",node:"pm-codex",other:"@console:old-device"}],more:false}});
+          }else await route.fulfill({json:{items:[],more:false}});
+        });
+        await check.route(/\/app\/hubs\/[^/]+\/exchanges(?:\?|$)/,route=>{
+          const url=new URL(route.request().url()),agent=url.searchParams.get("a"),peer=url.searchParams.get("b"),at=new Date().toISOString();
+          return route.fulfill({json:{messages:[{id:`timing-${agent}`,thread_id:`timing-${agent}`,from:agent,to:peer,type:"reply",status:"done",body:agent==="pm-codex"?"首个会话已显示":"第二个会话已显示",created_at:at,updated_at:at}],more:false}});
+        });
+        await check.goto(`${r.base}/?lang=zh`);await check.locator(".app-shell").waitFor();await check.locator(".sp-home, .sp-group, .sp-first").first().waitFor();await go(check,"聊天",narrow);await check.locator(".sp-group").waitFor();
+        const pick=async name=>narrow?clickVisible(check,check.locator(`.sp-strip-face[title="${name}"]`)):clickVisible(check,check.locator(".sp-side .sp-member:visible",{hasText:name}));
+        const started=Date.now();await pick("PM (Codex)");
+        await check.locator(".conv-detail").getByText("首个会话已显示",{exact:true}).waitFor({timeout:5000});
+        if(released)throw Error("会话首屏必须在身份列表仍被挂起时出现");
+        log(`    loose chat visible before pair lookup completes: ${Date.now()-started} ms`);
+        if(narrow)await clickVisible(check,check.locator('.conv-head button[aria-label="返回"]'));
+        await pick("Release (Claude 云端)");await check.locator(".conv-detail").getByText("第二个会话已显示",{exact:true}).waitFor({timeout:5000});
+        const before=pairs;released=true;release();
+        await check.waitForFunction(()=>performance.getEntriesByName("myco.conversation-switch").some(e=>e.detail?.stage==="peer_ready"));
+        await check.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        if(pairs!==before)throw Error("重复身份查询不应在同一切换中串行排队");
+        await check.locator(".conv-detail").getByText("第二个会话已显示",{exact:true}).waitFor();
+        if(await check.locator(".conv-detail").getByText("首个会话已显示",{exact:true}).count())throw Error("旧会话的迟到响应覆盖了新选择");
+        await check.waitForFunction(()=>performance.getEntriesByName("myco.conversation-switch").some(e=>e.detail?.stage==="paint_opportunity"));
+        if(failures.length)throw Error(`切换脚本错误：${failures.join(",")}`);
+        await shot(check,size,scheme,"loose-chat-switch");
+      }catch(e){ if(check){await check.screenshot({path:path.join(OUT,`failed-loose-${size.width}-${scheme}.png`)});}throw e;}finally{release();await preview.close();}
     });
 
     // A member opens on the right; either pane can take the whole width.

@@ -27,6 +27,8 @@ func TestHotMessageQueriesUseIndexes(t *testing.T) {
 		{"after recipients (every reply, done, fail)", afterRecipientsSQL, "idx_messages_after", []any{"msg_x"}},
 		{"due recipients (dispatcher sweep)", dueRecipientsSQL, "idx_messages_open", []any{1}},
 		{"open counts (agent list, overview)", openCountsSQL, "idx_messages_open", nil},
+		{"recipient counters", recipientCountsSQL, "idx_messages_open", []any{"a"}},
+		{"recipient activity", recipientActivitySQL, "idx_messages_open", []any{"a"}},
 		{"acked activity (agent list, overview)", ackedActivitySQL, "idx_messages_open", nil},
 		{"due for one agent (every pull)", `SELECT id FROM messages ` + dueForWhere + ` ORDER BY created_at, id LIMIT ?`, "idx_messages_open", []any{"a", 1, 20}},
 		{"open for one agent (overview)", `SELECT id FROM messages ` + listOpenWhere, "idx_messages_open", []any{"a", 10}},
@@ -75,18 +77,18 @@ func TestRecentListsReadIndexesInOrder(t *testing.T) {
 		want []string
 	}{
 		{"recent (no filter)", func() { r.ListRecentThreads(ctx, domain.RecentFilter{Limit: 30}) }, []string{"idx_messages_recent"}},
-		{"recent, older page", func() { r.ListRecentThreads(ctx, domain.RecentFilter{Limit: 30, Before: 1}) }, []string{"idx_messages_recent", "idx_messages_thread_parties"}},
+		{"recent, older page", func() { r.ListRecentThreads(ctx, domain.RecentFilter{Limit: 30, Before: 1}) }, []string{"idx_messages_recent", "idx_messages_thread_parties", "idx_messages_from_recent", "idx_messages_to_recent"}},
 		{"conversations", func() {
 			r.ListRecentThreads(ctx, domain.RecentFilter{SenderPrefix: console, Skip: []domain.AgentName{"n"}, Limit: 30})
 		},
-			[]string{"idx_messages_recent", "idx_messages_thread_parties"}},
+			[]string{"idx_messages_recent", "idx_messages_thread_parties", "idx_messages_from_recent", "idx_messages_to_recent"}},
 		{"conversations of an agent", func() {
 			r.ListRecentThreads(ctx, domain.RecentFilter{SenderPrefix: console, Match: []domain.AgentName{"a"}, Limit: 30})
-		}, []string{"idx_messages_recent", "idx_messages_thread_parties"}},
+		}, []string{"idx_messages_recent", "idx_messages_thread_parties", "idx_messages_from_recent", "idx_messages_to_recent"}},
 		{"pairs", func() {
 			r.ListRecentPairs(ctx, domain.RecentFilter{AllPairs: true, Skip: []domain.AgentName{"admin"}, Limit: 30})
 		},
-			[]string{"idx_messages_recent", "idx_messages_from"}},
+			[]string{"idx_messages_recent", "idx_messages_from", "idx_messages_to_recent"}},
 		{"between", func() { r.ListBetween(ctx, "a", "b", 5, 20) }, []string{"idx_messages_from", "INTEGER PRIMARY KEY"}},
 	}
 	// Some rows, so that each list has pairs and threads to look at.

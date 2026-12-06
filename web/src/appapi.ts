@@ -1,3 +1,4 @@
+import { conversationRequest } from "@/lib/conversation-timing";
 import type { Wake, WakeInput, WakeResult } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
@@ -713,6 +714,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   }
   let r: Response;
   let text: string;
+  let headersAt = started, bodyAt = started;
   try {
     r = await fetch(path, {
       method,
@@ -721,8 +723,12 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
       signal: ctl ? ctl.signal : signal,
     });
+    headersAt = performance.now();
     text = await r.text();
+    bodyAt = performance.now();
   } catch (e) {
+    const failedAt = performance.now();
+    conversationRequest(path, requestId, started, headersAt === started ? failedAt : headersAt, failedAt, failedAt, 0);
     if (timedOut) throw Object.assign(new ApiError(L("等了太久没有回应", "No answer in time"), 0, "timeout"), { requestId, elapsedMs: took() });
     if (e instanceof Error && !(e instanceof DOMException && e.name === "AbortError")) Object.assign(e, { requestId, elapsedMs: took() });
     throw e;
@@ -731,6 +737,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   }
   let data: unknown = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON */ }
+  conversationRequest(path, requestId, started, headersAt, bodyAt, performance.now(), r.status);
   if (!r.ok) {
     const e = (data ?? {}) as { error?: string; message?: string; suggestion?: string; latest?: unknown; reason?: string; error_node?: string; group?: string; host?: string; declared?: boolean; once_only?: boolean };
     // A gateway's own page (no JSON) still says why: keep its first words for 详细信息.

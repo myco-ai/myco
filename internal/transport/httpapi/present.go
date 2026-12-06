@@ -126,7 +126,17 @@ func (s *Server) enrich(ctx context.Context, dtos ...*api.Agent) {
 	if s.overview == nil {
 		return
 	}
-	if states, err := s.overview.States(ctx); err == nil {
+	var states map[domain.AgentName]app.AgentOverview
+	var err error
+	if len(dtos) == 1 {
+		name := domain.AgentName(dtos[0].Name)
+		var state app.AgentOverview
+		state, err = s.overview.State(ctx, name)
+		states = map[domain.AgentName]app.AgentOverview{name: state}
+	} else {
+		states, err = s.overview.States(ctx)
+	}
+	if err == nil {
 		for _, d := range dtos {
 			if st, ok := states[domain.AgentName(d.Name)]; ok {
 				d.Watching = st.Watching

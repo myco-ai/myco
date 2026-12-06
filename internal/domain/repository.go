@@ -180,3 +180,10 @@ type ThreadRef struct {
 type ProviderAcknowledger interface {
 	AckProvider(context.Context, AgentName, string) error
 }
+
+// RecipientStateReader optionally provides the same live state as OpenCounts
+// and AckedActivity, restricted to one recipient (without message bodies).
+// Repositories without this capability keep the all-agent fallback.
+type RecipientStateReader interface {
+	OpenStateFor(context.Context, AgentName) (map[Status]int, []Activity, error)
+}

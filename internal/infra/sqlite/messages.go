@@ -46,12 +46,21 @@ func updateMessage(ctx context.Context, x execer, m *domain.Message) error {
 	return internal(err)
 }
 
+// Preserve the global state rules while constraining the outer recipient.
+var recipientCountsSQL = strings.Replace(openCountsSQL, "WHERE ", "WHERE to_agent=? AND ", 1)
+
+const recipientActivitySQL = ackedActivitySQL + ` AND to_agent=?`
+
 func (r *MessageRepo) Create(ctx context.Context, m *domain.Message) error {
 	return insertMessage(ctx, r.db, m)
 }
 
 func (r *MessageRepo) OpenCounts(ctx context.Context) (map[domain.AgentName]map[domain.Status]int, error) {
-	rows, err := r.db.QueryContext(ctx, openCountsSQL)
+	return readOpenCounts(ctx, r.db, openCountsSQL)
+}
+
+func readOpenCounts(ctx context.Context, db *sql.DB, query string, args ...any) (map[domain.AgentName]map[domain.Status]int, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, internal(err)
 	}
@@ -74,13 +83,32 @@ func (r *MessageRepo) OpenCounts(ctx context.Context) (map[domain.AgentName]map[
 	return out, internal(rows.Err())
 }
 
+// OpenStateFor avoids scanning every agent's backlog for GET /me. Counts
+// stay aggregated in SQL, even when one recipient has a large queued backlog.
+func (r *MessageRepo) OpenStateFor(ctx context.Context, agent domain.AgentName) (map[domain.Status]int, []domain.Activity, error) {
+	if agent == "" {
+		return nil, nil, nil
+	}
+	counts, err := readOpenCounts(ctx, r.db, recipientCountsSQL, agent)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The first helper has closed its rows before acquiring the sole connection.
+	activity, err := readAckedActivity(ctx, r.db, recipientActivitySQL, agent)
+	return counts[agent], activity[agent], err
+}
+
 func (r *MessageRepo) TouchActive(ctx context.Context, id string, at time.Time) error {
 	_, err := r.db.ExecContext(ctx, `UPDATE messages SET active_at=? WHERE id=? AND active_at<?`, ms(at), id, ms(at))
 	return internal(err)
 }
 
 func (r *MessageRepo) AckedActivity(ctx context.Context) (map[domain.AgentName][]domain.Activity, error) {
-	rows, err := r.db.QueryContext(ctx, ackedActivitySQL)
+	return readAckedActivity(ctx, r.db, ackedActivitySQL)
+}
+
+func readAckedActivity(ctx context.Context, db *sql.DB, query string, args ...any) (map[domain.AgentName][]domain.Activity, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, internal(err)
 	}
@@ -384,45 +412,44 @@ func (r *MessageRepo) ListRecentThreads(ctx context.Context, f domain.RecentFilt
 	if excludes(f.Involve) || excludes(f.Match) {
 		return nil, nil
 	}
-	var conds, having string
-	var args, havingArgs []any
-	inThreads := func(not bool, cond string, a ...any) {
+	var conds string
+	var args []any
+	inThreads := func(not bool, predicate string, a []any) {
 		op := " IN "
 		if not {
 			op = " NOT IN "
 		}
-		conds += ` AND thread_id` + op + `(SELECT thread_id FROM messages INDEXED BY idx_messages_thread_parties WHERE ` + cond + `)`
+		// A covering prefix index answers membership without reading the rest
+		// of the history, including large invisible/nonmatching threads.
+		conds += ` AND thread_id` + op + `(SELECT thread_id FROM messages INDEXED BY idx_messages_from_recent WHERE from_agent` + predicate + ` UNION ALL SELECT thread_id FROM messages INDEXED BY idx_messages_to_recent WHERE to_agent` + predicate + `)`
+		args = append(args, a...)
 		args = append(args, a...)
 	}
 	if f.SenderPrefix != "" {
-		// Materialize the matching thread ids once. A correlated check
-		// repeated for every row of a long nonmatching thread is quadratic.
 		lo, hi := f.SenderPrefix, prefixEnd(f.SenderPrefix)
-		having = ` AND thread_id IN (SELECT thread_id FROM messages INDEXED BY idx_messages_thread_parties WHERE
-			((from_agent >= ? AND from_agent < ?) OR (to_agent >= ? AND to_agent < ?)))`
-		havingArgs = []any{lo, hi, lo, hi}
+		conds += ` AND thread_id IN (SELECT thread_id FROM messages INDEXED BY idx_messages_from_recent WHERE from_agent>=? AND from_agent<? UNION ALL SELECT thread_id FROM messages INDEXED BY idx_messages_to_recent WHERE to_agent>=? AND to_agent<?)`
+		args = append(args, lo, hi, lo, hi)
 	}
 	if skip := append(append([]domain.AgentName{}, f.Nodes...), f.Skip...); len(skip) > 0 {
 		in, a := inNames(skip)
-		inThreads(true, `from_agent`+in+` OR to_agent`+in, append(a, a...)...)
+		inThreads(true, in, a)
 	}
 	for _, names := range [][]domain.AgentName{f.Involve, f.Match} {
 		if names != nil {
 			in, a := inNames(names)
-			inThreads(false, `from_agent`+in+` OR to_agent`+in, append(a, a...)...)
+			inThreads(false, in, a)
 		}
 	}
 	if f.Project != "" {
-		inThreads(false, `project=?`, f.Project)
+		conds += ` AND thread_id IN (SELECT thread_id FROM messages INDEXED BY idx_messages_thread_parties WHERE project=?)`
+		args = append(args, f.Project)
 	}
 	if f.Query != "" {
-		// (reads every message's body: a search, not a refresh)
 		like := "%" + escapeLike(f.Query) + "%"
 		conds += ` AND thread_id IN (SELECT thread_id FROM messages WHERE body LIKE ? ESCAPE '\' OR from_agent LIKE ? ESCAPE '\' OR to_agent LIKE ? ESCAPE '\')`
 		args = append(args, like, like, like)
 	}
-	limit := recentLimit(f.Limit)
-	return r.recentThreadsByUpdate(ctx, conds+having, append(args, havingArgs...), f.Before, limit)
+	return r.recentThreadsByUpdate(ctx, conds, args, f.Before, recentLimit(f.Limit))
 }
 
 // recentThreadsByUpdate reads messages newest first; a thread's first row is
@@ -478,11 +505,22 @@ func (r *MessageRepo) ListRecentPairs(ctx context.Context, f domain.RecentFilter
 		return nil, nil
 	}
 	nodes, na := inNames(f.Nodes)
+	columns := "from_agent, to_agent, updated_at, project"
+	fromIndex, toIndex := " INDEXED BY idx_messages_from_recent", " INDEXED BY idx_messages_to_recent"
+	if f.Query != "" {
+		columns += ", body"
+		fromIndex, toIndex = "", ""
+	}
+	candidates := `SELECT ` + columns + ` FROM messages` + toIndex + ` WHERE to_agent` + nodes + ` UNION ALL SELECT ` + columns + ` FROM messages` + fromIndex + ` WHERE from_agent` + nodes + ` AND to_agent NOT` + nodes
 	q := `SELECT CASE WHEN to_agent` + nodes + ` THEN from_agent ELSE to_agent END AS other,
 		CASE WHEN to_agent` + nodes + ` THEN to_agent ELSE from_agent END AS node,
 		COUNT(*), MAX(updated_at) AS u
-		FROM messages INDEXED BY idx_messages_recent WHERE (to_agent` + nodes + ` OR from_agent` + nodes + `) AND from_agent != to_agent`
-	args := append(append(append(append([]any{}, na...), na...), na...), na...)
+		FROM (` + candidates + `) WHERE from_agent != to_agent`
+	args := []any{}
+	// Two CASE clauses, then the three membership ranges in candidates.
+	for i := 0; i < 5; i++ {
+		args = append(args, na...)
+	}
 	for _, names := range [][]domain.AgentName{f.Involve, f.Match} {
 		if names != nil {
 			in, a := inNames(names)
