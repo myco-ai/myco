@@ -219,3 +219,17 @@ Preference/bridge save errors, language-pack
 errors outside the failure fixture, unexpected navigation and crashes still fail.
 The gate cannot be reduced with `--only`, `--combo` or `--shard`. Other local UI
 checks can select `--browser webkit` or disable retry with `--no-retry`.
+
+## App status refresh
+
+The App polls live workspace status independently of local computer discovery,
+pending links and project lists. Each read lane coalesces concurrent refreshes
+and aborts after 15 seconds. An auxiliary read that fails keeps its previous
+value; only an overview failure marks workspace status unreachable. Hub versions
+are merged when the separate hub-list read finishes.
+
+Run `npm --prefix web run test:refresh` for the lane timeout, recovery and
+independence regressions. Browser acceptance should delay `/app/local`,
+`/app/pending-link` and project-list responses in turn, then acknowledge and
+complete a task: both conversation lists must update without waiting for the
+delayed response.
