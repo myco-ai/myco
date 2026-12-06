@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,7 +28,11 @@ type hub struct {
 
 func newHub(t *testing.T, policy app.MessagePolicy) *hub {
 	t.Helper()
-	h, err := hubserver.Build(hubserver.Options{DBPath: ":memory:", AdminToken: adminToken, Policy: policy, OfficialDir: testutil.OfficialDir(t),
+	return newHubWithClock(t, policy, nil)
+}
+func newHubWithClock(t *testing.T, policy app.MessagePolicy, clock app.Clock) *hub {
+	t.Helper()
+	h, err := hubserver.Build(hubserver.Options{DBPath: ":memory:", AdminToken: adminToken, Policy: policy, Clock: clock, OfficialDir: testutil.OfficialDir(t),
 		OnlineWindow: time.Minute, FilesDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
@@ -441,8 +446,16 @@ func TestLongPollPullReturnsWhenMessageArrives(t *testing.T) {
 	}
 }
 
+type leaseTestClock struct{ nanos atomic.Int64 }
+
+func (c *leaseTestClock) Now() time.Time          { return time.Unix(0, c.nanos.Load()).UTC() }
+func (c *leaseTestClock) advance(d time.Duration) { c.nanos.Add(int64(d)) }
 func TestPullTypesAndLeaseRedelivery(t *testing.T) {
-	h := newHub(t, shortPolicy())
+	// HTTP/SQLite scheduling must not expire the first note before the task
+	// pull. Only the explicit clock advances below consume the 100ms lease.
+	clock := &leaseTestClock{}
+	clock.nanos.Store(time.Now().UTC().UnixNano())
+	h := newHubWithClock(t, shortPolicy(), clock)
 	alice := h.register("alice", nil)
 	bob := h.register("bob", nil)
 	task := h.send(alice, "bob", "task")
@@ -457,7 +470,7 @@ func TestPullTypesAndLeaseRedelivery(t *testing.T) {
 		t.Fatalf("task pull: %s", r.raw)
 	}
 	// Not acked: after the (100ms) lease the task is redelivered.
-	time.Sleep(150 * time.Millisecond)
+	clock.advance(150 * time.Millisecond)
 	r = h.do("POST", "/v1/inbox/pull", bob, nil).want(t, 200)
 	ms := messages(t, r)
 	if len(ms) == 0 {
@@ -477,7 +490,7 @@ func TestPullTypesAndLeaseRedelivery(t *testing.T) {
 	}
 	// Acked: never again.
 	h.do("POST", "/v1/messages/"+task+"/ack", bob, nil).want(t, 200)
-	time.Sleep(150 * time.Millisecond)
+	clock.advance(150 * time.Millisecond)
 	r = h.do("POST", "/v1/inbox/pull", bob, nil).want(t, 200)
 	for _, m := range messages(t, r) {
 		if m["id"] == task {
