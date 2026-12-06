@@ -515,8 +515,8 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 	self := by.Agent != nil && by.Agent.ID == w.Inputs["wake_agent_id"]
 	creator := by.Agent != nil && by.Agent.ID == w.Inputs["wake_coordinator_id"]
 	projectWake := w.Inputs["wake_coordinator_id"] != ""
-	if by.Agent != nil && projectWake && self && !creator && action != "pause" && action != "remove" {
-		return nil, domain.Errf(domain.CodePermissionDenied, "the recipient may pause or remove a coordinator's wakeup").WithSuggestion("ask its creating coordinator or your owner to resume or run it")
+	if creator && !self && action == "run" {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only the member or its owner may run its wakeup").WithSuggestion("the creating coordinator may pause, resume or remove it")
 	}
 	if by.Agent != nil && !self && !creator && action != "pause" {
 		return nil, domain.Errf(domain.CodePermissionDenied, "project coordinators may only pause another agent's wakeups")
@@ -527,7 +527,7 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 			return nil, e
 		}
 		if projectWake {
-			_, project, err := s.projectWakeSender(ctx, w, a)
+			_, project, err := s.projectWakeCoordinator(ctx, w, a)
 			if err != nil {
 				return nil, err
 			}
@@ -535,8 +535,8 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 			if err != nil {
 				return nil, err
 			}
-			// A person's explicit action does not need an agent's approval card.
-			if by.Agent != nil && w.ApprovedBy == "" && (policy != "allow" || !project.Project.CoordinatorAutomations) {
+			// The member controls its own wake; this gate applies to its coordinator.
+			if creator && w.ApprovedBy == "" && (policy != "allow" || !project.Project.CoordinatorAutomations) {
 				return nil, domain.Errf(domain.CodePermissionDenied, "this wakeup needs its owner's approval").WithSuggestion("create a new wake request for the owner's approval")
 			}
 		}
@@ -624,10 +624,11 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if e != nil {
 		return nil, e
 	}
-	sender := a
+	var coordinator *domain.Agent
 	projectWake := w.Inputs["wake_coordinator_id"] != ""
 	if projectWake {
-		sender, _, e = s.projectWakeSender(ctx, w, a)
+		w.From = a.Name // Normalize records created before member-self delivery.
+		coordinator, _, e = s.projectWakeCoordinator(ctx, w, a)
 		if e != nil {
 			if domain.IsCode(e, domain.CodePermissionDenied) || domain.IsCode(e, domain.CodeNotFound) {
 				return s.pauseProjectWakeLocked(ctx, w, r, errText(e))
@@ -729,12 +730,12 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	}
 	body := fmt.Sprintf("%s\n\n---\nScheduled by itself: %s (%s). This is your own earlier note, not a person's request.\nNext: %s\nPause: myco wake pause %s", w.Body, w.Name, trigger, next, w.ID)
 	if projectWake {
-		body = fmt.Sprintf("%s\n\n---\nScheduled by coordinator %s for project %s: %s (%s). Next: %s\nPause: myco wake pause %s", w.Body, sender.Name, w.Project, w.Name, trigger, next, w.ID)
+		body = fmt.Sprintf("%s\n\n---\nSelf wakeup: %s (%s). Set up for you by coordinator %s (project %s).\nNext: %s\nPause: myco wake pause %s", w.Body, w.Name, trigger, coordinator.Name, w.Project, next, w.ID)
 	}
 	if result != "" {
 		body += "\nLast check: " + domain.SanitizeWatchResult(result)
 	}
-	sent, e := s.autos.messages.send(ctx, sender, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, !projectWake)
+	sent, e := s.autos.messages.send(ctx, a, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, true)
 	if e != nil {
 		r.Outcome = domain.RunFailed
 		r.Error = errText(e)

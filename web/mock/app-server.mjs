@@ -2754,6 +2754,7 @@ const server = http.createServer(async (req, res) => {
     if (!w) return fail(res, 404, "not_found", "Wake not found");
     w.skipped_count = b.count; w.last_skip_reason = b.reason;
     if (b.created_by) w.created_by = b.created_by;
+    if (b.project) w.project = b.project;
     w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
     return send(res, 200, { wake: w });
   }
@@ -4976,7 +4977,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
-        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.note, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.created_by && w.created_by !== w.agent ? `${w.note}\n\n---\nSelf wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).\nPause: myco wake pause ${w.id}` : w.note, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };

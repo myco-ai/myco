@@ -222,7 +222,7 @@ func projectSection(self string, p *api.Project) string {
 		}
 	}
 	if selfCoordinates {
-		fmt.Fprintf(&b, "As coordinator, you may schedule a member's check-in: `myco wake add --agent <member> --project %s --in 45m --note \"...\"` (or --at / --cron); it arrives as your task, so use it to follow up work you handed out instead of waiting. Use `myco automation create --project %s` for standing recurring work.\n", p.Name, p.Name)
+		fmt.Fprintf(&b, "As coordinator, you may schedule a member's check-in: `myco wake add --agent <member> --project %s --in 45m --note \"...\"` (or --at / --cron); it becomes the member's own wakeup, under the member's control; use it to follow up work you handed out instead of waiting. Use `myco automation create --project %s` for standing recurring work.\n", p.Name, p.Name)
 	}
 	if brief := strings.TrimSpace(p.Brief); brief != "" {
 		b.WriteString("Brief:\n")

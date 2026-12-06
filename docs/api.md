@@ -2473,8 +2473,10 @@ window; held, asking, stale tasks and old queued tasks do not count.
 Only the owner or administrator may access it. Default is Allow. Ask approves a
 specific new wake; Off blocks new wakes and execution. Limits and delivery
 semantics are described in [Agent wakeups](wakeups.md). Wake tasks carry
-`automation: wak_...`; self wakeups use the agent as both `from` and `to`, while
-coordinator wakeups use the coordinator as `from` and member as `to`, in the project.
+`automation: wak_...`; all wakeups, including ones set up by a coordinator, use
+the member as both `from` and `to`, in the project. Only `created_by` differs.
+Coordinator-created notes identify their creator with `Set up for you by
+coordinator <name> (project <p>)` instead of claiming to be the member's earlier note.
 They never grant new owner authority. On old Hubs the route is absent (404); the
 new CLI maps that response to structured `unsupported`. Older Hubs with self-only
 wakeups return a structured `permission_denied` for cross-agent creation.
@@ -2484,9 +2486,10 @@ and an ordinary agent member owned by the project owner. Policy Off denies it.
 Policy Allow plus `coordinator_automations: true` applies immediately; otherwise a
 `kind: wake` approval card pins target/owner/project/coordinator IDs and the exact
 input. Approval rechecks these constraints. The creating coordinator may
-pause/resume/run/remove; resume/run recheck scope and require the prior approval
-or current Allow plus coordinator scheduling. Other coordinators may only pause;
-the recipient may pause/remove. Owners/admins need no separate approval for an
+pause/resume/remove; resume rechecks scope and requires the prior approval
+or current Allow plus coordinator scheduling. Coordinators cannot force a run.
+Other coordinators may only pause; the member may pause/resume/run/remove its
+own wake under the usual self-wake policy. Owners/admins need no separate approval for an
 explicit resume/run; Off policy and frozen scope still apply. At fire time, revoked scope, changed identities
 or Off policy skips and pauses the wake with `last_skip_reason`. Limits are
 shared by recipient, including self wakeups. `created_by` names the creator;

@@ -6489,8 +6489,8 @@ async function runMatrix(browser, size, scheme) {
       await bar.getByText("Review follow-up", { exact: true }).waitFor();
       await bar.getByText(/工作日 09:00/).waitFor();
       const wakeId = await bar.locator("[data-wake]").getAttribute("data-wake");
-      await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id: wakeId, count: 0, reason: "", created_by: "studio-coordinator" } });
-      await bar.getByText("由 studio-coordinator 安排", { exact: true }).waitFor();
+      await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id: wakeId, count: 0, reason: "", created_by: "studio-coordinator", project: "website" } });
+      await bar.getByText("由 studio-coordinator 设置", { exact: true }).waitFor();
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.getByText(/已唤醒/).waitFor();
       await shot(page, size, scheme, "chat-wake-bar");
@@ -6701,8 +6701,8 @@ async function runMatrix(browser, size, scheme) {
       } });
       if (!response.ok()) throw Error("Wake approval mock failed");
       const card = page.locator(".sp-home [data-testid=approvals] .sa-approval");
-      await card.getByText("只批准这条唤醒的便条和时间安排。任务由所列 Agent 发出，不代表你的新指令。", { exact: true }).waitFor();
-      if ((await card.innerText()).includes("便条由它发给自己")) throw Error("Coordinator wake described as self-sent");
+      await card.getByText("仅批准这条便条和时间安排。它作为成员自己的唤醒送达，页脚会注明设置者。", { exact: true }).waitFor();
+      if ((await card.innerText()).includes("任务由所列 Agent 发出")) throw Error("Member wake described as a task from its coordinator");
       await card.getByText("查看任务内容", { exact: true }).click();
       await card.locator(".sa-approval-content", { hasText: "最终检查点：报告剩余事项。" }).waitFor();
       await shot(page, size, scheme, "coordinator-wake-approval");
@@ -6736,7 +6736,7 @@ async function runMatrix(browser, size, scheme) {
           if (!fixture.ok()) throw Error("Coordinator wake fixture failed");
           coordinatorWake = (await fixture.json()).wake.id;
           await ep.getByTestId("wake-open").click();
-          await ep.locator(".wake-manager").getByText(language === "en" ? "Scheduled by studio-coordinator" : "由 studio-coordinator 安排", { exact: true }).waitFor();
+          await ep.locator(".wake-manager").getByText(language === "en" ? "Set by studio-coordinator" : "由 studio-coordinator 设置", { exact: true }).waitFor();
           await settle(ep, 350);
           await shot(ep, size, scheme, `wake-material-coordinator-${language}`);
         } catch (error) { await shot(ep, size, scheme, `wake-material-error-${language}`); throw error; } finally { if (coordinatorWake) await ep.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${coordinatorWake}`); await preview.close(); }

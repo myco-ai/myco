@@ -85,7 +85,7 @@ func (s *WakeService) createProjectLocked(ctx context.Context, by *domain.Agent,
 	if err != nil {
 		return nil, err
 	}
-	w.From, w.CreatedBy = coordinator.Name, string(coordinator.Name)
+	w.From, w.CreatedBy = a.Name, string(coordinator.Name)
 	w.Inputs["wake_coordinator_id"], w.Inputs["wake_project_id"] = coordinator.ID, p.Project.ID
 	if dry {
 		return &WakeChange{Status: "dry_run", Automation: &AutomationOut{Automation: w}}, nil
@@ -116,8 +116,8 @@ func (s *WakeService) createProjectLocked(ctx context.Context, by *domain.Agent,
 	return &WakeChange{Status: "applied", Automation: &AutomationOut{Automation: w}}, nil
 }
 
-func (s *WakeService) projectWakeSender(ctx context.Context, w *domain.Automation, a *domain.Agent) (*domain.Agent, *ProjectView, error) {
-	coordinator, err := s.agents.Get(ctx, w.From)
+func (s *WakeService) projectWakeCoordinator(ctx context.Context, w *domain.Automation, a *domain.Agent) (*domain.Agent, *ProjectView, error) {
+	coordinator, err := s.agents.Get(ctx, domain.AgentName(w.CreatedBy))
 	if domain.IsCode(err, domain.CodeNotFound) || err == nil && coordinator.ID != w.Inputs["wake_coordinator_id"] {
 		return nil, nil, projectWakeDenied("coordinator identity changed")
 	}

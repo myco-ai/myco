@@ -1,4 +1,7 @@
 {
+  "Set by {0}": "Configurado por {0}",
+  "Self wakeup": "Activación propia",
+  "Approve this note and schedule only. It is delivered as the member's own wakeup; the footer identifies who set it up.": "Aprueba solo esta nota y su horario. Se entrega como una activación propia del miembro; el pie indica quién la configuró.",
   "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "Aprueba solo la nota y el horario de esta activación. La envía el agente indicado, no como una nueva instrucción tuya.",
   "Scheduled by {0}": "Programado por {0}",
   "Initializing…": "Inicializando…",

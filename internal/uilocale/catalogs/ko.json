@@ -1,4 +1,7 @@
 {
+  "Set by {0}": "{0}이(가) 설정함",
+  "Self wakeup": "자기 깨우기",
+  "Approve this note and schedule only. It is delivered as the member's own wakeup; the footer identifies who set it up.": "이 메모와 일정만 승인합니다. 구성원 자신의 깨우기로 전달되며, 설정한 주체는 바닥글에 표시됩니다.",
   "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "이 깨우기의 메모와 일정만 승인합니다. 명시된 에이전트가 보내며, 사용자의 새 지시를 뜻하지 않습니다.",
   "Scheduled by {0}": "{0}이(가) 예약함",
   "Initializing…": "초기화 중…",

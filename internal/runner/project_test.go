@@ -137,7 +137,7 @@ func TestProjectContextSummarizesBinaryFiles(t *testing.T) {
 func TestProjectCoordinatorWakeInstructions(t *testing.T) {
 	p := &api.Project{Name: "release", Members: []api.ProjectMember{{Name: "lead", Role: "coordinator"}, {Name: "worker", Role: "member"}}}
 	lead := projectSection("lead", p)
-	for _, want := range []string{`myco wake add --agent <member> --project release --in 45m --note "..."`, `or --at / --cron`, `it arrives as your task`, `follow up work you handed out`, `myco automation create --project release`} {
+	for _, want := range []string{`myco wake add --agent <member> --project release --in 45m --note "..."`, `or --at / --cron`, `it becomes the member's own wakeup`, `follow up work you handed out`, `myco automation create --project release`} {
 		if !strings.Contains(lead, want) {
 			t.Fatalf("missing %q: %s", want, lead)
 		}

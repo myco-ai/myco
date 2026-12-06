@@ -1,4 +1,7 @@
 {
+  "Set by {0}": "{0} が設定",
+  "Self wakeup": "自分への起動",
+  "Approve this note and schedule only. It is delivered as the member's own wakeup; the footer identifies who set it up.": "このメモとスケジュールのみを承認します。メンバー自身への起動として届き、設定者はフッターに表示されます。",
   "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.": "この起動のメモとスケジュールのみを承認します。記載されたエージェントが送信し、あなたからの新しい指示ではありません。",
   "Scheduled by {0}": "{0} が予約",
   "Initializing…": "初期化中…",

@@ -165,7 +165,7 @@ func TestWakeCoordinatorCreatePermissions(t *testing.T) {
 		t.Fatal("dry run saved")
 	}
 	w := r.add()
-	if w.From != "coord" || w.To != "worker" || w.OwnerID != r.owner.ID || w.Inputs["wake_coordinator_id"] != r.coord.ID || w.Inputs["wake_project_id"] != r.project.ID {
+	if w.From != "worker" || w.To != "worker" || w.OwnerID != r.owner.ID || w.Inputs["wake_coordinator_id"] != r.coord.ID || w.Inputs["wake_project_id"] != r.project.ID {
 		t.Fatalf("identity: %+v", w)
 	}
 }
@@ -284,7 +284,7 @@ func TestWakeCoordinatorDeliveryAndMemberLimits(t *testing.T) {
 	}
 	m, e := r.messages.Get(r.ctx, rs[0].MessageID)
 	r.must(e)
-	if m.From != "coord" || m.To != "worker" || m.Project != "team" || !strings.Contains(m.Body, "Scheduled by coordinator coord for project team: Review (schedule)") || strings.Contains(m.Body, "your own earlier note") {
+	if m.From != "worker" || m.To != "worker" || m.Project != "team" || !strings.Contains(m.Body, "Set up for you by coordinator coord (project team)") || strings.Contains(m.Body, "your own earlier note") || strings.Contains(m.Body, "Scheduled by itself") {
 		t.Fatalf("delivery: %+v", m)
 	}
 	raw, e := r.settings.Get(r.ctx, "wake-daily:"+r.worker.ID)
@@ -359,7 +359,7 @@ func TestWakeCoordinatorChangeRights(t *testing.T) {
 					by.Agent = r.outside
 				}
 				_, e := r.wakes.Change(r.ctx, by, w.ID, action, false)
-				allowed := actor == "creator" || actor == "owner" || actor == "other coordinator" && action == "pause" || actor == "recipient" && (action == "pause" || action == "remove")
+				allowed := actor == "creator" && action != "run" || actor == "owner" || actor == "other coordinator" && action == "pause" || actor == "recipient"
 				if allowed && e != nil || !allowed && e == nil {
 					t.Fatalf("allowed=%v: %v", allowed, e)
 				}
@@ -388,7 +388,7 @@ func TestWakeCoordinatorSharesRecipientDailyCap(t *testing.T) {
 	added, e := r.wakes.Create(r.ctx, app.Actor{Agent: r.coord}, "worker", in, false)
 	r.must(e)
 	r.must(r.settings.Set(r.ctx, "wake-daily:"+r.worker.ID, fmt.Sprintf(`{"day":%q,"count":48}`, r.clock.t.Format("2006-01-02"))))
-	fired, e := r.wakes.Change(r.ctx, app.Actor{Agent: r.coord}, added.Automation.Automation.ID, "run", false)
+	fired, e := r.wakes.Change(r.ctx, app.Actor{Agent: r.worker}, added.Automation.Automation.ID, "run", false)
 	r.must(e)
 	if fired.Run.Outcome != domain.RunSkipped || fired.Run.Error != "skipped: daily limit" {
 		t.Fatalf("cap: %+v", fired.Run)
@@ -400,21 +400,26 @@ func TestWakeCoordinatorSharesRecipientDailyCap(t *testing.T) {
 	}
 }
 
-func TestWakeCoordinatorRetainsRecipientMessagePermissions(t *testing.T) {
+func TestWakeCoordinatorDeliversAsMembersOwnWake(t *testing.T) {
 	for _, restriction := range []string{"allow-from", "private"} {
 		t.Run(restriction, func(t *testing.T) {
 			r := newProjectWakeRig(t)
 			if restriction == "allow-from" {
-				r.worker.AllowFrom = []domain.AgentName{"worker"}
+				r.worker.AllowFrom = []domain.AgentName{"outside"}
 			} else {
 				r.worker.Visibility = domain.VisibilityPrivate
 			}
 			r.must(r.agents.Save(r.ctx, r.worker))
 			w := r.add()
-			fired, e := r.wakes.Change(r.ctx, app.Actor{Agent: r.coord}, w.ID, "run", false)
+			fired, e := r.wakes.Change(r.ctx, app.Actor{Agent: r.worker}, w.ID, "run", false)
 			r.must(e)
-			if fired.Run.Outcome != domain.RunFailed || fired.Run.MessageID != "" {
-				t.Fatalf("recipient permissions bypassed: %+v", fired.Run)
+			if fired.Run.Outcome != domain.RunSent || fired.Run.MessageID == "" {
+				t.Fatalf("member's self wake not delivered: %+v", fired.Run)
+			}
+			message, err := r.messages.Get(r.ctx, fired.Run.MessageID)
+			r.must(err)
+			if message.From != r.worker.Name || message.To != r.worker.Name {
+				t.Fatalf("not self-sent: %+v", message)
 			}
 		})
 	}
@@ -471,5 +476,42 @@ func TestWakeCoordinatorOwnerAndAdminKeepChangeAuthority(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestWakeCoordinatorSetupMemberKeepsSelfControls(t *testing.T) {
+	r := newProjectWakeRig(t)
+	w := r.add()
+	r.project.CoordinatorAutomations = false
+	r.must(r.projects.Save(r.ctx, r.project))
+	for _, action := range []string{"pause", "resume", "run", "remove"} {
+		out, e := r.wakes.Change(r.ctx, app.Actor{Agent: r.worker}, w.ID, action, false)
+		r.must(e)
+		if action == "run" && (out.Run == nil || out.Run.Outcome != domain.RunSent) {
+			t.Fatalf("member run: %+v", out)
+		}
+	}
+}
+func TestWakeCoordinatorSetupLegacySenderStillSelfDelivers(t *testing.T) {
+	r := newProjectWakeRig(t)
+	w := r.add()
+	w.From = r.coord.Name
+	r.must(r.repo.Save(r.ctx, w))
+	r.clock.t = r.clock.t.Add(time.Minute)
+	r.autos.RunDue(r.ctx)
+	runs, e := r.repo.Runs(r.ctx, w.ID, 1)
+	r.must(e)
+	if len(runs) != 1 || runs[0].Outcome != domain.RunSent {
+		t.Fatalf("legacy record: %+v", runs)
+	}
+	saved, e := r.repo.Get(r.ctx, w.ID)
+	r.must(e)
+	if saved.From != r.worker.Name {
+		t.Fatalf("legacy sender not normalized: %+v", saved)
+	}
+	m, e := r.messages.Get(r.ctx, runs[0].MessageID)
+	r.must(e)
+	if m.From != r.worker.Name || m.To != r.worker.Name {
+		t.Fatalf("legacy not self-sent: %+v", m)
 	}
 }

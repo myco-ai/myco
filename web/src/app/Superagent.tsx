@@ -429,7 +429,7 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
           <ShieldQuestion className="sa-approval-icon" />
           <div className="sa-approval-text">
             <div className="sa-approval-what">{L(E`${who} 想：`, E`${who} wants to: `)}{invitationWhat(a, s?.grants)}</div>
-            {a.kind === "wake" && <div className="sa-approval-why">{L("只批准这条唤醒的便条和时间安排。任务由所列 Agent 发出，不代表你的新指令。", "Approve only this wakeup's note and schedule. The named agent sends it, not as a new instruction from you.")}</div>}
+            {a.kind === "wake" && <div className="sa-approval-why">{L("仅批准这条便条和时间安排。它作为成员自己的唤醒送达，页脚会注明设置者。", "Approve this note and schedule only. It is delivered as the member's own wakeup; the footer identifies who set it up.")}</div>}
             {a.kind === "project_automation" && <div className="sa-approval-why">{L("仅批准这一次变更，不会打开项目的长期权限。任务归项目主人所有。", "Approve this change only; ongoing coordinator access stays unchanged. The task belongs to the project owner.")}</div>}
             {a.kind === "project_automation" && !!a.payload?.input && <div className="sa-approval-why">{automationRequestSummary(a.payload.input as Record<string, unknown>)}</div>}
             {(a.kind === "project_automation" || a.kind === "wake") && automationRequestContent(a) && <details className="sa-approval-why"><summary>{L("查看任务内容", "Review task content")}</summary><pre className="sa-approval-content">{automationRequestContent(a)}</pre></details>}
