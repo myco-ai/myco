@@ -2,8 +2,10 @@ package console
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -426,6 +428,11 @@ const liveOffline = `<!doctype html><meta charset="utf-8"><div style="font:14px/
 	`<p style="font-size:15px;color:#4b4b53">这个实时网页现在没有在转发</p><p>%s</p></div>`
 
 func (b *Backend) liveHandler(hubID, pageID string, port int) http.Handler {
+	// Cookies are host-scoped, not port-scoped. Putting them in the browser
+	// would share every 127.0.0.1 page's sessions. Keep a separate jar for
+	// this viewer, hub and page instead, across reloads of its local gateway.
+	sessions := &liveCookieSessions{}
+
 	rp := &httputil.ReverseProxy{
 		Transport: client.TunnelTransport(),
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -445,16 +452,40 @@ func (b *Backend) liveHandler(hubID, pageID string, port int) http.Handler {
 			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 			pr.Out.Host = base.Host
 			pr.Out.Header.Del("Cookie")
+			pr.Out.Header.Del(api.LiveCookieHeader)
+			pr.Out.Header.Del(api.LiveSetCookieHeader)
+			session := sessions.forToken(tok)
+			target := &url.URL{Scheme: "http", Host: "localhost", Path: pr.In.URL.Path}
+			pr.Out = pr.Out.WithContext(context.WithValue(pr.Out.Context(), liveCookieKey{}, liveCookieRequest{session, target}))
+			cookies := &http.Request{Header: make(http.Header)}
+			for _, cookie := range session.Cookies(target) {
+				cookies.AddCookie(cookie)
+			}
+			if raw := cookies.Header.Get("Cookie"); raw != "" {
+				pr.Out.Header.Set(api.LiveCookieHeader, base64.RawStdEncoding.EncodeToString([]byte(raw)))
+			}
 			pr.Out.Header.Del("Origin")
 			pr.Out.Header.Set("Authorization", "Bearer "+tok)
 		},
 		ModifyResponse: func(res *http.Response) error {
 			h := res.Header
+			// Consume the private cookie envelope even on WebSocket upgrades.
+			received := &http.Response{Header: make(http.Header)}
+			for _, encoded := range h.Values(api.LiveSetCookieHeader) {
+				if raw, err := base64.RawStdEncoding.DecodeString(encoded); err == nil && !strings.ContainsAny(string(raw), "\r\n") {
+					received.Header.Add("Set-Cookie", string(raw))
+				}
+			}
+			if request, ok := res.Request.Context().Value(liveCookieKey{}).(liveCookieRequest); ok {
+				request.jar.SetCookies(request.url, received.Cookies())
+			}
+			h.Del(api.LiveCookieHeader)
+			h.Del(api.LiveSetCookieHeader)
+			h.Del("Set-Cookie")
 			if res.StatusCode == http.StatusSwitchingProtocols {
 				return nil
 			}
 			h.Del("X-Frame-Options")
-			h.Del("Set-Cookie")
 			h.Set("Content-Security-Policy", liveCSP(port))
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("Referrer-Policy", "no-referrer")
@@ -502,6 +533,10 @@ func (b *Backend) liveHandler(hubID, pageID string, port int) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != "127.0.0.1:"+strconv.Itoa(port) && r.Host != "localhost:"+strconv.Itoa(port) {
 			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+			http.Error(w, "cross-origin live-page request", http.StatusForbidden)
 			return
 		}
 		if r.URL.Path == "/__myco/page.js" {
