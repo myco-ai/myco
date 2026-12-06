@@ -2607,25 +2607,37 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, page.locator(".pg-pane.sp-pane-right").getByRole("button", { name: "关掉这一栏" }));
         await page.locator(".pg-pane.sp-pane-right").first().waitFor({ state: "detached", timeout: 5_000 });
       }
-      await clickVisible(page, page.locator(".sp-side .sp-side-add:visible, .sp-strip-face.is-add:visible"));
-      await pane.locator(".conv-compose-input").fill("检查项目的移动端排版");
-      const member = page.waitForResponse((response) => response.request().method() === "PUT" &&
-        /\/projects\/[^/]+\/members\//.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).catch(() => null);
-      const message = page.waitForResponse((response) => response.request().method() === "POST" &&
-        /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).then(async (response) => ({
-        at: performance.now(), item: await response.json(),
-      }), () => null);
-      const start = performance.now();
-      await pane.locator(".conv-compose-input").press("Enter");
-      const [receipt, membership] = await Promise.all([message, member]);
-      if (!receipt || !membership) throw new Error(`项目发送应加入成员并发送：${(await pane.innerText().catch(() => "")).slice(-500)}`);
-      const { at, item } = receipt;
-      if (!item.project) throw new Error("第一条消息应归入项目");
-      log(`    project conversation mock accepted ${Math.round(at - start)} ms (no artificial delay)`);
-      await pane.waitFor({ state: "detached", timeout: 30_000 });
-      const projectChat = page.locator(".conv-detail", { hasText: "检查项目的移动端排版" });
-      await projectChat.locator(".conv-msg").getByText("检查项目的移动端排版", { exact: true }).waitFor();
-      await clickVisible(page, projectChat.getByRole("button", { name: "关掉这一栏" }));
+      // An overview is a background snapshot, not the send receipt. Keep it
+      // at the pre-spawn state: the first task must still become a real chat.
+      const overviewBeforeSpawn = await (await page.request.get(`${r.base}/app/overview`)).json();
+      const staleOverview = route => route.fulfill({ json: overviewBeforeSpawn });
+      await page.route("**/app/overview", staleOverview);
+      try {
+        await clickVisible(page, page.locator(".sp-side .sp-side-add:visible, .sp-strip-face.is-add:visible"));
+        await pane.locator(".conv-compose-input").fill("检查项目的移动端排版");
+        const member = page.waitForResponse((response) => response.request().method() === "PUT" &&
+          /\/projects\/[^/]+\/members\//.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).catch(() => null);
+        const message = page.waitForResponse((response) => response.request().method() === "POST" &&
+          /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.ok(), { timeout: 12_000 }).then(async (response) => ({
+          at: performance.now(), item: await response.json(),
+        }), () => null);
+        const start = performance.now();
+        await pane.locator(".conv-compose-input").press("Enter");
+        const [receipt, membership] = await Promise.all([message, member]);
+        if (!receipt || !membership) throw new Error(`项目发送应加入成员并发送：${(await pane.innerText().catch(() => "")).slice(-500)}`);
+        const { at, item } = receipt;
+        if (!item.project) throw new Error("第一条消息应归入项目");
+        log(`    project conversation mock accepted ${Math.round(at - start)} ms (no artificial delay)`);
+        if (overviewBeforeSpawn.hubs.some(h => h.overview?.agents.some(st => st.agent.name === item.to))) throw new Error("新会话不应已在旧概览中");
+        // Wait for the authoritative handoff, not an animation or any draft
+        // matching the reusable pane locator (which can point at a later draft).
+        const projectChat = page.locator(".conv-detail:not([data-testid=draft-conversation])", { hasText: "检查项目的移动端排版" });
+        await projectChat.locator(".conv-msg").getByText("检查项目的移动端排版", { exact: true }).waitFor({ timeout: 5000 });
+        if (await pane.count()) throw new Error("首条消息已发送，草稿应交给真实会话");
+        await clickVisible(page, projectChat.getByRole("button", { name: "关掉这一栏" }));
+      } finally {
+        await page.unroute("**/app/overview", staleOverview);
+      }
     });
 
     await step("会话导入 · t3code", async () => {
