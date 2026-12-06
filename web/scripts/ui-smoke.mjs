@@ -10847,6 +10847,10 @@ async function runMatrix(browser, size, scheme) {
       await full.locator(".vc-line.is-them", { hasText: "我在，有什么要我做的" }).waitFor({ timeout: 5_000 });
       const empties = await full.locator(".vc-line").evaluateAll((ls) => ls.filter((l) => !/[^\s.…。]/.test(l.lastElementChild?.textContent || "")).length);
       if (empties) throw new Error(`语音里不该有只写着「…」的空行，有 ${empties} 行`);
+      // A line cut off shows all its words, its "…" on the same line.
+      const cut = full.locator(".vc-line.is-cut", { hasText: "我在，有什么要我做的" });
+      if (((await cut.boundingBox())?.height || 99) > 30) throw new Error("被打断那句的「…」应跟在句末，不该另起一行");
+      if (await cut.locator(":scope > :last-child .vc-decode, :scope > :last-child .app-sr-only").count()) throw new Error("说完或被打断的话应整句显示，不该停在乱码");
       await full.locator('canvas.vc-matrix[data-state="listening"]').waitFor({ timeout: 10_000 });
       const fullBox = await full.boundingBox(), detailBox = await page.locator(".conv-detail").first().boundingBox();
       if (!fullBox || !detailBox || Math.abs(fullBox.width - detailBox.width) > 1 || Math.abs(fullBox.height - detailBox.height) > 1) throw new Error("全屏的语音应盖满整个会话");

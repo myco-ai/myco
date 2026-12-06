@@ -196,7 +196,8 @@ function Decoding({ text, live }: { text: string; live: boolean }) {
     return () => cancelAnimationFrame(raf);
   }, [live]);
   const shown = Math.floor(n);
-  if (shown >= text.length + 2) return <>{text}</>;
+  // Not being spoken any more (done, cut off, or it grew after): all of it.
+  if (!live || shown >= text.length + 2) return <>{text}</>;
   const settled = Math.max(0, Math.min(text.length, shown - 2));
   const passing = text.slice(settled, Math.min(text.length, shown)).split("").map((ch, i) => /\s/.test(ch) ? ch : GLYPHS[(shown * 7 + i * 5) % GLYPHS.length]).join("");
   return <>{text.slice(0, settled)}<span className="vc-decode" aria-hidden>{passing}</span><span className="app-sr-only">{text.slice(settled)}</span></>;
@@ -275,9 +276,7 @@ export function VoiceBar({ agent }: { agent?: Agent }) {
           </button>
         </div>
         <div className="vc-full-stage">
-          <div className="vc-full-frame">
-            <VoiceMatrix state={matrixState(l)} on={l.on} pitch={13} className="vc-matrix vc-full-matrix" />
-          </div>
+          <VoiceMatrix state={matrixState(l)} on={l.on} cols={31} rows={19} pitch={12} fade className="vc-matrix vc-full-matrix" />
           <div className="vc-full-readout">{readout}</div>
         </div>
         <div className="vc-full-lines" ref={list.ref} onScroll={list.onScroll}>

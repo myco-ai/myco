@@ -60,9 +60,10 @@ const wobble = (t: number, k: number) => Math.sin(t * 7.1 + k) * 0.5 + Math.sin(
 
 export type MatrixState = VoiceState | "muted" | "connecting";
 
-/** cols × rows dots, `pitch` px apart. */
-export function VoiceMatrix({ state, on, cols = 17, rows = 13, pitch = 5, className }: {
-  state: MatrixState; on: boolean; cols?: number; rows?: number; pitch?: number; className?: string;
+/** cols × rows dots, `pitch` px apart. With `fade`, the dots dim towards
+ *  the edges until they are gone: a field with no border, not a panel. */
+export function VoiceMatrix({ state, on, cols = 17, rows = 13, pitch = 5, fade = false, className }: {
+  state: MatrixState; on: boolean; cols?: number; rows?: number; pitch?: number; fade?: boolean; className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const lv = useVoiceLevels(on);
@@ -123,7 +124,11 @@ export function VoiceMatrix({ state, on, cols = 17, rows = 13, pitch = 5, classN
           const x = still ? cx : ((now - since) / 1000 * 9) % (cols + 4) - 2;
           on = dy === 0 ? Math.max(0, 1 - Math.abs(c - x) / 2.5) : 0;
         }
-        g.globalAlpha = on ? 0.3 + 0.7 * on : dimAlpha;
+        // (elliptical distance from the middle, 0..1 at the edge)
+        const edge = fade ? Math.hypot(dx / (cx + 0.5), dy / (cy + 0.5)) : 0;
+        const keep = fade ? 1 - smooth(0.3, 1, edge) : 1;
+        if (keep <= 0.01) continue;
+        g.globalAlpha = (on ? 0.3 + 0.7 * on : dimAlpha) * keep;
         g.fillStyle = lit;
         g.beginPath();
         g.arc(c * pitch + pitch / 2, r * pitch + pitch / 2, on ? pitch * 0.36 : pitch * 0.26, 0, Math.PI * 2);
@@ -135,7 +140,7 @@ export function VoiceMatrix({ state, on, cols = 17, rows = 13, pitch = 5, classN
     raf = requestAnimationFrame(draw);
     // Reduced motion: one still picture per state.
     return () => cancelAnimationFrame(raf);
-  }, [colour, cols, rows, pitch, lv, redrawOn]);
+  }, [colour, cols, rows, pitch, fade, lv, redrawOn]);
   return <canvas ref={ref} className={className} style={{ width: cols * pitch, height: rows * pitch }} aria-hidden data-state={state} />;
 }
 
@@ -164,4 +169,10 @@ export function VoiceMeters({ on }: { on: boolean }) {
   if (!shown) return null;
   const segs = Array.from({ length: 8 }, (_, i) => <i key={i} />);
   return <span className="vc-meters" aria-hidden><span>IN</span><span ref={inRef} className="vc-meter">{segs}</span><span>OUT</span><span ref={outRef} className="vc-meter">{segs}</span></span>;
+}
+
+/** 0 below a, 1 above b, smooth between. */
+function smooth(a: number, b: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }

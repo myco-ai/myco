@@ -8177,7 +8177,7 @@ body.is-resizing {
 .vc-bar-btn.vc-hangup { background: var(--red); color: #fff; }
 .vc-bar-lines { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; max-height: 118px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* Full screen (where a call starts, as in ChatGPT): over the chat, the big
-   matrix in a frame of corner ticks, its readout, then the whole talk and
+   matrix fading out at its edges (no frame), its readout, then the whole talk and
    the controls. The top's ⤡ (or Esc) folds it into the bar. */
 .conv-detail:has(> .vc-full) { position: relative; }
 .vc-full { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg); animation: vc-full-in 0.18s ease-out; }
@@ -8186,20 +8186,7 @@ body.is-resizing {
 .vc-full-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vc-full-who .pa { flex: none; }
 .vc-full-stage { flex: none; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: clamp(20px, 6vh, 56px) 16px 18px; }
-.vc-full-frame {
-  --tick: var(--faint);
-  padding: 20px;
-  background:
-    linear-gradient(var(--tick), var(--tick)) left top / 12px 1px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) left top / 1px 12px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) right top / 12px 1px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) right top / 1px 12px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) left bottom / 12px 1px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) left bottom / 1px 12px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) right bottom / 12px 1px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) right bottom / 1px 12px no-repeat;
-}
-.vc-full-matrix { margin: 0; }
+.vc-full-matrix { margin: 0; max-width: calc(100% - 8px); height: auto !important; }
 .vc-full-readout { display: flex; align-items: center; gap: 10px; }
 .vc-full-lines { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 12px; overscroll-behavior: contain; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); }
 .vc-full-col { display: flex; flex-direction: column; gap: 6px; max-width: 620px; margin: 0 auto; }
@@ -8221,7 +8208,7 @@ body.is-resizing {
 .vc-line-who.is-face { display: flex; align-self: start; padding-top: 2px; }
 .vc-line-who.is-face .pa { flex: none; }
 .vc-line.is-hearing, .vc-line.is-cut { color: var(--muted); }
-.vc-line.is-cut::after { content: " …"; }
+.vc-line.is-cut > :last-child::after { content: " …"; }
 /* A line whose names were corrected: a small tag; a click shows it as heard. */
 .vc-fixed { margin-left: 6px; padding: 0 5px; border-radius: 6px; font-size: 10.5px; line-height: 16px; color: var(--muted); background: var(--hover); white-space: nowrap; vertical-align: 1px; }
 .vc-fixed.is-off { background: transparent; text-decoration: underline; }
