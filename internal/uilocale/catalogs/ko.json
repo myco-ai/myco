@@ -3894,5 +3894,10 @@
   "Upgrade the workspace before allowing folders.": "폴더를 허용하려면 먼저 워크스페이스를 업그레이드하세요.",
   "Upgrade this computer?": "이 컴퓨터를 업그레이드할까요?",
   "Workspace settings": "워크스페이스 설정",
-  "Allowed folders": "폴더 허용"
+  "Allowed folders": "폴더 허용",
+  "Health": "머신 상태",
+  "Health data stale": "상태 데이터가 오래됨",
+  "Load {0}% · {1} memory free": "부하 {0}% · 여유 메모리 {1}",
+  "Needs attention · {0} suspect processes": "확인 필요 · 의심 프로세스 {0}개",
+  "See machine health": "머신 상태 보기"
 }

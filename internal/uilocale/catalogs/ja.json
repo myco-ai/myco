@@ -3894,5 +3894,10 @@
   "Upgrade the workspace before allowing folders.": "フォルダーを許可するには、先にワークスペースを更新してください。",
   "Upgrade this computer?": "このコンピューターを更新しますか？",
   "Workspace settings": "ワークスペース設定",
-  "Allowed folders": "フォルダーを許可"
+  "Allowed folders": "フォルダーを許可",
+  "Health": "マシンの状態",
+  "Health data stale": "状態データが古くなっています",
+  "Load {0}% · {1} memory free": "負荷 {0}% · 空きメモリ {1}",
+  "Needs attention · {0} suspect processes": "要確認 · 不審なプロセス {0} 件",
+  "See machine health": "マシンの状態を見る"
 }

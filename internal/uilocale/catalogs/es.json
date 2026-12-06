@@ -3894,5 +3894,10 @@
   "Upgrade the workspace before allowing folders.": "Actualiza el espacio de trabajo antes de permitir carpetas.",
   "Upgrade this computer?": "¿Actualizar este equipo?",
   "Workspace settings": "Ajustes del espacio de trabajo",
-  "Allowed folders": "Carpetas permitidas"
+  "Allowed folders": "Carpetas permitidas",
+  "Health": "Estado",
+  "Health data stale": "Datos de estado caducados",
+  "Load {0}% · {1} memory free": "Carga {0}% · {1} de memoria libre",
+  "Needs attention · {0} suspect processes": "Requiere atención · {0} procesos sospechosos",
+  "See machine health": "Ver el estado de la máquina"
 }

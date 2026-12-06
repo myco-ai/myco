@@ -1,4 +1,4 @@
-import { MachineHealthPanel, healthState } from "@/app/MachineHealth";
+import { MachineHealthChip, MachineHealthPanel, healthState } from "@/app/MachineHealth";
 import { runnerUpdating, machineUpdating } from "@/lib/runner-state";
 import { currentSlots } from "@/app/RunnerQueue";
 import { useEffect, useState } from "react";
@@ -29,7 +29,7 @@ import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 type Projects = { hubId: string; p: Project }[];
-type PcTab = "work" | "access" | "ais" | "check";
+type PcTab = "work" | "health" | "access" | "ais" | "check";
 
 /** The tightest quota among the agents on a computer: out of quota first,
  *  then the most used; named in its title. */
@@ -157,6 +157,7 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
     const slots = onIt(hub.id,m).map((r) => currentSlots(r.st.agent)).filter((s) => !!s).sort((a,b) => Date.parse(b.at)-Date.parse(a.at))[0];
     const tabs: { key: PcTab; label: string; n?: number }[] = [
       { key: "work", label: L("Agent 和终端", "Agents and terminals"), n: agents.length + terminals.length },
+      ...(m.machine_health ? [{ key: "health" as const, label: L("机器健康", "Health"), n: healthState(m) === "alert" ? (m.machine_health.processes || []).filter((p) => p.suspicious).length : undefined }] : []),
       { key: "access", label: L("权限", "Access") },
       { key: "ais", label: L("AI 和工具", "AIs and tools") },
       { key: "check", label: L("检查和修复", "Check and fix") },
@@ -179,6 +180,7 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
               <span>{osInfo(m.os).label}{m.arch ? ` · ${m.arch}` : ""}</span>
               {m.hostname && <span className="mono">{m.hostname}</span>}
               {m.myco_version && <span>myco {ver(m.myco_version)}</span>}
+              <MachineHealthChip machine={m} onOpen={() => setTab("health")} />
             </p>
           </div>
           <div className="ph-actions wf-actions">
@@ -194,7 +196,6 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
           </div>
         </header>
 
-        <MachineHealthPanel hubId={hub.id} machine={m} onChanged={onChanged} />
         <MachineUpgrade hubId={hub.id} machine={m} here={isHere(m)} latest={latest} onDone={onChanged} />
 
         <div className="wf-tabs" role="tablist" aria-label={L("看什么", "View")} data-testid="pc-tabs">
@@ -226,6 +227,7 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
             </div>
           )}
         </>)}
+        {tab === "health" && <MachineHealthPanel hubId={hub.id} machine={m} onChanged={onChanged} />}
         {tab === "access" && <ComputerAccess hubId={hub.id} hub={hub} machine={m} onChanged={onChanged} />}
         {tab === "ais" && <ComputerAIs hubId={hub.id} machine={m} />}
         {tab === "check" && <ComputerCheck hubId={hub.id} machine={m} />}

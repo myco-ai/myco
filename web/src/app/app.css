@@ -9716,6 +9716,11 @@ body.is-resizing {
 .pcd-titles h1 .pc-rename:hover { color: var(--fg); }
 .pcd-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 5px 0 0; font-size: 12.5px; color: var(--muted); }
 .pcd-sub .mono { font-size: 12px; }
+/* Machine health, at a glance: a quiet line that opens its tab. */
+.pcd-health { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.pcd-health:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
+.pcd-health.is-alert { color: var(--amber); }
+.pcd-health .dot { flex: none; }
 .pcd-head .ph-actions .app-btn svg { width: 14px; height: 14px; }
 .pcd .pc-list { border-radius: 14px; }
 .pcd-agent { width: 100%; border: 0; background: none; font: inherit; text-align: left; color: var(--fg); cursor: default; }

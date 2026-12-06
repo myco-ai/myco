@@ -8967,7 +8967,18 @@ async function runMatrix(browser, size, scheme) {
       await detail.locator(".pc-row").first().waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-detail");
+      // Machine health is secondary: a quiet line in the header, its details
+      // on a tab of their own, not open above everything else.
+      if (await detail.getByTestId("machine-health").count()) throw new Error("Machine health must not be open on the first tab");
+      const healthChip = detail.locator(".pcd-sub [data-testid=machine-health-chip]");
+      await healthChip.waitFor();
+      if ((await healthChip.boundingBox()).height > 24) throw new Error("Machine health in the header must stay one line");
+      await clickVisible(page, healthChip);
+      await detail.locator("[data-testid=pc-tabs] [role=tab][aria-selected=true]", { hasText: "机器健康" }).waitFor();
       const health = detail.getByTestId("machine-health");
+      await health.waitFor();
+      await settle(page, 150);
+      await shot(page, size, scheme, "computer-health");
       await health.getByText("来源未知", { exact: false }).first().waitFor();
       const unknownProcess = health.locator(".app-row", { hasText: "legacy-worker" });
       if (await unknownProcess.getByRole("button").count()) throw new Error("Unknown process must not have an End button");
