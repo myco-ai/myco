@@ -138,7 +138,11 @@ type QuotaWindow struct {
 	Status      string
 }
 
-// ErrForkUnsupported: the harness cannot copy a session.
+// ErrAsideUnsupported is a persistent installed-capability failure, unlike a
+// missing source session or a per-request isolation/configuration failure.
+var ErrAsideUnsupported = errors.New("private consultation is unsupported by this installed CLI or OS sandbox")
+
+// ErrForkUnsupported: this source/request cannot be copied safely.
 var ErrForkUnsupported = errors.New("this agent CLI or installed version cannot copy (fork) a session")
 
 // Forker marks harnesses that can copy a session (Request.Fork).

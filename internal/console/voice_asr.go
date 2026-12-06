@@ -12,7 +12,7 @@ import (
 // Only an explicit local choice enables upload. Keys alone never select cloud
 // recognition. Unsupported audio engines keep the system recognizer.
 func (b *Backend) callAudio(c VoiceConfig) VoiceAudio {
-	if c.InputRecognition != "doubao" {
+	if c.CallRecognition != "doubao" {
 		return b.Voice
 	}
 	return &doubaoCallAudio{native: b.Voice, key: b.asrKey()}
@@ -23,20 +23,22 @@ type callPCM struct {
 	data  []byte
 }
 type doubaoCallAudio struct {
-	native   VoiceAudio
-	key      string
-	dial     func(context.Context, string, []string, func(*doubaoResult, bool)) (*doubaoStream, error)
-	mu       sync.Mutex
-	nativeMu sync.Mutex
-	stopped  bool
-	stream   *doubaoStream
-	cancel   context.CancelFunc
-	stop     sync.Once
-	muted    atomic.Bool
-	epoch    atomic.Uint64
-	control  chan struct{}
-	chunks   chan callPCM
-	overflow chan uint64
+	native     VoiceAudio
+	key        string
+	dial       func(context.Context, string, []string, func(*doubaoResult, bool)) (*doubaoStream, error)
+	mu         sync.Mutex
+	nativeMu   sync.Mutex
+	stopped    bool
+	stream     *doubaoStream
+	cancel     context.CancelFunc
+	stop       sync.Once
+	muted      atomic.Bool
+	capture    atomic.Bool
+	audioEpoch atomic.Uint64
+	epoch      atomic.Uint64
+	control    chan struct{}
+	chunks     chan callPCM
+	overflow   chan uint64
 }
 
 func (a *doubaoCallAudio) Start(lang string, ev VoiceEvents) error {
@@ -143,11 +145,11 @@ func (a *doubaoCallAudio) Start(lang string, ev VoiceEvents) error {
 		s.conn.CloseNow()
 		return context.Canceled
 	}
-	if e = pcm.StartPCM(lang, ev, func(data []byte) {
-		if ctx.Err() != nil || a.muted.Load() || len(data) == 0 {
+	if e = pcm.StartPCM(ctx, lang, ev, func(data []byte) {
+		generation := a.audioEpoch.Load()
+		if ctx.Err() != nil || !a.capture.Load() || a.muted.Load() || len(data) == 0 {
 			return
 		}
-		generation := a.epoch.Load()
 		if len(data) > 128<<10 {
 			select {
 			case a.overflow <- generation:
@@ -171,6 +173,7 @@ func (a *doubaoCallAudio) Start(lang string, ev VoiceEvents) error {
 		s.conn.CloseNow()
 		return fallback("doubao-unavailable")
 	}
+	a.capture.Store(true)
 	a.nativeMu.Unlock()
 	go func() {
 		defer cancel()
@@ -188,16 +191,61 @@ func (a *doubaoCallAudio) Start(lang string, ev VoiceEvents) error {
 		reopen := false
 		quickEnds := 0
 		fail := func() {
-			if ctx.Err() == nil {
-				ev.Ended("doubao-disconnected")
+			a.capture.Store(false)
+			a.epoch.Add(1)
+			if s != nil {
+				s.conn.CloseNow()
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			a.nativeMu.Lock()
+			defer a.nativeMu.Unlock()
+			if ctx.Err() != nil {
+				return
+			}
+			if n, ok := ev.(interface{ RecognitionReset() }); ok {
+				n.RecognitionReset()
+			}
+			if n, ok := ev.(interface{ RecognitionNotice(string) }); ok {
+				n.RecognitionNotice("doubao-unavailable")
+			}
+			var err error
+			if switcher, ok := a.native.(VoiceSystemRecognition); ok {
+				err = switcher.UseSystemRecognition(ctx, lang, ev)
+			} else {
+				a.native.Stop()
+				err = a.native.Start(lang, ev)
+			}
+			if err != nil && ctx.Err() == nil {
+				code := "doubao-disconnected"
+				switch err.Error() {
+				case "speech-denied", "mic-denied", "unavailable", "microphone":
+					code = err.Error()
+				}
+				go ev.Ended(code)
 			}
 		}
+		clearAudio := func() {
+			a.capture.Store(false)
+			a.audioEpoch.Add(1)
+			pending = nil
+			for {
+				select {
+				case <-a.chunks:
+				case <-a.overflow:
+				default:
+					return
+				}
+			}
+		}
+		pressure := 0
 		for ctx.Err() == nil {
 			// Muting closes the current recognizer, discarding both buffered audio
 			// and late transcripts. Unmuting starts an empty recognition generation.
 			if reopen || a.epoch.Load() != epoch || a.muted.Load() {
 				s.conn.CloseNow()
-				pending = nil
+				clearAudio()
 				for a.muted.Load() {
 					select {
 					case <-ctx.Done():
@@ -214,6 +262,8 @@ func (a *doubaoCallAudio) Start(lang string, ev VoiceEvents) error {
 				}
 				started = time.Now()
 				reopen = false
+				clearAudio()
+				a.capture.Store(true)
 			}
 			select {
 			case <-ctx.Done():
@@ -221,9 +271,14 @@ func (a *doubaoCallAudio) Start(lang string, ev VoiceEvents) error {
 			case <-a.control:
 				continue
 			case generation := <-a.overflow:
-				if generation == epoch {
-					fail()
-					return
+				if generation == a.audioEpoch.Load() {
+					pressure++
+					clearAudio()
+					a.capture.Store(true)
+					if pressure >= 3 {
+						fail()
+						return
+					}
 				}
 			case <-s.done:
 				if a.epoch.Load() != epoch || a.muted.Load() {
@@ -242,12 +297,17 @@ func (a *doubaoCallAudio) Start(lang string, ev VoiceEvents) error {
 				// engine and reopen only the recognizer; no system replay of prior words.
 				reopen = true
 			case chunk := <-a.chunks:
-				if chunk.epoch == epoch && !a.muted.Load() {
+				if chunk.epoch == a.audioEpoch.Load() && !a.muted.Load() {
 					pending = append(pending, chunk.data...)
 				}
 				if len(pending) > 64000 {
-					fail()
-					return
+					pressure++
+					clearAudio()
+					a.capture.Store(true)
+					if pressure >= 3 {
+						fail()
+						return
+					}
 				}
 			case <-tick.C:
 				if a.muted.Load() || a.epoch.Load() != epoch {
@@ -263,10 +323,14 @@ func (a *doubaoCallAudio) Start(lang string, ev VoiceEvents) error {
 						if a.epoch.Load() != epoch || a.muted.Load() {
 							break
 						}
-						fail()
-						return
+						clearAudio()
+						reopen = true
+						break
 					}
 					pending = pending[n:]
+					if len(pending) == 0 {
+						pressure = 0
+					}
 				}
 			}
 		}
@@ -277,6 +341,8 @@ func (a *doubaoCallAudio) SetMuted(muted bool) {
 	if a.muted.Swap(muted) == muted {
 		return
 	}
+	a.capture.Store(false)
+	a.audioEpoch.Add(1)
 	a.epoch.Add(1)
 	a.mu.Lock()
 	if a.stream != nil {

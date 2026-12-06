@@ -31,17 +31,18 @@ The runner uses a separate, read-only fork with messaging credentials removed:
   model catalog also removes file-viewing and patch tools; an uncached or
   unrecognized model is unavailable. An OS read guard denies credential paths
   (seatbelt on macOS, bubblewrap
-  on Linux, with procfs hidden); if it cannot be established, the consultation is unavailable. It answers
+  on Linux); if it cannot be established, the consultation is unavailable. It answers
   from copied conversation knowledge; it does not inspect new source files.
   Effective machine-managed tools or hooks that remain enabled reject the fork
   before the private question is dispatched.
-- Claude requires version 2.1.257 or later, plus CLI support for restricted
-  and safe modes, fork, and disabled session persistence. Only Read, Glob and Grep within the working directory are exposed; home and profile credential paths are explicitly denied. The
-  `permissions.blockReadsOutsideWorkingDirectories` boundary is also enabled;
-  scoped approval rules alone do not establish that boundary. Commands, edits,
-  MCP, hooks, plugins and other customizations are disabled. Managed policies
-  that could override this isolation, cloud SDK credential chains, and unqualified
-  platforms make consultation unavailable.
+- Claude requires version 2.1.257 or later and restricted/safe modes. It snapshots
+  complete source transcript records into a disposable profile and answers only
+  from that memory. No Read, Glob, Grep, shell, editing, MCP or external tools are
+  exposed, and no project startup files are imported. This also prevents project
+  hard links from becoming credential reads. The same tested OS guard as Codex
+  blocks original credential stores. Provider keys or an unexpired access token
+  may authenticate the private process; refresh tokens never enter it. A profile
+  whose authentication cannot be isolated returns unavailable.
 - ACP and other harnesses do not advertise the feature.
 
 There is no fallback to a normal tool-enabled harness run. The source session
@@ -63,9 +64,10 @@ retain the existing voice tools; there is no hidden compatibility task dispatch.
 
 ## Recognition during Mac calls
 
-The local **System / Doubao** voice-input choice applies to calls as well as
-Mac dictation. Empty and legacy Automatic settings use System. A saved key
-alone never starts cloud recognition. Doubao uses the separately saved
+Calls have their own local **System / Doubao** recognition choice, defaulting
+to System even for existing Doubao dictation users. Empty and legacy Automatic
+dictation settings also use System. Neither a saved key nor a dictation choice
+starts cloud recognition in calls. Doubao uses the separately saved
 recognition key, falling back only to the Doubao synthesis key when it is empty.
 
 The call's existing microphone/speaker engine supplies echo-cancelled mono
@@ -78,8 +80,11 @@ Muting closes the recognition connection and discards queued audio and late
 results. Unmuting creates a fresh recognition generation. Definite utterances
 are removed from cumulative results, preventing earlier words from interrupting
 or dispatching work again. A normal idle-stream end reconnects recognition on
-the existing audio engine; an error after capture starts ends the call with a
-notice instead of silently replaying speech through System. Playback, barge-in,
+the existing audio engine. Audio arriving during reconnect is discarded, not
+queued for later upload. A service or reconnect failure switches to System
+with a notice, preserving the audio engine and speaker. Pending cloud words are
+discarded; they are never replayed through the new recognizer. If System cannot
+start either, the call ends explicitly. Playback, barge-in,
 name correction and model polishing retain the existing call behavior.
 
 Claude's directory-read boundary requires the version documented in the

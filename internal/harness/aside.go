@@ -9,7 +9,9 @@ import (
 // AsideRunner is deliberately separate from Run: unsupported isolation must
 // return an error, never fall back to the ordinary tool-enabled task path.
 // Implementations fork the source, retain no output transcript, and emit only
-// numeric usage/quota. They never acquire or stop the source session.
+// numeric usage/quota. They never acquire or stop the source session. Only
+// ErrAsideUnsupported denotes a persistent installed-capability failure;
+// source/configuration errors must remain request-local.
 type AsideRunner interface {
 	CheckAside(context.Context, Request) error
 	RunAside(context.Context, Request) (Result, error)

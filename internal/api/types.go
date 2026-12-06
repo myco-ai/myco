@@ -1749,6 +1749,8 @@ type HiddenUpdate struct {
 // devices and never logs it. UpdatedAt is when the person changed it, by
 // the device they changed it on: the newest wins (a PUT older than what
 // the hub holds changes nothing, and the answer is what it holds).
+// Input/call recognition choices are local App settings and are never synced
+// here: selecting cloud dictation on one device cannot enable call uploads.
 type VoiceSettings struct {
 	// The model the voice thinks with: an OpenAI-compatible chat API.
 	LLMBaseURL string `json:"llm_base_url,omitempty"`

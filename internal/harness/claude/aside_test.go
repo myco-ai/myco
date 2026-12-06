@@ -2,11 +2,13 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
 )
@@ -54,6 +56,9 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"aside-copy","r
 	}
 	h, _ := New(harness.Options{Binary: binary})
 	c := h.(*claude)
+	c.asideGuard = func(context.Context, string, []string) ([]string, error) { return nil, nil }
+	_ = os.MkdirAll(filepath.Join(config, "projects", "fixture"), 0700)
+	_ = os.WriteFile(filepath.Join(config, "projects", "fixture", "source.jsonl"), []byte("{}\n"), 0600)
 	t.Cleanup(c.Close)
 	if e := c.CheckAside(context.Background(), harness.Request{}); e != nil {
 		t.Fatal(e)
@@ -64,7 +69,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"aside-copy","r
 	}
 	raw, _ := os.ReadFile(log)
 	args := string(raw)
-	for _, flag := range []string{"--safe-mode", "--restricted", "--no-session-persistence", "--fork-session", "--strict-mcp-config", "--tools\nRead,Glob,Grep", "--permission-mode\nplan"} {
+	for _, flag := range []string{"--safe-mode", "--restricted", "--no-session-persistence", "--fork-session", "--strict-mcp-config", "--tools\n\n", "--permission-mode\nplan"} {
 		if !strings.Contains(args, flag) {
 			t.Fatalf("missing %s", flag)
 		}
@@ -85,7 +90,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"aside-copy","r
 		t.Fatal("capability probe was not cached")
 	}
 	settings, _ := os.ReadFile(log + ".settings")
-	if !strings.Contains(string(settings), "Read(./**)") || !strings.Contains(string(settings), ".myco") || !strings.Contains(string(settings), ".ssh") || !strings.Contains(string(settings), `"blockReadsOutsideWorkingDirectories":true`) {
+	if strings.Contains(string(settings), "Read(") || strings.Contains(string(settings), "Glob(") || !strings.Contains(string(settings), `"blockReadsOutsideWorkingDirectories":true`) {
 		t.Fatal("credential path restrictions missing")
 	}
 	if _, e = os.Stat(trace); !os.IsNotExist(e) {
@@ -121,5 +126,24 @@ func TestAsideRequiresEnforcedWorkingDirectoryReads(t *testing.T) {
 		if !asidePathPolicySupported(v) {
 			t.Fatalf("supported CLI %s", v)
 		}
+	}
+}
+
+func TestAsideOAuthCopyContainsOnlyUnexpiredAccess(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".credentials.json")
+	write := func(expires int64) {
+		raw, _ := json.Marshal(map[string]any{"claudeAiOauth": map[string]any{"accessToken": "synthetic-access", "refreshToken": "must-not-copy", "expiresAt": expires}})
+		if e := os.WriteFile(path, raw, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write(time.Now().Add(time.Hour).UnixMilli())
+	if got := asideOAuthToken(context.Background(), home); got != "synthetic-access" {
+		t.Fatal("access token not isolated")
+	}
+	write(time.Now().Add(-time.Hour).UnixMilli())
+	if got := asideOAuthToken(context.Background(), home); got != "" {
+		t.Fatal("expired token admitted")
 	}
 }

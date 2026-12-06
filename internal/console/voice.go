@@ -76,7 +76,13 @@ type VoiceEvents interface {
 // It sends 16 kHz mono signed little-endian PCM without starting a second input.
 // The callback must not block the audio thread.
 type VoicePCM interface {
-	StartPCM(lang string, ev VoiceEvents, pcm func([]byte)) error
+	StartPCM(ctx context.Context, lang string, ev VoiceEvents, pcm func([]byte)) error
+}
+
+// VoiceSystemRecognition switches the recognizer while preserving the call's
+// microphone, speaker and queued playback. It confirms permission/startup.
+type VoiceSystemRecognition interface {
+	UseSystemRecognition(context.Context, string, VoiceEvents) error
 }
 
 // VoiceHints is what a call (VoiceEvents) also says when the platform asks:
@@ -88,11 +94,13 @@ type VoiceHints interface {
 
 // VoiceConfig is what the person chose for voice (no keys).
 type VoiceConfig struct {
-	// InputRecognition is this computer's call and dictation recognizer: system or
+	// InputRecognition is this computer's dictation recognizer: system or
 	// doubao. Legacy auto and empty mean system.
 	InputRecognition string `json:"input_recognition,omitempty"`
-	LLMBaseURL       string `json:"llm_base_url,omitempty"`
-	LLMModel         string `json:"llm_model,omitempty"`
+	// CallRecognition requires a separate explicit choice before calls upload audio.
+	CallRecognition string `json:"call_recognition,omitempty"`
+	LLMBaseURL      string `json:"llm_base_url,omitempty"`
+	LLMModel        string `json:"llm_model,omitempty"`
 	// TTSProvider: the speech service the voice speaks with (voice_sync.go
 	// lists them); "" is the default one.
 	TTSProvider string `json:"tts_provider,omitempty"`
@@ -231,6 +239,9 @@ func (v *voice) stored() VoiceConfig {
 // default voice where none is chosen.
 func (v *voice) config() VoiceConfig {
 	c := v.stored()
+	if c.CallRecognition != "doubao" {
+		c.CallRecognition = "system"
+	}
 	if c.InputRecognition == "" || c.InputRecognition == "auto" {
 		c.InputRecognition = "system"
 	}
@@ -509,13 +520,14 @@ func (b *Backend) voiceResponse(w http.ResponseWriter, r *http.Request) {
 func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		VoiceConfig
-		Recognition *string `json:"input_recognition"`
-		LLMKey      string  `json:"llm_key"`
-		TTSKey      string  `json:"tts_key"`
-		ASRKey      string  `json:"asr_key"`
-		ClearLLM    bool    `json:"clear_llm_key"`
-		ClearTTS    bool    `json:"clear_tts_key"`
-		ClearASR    bool    `json:"clear_asr_key"`
+		Recognition     *string `json:"input_recognition"`
+		CallRecognition *string `json:"call_recognition"`
+		LLMKey          string  `json:"llm_key"`
+		TTSKey          string  `json:"tts_key"`
+		ASRKey          string  `json:"asr_key"`
+		ClearLLM        bool    `json:"clear_llm_key"`
+		ClearTTS        bool    `json:"clear_tts_key"`
+		ClearASR        bool    `json:"clear_asr_key"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -524,7 +536,14 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	if in.Recognition != nil {
 		c.InputRecognition = *in.Recognition
 	}
+	if in.CallRecognition != nil {
+		c.CallRecognition = *in.CallRecognition
+	}
 	trimVoiceConfig(&c)
+	if c.CallRecognition != "" && c.CallRecognition != "system" && c.CallRecognition != "doubao" {
+		writeErr(w, &client.Error{Status: 400, Code: "invalid_argument", Message: "call_recognition must be system or doubao"})
+		return
+	}
 	switch c.InputRecognition {
 	case "", "auto", "doubao", "system":
 	default:
@@ -554,6 +573,9 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 	was := v.stored()
 	if in.Recognition == nil {
 		c.InputRecognition = was.InputRecognition
+	}
+	if in.CallRecognition == nil {
+		c.CallRecognition = was.CallRecognition
 	}
 	if c.Share == nil {
 		c.Share = was.Share

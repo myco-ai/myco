@@ -67,3 +67,12 @@ func mycoVoicePCM(samples *C.float, count C.int, rate C.int, callID C.ulonglong)
 		m.pcm(pcm)
 	}
 }
+
+//export mycoVoiceReady
+func mycoVoiceReady(callID C.ulonglong, message *C.char) {
+	text := ""
+	if message != nil {
+		text = C.GoString(message)
+	}
+	theVoice.readyResult(uint64(callID), text)
+}

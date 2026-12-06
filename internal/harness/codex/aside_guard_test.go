@@ -27,18 +27,24 @@ func TestAsideGuardDeniesCredentialReads(t *testing.T) {
 	}
 	path := filepath.Join(secret, "token")
 	_ = os.WriteFile(path, []byte("synthetic-not-a-real-secret"), 0600)
-	wrapper, e := asideGuard(dir, []string{secret})
-	if e != nil {
-		t.Skip("OS guard unavailable")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	wrapper, e := asideGuard(ctx, dir, []string{secret})
+	if e != nil {
+		if os.Getenv("ASIDE_GUARD_REQUIRED") == "1" {
+			t.Fatal("required OS guard unavailable", e)
+		}
+		t.Skip("OS guard unavailable")
+	}
 	run := func(binary string, args ...string) (harness.ProcessResult, error) {
 		all := append(append([]string(nil), wrapper[1:]...), binary)
 		all = append(all, args...)
 		return harness.Exec(ctx, harness.Process{Binary: wrapper[0], Args: all, Workdir: dir})
 	}
 	if _, e = run("/usr/bin/true"); e != nil {
+		if os.Getenv("ASIDE_GUARD_REQUIRED") == "1" {
+			t.Fatal("required OS guard unavailable", e)
+		}
 		t.Skip("host does not permit a nested OS guard")
 	}
 	out, e := run("/bin/cat", path)

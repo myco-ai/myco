@@ -225,6 +225,20 @@ func (c *voiceCall) HeardWhen(text string, final bool, valid func() bool) {
 	})
 }
 
+func (c *voiceCall) RecognitionReset() {
+	c.do(func() {
+		if c.endTimer != nil {
+			c.endTimer.Stop()
+			c.endTimer = nil
+		}
+		c.partial = ""
+		c.utterancePrefix = ""
+		c.revising = 0
+		c.userSpeaking = false
+		c.hasActivity = false
+	})
+}
+
 // RecognitionNotice explains a startup fallback without changing recognition
 // midway through an utterance or turning a service error into spoken input.
 func (c *voiceCall) RecognitionNotice(code string) {

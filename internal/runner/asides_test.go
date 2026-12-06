@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -240,5 +241,43 @@ func TestAsidePausedRunnerReturnsImmediately(t *testing.T) {
 	r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Deadline: time.Now().Add(time.Minute)})
 	if time.Since(start) > time.Second || hub.result.Error != "unavailable" {
 		t.Fatal("paused aside waited for Resume")
+	}
+}
+
+func TestAsideRequestFailureDoesNotDisableInstalledCapability(t *testing.T) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "MYCO_") || strings.HasPrefix(k, "CLAUDE") {
+			t.Setenv(k, "")
+		}
+	}
+	for _, permanent := range []bool{false, true} {
+		t.Run(fmt.Sprint(permanent), func(t *testing.T) {
+			hub := &asideFakeHub{fakeHub: newFakeHub()}
+			sessions := NewMemorySessions()
+			_ = sessions.Put("agent", "source")
+			attempts := 0
+			h := asideFakeHarness{fnAside: func(context.Context, harness.Request) (harness.Result, error) {
+				attempts++
+				if !permanent && attempts > 1 {
+					return harness.Result{SessionID: "new-fork", Output: "current answer"}, nil
+				}
+				if permanent {
+					return harness.Result{}, harness.ErrAsideUnsupported
+				}
+				return harness.Result{}, harness.ErrForkUnsupported
+			}}
+			r := New(hub, h, sessions, nil, Options{Self: "worker", CommandRunnerID: "runner"}, quiet())
+			r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Claim: "claim", Question: "q", Deadline: time.Now().Add(time.Second)})
+			if r.asideUnsupported != permanent {
+				t.Fatal("request-local failure disabled runner")
+			}
+			if !permanent {
+				r.handleAside(context.Background(), hub, h, api.Aside{ID: "next-aside", Claim: "next", Question: "q2", Deadline: time.Now().Add(time.Second)})
+				if hub.result.Answer != "current answer" {
+					t.Fatal("next consultation did not recover")
+				}
+			}
+		})
 	}
 }

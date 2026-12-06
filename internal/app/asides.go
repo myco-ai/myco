@@ -125,7 +125,7 @@ func (s *AsideService) Ask(ctx context.Context, actor Actor, name string, in api
 		s.mu.Unlock()
 		return empty, domain.Errf(domain.CodeInvalidArgument, "a voice call is bound to one agent")
 	}
-	if b.busy || b.count >= 10 || len(s.pending) >= 64 {
+	if b.busy || b.count >= 10 {
 		s.mu.Unlock()
 		return empty, domain.Errf(domain.CodeRateLimited, "one aside at a time and at most ten per call")
 	}

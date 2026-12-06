@@ -11044,6 +11044,8 @@ async function runMatrix(browser, size, scheme) {
       await page.locator("input[placeholder='S_…']").waitFor({ timeout: 5_000 });
       await pick.selectOption("zh_female_vv_uranus_bigtts");
       const recognition = page.getByTestId("voice-recognition");
+      const callRecognition = page.getByTestId("voice-call-recognition");
+      if (await callRecognition.inputValue() !== "system") throw new Error("Calls require their own explicit cloud recognition choice");
       if (await recognition.inputValue() !== "system") throw new Error("Dictation should default to system even with a synthesis key");
       if (await recognition.locator('option[value="auto"]').count()) throw new Error("Automatic recognition should not be offered");
       await recognition.selectOption("system");
@@ -11067,6 +11069,14 @@ async function runMatrix(browser, size, scheme) {
         if (i > 50) throw new Error("Doubao recognition choice should persist");
         await settle(page, 100);
       }
+      if ((await (await fetch(`http://${HOST}:${mockPort()}/app/voice`)).json()).config?.call_recognition !== "system") throw new Error("Doubao dictation silently enabled call upload");
+      await page.waitForFunction(() => !document.querySelector('[data-testid="voice-call-recognition"]').disabled);
+      await callRecognition.selectOption("doubao");
+      await clickVisible(page, page.locator("[data-setting=voice-words] .app-btn-primary"));
+      await page.waitForFunction(() => !document.querySelector('[data-testid="voice-call-recognition"]').disabled);
+      if ((await (await fetch(`http://${HOST}:${mockPort()}/app/voice`)).json()).config?.call_recognition !== "doubao") throw new Error("Explicit call recognition choice was not saved");
+      await callRecognition.selectOption("system");
+      await clickVisible(page, page.locator("[data-setting=voice-words] .app-btn-primary"));
       await settle(page, 200);
       // Shareable settings images use mock credentials, both languages,
       // both themes and 2x pixels, without changing the active test page.

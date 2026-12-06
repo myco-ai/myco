@@ -234,7 +234,7 @@ func (r *Runner) handleAside(ctx context.Context, hub asideHub, h harness.AsideR
 	}
 	res, e := h.RunAside(run, req)
 	if e != nil {
-		if run.Err() == nil && errors.Is(e, harness.ErrForkUnsupported) {
+		if run.Err() == nil && errors.Is(e, harness.ErrAsideUnsupported) {
 			r.mu.Lock()
 			r.asideUnsupported = true
 			r.mu.Unlock()

@@ -52,6 +52,7 @@ func inheritedSessionEnv(environ []string) []string {
 type claude struct {
 	opts        harness.Options
 	asideCaps   sync.Map
+	asideGuard  func(context.Context, string, []string) ([]string, error)
 	mu          sync.Mutex
 	live        map[string]*liveProcess
 	gates       map[string]*liveGate

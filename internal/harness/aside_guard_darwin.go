@@ -1,4 +1,4 @@
-package codex
+package harness
 
 import (
 	"os"
@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func asideGuard(dir string, paths []string) ([]string, error) {
+func asideGuardCommand(dir string, paths []string) ([]string, error) {
 	var profile strings.Builder
 	profile.WriteString("(version 1)\n(allow default)\n")
 	var all []string

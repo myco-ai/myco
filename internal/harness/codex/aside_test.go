@@ -43,7 +43,7 @@ func TestAsideUsesEphemeralIsolatedFork(t *testing.T) {
 	}
 	h, _ := New(harness.Options{Binary: exe})
 	c := h.(*codex)
-	c.asideGuard = func(string, []string) ([]string, error) { return nil, nil }
+	c.asideGuard = func(context.Context, string, []string) ([]string, error) { return nil, nil }
 	t.Cleanup(c.Close)
 	var observed []string
 	res, e := c.RunAside(context.Background(), harness.Request{Model: "fixture", SessionID: "source", Fork: true, Workdir: dir, Env: []string{"CODEX_HOME=" + home}, Prompt: "private question", OnEvent: func(ev harness.Event) { observed = append(observed, ev.Kind) }})
@@ -154,7 +154,7 @@ func TestAsideRejectsManagedToolsBeforeFork(t *testing.T) {
 	exe, _ := os.Executable()
 	h, _ := New(harness.Options{Binary: exe})
 	c := h.(*codex)
-	c.asideGuard = func(string, []string) ([]string, error) { return nil, nil }
+	c.asideGuard = func(context.Context, string, []string) ([]string, error) { return nil, nil }
 	t.Cleanup(c.Close)
 	if _, e := c.RunAside(context.Background(), harness.Request{Model: "fixture", SessionID: "source", Prompt: "private question", Env: []string{"CODEX_HOME=" + home}}); e == nil {
 		t.Fatal("managed tools admitted")

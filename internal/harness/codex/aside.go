@@ -22,15 +22,15 @@ import (
 // customization, MCP, shell, plugins or other external tools are involved.
 func (c *codex) CheckAside(ctx context.Context, req harness.Request) error {
 	if len(c.opts.Args) != 0 {
-		return harness.ErrForkUnsupported
+		return harness.ErrAsideUnsupported
 	}
 	binary, e := exec.LookPath(c.opts.Binary)
 	if e != nil {
-		return harness.ErrForkUnsupported
+		return harness.ErrAsideUnsupported
 	}
 	st, e := os.Stat(binary)
 	if e != nil {
-		return harness.ErrForkUnsupported
+		return harness.ErrAsideUnsupported
 	}
 	key := "aside:" + binary + ":" + strconv.FormatInt(st.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(st.Size(), 10)
 	if _, ok := c.nativeVersions.Load(key); ok {
@@ -50,7 +50,7 @@ func (c *codex) CheckAside(ctx context.Context, req harness.Request) error {
 		return harness.ErrForkUnsupported
 	}
 	if !certifiedNativeVersion(runtime.GOOS, []byte(version.Stdout)) {
-		return harness.ErrForkUnsupported
+		return harness.ErrAsideUnsupported
 	}
 	_, e = harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"app-server", "generate-json-schema", "--out", dir}, Workdir: dir, Env: probeEnv, CleanEnv: true, MaxOutput: 32 << 10})
 	if e != nil {
@@ -61,7 +61,7 @@ func (c *codex) CheckAside(ctx context.Context, req harness.Request) error {
 	}
 	b, e := os.ReadFile(filepath.Join(dir, "v2", "ThreadForkParams.json"))
 	if e != nil || !bytes.Contains(b, []byte(`"ephemeral"`)) {
-		return harness.ErrForkUnsupported
+		return harness.ErrAsideUnsupported
 	}
 	c.nativeVersions.Store(key, true)
 	return nil
@@ -93,9 +93,9 @@ func (c *codex) RunAside(ctx context.Context, req harness.Request) (harness.Resu
 	if guard == nil {
 		guard = asideGuard
 	}
-	wrapper, e := guard(home, harness.AsideCredentialPaths(req.Env))
+	wrapper, e := guard(ctx, home, harness.AsideCredentialPaths(req.Env))
 	if e != nil {
-		return harness.Result{}, harness.ErrForkUnsupported
+		return harness.Result{}, e
 	}
 	// Snapshot complete source JSONL records only. The working agent may append
 	// concurrently; never copy a half-written record or modify its transcript.

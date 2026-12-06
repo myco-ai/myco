@@ -25,6 +25,7 @@ extern void mycoVoiceHeard(char *text, int final);
 extern void mycoVoicePlayed(void);
 extern void mycoVoiceActivity(int active);
 extern void mycoVoiceEnded(char *err);
+extern void mycoVoiceReady(unsigned long long callID, char *err);
 extern void mycoVoicePCM(float *samples, int count, int rate, unsigned long long callID);
 
 static AVAudioEngine *vEngine;
@@ -138,6 +139,10 @@ static void vTeardown(void) {
 	vGeneration++;
 }
 
+static void vStartError(BOOL pcm, unsigned long long callID, char *error) {
+ if (pcm) mycoVoiceReady(callID,error); else mycoVoiceEnded(error);
+}
+
 static void vStartOnMain(NSString *loc, BOOL pcm, unsigned long long callID) {
 	if (!vLock) vLock = [[NSObject alloc] init];
 	vTeardown();
@@ -156,7 +161,7 @@ static void vStartOnMain(NSString *loc, BOOL pcm, unsigned long long callID) {
 			err = nil;
 		}
 	}
-	if (pcm && !vActivityEnabled) { vTeardown(); mycoVoiceEnded("unavailable"); return; }
+	if (pcm && !vActivityEnabled) { vTeardown(); vStartError(pcm,callID,"unavailable"); return; }
 	AVAudioFormat *inFormat = [input outputFormatForBus:0];
 	NSLog(@"myco voice: microphone %@", inFormat);
 	// With voice processing on, the microphone gives several channels (the
@@ -214,9 +219,9 @@ static void vStartOnMain(NSString *loc, BOOL pcm, unsigned long long callID) {
 	}];
 	vOn = YES;
 	[vEngine prepare];
-	if (![vEngine startAndReturnError:&err]) { vTeardown(); mycoVoiceEnded("microphone"); return; }
+	if (![vEngine startAndReturnError:&err]) { vTeardown(); vStartError(pcm,callID,"microphone"); return; }
 	[vPlayer play];
-	if (!pcm) vSession();
+	if (!pcm) vSession(); else mycoVoiceReady(callID,NULL);
 }
 
 static void mycoVoiceStart(const char *locale, const char *hints, int pcm, unsigned long long callID) {
@@ -231,7 +236,7 @@ static void mycoVoiceStart(const char *locale, const char *hints, int pcm, unsig
 				dispatch_async(dispatch_get_main_queue(), ^{
 					if (launch == vLaunch) {
 						if (granted) vStartOnMain(loc, pcm != 0, callID);
-						else mycoVoiceEnded("mic-denied");
+						else vStartError(pcm!=0,callID,"mic-denied");
 					}
 					[loc release];
 				});
@@ -246,6 +251,31 @@ static void mycoVoiceStart(const char *locale, const char *hints, int pcm, unsig
 					[loc release];
 				});
 			}
+		}];
+	});
+}
+
+// Change recognition only; keep the AEC engine and player running.
+static void mycoVoiceSystem(const char *locale, unsigned long long callID) {
+	NSString *loc = [[NSString alloc] initWithUTF8String:locale];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		NSUInteger launch = vLaunch;
+		[SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (launch == vLaunch && vOn && vCallID == callID) {
+					if (status != SFSpeechRecognizerAuthorizationStatusAuthorized) mycoVoiceReady(callID,"speech-denied");
+					else {
+						vRecognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:loc]];
+						if (!vRecognizer || ![vRecognizer isAvailable]) mycoVoiceReady(callID,"unavailable");
+						else {
+							@synchronized(vLock) { vPCM = NO; vVoiceActive = NO; vHotSeconds = vQuietSeconds = 0; }
+							vSession();
+							mycoVoiceReady(callID,NULL);
+						}
+					}
+				}
+				[loc release];
+			});
 		}];
 	});
 }
@@ -291,8 +321,11 @@ static void mycoVoiceStop(void) {
 import "C"
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/myco-ai/myco/internal/console"
@@ -306,6 +339,7 @@ type macVoice struct {
 	pcm        func([]byte)
 	converter  oscap.PCM16Converter
 	generation uint64
+	ready      chan error
 }
 
 var theVoice = &macVoice{}
@@ -315,17 +349,24 @@ var _ console.VoiceLevels = (*macVoice)(nil)
 
 func init() { voiceAudio = theVoice }
 
-func (m *macVoice) Start(lang string, ev console.VoiceEvents) error { return m.start(lang, ev, nil) }
-func (m *macVoice) StartPCM(lang string, ev console.VoiceEvents, pcm func([]byte)) error {
-	return m.start(lang, ev, pcm)
+func (m *macVoice) Start(lang string, ev console.VoiceEvents) error {
+	return m.start(context.Background(), lang, ev, nil)
 }
-func (m *macVoice) start(lang string, ev console.VoiceEvents, pcm func([]byte)) error {
+func (m *macVoice) StartPCM(ctx context.Context, lang string, ev console.VoiceEvents, pcm func([]byte)) error {
+	return m.start(ctx, lang, ev, pcm)
+}
+func (m *macVoice) start(ctx context.Context, lang string, ev console.VoiceEvents, pcm func([]byte)) error {
 	m.mu.Lock()
 	m.ev = ev
 	m.pcm = pcm
 	m.converter = oscap.PCM16Converter{}
 	m.generation++
 	generation := m.generation
+	var ready chan error
+	if pcm != nil {
+		ready = make(chan error, 1)
+	}
+	m.ready = ready
 	m.mu.Unlock()
 	cs := C.CString(lang)
 	defer C.free(unsafe.Pointer(cs))
@@ -340,6 +381,12 @@ func (m *macVoice) start(lang string, ev console.VoiceEvents, pcm func([]byte)) 
 		mode = 1
 	}
 	C.mycoVoiceStart(cs, ch, C.int(mode), C.ulonglong(generation))
+	if ready != nil {
+		if e := awaitVoiceStart(ctx, ready); e != nil {
+			m.stopStart(generation)
+			return e
+		}
+	}
 	return nil
 }
 
@@ -373,4 +420,52 @@ func (m *macVoice) events() console.VoiceEvents {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.ev
+}
+
+func awaitVoiceStart(ctx context.Context, ready <-chan error) error {
+	timer := time.NewTimer(30 * time.Second)
+	defer timer.Stop()
+	select {
+	case e := <-ready:
+		return e
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return errors.New("voice startup timed out")
+	}
+}
+func (m *macVoice) readyResult(generation uint64, message string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if generation != m.generation || m.ready == nil {
+		return
+	}
+	var e error
+	if message != "" {
+		e = errors.New(message)
+	}
+	select {
+	case m.ready <- e:
+	default:
+	}
+}
+func (m *macVoice) stopStart(generation uint64) {
+	m.mu.Lock()
+	current := m.generation == generation
+	m.mu.Unlock()
+	if current {
+		m.Stop()
+	}
+}
+func (m *macVoice) UseSystemRecognition(ctx context.Context, lang string, ev console.VoiceEvents) error {
+	m.mu.Lock()
+	id := m.generation
+	m.pcm = nil
+	m.ready = make(chan error, 1)
+	ready := m.ready
+	m.mu.Unlock()
+	cs := C.CString(lang)
+	C.mycoVoiceSystem(cs, C.ulonglong(id))
+	C.free(unsafe.Pointer(cs))
+	return awaitVoiceStart(ctx, ready)
 }

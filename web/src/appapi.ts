@@ -39,8 +39,10 @@ export interface Hub {
 
 /** Voice calls: what the person chose (no keys) and whether this App can. */
 export interface VoiceConfig {
-  /** This computer’s dictation and Mac call recognizer; empty and legacy auto mean system. */
+  /** This computer’s dictation recognizer; empty and legacy auto mean system. */
   input_recognition?: "auto" | "doubao" | "system";
+ /** Call recognition is a separate, explicit local choice; default system. */
+ call_recognition?: "doubao" | "system";
   llm_base_url?: string;
   llm_model?: string;
   /** the speech service the voice speaks with (one of VoiceInfo.tts_providers) */
