@@ -2486,7 +2486,8 @@ Policy Allow plus `coordinator_automations: true` applies immediately; otherwise
 input. Approval rechecks these constraints. The creating coordinator may
 pause/resume/run/remove; resume/run recheck scope and require the prior approval
 or current Allow plus coordinator scheduling. Other coordinators may only pause;
-the recipient may pause/remove. At fire time, revoked scope, changed identities
+the recipient may pause/remove. Owners/admins need no separate approval for an
+explicit resume/run; Off policy and frozen scope still apply. At fire time, revoked scope, changed identities
 or Off policy skips and pauses the wake with `last_skip_reason`. Limits are
 shared by recipient, including self wakeups. `created_by` names the creator;
 older Hubs may omit it. No cross-agent `cmd` conditions are allowed.

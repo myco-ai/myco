@@ -114,7 +114,8 @@ The creating coordinator may pause, resume, run or remove its wakes; resume and
 run recheck the project permission and policy, requiring the original approval
 or current Allow plus coordinator scheduling enabled. Other project coordinators
 may only pause. The recipient may pause or remove a coordinator wake. Owner and
-administrator controls remain available.
+administrator controls remain available. Their explicit Resume / Run needs no
+separate approval card; Off policy and the frozen project scope still apply.
 
 Before every delivery the Hub rechecks the frozen identities, active project
 and owner, coordinator role, target membership and ownership, and Off policy.

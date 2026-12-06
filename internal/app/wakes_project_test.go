@@ -442,3 +442,34 @@ func TestWakeCoordinatorChangesRecheckSchedulingPermission(t *testing.T) {
 		})
 	}
 }
+
+func TestWakeCoordinatorOwnerAndAdminKeepChangeAuthority(t *testing.T) {
+	for _, who := range []string{"owner", "admin"} {
+		for _, policy := range []string{"allow", "ask", "off"} {
+			t.Run(who+"/"+policy, func(t *testing.T) {
+				r := newProjectWakeRig(t)
+				w := r.add()
+				r.project.CoordinatorAutomations = false
+				r.must(r.projects.Save(r.ctx, r.project))
+				r.policy(policy)
+				by := app.Actor{Member: r.owner}
+				if who == "admin" {
+					by = app.Actor{Admin: true}
+				}
+				for _, action := range []string{"resume", "run"} {
+					result, e := r.wakes.Change(r.ctx, by, w.ID, action, false)
+					if policy == "off" {
+						if !domain.IsCode(e, domain.CodePermissionDenied) {
+							t.Fatalf("off %s: %v", action, e)
+						}
+						continue
+					}
+					r.must(e)
+					if action == "run" && (result.Run == nil || result.Run.Outcome != domain.RunSent) {
+						t.Fatalf("owner-authorized run: %+v", result)
+					}
+				}
+			})
+		}
+	}
+}

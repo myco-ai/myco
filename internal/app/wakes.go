@@ -535,7 +535,8 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 			if err != nil {
 				return nil, err
 			}
-			if w.ApprovedBy == "" && (policy != "allow" || !project.Project.CoordinatorAutomations) {
+			// A person's explicit action does not need an agent's approval card.
+			if by.Agent != nil && w.ApprovedBy == "" && (policy != "allow" || !project.Project.CoordinatorAutomations) {
 				return nil, domain.Errf(domain.CodePermissionDenied, "this wakeup needs its owner's approval").WithSuggestion("create a new wake request for the owner's approval")
 			}
 		}
