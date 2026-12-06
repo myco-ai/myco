@@ -3880,5 +3880,7 @@
   "System recognition is the default. This choice applies to dictation and voice calls on this Mac. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. Muting a call stops audio upload. Windows dictation uses system recognition. No recordings are saved.": "既定はシステムの音声認識です。この設定はこの Mac の音声入力と音声通話に適用されます。Doubao を選択してキーがない場合や起動に失敗した場合は、通知してシステムの認識に切り替えます。通話をミュートすると音声のアップロードが止まります。Windows の音声入力はシステムの認識を使用します。録音は保存しません。",
   "Call speech recognition": "通話の音声認識",
   "Calls use system recognition by default. Choosing Doubao sends call audio to Doubao; muting stops upload. Calls use the same recognition key below.": "通話は既定でシステムの音声認識を使用します。Doubao を選択すると通話の音声が Doubao に送信されます。ミュートするとアップロードが止まります。通話にも下の認識キーを使用します。",
-  "Dictation and calls have separate recognition choices, both defaulting to System. A missing Doubao key, startup failure or lost connection switches to system recognition with a notice. Windows dictation uses system recognition. No recordings are saved.": "音声入力と通話の認識方式は別々に選択でき、どちらも既定はシステムです。Doubao のキーがない場合、起動に失敗した場合、接続が切れた場合は、通知してシステムの認識に切り替えます。Windows の音声入力はシステムの認識を使用します。録音は保存しません。"
+  "Dictation and calls have separate recognition choices, both defaulting to System. A missing Doubao key, startup failure or lost connection switches to system recognition with a notice. Windows dictation uses system recognition. No recordings are saved.": "音声入力と通話の認識方式は別々に選択でき、どちらも既定はシステムです。Doubao のキーがない場合、起動に失敗した場合、接続が切れた場合は、通知してシステムの認識に切り替えます。Windows の音声入力はシステムの認識を使用します。録音は保存しません。",
+  "Allowed folders:": "許可されたフォルダー：",
+  "Folder {0} is outside where this computer allows agents to work": "フォルダー {0} は、このコンピューターで agent の作業が許可された範囲外です"
 }

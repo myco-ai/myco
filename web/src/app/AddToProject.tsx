@@ -453,8 +453,12 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
         </div>
       )}
 
-      {where.startsWith("m:") && how === "existing" && picked && (
-        <RemoteSessions hubId={hubId} machine={picked} state={pickedInfo} joining={joining} joinError={joinError}
+      {where.startsWith("m:") && how === "existing" && picked && ov && (
+        <RemoteSessions hubId={hubId} hub={ov} machine={picked} state={pickedInfo} joining={joining} joinError={joinError}
+          onAllowed={(dirs) => setInfos((s) => {
+            const current = s[picked.id]?.info;
+            return current ? { ...s, [picked.id]: { info: { ...current, dirs } } } : s;
+          })}
           onJoin={(s) => void joinRemote(picked, s)} onRetry={() => loadInfo(picked)} />
       )}
 
@@ -531,7 +535,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
 }
 
 /** One session in a list: its AI, its first words (or folder), where and when. */
-function SessionRow({ cli, title, workdir, at, action, taken, sub, subTitle, index }: {
+function SessionRow({ cli, title, workdir, at, action, taken, sub, subTitle, details, index }: {
   /** set: the row fades in after the ones above it */
   index?: number;
   cli: string;
@@ -543,16 +547,18 @@ function SessionRow({ cli, title, workdir, at, action, taken, sub, subTitle, ind
   /** instead of "AI · folder · when" */
   sub?: string;
   subTitle?: string;
+  details?: React.ReactNode;
 }) {
   const Icon = cli === "codex" ? IconCode : IconAsterisk;
   return (
-    <div className={cn("add-local-row", taken && "is-taken", index !== undefined && "add-row-in")}
+    <div className={cn("add-local-row", taken && "is-taken", !!details && "has-details", index !== undefined && "add-row-in")}
       style={index !== undefined ? { animationDelay: `${Math.min(index, 12) * 35}ms` } : undefined}>
       <span className="add-local-icon"><Icon /></span>
-      <span className="add-local-main">
+      <div className="add-local-main">
         <span className="add-local-name">{title || folderOf(workdir)}</span>
         <span className="add-local-sub" title={subTitle || workdir}>{sub || `${cli === "codex" ? "Codex" : "Claude Code"} · ${folderOf(workdir)}${at ? ` · ${timeAgo(at)}` : ""}`}</span>
-      </span>
+        {details}
+      </div>
       {action}
     </div>
   );
@@ -571,12 +577,14 @@ function ByProgram({ count, open, children }: { count: number; open: boolean; ch
 }
 
 /** The sessions on another computer: a copy of one joins (it starts there). */
-function RemoteSessions({ hubId, machine, state, joining, joinError, onJoin, onRetry }: {
+function RemoteSessions({ hubId, hub, machine, state, joining, joinError, onAllowed, onJoin, onRetry }: {
   hubId: string;
+  hub: AgentRow["hub"];
   machine: Machine;
   state?: InfoState;
   joining: string;
   joinError: unknown;
+  onAllowed: (dirs: string[]) => void;
   onJoin: (s: MachineSession) => void;
   onRetry: () => void;
 }) {
@@ -615,7 +623,14 @@ function RemoteSessions({ hubId, machine, state, joining, joinError, onJoin, onR
               const ok = insideDirs(s.workdir, info);
               return (
                 <SessionRow key={`${s.cli}:${s.session_id}`} index={i} cli={s.cli} title={s.title} workdir={s.workdir} at={s.last_active}
-                  sub={ok ? undefined : L(E`${folderOf(s.workdir)} 不在那台电脑允许的文件夹里`, E`${folderOf(s.workdir)} is outside the folders that computer allows`)}
+                  sub={ok ? undefined : L(E`文件夹 ${tildeOf(s.workdir, info.home)} 不在这台电脑允许 agent 开工的范围内`, E`Folder ${tildeOf(s.workdir, info.home)} is outside where this computer allows agents to work`)}
+                  details={!ok && <div className="add-local-permission" data-testid="session-folder-permission">
+                    <div className="app-small-note add-local-dirs">
+                      <span>{L("允许的文件夹：", "Allowed folders:")}</span>
+                      {info.dirs.map((d) => <code className="mono" key={d}>{tildeOf(d, info.home)}</code>)}
+                    </div>
+                    <AllowFolder hubId={hubId} hub={hub} machine={machine} dir={s.workdir} onAllowed={onAllowed} />
+                  </div>}
                   action={<button type="button" className="app-btn app-btn-small" disabled={!!joining || !ok} onClick={() => onJoin(s)}
                     title={ok ? undefined : L(E`允许的文件夹：${info.dirs.join("、")}`, E`Allowed: ${info.dirs.join(", ")}`)}>
                     {joining === s.session_id ? L("正在加入…", "Joining…") : L("加入", "Add")}

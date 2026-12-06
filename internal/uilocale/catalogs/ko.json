@@ -3880,5 +3880,7 @@
   "System recognition is the default. This choice applies to dictation and voice calls on this Mac. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. Muting a call stops audio upload. Windows dictation uses system recognition. No recordings are saved.": "기본값은 시스템 음성 인식입니다. 이 설정은 이 Mac의 음성 입력과 음성 통화에 적용됩니다. Doubao를 선택했을 때 키가 없거나 시작에 실패하면 안내 후 시스템 인식으로 전환합니다. 통화를 음소거하면 음성 업로드가 중지됩니다. Windows 음성 입력은 시스템 인식을 사용합니다. 녹음은 저장하지 않습니다.",
   "Call speech recognition": "통화 음성 인식",
   "Calls use system recognition by default. Choosing Doubao sends call audio to Doubao; muting stops upload. Calls use the same recognition key below.": "통화는 기본적으로 시스템 인식을 사용합니다. Doubao를 선택하면 통화 음성이 Doubao로 전송됩니다. 음소거하면 업로드가 중지됩니다. 통화에도 아래의 같은 인식 키를 사용합니다.",
-  "Dictation and calls have separate recognition choices, both defaulting to System. A missing Doubao key, startup failure or lost connection switches to system recognition with a notice. Windows dictation uses system recognition. No recordings are saved.": "음성 입력과 통화의 인식 방식을 따로 선택하며 기본값은 모두 시스템입니다. Doubao 키가 없거나 시작에 실패하거나 연결이 끊어지면 안내 후 시스템 인식으로 전환합니다. Windows 음성 입력은 시스템 인식을 사용합니다. 녹음은 저장하지 않습니다."
+  "Dictation and calls have separate recognition choices, both defaulting to System. A missing Doubao key, startup failure or lost connection switches to system recognition with a notice. Windows dictation uses system recognition. No recordings are saved.": "음성 입력과 통화의 인식 방식을 따로 선택하며 기본값은 모두 시스템입니다. Doubao 키가 없거나 시작에 실패하거나 연결이 끊어지면 안내 후 시스템 인식으로 전환합니다. Windows 음성 입력은 시스템 인식을 사용합니다. 녹음은 저장하지 않습니다.",
+  "Allowed folders:": "허용된 폴더:",
+  "Folder {0} is outside where this computer allows agents to work": "폴더 {0}은(는) 이 컴퓨터에서 agent가 작업하도록 허용된 범위 밖에 있습니다"
 }
