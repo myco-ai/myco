@@ -4,27 +4,34 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.14
+## v0.24.15
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Hub: ` Keep machine control changes when runtime reports overlap ` (9603ff33)
-- App: ` Complete folder permission upgrades within the App ` (716e5cdb)
-- App: ` App: machine health as a header line and its own tab ` (5152ed20)
-- App, Hub: ` Harden folder scope updates and machine operation forwarding ` (e0bc6c22)
-- App, Runner, CLI, Hub: ` Allow and add remote sessions within the App ` (930c9c00)
-- App: ` Allow a remote session's working folder from the import list ` (fe2e54a4)
+- App, Hub: ` Preserve isolated live-page login sessions through the App and Hub ` (cc76ac58)
+- App: ` App: keep progress screenshots in reach above the composer ` (6cc86855)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- Hub：` Keep machine control changes when runtime reports overlap ` (9603ff33)
-- 桌面应用：` Complete folder permission upgrades within the App ` (716e5cdb)
-- 桌面应用：` App: machine health as a header line and its own tab ` (5152ed20)
-- 桌面应用、Hub：` Harden folder scope updates and machine operation forwarding ` (e0bc6c22)
-- 桌面应用、任务执行器、命令行、Hub：` Allow and add remote sessions within the App ` (930c9c00)
-- 桌面应用：` Allow a remote session's working folder from the import list ` (fe2e54a4)
+- 桌面应用、Hub：` Preserve isolated live-page login sessions through the App and Hub ` (cc76ac58)
+- 桌面应用：` App: keep progress screenshots in reach above the composer ` (6cc86855)
 
-https://github.com/myco-ai/myco/compare/3b13360712bb04c412a474631bb2ff49b5f51676...9603ff337f120ddb1c53e0d808a19ea9d5baac2d
+https://github.com/myco-ai/myco/compare/9603ff337f120ddb1c53e0d808a19ea9d5baac2d...cc76ac5892764f34458c17372a269e28b15045f2
+
+## v0.24.14
+
+
+- Hub: overlapping computer status reports no longer overwrite a change to that computer’s name or owner.
+- App: computer details now show a brief health summary in the header. When health data is available, click it to see load, memory and processes on a dedicated tab.
+- App: when a remote session’s working folder is outside its computer’s allowed folders, the computer’s owner can confirm the exact path and choose “Allow and add” from the import list. For an online computer without a direct connection, the App can request the folder addition through its workspace connection.
+- App: if an older workspace or computer blocks “Allow and add,” eligible users can upgrade it in place. The App resumes the folder action only after confirming the new version; an unconfirmed upgrade remains available to check again.
+
+**中文**
+
+- Hub：电脑状态上报与改名或变更主人同时发生时，上报不再覆盖这些修改。
+- 桌面应用：电脑详情的顶部现在显示简短的健康状态。有健康数据时，点击可在独立标签页查看负载、内存和进程。
+- 桌面应用：远程会话的工作目录不在电脑允许范围内时，电脑主人可在导入列表确认具体路径，再选择“允许并加入”。若在线电脑没有直连路径，应用可通过工作区连接请求添加该目录。
+- 桌面应用：旧版工作区或电脑阻止“允许并加入”时，有权限的用户可在原处升级。应用确认新版本生效后才继续添加目录；升级尚未确认时可继续检查。
 
 ## v0.24.13
 
