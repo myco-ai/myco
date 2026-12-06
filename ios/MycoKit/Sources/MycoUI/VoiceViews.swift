@@ -324,7 +324,6 @@ struct VoiceTalkRow: View {
                     }
                 }
                 .frame(width: whoWidth, alignment: .leading)
-                .accessibilityLabel(look.voiceName)
                 Group {
                     if cut {
                         Text(line.text + " …").foregroundStyle(MycoColor.muted)
@@ -336,7 +335,10 @@ struct VoiceTalkRow: View {
                 .font(font)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .accessibilityElement(children: .combine)
+            // The face is a picture: say whose line it is in words, and the
+            // whole line at once, not the half the decoding has shown.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(look.voiceName + ", " + line.text + (cut ? " …" : ""))
             .accessibilityIdentifier("voice.line.voice")
         case .action:
             // The arrow stands where a speaker's name does: what was done
