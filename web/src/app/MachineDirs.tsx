@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FolderPlus, X } from "lucide-react";
 import type { Machine } from "@/api";
 import { ApiError, appApi, type LocalState, type MachineInfo, type RemoteRoute } from "@/appapi";
@@ -8,7 +8,7 @@ import { forgetMachineInfo } from "@/app/machineInfoCache";
 import { ErrorText, Modal } from "@/app/dialogs";
 import { L, E } from "@/lib/i18n";
 import { ownsMachineFolders } from "@/lib/machine-dirs";
-import { upgradeComputer } from "@/app/MycoUpgrade";
+import { FolderUpgrade } from "@/app/MycoUpgrade";
 
 /**
  * The folders agents may start in on a computer (spawn.dirs in its
@@ -92,8 +92,14 @@ export function AllowFolder({ hubId, hub, machine, dir, onAllowed, buttonLabel, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [confirm, setConfirm] = useState(false);
-  const [upgrading, setUpgrading] = useState(false);
-  const [upgradeNote, setUpgradeNote] = useState("");
+  const [versions, setVersions] = useState<{ hub?: string; machine?: string }>({});
+  const [lifetime, setLifetime] = useState(() => new AbortController());
+  const permissionConfirmed = useRef(false);
+  useLayoutEffect(() => {
+    const controller = new AbortController(); setLifetime(controller);
+    permissionConfirmed.current = false;
+    return () => controller.abort();
+  }, [hubId, machine.id, dir]);
   useEffect(() => { let off = false; appApi.local().then(l => { if (!off) setLocal(l); }).catch(() => {}); return () => { off = true; }; }, [hubId, machine.id]);
   const owns = ownsMachineFolders(hub.me, machine.owner_id);
   const here = !!local && thisComputerId(hub, local) === machine.id;
@@ -101,37 +107,39 @@ export function AllowFolder({ hubId, hub, machine, dir, onAllowed, buttonLabel, 
   const unknownOwner = !!hub.me?.admin && !hub.me.member && !hub.me.effective_member_id && !!machine.owner_id;
   const denied = (!owns && !unknownOwner) || code === "permission_denied";
   const old = code === "too_old";
-  const oldHub = code === "hub_too_old" || unknownOwner;
+  const oldHub = code === "hub_too_old" || (unknownOwner && !versions.hub);
   const allow = async () => {
+    const signal = lifetime.signal;
+    if (signal.aborted) return;
+    // An old workspace may need upgrading before it can identify the
+    // computer's owner. That preflight is not folder permission consent.
+    if (!permissionConfirmed.current) { setConfirm(true); return; }
     setBusy(true); setError(null);
     try {
       const r = await appApi.setMachineDirs(hubId, machine.id, { add: [dir], here });
+      if (signal.aborted) return;
       forgetMachineInfo(hubId, machine.id);
       setConfirm(false);
       await onAllowed(r.dirs);
-    } catch (e) { setError(e); setConfirm(false); } finally { setBusy(false); }
-  };
-  const upgrade = async () => {
-    setUpgrading(true);
-    try { setUpgradeNote(await upgradeComputer(hubId, machine, here)); setConfirm(false); }
-    catch (e) { setError(e); } finally { setUpgrading(false); }
+    } catch (e) { if (!signal.aborted) { setError(e); setConfirm(false); } }
+    finally { if (!signal.aborted) setBusy(false); }
   };
   if (denied) return <button type="button" className="app-btn app-btn-small" disabled data-testid="allow-folder-owner">{L("只有这台电脑的主人能允许", "Only this computer's owner can allow folders")}</button>;
   return <span className="mdirs-allow">
-    {oldHub ? <button type="button" className="app-btn app-btn-small" title={L("先升级工作区，再允许文件夹。", "Upgrade the workspace before allowing folders.")}
-      onClick={() => window.dispatchEvent(new CustomEvent("myco-open-settings", { detail: { section: "hubs" } }))}>{L("工作区设置", "Workspace settings")}</button>
-    : upgradeNote ? <button type="button" className="app-btn app-btn-small" title={upgradeNote} onClick={() => { setError(null); setUpgradeNote(""); }}>{L("再试一次", "Try again")}</button>
-    : <button type="button" className="app-btn app-btn-small" disabled={busy || upgrading || disabled || !local} title={dir} data-testid={old ? "allow-folder-upgrade" : "allow-folder"} onClick={() => setConfirm(true)}>
-      <FolderPlus />{busy ? L("正在允许…", "Allowing…") : old ? L("升级", "Upgrade") : buttonLabel || L("允许这个文件夹", "Allow this folder")}
+    {oldHub || old ? <FolderUpgrade kind={oldHub ? "hub" : "machine"} hubId={hubId} machine={machine} here={here}
+      version={oldHub ? versions.hub || hub.hub_version : versions.machine || machine.myco_version}
+      manages={oldHub ? !!hub.me?.can_manage : owns} signal={lifetime.signal}
+      onReady={async version => { setVersions(v => ({ ...v, [oldHub ? "hub" : "machine"]: version })); await allow(); }} />
+    : <button type="button" className="app-btn app-btn-small" disabled={busy || disabled || !local} title={dir} data-testid="allow-folder" onClick={() => setConfirm(true)}>
+      <FolderPlus />{busy ? L("正在允许…", "Allowing…") : buttonLabel || L("允许这个文件夹", "Allow this folder")}
     </button>}
     {!old && !oldHub && <ErrorText error={error} />}
-    <Modal open={confirm} onOpenChange={open => { if (!busy && !upgrading) setConfirm(open); }} title={old ? L("升级这台电脑？", "Upgrade this computer?") : L("允许 agent 在这个文件夹开工？", "Allow agents to work in this folder?")} className="app-confirm">
+    <Modal open={confirm} onOpenChange={open => { if (!busy) setConfirm(open); }} title={L("允许 agent 在这个文件夹开工？", "Allow agents to work in this folder?")} className="app-confirm">
       <p className="mono mdirs-confirm-path">{dir}</p>
-      <p>{old ? L("升级会重启它上面的 myco 后台，正在跑的任务会中断。", "Upgrading restarts myco there; tasks running on it are cut short.")
-        : L(E`会把这个文件夹加入「${machine.name}」允许 agent 开工的范围，立即生效。`, E`This adds the folder to where “${machine.name}” allows agents to work, effective immediately.`)}</p>
+      <p>{L(E`会把这个文件夹加入「${machine.name}」允许 agent 开工的范围，立即生效。`, E`This adds the folder to where “${machine.name}” allows agents to work, effective immediately.`)}</p>
       <div className="app-modal-actions">
-        <button type="button" className="app-btn" disabled={busy || upgrading} onClick={() => setConfirm(false)}>{L("取消", "Cancel")}</button>
-        <button type="button" className="app-btn app-btn-primary" disabled={busy || upgrading} data-testid="confirm-allow-folder" onClick={() => void (old ? upgrade() : allow())}>{upgrading ? L("正在升级…", "Upgrading…") : busy ? L("正在允许…", "Allowing…") : old ? L("升级", "Upgrade") : buttonLabel || L("允许", "Allow")}</button>
+        <button type="button" className="app-btn" disabled={busy} onClick={() => setConfirm(false)}>{L("取消", "Cancel")}</button>
+        <button type="button" className="app-btn app-btn-primary" disabled={busy} data-testid="confirm-allow-folder" onClick={() => { permissionConfirmed.current = true; void allow(); }}>{busy ? L("正在允许…", "Allowing…") : buttonLabel || L("允许", "Allow")}</button>
       </div>
     </Modal>
   </span>;

@@ -19,11 +19,14 @@ export async function waitForHubVersion(
   want: string,
   readVersion: () => Promise<string | undefined>,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const target = want.replace(/^v/i, "");
   if (!target) return false;
   for (let attempt = 0; attempt < 100; attempt++) {
+    if (signal?.aborted) return false;
     await sleep(3000);
+    if (signal?.aborted) return false;
     const version = await readVersion().catch(() => undefined);
     if (version && hubAtLeast(version, target)) return true;
   }

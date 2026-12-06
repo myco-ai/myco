@@ -3899,5 +3899,21 @@
   "Health data stale": "Dados de saúde desatualizados",
   "Load {0}% · {1} memory free": "Carga {0}% · {1} de memória livre",
   "Needs attention · {0} suspect processes": "Requer atenção · {0} processos suspeitos",
-  "See machine health": "Ver a saúde da máquina"
+  "See machine health": "Ver a saúde da máquina",
+  "Ask a workspace administrator to upgrade.": "Peça a um administrador do espaço para atualizar.",
+  "Check for updates": "Verificar atualizações",
+  "Checking for updates…": "Verificando atualizações…",
+  "Only this computer's owner can upgrade it.": "Somente o proprietário deste computador pode atualizá-lo.",
+  "The latest release does not support this yet. Wait for the next release.": "A versão mais recente ainda não oferece suporte. Aguarde a próxima versão.",
+  "The latest version is unavailable.": "Não foi possível consultar a versão mais recente.",
+  "The upgrade did not finish. Please try again.": "A atualização não terminou. Tente novamente.",
+  "The workspace briefly restarts during the upgrade, then continues automatically.": "O espaço será reiniciado brevemente durante a atualização e continuará automaticamente.",
+  "Upgrade requested; completion is not confirmed yet.": "Atualização solicitada; a conclusão ainda não foi confirmada.",
+  "Upgrade the workspace, then continue automatically.": "Atualize o espaço para continuar automaticamente.",
+  "Upgrade the workspace?": "Atualizar o espaço?",
+  "Upgrade this computer": "Atualizar este computador",
+  "Upgrade this computer, then continue automatically.": "Atualize este computador para continuar automaticamente.",
+  "Upgrading from the App is unavailable. Contact an administrator.": "Não é possível atualizar pelo App. Contate um administrador.",
+  "Upgrading restarts myco on this computer and interrupts running tasks, then continues automatically.": "A atualização reinicia o myco neste computador e interrompe as tarefas em andamento; depois continua automaticamente.",
+  "Waiting for the upgrade to finish…": "Aguardando a conclusão da atualização…"
 }

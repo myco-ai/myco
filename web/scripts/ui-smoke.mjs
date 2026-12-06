@@ -322,7 +322,7 @@ function watchPage(page, size, scheme) {
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
     if (intentionalDraftSendFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/messages:\d/.test(where)) return;
     // Only the Orca unsupported-source fixture deliberately returns this 400.
-    if (intentionalFolderUpgrade.has(page) && msg.text().includes("409") && /\/machines\/m_vps\/dirs/.test(where)) return;
+    if (intentionalFolderUpgrade.has(page) && /403|409/.test(msg.text()) && /\/machines\/m_vps\/(dirs|upgrade)|\/hubs\/hub_studio\/upgrade/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
@@ -2792,12 +2792,37 @@ async function runMatrix(browser, size, scheme) {
         const check = await preview.newPage(); watchPage(check, size, scheme);
         const workdir = "/home/alice/tmp/mac3-env-probe";
         let dirs = ["~/code/demo-team"], owner = true, mode = "ok", joined = false;
+        let unknownOwner = false, manages = true, hubVersion = "0.24.13", machineVersion = "0.24.13", latest = "0.24.14";
+        let upgradeAt = 0, upgradeKind = "", refuseUpgrade = false, stillUnsupported = false, versionObserved = false;
         const actions = [];
+        const advance = () => {
+          if (upgradeAt && Date.now() >= upgradeAt) {
+            if (upgradeKind === "hub") hubVersion = latest; else machineVersion = latest;
+            mode = stillUnsupported ? (upgradeKind === "hub" ? "hub_too_old" : "too_old") : "ok";
+            versionObserved = true;
+          }
+        };
+        await check.route("**/app/update", route => route.fulfill({json:{current:"v0.24.13",latest,available:!!latest,can_install:true}}));
+        await check.route("**/app/hubs", async route => {
+          const response = await route.fetch(); const hubs = await response.json(); advance();
+          for (const h of hubs) if (h.id === "hub_studio") h.hub_version = hubVersion;
+          await route.fulfill({json:hubs});
+        });
+        for (const kind of ["hub", "machine"]) await check.route(kind === "hub" ? "**/app/hubs/hub_studio/upgrade" : "**/app/hubs/hub_studio/machines/m_vps/upgrade", async route => {
+          actions.push({kind:`upgrade-${kind}`});
+          if (refuseUpgrade) return route.fulfill({status:403,json:{error:"permission_denied",message:"Only the owner can upgrade"}});
+          upgradeKind = kind; upgradeAt = Date.now() + 4000;
+          await new Promise(resolve => setTimeout(resolve, 500));
+          await route.fulfill({status:kind === "hub" ? 202 : 200,json:{from:"v0.24.13",to:latest,restarting:true,via:"service"}});
+        });
         await check.route("**/app/overview", async route => {
-          const response = await route.fetch(); const ov = await response.json();
+          const response = await route.fetch(); const ov = await response.json(); advance();
           for (const h of ov.hubs) {
-            if (language === "en") h.me = { admin:true, can_manage:true, effective_member_id:"mem_alice" };
-            for (const m of h.overview?.machines || []) if (m.id === "m_vps") m.owner_id = owner ? "mem_alice" : "mem_bob";
+            h.hub_version = hubVersion;
+            if (unknownOwner) h.me = {admin:true,can_manage:manages};
+            else if (language === "en") h.me = { admin:true, can_manage:manages, effective_member_id:"mem_alice" };
+            else h.me = {...h.me,can_manage:manages};
+            for (const m of h.overview?.machines || []) if (m.id === "m_vps") { m.owner_id = owner ? "mem_alice" : "mem_bob"; m.myco_version = machineVersion; }
           }
           await route.fulfill({ json: ov });
         });
@@ -2865,22 +2890,84 @@ async function runMatrix(browser, size, scheme) {
           dialog = await open();
           await dialog.getByTestId("allow-folder-owner").first().waitFor();
           if (await dialog.getByTestId("allow-folder").count()) throw Error("A different owner must not see an allow action");
-          // Old components offer App upgrades; no terminal instructions.
-          owner = true; mode = "too_old"; dialog = await open();
+          // Upgrade recovery stays in this row. Acceptance must not retry
+          // until the actual workspace/runner reports the target version.
           intentionalFolderUpgrade.add(check);
-          await dialog.getByTestId("allow-folder").first().click();
+          const resetUpgrade = kind => {
+            owner = true; manages = true; unknownOwner = false; joined = false; dirs = ["~/code/demo-team"];
+            mode = kind === "hub" ? "hub_too_old" : "too_old";
+            hubVersion = machineVersion = "0.24.13"; latest = "0.24.14";
+            upgradeAt = 0; upgradeKind = ""; refuseUpgrade = false; stillUnsupported = false; versionObserved = false; actions.length = 0;
+          };
+          const requireUpgrade = async () => {
+            dialog = await open();
+            await dialog.getByTestId("allow-folder").first().click();
+            await check.getByTestId("confirm-allow-folder").click();
+            const recovery = dialog.getByTestId("folder-upgrade").first();
+            await recovery.waitFor();
+            if (await recovery.locator(".app-error-text, .app-error-id, .app-error-actions, .app-error-detail, code").count()) throw Error("Upgrade recovery must be a quiet line without generic error details or commands");
+            return recovery;
+          };
+          const startUpgrade = async recovery => {
+            await recovery.getByTestId("allow-folder-upgrade").click();
+            await check.getByTestId("confirm-folder-upgrade").click();
+          };
+          for (const kind of ["hub", "machine"]) {
+            resetUpgrade(kind); let recovery = await requireUpgrade();
+            await settle(check,350); await shot(check,size,scheme,`import-folder-${kind}-upgrade-${language}-2x`);
+            await startUpgrade(recovery);
+            await recovery.locator(".app-spinner").waitFor();
+            await check.waitForTimeout(600);
+            if (actions.filter(a => a.kind === "dirs").length !== 1 || actions.some(a => a.kind === "spawn")) throw Error("An accepted upgrade must not allow or join before the new version is observed");
+            await shot(check,size,scheme,`import-folder-${kind}-upgrading-${language}-2x`);
+            await dialog.locator(".add-arrived").waitFor();
+            if (!versionObserved || JSON.stringify(actions.map(a => a.kind)) !== JSON.stringify(["dirs",`upgrade-${kind}`,"dirs","spawn"])) throw Error(`Upgrade must automatically retry exactly once after confirmation: ${JSON.stringify(actions)}`);
+            await settle(check,350); await shot(check,size,scheme,`import-folder-${kind}-upgraded-joined-${language}-2x`);
+            // No workspace permission: no upgrade button. A lost computer
+            // ownership during an upgrade is likewise refused, with no retry.
+            resetUpgrade(kind);
+            if (kind === "hub") manages = false; else refuseUpgrade = true;
+            recovery = await requireUpgrade();
+            if (kind === "machine") await startUpgrade(recovery);
+            await recovery.getByText(kind === "hub" ? (language === "zh" ? "请工作区管理员升级。" : "Ask a workspace administrator to upgrade.") : (language === "zh" ? "只有这台电脑的主人能升级。" : "Only this computer's owner can upgrade it."),{exact:true}).waitFor();
+            if (await recovery.getByTestId("allow-folder-upgrade").count() || actions.some(a => a.kind === "spawn") || actions.filter(a => a.kind === "dirs").length !== 1) throw Error("No permission must not offer an upgrade or retry allowing");
+            await shot(check,size,scheme,`import-folder-${kind}-upgrade-denied-${language}-2x`);
+            // Already latest: no useless upgrade request.
+            resetUpgrade(kind); hubVersion = machineVersion = latest;
+            recovery = await requireUpgrade();
+            await recovery.getByText(language === "zh" ? "最新版本还不支持，等下一个版本。" : "The latest release does not support this yet. Wait for the next release.",{exact:true}).waitFor();
+            if (await recovery.getByTestId("allow-folder-upgrade").count() || actions.some(a => a.kind.startsWith("upgrade"))) throw Error("Latest version must not offer an ineffective upgrade");
+            // A confirmed upgrade can still lack the feature. Stop after
+            // one automatic retry and explain, rather than upgrading again.
+            resetUpgrade(kind); stillUnsupported = true; recovery = await requireUpgrade(); await startUpgrade(recovery);
+            await dialog.getByTestId("folder-upgrade").first().getByText(language === "zh" ? "最新版本还不支持，等下一个版本。" : "The latest release does not support this yet. Wait for the next release.",{exact:true}).waitFor();
+            if (JSON.stringify(actions.map(a => a.kind)) !== JSON.stringify(["dirs",`upgrade-${kind}`,"dirs"]) || await dialog.getByTestId("allow-folder-upgrade").count() > 0) throw Error("Unsupported latest must not loop upgrade or join");
+          }
+          resetUpgrade("hub"); latest = "";
+          let recovery = await requireUpgrade();
+          await recovery.getByText(language === "zh" ? "暂时查不到最新版本。" : "The latest version is unavailable.",{exact:true}).waitFor();
+          if (await recovery.getByTestId("allow-folder-upgrade").count()) throw Error("Unknown update information must not offer a blind upgrade");
+          latest = "0.24.14";
+          await recovery.getByRole("button",{name:language === "zh" ? "检查更新" : "Check for updates",exact:true}).click();
+          await recovery.getByTestId("allow-folder-upgrade").waitFor();
+          // Leaving during restart cancels the continuation, not the
+          // accepted upgrade itself. It must not import after the dialog closes.
+          resetUpgrade("hub"); recovery = await requireUpgrade(); await startUpgrade(recovery);
+          await recovery.locator(".app-spinner").waitFor();
+          await dialog.getByRole("button",{name:language === "zh" ? "好了" : "Done",exact:true}).click();
+          await dialog.waitFor({state:"hidden"}); await check.waitForTimeout(4500);
+          if (actions.some(a => a.kind === "spawn") || actions.filter(a => a.kind === "dirs").length !== 1) throw Error("Leaving during upgrade must not auto-import later");
+          // When an old workspace cannot identify the computer owner,
+          // upgrading preflight alone must never authorize a folder.
+          resetUpgrade("hub"); unknownOwner = true; dialog = await open();
+          await startUpgrade(dialog.getByTestId("folder-upgrade").first());
+          await check.getByTestId("confirm-allow-folder").waitFor();
+          await check.locator(".app-confirm").getByText(workdir,{exact:true}).waitFor();
+          if (actions.some(a => a.kind === "dirs" || a.kind === "spawn")) throw Error("Upgrading identity support must not replace exact-folder consent");
           await check.getByTestId("confirm-allow-folder").click();
-          await dialog.getByTestId("allow-folder-upgrade").waitFor();
-          if ((await dialog.innerText()).includes("myco machine dirs")) throw Error("Old runner must offer an App upgrade, not a command");
-          await dialog.getByTestId("allow-folder-upgrade").click();
-          await check.locator(".app-confirm").getByRole("heading",{name:language === "zh" ? "升级这台电脑？" : "Upgrade this computer?",exact:true}).waitFor();
-          await check.locator(".app-confirm").getByRole("button",{name:language === "zh" ? "取消" : "Cancel",exact:true}).click();
-          mode = "hub_too_old"; dialog = await open();
-          await dialog.getByTestId("allow-folder").first().click(); await check.getByTestId("confirm-allow-folder").click();
-          await dialog.getByRole("button",{name:language === "zh" ? "工作区设置" : "Workspace settings",exact:true}).click();
-          await check.getByTestId("settings-dialog").waitFor();
+          await dialog.locator(".add-arrived").waitFor();
         } catch(error) { await shot(check,size,scheme,`import-folder-error-${language}`); throw error; }
-        finally { intentionalFolderUpgrade.delete(check); await preview.close(); }
+        finally { await check.unrouteAll({ behavior: "wait" }); intentionalFolderUpgrade.delete(check); await preview.close(); }
       }
     });
 

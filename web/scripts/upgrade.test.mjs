@@ -19,4 +19,8 @@ assert.equal(await waitForHubVersion('v0.24.8', async () => { const v = versions
 assert.equal(reads, 4, 'success requires observing the target after restart');
 assert.equal(await waitForHubVersion('v0.24.8', async () => 'v0.24.9', async () => {}), true, 'a newer reported version also confirms the upgrade');
 assert.equal(await waitForHubVersion('', async () => { throw new Error('must not read without a target'); }, async () => { throw new Error('must not wait without a target'); }), false);
+const cancelled = new AbortController(); cancelled.abort();
+assert.equal(await waitForHubVersion('v0.24.8', async () => { throw new Error('must not read after leaving'); }, async () => { throw new Error('must not wait after leaving'); }, cancelled.signal), false);
+const leaving = new AbortController();
+assert.equal(await waitForHubVersion('v0.24.8', async () => { throw new Error('must not read after leaving during restart'); }, async () => leaving.abort(), leaving.signal), false);
 console.log('Hub upgrade confirmation: old/unknown/offline timeout, bounded wait, delayed target and newer version passed');

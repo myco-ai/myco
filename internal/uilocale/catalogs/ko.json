@@ -3899,5 +3899,21 @@
   "Health data stale": "상태 데이터가 오래됨",
   "Load {0}% · {1} memory free": "부하 {0}% · 여유 메모리 {1}",
   "Needs attention · {0} suspect processes": "확인 필요 · 의심 프로세스 {0}개",
-  "See machine health": "머신 상태 보기"
+  "See machine health": "머신 상태 보기",
+  "Ask a workspace administrator to upgrade.": "워크스페이스 관리자에게 업그레이드를 요청하세요.",
+  "Check for updates": "업데이트 확인",
+  "Checking for updates…": "업데이트 확인 중…",
+  "Only this computer's owner can upgrade it.": "이 컴퓨터의 소유자만 업그레이드할 수 있습니다.",
+  "The latest release does not support this yet. Wait for the next release.": "최신 버전은 아직 지원하지 않습니다. 다음 버전을 기다려 주세요.",
+  "The latest version is unavailable.": "최신 버전을 확인할 수 없습니다.",
+  "The upgrade did not finish. Please try again.": "업그레이드가 완료되지 않았습니다. 다시 시도하세요.",
+  "The workspace briefly restarts during the upgrade, then continues automatically.": "업그레이드 중 워크스페이스가 잠시 재시작된 후 자동으로 계속됩니다.",
+  "Upgrade requested; completion is not confirmed yet.": "업그레이드를 요청했지만 완료는 아직 확인되지 않았습니다.",
+  "Upgrade the workspace, then continue automatically.": "워크스페이스를 업그레이드한 후 자동으로 계속합니다.",
+  "Upgrade the workspace?": "워크스페이스를 업그레이드할까요?",
+  "Upgrade this computer": "이 컴퓨터 업그레이드",
+  "Upgrade this computer, then continue automatically.": "이 컴퓨터를 업그레이드한 후 자동으로 계속합니다.",
+  "Upgrading from the App is unavailable. Contact an administrator.": "App에서 업그레이드할 수 없습니다. 관리자에게 문의하세요.",
+  "Upgrading restarts myco on this computer and interrupts running tasks, then continues automatically.": "업그레이드하면 이 컴퓨터의 myco가 재시작되어 실행 중인 작업이 중단되며, 이후 자동으로 계속됩니다.",
+  "Waiting for the upgrade to finish…": "업그레이드 완료 대기 중…"
 }

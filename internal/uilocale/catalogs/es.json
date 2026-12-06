@@ -3899,5 +3899,21 @@
   "Health data stale": "Datos de estado caducados",
   "Load {0}% · {1} memory free": "Carga {0}% · {1} de memoria libre",
   "Needs attention · {0} suspect processes": "Requiere atención · {0} procesos sospechosos",
-  "See machine health": "Ver el estado de la máquina"
+  "See machine health": "Ver el estado de la máquina",
+  "Ask a workspace administrator to upgrade.": "Pide a un administrador del espacio que lo actualice.",
+  "Check for updates": "Buscar actualizaciones",
+  "Checking for updates…": "Buscando actualizaciones…",
+  "Only this computer's owner can upgrade it.": "Solo el propietario de este equipo puede actualizarlo.",
+  "The latest release does not support this yet. Wait for the next release.": "La última versión aún no lo admite. Espera a la siguiente.",
+  "The latest version is unavailable.": "No se puede consultar la última versión.",
+  "The upgrade did not finish. Please try again.": "La actualización no terminó. Inténtalo de nuevo.",
+  "The workspace briefly restarts during the upgrade, then continues automatically.": "El espacio se reiniciará brevemente durante la actualización y continuará automáticamente.",
+  "Upgrade requested; completion is not confirmed yet.": "Actualización solicitada; aún no se ha confirmado que termine.",
+  "Upgrade the workspace, then continue automatically.": "Actualiza el espacio para continuar automáticamente.",
+  "Upgrade the workspace?": "¿Actualizar el espacio?",
+  "Upgrade this computer": "Actualizar este equipo",
+  "Upgrade this computer, then continue automatically.": "Actualiza este equipo para continuar automáticamente.",
+  "Upgrading from the App is unavailable. Contact an administrator.": "No se puede actualizar desde la App. Contacta con un administrador.",
+  "Upgrading restarts myco on this computer and interrupts running tasks, then continues automatically.": "La actualización reinicia myco en este equipo e interrumpe las tareas en curso; después continúa automáticamente.",
+  "Waiting for the upgrade to finish…": "Esperando a que termine la actualización…"
 }
