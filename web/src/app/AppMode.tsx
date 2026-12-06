@@ -286,6 +286,9 @@ export default function AppMode({ initialHubs, initialInfo }: {
   const [draftsDone, setDraftsDone] = useState(0);
   // Where adding an agent begins (the computers page: a computer, or connecting one).
   const [addAgentStart, setAddAgentStart] = useState<string | undefined>();
+  // Who came in through the 新建会话 dialog while it was open (the newest
+  // last): its chat opens when the dialog closes.
+  const addedAgent = useRef<string | null>(null);
   // A computer to open a terminal on (the computers page).
   const [addWorkspacePick, setAddWorkspacePick] = useState<string | undefined>();
   const [addWorkspace, setAddWorkspace] = useState<SpaceRef | null>(null);
@@ -1766,9 +1769,23 @@ export default function AppMode({ initialHubs, initialInfo }: {
 
       <NewProjectDialog open={newProjectOpen} hubs={hub ? [hub] : []} onClose={() => setNewProjectOpen(false)} onCreated={projectCreated} />
       <AddAgentDialog open={!!addAgent} hub={namedHubs.find((h) => h.id === addAgent?.hubId)} project={addAgentProject} projects={hubProjects.map((x) => x.p)} rows={rows}
-        start={addAgentStart} onClose={() => { setAddAgent(null); setAddAgentStart(undefined); }}
+        start={addAgentStart}
+        onClose={() => {
+          // A session brought in (this computer's, another's, a cloud one):
+          // done, you are in its chat, as after sending a draft's first message.
+          const agent = addedAgent.current;
+          addedAgent.current = null;
+          if (agent && addAgent) {
+            setNavChat(`${addAgent.hubId}\u0000${agent}`);
+            setSpace(addAgent);
+            setPage("space");
+            setProfile(null);
+            setChatWith({ space: addAgent, agent, n: Date.now() });
+          }
+          setAddAgent(null); setAddAgentStart(undefined);
+        }}
         // (one brought in from a draft's 导入已有会话: the draft is done)
-        onAdded={() => { setDraft(null); setDraftsDone((n) => n + 1); setProjectReload((n) => n + 1); void refresh(); }} />
+        onAdded={(agent) => { addedAgent.current = agent; setDraft(null); setDraftsDone((n) => n + 1); setProjectReload((n) => n + 1); void refresh(); }} />
       <AddWorkspaceDialog open={!!addWorkspace} hub={namedHubs.find((h) => h.id === addWorkspace?.hubId)} project={addWsProject} rows={rows}
         workspace={namedOv?.hubs.find((h) => h.id === addWorkspace?.hubId)} pick={addWorkspacePick}
         onClose={() => { setAddWorkspace(null); setAddWorkspacePick(undefined); }} onAdded={() => void refresh()} />

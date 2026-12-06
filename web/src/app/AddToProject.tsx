@@ -142,7 +142,8 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
   projects?: Project[];
   rows: AgentRow[];
   onClose: () => void;
-  onAdded: () => void;
+  /** someone came in (the newest): the App opens its chat on close */
+  onAdded: (agent: string) => void;
 }) {
   const hubId = hub?.id || "";
   const [where, setWhere] = useState<Where>("here");
@@ -261,7 +262,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
       const name = r.st.agent.name;
       void addToProject(hubId, project, rows, name).catch(() => undefined).finally(() => {
         setJoined((j) => (j.includes(name) ? j : [...j, name]));
-        onAdded();
+        onAdded(name);
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,7 +284,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
     adding.current.add(agent);
     await addToProject(hubId, project, rows, agent).catch(() => undefined);
     setJoined((j) => (j.includes(agent) ? j : [...j, agent]));
-    onAdded();
+    onAdded(agent);
   };
 
   const joinLocal = async (s: LocalSession) => {

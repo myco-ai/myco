@@ -3172,8 +3172,15 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "add-agent-claude-auth");
       await clickVisible(page, fix.getByRole("button", { name: /沿用终端里的 API 设置/ }));
       await dialog.locator(".add-arrived").nth(3).waitFor({ timeout: 20_000 });
+      const newest = (await dialog.locator(".add-arrived b").last().innerText()).trim();
       await clickVisible(page, dialog.getByRole("button", { name: "好了" }));
       await page.locator(".app-modal").waitFor({ state: "hidden" });
+      // Done: you are in the chat of the newest one that came in (as after
+      // a draft's first message), not left on the draft or the project.
+      await page.locator(".conv-detail:not(.draft-conv) .conv-head h2", { hasText: newest }).first().waitFor({ timeout: 10_000 });
+      if (await page.locator("[data-testid=draft-conversation]").count()) throw new Error("导入或新开之后应直接进到它的会话，草稿不该还开着");
+      await settle(page, 300);
+      await shot(page, size, scheme, "add-agent-opened");
     });
 
     await step("会话 · 右键复制一份", async () => {
@@ -3257,6 +3264,8 @@ async function runMatrix(browser, size, scheme) {
       // the dialog says so (not "too old") and fixes it from the App.
       await page.evaluate(async () => { await fetch("/app/mock/no-spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: true }) }); });
       try {
+        // (the step before left you in the new one's chat)
+        await go(page, "官网改版", narrow);
         if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
         else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
         // (+ opens a draft; the dialog is its 导入已有会话)
