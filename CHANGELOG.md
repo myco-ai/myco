@@ -4,21 +4,54 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.12
+## v0.24.13
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Wakeups: theme hover card, times in the App's language, Markdown prompt editor ` (e3474376)
-- Android: ` Refine Android creation recovery and native validation ` (6f9dc5f8)
-- Android: ` Create Android conversations and projects with durable partial-result recovery ` (ec1b6b19)
+- App: ` Make inbox lease regression independent of host scheduling ` (3b133607)
+- App, Runner, Hub: ` Confirm native recognition startup and isolate private voice consultations ` (1d46bcbe)
+- Runner: ` Enforce working-directory reads for private session consultations ` (d3a3c5c7)
+- App: ` Use the selected streaming recognizer in Mac voice calls ` (70ac5e4a)
+- App, Runner, Hub: ` Bound voice consultations by owner and isolate private file access ` (c8631ac1)
+- Runner: ` Probe voice consultation capabilities only on an actual request ` (9a73e9ec)
+- App, Runner, CLI, Hub: ` Add private voice consultations through isolated session forks ` (00f5b592)
+- App: ` Give voice calls bounded project and conversation context ` (e1f72dfd)
+- App: ` App: colour palettes and custom CSS themes ` (a1f40702)
+- App, Runner, CLI, Hub: ` Keep coordinator-created wakeups under the member's own identity ` (fda7a363)
+- Hub: ` Preserve owner and admin authority over coordinator wakeups ` (42ceec79)
+- App: ` Voice: the line being said now leads; a line heard twice is one ` (d1ebad8a)
+
+6 additional production commits are listed in the comparison below.
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Wakeups: theme hover card, times in the App's language, Markdown prompt editor ` (e3474376)
-- 安卓客户端：` Refine Android creation recovery and native validation ` (6f9dc5f8)
-- 安卓客户端：` Create Android conversations and projects with durable partial-result recovery ` (ec1b6b19)
+- 桌面应用：` Make inbox lease regression independent of host scheduling ` (3b133607)
+- 桌面应用、任务执行器、Hub：` Confirm native recognition startup and isolate private voice consultations ` (1d46bcbe)
+- 任务执行器：` Enforce working-directory reads for private session consultations ` (d3a3c5c7)
+- 桌面应用：` Use the selected streaming recognizer in Mac voice calls ` (70ac5e4a)
+- 桌面应用、任务执行器、Hub：` Bound voice consultations by owner and isolate private file access ` (c8631ac1)
+- 任务执行器：` Probe voice consultation capabilities only on an actual request ` (9a73e9ec)
+- 桌面应用、任务执行器、命令行、Hub：` Add private voice consultations through isolated session forks ` (00f5b592)
+- 桌面应用：` Give voice calls bounded project and conversation context ` (e1f72dfd)
+- 桌面应用：` App: colour palettes and custom CSS themes ` (a1f40702)
+- 桌面应用、任务执行器、命令行、Hub：` Keep coordinator-created wakeups under the member's own identity ` (fda7a363)
+- Hub：` Preserve owner and admin authority over coordinator wakeups ` (42ceec79)
+- 桌面应用：` Voice: the line being said now leads; a line heard twice is one ` (d1ebad8a)
 
-https://github.com/myco-ai/myco/compare/140e2f4c2d2e6c56cd90eb77e7005174cd2dbc94...d902816c70a1526a16cc7e1ef8fb0a72845f77f7
+另有 6 条生产提交，见下方完整比较。
+
+https://github.com/myco-ai/myco/compare/d902816c70a1526a16cc7e1ef8fb0a72845f77f7...3b13360712bb04c412a474631bb2ff49b5f51676
+
+## v0.24.12
+
+
+- App: the wakeup clock’s hover card follows the App theme and shows schedules and next times in the App’s language. The new-wakeup dialog previews delayed or timed wakeups and offers a Markdown editor with Write and Preview tabs.
+- Android: start a conversation on an available computer or create a project from the workspace. If creation stops partway through, the saved draft can continue from confirmed results; when a computer’s response is uncertain, the App asks you to check the conversation list instead of automatically creating another.
+
+**中文**
+
+- 桌面应用：唤醒时钟的悬停卡片适配应用主题，并按应用语言显示计划和下次时间。新建唤醒时可预览延时或指定时间的触发时刻，并使用带“编辑”和“预览”切换的 Markdown 输入框。
+- Android：可从工作区在可用电脑上开启会话或创建项目。创建中途停止后，可依据已确认的结果继续保存的草稿；若电脑的创建结果未确认，应用会提示先检查会话列表，不会自动再建一个。
 
 ## v0.24.11
 
