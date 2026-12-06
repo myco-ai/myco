@@ -37,6 +37,9 @@ func memoKey(hubID, agent string) string { return hubID + " " + agent }
 func memoOf(history []chatMsg) []memoLine {
 	var out []memoLine
 	for _, m := range history {
+		if m.Private {
+			continue
+		}
 		text := strings.TrimSpace(m.Content)
 		if text == "" {
 			continue

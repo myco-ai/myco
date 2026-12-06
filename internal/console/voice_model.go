@@ -16,6 +16,7 @@ import (
 // DeepSeek, OpenRouter, Doubao's ...), streamed, with tools.
 
 type chatMsg struct {
+	Private          bool       `json:"-"`
 	Role             string     `json:"role"`
 	Content          string     `json:"content"`
 	ReasoningContent string     `json:"reasoning_content,omitempty"`

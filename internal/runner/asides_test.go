@@ -1,0 +1,153 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/myco-ai/myco/internal/api"
+	"github.com/myco-ai/myco/internal/harness"
+)
+
+type asideFakeHub struct {
+	*fakeHub
+	result    api.AsideResult
+	activeErr error
+	reports   []api.UsageReport
+}
+
+func (h *asideFakeHub) Health(context.Context) (*api.Health, error) {
+	return &api.Health{Aside: true}, nil
+}
+func (h *asideFakeHub) PullAsides(context.Context, string, time.Duration) ([]api.Aside, error) {
+	return nil, nil
+}
+func (h *asideFakeHub) AsideActive(context.Context, string, string, string) error { return h.activeErr }
+func (h *asideFakeHub) AnswerAside(_ context.Context, _ string, r api.AsideResult) error {
+	h.result = r
+	return nil
+}
+
+func (h *asideFakeHub) PostUsage(_ context.Context, in api.UsageRequest) (*api.UsageRecorded, error) {
+	h.reports = append(h.reports, in.Reports...)
+	return &api.UsageRecorded{}, nil
+}
+
+type asideFakeHarness struct {
+	fakeHarness
+	fnAside func(context.Context, harness.Request) (harness.Result, error)
+}
+
+func (h asideFakeHarness) CheckAside(context.Context, harness.Request) error { return nil }
+func (h asideFakeHarness) RunAside(ctx context.Context, r harness.Request) (harness.Result, error) {
+	return h.fnAside(ctx, r)
+}
+func TestAsideForkIsIndependentReadonlyAndNotDelivered(t *testing.T) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "MYCO_") || strings.HasPrefix(k, "CLAUDE") {
+			t.Setenv(k, "")
+		}
+	}
+	hub := &asideFakeHub{fakeHub: newFakeHub()}
+	sessions := NewMemorySessions()
+	_ = sessions.Put("agent", "source")
+	called := false
+	h := asideFakeHarness{fnAside: func(ctx context.Context, req harness.Request) (harness.Result, error) {
+		called = true
+		if !req.Fork || req.Access != harness.AccessReadonly || req.SessionID != "source" || len(req.MCP) != 0 || strings.Contains(strings.Join(req.Env, "\n"), "MYCO_") {
+			t.Fatalf("unsafe request %+v", req)
+		}
+		req.OnEvent(harness.Event{Kind: "text", Text: "must never become trace"})
+		req.OnEvent(harness.Event{Kind: "usage", InputTokens: 30, OutputTokens: 5})
+		return harness.Result{SessionID: "discarded", Output: "answer"}, nil
+	}}
+	r := New(hub, h, sessions, nil, Options{Self: "worker", Env: []string{"MYCO_TOKEN=private", "MYCO_MESSAGE_ID=task", "PATH=/bin"}, CommandRunnerID: "runner"}, quiet())
+	unlock := r.lockThread(context.Background(), "agent")
+	defer unlock() // a running task holds this lock
+	done := make(chan struct{})
+	go func() {
+		r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Claim: "claim", Question: "q", Deadline: time.Now().Add(time.Second)})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("aside queued behind task")
+	}
+	if len(hub.reports) != 1 || hub.reports[0].Calls != 1 || hub.reports[0].MessageID != "" || hub.reports[0].InputTokens != 30 {
+		t.Fatal("private turn usage not counted separately")
+	}
+	if !called || hub.result.Answer != "answer" || sessions.Get("agent") != "source" || len(hub.replies) != 0 || len(hub.fails) != 0 {
+		t.Fatalf("result %+v", hub.result)
+	}
+}
+func TestAsideNoSessionTimeoutAndNoOrdinaryRunFallback(t *testing.T) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "MYCO_") || strings.HasPrefix(k, "CLAUDE") {
+			t.Setenv(k, "")
+		}
+	}
+	for _, sid := range []string{"", "source"} {
+		hub := &asideFakeHub{fakeHub: newFakeHub()}
+		sessions := NewMemorySessions()
+		_ = sessions.Put("agent", sid)
+		called := false
+		h := asideFakeHarness{fakeHarness: fakeHarness{fn: func(harness.Request) (harness.Result, error) {
+			t.Fatal("ordinary run fallback")
+			return harness.Result{}, nil
+		}}, fnAside: func(ctx context.Context, r harness.Request) (harness.Result, error) {
+			called = true
+			<-ctx.Done()
+			return harness.Result{}, ctx.Err()
+		}}
+		r := New(hub, h, sessions, nil, Options{CommandRunnerID: "runner"}, quiet())
+		r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Question: "q", Deadline: time.Now().Add(20 * time.Millisecond)})
+		want := "no_session"
+		if sid != "" {
+			want = "timeout"
+		}
+		if hub.result.Error != want || called != (sid != "") {
+			t.Fatalf("%s: %+v called=%v", sid, hub.result, called)
+		}
+	}
+}
+func TestAsideUnsupportedHubDoesNotAdvertise(t *testing.T) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "MYCO_") || strings.HasPrefix(k, "CLAUDE") {
+			t.Setenv(k, "")
+		}
+	}
+	calls := 0
+	r := New(newFakeHub(), asideFakeHarness{}, NewMemorySessions(), nil, Options{OnAsideSupport: func(bool) { calls++ }}, quiet())
+	r.runAsides(context.Background())
+	if calls != 0 {
+		t.Fatal("unsupported Hub advertised capability")
+	}
+}
+func TestAsideHangupCancelsFork(t *testing.T) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "MYCO_") || strings.HasPrefix(k, "CLAUDE") {
+			t.Setenv(k, "")
+		}
+	}
+	hub := &asideFakeHub{fakeHub: newFakeHub(), activeErr: errors.New("gone")}
+	sessions := NewMemorySessions()
+	_ = sessions.Put("agent", "source")
+	h := asideFakeHarness{fnAside: func(ctx context.Context, _ harness.Request) (harness.Result, error) {
+		<-ctx.Done()
+		return harness.Result{}, ctx.Err()
+	}}
+	r := New(hub, h, sessions, nil, Options{CommandRunnerID: "runner"}, quiet())
+	start := time.Now()
+	r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Deadline: time.Now().Add(10 * time.Second)})
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("hangup did not cancel")
+	}
+}

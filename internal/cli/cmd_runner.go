@@ -471,6 +471,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 		ModelEnv:              rep.ModelEnv,
 		OnModelsRefresh:       rep.ModelsRefresh,
 		OnForkSupport:         rep.ForkSupport,
+		OnAsideSupport:        rep.AsideSupport,
 		ApplyProviderSettings: remoteProviderApplier(cfgPath, c),
 		OnQuota:               rep.Quota,
 		OnStop:                rep.Goodbye,

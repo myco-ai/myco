@@ -37,6 +37,7 @@ type Server struct {
 	connectProxies []netip.Prefix
 	taskMonitor    *app.TaskMonitorService
 
+	asides        *app.AsideService
 	forks         *app.ForkService
 	databaseStats func() api.DatabasePoolStats
 	perf          *perf.Timings
@@ -204,11 +205,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/me/agent-forks/{id}", s.agent(s.machineForkPlan))
 	s.mux.HandleFunc("POST /v1/me/agent-forks/{id}", s.agent(s.completeAgentFork))
 	m := s.mux
+	m.HandleFunc("POST /v1/agents/{name}/aside", s.adminOrAgent(s.askAside))
+	m.HandleFunc("GET /v1/me/asides", s.agent(s.pullAsides))
+	m.HandleFunc("GET /v1/me/asides/{id}", s.agent(s.activeAside))
+	m.HandleFunc("POST /v1/me/asides/{id}", s.agent(s.answerAside))
 	s.mcpRoutes(m)
 	s.usageRoutes(m)
 	s.taskMonitorRoutes(m)
 	m.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		h := api.Health{Connect: s.connect != nil, OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
+		h := api.Health{Aside: s.asides != nil, Connect: s.connect != nil, OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
 		if h.PublicURL != "" {
 			h.PublicURL += s.prefix
 		}

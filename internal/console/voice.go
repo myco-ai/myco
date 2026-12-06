@@ -131,6 +131,7 @@ const (
 
 // VoiceEvent is one line of the call, as the page shows it.
 type VoiceEvent struct {
+	Private bool `json:"-"`
 	// Seq orders changes (a line said bit by bit gets a new one each
 	// time); ID stays the line's own, so the page replaces it.
 	Seq  int    `json:"seq"`
@@ -271,7 +272,7 @@ func (v *voice) saveLog() {
 	}
 	keep := make([]VoiceEvent, 0, len(v.events))
 	for _, e := range v.events {
-		if e.Kind != vHearing {
+		if e.Kind != vHearing && !e.Private {
 			keep = append(keep, e)
 		}
 	}
@@ -285,6 +286,9 @@ func (v *voice) saveLog() {
 // add records an event (a partial hearing replaces the one before it).
 // Holds v.mu.
 func (v *voice) add(e VoiceEvent) VoiceEvent {
+	if v.call != nil && v.call.privateAside.Load() {
+		e.Private = true
+	}
 	if n := len(v.events); e.Kind == vHearing && n > 0 && v.events[n-1].Kind == vHearing {
 		v.events = v.events[:n-1]
 	}
@@ -315,6 +319,9 @@ func (v *voice) update(id int, text string, interrupted bool) {
 			v.seq++
 			e := v.events[i]
 			e.Text, e.Interrupted = text, interrupted
+			if v.call != nil && v.call.privateAside.Load() {
+				e.Private = true
+			}
 			// Moved to the end with a new seq, so pollers see it change.
 			v.events = append(v.events[:i], v.events[i+1:]...)
 			e.Seq = v.seq

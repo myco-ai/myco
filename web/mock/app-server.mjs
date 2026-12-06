@@ -3365,6 +3365,13 @@ const server = http.createServer(async (req, res) => {
       const peer = typeof b.peer === "string" && b.peer.startsWith("@console:") ? b.peer : CONSOLE;
       const name = agent.display_name || agent.name;
       const at = (ms, f) => v.timers.push(setTimeout(f, ms));
+      if (process.env.MOCK_MEDIA_KIT === "1" && (b.aside_demo_lang === "zh" || b.aside_demo_lang === "en")) {
+        const T = (zh,en) => b.aside_demo_lang === "en" ? en : zh;
+        at(150,()=>{line("user",T("之前为什么选本地保存草稿？", "Why did we choose to save drafts locally?"));v.st="thinking";});
+        at(350,()=>{line("assistant",T("我查一下。", "Let me check."));v.st="thinking";});
+        at(900,()=>{line("assistant",T("当时主要是为了断网也能接着写，恢复连接后再同步。草稿冲突时保留你的版本，让你决定怎么合并。", "We wanted you to keep writing offline, then sync when connected. If drafts conflict, your version is kept so you can choose how to merge."));v.st="listening";});
+        return send(res,200,info());
+      }
       // It speaks first, as when picking up the phone.
       let hello = 0;
       at(150, () => { v.st = "speaking"; hello = line("assistant", "我在，"); });

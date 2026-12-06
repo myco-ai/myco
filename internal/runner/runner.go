@@ -63,7 +63,8 @@ type Options struct {
 	// provider's own variables and the env file win over them.
 	ModelEnv func(model string) map[string]string
 	// OnForkSupport receives version-negotiated CLI capability, never task content.
-	OnForkSupport func(bool)
+	OnForkSupport  func(bool)
+	OnAsideSupport func(bool)
 	// OnModelsRefresh hears the App's request to list models again (the
 	// run settings' models_refresh), each time it is read.
 	OnModelsRefresh func(string)
@@ -166,6 +167,7 @@ type Runner struct {
 	finishRetryMin time.Duration // first retry after a post-run Hub failure; shorter in tests
 	finishTimeout  time.Duration // total time to deliver a run's result
 	idleCheck      time.Duration // how often a run's last activity is checked
+	asideBases     map[string]harness.Request
 	commandPoll    time.Duration // bounded command watch polling; shorter in tests
 }
 
@@ -385,6 +387,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	keptCtx, stopKept := context.WithCancel(ctx)
 	defer stopKept()
+	asideDone := make(chan struct{})
+	go func() { defer close(asideDone); r.runAsides(keptCtx) }()
+	defer func() { stopKept(); <-asideDone }()
 	commandDone := make(chan struct{})
 	go func() { defer close(commandDone); r.runCommandWatches(keptCtx) }()
 	defer func() { stopKept(); <-commandDone }()
@@ -814,6 +819,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		if r.opts.ModelEnv != nil && !executor {
 			withModelEnv(&req, r.opts.ModelEnv(req.Model))
 		}
+		r.rememberAside(key, req)
 		r.resolveMCP(runCtx, &req, m.Project)
 		endContext, contextErr := r.bindTaskContext(runCtx, key, m, &req)
 		if contextErr != nil {

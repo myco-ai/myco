@@ -2514,3 +2514,23 @@ checks (standing checks can have state `paused`). Current command-watch runners 
 and revision fences; standing checks do not expire after 24 hours. Control them
 through `/v1/wakes`, rather than bounded watch stop/extend. Ordinary Watch and
 Automation records retain their previous behavior.
+
+### Private voice asides
+
+`GET /v1/health` optionally reports `aside: true`. Together with the target's
+`runtime.features` containing `aside`, this gates the private `ask_self` voice
+tool. Older Hubs/runners omit these signals and clients must omit the tool.
+
+| Endpoint | Authentication | Contract |
+| --- | --- | --- |
+| `POST /v1/agents/{name}/aside` | actual human owner only | `{call_id, question, thread_id?}` → `{answer?, error?}`. Holds for at most 60 seconds; questions/answers are bounded to 2,000 characters. Ten questions per call, one in flight. Agents, delegated superagents and other admins are denied. |
+| `GET /v1/me/asides?runner=INSTANCE&wait=SECONDS` | target agent | `{asides:[{id, claim, question, thread_id?, deadline}]}`. Claims at most one request for this exact reported runner instance. Wait is capped at 20 seconds. Claims are not reassigned or model turns replayed. |
+| `GET /v1/me/asides/{id}?runner=INSTANCE&claim=NONCE` | target agent | `{ok:true}` while the originating call request is active; otherwise `not_found`/`permission_denied`. Used to cancel a fork on hangup. |
+| `POST /v1/me/asides/{id}` | target agent | `{runner, claim, answer?, error?}` → `{ok:true}`. Error is `unavailable`, `timeout`, `busy`, `no_session` or `restricted`. An error suppresses the answer. |
+
+Asides are in-memory only, never messages, board tasks, audit content or traces.
+The target's immutable identity, owner and current runner instance are checked at
+claim and completion. Disconnect, timeout, identity/owner change or Hub restart
+invalidates the exchange. No CLI task command is provided: this is the owner's
+private call channel. See [voice consultations](voice.md) for fork isolation,
+accounting and local transcript privacy.

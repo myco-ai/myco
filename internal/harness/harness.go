@@ -39,6 +39,8 @@ type Request struct {
 	// original is left untouched); Result.SessionID is the copy. Harnesses
 	// that cannot fork return ErrForkUnsupported.
 	Fork bool
+	// EphemeralFork is reserved for isolated, non-persisting AsideRunner calls.
+	EphemeralFork bool `json:"-"`
 	// Workdir is the working directory for the process.
 	Workdir string
 	// Env holds extra KEY=VALUE pairs (MYCO_* context) for the process.

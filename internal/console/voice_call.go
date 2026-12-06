@@ -54,8 +54,12 @@ type voiceDeps struct {
 }
 
 type voiceCall struct {
-	v *voice
-	d voiceDeps
+	v            *voice
+	d            voiceDeps
+	privateAside atomic.Bool
+	asideMu      sync.Mutex
+	asideBusy    bool
+	asideCount   int
 
 	// muted is guarded by v.mu (the routes set it).
 	muted bool
@@ -170,6 +174,11 @@ func (c *voiceCall) loop() {
 		select {
 		case <-c.ctx.Done():
 			if c.d.ended != nil {
+				if c.privateAside.Load() {
+					for i := range c.history {
+						c.history[i].Private = true
+					}
+				}
 				c.d.ended(c.history)
 			}
 			return
@@ -417,7 +426,7 @@ func (c *voiceCall) finishUtterance() {
 	c.committed = text
 	c.committedAt = time.Now()
 	c.committedID = line.ID
-	c.history = append(c.history, chatMsg{Role: "user", Content: text})
+	c.history = append(c.history, chatMsg{Role: "user", Content: text, Private: c.privateAside.Load()})
 	c.startTurn()
 	c.polishLine(line.ID, text)
 }
@@ -578,6 +587,9 @@ func (c *voiceCall) runTurn(ctx context.Context, t *voiceTurn, history []chatMsg
 	// About to act with nothing said yet: a few words first, so the person
 	// is not left in silence while the model writes the message out.
 	onTool := func(name string) {
+		if name == "ask_self" {
+			c.privateAside.Store(true)
+		}
 		if strings.TrimSpace(t.said.String()) != "" {
 			return
 		}
@@ -589,7 +601,7 @@ func (c *voiceCall) runTurn(ctx context.Context, t *voiceTurn, history []chatMsg
 	}
 	for round := 0; round < 5 && ctx.Err() == nil; round++ {
 		t.waiting.Store(true)
-		reply, err := c.d.model.Stream(ctx, msgs, voiceTools, func(delta string) {
+		reply, err := c.d.model.Stream(ctx, msgs, c.tools(), func(delta string) {
 			for _, s := range split.add(delta) {
 				emit(s)
 			}
@@ -645,6 +657,11 @@ func (c *voiceCall) runTurn(ctx context.Context, t *voiceTurn, history []chatMsg
 			}
 		}
 		c.v.mu.Unlock()
+		if c.privateAside.Load() {
+			for i := range added {
+				added[i].Private = true
+			}
+		}
 		c.history = append(c.history, added...)
 		if !c.speaking {
 			c.v.setState(stListening)
@@ -769,6 +786,11 @@ func (c *voiceCall) watch() {
 func toolAck(lang, tool string) string {
 	en := strings.HasPrefix(lang, "en")
 	switch tool {
+	case "ask_self":
+		if en {
+			return "Let me check. "
+		}
+		return "我查一下。"
 	case "do_work":
 		if en {
 			return "Sure, I'm on it. "

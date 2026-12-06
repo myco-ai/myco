@@ -758,3 +758,9 @@ export interface LocalPreferences { version: number; values: Record<string, stri
 export type { ConnectHost, ConnectRegister, ConnectHosts, ConnectToken, LocalConnectStatus } from "@/lib/connect";
 
 export type { Wake, WakeInput, WakeResult } from "@/lib/wake";
+
+/** Private voice consultation. Never a chat message or board task. */
+export interface AsideRequest { call_id: string; question: string; thread_id?: string }
+export interface AsideAnswer { answer?: string; error?: "unavailable" | "timeout" | "busy" | "no_session" | "restricted" }
+export interface Aside { id: string; claim: string; question: string; thread_id?: string; deadline: string }
+export interface AsideResult extends AsideAnswer { runner: string; claim: string }
