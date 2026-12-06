@@ -39,7 +39,7 @@ export interface Hub {
 
 /** Voice calls: what the person chose (no keys) and whether this App can. */
 export interface VoiceConfig {
-  /** This computer’s dictation recognizer; empty and legacy auto mean system. Calls keep native recognition. */
+  /** This computer’s dictation and Mac call recognizer; empty and legacy auto mean system. */
   input_recognition?: "auto" | "doubao" | "system";
   llm_base_url?: string;
   llm_model?: string;

@@ -58,3 +58,24 @@ characters. These texts are reference data, not tool permissions.
 
 Upgrade the Hub, runner and calling App to enable consultations. Older components
 retain the existing voice tools; there is no hidden compatibility task dispatch.
+
+## Recognition during Mac calls
+
+The local **System / Doubao** voice-input choice applies to calls as well as
+Mac dictation. Empty and legacy Automatic settings use System. A saved key
+alone never starts cloud recognition. Doubao uses the separately saved
+recognition key, falling back only to the Doubao synthesis key when it is empty.
+
+The call's existing microphone/speaker engine supplies echo-cancelled mono
+16 kHz PCM; there is no second capture or saved recording. Names and speech
+vocabulary are sent as hotwords. Cloud mode needs microphone permission, while
+System also needs Apple's Speech Recognition permission. Unsupported audio
+engines, a missing key or a cloud startup rejection use System with a notice.
+
+Muting closes the recognition connection and discards queued audio and late
+results. Unmuting creates a fresh recognition generation. Definite utterances
+are removed from cumulative results, preventing earlier words from interrupting
+or dispatching work again. A normal idle-stream end reconnects recognition on
+the existing audio engine; an error after capture starts ends the call with a
+notice instead of silently replaying speech through System. Playback, barge-in,
+name correction and model polishing retain the existing call behavior.

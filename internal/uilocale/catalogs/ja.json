@@ -3876,5 +3876,6 @@
   "My theme: change the colours below. The first block is light, the second dark (when Appearance is Dark, or the system is).": "マイテーマ：下の色を変えてください。最初のブロックがライト、2 つ目がダーク（外観がダーク、またはシステムがダークのとき）です。",
   "New theme": "新しいテーマ",
   "Nord": "Nord",
-  "Solarized": "Solarized"
+  "Solarized": "Solarized",
+  "System recognition is the default. This choice applies to dictation and voice calls on this Mac. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. Muting a call stops audio upload. Windows dictation uses system recognition. No recordings are saved.": "既定はシステムの音声認識です。この設定はこの Mac の音声入力と音声通話に適用されます。Doubao を選択してキーがない場合や起動に失敗した場合は、通知してシステムの認識に切り替えます。通話をミュートすると音声のアップロードが止まります。Windows の音声入力はシステムの認識を使用します。録音は保存しません。"
 }

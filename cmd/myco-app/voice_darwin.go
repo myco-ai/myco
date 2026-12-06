@@ -16,7 +16,8 @@ package main
 // automatic gain): what the assistant says is played through the same
 // engine, so it is taken out of what the microphone hears, and the person
 // can cut in while it talks. What is heard goes to Apple's speech
-// recognition (on this Mac when it can), restarted after each pause for as
+// recognition (on this Mac when it can), or to Go as PCM for the explicitly
+// selected cloud recognizer. System recognition restarts after pauses for as
 // long as the call is on. Text goes to Go (mycoVoiceHeard), the end of what
 // was queued to play (mycoVoicePlayed), the end of the call (mycoVoiceEnded).
 
@@ -24,6 +25,7 @@ extern void mycoVoiceHeard(char *text, int final);
 extern void mycoVoicePlayed(void);
 extern void mycoVoiceActivity(int active);
 extern void mycoVoiceEnded(char *err);
+extern void mycoVoicePCM(float *samples, int count, int rate, unsigned long long callID);
 
 static AVAudioEngine *vEngine;
 static AVAudioPlayerNode *vPlayer;
@@ -32,7 +34,9 @@ static SFSpeechRecognizer *vRecognizer;
 static SFSpeechAudioBufferRecognitionRequest *vRequest;
 static SFSpeechRecognitionTask *vTask;
 static NSObject *vLock;
-static BOOL vOn;
+static BOOL vOn, vPCM;
+static unsigned long long vCallID;
+static NSUInteger vLaunch;
 // Activity is measured only on echo-cancelled microphone input. Otherwise
 // recognition text remains the interruption signal (do not hear our own voice).
 static BOOL vActivityEnabled, vVoiceActive;
@@ -134,11 +138,13 @@ static void vTeardown(void) {
 	vGeneration++;
 }
 
-static void vStartOnMain(NSString *loc) {
+static void vStartOnMain(NSString *loc, BOOL pcm, unsigned long long callID) {
 	if (!vLock) vLock = [[NSObject alloc] init];
 	vTeardown();
-	vRecognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:loc]];
-	if (!vRecognizer || ![vRecognizer isAvailable]) { mycoVoiceEnded("unavailable"); return; }
+	vPCM = pcm;
+	vCallID = callID;
+	if (!pcm) vRecognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:loc]];
+	if (!pcm && (!vRecognizer || ![vRecognizer isAvailable])) { mycoVoiceEnded("unavailable"); return; }
 	vEngine = [[AVAudioEngine alloc] init];
 	AVAudioInputNode *input = [vEngine inputNode];
 	NSError *err = nil;
@@ -150,6 +156,7 @@ static void vStartOnMain(NSString *loc) {
 			err = nil;
 		}
 	}
+	if (pcm && !vActivityEnabled) { vTeardown(); mycoVoiceEnded("unavailable"); return; }
 	AVAudioFormat *inFormat = [input outputFormatForBus:0];
 	NSLog(@"myco voice: microphone %@", inFormat);
 	// With voice processing on, the microphone gives several channels (the
@@ -189,8 +196,9 @@ static void vStartOnMain(NSString *loc) {
 				if (vVoiceActive && vQuietSeconds >= 0.12) { vVoiceActive = NO; activity = 0; }
 			}
 			if (vRequest) [vRequest appendAudioPCMBuffer:heard];
+			if (vOn && vPCM && vCallID == callID && heard.floatChannelData) mycoVoicePCM(heard.floatChannelData[0], (int)heard.frameLength, (int)heard.format.sampleRate, callID);
 		}
-		if (activity >= 0) mycoVoiceActivity(activity);
+		if (activity >= 0 && vCallID == callID) mycoVoiceActivity(activity);
 		if (out) [out release];
 	}];
 	[mono release];
@@ -208,24 +216,36 @@ static void vStartOnMain(NSString *loc) {
 	[vEngine prepare];
 	if (![vEngine startAndReturnError:&err]) { vTeardown(); mycoVoiceEnded("microphone"); return; }
 	[vPlayer play];
-	vSession();
+	if (!pcm) vSession();
 }
 
-static void mycoVoiceStart(const char *locale, const char *hints) {
+static void mycoVoiceStart(const char *locale, const char *hints, int pcm, unsigned long long callID) {
 	NSString *loc = [[NSString alloc] initWithUTF8String:locale];
 	NSArray<NSString *> *words = vHintsFrom(hints);
 	dispatch_async(dispatch_get_main_queue(), ^{
+		NSUInteger launch = ++vLaunch;
 		if (vHints) [vHints release];
 		vHints = words;
-		[SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
-			if (status != SFSpeechRecognizerAuthorizationStatusAuthorized) { mycoVoiceEnded("speech-denied"); [loc release]; return; }
+		void (^mic)(void) = ^{
 			[AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
-				if (!granted) { mycoVoiceEnded("mic-denied"); [loc release]; return; }
 				dispatch_async(dispatch_get_main_queue(), ^{
-					vStartOnMain(loc);
+					if (launch == vLaunch) {
+						if (granted) vStartOnMain(loc, pcm != 0, callID);
+						else mycoVoiceEnded("mic-denied");
+					}
 					[loc release];
 				});
 			}];
+		};
+		if (pcm) mic();
+		else [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
+			if (status == SFSpeechRecognizerAuthorizationStatusAuthorized) mic();
+			else {
+				dispatch_async(dispatch_get_main_queue(), ^{
+					if (launch == vLaunch) mycoVoiceEnded("speech-denied");
+					[loc release];
+				});
+			}
 		}];
 	});
 }
@@ -265,7 +285,7 @@ static void mycoVoiceFlush(void) {
 }
 
 static void mycoVoiceStop(void) {
-	dispatch_async(dispatch_get_main_queue(), ^{ vTeardown(); });
+	dispatch_async(dispatch_get_main_queue(), ^{ ++vLaunch; vTeardown(); });
 }
 */
 import "C"
@@ -276,12 +296,16 @@ import (
 	"unsafe"
 
 	"github.com/myco-ai/myco/internal/console"
+	"github.com/myco-ai/myco/internal/oscap"
 )
 
 // macVoice is the Mac's microphone and speaker for voice calls.
 type macVoice struct {
-	mu sync.Mutex
-	ev console.VoiceEvents
+	mu         sync.Mutex
+	ev         console.VoiceEvents
+	pcm        func([]byte)
+	converter  oscap.PCM16Converter
+	generation uint64
 }
 
 var theVoice = &macVoice{}
@@ -291,9 +315,17 @@ var _ console.VoiceLevels = (*macVoice)(nil)
 
 func init() { voiceAudio = theVoice }
 
-func (m *macVoice) Start(lang string, ev console.VoiceEvents) error {
+func (m *macVoice) Start(lang string, ev console.VoiceEvents) error { return m.start(lang, ev, nil) }
+func (m *macVoice) StartPCM(lang string, ev console.VoiceEvents, pcm func([]byte)) error {
+	return m.start(lang, ev, pcm)
+}
+func (m *macVoice) start(lang string, ev console.VoiceEvents, pcm func([]byte)) error {
 	m.mu.Lock()
 	m.ev = ev
+	m.pcm = pcm
+	m.converter = oscap.PCM16Converter{}
+	m.generation++
+	generation := m.generation
 	m.mu.Unlock()
 	cs := C.CString(lang)
 	defer C.free(unsafe.Pointer(cs))
@@ -303,7 +335,11 @@ func (m *macVoice) Start(lang string, ev console.VoiceEvents) error {
 	}
 	ch := C.CString(strings.Join(hints, "\n"))
 	defer C.free(unsafe.Pointer(ch))
-	C.mycoVoiceStart(cs, ch)
+	mode := 0
+	if pcm != nil {
+		mode = 1
+	}
+	C.mycoVoiceStart(cs, ch, C.int(mode), C.ulonglong(generation))
 	return nil
 }
 
@@ -327,6 +363,8 @@ func (m *macVoice) Levels() (in, out float64) {
 func (m *macVoice) Stop() {
 	m.mu.Lock()
 	m.ev = nil
+	m.pcm = nil
+	m.generation++
 	m.mu.Unlock()
 	C.mycoVoiceStop()
 }

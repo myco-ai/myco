@@ -215,6 +215,28 @@ func (c *voiceCall) Heard(text string, final bool) {
 	c.do(func() { c.heard(c.d.fix.Fix(strings.TrimSpace(text)), final) })
 }
 
+// HeardWhen also rechecks generation on the call loop: a queued cloud result
+// from before mute must not become input after a quick mute/unmute.
+func (c *voiceCall) HeardWhen(text string, final bool, valid func() bool) {
+	c.do(func() {
+		if valid() {
+			c.heard(c.d.fix.Fix(strings.TrimSpace(text)), final)
+		}
+	})
+}
+
+// RecognitionNotice explains a startup fallback without changing recognition
+// midway through an utterance or turning a service error into spoken input.
+func (c *voiceCall) RecognitionNotice(code string) {
+	c.do(func() {
+		text := c.say("豆包识别暂不可用，已使用系统识别。", "Doubao recognition is unavailable; using system recognition.")
+		if code == "doubao-no-key" {
+			text = c.say("未配置豆包识别密钥，已使用系统识别。", "No Doubao recognition key; using system recognition.")
+		}
+		c.notice(text)
+	})
+}
+
 // Hints are the words the platform's recognizer should listen for.
 func (c *voiceCall) Hints() []string { return c.d.hints }
 
@@ -255,6 +277,8 @@ func micError(en bool, err string) string {
 	case "speech-denied":
 		return say("没有语音识别权限：在「系统设置 › 隐私与安全性 › 语音识别」里允许 myco。",
 			"No speech recognition access: allow myco under System Settings › Privacy & Security › Speech Recognition.")
+	case "doubao-disconnected":
+		return say("豆包识别已断开，通话已结束，请重新拨打。", "Doubao recognition disconnected. The call ended; please call again.")
 	case "unavailable":
 		return say("这台电脑上现在用不了语音识别。", "Speech recognition is not available on this computer right now.")
 	}

@@ -72,6 +72,13 @@ type VoiceEvents interface {
 	Ended(err string)
 }
 
+// VoicePCM uses the call's existing echo-cancelled microphone and speaker.
+// It sends 16 kHz mono signed little-endian PCM without starting a second input.
+// The callback must not block the audio thread.
+type VoicePCM interface {
+	StartPCM(lang string, ev VoiceEvents, pcm func([]byte)) error
+}
+
 // VoiceHints is what a call (VoiceEvents) also says when the platform asks:
 // the words its recognizer should listen for (names, terms; Apple's
 // contextualStrings).
@@ -81,7 +88,7 @@ type VoiceHints interface {
 
 // VoiceConfig is what the person chose for voice (no keys).
 type VoiceConfig struct {
-	// InputRecognition is this computer's dictation recognizer: system or
+	// InputRecognition is this computer's call and dictation recognizer: system or
 	// doubao. Legacy auto and empty mean system.
 	InputRecognition string `json:"input_recognition,omitempty"`
 	LLMBaseURL       string `json:"llm_base_url,omitempty"`
@@ -675,8 +682,9 @@ func (b *Backend) startVoice(w http.ResponseWriter, r *http.Request) {
 	}
 	// What recognition listens for, and corrects to.
 	words, aliases := b.speechVocab(r.Context())
+	audio := b.callAudio(c)
 	call := newVoiceCall(v, voiceDeps{
-		audio:        b.Voice,
+		audio:        audio,
 		model:        &openAIModel{base: c.LLMBaseURL, model: c.LLMModel, key: llmKey, session: "myco-voice-" + requestID()},
 		tts:          provider.speech(ttsKey, c),
 		hub:          &hubActions{hubID: hub.ID, agent: in.Agent, peer: peer, c: hc, en: strings.HasPrefix(lang, "en")},
@@ -692,7 +700,8 @@ func (b *Backend) startVoice(w http.ResponseWriter, r *http.Request) {
 	v.call = call
 	v.with = voiceWith{HubID: hub.ID, Agent: in.Agent}
 	v.mu.Unlock()
-	if err := b.Voice.Start(lang, call); err != nil {
+	if err := audio.Start(lang, call); err != nil {
+		audio.Stop()
 		v.mu.Lock()
 		v.call = nil
 		v.mu.Unlock()
@@ -745,6 +754,11 @@ func (b *Backend) muteVoice(w http.ResponseWriter, r *http.Request) {
 	}
 	v.wakeLocked()
 	v.mu.Unlock()
+	if call != nil {
+		if m, ok := call.d.audio.(interface{ SetMuted(bool) }); ok {
+			m.SetMuted(in.Muted)
+		}
+	}
 	if call != nil && in.Muted {
 		call.do(func() {
 			call.userSpeaking = false

@@ -3876,5 +3876,6 @@
   "My theme: change the colours below. The first block is light, the second dark (when Appearance is Dark, or the system is).": "Mi tema: cambia los colores de abajo. El primer bloque es el claro y el segundo el oscuro (cuando la Apariencia es Oscura o lo es el sistema).",
   "New theme": "Nuevo tema",
   "Nord": "Nord",
-  "Solarized": "Solarized"
+  "Solarized": "Solarized",
+  "System recognition is the default. This choice applies to dictation and voice calls on this Mac. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. Muting a call stops audio upload. Windows dictation uses system recognition. No recordings are saved.": "El reconocimiento del sistema es la opción predeterminada. Esta opción se aplica al dictado y a las llamadas de voz en este Mac. Si eliges Doubao y falta la clave o falla el inicio, se usa el reconocimiento del sistema con un aviso. Silenciar una llamada detiene la subida de audio. El dictado de Windows usa el reconocimiento del sistema. No se guardan grabaciones."
 }

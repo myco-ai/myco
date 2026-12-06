@@ -1651,8 +1651,8 @@ function VoiceSection() {
             "Enable Doubao streaming speech recognition in Volcengine and paste its key here. Leave it empty to use the Doubao synthesis key; synthesis never uses the recognition key.")}</p></div>
         </>}
         <div className="app-setting-line"><p className="tr-note">{L(
-          "默认使用系统识别。选择豆包后，缺少密钥或启动失败时会提示并回退到系统。此选择只用于这台 Mac 的听写；Windows 语音输入和语音聊天暂用系统识别。录音不保存。",
-          "System recognition is the default. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. This choice applies to dictation on this Mac; Windows dictation and voice calls still use system recognition. No recordings are saved.")}</p></div>
+          "默认使用系统识别。此选择用于这台 Mac 的听写和语音聊天。选择豆包后，缺少密钥或启动失败时会提示并回退到系统；通话静音会停止上传声音。Windows 语音输入使用系统识别。录音不保存。",
+          "System recognition is the default. This choice applies to dictation and voice calls on this Mac. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. Muting a call stops audio upload. Windows dictation uses system recognition. No recordings are saved.")}</p></div>
       </section>
       <h4 className="app-setting-group">{L("语音用的模型", "The voice's model")}</h4>
       <section className="app-setting-card app-setting-lines">

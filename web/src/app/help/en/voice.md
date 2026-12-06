@@ -25,7 +25,7 @@ For Doubao, enable **豆包流式语音识别** (Doubao streaming speech recogni
 
 Without a key, with the streaming service disabled, or when the connection cannot start, a short notice explains the switch to Apple's speech recognition. System always uses Apple recognition (on device when available). Allow Microphone access and, for Apple recognition, Speech Recognition access when macOS asks. A connection lost after dictation starts ends listening and keeps the text already heard; click the microphone to try again. Name correction and optional model polishing continue to work.
 
-Voice calls retain the native echo-cancelled system recognizer; this setting currently applies to Mac dictation only.
+On this Mac, voice calls use this choice too. Doubao receives audio from the same echo-cancelled call engine, without a second microphone. Muting stops upload and discards pending recognition; unmuting starts a fresh stream. If recognition disconnects after the call starts, the call ends with a notice. Call again to retry; speech is never replayed through another recognizer.
 
 If you said no, the microphone turns amber, and hovering it tells you where to turn them on: **System Settings › Privacy & Security › Microphone** (or **Speech Recognition**), then switch on myco.
 
