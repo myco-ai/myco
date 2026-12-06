@@ -3918,5 +3918,8 @@
   "Waiting for the upgrade to finish…": "Aguardando a conclusão da atualização…",
   "Progress screenshots": "Capturas do progresso",
   "Put the screenshots away": "Recolher as capturas",
-  "Put away until a newer one arrives": "Recolher até chegar uma mais nova"
+  "Put away until a newer one arrives": "Recolher até chegar uma mais nova",
+  "Ask whether it is done: it replies with the result if so": "Perguntar se já terminou: se sim, responde com o resultado",
+  "It is back in its inbox waiting for messages (quiet for {0}): this is probably done, just not closed": "Voltou à caixa de entrada e espera mensagens (sem atividade há {0}): provavelmente está pronta, só não foi fechada",
+  "Probably done, not closed": "Provavelmente pronta, não fechada"
 }

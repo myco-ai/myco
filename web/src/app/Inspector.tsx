@@ -14,7 +14,7 @@ import type { AuditEntry, Member, Peer, Project, Runtime, Skill } from "@/api";
 import { heldTaskLabel,
   agentKind, cliName, cliVersion, cloudLabel, isCloud, isInbox, kindLabel, machineLabel,
   canManage, cleanLabel, groupsOf, isMe, machineOfRow, nodeIcon, personLabel, tagsOf,
-  sessionBusy, stateLabel, stuckCounts, possiblyStuck, nodeName } from "@/app/nodes";
+  sessionBusy, stateLabel, stuckCounts, possiblyStuck, inboxOf, nodeName } from "@/app/nodes";
 import { ConfirmDialog, ErrorText, Modal } from "@/app/dialogs";
 import { useModelProviders, vendorName } from "@/app/ModelProviders";
 import { CopyButton, useCopy } from "@/app/copy";
@@ -1111,7 +1111,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
   // they are counted apart from the ones still moving.
   const stuck = stuckCounts(row.st, now, row.hub.seen_at);
   const isStuck = (m: { status: string; active_at?: string; updated_at: string }) =>
-    possiblyStuck(m, { agent: row.st.agent, receiving: row.st.receiving, offline: row.st.state === "offline", seenAt: row.hub.seen_at }, now);
+    possiblyStuck(m, { agent: row.st.agent, receiving: row.st.receiving, offline: row.st.state === "offline", seenAt: row.hub.seen_at, ...inboxOf(row.st) }, now);
 
   const sec_state = (
         <>

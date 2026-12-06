@@ -52,7 +52,9 @@ const STATES: StateGroup[] = ["asking", "working", "stuck", "queued", "idle", "o
 export function stateGroupOf(r: AgentRow): StateGroup {
   if (asksYou(r)) return "asking";
   if (r.st.state === "working") return "working";
-  if ((r.st.stale || 0) > 0) return "stuck";
+  // (its session back to waiting for messages: left open, not stuck; it is
+  // free for the next thing)
+  if ((r.st.stale || 0) > 0) return r.st.inbox_wait === "open" && r.st.state !== "offline" ? "idle" : "stuck";
   if (r.st.state === "offline") return "offline";
   if ((r.st.queued || 0) > 0) return "queued";
   return "idle";

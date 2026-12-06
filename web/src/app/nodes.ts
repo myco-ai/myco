@@ -286,6 +286,38 @@ export function receivesInSession(a?: Agent, receiving?: string): boolean {
   return receiving === "session" || (!!a && (isInbox(a) || isCloud(a)));
 }
 
+/** A task this long quiet, its session back to waiting for messages since,
+ *  reads as done but not closed (not before: a session may wait in the
+ *  background while it still works). */
+export const LEFT_OPEN_AFTER_MS = 5 * 60_000;
+
+/** Where a node's session waits for messages (myco inbox wait): "open"
+ *  since inboxWaitAt (hubs from v0.24.4). */
+export type InboxWaitOf = { inboxWait?: string; inboxWaitAt?: string };
+
+/**
+ * A task its session left open: the session went back to waiting for
+ * messages after the task last moved, which it does when it takes itself to
+ * be done. Not stuck: the session is right there and answers at once; the
+ * task only lacks its reply (or a "done").
+ */
+export function backInInbox(m: { status: string; active_at?: string; updated_at: string }, node: (InboxWaitOf & { offline?: boolean }) | undefined): boolean {
+  if (m.status !== "acked" || !node || node.offline || node.inboxWait !== "open" || !node.inboxWaitAt) return false;
+  const at = lastActivityAt(m);
+  const since = Date.parse(node.inboxWaitAt);
+  return Number.isFinite(at) && Number.isFinite(since) && since >= at;
+}
+
+/** Left open (backInInbox) and quiet long enough to say so. */
+export function leftOpen(m: { status: string; active_at?: string; updated_at: string }, node: (InboxWaitOf & { offline?: boolean; seenAt?: number }) | undefined, now: number): boolean {
+  return backInInbox(m, node) && seenNow(now, node?.seenAt) - lastActivityAt(m) >= LEFT_OPEN_AFTER_MS;
+}
+
+/** The inbox fields of a node's status, as possiblyStuck and leftOpen take them. */
+export function inboxOf(st: { inbox_wait?: string; inbox_wait_at?: string } | undefined): InboxWaitOf {
+  return { inboxWait: st?.inbox_wait, inboxWaitAt: st?.inbox_wait_at };
+}
+
 /**
  * An accepted task whose result may never come back. It was picked up (acked)
  * and nothing has happened to it for longer than its node can
@@ -295,12 +327,14 @@ export function receivesInSession(a?: Agent, receiving?: string): boolean {
  */
 export function possiblyStuck(
   m: { id?: string; status: string; active_at?: string; updated_at: string; asking?: string },
-  node: { agent?: Agent; receiving?: string; offline?: boolean; seenAt?: number } | undefined,
+  node: ({ agent?: Agent; receiving?: string; offline?: boolean; seenAt?: number } & InboxWaitOf) | undefined,
   now: number,
 ): boolean {
   if (m.status !== "acked") return false;
   if (node?.agent && runnerUpdating(node.agent, now)) return false;
   if (node?.offline) return true;
+  // Its session is waiting for messages again: left open, not stuck.
+  if (backInInbox(m, node)) return false;
   if (m.id && currentSlots(node?.agent, now)?.queue?.some((q) => q.message_id === m.id)) return false;
   const wait = receivesInSession(node?.agent, node?.receiving) ? STUCK_AFTER_SESSION_MS : STUCK_AFTER_MS;
   const at = lastActivityAt(m);
@@ -327,7 +361,7 @@ export function seenNow(now: number, seenAt?: number): number {
 export function stuckCounts(st: AgentStatus, now: number, seenAt?: number): { in_progress: number; total: number } {
   let in_progress = 0;
   for (const m of st.current || []) {
-    if (!possiblyStuck(m, { agent: st.agent, receiving: st.receiving, offline: st.state === "offline", seenAt }, now)) continue;
+    if (!possiblyStuck(m, { agent: st.agent, receiving: st.receiving, offline: st.state === "offline", seenAt, ...inboxOf(st) }, now)) continue;
     in_progress += 1;
   }
   return { in_progress, total: in_progress };

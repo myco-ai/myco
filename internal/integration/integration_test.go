@@ -1495,6 +1495,41 @@ func TestInboxPullNamesTasksLeftOpen(t *testing.T) {
 	}
 }
 
+// Waiting for messages is what a session does when it thinks it is done:
+// a task it acked and never closed is named with what the wait returns,
+// and on a timeout, so it gets closed instead of looking stuck.
+func TestInboxWaitNamesTasksLeftOpen(t *testing.T) {
+	home := isolatedHome(t)
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	alice := newCLI(t, h, filepath.Join(home, "alice.yaml"))
+	bob := newCLI(t, h, filepath.Join(home, "bob.yaml"))
+	alice.must(c, "agent", "register", "--name", "alice")
+	bob.must(c, "agent", "register", "--name", "bob")
+	var sent api.SendResponse
+	if err := json.Unmarshal([]byte(alice.must(c, "message", "send", "--to", "bob", "--body", "first job")), &sent); err != nil {
+		t.Fatal(err)
+	}
+	bob.must(c, "inbox", "pull")
+	bob.must(c, "message", "ack", "--id", sent.Message.ID)
+	if code, _, e := bob.run(c, "inbox", "wait", "--timeout", "1s"); code == 0 || !strings.Contains(e, sent.Message.ID) {
+		t.Fatalf("a timed-out wait should name the task left open: %d %s", code, e)
+	}
+	alice.must(c, "message", "send", "--to", "bob", "--body", "second job")
+	var waited struct {
+		Open []struct {
+			ID string `json:"id"`
+		} `json:"open"`
+		Hint string `json:"hint"`
+	}
+	if err := json.Unmarshal([]byte(bob.must(c, "inbox", "wait", "--timeout", "5s")), &waited); err != nil {
+		t.Fatal(err)
+	}
+	if len(waited.Open) != 1 || waited.Open[0].ID != sent.Message.ID || !strings.Contains(waited.Hint, sent.Message.ID) {
+		t.Fatalf("wait: %+v", waited)
+	}
+}
+
 // A message sent to whoever gave you a task you acked and never closed
 // carries a hint: a send does not close the task, a reply does.
 func TestSendToTaskSenderHintsReply(t *testing.T) {

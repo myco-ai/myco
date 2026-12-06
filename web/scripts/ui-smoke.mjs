@@ -7346,6 +7346,30 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "conversation-stuck-resend");
     });
 
+    // A session that went back to waiting on its inbox without replying:
+    // the task was left open, not stuck. Said so in neutral words (it is no
+    // fault), with closing it as the first thing to do.
+    await step("单聊 · 做完了没关", async () => {
+      await fetch(`http://${HOST}:${mockPort()}/app/mock/left-open`, { method: "POST" });
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await page.waitForFunction(
+        () => (document.querySelector(".conv-detail .conv-head-state")?.textContent || "").includes("可能做完了，没关"),
+        null,
+        { timeout: 10_000 },
+      ).catch(async () => { throw new Error(`回到收件箱的会话，标题应说「可能做完了，没关」，实际「${await page.locator(".conv-detail .conv-head-state").innerText().catch(() => "")}」`); });
+      const note = page.locator(".conv-detail [data-testid=task-left-open]");
+      await note.waitFor({ timeout: 10_000 });
+      const text = compactText(await note.innerText());
+      if (!text.includes("回到收件箱") || !text.includes("大概做完了") || text.includes("卡住")) throw new Error(`没关的任务应说它回到收件箱、大概做完了，不说卡住，实际「${text}」`);
+      if (await page.locator(".conv-detail .conv-stuck:not(.is-left-open)").count()) throw new Error("回到收件箱的会话不该再显示「可能卡住」");
+      if (await note.locator(".dot.pending").count()) throw new Error("没关的任务用中性的点，不用琥珀色");
+      await note.scrollIntoViewIfNeeded();
+      await settle(page, 300);
+      await shot(page, size, scheme, "conversation-left-open");
+      await clickVisible(page, note.getByRole("button", { name: "标记完成" }));
+      await note.waitFor({ state: "detached", timeout: 10_000 });
+    });
+
     // An older task can be the stuck one after a newer task was stopped:
     // the newest message being closed must not hide it, and its own row has
     // the stop and resend. It also has no active_at, so updated_at decides.

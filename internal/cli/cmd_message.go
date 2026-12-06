@@ -659,9 +659,7 @@ or they are redelivered. Most agents use 'myco runner start' instead.`,
 					printMessage(w, &msgs[i])
 					fmt.Fprintln(w)
 				}
-				for _, t := range out.Open {
-					fmt.Fprintf(w, "still open: %s from %s (%s): %s\n", t.ID, t.From, t.Since.Local().Format("01-02 15:04"), t.Body)
-				}
+				printOpen(w, out.Open)
 				if out.Hint != "" {
 					fmt.Fprintln(w, out.Hint)
 				}
@@ -711,6 +709,14 @@ over 30 minutes old; follow it to report the newest rate_limit_event.`,
 			if e.p.Format == FormatText {
 				fmt.Fprintf(e.in.Stderr, "waiting up to %s (%s)\n", raw, label)
 			}
+			// Waiting is what a session does when it thinks it is done: a task
+			// it acked and never closed now looks stuck to whoever sent it.
+			// Said before the wait and again with its result.
+			open := openTasksOf(e.in.Ctx, c, nil)
+			if len(open) > 0 && e.p.Format == FormatText {
+				printOpen(e.in.Stderr, open)
+				fmt.Fprintln(e.in.Stderr, openHint(open))
+			}
 			msgs, err := c.WaitPending(e.in.Ctx, duration)
 			if err != nil {
 				if e.in.Ctx.Err() != nil {
@@ -720,16 +726,24 @@ over 30 minutes old; follow it to report the newest rate_limit_event.`,
 				return err
 			}
 			if len(msgs) == 0 {
-				return &Error{Code: "timeout", Message: "no messages arrived", Retryable: true, Exit: ExitTimeout, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath)}
+				return &Error{Code: "timeout", Message: "no messages arrived", Suggestion: openHint(openTasksOf(e.in.Ctx, c, nil)), Retryable: true, Exit: ExitTimeout, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath)}
 			}
 			if usage != nil {
 				usage.remember(cfg.Hub, cfg.Agent, msgs)
 			}
-			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxWaitHint(inboxTaskHint(msgs)), Timeout: raw, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath)}
+			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxWaitHint(inboxTaskHint(msgs)), Timeout: raw, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath),
+				Open: openTasksOf(e.in.Ctx, c, nil)}
+			if h := openHint(out.Open); h != "" {
+				out.Hint = strings.TrimSpace(out.Hint + " " + h)
+			}
 			return e.p.Print(out, func(w io.Writer) {
 				fmt.Fprintf(w, "%d message(s) waiting; run: myco inbox pull\n", len(msgs))
 				if taskHint := inboxTaskHint(msgs); taskHint != "" {
 					fmt.Fprintln(w, taskHint)
+				}
+				if len(out.Open) > 0 {
+					printOpen(w, out.Open)
+					fmt.Fprintln(w, openHint(out.Open))
 				}
 				fmt.Fprintln(w, waitAgainHint)
 			})
@@ -814,6 +828,13 @@ func answerHint(open []openTask, to string) string {
 	}
 	return fmt.Sprintf("note: %s gave you %s, still open. A send does not close a task, and its sender keeps seeing you at work: "+
 		"if this answers it, use myco message reply --id <task id> instead (myco message fail if you cannot do it).", to, strings.Join(ids, ", "))
+}
+
+// printOpen lists the tasks it left open, one a line.
+func printOpen(w io.Writer, open []openTask) {
+	for _, t := range open {
+		fmt.Fprintf(w, "still open: %s from %s (%s): %s\n", t.ID, t.From, t.Since.Local().Format("01-02 15:04"), t.Body)
+	}
 }
 
 // openHint asks the agent to close what it left open.

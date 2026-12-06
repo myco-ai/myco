@@ -156,6 +156,11 @@ func TestCLIAutoEnroll(t *testing.T) {
 func TestGatewayErrorsAreRetryable(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// (only the wait itself: what else the CLI asks may fail quietly)
+		if !strings.HasPrefix(r.URL.Path, "/v1/inbox/wait") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		calls++
 		if calls == 1 {
 			w.WriteHeader(http.StatusBadGateway)

@@ -3918,5 +3918,8 @@
   "Waiting for the upgrade to finish…": "업그레이드 완료 대기 중…",
   "Progress screenshots": "진행 스크린샷",
   "Put the screenshots away": "스크린샷 접기",
-  "Put away until a newer one arrives": "새 스크린샷이 올 때까지 접기"
+  "Put away until a newer one arrives": "새 스크린샷이 올 때까지 접기",
+  "Ask whether it is done: it replies with the result if so": "끝났는지 묻기: 끝났다면 결과를 답장합니다",
+  "It is back in its inbox waiting for messages (quiet for {0}): this is probably done, just not closed": "받은편지함으로 돌아와 새 메시지를 기다리고 있습니다({0} 동안 움직임 없음): 아마 끝났는데 닫지 않았을 뿐입니다",
+  "Probably done, not closed": "아마 완료됨, 닫히지 않음"
 }

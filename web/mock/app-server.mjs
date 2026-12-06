@@ -2776,6 +2776,25 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // /app/mock/left-open — a cloud session that worked on a task, said how it
+  // went 40 minutes ago, and went back to waiting on its inbox 20 minutes ago
+  // without replying: left open, not stuck.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "left-open" && parts.length === 3) {
+    if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const agent = "review-cloud";
+    const t = "th_left_open";
+    const task = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
+      body: "把设置页的改动审一遍，有问题直接指出来", created_at: iso(50 * 60), updated_at: iso(40 * 60) });
+    task.active_at = iso(40 * 60);
+    const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id,
+      body: "审完了，两处小问题已经在 PR 里评论了。", created_at: iso(40 * 60), updated_at: iso(40 * 60) });
+    hub.threads[t] = [task, said];
+    const a = hub.agents.find((x) => x.name === agent);
+    if (a) Object.assign(a, { inbox_wait: "open", inbox_wait_at: iso(20 * 60) });
+    return send(res, 200, { task: task.id });
+  }
+
   // /app/mock/progress-shot — a task to MCP Claude still at work, whose
   // progress carried a screenshot, then a later question and a long answer
   // that push the screenshot out of view (it floats over the chat's foot).
