@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -44,19 +45,32 @@ func DirWithin(dir, root, home string) bool {
 }
 
 // CleanSpawnDir checks a folder to allow: "~", "~/x" or an absolute path,
-// not the whole disk; a trailing slash is dropped.
+// not the whole disk or a path escaping home through "~". The returned
+// path is clean, so validation and the saved policy name the same folder.
 func CleanSpawnDir(dir string) (string, error) {
 	d := strings.TrimSpace(dir)
-	for len(d) > 1 && (strings.HasSuffix(d, "/") || strings.HasSuffix(d, `\`)) {
-		d = d[:len(d)-1]
+	if d == "" {
+		return "", errors.New("name a folder")
 	}
+	if d == "~" {
+		return d, nil
+	}
+	if strings.HasPrefix(d, "~/") || strings.HasPrefix(d, `~\`) {
+		rel := filepath.Clean(d[2:])
+		if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" {
+			return "", fmt.Errorf("%q escapes the home folder; name a folder inside it or a full path", d)
+		}
+		if rel == "." {
+			return "~", nil
+		}
+		return "~/" + filepath.ToSlash(rel), nil
+	}
+	d = filepath.Clean(d)
 	vol := filepath.VolumeName(d)
 	switch {
-	case d == "":
-		return "", errors.New("name a folder")
-	case d == "/" || (vol != "" && strings.Trim(d[len(vol):], `/\`) == ""):
+	case d == string(filepath.Separator) || (vol != "" && strings.Trim(d[len(vol):], `/\`) == ""):
 		return "", fmt.Errorf("%q is the whole disk; allow a folder in it", d)
-	case d == "~" || strings.HasPrefix(d, "~/") || strings.HasPrefix(d, `~\`) || filepath.IsAbs(d) || strings.HasPrefix(d, "/"):
+	case filepath.IsAbs(d) || strings.HasPrefix(d, string(filepath.Separator)):
 		return d, nil
 	}
 	return "", fmt.Errorf("%q: use ~/folder or a full path", d)
@@ -76,12 +90,18 @@ type SpawnDirsChange struct {
 // home folder) back, which is more, not less.
 var ErrLastDir = errors.New("cannot remove the last allowed folder: with none, all of the home folder is allowed")
 
+// Machine nodes for different workspaces share machine.yaml in one runner.
+// Keep their read-modify-write operations, and local callers, serialized.
+var spawnDirsMu sync.Mutex
+
 // SetSpawnDirs adds and removes folders in spawn.dirs of machine.yaml next
 // to defaultPath (adds first, so a swap works), keeping every other key as it is. A folder already inside
 // an allowed one is not added again; removing leaves at least one (none
 // would mean all of home). home expands "~". ErrNotJoined when there is no
 // machine.yaml.
 func SetSpawnDirs(defaultPath, home string, add, remove []string) (SpawnDirsChange, error) {
+	spawnDirsMu.Lock()
+	defer spawnDirsMu.Unlock()
 	var out SpawnDirsChange
 	path := MachinePath(defaultPath)
 	b, err := os.ReadFile(path)

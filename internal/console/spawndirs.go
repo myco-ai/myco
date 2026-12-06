@@ -131,7 +131,7 @@ func (b *Backend) postMachineDirs(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				if e, yes := client.AsError(err); yes {
 					switch {
-					case (e.Status == http.StatusNotFound && e.Code == "internal") || e.Status == http.StatusMethodNotAllowed:
+					case (e.Status == http.StatusNotFound && (e.Code == "internal" || (e.Code == "not_found" && strings.HasPrefix(e.Message, "no route for POST /v1/machines/")))) || e.Status == http.StatusMethodNotAllowed:
 						writeErr(w, &client.Error{Status: http.StatusConflict, Code: "hub_too_old", Message: "upgrade this workspace to allow folders from the App", Suggestion: "open Settings > Workspaces to upgrade"})
 						return
 					case strings.Contains(e.Message, `cannot spawn "dirs"`) || strings.Contains(e.Message, "does not support allowing folders"):

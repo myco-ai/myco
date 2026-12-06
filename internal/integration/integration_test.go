@@ -742,17 +742,41 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err == nil {
-		t.Fatal("non-owner admin allowed a folder")
+	wantDirsError := func(what string, err error, status int, code string) {
+		t.Helper()
+		if e, ok := client.AsError(err); !ok || e.Status != status || e.Code != code {
+			t.Fatalf("%s: want %d %s, got %v", what, status, code, err)
+		}
 	}
-	if _, err := h.client(leadCfg.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err == nil {
-		t.Fatal("agent allowed a folder")
+	_, err = h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
+	wantDirsError("non-owner admin allows folders", err, 403, "permission_denied")
+	if e, _ := client.AsError(err); !strings.Contains(e.Message, "only the owner of this computer") {
+		t.Fatalf("non-owner did not reach owner check: %v", err)
 	}
-	if _, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}, Remove: []string{"~"}}, 20*time.Second); err == nil {
-		t.Fatal("remote removal accepted")
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{extra}}, 20*time.Second)
+	wantDirsError("non-owner admin bypasses dedicated route", err, 403, "permission_denied")
+	if e, _ := client.AsError(err); !strings.Contains(e.Message, "only the owner of this computer") {
+		t.Fatalf("spawn did not reach owner check: %v", err)
 	}
-	if _, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{filepath.Join(extra, "missing")}}, 20*time.Second); err == nil {
-		t.Fatal("missing folder accepted")
+	// Agent tokens are rejected by the console middleware, before ownership
+	// is checked. The administrator cases above exercise isMachineOwner.
+	_, err = h.client(leadCfg.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
+	wantDirsError("agent uses console route", err, 403, "permission_denied")
+	if e, _ := client.AsError(err); !strings.Contains(e.Message, "admin token required") {
+		t.Fatalf("agent was not rejected by console authentication: %v", err)
+	}
+	for _, operation := range []string{api.DirsCLI, " dirs ", api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, app.ForkOperationCLI, app.RetireOperationCLI} {
+		_, err = h.client(opsPair.Token).HandOver(c, "box-rev", api.HandoverRequest{Machine: "box", CLI: operation, Dir: extra}, 20*time.Second, false)
+		wantDirsError("handover forwards "+operation, err, 400, "invalid_argument")
+	}
+	if hs, err := h.admin().Handovers(c, "box-rev"); err != nil || len(hs) != 0 {
+		t.Fatalf("rejected machine operation created a handover: %+v %v", hs, err)
+	}
+	_, err = h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}, Remove: []string{"~"}}, 20*time.Second)
+	wantDirsError("remote removal", err, 400, "invalid_argument")
+	for _, dir := range []string{filepath.Join(extra, "missing"), "/.", "/tmp/..", "~/..", "..", `C:\.`} {
+		_, err = h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{dir}}, 20*time.Second)
+		wantDirsError("unsafe or missing folder "+dir, err, 409, "invalid_state")
 	}
 	dirs, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
 	if err != nil || dirs.Dirs == nil || len(dirs.Dirs.Dirs) != 2 || !dirs.Dirs.Changed {
@@ -779,9 +803,8 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if code, m, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 12}); code != 200 || m["limit"] != float64(12) || m["source"] != "setting" {
 		t.Fatalf("app sets it: %d %s", code, raw)
 	}
-	if _, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err == nil {
-		t.Fatal("former owner allowed a folder after ownership transfer")
-	}
+	_, err = h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
+	wantDirsError("former owner after transfer", err, 403, "permission_denied")
 	if d, err := h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err != nil || d.Dirs == nil || d.Dirs.Changed {
 		t.Fatalf("new owner repeat allow: %v %+v", err, d)
 	}

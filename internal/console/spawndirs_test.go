@@ -18,8 +18,7 @@ import (
 )
 
 // The folders agents may start in are the computer's own: the App changes
-// them on this computer, or on one it reaches over SSH or WSL (running
-// myco machine dirs there); for any other it gives the command.
+// them here, over SSH/WSL, or through the computer's machine node.
 func TestMachineDirsHereRemoteAndElsewhere(t *testing.T) {
 	r := newRig(t)
 	home := t.TempDir()
@@ -82,6 +81,7 @@ func TestMachineDirsOverNodeAndCompatibility(t *testing.T) {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	status := 200
 	message := ""
+	errorCode := "permission_denied"
 	calls := 0
 	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if q.URL.Path != "/v1/machines/far/dirs" {
@@ -98,11 +98,7 @@ func TestMachineDirsOverNodeAndCompatibility(t *testing.T) {
 		}
 		if status != 200 {
 			w.WriteHeader(status)
-			if status == 404 {
-				w.Write([]byte("404 page not found"))
-			} else {
-				json.NewEncoder(w).Encode(map[string]string{"error": "permission_denied", "message": message})
-			}
+			json.NewEncoder(w).Encode(map[string]string{"error": errorCode, "message": message})
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"cli": "dirs", "dirs": map[string]any{"dirs": []string{"~/code", "~/extra"}, "changed": true}})
@@ -118,16 +114,18 @@ func TestMachineDirsOverNodeAndCompatibility(t *testing.T) {
 		t.Fatalf("node: %d %v calls=%d", code, got, calls)
 	}
 	for _, tc := range []struct {
-		status        int
-		message, code string
+		status, wantStatus       int
+		errorCode, message, code string
 	}{
-		{403, "only the owner of this computer may allow folders", "permission_denied"},
-		{403, `cannot spawn "dirs" (allowed: claude, codex)`, "too_old"},
-		{404, "", "hub_too_old"},
+		{403, 403, "permission_denied", "only the owner of this computer may allow folders", "permission_denied"},
+		{403, 409, "permission_denied", `cannot spawn "dirs" (allowed: claude, codex)`, "too_old"},
+		// An old Hub's catch-all sends JSON, rather than a plain 404.
+		{404, 409, "not_found", "no route for POST /v1/machines/far/dirs", "hub_too_old"},
+		{404, 404, "not_found", "machine far not found", "not_found"},
 	} {
-		status, message = tc.status, tc.message
+		status, errorCode, message = tc.status, tc.errorCode, tc.message
 		code, got, _ = r.do("POST", path, map[string]any{"add": []string{"~/extra"}})
-		if got["error"] != tc.code || strings.Contains(fmt.Sprint(got["suggestion"]), "machine dirs") {
+		if code != tc.wantStatus || got["error"] != tc.code || strings.Contains(fmt.Sprint(got["suggestion"]), "machine dirs") {
 			t.Fatalf("compat %d: %d %v", status, code, got)
 		}
 	}

@@ -601,13 +601,14 @@ func TestOwnerAllowsOnlyExistingFolders(t *testing.T) {
 		add  []string
 	}{
 		{"lead", []string{"~/code/app"}}, {AdminSender, nil}, {AdminSender, []string{"~/missing"}}, {AdminSender, []string{"~/code/app", "~/missing"}}, {AdminSender, []string{"/"}},
+		{AdminSender, []string{"/."}}, {AdminSender, []string{"/tmp/.."}}, {AdminSender, []string{"~/.."}}, {AdminSender, []string{".."}}, {AdminSender, []string{`C:\.`}},
 	} {
 		res := r.run(t, tc.from, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: tc.add})
 		if res.Error == "" || calls != 0 || (tc.from != AdminSender && !res.Denied) {
 			t.Fatalf("invalid request changed scope: %+v", res)
 		}
 	}
-	res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{"~/code/app"}})
+	res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{"~/code/./app"}})
 	if res.Dirs == nil || calls != 1 || len(res.Dirs.Dirs) != 2 || res.Dirs.Dirs[0] != filepath.Join(r.home, "original") || res.Dirs.Dirs[1] != "~/code/app" {
 		t.Fatalf("only add: %+v", res)
 	}
