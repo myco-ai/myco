@@ -857,16 +857,16 @@ export const appApi = {
  update: () => request<AppUpdate>("GET", "app/update"),
   /** Downloads and installs the latest app, then the app reopens itself. */
   installUpdate: () => request<{ installed: string; relaunching: boolean }>("POST", "app/update"),
-  hubs: () => request<Hub[]>("GET", "app/hubs"),
+  hubs: (signal?: AbortSignal) => request<Hub[]>("GET", "app/hubs", undefined, signal),
   addHub: (input: NewHub) => request<Hub>("POST", "app/hubs", input),
   /** Adds a hub from the App link printed by the hub installer. */
   addHubByLink: (input: NewHubLink) => request<Hub>("POST", "app/hubs", input),
   /** A console link the App was opened with, consumed once. */
-  pendingLink: () => request<PendingLink>("GET", "app/pending-link"),
+  pendingLink: (signal?: AbortSignal) => request<PendingLink>("GET", "app/pending-link", undefined, signal),
   removeHub: (id: string) => request<void>("DELETE", `app/hubs/${enc(id)}`),
-  overview: async () => {
+  overview: async (signal?: AbortSignal) => {
     const asked = Date.now();
-    const ov = await request<AppOverview>("GET", "app/overview");
+    const ov = await request<AppOverview>("GET", "app/overview", undefined, signal);
     // (listed by an overview asked for after its removal: added back)
     for (const h of ov.hubs || []) if ((removedHubs.get(h.id) ?? Infinity) < asked) removedHubs.delete(h.id);
     return ov;
@@ -980,7 +980,7 @@ export const appApi = {
   setRunSettings: (hubId: string, name: string, input: { model?: string; effort?: string; access?: RuntimeAccess | ""; mcp_tools?: boolean; provider?: string; models_refresh?: string }) =>
     request<Agent>("PUT", `app/hubs/${enc(hubId)}/agents/${enc(name)}/run-settings`, input),
   // Projects
-  projects: (hubId: string) => request<{ projects: Project[] }>("GET", `app/hubs/${enc(hubId)}/projects`),
+  projects: (hubId: string, signal?: AbortSignal) => request<{ projects: Project[] }>("GET", `app/hubs/${enc(hubId)}/projects`, undefined, signal),
   project: (hubId: string, name: string, bodies = false) =>
     request<Project>("GET", `app/hubs/${enc(hubId)}/projects/${enc(name)}${bodies ? "?docs=body" : ""}`),
   projectStorage: (hubId: string, name: string) => request<import("@/api").ProjectStorage>("GET", `app/hubs/${enc(hubId)}/projects/${enc(name)}/storage`),
@@ -1157,7 +1157,7 @@ export const appApi = {
     return request<{ entries: AuditEntry[] }>("GET", `app/hubs/${enc(hubId)}/audit${qs ? `?${qs}` : ""}`);
   },
 
-  local: () => request<LocalState>("GET", "app/local"),
+  local: (signal?: AbortSignal) => request<LocalState>("GET", "app/local", undefined, signal),
   /** An agent's chat-app bots (Feishu/Lark, Slack) this computer runs. */
   imBridges: (hubId: string, agent: string) => request<{ bridges: IMBridge[]; slack_create_url: string }>("GET", `app/im?hub_id=${enc(hubId)}&agent=${enc(agent)}`),
   /** A Feishu QR code to scan: makes the bot and connects it. */

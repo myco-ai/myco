@@ -1,3 +1,4 @@
+import { refreshLane } from "./refresh-lane";
 import { localPreferences, PREFERENCES_CHANGED, PREFERENCES_ERROR, preferencesProblem, flushPreferences } from "@/lib/localPreferences";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MessageSquare, AlertCircle, ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, MoreHorizontal, Pin, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
@@ -75,10 +76,11 @@ const SIDEBAR_KEY = "myco-app-sidebar";
 
 // One request at a time: React StrictMode mounts the window twice in dev and
 // the backend hands a pending link out only once.
+const pendingRead = refreshLane();
 let pendingInFlight: Promise<string> | null = null;
 function readPendingLink(): Promise<string> {
   if (pendingInFlight) return pendingInFlight;
-  const p = appApi.pendingLink()
+  const p = pendingRead((signal) => appApi.pendingLink(signal))
     .then((r) => r?.link || "")
     .catch(() => "")
     .finally(() => { if (pendingInFlight === p) pendingInFlight = null; });
@@ -345,7 +347,11 @@ export default function AppMode({ initialHubs, initialInfo }: {
     return () => { cancelled = true; };
   }, []);
 
-  const refreshing = useRef(false);
+  const overviewRead = useRef(refreshLane()).current;
+  const hubsRead = useRef(refreshLane()).current;
+  const localRead = useRef(refreshLane()).current;
+  const projectsRead = useRef(new Map<string, ReturnType<typeof refreshLane>>()).current;
+  const hubVersions = useRef(new Map<string, string | undefined>());
   // Removing a workspace invalidates reads begun while it still existed.
   const workspaceRevision = useRef(0);
   // Projects of the workspaces that answer are fetched again; a workspace that
@@ -359,7 +365,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
     const began = Date.now();
     const revision = workspaceRevision.current;
     const lists = await Promise.all(okIds.map((id) =>
-      appApi.projects(id).then((r) => r.projects.map((p) => ({ hubId: id, p }))).catch(() => null)));
+      (projectsRead.get(id) || (projectsRead.set(id, refreshLane()), projectsRead.get(id)!))((signal) => appApi.projects(id, signal), revision).then((r) => r.projects.map((p) => ({ hubId: id, p }))).catch(() => null)));
     setProjects((prev) => {
       if (revision !== workspaceRevision.current) return prev;
       const keep = (id: string) => (prev || []).filter((x) => x.hubId === id);
@@ -373,43 +379,37 @@ export default function AppMode({ initialHubs, initialInfo }: {
       return remember("projects", next);
     });
   }, []);
-  // Asked for while one runs (after a save, say): once more when it ends,
-  // since the one running may have read the hub before the change.
-  const refreshAgain = useRef(false);
+  // Each source commits independently. Only an overview failure marks status
+  // unreachable; local discovery, links and project reads keep their last values.
   const refresh = useCallback(async (): Promise<void> => {
-    if (refreshing.current) { refreshAgain.current = true; return; }
-    refreshing.current = true;
-    refreshAgain.current = false;
     const revision = workspaceRevision.current;
-    try {
-      const [h, o, pending, l] = await Promise.all([appApi.hubs(), appApi.overview(), readPendingLink(),
-        appApi.local().catch(() => null)]);
-      if (revision !== workspaceRevision.current) return;
+    const current = () => revision === workspaceRevision.current;
+    void hubsRead((signal) => appApi.hubs(signal), revision).then((h) => {
+      if (!current()) return;
+      hubVersions.current = new Map(h.map((x) => [x.id, x.hub_version]));
       setHubs(h);
-      if (l) setLocal(l);
-      // The overview says what is on each hub; the hub list says which
-      // version it is. The conversation needs both (what the hub can do).
-      const versionOf = new Map(h.map((x) => [x.id, x.hub_version]));
-      const withVersions = { ...o, hubs: o.hubs.map((x) => ({ ...x, hub_version: versionOf.get(x.id) ?? x.hub_version })) };
+      setOv((o) => o && { ...o, hubs: o.hubs.map((x) => ({ ...x, hub_version: hubVersions.current.get(x.id) ?? x.hub_version })) });
+    }).catch(() => { /* keep the last hub list */ });
+    void localRead((signal) => appApi.local(signal), revision).then((l) => {
+      if (current()) { setLocal(l); setLocalTick((t) => t + 1); }
+    }).catch(() => { /* keep the last local discovery */ });
+    void readPendingLink().then((pending) => {
+      if (current() && pending) { setConnectPrefill(pending); setConnectOpen(true); }
+    });
+    try {
+      const o = await overviewRead((signal) => appApi.overview(signal), revision);
+      if (!current()) return;
+      const withVersions = { ...o, hubs: o.hubs.map((x) => ({ ...x, hub_version: hubVersions.current.get(x.id) ?? x.hub_version })) };
       setOv(remember("overview", seenNow(keepOffline(withVersions, recall<AppOverview>("overview")), Date.now())));
-      await loadProjects(o.hubs.filter((x) => x.ok).map((x) => x.id), o.hubs.map((x) => x.id));
+      void loadProjects(o.hubs.filter((x) => x.ok).map((x) => x.id), o.hubs.map((x) => x.id));
       setError(null);
       setNow(Date.now());
-      setLocalTick((t) => t + 1);
-      if (pending) {
-        setConnectPrefill(pending);
-        setConnectOpen(true);
-      }
     } catch (e) {
+      if (!current()) return;
       setError(e);
-      // Nothing came back (this computer's network, say): what shows is
-      // marked as old, as for a workspace that cannot be reached.
       setOv((o) => (o ? unreached(o, e) : o));
-    } finally {
-      refreshing.current = false;
-      if (refreshAgain.current) void refresh();
     }
-  }, [loadProjects]);
+  }, [loadProjects, overviewRead, hubsRead, localRead]);
   // A project changed from anywhere in this App (appApi announces it):
   // shown at once, its workspace's projects read again behind.
   useEffect(() => {
