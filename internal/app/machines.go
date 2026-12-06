@@ -20,6 +20,9 @@ const AdminSender domain.AgentName = "@admin"
 // MachineService tracks the machines agents run on, from what their
 // runners report, and starts sessions on them for administrators.
 type MachineService struct {
+	// Reports, renames and owner transfers all read then save a machine.
+	// Serialize them so a stale runtime report cannot undo a control change.
+	machineMu      sync.Mutex
 	runtimeMu      sync.Mutex
 	healthProjects domain.ProjectRepository
 	machines       domain.MachineRepository
@@ -187,6 +190,8 @@ func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.M
 	if a.InCloud() {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "cloud sessions are not on a machine")
 	}
+	s.machineMu.Lock()
+	defer s.machineMu.Unlock()
 	now := s.clock.Now()
 	m, err := s.machines.GetByFingerprint(ctx, r.Fingerprint)
 	switch {
@@ -472,6 +477,8 @@ func (s *MachineService) Rename(ctx context.Context, id, name string) (*domain.M
 		return nil, domain.Errf(domain.CodeInvalidState, "this machine's myco is too old to be identified").
 			WithSuggestion("upgrade myco on it (myco upgrade) and restart its runner; it then shows up as a real machine")
 	}
+	s.machineMu.Lock()
+	defer s.machineMu.Unlock()
 	m, err := s.machines.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -563,6 +570,8 @@ func (s *MachineService) Get(ctx context.Context, id string) (*domain.Machine, e
 
 // SetOwner gives a machine to a member.
 func (s *MachineService) SetOwner(ctx context.Context, id, memberID string) (*domain.Machine, error) {
+	s.machineMu.Lock()
+	defer s.machineMu.Unlock()
 	m, err := s.machines.Get(ctx, id)
 	if err != nil {
 		return nil, err
