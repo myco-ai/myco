@@ -820,8 +820,8 @@ struct ConversationBody: View {
 
     /// A call starts full screen over its chat (as in ChatGPT); minimized,
     /// it is the bar above the input.
-    private var showingCallFull: Binding<Bool> {
-        Binding(
+    private var showingCallFull: SwiftUI.Binding<Bool> {
+        SwiftUI.Binding(
             get: { call != nil && app.callFull },
             set: { if !$0 { app.callFull = false } })
     }
