@@ -4,21 +4,32 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.11
+## v0.24.12
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- CLI: ` Answer tasks with reply: skill rule and a send-time hint ` (140e2f4c)
-- App: ` Working line: say when a session is back in its inbox with the task open ` (872af9ce)
-- App: ` Sidebar: busy first means the green ones first ` (e9d2a365)
+- App: ` Wakeups: theme hover card, times in the App's language, Markdown prompt editor ` (e3474376)
+- Android: ` Refine Android creation recovery and native validation ` (6f9dc5f8)
+- Android: ` Create Android conversations and projects with durable partial-result recovery ` (ec1b6b19)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 命令行：` Answer tasks with reply: skill rule and a send-time hint ` (140e2f4c)
-- 桌面应用：` Working line: say when a session is back in its inbox with the task open ` (872af9ce)
-- 桌面应用：` Sidebar: busy first means the green ones first ` (e9d2a365)
+- 桌面应用：` Wakeups: theme hover card, times in the App's language, Markdown prompt editor ` (e3474376)
+- 安卓客户端：` Refine Android creation recovery and native validation ` (6f9dc5f8)
+- 安卓客户端：` Create Android conversations and projects with durable partial-result recovery ` (ec1b6b19)
 
-https://github.com/myco-ai/myco/compare/e55980ae59f21e886be60ac5cb887e761b0d080e...140e2f4c2d2e6c56cd90eb77e7005174cd2dbc94
+https://github.com/myco-ai/myco/compare/140e2f4c2d2e6c56cd90eb77e7005174cd2dbc94...d902816c70a1526a16cc7e1ef8fb0a72845f77f7
+
+## v0.24.11
+
+
+- App: for an open task in a session that reads its own inbox, the working line can show whether the session is back waiting for messages or has left the inbox without reporting progress, when the Hub provides that state.
+- App: “Busy first” orders unpinned conversations by their displayed status: working, needing your decision, possibly stuck, left open, idle, then offline.
+
+**中文**
+
+- 桌面应用：对于自行读取收件箱的会话中尚未关闭的任务，若 Hub 提供相应状态，聊天底部可显示它已回到收件箱等待消息，或离开收件箱后尚未报告进展。
+- 桌面应用：“在忙的在前”按未置顶会话显示的状态排序：正在处理、等你决定、可能卡住、任务未收尾、空闲，最后是不在线。
 
 ## v0.24.10
 
