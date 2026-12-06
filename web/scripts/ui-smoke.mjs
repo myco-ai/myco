@@ -3813,8 +3813,8 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, cli);
         await clickVisible(page, draft.getByRole("menuitemradio", { name: /Codex/ }));
       }
-      // Hold only the registration read. Spawn, message send, and trace all
-      // go to the mock Hub, so the first trace must also work in the draft.
+      // Keep the overview stale. The accepted conversation must show its
+      // first trace even before background registration catches up.
       const overview = "**/app/overview**";
       const beforeSpawn = await (await fetch(`http://${HOST}:${mockPort()}/app/overview`)).json();
       const holdRegistration = async (route) => route.fulfill({ json: beforeSpawn });
@@ -3824,7 +3824,7 @@ async function runMatrix(browser, size, scheme) {
         const input = draft.locator(".conv-compose-input");
         await input.fill("启动阶段演示");
         await input.press("Enter");
-        await draft.getByTestId("run-startup").getByText("正在打开会话…", { exact: true }).waitFor({ timeout: 20_000 });
+        await phase.getByText("正在打开会话…", { exact: true }).waitFor({ timeout: 20_000 });
         await shot(page, size, scheme, "startup-phase-zh");
       } finally {
         await page.unroute(overview, holdRegistration);
