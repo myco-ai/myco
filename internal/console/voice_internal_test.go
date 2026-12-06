@@ -782,3 +782,27 @@ func TestVoiceCallGoingOnWithALineChangesItInPlace(t *testing.T) {
 		t.Fatalf("the model should hear the whole line once: %q", said)
 	}
 }
+
+// The same line heard again right after (the recognizer's next segment
+// starting with it) is not a second line and does not cut the answer off.
+func TestVoiceCallSameLineAgainIsNotANewLine(t *testing.T) {
+	m := &scriptModel{replies: []chatMsg{{Role: "assistant", Content: "稍等，我去看一下 S2 的目标，看完告诉你。"}}, slow: 15 * time.Millisecond}
+	v, c, a := newTestCall(t, m, &fakeHub{})
+	c.Heard("你看一下S二的目标呢", true)
+	waitFor(t, "it starts answering", func() bool { return has(v, vAssistant, "稍等") })
+	c.Heard("你看一下S二的目标呢", false)
+	c.Heard("你看一下 S二的目标呢？", true)
+	waitFor(t, "the whole answer", func() bool { return has(v, vAssistant, "看完告诉你") })
+	n := 0
+	for _, e := range lines(v) {
+		if e.Kind == vUser || e.Kind == vHearing {
+			n++
+		}
+	}
+	a.mu.Lock()
+	flushes := a.flushes
+	a.mu.Unlock()
+	if n != 1 || flushes != 0 {
+		t.Fatalf("want one line and no cut, got %d lines, %d cuts: %+v", n, flushes, lines(v))
+	}
+}

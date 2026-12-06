@@ -10848,6 +10848,13 @@ async function runMatrix(browser, size, scheme) {
       await full.locator(".vc-line.is-them", { hasText: "我在，有什么要我做的" }).waitFor({ timeout: 5_000 });
       const empties = await full.locator(".vc-line").evaluateAll((ls) => ls.filter((l) => !/[^\s.…。]/.test(l.lastElementChild?.textContent || "")).length);
       if (empties) throw new Error(`语音里不该有只写着「…」的空行，有 ${empties} 行`);
+      // The line being said now is the big one under the matrix; the ones
+      // before it are under it, newest first.
+      await full.locator(".vc-full-now .vc-line.is-them", { hasText: "核对完我告诉你" }).waitFor({ timeout: 5_000 });
+      const before = await full.locator(".vc-full-lines .vc-full-col > *").evaluateAll((els) => els.map((e) => e.textContent || ""));
+      if (!before[0]?.includes("开始做") || !before[before.length - 1]?.includes("我在，有什么要我做的")) throw new Error(`之前的话应在下面、最新的在上，实际：${before.join(" / ")}`);
+      const sizes = await full.evaluate((el) => [".vc-full-now .vc-line", ".vc-full-lines .vc-line"].map((q) => parseFloat(getComputedStyle(el.querySelector(q)).fontSize)));
+      if (!(sizes[0] > sizes[1] + 4)) throw new Error(`正在说的这句应明显更大，实际 ${sizes.join(" / ")}px`);
       // A line cut off shows all its words, its "…" on the same line.
       const cut = full.locator(".vc-line.is-cut", { hasText: "我在，有什么要我做的" });
       if (((await cut.boundingBox())?.height || 99) > 30) throw new Error("被打断那句的「…」应跟在句末，不该另起一行");

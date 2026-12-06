@@ -261,7 +261,9 @@ func (c *voiceCall) heard(text string, final bool) {
 	if muted || text == "" {
 		return
 	}
-	if c.hasActivity && !c.userSpeaking && c.partial == "" && final && time.Since(c.committedAt) < 2*time.Second && normalizeSpeech(text) == normalizeSpeech(c.committed) {
+	// The line just taken as said, heard again (the recognizer starting its
+	// next segment with it): not a new line, and not cutting in.
+	if c.partial == "" && c.committedID != 0 && time.Since(c.committedAt) < reviseWithin && normalizeSpeech(text) == normalizeSpeech(c.committed) {
 		return
 	}
 	if c.cuePlaying && (!c.hasActivity || c.userSpeaking) {
@@ -306,7 +308,7 @@ func (c *voiceCall) heard(text string, final bool) {
 
 // reviseWithin: how soon after a line is taken as said the recognizer may
 // still be going on with it.
-const reviseWithin = 4 * time.Second
+const reviseWithin = 6 * time.Second
 
 // continues says whether now is was going on: the same words and more.
 func continues(now, was string) bool {

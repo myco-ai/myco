@@ -224,6 +224,22 @@ function useStickToEnd(dep: unknown) {
     const el = ref.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [dep]);
+  // A line typing itself out grows without a new render of the list; the
+  // list itself changes when the call goes full screen or back.
+  const watched = useRef<{ el: HTMLElement; mo: MutationObserver } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (watched.current?.el === el) return;
+    watched.current?.mo.disconnect();
+    watched.current = null;
+    if (!el || typeof MutationObserver === "undefined") return;
+    const mo = new MutationObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    watched.current = { el, mo };
+    stick.current = true;
+    el.scrollTop = el.scrollHeight;
+  });
+  useEffect(() => () => watched.current?.mo.disconnect(), []);
   const onScroll = () => {
     const el = ref.current;
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -248,10 +264,17 @@ export function VoiceBar({ agent }: { agent?: Agent }) {
   }, []);
   useLayoutEffect(() => { setHost(anchor.current?.closest<HTMLElement>(".conv-detail") || null); }, [c, full]);
   const talk = talkOf(l.lines);
-  const list = useStickToEnd(talk.length + (talk[talk.length - 1]?.text.length || 0) + (full ? 0.5 : 0));
+  // Full screen, the line being said now is the big one under the matrix;
+  // the ones before it go under it, newest first.
+  const nowLine = [...talk].reverse().find((x) => x.kind === "user" || x.kind === "assistant" || x.kind === "hearing");
+  const before = talk.filter((x) => x !== nowLine).reverse();
+  const tick = talk.length + (talk[talk.length - 1]?.text.length || 0) + (full ? 0.5 : 0);
+  const list = useStickToEnd(tick);
+  const now = useStickToEnd(`${nowLine?.id}:${nowLine?.text.length}:${full}`);
   if (!c) return null;
   const toggleHeard = (id: number) => setHeardAsIs((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const lines = <Talk talk={talk} l={l} c={c} agent={agent} heardAsIs={heardAsIs} toggleHeard={toggleHeard} />;
+  const talkProps = { l, c, agent, heardAsIs, toggleHeard, newest: [...talk].reverse().find((x) => x.kind === "assistant") };
+  const lines = <Talk talk={talk} {...talkProps} />;
   const readout = (
     <>
       <span className={cn("vc-led", `is-${matrixState(l)}`)} aria-hidden />
@@ -279,8 +302,13 @@ export function VoiceBar({ agent }: { agent?: Agent }) {
           <VoiceMatrix state={matrixState(l)} on={l.on} cols={31} rows={19} pitch={12} fade className="vc-matrix vc-full-matrix" />
           <div className="vc-full-readout">{readout}</div>
         </div>
-        <div className="vc-full-lines" ref={list.ref} onScroll={list.onScroll}>
-          <div className="vc-full-col">{lines}</div>
+        <div className="vc-full-now" ref={now.ref} onScroll={now.onScroll} aria-live="polite">
+          <div className="vc-full-col">
+            {nowLine ? <Talk talk={[nowLine]} {...talkProps} /> : <Talk talk={[]} {...talkProps} />}
+          </div>
+        </div>
+        <div className="vc-full-lines">
+          <div className="vc-full-col">{before.length > 0 && <Talk talk={before} {...talkProps} quiet />}</div>
         </div>
         <div className="vc-full-controls">
           <CallButtons l={l} big />
@@ -310,14 +338,15 @@ export function VoiceBar({ agent }: { agent?: Agent }) {
   );
 }
 
-/** The talk so far: what you said, what it said, what it did. */
-function Talk({ talk, l, c, agent, heardAsIs, toggleHeard }: {
+/** The talk so far: what you said, what it said, what it did (`quiet`:
+ *  the lines before the one being said, without the hint and errors). */
+function Talk({ talk, l, c, agent, heardAsIs, toggleHeard, newest, quiet }: {
   talk: VoiceLine[]; l: Live; c: VoiceCall; agent?: Agent; heardAsIs: Set<number>; toggleHeard: (id: number) => void;
+  newest?: VoiceLine; quiet?: boolean;
 }) {
-  const newest = [...talk].reverse().find((x) => x.kind === "assistant");
   return (
     <>
-      {talk.length === 0 && !l.error && (
+      {talk.length === 0 && !l.error && !quiet && (
         <p className="vc-hint">{L(`说吧，比如「把登录那个 bug 修了」「做到哪了」。它说话时你随时可以打断。切到别的页面也不会挂断。`,
           "Go ahead, e.g. “fix the login bug” or “how far along is it?”. Cut in any time. Going to another page does not hang up.")}</p>
       )}
@@ -346,8 +375,8 @@ function Talk({ talk, l, c, agent, heardAsIs, toggleHeard }: {
           )}</span>
         </div>
       ))}
-      <ErrorText error={l.error} />
-      {l.needsSetup && (
+      {!quiet && <ErrorText error={l.error} />}
+      {!quiet && l.needsSetup && (
         <button type="button" className="app-btn" onClick={openVoiceSettings}>{L("去填写语音设置", "Open voice settings")}</button>
       )}
     </>
