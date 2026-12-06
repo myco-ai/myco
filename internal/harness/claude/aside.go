@@ -47,7 +47,12 @@ func (c *claude) CheckAside(ctx context.Context, req harness.Request) error {
 			return harness.ErrForkUnsupported
 		}
 	}
-	out, e := harness.Exec(ctx, harness.Process{Binary: c.opts.Binary, Args: []string{"--help"}, Env: req.Env, UnsetEnv: inheritedSessionEnv(os.Environ()), MaxOutput: 256 << 10})
+	probeHome, e := os.MkdirTemp("", "myco-aside-capability-")
+	if e != nil {
+		return e
+	}
+	defer os.RemoveAll(probeHome)
+	out, e := harness.Exec(ctx, harness.Process{Binary: c.opts.Binary, Args: []string{"--help"}, Env: harness.AsideProbeEnvironment(probeHome), CleanEnv: true, MaxOutput: 256 << 10})
 	if e != nil {
 		return harness.ErrForkUnsupported
 	}

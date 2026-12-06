@@ -36,16 +36,17 @@ func (c *codex) CheckAside(ctx context.Context, req harness.Request) error {
 	if _, ok := c.nativeVersions.Load(key); ok {
 		return nil
 	}
-	version, e := harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"--version"}, MaxOutput: 4096})
-	if e != nil || !certifiedNativeVersion(runtime.GOOS, []byte(version.Stdout)) {
-		return harness.ErrForkUnsupported
-	}
 	dir, e := os.MkdirTemp("", "myco-aside-schema-")
 	if e != nil {
 		return e
 	}
 	defer os.RemoveAll(dir)
-	_, e = harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"app-server", "generate-json-schema", "--out", dir}, Env: harness.AsideEnvironment(req.Env), MaxOutput: 32 << 10})
+	probeEnv := harness.AsideProbeEnvironment(dir)
+	version, e := harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"--version"}, Env: probeEnv, CleanEnv: true, MaxOutput: 4096})
+	if e != nil || !certifiedNativeVersion(runtime.GOOS, []byte(version.Stdout)) {
+		return harness.ErrForkUnsupported
+	}
+	_, e = harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"app-server", "generate-json-schema", "--out", dir}, Env: probeEnv, CleanEnv: true, MaxOutput: 32 << 10})
 	if e != nil {
 		return harness.ErrForkUnsupported
 	}

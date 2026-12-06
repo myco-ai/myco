@@ -161,14 +161,15 @@ type Runner struct {
 	// tasks are the tasks this runner has accepted and not finished; steers
 	// for them are routed here. pendingSteers hold steers for tasks that
 	// were still queued when the steer arrived.
-	tasks          map[string]*activeTask
-	pendingSteers  map[string][]api.Message
-	stopEvery      time.Duration // stopCheckEvery; shorter in tests
-	finishRetryMin time.Duration // first retry after a post-run Hub failure; shorter in tests
-	finishTimeout  time.Duration // total time to deliver a run's result
-	idleCheck      time.Duration // how often a run's last activity is checked
-	asideBases     map[string]harness.Request
-	commandPoll    time.Duration // bounded command watch polling; shorter in tests
+	tasks            map[string]*activeTask
+	pendingSteers    map[string][]api.Message
+	stopEvery        time.Duration // stopCheckEvery; shorter in tests
+	finishRetryMin   time.Duration // first retry after a post-run Hub failure; shorter in tests
+	finishTimeout    time.Duration // total time to deliver a run's result
+	idleCheck        time.Duration // how often a run's last activity is checked
+	asideBases       map[string]harness.Request
+	asideUnsupported bool
+	commandPoll      time.Duration // bounded command watch polling; shorter in tests
 }
 
 // activeTask is a task between ack and completion in this runner.

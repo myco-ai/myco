@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -90,9 +91,9 @@ func (r *Runner) runAsides(ctx context.Context) {
 	for ctx.Err() == nil {
 		probe, cancel := context.WithTimeout(ctx, 10*time.Second)
 		health, e := hub.Health(probe)
-		if e == nil && health.Aside {
-			e = h.CheckAside(probe, r.asideRequest(""))
-		} else if e == nil {
+		// Startup is metadata-only: never launch a CLI or load provider env.
+		// RunAside verifies the installed CLI only for a real private question.
+		if e == nil && !health.Aside {
 			e = context.Canceled
 		}
 		cancel()
@@ -114,6 +115,12 @@ func (r *Runner) runAsides(ctx context.Context) {
 			}
 			for _, item := range items {
 				r.handleAside(ctx, hub, h, item)
+				r.mu.Lock()
+				disabled := r.asideUnsupported
+				r.mu.Unlock()
+				if disabled {
+					return
+				}
 			}
 		}
 	}
@@ -210,6 +217,14 @@ func (r *Runner) handleAside(ctx context.Context, hub asideHub, h harness.AsideR
 	defer r.postUsage(ctx, usage)
 	res, e := h.RunAside(run, req)
 	if e != nil {
+		if run.Err() == nil && errors.Is(e, harness.ErrForkUnsupported) {
+			r.mu.Lock()
+			r.asideUnsupported = true
+			r.mu.Unlock()
+			if r.opts.OnAsideSupport != nil {
+				r.opts.OnAsideSupport(false)
+			}
+		}
 		if run.Err() != nil {
 			out.Error = "timeout"
 		}

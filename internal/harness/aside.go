@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"os"
 	"strings"
 )
 
@@ -24,6 +25,18 @@ func AsideEnvironment(env []string) []string {
 			continue
 		}
 		out = append(out, kv)
+	}
+	return out
+}
+
+// AsideProbeEnvironment is deliberately unrelated to a run's provider/profile.
+// Capability commands have no reason to receive keys, task IDs or user config.
+func AsideProbeEnvironment(home string) []string {
+	out := []string{"HOME=" + home, "USERPROFILE=" + home, "CODEX_HOME=" + home, "CLAUDE_CONFIG_DIR=" + home}
+	for _, k := range []string{"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "LANG", "LC_ALL"} {
+		if v := os.Getenv(k); v != "" {
+			out = append(out, k+"="+v)
+		}
 	}
 	return out
 }

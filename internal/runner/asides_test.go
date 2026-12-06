@@ -151,3 +151,39 @@ func TestAsideHangupCancelsFork(t *testing.T) {
 		t.Fatal("hangup did not cancel")
 	}
 }
+
+type startupAsideHarness struct {
+	asideFakeHarness
+	checked *bool
+}
+
+func (h startupAsideHarness) CheckAside(context.Context, harness.Request) error {
+	*h.checked = true
+	return nil
+}
+
+type startupAsideHub struct {
+	*asideFakeHub
+	cancel context.CancelFunc
+}
+
+func (h startupAsideHub) PullAsides(context.Context, string, time.Duration) ([]api.Aside, error) {
+	h.cancel()
+	return nil, context.Canceled
+}
+func TestAsideStartupNeverRunsCLIProbe(t *testing.T) {
+	checked := false
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hub := startupAsideHub{asideFakeHub: &asideFakeHub{fakeHub: newFakeHub()}, cancel: cancel}
+	providerRead := false
+	h := startupAsideHarness{checked: &checked}
+	r := New(hub, h, NewMemorySessions(), nil, Options{CommandRunnerID: "runner", Provider: func() *harness.ProviderSettings {
+		providerRead = true
+		return &harness.ProviderSettings{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "never-probe"}}
+	}}, quiet())
+	r.runAsides(ctx)
+	if checked || providerRead {
+		t.Fatal("startup executed capability probe or provider lookup")
+	}
+}
