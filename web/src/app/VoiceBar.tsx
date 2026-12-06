@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AudioLines, Mic, MicOff, PhoneOff } from "lucide-react";
 import { appApi, type VoiceLine, type VoiceState } from "@/appapi";
 import { ErrorText } from "@/app/dialogs";
@@ -6,6 +6,7 @@ import { L, lang, isChinese, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Agent } from "@/api";
 import { Avatar } from "@/app/persona";
+import { VoiceMatrix, VoiceMeters, type MatrixState } from "@/app/VoiceMatrix";
 
 /*
  * Talking with an agent out loud, in your chat with it (voice.go), as voice
@@ -152,6 +153,48 @@ async function follow(c: VoiceCall) {
   }
 }
 
+/** What the call's picture shows. */
+function matrixState(l: Live): MatrixState {
+  if (!l.on || l.state === "idle") return "connecting";
+  return l.muted && l.state === "listening" ? "muted" : l.state;
+}
+
+/** How long the call has been on, as 00:42 (ticks each second). */
+function CallClock({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  const mm = Math.floor(s / 60), ss = s % 60;
+  return <span className="vc-clock" aria-hidden>{mm >= 60 ? `${Math.floor(mm / 60)}:${String(mm % 60).padStart(2, "0")}` : String(mm).padStart(2, "0")}:{String(ss).padStart(2, "0")}</span>;
+}
+
+const GLYPHS = "░▒▓/\\|<>_=+*#01";
+/** The voice's newest line comes in a few characters at a time, the last
+ *  two shown as passing glyphs before they settle (a readout decoding).
+ *  Older lines, and everything with reduced motion, show as they are. */
+function Decoding({ text, live }: { text: string; live: boolean }) {
+  const [n, setN] = useState(() => (live ? 0 : text.length));
+  const textRef = useRef(text);
+  textRef.current = text;
+  useEffect(() => {
+    if (!live || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { setN(textRef.current.length + 2); return; }
+    let raf = 0, last = performance.now();
+    const step = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      setN((x) => Math.min(textRef.current.length + 2, x + dt * 26));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [live]);
+  const shown = Math.floor(n);
+  if (shown >= text.length + 2) return <>{text}</>;
+  const settled = Math.max(0, Math.min(text.length, shown - 2));
+  const passing = text.slice(settled, Math.min(text.length, shown)).split("").map((ch, i) => /\s/.test(ch) ? ch : GLYPHS[(shown * 7 + i * 5) % GLYPHS.length]).join("");
+  return <>{text.slice(0, settled)}<span className="vc-decode" aria-hidden>{passing}</span><span className="app-sr-only">{text.slice(settled)}</span></>;
+}
+
 function stateText(l: Live): string {
   if (!l.on) return L("正在接通…", "Connecting…");
   return { idle: L("正在接通…", "Connecting…"), listening: l.muted ? L("已静音", "Muted") : L("在听", "Listening"), thinking: L("在想", "Thinking"), speaking: L("在说", "Speaking") }[l.state];
@@ -172,12 +215,17 @@ export function VoiceBar({ agent }: { agent?: Agent }) {
   if (!c) return null;
   // The talk, last few lines: what you said, what it said, what it did.
   const shown = l.lines.filter((x) => x.kind !== "notice" || x === l.lines[l.lines.length - 1]).slice(-3);
+  const newest = [...shown].reverse().find((x) => x.kind === "assistant");
   return (
     <div className="vc-bar" role="region" aria-label={L(E`和 ${c.agentName} 语音聊天`, E`Voice chat with ${c.agentName}`)}
       onKeyDown={(e) => { if (e.key === "Escape") endCall(); }}>
+      <VoiceMatrix state={matrixState(l)} on={l.on} className="vc-matrix" />
+      <div className="vc-bar-main">
       <div className="vc-bar-head">
-        <span className={cn("vc-dot", `is-${l.on ? l.state : "idle"}`, l.muted && "is-muted")} aria-hidden />
+        <span className={cn("vc-led", `is-${matrixState(l)}`)} aria-hidden />
         <span className="vc-bar-state" aria-live="polite">{stateText(l)}</span>
+        <CallClock since={c.startedAt} />
+        <VoiceMeters on={l.on} />
         <span className="vc-bar-who">{L(E`和 ${c.agentName} 语音聊天`, E`Voice chat with ${c.agentName}`)}</span>
         <CallButtons l={l} />
       </div>
@@ -200,7 +248,8 @@ export function VoiceBar({ agent }: { agent?: Agent }) {
             ) : (
               <span className="vc-line-who">{x.kind === "assistant" ? c.agentName : L("你", "You")}</span>
             )}
-            <span>{x.corrected && heardAsIs.has(x.id) ? x.corrected : x.text || "…"}
+            <span>{x.kind === "assistant" ? <Decoding key={x.id} text={x.text || "…"} live={x === newest && l.state === "speaking"} /> : x.corrected && heardAsIs.has(x.id) ? x.corrected : x.text || "…"}
+            {x.kind === "hearing" && <span className="vc-caret" aria-hidden />}
             {x.corrected && (
               <button type="button" className={cn("vc-fixed", heardAsIs.has(x.id) && "is-off")}
                 title={heardAsIs.has(x.id) ? L("显示纠正后的", "Show the corrected line") : L(E`听到的是：${x.corrected}`, E`Heard as: ${x.corrected}`)}
@@ -214,6 +263,7 @@ export function VoiceBar({ agent }: { agent?: Agent }) {
         {l.needsSetup && (
           <button type="button" className="app-btn" onClick={openVoiceSettings}>{L("去填写语音设置", "Open voice settings")}</button>
         )}
+      </div>
       </div>
     </div>
   );
@@ -243,7 +293,7 @@ export function VoiceChip() {
     <div className="vc-chip" role="region" aria-label={L(E`和 ${c.agentName} 语音聊天`, E`Voice chat with ${c.agentName}`)}>
       <button type="button" className="vc-chip-main" title={back} aria-label={back}
         onClick={() => window.dispatchEvent(new CustomEvent("myco-voice-open", { detail: { hubId: c.hubId, agent: c.agent } }))}>
-        <span className={cn("vc-dot", `is-${l.on ? l.state : "idle"}`, l.muted && "is-muted")} aria-hidden />
+        <VoiceMatrix state={matrixState(l)} on={l.on} cols={7} rows={5} pitch={3} className="vc-chip-matrix" />
         <span className="vc-chip-who">{c.agentName}</span>
         <span className="vc-chip-state" aria-live="polite">{l.error ? L("出错了", "Trouble") : stateText(l)}</span>
       </button>

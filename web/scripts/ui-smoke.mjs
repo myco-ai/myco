@@ -10835,6 +10835,15 @@ async function runMatrix(browser, size, scheme) {
       });
       if (Math.abs(edges.dl) > 1 || Math.abs(edges.dr) > 1) throw new Error(`语音条应和输入框左右对齐，差 ${edges.dl} / ${edges.dr}px`);
       if (new Set(edges.texts).size > 1) throw new Error(`语音条里每行说的话应从同一处开始，实际 ${edges.texts.join(" / ")}`);
+      // Its picture is a dot matrix that follows the call's state, with a
+      // readout: how long the call has run and the IN/OUT levels.
+      const matrix = call.locator("canvas.vc-matrix");
+      await call.locator('canvas.vc-matrix[data-state="listening"]').waitFor({ timeout: 10_000 });
+      const box = await matrix.boundingBox();
+      // (17×13 dots; the App's text size can scale it)
+      if (!box || box.width < 80 || Math.abs(box.width / box.height - 17 / 13) > 0.02) throw new Error(`点阵应是 17×13 点，实际 ${box && `${box.width}×${box.height}`}`);
+      if (!/^\d\d:\d\d$/.test(compactText(await call.locator(".vc-clock").innerText()))) throw new Error("语音条应有通话时长 mm:ss");
+      await call.locator(".vc-meters .vc-meter i.on").first().waitFor({ timeout: 5_000 });
       await settle(page, 300);
       await shot(page, size, scheme, "voice-chat");
       // Mute; going elsewhere does not hang up: the call is in the top bar,
@@ -10849,6 +10858,7 @@ async function runMatrix(browser, size, scheme) {
       if (!(await voiceOnNow())) throw new Error("切到别的页面不该挂断语音");
       if (!compactText(await chip.innerText()).includes("Review")) throw new Error(`顶栏的通话应写明和谁，实际「${compactText(await chip.innerText())}」`);
       await chip.getByRole("button", { name: "取消静音" }).waitFor({ timeout: 5_000 });
+      await chip.locator('canvas.vc-chip-matrix[data-state="muted"]').waitFor({ timeout: 5_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "voice-chip");
       await clickVisible(page, chip.locator(".vc-chip-main"));

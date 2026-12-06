@@ -3394,6 +3394,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (parts[2] === "stop" && method === "POST") { stopAll(); v.on = false; v.st = "idle"; return send(res, 200, info()); }
     if (parts[2] === "mute" && method === "POST") { const b = await readBody(req); v.muted = !!b?.muted; return send(res, 200, info()); }
+    // Loudness 0..1 of the mic and of the voice, as the Mac's audio reports
+    // it: a made-up wave on the side that is active.
+    if (parts[2] === "levels" && method === "GET") {
+      if (!v.on) return send(res, 200, { available: true, in: 0, out: 0 });
+      const t = Date.now() / 1000;
+      const wave = Math.round((0.45 + 0.35 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 1.7 + 1))) * 1000) / 1000;
+      return send(res, 200, { available: true, in: v.st === "listening" && !v.muted ? wave : 0, out: v.st === "speaking" ? wave : 0 });
+    }
     if (parts[2] === "events" && method === "GET") {
       const after = Number(url.searchParams.get("after") || 0);
       // A short wait for something new, like the App's long-poll.

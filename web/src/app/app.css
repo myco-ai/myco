@@ -8122,31 +8122,41 @@ body.is-resizing {
 }
 
 /* VoiceBar: a voice chat with the agent, docked above the box of its chat.
-   A breathing dot for the state, the last lines of the talk, mute and hang
-   up. */
+   On the left its picture, a small dot matrix (VoiceMatrix) that moves with
+   the sound; on the right a readout line in monospace (state, time, IN/OUT
+   levels), the last lines of the talk, mute and hang up. Sci-fi by its
+   lines and motion, not by glow: light only in the status LED's 4px. */
 .vc-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   margin-bottom: 8px;
-  padding: 8px 10px 8px 12px;
+  padding: 10px 10px 10px 12px;
   border-radius: 12px;
   background: var(--card);
   box-shadow: 0 0 0 1px var(--line);
 }
-.vc-bar-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.vc-bar-state { font-size: 13px; font-weight: 500; color: var(--fg); flex: none; }
+.vc-matrix { flex: none; display: block; margin-top: 3px; color: var(--fg); }
+.vc-bar-main { flex: 1; min-width: 0; }
+.vc-bar-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.vc-bar-state, .vc-clock, .vc-meters { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+.vc-bar-state { flex: none; font-size: 11.5px; font-weight: 500; color: var(--fg); }
+.vc-clock { flex: none; font-size: 11px; color: var(--muted); }
 .vc-bar-who { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vc-dot { position: relative; width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--accent); }
-.vc-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); opacity: 0; }
-.vc-dot.is-idle { background: var(--faint); }
-.vc-dot.is-listening { animation: vc-breathe 2.6s ease-in-out infinite; }
-.vc-dot.is-thinking { animation: vc-breathe 1s ease-in-out infinite; filter: saturate(0.6); }
-.vc-dot.is-speaking { animation: vc-talk 0.42s ease-in-out infinite alternate; }
-.vc-dot.is-speaking::after { animation: vc-ripple 1.4s ease-out infinite; }
-.vc-dot.is-muted { background: var(--faint); animation: none; }
-@keyframes vc-breathe { 0%, 100% { transform: scale(0.8); opacity: 0.75; } 50% { transform: scale(1.05); opacity: 1; } }
-@keyframes vc-talk { from { transform: scale(0.85); } to { transform: scale(1.15); } }
-@keyframes vc-ripple { from { transform: scale(0.7); opacity: 0.8; } to { transform: scale(1.5); opacity: 0; } }
+.vc-led { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--faint); margin-right: -4px; }
+.vc-led.is-listening { background: var(--accent); box-shadow: 0 0 5px var(--accent); }
+.vc-led.is-speaking { background: var(--fg); box-shadow: 0 0 4px color-mix(in srgb, var(--fg) 60%, transparent); }
+.vc-led.is-thinking { background: var(--muted); animation: vc-blink 0.9s steps(2, jump-none) infinite; }
+.vc-led.is-connecting { animation: vc-blink 0.6s steps(2, jump-none) infinite; }
+@keyframes vc-blink { 50% { opacity: 0.25; } }
+.vc-meters { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--muted); }
+.vc-meter { display: inline-flex; gap: 1.5px; margin-right: 4px; }
+.vc-meter i { width: 2.5px; height: 8px; border-radius: 1px; background: var(--line-2); }
+.vc-meter i.on { background: var(--fg-2); }
+.vc-decode { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--accent); }
+.vc-caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: vc-blink 1s steps(2, jump-none) infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .vc-dot, .vc-dot::after { animation: none !important; }
+  .vc-led, .vc-caret { animation: none !important; }
 }
 .vc-bar-btn {
   display: inline-flex;
@@ -8867,7 +8877,7 @@ body.is-resizing {
 }
 .vc-chip-main:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .vc-chip-main:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.vc-chip .vc-dot { width: 8px; height: 8px; }
+.vc-chip-matrix { flex: none; display: block; color: var(--fg); }
 .vc-chip-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; }
 .vc-chip-state { flex: none; font-size: 12px; color: var(--muted); }
 .vc-chip .vc-bar-btn { width: 24px; height: 24px; }
