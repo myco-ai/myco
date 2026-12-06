@@ -4,25 +4,34 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.10
+## v0.24.11
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Chat: no quote put on a supplement you sent ` (e55980ae)
-- Android: ` Preserve task stop controls while answering Android questions ` (63183ccf)
-- Android: ` Verify compact Android composer with keyboard and large fonts ` (054c935c)
-- Android: ` Align Android question replies, plan pinning and shared usage cards ` (58f07195)
-- App: ` Open work from elsewhere: mark all done at once ` (e9f5d6cb)
+- CLI: ` Answer tasks with reply: skill rule and a send-time hint ` (140e2f4c)
+- App: ` Working line: say when a session is back in its inbox with the task open ` (872af9ce)
+- App: ` Sidebar: busy first means the green ones first ` (e9d2a365)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Chat: no quote put on a supplement you sent ` (e55980ae)
-- 安卓客户端：` Preserve task stop controls while answering Android questions ` (63183ccf)
-- 安卓客户端：` Verify compact Android composer with keyboard and large fonts ` (054c935c)
-- 安卓客户端：` Align Android question replies, plan pinning and shared usage cards ` (58f07195)
-- 桌面应用：` Open work from elsewhere: mark all done at once ` (e9f5d6cb)
+- 命令行：` Answer tasks with reply: skill rule and a send-time hint ` (140e2f4c)
+- 桌面应用：` Working line: say when a session is back in its inbox with the task open ` (872af9ce)
+- 桌面应用：` Sidebar: busy first means the green ones first ` (e9d2a365)
 
-https://github.com/myco-ai/myco/compare/4c4368dc640962e97eade2b3dbd5bd954af66a4e...e55980ae59f21e886be60ac5cb887e761b0d080e
+https://github.com/myco-ai/myco/compare/e55980ae59f21e886be60ac5cb887e761b0d080e...140e2f4c2d2e6c56cd90eb77e7005174cd2dbc94
+
+## v0.24.10
+
+
+- App: a supplement sent to an older task no longer gains a reply quote you did not write. Answers can still quote the task they address when other messages intervene.
+- Android: answers to an agent’s question target the task that asked it, even when another task is newer. The menu still offers Stop current task when work is open.
+- App: when at least two tasks from elsewhere remain open, you can mark them all done from their dialog. A second click confirms the action; tasks close without replies, one at a time, stopping if one fails.
+
+**中文**
+
+- 桌面应用：补充较早任务时，不再擅自给你的消息加上回复引用。若中间隔着其他消息，回答仍可引用对应任务。
+- Android：回答 Agent 的问题时会发给提出问题的任务，即使另有更新的任务；有未结束的任务时，菜单仍提供“停止当前任务”。
+- 桌面应用：别处交来的未完成任务至少有两条时，可在列表中全部标记完成。再次点击确认后，任务会逐条不回复地关闭；遇到失败即停止。
 
 ## v0.24.9
 
