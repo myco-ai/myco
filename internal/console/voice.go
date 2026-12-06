@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,6 +38,7 @@ import (
 //	POST /app/voice/stop            hangs up
 //	POST /app/voice/mute            {muted}
 //	GET  /app/voice/events?after=N  long-poll: {state, events, seq}
+//	GET  /app/voice/levels          {available, in, out}: how loud you and the voice are now (0..1)
 
 // VoiceAudio is the platform's microphone and speaker for a voice call.
 type VoiceAudio interface {
@@ -50,6 +52,13 @@ type VoiceAudio interface {
 	Flush()
 	// Stop closes the microphone and the speaker.
 	Stop()
+}
+
+// VoiceLevels is a VoiceAudio that can say how loud the microphone and the
+// speaker are right now: the root mean square of their latest samples
+// (0..1). The call's picture in the App moves with them.
+type VoiceLevels interface {
+	Levels() (in, out float64)
 }
 
 // VoiceEvents is what the platform tells the call.
@@ -357,6 +366,38 @@ func (b *Backend) voiceRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /app/voice/stop", b.stopVoice)
 	m.HandleFunc("POST /app/voice/mute", b.muteVoice)
 	m.HandleFunc("GET /app/voice/events", b.voiceEvents)
+	m.HandleFunc("GET /app/voice/levels", b.voiceLevels)
+}
+
+// voiceLevels: how loud you (in) and the voice (out) are, 0..1 on a scale
+// people hear (loudness), while a call is on; nothing while muted or when
+// the platform cannot say (available false: the App animates by state).
+func (b *Backend) voiceLevels(w http.ResponseWriter, r *http.Request) {
+	v := b.voiceState()
+	v.mu.Lock()
+	on, muted := v.call != nil, v.call != nil && v.call.muted
+	v.mu.Unlock()
+	lv, ok := b.Voice.(VoiceLevels)
+	if !ok || !on {
+		writeJSON(w, http.StatusOK, map[string]any{"available": ok, "in": 0, "out": 0})
+		return
+	}
+	in, out := lv.Levels()
+	if muted {
+		in = 0
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"available": true, "in": loudness(in), "out": loudness(out)})
+}
+
+// loudness maps a root mean square (0..1) to 0..1 the way it sounds:
+// -50 dBFS (a quiet room) and below is 0, -10 dBFS (close, loud speech)
+// and above is 1.
+func loudness(rms float64) float64 {
+	if !(rms > 0) {
+		return 0
+	}
+	x := (20*math.Log10(rms) + 50) / 40
+	return math.Round(math.Max(0, math.Min(1, x))*1000) / 1000
 }
 
 // voiceKeys says which keys are saved: the model's (its own, or the
