@@ -169,6 +169,7 @@ type Runner struct {
 	idleCheck        time.Duration // how often a run's last activity is checked
 	asideBases       map[string]harness.Request
 	asideUnsupported bool
+	asideSlot        chan struct{}
 	commandPoll      time.Duration // bounded command watch polling; shorter in tests
 }
 

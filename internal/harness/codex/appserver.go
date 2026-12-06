@@ -124,6 +124,13 @@ func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, nativ
 	}
 	cfg.args = append(cfg.args, ma...)
 	env = append(env, me...)
+	if req.EphemeralFork && len(c.asideWrapper) > 0 {
+		original := cfg.binary
+		cfg.binary = c.asideWrapper[0]
+		prefix := append([]string(nil), c.asideWrapper[1:]...)
+		prefix = append(prefix, original)
+		cfg.args = append(prefix, cfg.args...)
+	}
 	values := map[string]string{}
 	for _, kv := range env {
 		if k, v, ok := strings.Cut(kv, "="); ok {
@@ -486,6 +493,11 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 	// project-layer precedence. An explicit "none" must remain authoritative.
 	var effective struct {
 		Config struct {
+			AsideModel       string                     `json:"model"`
+			AsideHooks       json.RawMessage            `json:"hooks"`
+			AsideNotify      json.RawMessage            `json:"notify"`
+			AsideFeatures    map[string]bool            `json:"features"`
+			AsideOTEL        map[string]json.RawMessage `json:"otel"`
 			Summary          *string                    `json:"model_reasoning_summary"`
 			MCP              map[string]json.RawMessage `json:"mcp_servers"`
 			ShellEnvironment struct {
@@ -502,6 +514,33 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 			return result, errServerUnavailable
 		}
 		return result, serverRunError(err, req.SessionID, scrub)
+	}
+	if req.EphemeralFork {
+		if model == "" {
+			model = effective.Config.AsideModel
+		}
+		if !c.asideModels[model] {
+			return result, errServerUnavailable
+		}
+		// A machine-managed config can survive a fresh CODEX_HOME. Inspect the
+		// effective policy before loading a fork or allowing any MCP/hook startup.
+		active := func(raw json.RawMessage) bool {
+			v := strings.TrimSpace(string(raw))
+			return v != "" && v != "null" && v != "[]" && v != "{}" && v != "false"
+		}
+		if len(effective.Config.MCP) > 0 || active(effective.Config.AsideHooks) || active(effective.Config.AsideNotify) {
+			return result, errServerUnavailable
+		}
+		for _, feature := range asideDisabledFeatures {
+			if effective.Config.AsideFeatures[feature] {
+				return result, errServerUnavailable
+			}
+		}
+		for _, key := range []string{"exporter", "trace_exporter"} {
+			if v := effective.Config.AsideOTEL[key]; active(v) && string(v) != `"none"` {
+				return result, errServerUnavailable
+			}
+		}
 	}
 	if cfg.nativeEnv && restrictedTaskEnvironment(effective.Config.ShellEnvironment.Inherit, effective.Config.ShellEnvironment.Exclude, effective.Config.ShellEnvironment.IncludeOnly, effective.Config.ShellEnvironment.Filters, effective.Config.ShellEnvironment.Set) {
 		c.nativePolicyDenied.Store(cfg.key, true)

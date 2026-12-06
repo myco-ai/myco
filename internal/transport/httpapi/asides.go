@@ -10,7 +10,12 @@ import (
 )
 
 func (s *Server) SetAsides(a *app.AsideService) { s.asides = a }
-func (s *Server) asideEnabled(w http.ResponseWriter) bool {
+func (s *Server) asideEnabled(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	if s.e2e != nil && s.e2e.Enabled(r.Context()) {
+		writeError(w, domain.Errf(domain.CodeE2ERequired, "private consultations require a sealed aside transport on an encrypted Hub"))
+		return false
+	}
 	if s.asides != nil {
 		return true
 	}
@@ -18,7 +23,7 @@ func (s *Server) asideEnabled(w http.ResponseWriter) bool {
 	return false
 }
 func (s *Server) askAside(w http.ResponseWriter, r *http.Request) {
-	if !s.asideEnabled(w) {
+	if !s.asideEnabled(w, r) {
 		return
 	}
 	var in api.AsideRequest
@@ -33,7 +38,7 @@ func (s *Server) askAside(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 func (s *Server) pullAsides(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
-	if !s.asideEnabled(w) {
+	if !s.asideEnabled(w, r) {
 		return
 	}
 	n, _ := strconv.Atoi(r.URL.Query().Get("wait"))
@@ -45,7 +50,7 @@ func (s *Server) pullAsides(w http.ResponseWriter, r *http.Request, a *domain.Ag
 	writeJSON(w, http.StatusOK, api.Asides{Asides: out})
 }
 func (s *Server) activeAside(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
-	if !s.asideEnabled(w) {
+	if !s.asideEnabled(w, r) {
 		return
 	}
 	if e := s.asides.Active(a, r.PathValue("id"), r.URL.Query().Get("runner"), r.URL.Query().Get("claim")); e != nil {
@@ -55,7 +60,7 @@ func (s *Server) activeAside(w http.ResponseWriter, r *http.Request, a *domain.A
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 func (s *Server) answerAside(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
-	if !s.asideEnabled(w) {
+	if !s.asideEnabled(w, r) {
 		return
 	}
 	var in api.AsideResult

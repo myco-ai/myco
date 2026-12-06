@@ -31,6 +31,7 @@ func TestAsideUsesEphemeralIsolatedFork(t *testing.T) {
 	if e := os.WriteFile(source, []byte("{\"type\":\"session_meta\"}\nunfinished"), 0600); e != nil {
 		t.Fatal(e)
 	}
+	_ = os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(`{"models":[{"slug":"fixture","apply_patch_tool_type":"freeform"}]}`), 0600)
 	log := filepath.Join(dir, "rpc.jsonl")
 	t.Setenv("TEST_CODEX_LOG", log)
 	t.Setenv("MYCO_TOKEN", "must-not-inherit")
@@ -42,9 +43,10 @@ func TestAsideUsesEphemeralIsolatedFork(t *testing.T) {
 	}
 	h, _ := New(harness.Options{Binary: exe})
 	c := h.(*codex)
+	c.asideGuard = func(string, []string) ([]string, error) { return nil, nil }
 	t.Cleanup(c.Close)
 	var observed []string
-	res, e := c.RunAside(context.Background(), harness.Request{SessionID: "source", Fork: true, Workdir: dir, Env: []string{"CODEX_HOME=" + home}, Prompt: "private question", OnEvent: func(ev harness.Event) { observed = append(observed, ev.Kind) }})
+	res, e := c.RunAside(context.Background(), harness.Request{Model: "fixture", SessionID: "source", Fork: true, Workdir: dir, Env: []string{"CODEX_HOME=" + home}, Prompt: "private question", OnEvent: func(ev harness.Event) { observed = append(observed, ev.Kind) }})
 	if e != nil || res.Output != "hello world" || res.SessionID == "source" {
 		t.Fatalf("%+v %v", res, e)
 	}
@@ -122,5 +124,61 @@ func TestAsideProviderOverridesCannotInstallHelpers(t *testing.T) {
 	env := harness.AsideEnvironment([]string{"MYCO_TOKEN=never", "MYCO_CODEX_API_KEY=model-credential", "MYCO_MESSAGE_ID=never"})
 	if len(env) != 1 || !strings.HasPrefix(env[0], "MYCO_CODEX_API_KEY=") {
 		t.Fatal("provider credential lost or task credential retained")
+	}
+}
+
+func TestAsideRejectsManagedToolsBeforeFork(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("native isolated asides unsupported")
+	}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "MYCO_") || strings.HasPrefix(k, "CLAUDE") {
+			t.Setenv(k, "")
+		}
+	}
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	path := filepath.Join(home, "sessions", "2026", "12", "01", "rollout-source.jsonl")
+	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(path, []byte("{}\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	_ = os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(`{"models":[{"slug":"fixture","apply_patch_tool_type":"freeform"}]}`), 0600)
+	log := filepath.Join(dir, "rpc.jsonl")
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("TEST_CODEX_LOG", log)
+	t.Setenv("TEST_CODEX_MANAGED_ASIDE", "1")
+	exe, _ := os.Executable()
+	h, _ := New(harness.Options{Binary: exe})
+	c := h.(*codex)
+	c.asideGuard = func(string, []string) ([]string, error) { return nil, nil }
+	t.Cleanup(c.Close)
+	if _, e := c.RunAside(context.Background(), harness.Request{Model: "fixture", SessionID: "source", Prompt: "private question", Env: []string{"CODEX_HOME=" + home}}); e == nil {
+		t.Fatal("managed tools admitted")
+	}
+	raw, _ := os.ReadFile(log)
+	for _, method := range []string{`"thread/fork"`, `"turn/start"`, `"exec"`} {
+		if strings.Contains(string(raw), method) {
+			t.Fatal("private question dispatched before policy check")
+		}
+	}
+}
+
+func TestAsideCatalogRemovesFileTools(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "models.json")
+	_ = os.WriteFile(p, []byte(`{"models":[{"slug":"fixture","apply_patch_tool_type":"freeform","experimental_supported_tools":["read"],"supports_search_tool":true}]}`), 0600)
+	raw, models, e := asideModelCatalog(p)
+	if e != nil || !models["fixture"] {
+		t.Fatal(e)
+	}
+	var v struct {
+		Models []map[string]any `json:"models"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	if v.Models[0]["apply_patch_tool_type"] != nil || len(v.Models[0]["experimental_supported_tools"].([]any)) != 0 || v.Models[0]["supports_search_tool"] != false {
+		t.Fatal("file tools remain")
 	}
 }

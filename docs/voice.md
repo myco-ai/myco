@@ -7,13 +7,18 @@ gist. It does not create a task just to answer a question. Status, quota, releas
 and project questions use the existing read-only tools first.
 
 The tool appears only when both the Hub and the online runner support `aside`.
+The current in-memory transport is disabled on end-to-end encrypted Hubs; it
+never downgrades sealed conversation privacy to an unsealed consultation.
 Only the agent's actual human owner may use it in a private call; another admin,
 a superagent acting for the owner, and other agents may not. No source session,
 an unsupported CLI, an offline runner or a timeout produces an explicit unknown
 answer, not a guessed answer or an automatic work request.
 
-A call may make ten consultations, one at a time, with a 60-second deadline and
-a 2,000-character answer limit. Each consultation consumes normal model quota.
+A call may make ten consultations, one at a time, with a 45-second model
+deadline (52 seconds at the Hub, 60 in the App) and a 2,000-character answer
+limit. Owner and agent budgets prevent one caller from taking other owners’
+slots: at most two pending per owner, one per agent, twelve requests per owner
+per minute, and hour-lived call records (32 per owner, 16 per agent). Each consultation consumes normal model quota.
 It runs independently of the task queue and source-session lock. Cancellation
 ends the disposable fork, not the task being consulted.
 
@@ -22,10 +27,16 @@ The runner uses a separate, read-only fork with messaging credentials removed:
 - Codex on qualified macOS/Linux CLI versions uses an ephemeral `thread/fork` in a disposable private `CODEX_HOME`.
   Complete source transcript records are snapshotted; only model/provider
   routing and authentication are copied. Shell execution, MCP, plugins, hooks,
-  browser/computer, network search and subagent tools are disabled. It answers
+  browser/computer, network search and subagent tools are disabled. A private
+  model catalog also removes file-viewing and patch tools; an uncached or
+  unrecognized model is unavailable. An OS read guard denies credential paths
+  (seatbelt on macOS, bubblewrap
+  on Linux, with procfs hidden); if it cannot be established, the consultation is unavailable. It answers
   from copied conversation knowledge; it does not inspect new source files.
+  Effective machine-managed tools or hooks that remain enabled reject the fork
+  before the private question is dispatched.
 - Claude requires CLI support for restricted and safe modes, fork, and disabled
-  session persistence. Only Read, Glob and Grep are exposed. Commands, edits,
+  session persistence. Only Read, Glob and Grep within the working directory are exposed; home and profile credential paths are explicitly denied. Commands, edits,
   MCP, hooks, plugins and other customizations are disabled. Managed policies
   that could override this isolation, cloud SDK credential chains, and unqualified
   platforms make consultation unavailable.

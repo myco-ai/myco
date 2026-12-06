@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -47,20 +49,38 @@ func (c *claude) CheckAside(ctx context.Context, req harness.Request) error {
 			return harness.ErrForkUnsupported
 		}
 	}
+	binary, e := exec.LookPath(c.opts.Binary)
+	if e != nil {
+		return harness.ErrForkUnsupported
+	}
+	st, e := os.Stat(binary)
+	if e != nil {
+		return harness.ErrForkUnsupported
+	}
+	key := fmt.Sprintf("%s:%d:%d", binary, st.Size(), st.ModTime().UnixNano())
+	if supported, ok := c.asideCaps.Load(key); ok {
+		if supported.(bool) {
+			return nil
+		}
+		return harness.ErrForkUnsupported
+	}
 	probeHome, e := os.MkdirTemp("", "myco-aside-capability-")
 	if e != nil {
 		return e
 	}
 	defer os.RemoveAll(probeHome)
 	out, e := harness.Exec(ctx, harness.Process{Binary: c.opts.Binary, Args: []string{"--help"}, Env: harness.AsideProbeEnvironment(probeHome), CleanEnv: true, MaxOutput: 256 << 10})
+
 	if e != nil {
 		return harness.ErrForkUnsupported
 	}
 	for _, flag := range []string{"--restricted", "--safe-mode", "--no-session-persistence", "--fork-session", "--strict-mcp-config", "--permission-prompts", "--setting-sources"} {
 		if !strings.Contains(out.Stdout, flag) {
+			c.asideCaps.Store(key, false)
 			return harness.ErrForkUnsupported
 		}
 	}
+	c.asideCaps.Store(key, true)
 	return nil
 }
 func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Result, error) {
@@ -70,12 +90,35 @@ func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Res
 	if req.SessionID == "" || strings.ContainsAny(req.SessionID, "/\\*?[]") {
 		return harness.Result{}, harness.ErrForkUnsupported
 	}
+	workdir, e := filepath.Abs(req.Workdir)
+	if e != nil || req.Workdir == "" {
+		return harness.Result{}, harness.ErrForkUnsupported
+	}
+	workdir, e = filepath.EvalSymlinks(workdir)
+	if e != nil {
+		return harness.Result{}, harness.ErrForkUnsupported
+	}
+	home, _ := os.UserHomeDir()
+	if rel, e := filepath.Rel(workdir, home); e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return harness.Result{}, harness.ErrForkUnsupported
+	}
+	req.Workdir = workdir
+	denied := []string{"Bash", "PowerShell", "Edit", "Write", "NotebookEdit", "Agent", "Task", "WebFetch", "WebSearch", "mcp__*"}
+	for _, path := range harness.AsideCredentialPaths(req.Env) {
+		if rel, e := filepath.Rel(path, workdir); e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return harness.Result{}, harness.ErrForkUnsupported
+		}
+		for _, tool := range []string{"Read", "Glob", "Grep"} {
+			denied = append(denied, tool+"(/"+filepath.ToSlash(path)+")", tool+"(/"+filepath.ToSlash(path)+"/**)")
+		}
+	}
+	allowed := []string{"Read(./**)", "Glob(./**)", "Grep(./**)"}
 	dir, e := os.MkdirTemp("", "myco-aside-")
 	if e != nil {
 		return harness.Result{}, e
 	}
 	defer os.RemoveAll(dir)
-	settings := map[string]any{"env": asideProviderEnvironment(req), "disableAllHooks": true, "autoMemoryEnabled": false, "permissions": map[string]any{"allow": []string{"Read", "Glob", "Grep"}, "deny": []string{"Bash", "PowerShell", "Edit", "Write", "NotebookEdit", "Agent", "Task", "WebFetch", "WebSearch", "mcp__*"}}}
+	settings := map[string]any{"env": asideProviderEnvironment(req), "disableAllHooks": true, "autoMemoryEnabled": false, "permissions": map[string]any{"allow": allowed, "deny": denied}}
 	for k := range settings["env"].(map[string]string) {
 		if !providerKey(k) {
 			delete(settings["env"].(map[string]string), k)
@@ -89,7 +132,7 @@ func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Res
 	if e = os.WriteFile(path, b, 0600); e != nil {
 		return harness.Result{}, e
 	}
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--resume", req.SessionID, "--fork-session", "--no-session-persistence", "--restricted", "--safe-mode", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep", "--permission-mode", "plan", "--permission-prompts", "none", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--disable-slash-commands", "--settings", path, "--debug-file", os.DevNull}
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--resume", req.SessionID, "--fork-session", "--no-session-persistence", "--restricted", "--safe-mode", "--tools", "Read,Glob,Grep", "--allowedTools", strings.Join(allowed, ","), "--permission-mode", "plan", "--permission-prompts", "none", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--disable-slash-commands", "--settings", path, "--debug-file", os.DevNull}
 	var defaults struct {
 		Model  string `json:"model"`
 		Effort string `json:"effortLevel"`

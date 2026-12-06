@@ -213,7 +213,7 @@ func (s *Server) routes() {
 	s.usageRoutes(m)
 	s.taskMonitorRoutes(m)
 	m.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		h := api.Health{Aside: s.asides != nil, Connect: s.connect != nil, OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
+		h := api.Health{Aside: s.asides != nil && (s.e2e == nil || !s.e2e.Enabled(r.Context())), Connect: s.connect != nil, OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
 		if h.PublicURL != "" {
 			h.PublicURL += s.prefix
 		}

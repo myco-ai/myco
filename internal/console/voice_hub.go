@@ -231,13 +231,13 @@ func (h *hubActions) Context(ctx context.Context) (string, error) {
 		if cur.Project != "" {
 			project = cur.Project
 		}
+		fmt.Fprintf(&b, L("\n你手上正在做对方交的：%s（%s）\n", "\nYou are working on what they asked: %s (%s)\n"), clipRunes(cur.Body, 120), statusWord(h.en, cur.Status))
 		for i := len(ms) - 1; i >= 0; i-- {
 			if ms[i].Type == "progress" && !ms[i].Ask && ms[i].ReplyTo == cur.ID {
 				b.WriteString(L("最新进展：", "Latest progress: ") + clipRunes(ms[i].Body, 500) + "\n")
 				break
 			}
 		}
-		fmt.Fprintf(&b, L("\n你手上正在做对方交的：%s（%s）\n", "\nYou are working on what they asked: %s (%s)\n"), clipRunes(cur.Body, 120), statusWord(h.en, cur.Status))
 		if cur.Asking != "" {
 			for _, m := range ms {
 				if m.ID == cur.Asking {

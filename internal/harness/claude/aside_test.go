@@ -28,23 +28,36 @@ func TestAsideRestrictedForkDoesNotTraceOrPersist(t *testing.T) {
 	t.Setenv("MYCO_TRACE_DIR", trace)
 	t.Setenv("MYCO_TOKEN", "secret")
 	t.Setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "parent")
-	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	config := filepath.Join(dir, "config")
+	work := filepath.Join(dir, "project")
+	_ = os.MkdirAll(config, 0700)
+	_ = os.MkdirAll(work, 0700)
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	t.Setenv("TEST_ASIDE_LOG", log)
 	script := `#!/bin/sh
-if [ "$1" = --help ];then echo '--restricted --safe-mode --no-session-persistence --fork-session --strict-mcp-config --permission-prompts --setting-sources';exit;fi
+if [ "$1" = --help ];then printf 'help\n' >> "$TEST_ASIDE_LOG.help"; echo '--restricted --safe-mode --no-session-persistence --fork-session --strict-mcp-config --permission-prompts --setting-sources';exit;fi
 printf '%s\n' "$@" > "$TEST_ASIDE_LOG"
+previous=
+for arg in "$@";do if [ "$previous" = --settings ];then cp "$arg" "$TEST_ASIDE_LOG.settings";fi;previous="$arg";done
 [ -z "$MYCO_TOKEN" ] || exit 7
 [ -z "$CLAUDE_CODE_REMOTE_SESSION_ID" ] || exit 8
 cat >/dev/null
 printf '%s\n' '{"type":"result","subtype":"success","session_id":"aside-copy","result":"private answer","usage":{"input_tokens":10,"output_tokens":2}}'
 `
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
+	script = strings.ReplaceAll(script, `"$TEST_ASIDE_LOG.help"`, quote(log+".help"))
+	script = strings.ReplaceAll(script, `"$TEST_ASIDE_LOG.settings"`, quote(log+".settings"))
+	script = strings.ReplaceAll(script, `"$TEST_ASIDE_LOG"`, quote(log))
 	if e := os.WriteFile(binary, []byte(script), 0700); e != nil {
 		t.Fatal(e)
 	}
 	h, _ := New(harness.Options{Binary: binary})
 	c := h.(*claude)
 	t.Cleanup(c.Close)
-	res, e := c.RunAside(context.Background(), harness.Request{SessionID: "source", Fork: true, Workdir: dir, Prompt: "private question"})
+	if e := c.CheckAside(context.Background(), harness.Request{}); e != nil {
+		t.Fatal(e)
+	}
+	res, e := c.RunAside(context.Background(), harness.Request{SessionID: "source", Fork: true, Workdir: work, Prompt: "private question"})
 	if e != nil || res.Output != "private answer" || res.SessionID == "source" {
 		t.Fatalf("%+v %v", res, e)
 	}
@@ -65,6 +78,14 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"aside-copy","r
 	}
 	if strings.Contains(args, "Bash(myco") {
 		t.Fatal("messaging allowed")
+	}
+	helps, _ := os.ReadFile(log + ".help")
+	if strings.Count(string(helps), "help") != 1 {
+		t.Fatal("capability probe was not cached")
+	}
+	settings, _ := os.ReadFile(log + ".settings")
+	if !strings.Contains(string(settings), "Read(./**)") || !strings.Contains(string(settings), ".myco") || !strings.Contains(string(settings), ".ssh") {
+		t.Fatal("credential path restrictions missing")
 	}
 	if _, e = os.Stat(trace); !os.IsNotExist(e) {
 		t.Fatal("aside traced")

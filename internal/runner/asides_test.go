@@ -187,3 +187,58 @@ func TestAsideStartupNeverRunsCLIProbe(t *testing.T) {
 		t.Fatal("startup executed capability probe or provider lookup")
 	}
 }
+
+func TestAsideSlotsBelongToEachRunner(t *testing.T) {
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	h := asideFakeHarness{fnAside: func(ctx context.Context, _ harness.Request) (harness.Result, error) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+			return harness.Result{SessionID: "copy", Output: "answer"}, nil
+		case <-ctx.Done():
+			return harness.Result{}, ctx.Err()
+		}
+	}}
+	done := make(chan struct{}, 2)
+	for _, name := range []string{"a", "b"} {
+		hub := &asideFakeHub{fakeHub: newFakeHub()}
+		sessions := NewMemorySessions()
+		_ = sessions.Put("agent", "source")
+		r := New(hub, h, sessions, nil, Options{Self: name, CommandRunnerID: "runner"}, quiet())
+		go func() {
+			r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Deadline: time.Now().Add(5 * time.Second)})
+			done <- struct{}{}
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("another runner consumed this agent's aside slot")
+		}
+	}
+	close(release)
+	<-done
+	<-done
+}
+func TestAsidePausedRunnerReturnsImmediately(t *testing.T) {
+	activity := &Activity{}
+	if !activity.PauseIfIdle() {
+		t.Fatal("pause failed")
+	}
+	hub := &asideFakeHub{fakeHub: newFakeHub()}
+	sessions := NewMemorySessions()
+	_ = sessions.Put("agent", "source")
+	h := asideFakeHarness{fnAside: func(context.Context, harness.Request) (harness.Result, error) {
+		t.Fatal("paused runner forked")
+		return harness.Result{}, nil
+	}}
+	r := New(hub, h, sessions, nil, Options{Activity: activity}, quiet())
+	start := time.Now()
+	r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Deadline: time.Now().Add(time.Minute)})
+	if time.Since(start) > time.Second || hub.result.Error != "unavailable" {
+		t.Fatal("paused aside waited for Resume")
+	}
+}

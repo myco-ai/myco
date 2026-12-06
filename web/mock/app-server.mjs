@@ -3366,6 +3366,7 @@ const server = http.createServer(async (req, res) => {
       const name = agent.display_name || agent.name;
       const at = (ms, f) => v.timers.push(setTimeout(f, ms));
       if (process.env.MOCK_MEDIA_KIT === "1" && (b.aside_demo_lang === "zh" || b.aside_demo_lang === "en")) {
+        v.lines = [];
         const T = (zh,en) => b.aside_demo_lang === "en" ? en : zh;
         at(150,()=>{line("user",T("之前为什么选本地保存草稿？", "Why did we choose to save drafts locally?"));v.st="thinking";});
         at(350,()=>{line("assistant",T("我查一下。", "Let me check."));v.st="thinking";});

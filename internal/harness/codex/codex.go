@@ -25,7 +25,10 @@ import (
 const Name = "codex"
 
 type codex struct {
-	opts harness.Options
+	opts         harness.Options
+	asideWrapper []string
+	asideModels  map[string]bool
+	asideGuard   func(string, []string) ([]string, error)
 	*harness.TranscriptFinder
 	mu                 sync.Mutex
 	servers            map[string]*serverEntry

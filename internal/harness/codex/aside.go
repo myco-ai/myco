@@ -58,7 +58,7 @@ func (c *codex) CheckAside(ctx context.Context, req harness.Request) error {
 	return nil
 }
 
-var asideDisabledFeatures = []string{"shell_tool", "unified_exec", "code_mode", "code_mode_host", "multi_agent", "multi_agent_v2", "apps", "plugins", "hooks", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "computer_use", "in_app_browser", "in_app_local_automation", "image_generation"}
+var asideDisabledFeatures = []string{"shell_tool", "unified_exec", "code_mode", "code_mode_host", "multi_agent", "multi_agent_v2", "apps", "plugins", "hooks", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "computer_use", "in_app_browser", "in_app_local_automation", "image_generation", "view_image", "tool_search", "request_permissions_tool"}
 
 func (c *codex) RunAside(ctx context.Context, req harness.Request) (harness.Result, error) {
 	if e := c.CheckAside(ctx, req); e != nil {
@@ -80,6 +80,14 @@ func (c *codex) RunAside(ctx context.Context, req harness.Request) (harness.Resu
 		return harness.Result{}, e
 	}
 	defer os.RemoveAll(home)
+	guard := c.asideGuard
+	if guard == nil {
+		guard = asideGuard
+	}
+	wrapper, e := guard(home, harness.AsideCredentialPaths(req.Env))
+	if e != nil {
+		return harness.Result{}, harness.ErrForkUnsupported
+	}
 	// Snapshot complete source JSONL records only. The working agent may append
 	// concurrently; never copy a half-written record or modify its transcript.
 	f, e := os.Open(source)
@@ -136,6 +144,17 @@ func (c *codex) RunAside(ctx context.Context, req harness.Request) (harness.Resu
 	if e != nil {
 		return harness.Result{}, harness.ErrForkUnsupported
 	}
+	// Read-only sandboxes permit reads. Remove model-selected file tools too:
+	// apply_patch can disclose file contents in errors even without a shell.
+	catalog, models, e := asideModelCatalog(filepath.Join(cfg.home, "models_cache.json"))
+	if e != nil {
+		return harness.Result{}, harness.ErrForkUnsupported
+	}
+	catalogPath := filepath.Join(home, "models.json")
+	if e = os.WriteFile(catalogPath, catalog, 0600); e != nil {
+		return harness.Result{}, e
+	}
+	safe["model_catalog_json"] = catalogPath
 	var config bytes.Buffer
 	if e = toml.NewEncoder(&config).Encode(safe); e != nil {
 		return harness.Result{}, e
@@ -167,11 +186,18 @@ func (c *codex) RunAside(ctx context.Context, req harness.Request) (harness.Resu
 		}
 		clean = append(clean, kv)
 	}
-	req.Env = append(clean, "CODEX_HOME="+home, "RUST_LOG=off")
+	tmp := filepath.Join(home, "tmp")
+	if e = os.MkdirAll(tmp, 0700); e != nil {
+		return harness.Result{}, e
+	}
+	req.Env = append(clean, "CODEX_HOME="+home, "RUST_LOG=off", "TMPDIR="+tmp)
 	p := &harness.ProviderSettings{}
 	if req.Provider != nil {
 		p.Env = map[string]string{}
 		for k, v := range req.Provider.Env {
+			if strings.HasPrefix(k, "CODEX_") && k != "CODEX_API_KEY" || strings.HasPrefix(k, "OTEL_") || strings.Contains(k, "DEBUG") || k == "RUST_LOG" || k == "HOME" || k == "TMPDIR" || k == "TMP" || k == "TEMP" {
+				continue
+			}
 			if !strings.HasPrefix(strings.ToUpper(k), "MYCO_") || k == "MYCO_CODEX_API_KEY" {
 				p.Env[k] = v
 			}
@@ -182,7 +208,7 @@ func (c *codex) RunAside(ctx context.Context, req harness.Request) (harness.Resu
 	for _, feature := range asideDisabledFeatures {
 		p.ConfigArgs = append(p.ConfigArgs, "-c", "features."+feature+"=false")
 	}
-	p.ConfigArgs = append(p.ConfigArgs, "-c", `web_search="disabled"`, "-c", `approval_policy="never"`, "-c", `sandbox_mode="read-only"`, "-c", `history.persistence="none"`)
+	p.ConfigArgs = append(p.ConfigArgs, "-c", `otel.exporter="none"`, "-c", `otel.trace_exporter="none"`, "-c", "otel.log_user_prompt=false", "-c", `web_search="disabled"`, "-c", `approval_policy="never"`, "-c", `sandbox_mode="read-only"`, "-c", `history.persistence="none"`)
 	req.Provider = p
 	original := req.OnEvent
 	req.OnEvent = func(ev harness.Event) {
@@ -192,6 +218,8 @@ func (c *codex) RunAside(ctx context.Context, req harness.Request) (harness.Resu
 	}
 	h, _ := New(harness.Options{Binary: c.opts.Binary, ClientVersion: c.opts.ClientVersion, Access: harness.AccessReadonly})
 	isolated := h.(*codex)
+	isolated.asideWrapper = wrapper
+	isolated.asideModels = models
 	defer isolated.Close()
 	res, err := isolated.runServerAttempt(ctx, req, false)
 	if err != nil || res.SessionID == "" || res.SessionID == req.SessionID {
@@ -273,4 +301,32 @@ func asideModelConfig(user map[string]any, p *harness.ProviderSettings) (map[str
 		}
 	}
 	return safe, nil
+}
+
+// A private catalog preserves routing/capability metadata but cannot register
+// model-dependent filesystem or experimental tools. Unknown models fail closed.
+func asideModelCatalog(path string) ([]byte, map[string]bool, error) {
+	raw, e := os.ReadFile(path)
+	if e != nil {
+		return nil, nil, e
+	}
+	var catalog struct {
+		Models []map[string]any `json:"models"`
+	}
+	if json.Unmarshal(raw, &catalog) != nil || len(catalog.Models) == 0 {
+		return nil, nil, harness.ErrForkUnsupported
+	}
+	models := map[string]bool{}
+	for _, model := range catalog.Models {
+		slug, _ := model["slug"].(string)
+		if slug == "" {
+			return nil, nil, harness.ErrForkUnsupported
+		}
+		models[slug] = true
+		model["apply_patch_tool_type"] = nil
+		model["experimental_supported_tools"] = []string{}
+		model["supports_search_tool"] = false
+	}
+	encoded, e := json.Marshal(catalog)
+	return encoded, models, e
 }
