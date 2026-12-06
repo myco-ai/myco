@@ -1,6 +1,7 @@
 /* App mode styling — scoped to .app-shell so the classic `myco ui` theme is untouched. */
 .app-shell,
-.app-portal {
+.app-portal,
+.pal-swatch[data-pal="myco"] {
   --pane-head-h: 60px;
   --bg: #f8f8fa;
   --card: #ffffff;
@@ -44,7 +45,8 @@
 }
 
 .dark .app-shell,
-.dark .app-portal {
+.dark .app-portal,
+.dark .pal-swatch[data-pal="myco"] {
   --bg: #1b1b1f;
   --card: #232327;
   --chrome: #121215;
@@ -80,6 +82,180 @@
   --ring: rgba(52, 211, 153, 0.28);
   --pop-shadow: 0 16px 44px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
+}
+
+/* 配色 (palettes, lib/palette.ts): what the tokens above take, on top of
+   light / dark. Each sets its light side and its dark side; a swatch
+   (.pal-swatch[data-pal]) in Settings › 外观 shows a palette whatever is
+   chosen. Custom themes are CSS of their own, put after all of this. */
+html:not(.dark)[data-palette="graphite"] :is(.app-shell, .app-portal),
+html:not(.dark) .pal-swatch[data-pal="graphite"] {
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --chrome: #e8eaee;
+  --pill: #eef0f3;
+  --pill-hover: #e4e7ec;
+  --line: #dde1e7;
+  --line-2: #e8ebef;
+  --fg: #1a1d23;
+  --fg-2: #464c57;
+  --muted: #7d8491;
+  --faint: #b4bac4;
+  --accent: #3c6fd8;
+  --ring: rgba(60, 111, 216, 0.25);
+  --seg-track: #e3e6eb;
+}
+html.dark[data-palette="graphite"] :is(.app-shell, .app-portal),
+html.dark .pal-swatch[data-pal="graphite"] {
+  --bg: #191b1f;
+  --card: #212429;
+  --chrome: #111316;
+  --pill: #2a2e35;
+  --pill-hover: #333842;
+  --line: #30343c;
+  --line-2: #292d33;
+  --fg: #e9ecf1;
+  --fg-2: #b3b9c4;
+  --muted: #868d99;
+  --faint: #535a66;
+  --accent: #6e9cf2;
+  --ring: rgba(110, 156, 242, 0.3);
+}
+html:not(.dark)[data-palette="paper"] :is(.app-shell, .app-portal),
+html:not(.dark) .pal-swatch[data-pal="paper"] {
+  --bg: #f6f1e7;
+  --card: #fffcf5;
+  --chrome: #ece4d4;
+  --pill: #efe8da;
+  --pill-hover: #e7dfcd;
+  --line: #e2d8c5;
+  --line-2: #ebe3d3;
+  --fg: #2b2620;
+  --fg-2: #554c40;
+  --muted: #8c8172;
+  --faint: #bdb2a0;
+  --accent: #b0652c;
+  --ring: rgba(176, 101, 44, 0.25);
+  --seg-track: #e6ddcb;
+  --nav-sel: rgba(255, 252, 245, 0.9);
+  --nav-hover: rgba(60, 40, 10, 0.05);
+}
+html.dark[data-palette="paper"] :is(.app-shell, .app-portal),
+html.dark .pal-swatch[data-pal="paper"] {
+  --bg: #1e1b17;
+  --card: #26221d;
+  --chrome: #151310;
+  --pill: #2f2a24;
+  --pill-hover: #38322a;
+  --line: #3a342c;
+  --line-2: #312c25;
+  --fg: #eee6d8;
+  --fg-2: #c2b7a5;
+  --muted: #94897a;
+  --faint: #5c5449;
+  --accent: #d89157;
+  --ring: rgba(216, 145, 87, 0.3);
+}
+html:not(.dark)[data-palette="nord"] :is(.app-shell, .app-portal),
+html:not(.dark) .pal-swatch[data-pal="nord"] {
+  --bg: #eceff4;
+  --card: #f8f9fb;
+  --chrome: #e1e5ec;
+  --pill: #e5e9f0;
+  --pill-hover: #d8dee9;
+  --line: #d8dee9;
+  --line-2: #e2e7ef;
+  --fg: #2e3440;
+  --fg-2: #434c5e;
+  --muted: #6b7689;
+  --faint: #a7b0c0;
+  --accent: #5e81ac;
+  --ring: rgba(94, 129, 172, 0.3);
+  --seg-track: #dfe4ec;
+}
+html.dark[data-palette="nord"] :is(.app-shell, .app-portal),
+html.dark .pal-swatch[data-pal="nord"] {
+  --bg: #2e3440;
+  --card: #3b4252;
+  --chrome: #272c36;
+  --pill: #434c5e;
+  --pill-hover: #4c566a;
+  --line: #4c566a;
+  --line-2: #434c5e;
+  --fg: #eceff4;
+  --fg-2: #d8dee9;
+  --muted: #a3adbf;
+  --faint: #616e88;
+  --accent: #88c0d0;
+  --ring: rgba(136, 192, 208, 0.3);
+  --nav-sel: rgba(236, 239, 244, 0.1);
+}
+html:not(.dark)[data-palette="solarized"] :is(.app-shell, .app-portal),
+html:not(.dark) .pal-swatch[data-pal="solarized"] {
+  --bg: #fdf6e3;
+  --card: #fffbf0;
+  --chrome: #eee8d5;
+  --pill: #f3ecd7;
+  --pill-hover: #eae3cc;
+  --line: #e4dcc3;
+  --line-2: #ece5cf;
+  --fg: #073642;
+  --fg-2: #586e75;
+  --muted: #839496;
+  --faint: #b9bdb0;
+  --accent: #268bd2;
+  --ring: rgba(38, 139, 210, 0.25);
+  --seg-track: #e9e2cb;
+}
+html.dark[data-palette="solarized"] :is(.app-shell, .app-portal),
+html.dark .pal-swatch[data-pal="solarized"] {
+  --bg: #002b36;
+  --card: #073642;
+  --chrome: #00222b;
+  --pill: #0d3f4c;
+  --pill-hover: #134a58;
+  --line: #164552;
+  --line-2: #0e3c48;
+  --fg: #eee8d5;
+  --fg-2: #b8bfb9;
+  --muted: #839496;
+  --faint: #4f6a70;
+  --accent: #2aa198;
+  --ring: rgba(42, 161, 152, 0.3);
+}
+html:not(.dark)[data-palette="contrast"] :is(.app-shell, .app-portal),
+html:not(.dark) .pal-swatch[data-pal="contrast"] {
+  --bg: #ffffff;
+  --card: #ffffff;
+  --chrome: #f0f0f0;
+  --pill: #ececec;
+  --pill-hover: #dddddd;
+  --line: #8f8f8f;
+  --line-2: #b5b5b5;
+  --fg: #000000;
+  --fg-2: #1f1f1f;
+  --muted: #444444;
+  --faint: #777777;
+  --accent: #006b4a;
+  --ring: rgba(0, 107, 74, 0.4);
+  --nav-sel: #ffffff;
+  --seg-track: #dedede;
+}
+html.dark[data-palette="contrast"] :is(.app-shell, .app-portal),
+html.dark .pal-swatch[data-pal="contrast"] {
+  --bg: #000000;
+  --card: #0b0b0b;
+  --chrome: #000000;
+  --pill: #1a1a1a;
+  --pill-hover: #2a2a2a;
+  --line: #8a8a8a;
+  --line-2: #5c5c5c;
+  --fg: #ffffff;
+  --fg-2: #ececec;
+  --muted: #c4c4c4;
+  --faint: #8f8f8f;
+  --accent: #4be3a8;
+  --ring: rgba(75, 227, 168, 0.45);
 }
 
 .app-shell {
@@ -11363,3 +11539,38 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .md-field-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; color: var(--muted); font-size: 11px; }
 .md-field-foot .is-bad { color: var(--red); }
 .wake-condition code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: inherit; }
+
+/* Settings › Appearance › 配色 (PalettePicker.tsx): each palette as a small
+   window in its own colours (.pal-swatch[data-pal] sets them), the chosen
+   one ringed in the App's accent; custom CSS themes after them, with an
+   edit button, and a dashed "Custom CSS" to make one. */
+.pal-grid { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px 10px; margin-top: 4px; }
+.pal-card { --sel: var(--accent); position: relative; min-width: 0; }
+.pal-pick, .pal-new { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 0; border: 0; background: none; color: var(--fg); text-align: left; cursor: pointer; }
+.pal-swatch { display: flex; height: 60px; border-radius: 9px; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+.pal-card.is-on .pal-swatch { outline: 2px solid var(--sel); outline-offset: 2px; }
+.pal-pick:focus-visible { outline: none; }
+.pal-pick:focus-visible .pal-swatch, .pal-new:focus-visible .pal-swatch { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pal-sw-side { flex: none; width: 26%; background: var(--chrome); }
+.pal-sw-main { position: relative; flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 10px 8px 8px; background: var(--bg); }
+.pal-sw-line { display: block; height: 4px; border-radius: 2px; }
+.pal-sw-line.is-fg { width: 62%; background: var(--fg); }
+.pal-sw-line.is-muted { width: 42%; background: var(--muted); }
+.pal-sw-bubble { margin-top: auto; align-self: flex-end; width: 48%; height: 12px; border-radius: 6px; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+.pal-sw-dot { position: absolute; top: 9px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.pal-swatch-css, .pal-swatch-new { align-items: center; justify-content: center; background: var(--pill); color: var(--muted); }
+.pal-swatch-css code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; letter-spacing: 0.04em; }
+.pal-swatch-new { background: transparent; box-shadow: none; border: 1px dashed var(--faint); }
+.pal-swatch-new svg { width: 18px; height: 18px; }
+.pal-new:hover .pal-swatch-new { color: var(--fg-2); border-color: var(--muted); }
+.pal-name { display: inline-flex; align-items: center; gap: 3px; min-width: 0; font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pal-name svg { flex: none; width: 12px; height: 12px; color: var(--accent); }
+.pal-card.is-on .pal-name { color: var(--fg); font-weight: 500; }
+.pal-edit { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: var(--card); color: var(--fg-2); box-shadow: var(--panel-shadow); cursor: pointer; }
+.pal-edit:hover { color: var(--fg); }
+.pal-edit svg { width: 13px; height: 13px; }
+.pal-css-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pal-import { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 12px; cursor: pointer; }
+.pal-import svg { width: 13px; height: 13px; }
+.pal-editor .pal-css { display: block; width: 100%; min-height: 340px; resize: vertical; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; line-height: 1.55; white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 2; }
+.pal-editor .pal-remove { margin-right: auto; }

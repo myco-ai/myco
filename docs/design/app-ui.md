@@ -103,6 +103,8 @@ All colours use variables; do not hard-code colour values (except the terminal, 
 | `--focus` / `--ring` | Thin line on a focused input / keyboard focus ring |
 | `--pop-shadow` | Shadow of floating layers (menus, details, dialogs) |
 
+**Palettes and custom themes** (`lib/palette.ts`, `PalettePicker.tsx`, Settings › Appearance › Colour theme): beside light / dark / system, a palette decides what the tokens take: Default, Graphite, Paper, Nord, Solarized, High contrast. Each sets a light side (`html:not(.dark)[data-palette=…] .app-shell`) and a dark side (`html.dark[data-palette=…] .app-shell`), so following the system still works; a palette changes only the surface, text, line and accent tokens, never the state colours (green, amber, red keep their meaning). People can also write their own theme in CSS, as in VS Code: a name and a style sheet (several can be kept), put last in the page (`#myco-custom-theme` at the end of `<body>`) so it wins over the App's own; a new one starts from the colours shown now (light block, then `.dark` block), an imported `.css` file can replace it, and the page shows the CSS live while it is edited (Cancel puts back what was there). Both are kept on this computer with the other appearance choices (`myco-palette`, `myco-custom-themes`) and apply in every window of the App. Settings shows each palette as a small window in its own colours (`.pal-swatch[data-pal]`), the chosen one ringed in the App's accent. New colour rules go through tokens so palettes and custom themes reach them.
+
 The mapping from state to colour is fixed, the same on every page:
 
 | State | Colour | Dot class |

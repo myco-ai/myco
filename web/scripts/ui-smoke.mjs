@@ -5419,6 +5419,50 @@ async function runMatrix(browser, size, scheme) {
       if (narrow) await sidebar(page, false);
     });
 
+    // 配色 (Settings › 外观): built-in palettes, each light and dark, apply
+    // at once; a custom CSS theme shows while edited, is saved and chosen,
+    // and can be deleted (back to the default).
+    await step("设置 · 配色与自定义主题", async () => {
+      await go(page, "设置", narrow);
+      await clickVisible(page, page.locator(".app-settings-tab", { hasText: "外观" }));
+      const grid = page.locator('[data-setting="palette"] .pal-grid');
+      await grid.waitFor({ timeout: 10_000 });
+      if ((await grid.locator(".pal-swatch[data-pal]").count()) < 6) throw new Error("应至少有 6 套内置配色");
+      const token = (name) => page.evaluate((n) => getComputedStyle(document.querySelector(".app-shell")).getPropertyValue(n).trim(), name);
+      const dark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+      await clickVisible(page, grid.locator(".pal-pick", { hasText: "北境" }));
+      await grid.locator('.pal-card.is-on', { hasText: "北境" }).waitFor({ timeout: 5_000 });
+      if ((await page.evaluate(() => document.documentElement.dataset.palette)) !== "nord") throw new Error("选北境后页面应换成北境配色");
+      if ((await token("--bg")) !== (dark ? "#2e3440" : "#eceff4")) throw new Error(`北境的背景色不对：${await token("--bg")}`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "settings-palettes");
+      // A custom theme: starts from the colours shown, previews live.
+      await clickVisible(page, grid.locator(".pal-new"));
+      const editor = page.locator(".pal-editor");
+      await editor.waitFor({ timeout: 5_000 });
+      const css = editor.getByTestId("theme-css");
+      if (!(await css.inputValue()).includes(dark ? "--bg: #2e3440" : "--bg: #eceff4")) throw new Error("新主题应从当前配色的颜色开始");
+      await editor.getByTestId("theme-name").fill("测试主题");
+      await css.fill((await css.inputValue()) + "\n:root .app-shell, :root .app-portal { --accent: rgb(255, 0, 170) !important; }\n");
+      await page.waitForFunction(() => getComputedStyle(document.querySelector(".app-shell")).getPropertyValue("--accent").trim() === "rgb(255, 0, 170)", null, { timeout: 5_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "theme-editor");
+      await clickVisible(page, editor.getByRole("button", { name: "保存并使用" }));
+      await editor.waitFor({ state: "detached", timeout: 5_000 });
+      await grid.locator(".pal-card.is-on", { hasText: "测试主题" }).waitFor({ timeout: 5_000 });
+      if (await page.evaluate(() => document.documentElement.dataset.palette)) throw new Error("用自定义主题时不该再挂内置配色");
+      if ((await token("--accent")) !== "rgb(255, 0, 170)") throw new Error("保存后自定义主题应生效");
+      // Delete it: back to the default palette.
+      await clickVisible(page, grid.getByRole("button", { name: "编辑「测试主题」" }));
+      await clickVisible(page, page.locator(".pal-editor .pal-remove"));
+      await clickVisible(page, page.locator(".app-modal", { hasText: "删除这个主题？" }).getByRole("button", { name: "删除" }));
+      await grid.locator(".pal-card", { hasText: "测试主题" }).waitFor({ state: "detached", timeout: 5_000 });
+      await grid.locator(".pal-card.is-on", { hasText: "默认" }).waitFor({ timeout: 5_000 });
+      if (await page.locator("#myco-custom-theme").count()) throw new Error("删掉正在用的主题后，它的 CSS 应移除");
+      if ((await token("--accent")) === "rgb(255, 0, 170)") throw new Error("删掉后颜色应回到默认");
+      if (narrow) await sidebar(page, false);
+    });
+
     // Settings search: typing finds a row in any section; Enter opens its
     // section and points the row out.
     await step("设置 · 搜索", async () => {

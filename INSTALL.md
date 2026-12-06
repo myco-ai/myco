@@ -1212,6 +1212,16 @@ The computer details show the MCP servers, CLI skills, and plugins installed for
 
 The **Proxy console** app (`myco/proxy-console`) manages an existing local Mihomo or sing-box core with Clash API enabled: traffic, policies, node delay tests, connections and a read-only configuration summary. It needs a desktop App with the `proxy.profile` / `proxy.control` capabilities. Credentials stay in the local App credential store; no system proxy, DNS or TUN settings are changed. An explicit demo works without a core. See [setup and limitations](docs/proxy-console.md).
 
+### Colour themes and custom CSS
+
+Settings › Appearance › Colour theme picks the App's palette: Default, Graphite,
+Paper, Nord, Solarized or High contrast. Each has a light and a dark side, so it
+works with Light, Dark and System. "Custom CSS" makes a theme of your own, as in
+VS Code: it starts from the colours shown now (CSS variables, a light block and a
+dark block), you can change them or write any CSS, or import a `.css` file, and
+the App shows it while you edit. Themes are kept on this computer and apply to
+every window of the App.
+
 ### App language and appearance
 
 Official apps follow the desktop App's language and light/dark setting, including
