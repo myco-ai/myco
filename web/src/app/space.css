@@ -1042,14 +1042,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.add-local-row.has-details { align-items: flex-start; }
-.add-local-row.has-details .add-local-sub { white-space: normal; overflow-wrap: anywhere; }
-.add-local-permission { margin-top: 6px; }
-.add-local-dirs { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; overflow-wrap: anywhere; }
-.add-local-permission .mdirs-far { justify-content: flex-start; margin-top: 6px; }
-.add-local-permission .mdirs-far code { overflow-wrap: anywhere; min-width: 0; }
-.add-local-permission .mdirs-allow .app-btn { max-width: 100%; height: auto; min-height: 28px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
-.add-local-permission .mdirs-allow .app-btn svg { flex-shrink: 0; }
+.mdirs-confirm-path { overflow-wrap: anywhere; }
+.add-local-row > .mdirs-allow { margin-top: 0; flex-shrink: 0; }
 
 /* Picking a computer for a workspace. */
 .ws-computers {

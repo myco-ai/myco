@@ -9,29 +9,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
 )
 
-// Which folders agents may start in on a computer (spawn.dirs in its
-// machine.yaml) is that computer's own policy: no hub changes it. The App
-// changes it for the person when it reaches that computer itself: this
-// computer (the file here), or one it connected over SSH or into WSL (it
-// runs `myco machine dirs` there). For any other computer it gives the
-// command to run on it.
-//
-//	POST /app/hubs/{id}/machines/{mid}/dirs {add?, remove?, here?}
-//	  → {dirs, changed, already_allowed?, not_listed?, via: here|ssh|wsl}
-//	  409 not_reachable {suggestion: the command to run on it}
+// The App changes folders locally, over SSH/WSL, or through the owner's
+// authenticated machine connection. The node transport only adds folders;
+// removing folders still requires a local or SSH/WSL connection.
 
 // DirsChange is the answer of a dirs change.
-type DirsChange struct {
-	Dirs           []string `json:"dirs"`
-	Changed        bool     `json:"changed"`
-	AlreadyAllowed []string `json:"already_allowed,omitempty"`
-	NotListed      []string `json:"not_listed,omitempty"`
-	Via            string   `json:"via"`
-}
+type DirsChange = api.MachineDirsChange
 
 // dirsCommand is the command that makes the change on that computer.
 func dirsCommand(add, remove []string) string {
@@ -94,7 +82,7 @@ M="$(command -v myco 2>/dev/null)"; [ -z "$M" ] && M="$HOME/.local/bin/myco"
 		if i := strings.Index(msg, "{"); i >= 0 && json.Unmarshal([]byte(msg[i:]), &e) == nil && e.Message != "" {
 			return nil, &client.Error{Status: http.StatusConflict, Code: e.Code, Message: e.Message, Suggestion: e.Suggestion}
 		}
-		return nil, &client.Error{Status: http.StatusBadGateway, Code: "failed", Message: orStr(lastLines(msg, 3), "it did not work"), Suggestion: dirsCommand(add, remove)}
+		return nil, &client.Error{Status: http.StatusBadGateway, Code: "failed", Message: orStr(lastLines(msg, 3), "it did not work"), Suggestion: "retry from the App"}
 	}
 	var got struct {
 		Dirs           []string `json:"dirs"`
@@ -103,7 +91,7 @@ M="$(command -v myco 2>/dev/null)"; [ -z "$M" ] && M="$HOME/.local/bin/myco"
 		NotListed      []string `json:"not_listed"`
 	}
 	if err := json.Unmarshal([]byte(strings.Join(out, "\n")), &got); err != nil {
-		return nil, &client.Error{Status: http.StatusBadGateway, Code: "failed", Message: "its answer could not be read", Suggestion: dirsCommand(add, remove)}
+		return nil, &client.Error{Status: http.StatusBadGateway, Code: "failed", Message: "its answer could not be read", Suggestion: "retry from the App"}
 	}
 	return &DirsChange{Dirs: got.Dirs, Changed: got.Changed, AlreadyAllowed: got.AlreadyAllowed, NotListed: got.NotListed, Via: rt.Via}, nil
 }
@@ -134,8 +122,36 @@ func (b *Backend) postMachineDirs(w http.ResponseWriter, r *http.Request) {
 	}
 	rt, ok := b.reachOf(r.PathValue("id"), r.PathValue("mid"))
 	if !ok {
-		writeErr(w, &client.Error{Status: http.StatusConflict, Code: "not_reachable", Message: "only that computer can change its folders, and this App does not reach it",
-			Suggestion: dirsCommand(in.Add, in.Remove)})
+		if len(in.Remove) != 0 {
+			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "add_only", Message: "only adding folders is supported through the workspace", Suggestion: "use this computer's App to remove folders"})
+			return
+		}
+		b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+			res, err := c.AllowMachineDirs(r.Context(), r.PathValue("mid"), api.MachineDirsRequest{Add: in.Add}, 40*time.Second)
+			if err != nil {
+				if e, yes := client.AsError(err); yes {
+					switch {
+					case (e.Status == http.StatusNotFound && e.Code == "internal") || e.Status == http.StatusMethodNotAllowed:
+						writeErr(w, &client.Error{Status: http.StatusConflict, Code: "hub_too_old", Message: "upgrade this workspace to allow folders from the App", Suggestion: "open Settings > Workspaces to upgrade"})
+						return
+					case strings.Contains(e.Message, `cannot spawn "dirs"`) || strings.Contains(e.Message, "does not support allowing folders"):
+						writeErr(w, &client.Error{Status: http.StatusConflict, Code: "too_old", Message: "upgrade this computer to allow folders from the App", Suggestion: "upgrade it on the Computers page"})
+						return
+					}
+				}
+				writeErr(w, err)
+				return
+			}
+			if res.Dirs == nil && res.CLI == api.DirsCLI && res.Reply != "" {
+				_ = json.Unmarshal([]byte(res.Reply), &res.Dirs)
+			}
+			if res.Dirs == nil || len(res.Dirs.Dirs) == 0 {
+				writeErr(w, &client.Error{Status: http.StatusConflict, Code: "too_old", Message: "this computer did not confirm the allowed folders", Suggestion: "upgrade it on the Computers page"})
+				return
+			}
+			res.Dirs.Via = "node"
+			writeJSON(w, http.StatusOK, res.Dirs)
+		})(w, r)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)

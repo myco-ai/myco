@@ -235,6 +235,7 @@ const ACTIONS: Record<string, () => string> = {
   "agent.owner": () => L("转交 agent", "Gave node away"),
   "machine.rename": () => L("电脑改名", "Renamed machine"),
   "machine.owner": () => L("转交电脑", "Gave machine away"),
+  "machine.dirs": () => L("允许文件夹", "Allowed folders"),
   "machine.spawn": () => L("在电脑上新建", "Started on a machine"),
   "link.create": () => L("生成入网链接", "Created join link"),
   "link.revoke": () => L("撤销链接", "Revoked link"),

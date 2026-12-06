@@ -3882,5 +3882,17 @@
   "Calls use system recognition by default. Choosing Doubao sends call audio to Doubao; muting stops upload. Calls use the same recognition key below.": "As chamadas usam o reconhecimento do sistema por padrão. Ao escolher Doubao, o áudio da chamada é enviado ao Doubao; silenciar interrompe o envio. As chamadas usam a mesma chave de reconhecimento abaixo.",
   "Dictation and calls have separate recognition choices, both defaulting to System. A missing Doubao key, startup failure or lost connection switches to system recognition with a notice. Windows dictation uses system recognition. No recordings are saved.": "O ditado e as chamadas têm opções de reconhecimento separadas, ambas com Sistema como padrão. Se faltar a chave do Doubao, ocorrer falha na inicialização ou a conexão cair, o sistema será usado com um aviso. O ditado no Windows usa o sistema. As gravações não são salvas.",
   "Allowed folders:": "Pastas permitidas:",
-  "Folder {0} is outside where this computer allows agents to work": "A pasta {0} está fora de onde este computador permite que os agentes trabalhem"
+  "Folder {0} is outside where this computer allows agents to work": "A pasta {0} está fora de onde este computador permite que os agentes trabalhem",
+  "{0} · Folder not allowed": "{0} · Pasta não permitida",
+  "Allow agents to work in this folder?": "Permitir que os agentes trabalhem nesta pasta?",
+  "Allow and add": "Permitir e adicionar",
+  "Allow this folder": "Permitir esta pasta",
+  "Allowing…": "Permitindo…",
+  "Only this computer's owner can allow folders": "Só o proprietário deste computador pode permitir pastas",
+  "The new allowed scope takes effect immediately, without restarting.": "O novo escopo permitido entra em vigor imediatamente, sem reiniciar.",
+  "This adds the folder to where “{0}” allows agents to work, effective immediately.": "Isso adiciona a pasta ao escopo onde “{0}” permite que os agentes trabalhem, com efeito imediato.",
+  "Upgrade the workspace before allowing folders.": "Atualize o espaço de trabalho antes de permitir pastas.",
+  "Upgrade this computer?": "Atualizar este computador?",
+  "Workspace settings": "Configurações do espaço de trabalho",
+  "Allowed folders": "Pastas permitidas"
 }

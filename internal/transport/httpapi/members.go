@@ -139,7 +139,7 @@ func (s *Server) membersEnabled(w http.ResponseWriter) bool {
 
 func (s *Server) whoami(w http.ResponseWriter, r *http.Request) {
 	a := s.actorOf(r)
-	out := api.Whoami{Admin: a.Admin, CanManage: a.Manages()}
+	out := api.Whoami{Admin: a.Admin, CanManage: a.Manages(), EffectiveMemberID: s.ownerIDFor(r.Context(), a)}
 	if t := s.currentDevice(r); t != nil {
 		d := consoleDTO(t)
 		out.Device = &d

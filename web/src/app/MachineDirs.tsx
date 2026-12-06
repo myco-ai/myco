@@ -1,21 +1,20 @@
 import { useEffect, useState } from "react";
 import { FolderPlus, X } from "lucide-react";
 import type { Machine } from "@/api";
-import { appApi, type LocalState, type MachineInfo, type RemoteRoute } from "@/appapi";
+import { ApiError, appApi, type LocalState, type MachineInfo, type RemoteRoute } from "@/appapi";
 import type { AgentRow } from "@/app/types";
 import { thisComputerId } from "@/app/nodes";
 import { forgetMachineInfo } from "@/app/machineInfoCache";
-import { ErrorText } from "@/app/dialogs";
-import { CopyButton } from "@/app/copy";
+import { ErrorText, Modal } from "@/app/dialogs";
 import { L, E } from "@/lib/i18n";
+import { ownsMachineFolders } from "@/lib/machine-dirs";
+import { upgradeComputer } from "@/app/MycoUpgrade";
 
 /**
  * The folders agents may start in on a computer (spawn.dirs in its
- * machine.yaml). They are that computer's own rule, so the workspace never
- * changes them; this App does when it reaches the computer itself: this
- * computer, or one it connected over SSH or into WSL. For any other it
- * gives the command to run there. A change applies to the next agent
- * started there; nothing restarts.
+ * machine.yaml). Only its owner can expand this scope through the App,
+ * locally, over SSH/WSL, or through the authenticated machine connection.
+ * A change applies to the next agent started there; nothing restarts.
  */
 export function MachineDirs({ hubId, hub, machine, info, onChanged, prefill }: {
   hubId: string; hub: AgentRow["hub"]; machine: Machine; info: MachineInfo;
@@ -37,11 +36,10 @@ export function MachineDirs({ hubId, hub, machine, info, onChanged, prefill }: {
   }, [hubId, machine.id]);
   useEffect(() => { if (prefill) setAdding(prefill); }, [prefill]);
   const here = !!local && thisComputerId(hub, local) === machine.id;
-  const can = here || !!route;
+  const owns = ownsMachineFolders(hub.me, machine.owner_id);
+  const can = owns && (here || !!route);
   const dirs = info.dirs;
-  const homeAll = dirs.length === 1 && dirs[0] === "~";
-  const where = here ? L("这台电脑", "this computer") : route?.via === "wsl" ? `WSL ${route.target}` : route ? `SSH ${route.target}` : "";
-  const whereZh = here ? "这台电脑" : ` ${where} `;
+
 
   const change = async (c: { add?: string[]; remove?: string[] }) => {
     setBusy(c.add ? "add" : (c.remove || [])[0] || "x"); setError(null); setSaid("");
@@ -53,7 +51,6 @@ export function MachineDirs({ hubId, hub, machine, info, onChanged, prefill }: {
       if (c.add) setAdding("");
     } catch (e) { setError(e); } finally { setBusy(""); }
   };
-  const command = (d: string) => `myco machine dirs --add '${d.replace(/'/g, "'\\''")}'`;
   const value = adding.trim();
 
   return (
@@ -69,72 +66,73 @@ export function MachineDirs({ hubId, hub, machine, info, onChanged, prefill }: {
           </span>
         ))}
       </div>
-      {can ? (
+      {owns ? (
         <form className="mdirs-add" onSubmit={(e) => { e.preventDefault(); if (value) void change({ add: [value] }); }}>
-          <input className="app-input mono" value={adding} onChange={(e) => setAdding(e.target.value)} disabled={!!busy}
+          <input className="app-input mono" value={adding} onChange={(e) => setAdding(e.target.value)} disabled={!!busy || !local}
             placeholder={L("再允许一个文件夹，比如 ~/code/acme", "Allow another folder, e.g. ~/code/acme")} aria-label={L("要允许的文件夹", "Folder to allow")} spellCheck={false} />
-          <button type="submit" className="app-btn" disabled={!value || !!busy}><FolderPlus />{busy === "add" ? L("正在改…", "Saving…") : L("允许", "Allow")}</button>
+          <button type="submit" className="app-btn" disabled={!value || !!busy || !local}><FolderPlus />{busy === "add" ? L("正在改…", "Saving…") : L("允许", "Allow")}</button>
         </form>
-      ) : route === null && local ? (
-        <div className="mdirs-far">
-          <span>{machine.online
-            ? L("它在线，但这项只能在它自己那里改；这个 App 不在它上面，也没用 SSH / WSL 连它。在它上面运行：", "It is online, but this is changed on that computer itself; this App is not on it and has no SSH / WSL link to it. Run there:")
-            : L("要在那台电脑上改，运行：", "Change it on that computer; run there:")}</span>
-          <code className="mono">{command(value || "~/code/项目")}</code>
-          <CopyButton value={command(value || "~/code/项目")} />
-        </div>
-      ) : null}
+      ) : <span className="app-small-note">{L("只有这台电脑的主人能允许", "Only this computer's owner can allow folders")}</span>}
       <ErrorText error={error} />
       <p className="app-small-note mdirs-note">
-        {said ? `${said} ` : ""}
-        {can
-          ? L((homeAll ? E`在${whereZh}上的 ~/.myco/machine.yaml 里改（spawn.dirs），下一个新建的 agent 就按新的来，不用重启。现在整个用户目录都允许。` : E`在${whereZh}上的 ~/.myco/machine.yaml 里改（spawn.dirs），下一个新建的 agent 就按新的来，不用重启。`),
-            (homeAll ? E`Changed in ~/.myco/machine.yaml on ${where} (spawn.dirs); the next agent started there follows it, no restart. All of home is allowed now.` : E`Changed in ~/.myco/machine.yaml on ${where} (spawn.dirs); the next agent started there follows it, no restart.`))
-          : L("「在线」是说它连着工作区；允许哪些文件夹是那台电脑自己的规定，工作区替它改不了，这样别人拿到工作区的权限也放不开你的电脑。在它上面运行上面的命令，或用它上面的 myco App 改（WSL 的话，用同一台 Windows 上的 App）；这个 App 用 SSH 或 WSL 连上它之后，这里也能改。",
-            "Online means it is connected to the workspace; which folders it allows is that computer's own rule, which the workspace cannot change for it, so access to the workspace cannot open up your computer. Run the command there or use the myco app on it (for WSL, the app on the same Windows PC); once this App reaches it over SSH or WSL, it can change it here too.")}
+        {said ? `${said} ` : ""}{L("新的允许范围立即生效，不用重启。", "The new allowed scope takes effect immediately, without restarting.")}
       </p>
     </div>
   );
 }
 
-/** Beside a folder a computer does not allow (新建 agent): allow it there
- *  at once when this App reaches that computer, else the command to run. */
-export function AllowFolder({ hubId, hub, machine, dir, onAllowed }: {
-  hubId: string; hub: AgentRow["hub"]; machine: Machine; dir: string; onAllowed: (dirs: string[]) => void;
+/** Confirm an exact folder, then allow it through the App's available
+ * transport. Only the computer's owner can expand its scope. */
+export function AllowFolder({ hubId, hub, machine, dir, onAllowed, buttonLabel, disabled }: {
+  hubId: string; hub: AgentRow["hub"]; machine: Machine; dir: string;
+  onAllowed: (dirs: string[]) => void | Promise<void>;
+  buttonLabel?: string; disabled?: boolean;
 }) {
   const [local, setLocal] = useState<LocalState | null>(null);
-  const [route, setRoute] = useState<RemoteRoute | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    let off = false;
-    appApi.local().then((l) => { if (!off) setLocal(l); }).catch(() => {});
-    appApi.machineReach(hubId, machine.id).then((r) => { if (!off) setRoute(r.route); }, () => { if (!off) setRoute(null); });
-    return () => { off = true; };
-  }, [hubId, machine.id]);
+  const [confirm, setConfirm] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
+  const [upgradeNote, setUpgradeNote] = useState("");
+  useEffect(() => { let off = false; appApi.local().then(l => { if (!off) setLocal(l); }).catch(() => {}); return () => { off = true; }; }, [hubId, machine.id]);
+  const owns = ownsMachineFolders(hub.me, machine.owner_id);
   const here = !!local && thisComputerId(hub, local) === machine.id;
-  const command = `myco machine dirs --add '${dir.replace(/'/g, "'\\''")}'`;
-  if (here || route) {
-    return (
-      <span className="mdirs-allow">
-        <button type="button" className="app-btn app-btn-small" disabled={busy} data-testid="allow-folder" onClick={async () => {
-          setBusy(true); setError(null);
-          try {
-            const r = await appApi.setMachineDirs(hubId, machine.id, { add: [dir], here });
-            forgetMachineInfo(hubId, machine.id);
-            onAllowed(r.dirs);
-          } catch (e) { setError(e); } finally { setBusy(false); }
-        }}><FolderPlus />{busy ? L("正在改…", "Saving…") : L(E`允许在 ${dir} 开工`, E`Allow ${dir}`)}</button>
-        <ErrorText error={error} />
-      </span>
-    );
-  }
-  if (route === undefined || !local) return null;
-  return (
-    <span className="mdirs-far">
-      <span>{L("在那台电脑上运行：", "Run on that computer:")}</span>
-      <code className="mono">{command}</code>
-      <CopyButton value={command} />
-    </span>
-  );
+  const code = error instanceof ApiError ? error.code : "";
+  const unknownOwner = !!hub.me?.admin && !hub.me.member && !hub.me.effective_member_id && !!machine.owner_id;
+  const denied = (!owns && !unknownOwner) || code === "permission_denied";
+  const old = code === "too_old";
+  const oldHub = code === "hub_too_old" || unknownOwner;
+  const allow = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await appApi.setMachineDirs(hubId, machine.id, { add: [dir], here });
+      forgetMachineInfo(hubId, machine.id);
+      setConfirm(false);
+      await onAllowed(r.dirs);
+    } catch (e) { setError(e); setConfirm(false); } finally { setBusy(false); }
+  };
+  const upgrade = async () => {
+    setUpgrading(true);
+    try { setUpgradeNote(await upgradeComputer(hubId, machine, here)); setConfirm(false); }
+    catch (e) { setError(e); } finally { setUpgrading(false); }
+  };
+  if (denied) return <button type="button" className="app-btn app-btn-small" disabled data-testid="allow-folder-owner">{L("只有这台电脑的主人能允许", "Only this computer's owner can allow folders")}</button>;
+  return <span className="mdirs-allow">
+    {oldHub ? <button type="button" className="app-btn app-btn-small" title={L("先升级工作区，再允许文件夹。", "Upgrade the workspace before allowing folders.")}
+      onClick={() => window.dispatchEvent(new CustomEvent("myco-open-settings", { detail: { section: "hubs" } }))}>{L("工作区设置", "Workspace settings")}</button>
+    : upgradeNote ? <button type="button" className="app-btn app-btn-small" title={upgradeNote} onClick={() => { setError(null); setUpgradeNote(""); }}>{L("再试一次", "Try again")}</button>
+    : <button type="button" className="app-btn app-btn-small" disabled={busy || upgrading || disabled || !local} title={dir} data-testid={old ? "allow-folder-upgrade" : "allow-folder"} onClick={() => setConfirm(true)}>
+      <FolderPlus />{busy ? L("正在允许…", "Allowing…") : old ? L("升级", "Upgrade") : buttonLabel || L("允许这个文件夹", "Allow this folder")}
+    </button>}
+    {!old && !oldHub && <ErrorText error={error} />}
+    <Modal open={confirm} onOpenChange={open => { if (!busy && !upgrading) setConfirm(open); }} title={old ? L("升级这台电脑？", "Upgrade this computer?") : L("允许 agent 在这个文件夹开工？", "Allow agents to work in this folder?")} className="app-confirm">
+      <p className="mono mdirs-confirm-path">{dir}</p>
+      <p>{old ? L("升级会重启它上面的 myco 后台，正在跑的任务会中断。", "Upgrading restarts myco there; tasks running on it are cut short.")
+        : L(E`会把这个文件夹加入「${machine.name}」允许 agent 开工的范围，立即生效。`, E`This adds the folder to where “${machine.name}” allows agents to work, effective immediately.`)}</p>
+      <div className="app-modal-actions">
+        <button type="button" className="app-btn" disabled={busy || upgrading} onClick={() => setConfirm(false)}>{L("取消", "Cancel")}</button>
+        <button type="button" className="app-btn app-btn-primary" disabled={busy || upgrading} data-testid="confirm-allow-folder" onClick={() => void (old ? upgrade() : allow())}>{upgrading ? L("正在升级…", "Upgrading…") : busy ? L("正在允许…", "Allowing…") : old ? L("升级", "Upgrade") : buttonLabel || L("允许", "Allow")}</button>
+      </div>
+    </Modal>
+  </span>;
 }

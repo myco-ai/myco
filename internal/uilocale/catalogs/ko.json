@@ -3882,5 +3882,17 @@
   "Calls use system recognition by default. Choosing Doubao sends call audio to Doubao; muting stops upload. Calls use the same recognition key below.": "통화는 기본적으로 시스템 인식을 사용합니다. Doubao를 선택하면 통화 음성이 Doubao로 전송됩니다. 음소거하면 업로드가 중지됩니다. 통화에도 아래의 같은 인식 키를 사용합니다.",
   "Dictation and calls have separate recognition choices, both defaulting to System. A missing Doubao key, startup failure or lost connection switches to system recognition with a notice. Windows dictation uses system recognition. No recordings are saved.": "음성 입력과 통화의 인식 방식을 따로 선택하며 기본값은 모두 시스템입니다. Doubao 키가 없거나 시작에 실패하거나 연결이 끊어지면 안내 후 시스템 인식으로 전환합니다. Windows 음성 입력은 시스템 인식을 사용합니다. 녹음은 저장하지 않습니다.",
   "Allowed folders:": "허용된 폴더:",
-  "Folder {0} is outside where this computer allows agents to work": "폴더 {0}은(는) 이 컴퓨터에서 agent가 작업하도록 허용된 범위 밖에 있습니다"
+  "Folder {0} is outside where this computer allows agents to work": "폴더 {0}은(는) 이 컴퓨터에서 agent가 작업하도록 허용된 범위 밖에 있습니다",
+  "{0} · Folder not allowed": "{0} · 허용되지 않은 폴더",
+  "Allow agents to work in this folder?": "이 폴더에서 agent가 작업하도록 허용할까요?",
+  "Allow and add": "허용하고 추가",
+  "Allow this folder": "이 폴더 허용",
+  "Allowing…": "허용 중…",
+  "Only this computer's owner can allow folders": "이 컴퓨터의 소유자만 허용할 수 있습니다",
+  "The new allowed scope takes effect immediately, without restarting.": "새 허용 범위는 다시 시작하지 않고 즉시 적용됩니다.",
+  "This adds the folder to where “{0}” allows agents to work, effective immediately.": "이 폴더를 “{0}”에서 agent가 작업할 수 있는 범위에 추가하고 즉시 적용합니다.",
+  "Upgrade the workspace before allowing folders.": "폴더를 허용하려면 먼저 워크스페이스를 업그레이드하세요.",
+  "Upgrade this computer?": "이 컴퓨터를 업그레이드할까요?",
+  "Workspace settings": "워크스페이스 설정",
+  "Allowed folders": "폴더 허용"
 }

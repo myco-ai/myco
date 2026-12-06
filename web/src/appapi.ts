@@ -1117,12 +1117,9 @@ export const appApi = {
     request<{ route: RemoteRoute | null }>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/reach`),
   setMachineReach: (hubId: string, machineId: string, route: RemoteRoute) =>
     request<{ route: RemoteRoute }>("PUT", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/reach`, route),
-  /** Changes the folders agents may start in on a computer (spawn.dirs): here when it is this
-   *  computer, else over the SSH or WSL route this App reaches it by; 409 not_reachable with the
-   *  command to run there otherwise. */
-  setMachineDirs: (hubId: string, machineId: string, change: { add?: string[]; remove?: string[]; here?: boolean }) =>
-    request<{ dirs: string[]; changed: boolean; already_allowed?: string[]; not_listed?: string[]; via: string }>(
-      "POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/dirs`, change),
+  /** Change locally, over SSH/WSL, or (add only) through the owner's machine connection. */
+  setMachineDirs: (hubId: string, machineId: string, change: import("@/lib/machine-dirs").MachineDirsInput) =>
+    request<import("@/api").MachineDirsChange>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/dirs`, change),
   /** Looks at a computer over SSH or WSL: its myco, runner, linger, proxies, hubs, log. */
   diagnoseMachine: (hubId: string, machineId: string) =>
     request<Diagnosis>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/diagnose`),

@@ -1068,6 +1068,15 @@ func (c *Client) SpawnOnMachine(ctx context.Context, id string, req api.SpawnReq
 	return &out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(id)+"/spawn", q, req, &out)
 }
 
+// AllowMachineDirs asks the computer's owner-only endpoint to add folders.
+// A separate route fails safely on old hubs instead of relying on them to
+// recognize the owner-only operation in an arbitrary spawn request.
+func (c *Client) AllowMachineDirs(ctx context.Context, id string, req api.MachineDirsRequest, wait time.Duration) (*api.SpawnResult, error) {
+	var out api.SpawnResult
+	q := url.Values{"wait_seconds": {strconv.Itoa(int(wait.Seconds()))}}
+	return &out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(id)+"/dirs", q, req, &out)
+}
+
 // UpgradeHub asks the hub to bring its own myco to version ("" = latest)
 // and restart (owner or admin; hubs from v0.20.29). It answers at once:
 // watch Health's ServerVersion for the new one.

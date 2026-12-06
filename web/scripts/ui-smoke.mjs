@@ -282,6 +282,7 @@ const intentionalPageOriginBusy = new WeakSet();
 const intentionalUpgradeAckLoss = new WeakSet();
 const intentionalDraftSendFailure = new WeakSet();
 const intentionalImportUnsupported = new WeakSet();
+const intentionalFolderUpgrade = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
 const intentionalTemplatesFail = new WeakSet();
 
@@ -321,6 +322,7 @@ function watchPage(page, size, scheme) {
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
     if (intentionalDraftSendFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/messages:\d/.test(where)) return;
     // Only the Orca unsupported-source fixture deliberately returns this 400.
+    if (intentionalFolderUpgrade.has(page) && msg.text().includes("409") && /\/machines\/m_vps\/dirs/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
@@ -2788,27 +2790,33 @@ async function runMatrix(browser, size, scheme) {
           localStorage.setItem("myco-lang", language); localStorage.setItem("myco-theme", scheme);
         }, { language, scheme });
         const check = await preview.newPage(); watchPage(check, size, scheme);
-        const workdir = "/home/alice/code/codex";
-        const initialDirs = ["~/code/demo-team", "/srv/projects/customer-portal-with-a-long-folder-name"];
-        let dirs = [...initialDirs], reachable = true, infoReads = 0;
-        const changes = [];
-        let releaseSave;
-        let savingStarted;
-        const saving = new Promise(resolve => { savingStarted = resolve; });
-        await check.route("**/app/hubs/hub_studio/machines/m_vps/info", async route => {
-          const response = await route.fetch(); const info = await response.json(); infoReads++;
-          await route.fulfill({ json: { ...info, dirs, sessions: [{ ...info.sessions[0], workdir,
-            title: language === "zh" ? "检查会话导入时的文件夹提示" : "Review the folder hint when importing a session" }] } });
+        const workdir = "/home/alice/tmp/mac3-env-probe";
+        let dirs = ["~/code/demo-team"], owner = true, mode = "ok", joined = false;
+        const actions = [];
+        await check.route("**/app/overview", async route => {
+          const response = await route.fetch(); const ov = await response.json();
+          for (const h of ov.hubs) {
+            if (language === "en") h.me = { admin:true, can_manage:true, effective_member_id:"mem_alice" };
+            for (const m of h.overview?.machines || []) if (m.id === "m_vps") m.owner_id = owner ? "mem_alice" : "mem_bob";
+          }
+          await route.fulfill({ json: ov });
         });
-        await check.route("**/app/hubs/hub_studio/machines/m_vps/reach", route => route.fulfill({ json: {
-          route: reachable ? { via: "ssh", target: "tokyo-vps" } : null,
-        } }));
+        await check.route("**/app/hubs/hub_studio/machines/m_vps/info", async route => {
+          const response = await route.fetch(); const info = await response.json();
+          await route.fulfill({ json: { ...info, dirs, sessions: [
+            { ...info.sessions[0], workdir, title: language === "zh" ? "检查导入会话时的文件夹提示" : "Review the folder hint when importing", joined: joined ? "pm-codex" : undefined },
+            { ...info.sessions[1], workdir, title: language === "zh" ? "继续检查这个文件夹" : "Continue reviewing this folder", joined: undefined },
+          ] } });
+        });
+        await check.route("**/app/hubs/hub_studio/machines/m_vps/reach", route => route.fulfill({ json: { route: null } }));
         await check.route("**/app/hubs/hub_studio/machines/m_vps/dirs", async route => {
-          const body = route.request().postDataJSON(); changes.push(body);
-          // Hold the response until the disabled state has been checked.
-          await new Promise(resolve => { releaseSave = resolve; savingStarted(); });
-          dirs = [...dirs, ...body.add];
-          await route.fulfill({ json: { dirs, changed: true, via: "ssh" } });
+          const body = route.request().postDataJSON(); actions.push({ kind: "dirs", body });
+          if (mode !== "ok") return route.fulfill({ status: 409, json: { error: mode, message: "Upgrade required", suggestion: "Upgrade from the App" } });
+          dirs = [...dirs, ...body.add]; await route.fulfill({ json: { dirs, changed: true, via: "node" } });
+        });
+        await check.route("**/app/hubs/hub_studio/machines/m_vps/spawn", async route => {
+          actions.push({ kind: "spawn", body: route.request().postDataJSON() }); joined = true;
+          await route.fulfill({ json: { agent: "pm-codex", cli: "claude", workdir } });
         });
         const open = async () => {
           await check.goto(`${r.base}/?lang=${language}`); await check.locator(".app-shell").waitFor();
@@ -2817,53 +2825,62 @@ async function runMatrix(browser, size, scheme) {
           await clickVisible(check, check.getByTestId("draft-import"));
           const dialog = check.locator(".app-modal-add");
           await clickVisible(check, dialog.getByRole("tab", { name: "VPS 东京", exact: true }));
-          await dialog.getByTestId("remote-sessions").locator(".add-local-row").waitFor();
+          await dialog.getByTestId("remote-sessions").locator(".add-local-row").nth(1).waitFor();
           return dialog;
         };
         try {
           let dialog = await open();
-          let row = dialog.getByTestId("remote-sessions").locator(".add-local-row");
-          const addName = language === "zh" ? "加入" : "Add";
-          const subtitle = await row.locator(".add-local-sub").innerText();
-          if (!subtitle.includes("~/code/codex") || !subtitle.startsWith(language === "zh" ? "文件夹 " : "Folder ")) throw Error(`Missing full folder explanation: ${subtitle}`);
-          for (const dir of initialDirs) await row.getByTestId("session-folder-permission").getByText(dir, { exact: true }).waitFor();
-          if (!await row.getByRole("button", { name: addName, exact: true }).isDisabled()) throw Error("Disallowed session must not join");
-          const allow = row.getByTestId("allow-folder"); await allow.waitFor();
-          await allow.focus();
-          if (!await allow.evaluate(el => el === document.activeElement)) throw Error("Allow folder must be keyboard focusable");
-          const blockedLayout = await dialog.evaluate(el => ({ overflow: el.scrollWidth - el.clientWidth,
-            clipped: [...el.querySelectorAll(".add-local-permission, .add-local-sub, .add-local-dirs code")].some(x => x.scrollWidth > x.clientWidth + 1) }));
-          if (blockedLayout.overflow > 1 || blockedLayout.clipped) throw Error(`Blocked folder details must wrap fully: ${JSON.stringify(blockedLayout)}`);
-          await allow.hover(); await settle(check, 350);
-          await check.evaluate(() => document.fonts.ready);
-          await shot(check, size, scheme, `import-folder-blocked-${language}-2x`);
-          await allow.click(); await Promise.race([saving, sleep(5_000).then(() => { throw Error("Permission request never started"); })]);
-          await row.getByRole("button", { name: language === "zh" ? "正在改…" : "Saving…", exact: true }).waitFor();
-          if (!await allow.isDisabled()) throw Error("Saving permission must disable duplicate clicks");
-          releaseSave();
-          await row.getByTestId("session-folder-permission").waitFor({ state: "hidden" });
-          if (await row.getByRole("button", { name: addName, exact: true }).isDisabled()) throw Error("Allowing must enable Add without reopening");
-          if (changes.length !== 1 || JSON.stringify(changes[0].add) !== JSON.stringify([workdir]) || changes[0].here) throw Error("Must allow the session workdir itself over the remote route");
-          await settle(check, 350); await shot(check, size, scheme, `import-folder-allowed-${language}-2x`);
-          await dialog.getByRole("button", { name: language === "zh" ? "好了" : "Done", exact: true }).click();
-          const before = infoReads;
-          await clickVisible(check, check.getByTestId("draft-import"));
-          dialog = check.locator(".app-modal-add");
-          await clickVisible(check, dialog.getByRole("tab", { name: "VPS 东京", exact: true }));
-          row = dialog.getByTestId("remote-sessions").locator(".add-local-row");
-          await row.waitFor();
-          if (await row.getByRole("button", { name: addName, exact: true }).isDisabled() || infoReads <= before) throw Error("Reopening must fetch the updated permission, not cached old dirs");
-          const layout = await dialog.evaluate(el => ({ overflow: el.scrollWidth - el.clientWidth,
-            outside: [...el.querySelectorAll(".add-local-permission, .add-local-sub, .mdirs-far code")].some(x => x.getBoundingClientRect().right > el.getBoundingClientRect().right) }));
-          if (layout.overflow > 1 || layout.outside) throw Error(`Import folder rows overflow: ${JSON.stringify(layout)}`);
-          // Without a route, offer the exact command and a copy button.
-          dirs = [...initialDirs]; reachable = false;
-          dialog = await open(); row = dialog.getByTestId("remote-sessions").locator(".add-local-row");
-          await row.locator(".mdirs-far code", { hasText: `myco machine dirs --add '${workdir}'` }).waitFor();
-          await row.getByRole("button", { name: language === "zh" ? "复制" : "Copy", exact: true }).waitFor();
-          if (await row.getByTestId("allow-folder").count() || changes.length !== 1) throw Error("An unreachable computer must offer a command without changing its folders");
-        } catch (error) { await shot(check, size, scheme, `import-folder-error-${language}`); throw error; }
-        finally { releaseSave?.(); await preview.close(); }
+          let row = dialog.getByTestId("remote-sessions").locator(".add-local-row").first();
+          if (!(await row.locator(".add-local-sub").innerText()).includes("~/tmp/mac3-env-probe")) throw Error("Missing full working folder");
+          if (await dialog.locator(".add-local-permission, .mdirs-far, code").count()) throw Error("Import rows must not repeat permission lists or terminal commands");
+          if ((await row.boundingBox()).height > 72) throw Error("Disallowed row must stay compact");
+          await row.getByTestId("allow-folder").focus();
+          if (!await row.getByTestId("allow-folder").evaluate(el => el === document.activeElement)) throw Error("Allow and add must support keyboard focus");
+          await settle(check,350); await check.evaluate(() => document.fonts.ready);
+          await shot(check,size,scheme,`import-folder-compact-${language}-2x`);
+          await row.getByTestId("allow-folder").click();
+          const confirm = check.locator(".app-confirm");
+          await confirm.getByText(workdir,{exact:true}).waitFor();
+          if (actions.length) throw Error("No permission change before confirmation");
+          await settle(check,350); await shot(check,size,scheme,`import-folder-confirm-${language}-2x`);
+          await confirm.getByRole("button",{name:language === "zh" ? "取消" : "Cancel",exact:true}).click();
+          if (actions.length) throw Error("Cancelling confirmation must not allow or join");
+          await row.getByTestId("allow-folder").click();
+          await check.getByTestId("confirm-allow-folder").click();
+          await dialog.locator(".add-arrived").waitFor();
+          await dialog.getByTestId("remote-sessions").locator(".is-taken").waitFor();
+          if (actions.length !== 2 || actions[0].kind !== "dirs" || actions[1].kind !== "spawn" || JSON.stringify(actions[0].body.add) !== JSON.stringify([workdir]) || actions[1].body.dir !== workdir || !actions[1].body.fork_from) throw Error(`Allow then add must use exactly the chosen workdir: ${JSON.stringify(actions)}`);
+          await settle(check,350); await shot(check,size,scheme,`import-folder-joined-${language}-2x`);
+          // Starting a new session shares the same in-App folder permission,
+          // but allowing it alone must not start a session yet.
+          await dialog.getByRole("tab",{name:language === "zh" ? "新开一个" : "Start a new one",exact:true}).click();
+          const newWorkdir = "/home/alice/tmp/new-work";
+          await dialog.locator("input.app-input.mono").first().fill(newWorkdir);
+          await dialog.getByTestId("allow-folder").click();
+          await check.getByTestId("confirm-allow-folder").click();
+          await dialog.locator("[data-testid=allowed-dirs].is-bad").waitFor({state:"hidden"});
+          if (actions.length !== 3 || actions[2].kind !== "dirs" || JSON.stringify(actions[2].body.add) !== JSON.stringify([newWorkdir])) throw Error("New-session folder must use the same exact-folder path without spawning");
+          // The owner restriction is explicit even for a workspace admin.
+          owner = false; joined = false; dirs = ["~/code/demo-team"];
+          dialog = await open();
+          await dialog.getByTestId("allow-folder-owner").first().waitFor();
+          if (await dialog.getByTestId("allow-folder").count()) throw Error("A different owner must not see an allow action");
+          // Old components offer App upgrades; no terminal instructions.
+          owner = true; mode = "too_old"; dialog = await open();
+          intentionalFolderUpgrade.add(check);
+          await dialog.getByTestId("allow-folder").first().click();
+          await check.getByTestId("confirm-allow-folder").click();
+          await dialog.getByTestId("allow-folder-upgrade").waitFor();
+          if ((await dialog.innerText()).includes("myco machine dirs")) throw Error("Old runner must offer an App upgrade, not a command");
+          await dialog.getByTestId("allow-folder-upgrade").click();
+          await check.locator(".app-confirm").getByRole("heading",{name:language === "zh" ? "升级这台电脑？" : "Upgrade this computer?",exact:true}).waitFor();
+          await check.locator(".app-confirm").getByRole("button",{name:language === "zh" ? "取消" : "Cancel",exact:true}).click();
+          mode = "hub_too_old"; dialog = await open();
+          await dialog.getByTestId("allow-folder").first().click(); await check.getByTestId("confirm-allow-folder").click();
+          await dialog.getByRole("button",{name:language === "zh" ? "工作区设置" : "Workspace settings",exact:true}).click();
+          await check.getByTestId("settings-dialog").waitFor();
+        } catch(error) { await shot(check,size,scheme,`import-folder-error-${language}`); throw error; }
+        finally { intentionalFolderUpgrade.delete(check); await preview.close(); }
       }
     });
 
@@ -2902,8 +2919,8 @@ async function runMatrix(browser, size, scheme) {
       const remote = dialog.locator("[data-testid=remote-sessions]");
       await remote.locator(".add-local-row", { hasText: "把订单接口的分页改成游标分页" }).waitFor({ timeout: 10_000 });
       const outside = remote.locator(".add-local-row", { hasText: "试一下 bun 的启动速度" });
-      await outside.locator(".add-local-sub", { hasText: "文件夹 ~/scratch 不在这台电脑允许 agent 开工的范围内" }).waitFor({ timeout: 5_000 });
-      if (!(await outside.getByRole("button", { name: "加入", exact: true }).isDisabled())) throw new Error("允许的文件夹之外的会话不能加入");
+      await outside.locator(".add-local-sub", { hasText: "~/scratch · 不在允许的文件夹里" }).waitFor({ timeout: 5_000 });
+      await outside.getByRole("button", { name: "允许并加入", exact: true }).waitFor();
       await remote.locator(".add-local-row.is-taken", { hasText: "已经加入了：tokyo-vps-claude-ops" }).waitFor({ timeout: 5_000 });
       // What programs started (myco, scripts) is there too, folded away.
       const byProgram = remote.locator("[data-testid=by-program]");
@@ -2971,7 +2988,7 @@ async function runMatrix(browser, size, scheme) {
       await vpsFolder.fill("~/elsewhere");
       await dialog.locator("[data-testid=allowed-dirs].is-bad").waitFor({ timeout: 5_000 });
       // This App reaches it: it can allow that folder there at once.
-      await dialog.locator("[data-testid=allow-folder]", { hasText: "~/elsewhere" }).waitFor({ timeout: 10_000 });
+      await dialog.locator("[data-testid=allow-folder]", { hasText: "允许这个文件夹" }).waitFor({ timeout: 10_000 });
       // (The footer's button follows a render later.)
       await page.waitForFunction(() => [...document.querySelectorAll(".app-modal-add button")].some((b) => b.textContent?.trim() === "开一个" && b.disabled), null, { timeout: 5_000 })
         .catch(() => { throw new Error("允许范围外的文件夹不能开"); });
@@ -8989,7 +9006,7 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, dirsBox.getByRole("button", { name: "允许" }));
       const chip = dirsBox.locator(".mdirs-chip", { hasText: folder });
       await chip.waitFor({ timeout: 10_000 });
-      if (!(await dirsBox.locator(".mdirs-note").innerText()).includes("SSH tokyo-vps")) throw new Error("应说明是通过 SSH 在那台电脑上改的");
+      if (!(await dirsBox.locator(".mdirs-note").innerText()).includes("立即生效")) throw new Error("应说明允许范围立即生效");
       await settle(page, 200);
       await shot(page, size, scheme, "computer-dirs");
       await clickVisible(page, chip.getByRole("button", { name: `不再允许 ${folder}` }));

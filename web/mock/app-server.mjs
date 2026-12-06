@@ -522,7 +522,7 @@ const grokExhaustedTask = makeMessage({
 // folder, has Claude Code (not Codex), and a few sessions of its own.
 const vpsMachine = () => ({
   id: "m_vps", name: "VPS 东京", hostname: "tokyo-vps", os: "linux", arch: "x86_64",
-  myco_version: "0.20.14", online: true, last_seen_at: iso(8), can_spawn: true,
+  myco_version: "0.24.14", online: true, last_seen_at: iso(8), can_spawn: true,
 });
 // Hosts in the mock SSH config, and computers being connected over SSH or WSL.
 const sshHosts = [
@@ -5336,10 +5336,7 @@ const server = http.createServer(async (req, res) => {
       if (!machine) return fail(res, 404, "not_found", "没有这台机器");
       const rt = machineReach.get(`${hub.id}/${machine.id}`);
       const q = (d) => `'${d}'`;
-      if (!body.here && !rt) {
-        return fail(res, 409, "not_reachable", "only that computer can change its folders, and this App does not reach it",
-          ["myco machine dirs", ...(body.add || []).map((d) => `--add ${q(d)}`), ...(body.remove || []).map((d) => `--remove ${q(d)}`)].join(" "));
-      }
+      if (!body.here && !rt && body.remove?.length) return fail(res,409,"add_only","Only adding folders is supported through the workspace");
       await sleep(500);
       let dirs = [...(machineDirs.get(machine.id) || machineInfoOf(machine).dirs)];
       const covered = [];
@@ -5353,7 +5350,7 @@ const server = http.createServer(async (req, res) => {
         dirs = dirs.filter((r) => r !== d);
       }
       machineDirs.set(machine.id, dirs);
-      return send(res, 200, { dirs, changed: true, ...(covered.length ? { already_allowed: covered } : {}), via: body.here ? "here" : rt.via });
+      return send(res, 200, { dirs, changed: true, ...(covered.length ? { already_allowed: covered } : {}), via: body.here ? "here" : rt?.via || "node" });
     }
 
     // /app/hubs/{id}/machines/{mid}/spawn — start a session on that machine.
@@ -5403,7 +5400,10 @@ const server = http.createServer(async (req, res) => {
         await sleep(600);
         return fail(res, 502, "spawn_failed", "starting the claude session failed: claude reported an error: Failed to authenticate: OAuth session expired and could not be refreshed");
       }
-      if (machine.id === "m_vps" && !/^(~|\/home\/alice)\/code\/demo-team(\/|$)/.test(dir)) {
+      if (machine.id === "m_vps" && !(machineDirs.get(machine.id) || vpsInfo.dirs).some(root => {
+        const expand = d => d.replace(/^~(?=\/|$)/, "/home/alice").replace(/\/$/, "");
+        return expand(dir) === expand(root) || expand(dir).startsWith(expand(root) + "/");
+      })) {
         return fail(res, 403, "permission_denied", `directory ${dir} is outside the folders this computer allows (~/code/demo-team); its owner can change spawn.dirs in ~/.myco/machine.yaml there`);
       }
       const access = body.access === undefined ? "workspace" : body.access;

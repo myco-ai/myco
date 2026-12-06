@@ -542,6 +542,11 @@ esac
 func TestAgentSpawnEndToEnd(t *testing.T) {
 	testutil.NeedsPOSIXShell(t) // fakePi
 	home := isolatedHome(t)
+	realHome, homeErr := filepath.EvalSymlinks(home)
+	if homeErr != nil {
+		t.Fatal(homeErr)
+	}
+	home = realHome
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "pi"), []byte(fakePi), 0o755); err != nil {
 		t.Fatal(err)
@@ -722,6 +727,40 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if info, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.InfoCLI}, 20*time.Second); err != nil || info.Info.Concurrency == nil || info.Info.Concurrency.Limit != 7 {
 		t.Fatalf("info after: %v %+v", err, info)
 	}
+
+	rootIdentity, identityErr := h.admin().Whoami(c)
+	if identityErr != nil || rootIdentity.EffectiveMemberID == "" {
+		t.Fatalf("admin token has no immutable owner identity: %v %+v", identityErr, rootIdentity)
+	}
+	opsIdentity, identityErr := h.client(opsPair.Token).Whoami(c)
+	if identityErr != nil || opsIdentity.Member == nil || opsIdentity.EffectiveMemberID != opsIdentity.Member.ID || opsIdentity.EffectiveMemberID == rootIdentity.EffectiveMemberID {
+		t.Fatalf("member identity: %v %+v", identityErr, opsIdentity)
+	}
+	// The owner may add an existing folder over the machine connection,
+	// without SSH or a restart. Other admins and agents cannot expand it.
+	extra, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err == nil {
+		t.Fatal("non-owner admin allowed a folder")
+	}
+	if _, err := h.client(leadCfg.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err == nil {
+		t.Fatal("agent allowed a folder")
+	}
+	if _, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}, Remove: []string{"~"}}, 20*time.Second); err == nil {
+		t.Fatal("remote removal accepted")
+	}
+	if _, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{filepath.Join(extra, "missing")}}, 20*time.Second); err == nil {
+		t.Fatal("missing folder accepted")
+	}
+	dirs, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
+	if err != nil || dirs.Dirs == nil || len(dirs.Dirs.Dirs) != 2 || !dirs.Dirs.Changed {
+		t.Fatalf("allow folder: %v %+v", err, dirs)
+	}
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: "pi", Dir: extra, Name: "allowed-folder"}, 20*time.Second); err != nil || res.Workdir != extra {
+		t.Fatalf("new policy not live: %v %+v", err, res)
+	}
 	// Once the computer is ops's, ops changes it from the App (its console
 	// asks the machine node through the hub), and the hub's owner no longer.
 	if opsPair.Member == nil {
@@ -739,6 +778,12 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	}
 	if code, m, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 12}); code != 200 || m["limit"] != float64(12) || m["source"] != "setting" {
 		t.Fatalf("app sets it: %d %s", code, raw)
+	}
+	if _, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err == nil {
+		t.Fatal("former owner allowed a folder after ownership transfer")
+	}
+	if d, err := h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err != nil || d.Dirs == nil || d.Dirs.Changed {
+		t.Fatalf("new owner repeat allow: %v %+v", err, d)
 	}
 	_, err = h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.ConcurrencyCLI, MaxConcurrent: 3}, 20*time.Second)
 	if e, ok := client.AsError(err); !ok || e.Code != "permission_denied" {

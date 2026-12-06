@@ -237,6 +237,7 @@ func (s *Server) routes() {
 	m.HandleFunc("PATCH /v1/machines/{id}", s.admin(s.renameMachine))
 	m.HandleFunc("DELETE /v1/machines/{id}", s.admin(s.removeMachine))
 	m.HandleFunc("POST /v1/machines/{id}/spawn", s.admin(s.spawnOnMachine))
+	m.HandleFunc("POST /v1/machines/{id}/dirs", s.admin(s.allowMachineDirs))
 	m.HandleFunc("PUT /v1/me/machine", s.agent(s.reportMachine))
 	m.HandleFunc("PUT /v1/me/runtime", s.agent(s.reportRuntime))
 	// Console tokens: only the hub's own admin token manages them, so a
@@ -1892,6 +1893,16 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if strings.TrimSpace(in.CLI) == api.DirsCLI {
+		in = api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: in.DirsAdd}
+		if len(in.DirsAdd) == 0 || len(in.DirsAdd) > 20 {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "name between 1 and 20 folders to allow"))
+			return
+		}
+		if !s.isMachineOwner(w, r, r.PathValue("id"), "allow folders on it") {
+			return
+		}
+	}
 	if strings.TrimSpace(in.CLI) == api.StopProcessCLI {
 		if in.ProcessRef == "" || len(in.ProcessRef) > 128 {
 			writeError(w, domain.Errf(domain.CodeInvalidArgument, "a current process reference is required"))
@@ -1990,6 +2001,11 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 	case in.CLI == api.ConcurrencyCLI:
 		if in.MaxConcurrent != 0 && res.Concurrency != nil {
 			s.record(r, "machine.concurrency", r.PathValue("id"), strconv.Itoa(res.Concurrency.Limit)+" at once")
+		}
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.DirsCLI:
+		if res.Dirs != nil {
+			s.record(r, "machine.dirs", r.PathValue("id"), strings.Join(in.DirsAdd, ", "))
 		}
 		writeJSON(w, http.StatusOK, res)
 	case in.CLI == api.UpgradeCLI:

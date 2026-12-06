@@ -587,3 +587,32 @@ func TestForkCapabilityRefusedBeforeEnrollment(t *testing.T) {
 		t.Fatalf("refusal: %+v checked=%d enrolled=%d", res, checked, len(r.enrolled))
 	}
 }
+
+func TestOwnerAllowsOnlyExistingFolders(t *testing.T) {
+	r := newRig(t)
+	r.node.Policy.Dirs = []string{filepath.Join(r.home, "original")}
+	calls := 0
+	r.node.Deps.SetDirs = func(add []string) (api.MachineDirsChange, error) {
+		calls++
+		return api.MachineDirsChange{Dirs: append(append([]string(nil), r.node.Policy.Dirs...), add...), Changed: true}, nil
+	}
+	for _, tc := range []struct {
+		from string
+		add  []string
+	}{
+		{"lead", []string{"~/code/app"}}, {AdminSender, nil}, {AdminSender, []string{"~/missing"}}, {AdminSender, []string{"~/code/app", "~/missing"}}, {AdminSender, []string{"/"}},
+	} {
+		res := r.run(t, tc.from, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: tc.add})
+		if res.Error == "" || calls != 0 || (tc.from != AdminSender && !res.Denied) {
+			t.Fatalf("invalid request changed scope: %+v", res)
+		}
+	}
+	res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{"~/code/app"}})
+	if res.Dirs == nil || calls != 1 || len(res.Dirs.Dirs) != 2 || res.Dirs.Dirs[0] != filepath.Join(r.home, "original") || res.Dirs.Dirs[1] != "~/code/app" {
+		t.Fatalf("only add: %+v", res)
+	}
+	info := r.run(t, "lead", api.SpawnRequest{CLI: api.InfoCLI})
+	if info.Info == nil || len(info.Info.Dirs) != 2 {
+		t.Fatalf("policy not applied immediately: %+v", info)
+	}
+}

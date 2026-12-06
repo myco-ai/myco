@@ -14,7 +14,7 @@ import (
 // start in on this computer (spawn.dirs in machine.yaml). Like
 // shell-access it is this computer's own policy: changed here, or by the
 // myco app of someone who reaches this computer (this computer, over SSH,
-// or into its WSL), never by a hub.
+// or into its WSL), or by its owner through the machine connection.
 func machineDirsCommand() *Command {
 	return &Command{Name: "dirs", Summary: "List, allow or stop allowing the folders agents may start in on this computer", Mutating: true,
 		Long: `New sessions started on this computer (myco agent spawn, the app's 新建 agent) may only run in these
