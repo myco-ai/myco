@@ -4,27 +4,58 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.16
+## v0.24.17
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, CLI: ` Close the loop on tasks left open: inbox wait names them; the App says probably done, not stuck ` (95d2f807)
-- App: ` Keep the read deadline's explanation with its constant ` (ee5f7d19)
-- App: ` Preserve refresh catch-up and existing read deadlines ` (e6346cb7)
-- App: ` Keep live App status independent of auxiliary refreshes ` (4bbb9574)
-- App, Hub: ` Open loose chats before peer lookup and scope Hub state reads ` (ddee27ff)
-- App: ` App: open the chat of a session brought in from New conversation ` (357b6b7e)
+- App: ` Voice bar: no dot matrix when folded, the room goes to the talk ` (80418fb7)
+- App: ` Mac voice: define the fade-out helper before its first use ` (42dbf674)
+- App: ` Voice: a sound alone no longer cuts off the reply mid-word ` (83b62b08)
+- App: ` Voice: ask the agent before saying "I don't know" ` (7c325c55)
+- App: ` Voice: keep the per-turn context short; ask the agent for the rest ` (238cb693)
+- App: ` Voice: no filler of its own in pauses or while a reply is coming ` (a7183a83)
+- Hub: ` Hub CPU follow-ups: exact plan checks, activity index hint, memo on writes ` (059bdd45)
+- CLI, Hub: ` Confirm the owner on a matching claim; trust the accepted owner for providers ` (41f06dd5)
+- CLI, Hub: ` Claim a machine only with its owner's link; bind its node by agent id ` (dd3c6032)
+- App, Runner, CLI, Hub: ` Hold machine nodes to their computer; pin the accepted owner only locally ` (b4f2f5ee)
+- App, Runner, CLI, Hub: ` Require the computer's confirmation before a transferred owner can widen it ` (a640d158)
+- App, Hub: ` Cut idle Hub CPU from polling Apps and long waits ` (4de130d9)
+
+9 additional production commits are listed in the comparison below.
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、命令行：` Close the loop on tasks left open: inbox wait names them; the App says probably done, not stuck ` (95d2f807)
-- 桌面应用：` Keep the read deadline's explanation with its constant ` (ee5f7d19)
-- 桌面应用：` Preserve refresh catch-up and existing read deadlines ` (e6346cb7)
-- 桌面应用：` Keep live App status independent of auxiliary refreshes ` (4bbb9574)
-- 桌面应用、Hub：` Open loose chats before peer lookup and scope Hub state reads ` (ddee27ff)
-- 桌面应用：` App: open the chat of a session brought in from New conversation ` (357b6b7e)
+- 桌面应用：` Voice bar: no dot matrix when folded, the room goes to the talk ` (80418fb7)
+- 桌面应用：` Mac voice: define the fade-out helper before its first use ` (42dbf674)
+- 桌面应用：` Voice: a sound alone no longer cuts off the reply mid-word ` (83b62b08)
+- 桌面应用：` Voice: ask the agent before saying "I don't know" ` (7c325c55)
+- 桌面应用：` Voice: keep the per-turn context short; ask the agent for the rest ` (238cb693)
+- 桌面应用：` Voice: no filler of its own in pauses or while a reply is coming ` (a7183a83)
+- Hub：` Hub CPU follow-ups: exact plan checks, activity index hint, memo on writes ` (059bdd45)
+- 命令行、Hub：` Confirm the owner on a matching claim; trust the accepted owner for providers ` (41f06dd5)
+- 命令行、Hub：` Claim a machine only with its owner's link; bind its node by agent id ` (dd3c6032)
+- 桌面应用、任务执行器、命令行、Hub：` Hold machine nodes to their computer; pin the accepted owner only locally ` (b4f2f5ee)
+- 桌面应用、任务执行器、命令行、Hub：` Require the computer's confirmation before a transferred owner can widen it ` (a640d158)
+- 桌面应用、Hub：` Cut idle Hub CPU from polling Apps and long waits ` (4de130d9)
 
-https://github.com/myco-ai/myco/compare/cc76ac5892764f34458c17372a269e28b15045f2...31e88d8997f16f41645aa7c1f73438cc663cf70e
+另有 9 条生产提交，见下方完整比较。
+
+https://github.com/myco-ai/myco/compare/31e88d8997f16f41645aa7c1f73438cc663cf70e...80418fb73e1c639bbbf9ba8835e2f96ed76b00d4
+
+## v0.24.16
+
+
+- CLI and App: `myco inbox wait` reminds agents about acknowledged tasks left open. If an agent has returned to its inbox and a task has been quiet for five minutes, the App labels it “Probably done, not closed” and offers Ask or, when permitted, Mark done.
+- App: live overview status refreshes without waiting for local discovery, workspace lists or project reads. A refresh requested while the status read is busy gets a follow-up read.
+- App: chats outside projects open using the known conversation identity without waiting for the recent-chat lookup. A later lookup updates the identity only if that chat is still selected.
+- App: after adding a session from New conversation, closing the dialog opens the most recently added session’s chat.
+
+**中文**
+
+- 命令行与桌面应用：`myco inbox wait` 会提醒 Agent 注意已接手但尚未关闭的任务。如果 Agent 已回到收件箱，且任务五分钟没有活动，应用会标为“可能已完成，但尚未关闭”，并提供“问一下”；有权限时还可“标记完成”。
+- 桌面应用：实时概览状态的刷新不再等待本机发现、工作区列表或项目读取；状态读取期间再次请求刷新时，完成后会补读一次。
+- 桌面应用：打开非项目会话时，会先用已知身份显示聊天，无需等待最近会话查询；迟到的查询结果只会修正仍在查看的会话。
+- 桌面应用：从“新建会话”加入会话后，关闭弹窗会打开最近加入的会话聊天。
 
 ## v0.24.15
 
