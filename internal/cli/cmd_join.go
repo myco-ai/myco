@@ -697,6 +697,15 @@ Safe to re-run: the same session gets the same agent back.`,
 			} else {
 				out["receive"] = openSessionNote
 			}
+			// A session found from its transcript does not say which it is to
+			// later commands: with other agents on this computer they cannot
+			// tell it is this one.
+			agentNote := ""
+			if strings.HasPrefix(how, "found from its transcript") && len(agentProfiles(e.defaultPath)) > 1 {
+				agentNote = fmt.Sprintf("This Claude Code does not tell myco which session runs a command, and other agents live on this computer: start later myco commands in this session with MYCO_AGENT=%s (for example MYCO_AGENT=%s myco inbox wait)", res.Agent.Name, res.Agent.Name)
+				out["agent_env"] = "MYCO_AGENT=" + string(res.Agent.Name)
+				out["agent_note"] = agentNote
+			}
 			return e.p.Print(out, func(w io.Writer) {
 				verb := "joined as"
 				if !res.Created {
@@ -735,6 +744,9 @@ Safe to re-run: the same session gets the same agent back.`,
 				}
 				fmt.Fprintln(w, "Read the guide once now, for this version: myco skill show (receiving, progress, plans, asking, delegating)")
 				fmt.Fprintln(w, "Others can now reach it: myco message send --to "+res.Agent.Name+" --body \"...\"")
+				if agentNote != "" {
+					fmt.Fprintln(w, agentNote)
+				}
 			})
 		}),
 	}
@@ -813,8 +825,19 @@ func detectSession(e *env) (api.Binding, string, error) {
 	want := e.in.String("harness")
 	claudeFamily := func(h string) bool { return h == "claude" || h == "claude-cloud" }
 	codexID := strings.TrimSpace(e.in.Getenv("CODEX_THREAD_ID"))
-	b := detectBinding(e.in.Getenv)
-	if want == "" && claudeFamily(b.Harness) && codexID != "" {
+	getenv := e.in.Getenv
+	if claudeFamily(want) {
+		// Asked for Claude Code: a Codex id is one inherited from the
+		// Codex session that started it.
+		getenv = func(k string) string {
+			if k == "CODEX_THREAD_ID" {
+				return ""
+			}
+			return e.in.Getenv(k)
+		}
+	}
+	b := detectBinding(getenv)
+	if want == "" && codexID != "" && (claudeFamily(b.Harness) || e.in.Getenv("CLAUDECODE") == "1") {
 		// One CLI started the other and its variables were inherited: which
 		// session runs this command cannot be told.
 		return api.Binding{}, "", errorf("invalid_argument", ExitUsage, "add --harness claude or --harness codex",
@@ -825,7 +848,7 @@ func detectSession(e *env) (api.Binding, string, error) {
 	}
 	how := "detected "
 	if b.SessionID == "" && (want == "" || claudeFamily(want)) {
-		if g := detectJoinBinding(e.in.Getenv); g.SessionID != "" {
+		if g := detectJoinBinding(getenv); g.SessionID != "" {
 			b, how = g, "found from its transcript: "
 		}
 	}

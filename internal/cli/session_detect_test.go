@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/testutil"
 )
 
 func mapEnv(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -198,5 +203,117 @@ func TestJoinWithBothSessionIDsAsksWhich(t *testing.T) {
 	code, _, stderr := h.run("join", "--dry-run")
 	if code != ExitUsage || !strings.Contains(stderr, "--harness claude or --harness codex") {
 		t.Fatalf("both ids: exit %d %s", code, stderr)
+	}
+}
+
+// A session started in the home folder (where the walk does not look) has
+// cd'd into a project where another session is at work: that other one is
+// the only transcript in the folders tried, but not the only one recent.
+func TestRecentClaudeSessionCountsEverySession(t *testing.T) {
+	env, home, proj, _, cfg := claudeRig(t)
+	now := time.Now()
+	writeTranscript(t, projectDir(cfg, home), sessA, now)                   // this session
+	writeTranscript(t, projectDir(cfg, proj), sessB, now.Add(-time.Second)) // another, in the project
+	if id, ok := recentClaudeSession(env, proj, now); ok {
+		t.Fatalf("bound another session: %s", id)
+	}
+	// Any recent session elsewhere also makes it ambiguous.
+	if err := os.Remove(filepath.Join(projectDir(cfg, home), sessA+".jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	writeTranscript(t, projectDir(cfg, filepath.Join(home, "elsewhere")), sessC, now)
+	if id, ok := recentClaudeSession(env, proj, now); ok {
+		t.Fatalf("with a session elsewhere: %s", id)
+	}
+}
+
+func invocationEnv(t *testing.T, cmd *Command, values map[string][]string, vars map[string]string) *env {
+	t.Helper()
+	in := NewInvocation(context.Background(), cmd, values, nil, strings.NewReader(""), io.Discard, io.Discard, mapEnv(vars))
+	return &env{in: in, p: &Printer{Format: FormatJSON, Out: io.Discard, Err: io.Discard}, cfg: &config.Config{}, defaultPath: filepath.Join(t.TempDir(), "config.yaml")}
+}
+
+// Enrolling or resuming on the fly (MYCO_ENROLL_TOKEN, MYCO_RESUME, before
+// any command) never guesses: only the commands a person runs to join do.
+func TestImplicitPathsNeverGuess(t *testing.T) {
+	_, _, proj, _, cfg := claudeRig(t)
+	t.Chdir(proj)
+	wd, _ := os.Getwd()
+	writeTranscript(t, projectDir(cfg, wd), sessA, time.Now())
+	vars := map[string]string{"CLAUDECODE": "1", "CLAUDE_CONFIG_DIR": cfg}
+	e := invocationEnv(t, joinCommand(), nil, vars)
+	if b := e.resumeBinding(false); b.SessionID == sessA {
+		t.Fatalf("resuming on the fly guessed: %+v", b)
+	}
+	if b := e.resumeBinding(true); b.SessionID != sessA {
+		t.Fatalf("explicit resume: %+v", b)
+	}
+	if err := e.autoEnroll("http://127.0.0.1:1"); err == nil || !strings.Contains(err.Error(), "no session could be detected") {
+		t.Fatalf("auto-enroll guessed: %v", err)
+	}
+	if b, how, err := detectSession(e); err != nil || b.SessionID != sessA || !strings.HasPrefix(how, "found from its transcript") {
+		t.Fatalf("join: %+v %q %v", b, how, err)
+	}
+}
+
+func TestJoinHarnessClaudeIgnoresInheritedCodexThread(t *testing.T) {
+	_, _, proj, _, cfg := claudeRig(t)
+	t.Chdir(proj)
+	wd, _ := os.Getwd()
+	writeTranscript(t, projectDir(cfg, wd), sessA, time.Now())
+	vars := map[string]string{"CLAUDECODE": "1", "CLAUDE_CONFIG_DIR": cfg, "CODEX_THREAD_ID": "t-inherited"}
+	// Old Claude Code started from a Codex shell: ambiguous without --harness.
+	if _, _, err := detectSession(invocationEnv(t, joinCommand(), nil, vars)); err == nil || !strings.Contains(err.Error(), "both") {
+		t.Fatalf("CLAUDECODE=1 with a Codex id: %v", err)
+	}
+	e := invocationEnv(t, joinCommand(), map[string][]string{"harness": {"claude"}}, vars)
+	if b, _, err := detectSession(e); err != nil || b.Harness != "claude" || b.SessionID != sessA {
+		t.Fatalf("--harness claude: %+v %v", b, err)
+	}
+	vars["CLAUDE_CODE_SESSION_ID"] = "c-own"
+	e = invocationEnv(t, joinCommand(), map[string][]string{"harness": {"claude"}}, vars)
+	if b, _, err := detectSession(e); err != nil || b.SessionID != "c-own" {
+		t.Fatalf("--harness claude with its own id: %+v %v", b, err)
+	}
+}
+
+// After joining a session found from its transcript, on a computer with
+// other agents, join says to pick it with MYCO_AGENT: later commands cannot
+// tell which session runs them.
+func TestGuessedJoinSaysToUseMycoAgent(t *testing.T) {
+	home := realPath(t.TempDir())
+	testutil.SetHome(t, home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	cfg := filepath.Join(home, "claude-config")
+	proj := filepath.Join(home, "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hub := newHub(t)
+	admin := &harnessT{t, map[string]string{"MYCO_HUB": hub, "MYCO_ADMIN_TOKEN": "admin-token-123456", "MYCO_CONFIG": filepath.Join(t.TempDir(), "a.yaml")}}
+	code, out, e := admin.run("link", "create", "--format", "json")
+	if code != 0 {
+		t.Fatalf("link create: %s", e)
+	}
+	var link struct {
+		JoinURL string `json:"join_url"`
+	}
+	_ = json.Unmarshal([]byte(out), &link)
+	m := &harnessT{t, map[string]string{"MYCO_HUB": hub, "MYCO_JOIN_TOKEN": strings.TrimPrefix(link.JoinURL, hub+"/j/")}}
+	if code, _, e := m.run("machine", "join", "--machine", "box", "--no-service", "--format", "json"); code != 0 {
+		t.Fatalf("machine join: %s", e)
+	}
+	// Another agent on this computer first: a current Claude Code session.
+	other := &harnessT{t, map[string]string{"CLAUDE_CODE_SESSION_ID": "other-session-1"}}
+	if code, _, e := other.run("join", "--no-memory", "--format", "json"); code != 0 {
+		t.Fatalf("other join: %s", e)
+	}
+	t.Chdir(proj)
+	wd, _ := os.Getwd()
+	writeTranscript(t, projectDir(cfg, wd), sessA, time.Now())
+	old := &harnessT{t, map[string]string{"CLAUDECODE": "1", "CLAUDE_CONFIG_DIR": cfg}}
+	code, out, e = old.run("join", "--no-memory", "--format", "text")
+	if code != 0 || !strings.Contains(out, "found from its transcript") || !strings.Contains(out, "MYCO_AGENT=box-claude-") {
+		t.Fatalf("guessed join: %d %s %s", code, out, e)
 	}
 }

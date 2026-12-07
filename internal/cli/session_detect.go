@@ -26,9 +26,10 @@ const claudeGuessWindow = 3 * time.Minute
 
 // detectJoinBinding is detectBinding, plus a guess for Claude Code before
 // 2.1, which sets CLAUDECODE=1 for its commands but exports the session id
-// only behind a flag. The guess is for the commands that join this session
-// (join, enroll, resume), which say what they found; it never chooses the
-// identity other commands act as.
+// only behind a flag. The guess is only for the commands a person runs to
+// join this session (join, resume), which say what they found; never for
+// the identity other commands act as, nor for enrolling or resuming on the
+// fly from MYCO_ENROLL_TOKEN or MYCO_RESUME.
 func detectJoinBinding(getenv func(string) string) api.Binding {
 	b := detectBinding(getenv)
 	if b.SessionID != "" || getenv("CLAUDECODE") != "1" {
@@ -45,10 +46,11 @@ func detectJoinBinding(getenv func(string) string) api.Binding {
 // <session id>.jsonl). The session may have started in a parent folder (its
 // shell cd'd since), so parents are tried too, up to but not including the
 // home folder; at each level both the path and its resolved form (macOS
-// /tmp is /private/tmp). It answers only when exactly one transcript in all
-// those folders was written in the last 3 minutes and mentions myco: with
-// two (a copy of this session at work in the same folder, a second
-// terminal) it cannot tell which one runs this command.
+// /tmp is /private/tmp). It answers only when exactly one transcript of any
+// session was written in the last 3 minutes, in one of those folders, and
+// it mentions myco: with two (a copy of this session at work in the same
+// folder, a second terminal, a session elsewhere) it cannot tell which one
+// runs this command.
 func recentClaudeSession(getenv func(string) string, wd string, now time.Time) (string, bool) {
 	dir := getenv("CLAUDE_CONFIG_DIR")
 	home, _ := os.UserHomeDir()
@@ -63,25 +65,21 @@ func recentClaudeSession(getenv func(string) string, wd string, now time.Time) (
 	if home != "" {
 		stops[filepath.Clean(home)], stops[realPath(home)] = true, true
 	}
-	seen := map[string]bool{}
-	var found []string
+	tried := map[string]bool{}
 	for _, level := range claudeSearchLevels(wd, stops) {
 		for _, d := range level {
-			key := claudeProjectChars.ReplaceAllString(d, "-")
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			found = append(found, recentTranscripts(filepath.Join(projects, key), now)...)
-			if len(found) > 1 {
-				return "", false
-			}
+			tried[claudeProjectChars.ReplaceAllString(d, "-")] = true
 		}
 	}
-	if len(found) != 1 || !mentionsMyco(found[0]) {
+	// Unique among every session's transcript, not only the folders tried:
+	// this session may have started where the walk does not look (the home
+	// folder, a sibling added with --add-dir) while another session is at
+	// work in a folder it does.
+	recent := recentTranscripts(filepath.Join(projects, "*"), now)
+	if len(recent) != 1 || !tried[filepath.Base(filepath.Dir(recent[0]))] || !mentionsMyco(recent[0]) {
 		return "", false
 	}
-	return strings.TrimSuffix(filepath.Base(found[0]), ".jsonl"), true
+	return strings.TrimSuffix(filepath.Base(recent[0]), ".jsonl"), true
 }
 
 // claudeSearchLevels are wd and its parents, nearest first, each level with
@@ -111,10 +109,11 @@ func claudeSearchLevels(wd string, stops map[string]bool) [][]string {
 	return levels
 }
 
-// recentTranscripts are the transcripts in dir written within the window
-// (not in the future: a clock-skewed file says nothing about now).
-func recentTranscripts(dir string, now time.Time) []string {
-	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+// recentTranscripts are the transcripts in the folders dirs matches written
+// within the window (not in the future: a clock-skewed file says nothing
+// about now).
+func recentTranscripts(dirs string, now time.Time) []string {
+	files, _ := filepath.Glob(filepath.Join(dirs, "*.jsonl"))
 	var out []string
 	for _, f := range files {
 		if !claudeTranscriptName.MatchString(filepath.Base(f)) {
