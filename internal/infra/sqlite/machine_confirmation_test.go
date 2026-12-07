@@ -44,7 +44,9 @@ func TestMachineConfirmationMigration(t *testing.T) {
 	if db, err = Open(path); err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	// The handle reopened below must be closed too: Windows cannot remove
+	// the temporary folder while the database file is still open.
+	defer func() { db.Close() }()
 	want := map[string][2]string{
 		// Moved to mallory by an administrator: unconfirmed, and its node
 		// (alice's link) is not trusted with mallory's machine.
@@ -64,7 +66,6 @@ func TestMachineConfirmationMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
 	n := 0
 	for rows.Next() {
 		var id string
@@ -77,6 +78,7 @@ func TestMachineConfirmationMigration(t *testing.T) {
 		}
 		n++
 	}
+	rows.Close()
 	if n != len(want) {
 		t.Fatalf("%d machines", n)
 	}
