@@ -4,43 +4,38 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.17
+## v0.24.18
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Voice bar: no dot matrix when folded, the room goes to the talk ` (80418fb7)
-- App: ` Mac voice: define the fade-out helper before its first use ` (42dbf674)
-- App: ` Voice: a sound alone no longer cuts off the reply mid-word ` (83b62b08)
-- App: ` Voice: ask the agent before saying "I don't know" ` (7c325c55)
-- App: ` Voice: keep the per-turn context short; ask the agent for the rest ` (238cb693)
-- App: ` Voice: no filler of its own in pauses or while a reply is coming ` (a7183a83)
-- Hub: ` Hub CPU follow-ups: exact plan checks, activity index hint, memo on writes ` (059bdd45)
-- CLI, Hub: ` Confirm the owner on a matching claim; trust the accepted owner for providers ` (41f06dd5)
-- CLI, Hub: ` Claim a machine only with its owner's link; bind its node by agent id ` (dd3c6032)
-- App, Runner, CLI, Hub: ` Hold machine nodes to their computer; pin the accepted owner only locally ` (b4f2f5ee)
-- App, Runner, CLI, Hub: ` Require the computer's confirmation before a transferred owner can widen it ` (a640d158)
-- App, Hub: ` Cut idle Hub CPU from polling Apps and long waits ` (4de130d9)
-
-9 additional production commits are listed in the comparison below.
+- App: ` Progress screenshots: × keeps them away, also after leaving the chat or a reload ` (60e5b9e4)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Voice bar: no dot matrix when folded, the room goes to the talk ` (80418fb7)
-- 桌面应用：` Mac voice: define the fade-out helper before its first use ` (42dbf674)
-- 桌面应用：` Voice: a sound alone no longer cuts off the reply mid-word ` (83b62b08)
-- 桌面应用：` Voice: ask the agent before saying "I don't know" ` (7c325c55)
-- 桌面应用：` Voice: keep the per-turn context short; ask the agent for the rest ` (238cb693)
-- 桌面应用：` Voice: no filler of its own in pauses or while a reply is coming ` (a7183a83)
-- Hub：` Hub CPU follow-ups: exact plan checks, activity index hint, memo on writes ` (059bdd45)
-- 命令行、Hub：` Confirm the owner on a matching claim; trust the accepted owner for providers ` (41f06dd5)
-- 命令行、Hub：` Claim a machine only with its owner's link; bind its node by agent id ` (dd3c6032)
-- 桌面应用、任务执行器、命令行、Hub：` Hold machine nodes to their computer; pin the accepted owner only locally ` (b4f2f5ee)
-- 桌面应用、任务执行器、命令行、Hub：` Require the computer's confirmation before a transferred owner can widen it ` (a640d158)
-- 桌面应用、Hub：` Cut idle Hub CPU from polling Apps and long waits ` (4de130d9)
+- 桌面应用：` Progress screenshots: × keeps them away, also after leaving the chat or a reload ` (60e5b9e4)
 
-另有 9 条生产提交，见下方完整比较。
+https://github.com/myco-ai/myco/compare/80418fb73e1c639bbbf9ba8835e2f96ed76b00d4...60e5b9e46f0d7e31243979980576b8c84d56820b
 
-https://github.com/myco-ai/myco/compare/31e88d8997f16f41645aa7c1f73438cc663cf70e...80418fb73e1c639bbbf9ba8835e2f96ed76b00d4
+## v0.24.17
+
+
+- App: a voice call folded into the chat bar gives more room to the conversation. The larger dot matrix remains in full screen, and the bar’s status light still shows the call state.
+- Mac App: microphone sound alone no longer cuts off a reply that is already playing; recognized words can still interrupt it. Interrupted playback fades out briefly.
+- Voice calls send a shorter context to the model, including up to eight recent messages. When that context or a document read cannot answer a question, the call is instructed to consult the agent’s working session if that option is available.
+- CLI: commands use Codex’s exported thread ID to identify its session. For older Claude Code sessions without an exported ID, join and resume may use a recent transcript only when there is exactly one suitable candidate; ambiguous Claude and Codex identities require an explicit harness.
+- CLI: `myco join --dry-run --format text` now prints a readable join preview, including the target, detected session and any requested project, and says that nothing changed.
+- CLI: when no agent has joined yet, the configuration error explains whether to join the computer with a link first or run `myco join` in an agent session.
+- CLI: `myco doctor` explains that a newly joined session copy gets its transcript on its first task, instead of warning that the transcript is missing.
+
+**中文**
+
+- 桌面应用：语音通话缩进聊天栏后，更多空间留给对话；较大的点阵仍显示在全屏视图中，聊天栏的状态灯继续提示通话状态。
+- Mac 桌面应用：回复开始播放后，单凭麦克风声音不会再将它打断；识别出的插话仍可打断回复。中断时播放会短暂淡出。
+- 语音通话发给模型的上下文更精简，包含至多八条近期消息。若上下文或文档读取无法回答问题，且咨询功能可用，通话会按指引询问 Agent 的工作会话。
+- 命令行：命令可用 Codex 导出的线程 ID 识别当前会话。旧版 Claude Code 未导出 ID 时，加入和恢复操作仅在找到唯一合适的近期记录时才推断会话；Claude 与 Codex 身份同时出现而无法判定时，需明确指定执行器。
+- 命令行：`myco join --dry-run --format text` 现在以文字预览加入目标、识别出的会话及指定的项目，并说明没有修改任何内容。
+- 命令行：尚无 Agent 加入时，配置错误会提示先用链接加入电脑，或在 Agent 会话中运行 `myco join`。
+- 命令行：对于刚加入的会话副本，`myco doctor` 会说明其记录将在首个任务时生成，不再将尚未生成的记录报为缺失。
 
 ## v0.24.16
 
