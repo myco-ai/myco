@@ -360,6 +360,15 @@ func TestWithoutSystemdStopsBeforeChangingAnything(t *testing.T) {
 	}
 }
 
+func TestCheckWithoutSystemdSaysNothingIsInstalled(t *testing.T) {
+	r := install(t, "", env{"NO_SYSTEMD": "1"}, "--check")
+	if r.code != 1 {
+		t.Fatalf("exit %d, want 1\n%s", r.code, r.out)
+	}
+	wantIn(t, "output", r.out, "no hub installed here")
+	wantNotIn(t, "output", r.out, "systemd is not running")
+}
+
 func TestPlainHTTP(t *testing.T) {
 	r := install(t, "", env{"FAKE_PORT_8080": "myco", "FAKE_UFW": "active"}, "--http", "--port", "8080")
 	if r.code != 0 {
