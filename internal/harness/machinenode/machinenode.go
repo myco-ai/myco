@@ -116,6 +116,11 @@ type Deps struct {
 	SetConcurrency func(n int) (*api.MachineConcurrency, error)
 	// SetDirs adds validated, existing folders to this computer's scope.
 	SetDirs func(add []string) (api.MachineDirsChange, error)
+	// DirsOwner checks, before SetDirs, that the hub's owner of this
+	// computer is the one the computer itself accepted (not only an
+	// administrator's transfer on the hub). Nil: allowing folders from the
+	// hub is refused.
+	DirsOwner func(ctx context.Context) error
 	// Machine fills in the agent CLIs and the recent sessions on this
 	// machine for an info request (api.InfoCLI). Nil: they are left empty.
 	Machine func(ctx context.Context) (ais []api.MachineAI, sessions []api.MachineSession)
@@ -227,7 +232,7 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 		return n.concurrency(req, sr.MaxConcurrent)
 	}
 	if strings.TrimSpace(sr.CLI) == api.DirsCLI {
-		return n.allowDirs(req, sr.DirsAdd)
+		return n.allowDirs(ctx, req, sr.DirsAdd)
 	}
 	if strings.TrimSpace(sr.CLI) == api.InfoCLI {
 		info := n.info(ctx)

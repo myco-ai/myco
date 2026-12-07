@@ -800,6 +800,51 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if code, _, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 99}); code != 400 {
 		t.Fatalf("app out of range: %d %s", code, raw)
 	}
+	// An administrator's transfer alone gives ops none of the owner-only
+	// controls: allowing more folders would let them start agents in
+	// someone else's folders without that person agreeing.
+	if ms, err := h.admin().Machines(c); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, m := range ms {
+			if m.ID == boxID && (!m.OwnerUnconfirmed || m.OwnerID != opsPair.Member.ID) {
+				t.Fatalf("transferred machine not shown unconfirmed: %+v", m)
+			}
+		}
+	}
+	notConfirmed := func(what string, err error) {
+		t.Helper()
+		if e, ok := client.AsError(err); !ok || e.Code != "permission_denied" || !strings.Contains(e.Message, "has not confirmed you") {
+			t.Fatalf("%s before the computer confirmed: %v", what, err)
+		}
+	}
+	other, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{other}}, 20*time.Second)
+	notConfirmed("new owner allows folders", err)
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{other}}, 20*time.Second)
+	notConfirmed("new owner allows folders through spawn", err)
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.ConcurrencyCLI, MaxConcurrent: 3}, 20*time.Second)
+	notConfirmed("new owner changes concurrency", err)
+	if code, _, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 12}); code == 200 {
+		t.Fatalf("app changed it before the computer confirmed: %s", raw)
+	}
+	// Only the computer can confirm: not the new owner, not an agent.
+	if err := h.client(leadCfg.Token).ConfirmMachineOwner(c, opsPair.Member.ID); err == nil {
+		t.Fatal("an agent that is not the machine node confirmed the owner")
+	}
+	if code, _, errOut := box.run(c, "machine", "owner", "confirm", "--owner", "somebody-else"); code == 0 || !strings.Contains(errOut, "no hub names") {
+		t.Fatalf("confirming someone the hub does not name: %d %s", code, errOut)
+	}
+	if out := box.must(c, "machine", "owner", "show"); !strings.Contains(out, opsPair.Member.ID) || !strings.Contains(out, `"owner_unconfirmed": true`) {
+		t.Fatalf("owner show: %s", out)
+	}
+	box.must(c, "machine", "owner", "confirm", "--owner", "ops")
+	if mf, err := config.LoadMachine(filepath.Join(home, ".myco", "config.yaml")); err != nil || mf == nil || mf.OwnerID != opsPair.Member.ID {
+		t.Fatalf("the computer did not remember the owner it accepted: %v %+v", err, mf)
+	}
 	if code, m, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 12}); code != 200 || m["limit"] != float64(12) || m["source"] != "setting" {
 		t.Fatalf("app sets it: %d %s", code, raw)
 	}

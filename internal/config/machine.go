@@ -31,6 +31,12 @@ type MachineHub struct {
 	// joined with an invite on the command line (`myco member accept`): a
 	// device token like the app's, used by commands that act as them.
 	MemberToken string `yaml:"member_token,omitempty" json:"-"`
+	// OwnerID is the member this computer accepted as its owner on this hub
+	// (myco machine owner confirm, or the owner it first saw confirmed).
+	// The runner refuses to widen spawn.dirs for the hub while the hub
+	// names anyone else: an administrator's transfer on the hub alone does
+	// not open this computer to them.
+	OwnerID string `yaml:"owner_id,omitempty" json:"owner_id,omitempty"`
 }
 
 // Machine is this machine's memberships, written by `myco machine join`:
@@ -78,12 +84,14 @@ func (m *Machine) Put(h MachineHub) {
 	switch {
 	case m.Hub == "" || SameHub(m.Hub, h.Hub):
 		h.MemberToken = orKeep(h.MemberToken, m.MemberToken, SameHub(m.Hub, h.Hub))
+		h.OwnerID = orKeep(h.OwnerID, m.OwnerID, SameHub(m.Hub, h.Hub))
 		m.MachineHub = h
 		return
 	}
 	for i := range m.Others {
 		if SameHub(m.Others[i].Hub, h.Hub) {
 			h.MemberToken = orKeep(h.MemberToken, m.Others[i].MemberToken, true)
+			h.OwnerID = orKeep(h.OwnerID, m.Others[i].OwnerID, true)
 			m.Others[i] = h
 			return
 		}
@@ -147,4 +155,29 @@ func SaveMachine(defaultPath string, m *Machine) error {
 		return err
 	}
 	return writePrivate(path, b)
+}
+
+// SetMachineOwner records ownerID as the owner this computer accepted on
+// hub (MachineHub.OwnerID). ErrNotJoined when this computer has not
+// joined hub.
+func SetMachineOwner(defaultPath, hub, ownerID string) error {
+	spawnDirsMu.Lock()
+	defer spawnDirsMu.Unlock()
+	m, err := LoadMachine(defaultPath)
+	if err != nil {
+		return err
+	}
+	if m == nil {
+		return ErrNotJoined
+	}
+	h, ok := m.For(hub)
+	if !ok {
+		return ErrNotJoined
+	}
+	if h.OwnerID == ownerID {
+		return nil
+	}
+	h.OwnerID = ownerID
+	m.Put(h)
+	return SaveMachine(defaultPath, m)
 }

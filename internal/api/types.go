@@ -34,12 +34,17 @@ type Delivery struct {
 type Agent struct {
 	// MachineOwnerID is present only on /v1/me when the bound machine can be read.
 	// Nil means unknown (including older Hubs), while a pointer to empty means unowned.
-	MachineOwnerID *string     `json:"machine_owner_id,omitempty"`
-	Updating       bool        `json:"updating,omitempty"`
-	ID             string      `json:"id"`
-	Resume         *ResumeInfo `json:"resume,omitempty"`
-	Name           string      `json:"name"`
-	DisplayName    string      `json:"display_name,omitempty"`
+	MachineOwnerID *string `json:"machine_owner_id,omitempty"`
+	// MachineOwnerUnconfirmed goes with MachineOwnerID: an administrator's
+	// transfer this computer has not confirmed. Absent from older Hubs.
+	MachineOwnerUnconfirmed bool `json:"machine_owner_unconfirmed,omitempty"`
+	// MachineOwner is that owner's name, for showing on the computer.
+	MachineOwner string      `json:"machine_owner,omitempty"`
+	Updating     bool        `json:"updating,omitempty"`
+	ID           string      `json:"id"`
+	Resume       *ResumeInfo `json:"resume,omitempty"`
+	Name         string      `json:"name"`
+	DisplayName  string      `json:"display_name,omitempty"`
 	// Avatar is the face people chose: "look:<parts>" (drawn by clients)
 	// or "pic:<hash>" (GET /v1/agents/{name}/avatar; the hash changes with
 	// the picture). Empty: draw the default one from the id.
@@ -482,6 +487,17 @@ type Machine struct {
 	// Owner is the member whose machine it is (name); OwnerID their id.
 	Owner   string `json:"owner,omitempty"`
 	OwnerID string `json:"owner_id,omitempty"`
+	// OwnerUnconfirmed: an administrator gave it to Owner from the hub and
+	// the computer has not confirmed it yet (myco machine owner confirm, run
+	// there). Until then Owner cannot allow more folders on it or use its
+	// other owner-only controls.
+	OwnerUnconfirmed bool `json:"owner_unconfirmed,omitempty"`
+}
+
+// MachineOwnerConfirm is the body of POST /v1/me/machine/owner/confirm: the
+// owner the person at the computer saw and accepts.
+type MachineOwnerConfirm struct {
+	OwnerID string `json:"owner_id"`
 }
 
 // MachineList is the body of GET /v1/machines.

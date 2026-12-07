@@ -956,6 +956,13 @@ func (c *Client) ReportMachine(ctx context.Context, r api.MachineReport) error {
 	return c.do(ctx, http.MethodPut, "/v1/me/machine", nil, r, nil)
 }
 
+// ConfirmMachineOwner accepts, as the computer itself (its machine node's
+// credential), the owner the hub names for it. ownerID is the owner the
+// person there saw; the hub refuses if it changed meanwhile.
+func (c *Client) ConfirmMachineOwner(ctx context.Context, ownerID string) error {
+	return c.do(ctx, http.MethodPost, "/v1/me/machine/owner/confirm", nil, api.MachineOwnerConfirm{OwnerID: ownerID}, nil)
+}
+
 // ReportRuntime tells the hub the caller's CLI and model.
 func (c *Client) ReportRuntime(ctx context.Context, r api.Runtime) error {
 	if r.Quota != nil && (r.Quota.Shared || !r.Quota.SharedAt.IsZero()) {
