@@ -223,6 +223,8 @@ type event struct {
 	IsError          bool     `json:"is_error"`
 	TotalCostUSD     float64  `json:"total_cost_usd"`
 	Message          struct {
+		ID      string `json:"id"`
+		Model   string `json:"model"`
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
@@ -422,7 +424,7 @@ func parseStream(stdout string) (harness.Result, event, bool) {
 		switch ev.Type {
 		case "assistant":
 			for _, c := range ev.Message.Content {
-				if c.Type == "text" && strings.TrimSpace(c.Text) != "" {
+				if c.Type == "text" && strings.TrimSpace(c.Text) != "" && !quietLine(ev.Message.Model, ev.Message.ID, c.Text) {
 					res.Output = c.Text
 				}
 			}

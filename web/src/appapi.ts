@@ -942,7 +942,10 @@ export const appApi = {
     request<{ path: string }>("POST", `app/hubs/${enc(hubId)}/files/${enc(fileId)}/save`),
   /** The steps of a task's run after seq (what the agent says, thinks and does). */
   trace: (hubId: string, messageId: string, after = 0) =>
-    request<Trace>("GET", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/trace${after ? `?after=${after}` : ""}`),
+    request<Trace>("GET", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/trace${after ? `?after=${after}` : ""}`)
+      // (Claude Code's own stand-in for a turn ended with nothing to say,
+      // recorded by older runners and consoles: not something it said)
+      .then((t) => ({ ...t, events: (t.events || []).filter((e) => !(e.data?.kind === "text" && e.data.text?.trim() === "No response requested.")) })),
   /** Stops a running task the console sent (hubs from v0.18.32). */
   stop: (hubId: string, messageId: string) =>
     request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/stop`),

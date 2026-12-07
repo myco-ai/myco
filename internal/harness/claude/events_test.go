@@ -100,6 +100,23 @@ func TestTranscriptTurnEnd(t *testing.T) {
 	}
 }
 
+func TestQuietTurnIsNotSaid(t *testing.T) {
+	// Claude Code writes this itself when the model ends a turn with nothing
+	// to say: the turn ends, but nobody said "No response requested.".
+	quiet := TranscriptEvents([]byte(`{"type":"assistant","message":{"id":"msg_quiet_a4c0","model":"<synthetic>","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"No response requested."}]}}`))
+	if len(quiet) != 1 || quiet[0].Kind != "turn_end" {
+		t.Fatalf("quiet turn: %+v", quiet)
+	}
+	// Other synthetic lines (an API error the CLI reports) still show.
+	if evs := lineEvents([]byte(`{"type":"assistant","message":{"id":"m3","model":"<synthetic>","content":[{"type":"text","text":"API Error: overloaded"}]}}`)); len(evs) != 1 {
+		t.Fatalf("an API error is still shown: %+v", evs)
+	}
+	// The same words from the model itself are words it said.
+	if evs := lineEvents([]byte(`{"type":"assistant","message":{"id":"m4","model":"claude-x","content":[{"type":"text","text":"No response requested."}]}}`)); len(evs) != 1 {
+		t.Fatalf("a model's own words are kept: %+v", evs)
+	}
+}
+
 func TestUsageCacheSplitKeepsTraceTotal(t *testing.T) {
 	p := &liveParser{}
 	p.events([]byte(`{"type":"assistant","message":{"id":"m","model":"claude-test","content":[]}}`))
