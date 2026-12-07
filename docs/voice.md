@@ -54,10 +54,12 @@ session, subsequent voice text is excluded from the local persistent voice log
 and next-call memo, including interrupted responses and derived speech. The
 voice/model and speech providers still process the content needed for the call.
 
-Before each response, voice context includes up to 40 recent chat messages in
-an 8,000-character message budget, the current task's latest progress, and bounded
-project goal, brief and recent memory. The complete context is capped at 14,000
-characters. These texts are reference data, not tool permissions.
+Before each response, voice context is kept short so the first word comes
+quickly: who the agent is and whether it is busy, up to 8 recent chat messages
+(160 characters each, 1,500 in all), and the current task with its latest
+progress, capped at 2,500 characters. Project notes, code, files and older
+history are not carried on every turn; the call asks the agent itself for them
+when a question needs them. These texts are reference data, not tool permissions.
 
 Upgrade the Hub, runner and calling App to enable consultations. Older components
 retain the existing voice tools; there is no hidden compatibility task dispatch.
