@@ -661,6 +661,7 @@ func optTime(t time.Time) *time.Time {
 }
 
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
+	r = s.withQuotaReader(r)
 	q := r.URL.Query()
 	list, err := s.agents.List(r.Context(), app.AgentFilter{Capability: q.Get("capability"), OnlineOnly: q.Get("online") == "true", Selector: q.Get("selector")})
 	if err != nil {
@@ -1278,6 +1279,7 @@ func (s *Server) broadcastStatus(w http.ResponseWriter, r *http.Request, a *doma
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	r = s.withQuotaReader(r)
 	if s.overview == nil {
 		writeError(w, domain.Errf(domain.CodeNotFound, "overview not enabled on this hub"))
 		return

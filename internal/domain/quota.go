@@ -19,6 +19,19 @@ type AccountQuotaRepository interface {
 	GetAccountQuota(context.Context, string, *Agent) (*Quota, error)
 }
 
+// QuotaBook is one owner's stored quota snapshots, read at once so that a
+// listing resolves every agent's quota without a read per agent. Its
+// answers match GetQuota and GetAccountQuota (nil where those find none).
+type QuotaBook interface {
+	Quota(machine, provider, profile string) *Quota
+	AccountQuota(a *Agent) *Quota
+}
+
+// QuotaBookRepository reads an owner's QuotaBook.
+type QuotaBookRepository interface {
+	QuotaBook(ctx context.Context, owner string) (QuotaBook, error)
+}
+
 var quotaRef = regexp.MustCompile(`^qp_[a-f0-9]{64}$`)
 
 func (q *Quota) Validate() error {

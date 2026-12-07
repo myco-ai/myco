@@ -86,6 +86,7 @@ func (s *Server) projectDTO(r *http.Request, c projectCall, v *app.ProjectView, 
 // projects) made a project read take over 20 seconds on a busy hub, past
 // the App's 12-second limit for a call.
 func (s *Server) projectDTOs(r *http.Request, c projectCall, views []*app.ProjectView, bodies bool) []api.Project {
+	r = s.withQuotaReader(r)
 	out := make([]api.Project, 0, len(views))
 	var agents []*api.Agent
 	// Members' agents are read once for the whole list, not one by one

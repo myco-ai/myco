@@ -314,11 +314,31 @@ func goalBrief(g *domain.Goal) *api.GoalBrief {
 	return &api.GoalBrief{ID: g.ID, Objective: string(objective), Round: g.Round, MaxRounds: g.MaxRounds, NextWakeAt: g.NextWakeAt, State: g.State}
 }
 
+type quotaReaderKey struct{}
+
+// withQuotaReader lets the handler of a listing resolve its agents' quotas
+// with a fixed number of reads (see app.QuotaReader) instead of a few per
+// agent. Only for the length of one request.
+func (s *Server) withQuotaReader(r *http.Request) *http.Request {
+	if s.machines == nil {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), quotaReaderKey{}, s.machines.QuotaReader()))
+}
+
+func quotaReaderOf(r *http.Request) *app.QuotaReader {
+	q, _ := r.Context().Value(quotaReaderKey{}).(*app.QuotaReader)
+	return q
+}
+
 // visibleQuota deliberately does not use Actor.Owns: an administrator or
 // project coordinator is not automatically the owner of a paid account.
 func (s *Server) visibleQuota(r *http.Request, a *domain.Agent) *api.Quota {
 	owner := a.Owner
-	if s.machines != nil {
+	quotas := quotaReaderOf(r)
+	if quotas != nil {
+		owner = quotas.Owner(r.Context(), a)
+	} else if s.machines != nil {
 		owner = s.machines.QuotaOwner(r.Context(), a)
 	}
 	if caller, ok := r.Context().Value(callerAgentKey{}).(*domain.Agent); ok {
@@ -340,7 +360,9 @@ func (s *Server) visibleQuota(r *http.Request, a *domain.Agent) *api.Quota {
 		}
 	}
 	q := a.Runtime.Quota
-	if s.machines != nil {
+	if quotas != nil {
+		q = quotas.AccountQuota(r.Context(), a)
+	} else if s.machines != nil {
 		q = s.machines.AccountQuota(r.Context(), a)
 	}
 	return quotaDTO(q)
