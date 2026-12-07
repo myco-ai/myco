@@ -1858,7 +1858,23 @@ computer owner's. A machine node takes a provider only when a person's device
 sealed it (`@console:<member>`), that member owns the computer, and it was sent
 by them or by the hub for them (`@admin`, after the checks above): one an agent
 sealed, or sent on a person's behalf, is refused. A runner takes a custom
-provider only when its agent's owner sealed it. `GET /v1/machines` names each machine's node
+provider only when its agent's owner sealed it. The key is that member's: the new agent
+takes it only when it is theirs (a computer joined with another person's link
+starts agents owned by that person, and the spawn fails), and its runner records
+whose it is (`runner.provider_owner`, a member id, in the agent's profile).
+A provider is written to the agent's own env file (`~/.myco/env/<profile>.env`,
+0600), never to the machine node's that the computer's sessions share.
+
+**A new owner.** When an agent is given to someone else (`PUT
+/v1/agents/{name}/owner`, `myco agent owner set`), the hub drops the previous
+owner's custom provider from its run settings (`provider: "custom"`,
+`provider_ref`, and one not yet delivered), and before its next run the agent's
+runner removes the provider variables it was given for the previous owner (the
+rest of its env file stays). It then runs with the computer's own sign-in until
+the new owner sends a provider of theirs. A provider applied before this was
+recorded is taken as the owner's at the runner's first check after upgrading;
+an agent that already changed hands before that keeps it until its new owner
+sends one (or chooses "follow the machine"). `GET /v1/machines` names each machine's node
 (`node`) for this. An older machine node (no `sealed_spawn`, or no key
 registered yet) is sent the request without a provider; the App sends the
 provider to the new agent once its runner has registered its key, before

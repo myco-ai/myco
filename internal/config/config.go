@@ -76,6 +76,11 @@ type Runner struct {
 	// whatever the machine is set to.
 	Provider        string `yaml:"provider,omitempty" json:"provider,omitempty"`
 	ProviderApplied string `yaml:"provider_applied,omitempty" json:"provider_applied,omitempty"`
+	// ProviderOwner is the member (id) whose provider ProviderApplied is
+	// ("@none": the agent had no owner): its key is theirs. When the
+	// agent's owner changes, the runner removes those settings before the
+	// next run.
+	ProviderOwner string `yaml:"provider_owner,omitempty" json:"provider_owner,omitempty"`
 	// Model and Access are mapped to CLI flags by the harness.
 	Model  string `yaml:"model,omitempty" json:"model,omitempty"`
 	Access string `yaml:"access,omitempty" json:"access,omitempty"`

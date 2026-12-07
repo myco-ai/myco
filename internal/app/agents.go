@@ -529,8 +529,28 @@ func (s *AgentService) SetOwner(ctx context.Context, name, memberID string) (*do
 	if err != nil {
 		return nil, err
 	}
+	changed := a.Owner != memberID
 	a.Owner = memberID
-	return a, s.agents.Save(ctx, a)
+	if err := s.agents.Save(ctx, a); err != nil {
+		return a, err
+	}
+	if changed {
+		// A custom provider is its owner's key: the new owner does not get
+		// the previous owner's (pending, or recorded as in use; its runner
+		// removes what it already has). They send their own.
+		rs := a.RunSettings
+		if rs.Provider != nil && *rs.Provider == "custom" || rs.ProviderEncrypted != nil || rs.ProviderHub != nil || rs.ProviderRef != (domain.ProviderRef{}) {
+			if rs.Provider != nil && *rs.Provider == "custom" {
+				rs.Provider = nil
+			}
+			rs.ProviderEncrypted, rs.ProviderHub, rs.ProviderRef = nil, nil, domain.ProviderRef{}
+			if err := s.agents.SetRunSettings(ctx, a.Name, rs); err != nil {
+				return a, err
+			}
+			a.RunSettings = rs
+		}
+	}
+	return a, nil
 }
 
 // SetRunSettings records the model and reasoning effort its runner starts
