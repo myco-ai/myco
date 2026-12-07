@@ -794,8 +794,10 @@ func detectSession(e *env) (api.Binding, string, error) {
 		}
 		return api.Binding{Harness: h, SessionID: id, Environment: hostname(), Workdir: wd}, "given by flags", nil
 	}
-	if want := e.in.String("harness"); want == "" || want == "claude" || want == "claude-cloud" {
-		if b := detectBinding(e.in.Getenv); b.SessionID != "" {
+	if b := detectBinding(e.in.Getenv); b.SessionID != "" {
+		want := e.in.String("harness")
+		claudeFamily := func(h string) bool { return h == "claude" || h == "claude-cloud" }
+		if want == "" || want == b.Harness || (claudeFamily(want) && claudeFamily(b.Harness)) {
 			return b, "detected " + b.Harness + " session " + b.SessionID, nil
 		}
 	}
