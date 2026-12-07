@@ -102,6 +102,8 @@ hash 摘要以区分目标。任何应用的路由都适用，不会改动页面
 
 ## 生活
 
+**稍后读**收着你想读的链接：手机上分享过来、桌面 App 里一键存下浏览器正开着的网页（⌘⇧S），或对 agent 说「稍后读」；你选的 agent 抓正文、写摘要，「今晚读 3 篇」点一下就排上。[详情](read-later.zh-CN.md)。
+
 <table>
 <tr>
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/apps/reader-dark.webp"><img src="assets/apps/reader.webp" alt="阅读"></picture><br><b>阅读</b><br>导入 PDF 和 TXT 到本机书架，选择翻页效果、阅读主题、字体与行间距。目录、搜索、书签和阅读进度随手可用。原书留在本机，不跨设备同步。<a href="reader.md">使用说明</a>。</td>

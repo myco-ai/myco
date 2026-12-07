@@ -331,6 +331,12 @@ export interface Machine {
 export interface MachineRemoveResult { machine: Machine; removed: string[]; dry_run: boolean }
 /** Automations (hubs from v0.19.22): a task sent, as its owner, to one
  *  agent on a schedule or when its webhook is called. */
+/** A link saved for later (POST /v1/read-later, hubs from v0.24.19). */
+export interface ReadLaterSave { url: string; title?: string; note?: string; tags?: string[]; source?: string; page?: string }
+export interface ReadLaterSaved {
+  page: Page; page_created?: boolean; id: string; collection: string; version?: number;
+  result: "saved" | "restored" | "already"; handed_to?: string;
+}
 export interface AutomationSchedule { cron: string; tz?: string }
 export interface AutomationRun {
   id: string; automation_id: string; at: string;
@@ -352,6 +358,8 @@ export interface Page {
   versions: PageVersion[]; created_at: string; updated_at: string; can_manage: boolean;
   /** who may change its records (hubs from v0.22.2): "managers", or everyone who sees it (absent); read_only: not you */
   editors?: "managers"; read_only?: boolean;
+  /** the agent its owner chose to handle its work (hubs from v0.24.19): myco.send goes there */
+  handler?: string;
   /** a server on its publisher's computer (port there), forwarded while
    *  `myco page serve` runs; online: forwarded now */
   live?: boolean; port?: number; online?: boolean;

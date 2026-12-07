@@ -16,8 +16,8 @@ func TestFixedOfficialFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 4 {
-		t.Fatalf("want four service fixtures, got %d", len(list))
+	if len(list) != 5 {
+		t.Fatalf("want five service fixtures, got %d", len(list))
 	}
 	for _, item := range list {
 		if len(item.Files[item.Manifest.Entry]) == 0 || len(item.Files[item.Manifest.Agent]) == 0 {

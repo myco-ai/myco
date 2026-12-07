@@ -4,7 +4,7 @@ import type { Wake, WakeInput, WakeResult } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
-import type { PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
+import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
 import { latencySend } from "@/lib/latency";
 
@@ -1353,6 +1353,12 @@ export const appApi = {
   deletePage: (hubId: string, id: string) => request<void>("DELETE", `app/hubs/${enc(hubId)}/pages/${enc(id)}`),
   /** who may change a page's records: everyone who sees it, or those who manage it (hubs from v0.22.2) */
   setPageEditors: (hubId: string, id: string, editors: "everyone" | "managers") => request<Page>("PATCH", `app/hubs/${enc(hubId)}/pages/${enc(id)}`, { editors }),
+  /** the agent that handles a page's work ("" for none; hubs from v0.24.19) */
+  setPageHandler: (hubId: string, id: string, handler: string) => request<Page>("PATCH", `app/hubs/${enc(hubId)}/pages/${enc(id)}`, { handler }),
+  /** save a link to the person's read-later page, made if they have none (hubs from v0.24.19) */
+  /** links this computer offers to save for later: each browser's front tab (macOS) and one on the clipboard */
+  readLaterSuggest: () => request<{ tabs: { browser: string; url: string; title?: string }[]; clipboard?: string }>("GET", "app/read-later/suggest"),
+  saveReadLater: (hubId: string, input: ReadLaterSave) => request<ReadLaterSaved>("POST", `app/hubs/${enc(hubId)}/read-later`, input),
   pageState: (hubId: string, id: string) => request<PageState>("GET", `app/hubs/${enc(hubId)}/pages/${enc(id)}/state`),
   // Pages rendered for agents (page.export): the next export the backend
   // wants this window to make (null: none came in time), and its file.

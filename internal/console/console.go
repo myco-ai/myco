@@ -337,6 +337,7 @@ func (b *Backend) Handler() http.Handler {
 	b.superagentRoutes(m)
 	b.usageRoutes(m)
 	b.pageRoutes(m)
+	b.readLaterRoutes(m)
 	b.pageAttachmentRoutes(m)
 	b.handoverRoutes(m)
 	m.HandleFunc("POST /app/hubs", b.addHub)

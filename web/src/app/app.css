@@ -8933,6 +8933,26 @@ body.is-resizing {
   max-height: 140px;
   overflow: auto;
 }
+/* The agent that handles a page (myco.handler.choose) and an automation a
+   page proposes (myco.automation.propose): page-handler.tsx. */
+.pg-handler-list { margin-top: 12px; max-height: 260px; overflow: auto; }
+.pg-proposal {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 14px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.pg-proposal dt { color: var(--muted); font-size: 12px; padding-top: 1px; }
+.pg-proposal dd { margin: 0; min-width: 0; color: var(--fg); }
+.pg-proposal dd .pg-ask-text { margin: 0; }
+.pg-proposal-cron { margin-left: 8px; font-size: 11.5px; color: var(--muted); }
+/* Save to read later (ReadLater.tsx): browsers' front tabs, then the link. */
+.rl-tabs { margin-top: 12px; max-height: 210px; overflow: auto; }
+.rl-tabs .app-row.is-on { background: var(--pill-hover); }
+.rl-tabs .rl-from { flex: none; }
+.rl-dialog .app-btn svg { width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; }
+.rl-done .app-row-icon { color: var(--fg-2); }
 /* A live page (a dev server on an agent's computer, forwarded). */
 .pg-card-icon.is-live { background: var(--amber-soft); color: var(--amber); }
 .pg-live {

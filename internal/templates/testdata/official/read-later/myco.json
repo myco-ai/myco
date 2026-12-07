@@ -1,0 +1,25 @@
+{
+  "id": "myco/read-later",
+  "name": "Read later fixture",
+  "version": "1.0.0",
+  "kind": "custom",
+  "category": "life",
+  "icon": "icon.svg",
+  "permissions": ["send"],
+  "data": {
+    "articles": {
+      "fields": {
+        "url": "url",
+        "title": "text",
+        "note": "text",
+        "tags": "json",
+        "status": "text",
+        "process": "text",
+        "source": "text",
+        "added_by": "text",
+        "added_at": "datetime",
+        "summary": "markdown"
+      }
+    }
+  }
+}

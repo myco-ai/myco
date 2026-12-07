@@ -13,6 +13,7 @@
     "test:run-state": "node scripts/run-state.test.mjs",
     "test:quota": "node scripts/quota.test.mjs",
     "test:goal-text": "node scripts/goal-text.test.mjs",
+    "test:read-later": "node scripts/read-later.test.mjs",
     "test:preferences": "node scripts/preferences.test.mjs",
     "test:i18n": "node scripts/i18n.test.mjs && node scripts/i18n-catalog.mjs --check",
     "test:fork": "node scripts/fork.test.mjs",

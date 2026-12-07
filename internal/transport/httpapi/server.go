@@ -92,6 +92,7 @@ type Server struct {
 	notices         *app.NoticeService
 	noticeMessage   func(ctx context.Context, id string) (*domain.Message, error)
 	pageData        *app.PageDataService
+	readLater       *app.ReadLaterService
 	templates       *app.TemplateService
 	appSync         func(context.Context) api.AppSync
 	appFreshen      func(context.Context)

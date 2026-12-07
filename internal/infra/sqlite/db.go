@@ -483,7 +483,8 @@ CREATE TABLE IF NOT EXISTS pages (
   template TEXT NOT NULL DEFAULT '',
   template_version TEXT NOT NULL DEFAULT '',
   manifest TEXT NOT NULL DEFAULT '',
-  editors TEXT NOT NULL DEFAULT ''
+  editors TEXT NOT NULL DEFAULT '',
+  handler TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS page_versions (
   page    TEXT NOT NULL,
@@ -632,7 +633,9 @@ func open(path string, t *Timing) (*sql.DB, error) {
 	if err := addColumns(db, "pages", [][2]string{{"live", "INTEGER NOT NULL DEFAULT 0"}, {"port", "INTEGER NOT NULL DEFAULT 0"},
 		{"template", "TEXT NOT NULL DEFAULT ''"}, {"template_version", "TEXT NOT NULL DEFAULT ''"}, {"manifest", "TEXT NOT NULL DEFAULT ''"},
 		// Who may change its records ('' everyone who sees it, managers; v0.22.2).
-		{"editors", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
+		{"editors", "TEXT NOT NULL DEFAULT ''"},
+		// The agent its owner chose to handle its work (v0.24.19).
+		{"handler", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}

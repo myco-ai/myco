@@ -39,6 +39,7 @@ const GROUPS: Group[] = [
       { label: () => L("上一个 / 下一个对话", "Previous / next conversation"), note: () => L("按边栏里的顺序，项目和会话都算", "In the sidebar's order, projects and chats alike"), keys: [["alt", "↑"], ["alt", "↓"]] },
       { label: () => L("切换到第 1–9 个工作区", "Switch to workspace 1–9"), note: () => L("按左下角工作区列表的顺序", "In the order of the workspace list at the bottom left"), keys: [["mod", "1…9"]] },
       { label: () => L("新建项目", "New project"), keys: [["mod", "N"]] },
+      { label: () => L("存到稍后读", "Save to Read later"), note: () => L("Mac 上会列出浏览器正开着的网页，也认剪贴板里的链接", "On a Mac it lists the pages your browsers show; a link on the clipboard works too"), keys: [["mod", "shift", "S"]] },
       { label: () => L("显示 / 隐藏边栏", "Show / hide the sidebar"), keys: [["mod", "\\"]] },
       { label: () => L("打开设置", "Open Settings"), keys: [["mod", ","]] },
       { label: () => L("查看快捷键（这一页）", "Keyboard shortcuts (this page)"), keys: [["mod", "/"]] },

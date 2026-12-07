@@ -22,6 +22,7 @@ import (
 	"github.com/myco-ai/myco/internal/api"
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/readlater"
 )
 
 // pageCommands publish web pages to the hub for people to open in the App.
@@ -90,16 +91,19 @@ otherwise your owner (and the workspace's admins).`,
 		}),
 	}
 	list := &Command{
-		Name:     "list",
-		Summary:  "List the pages you can see",
-		Examples: []string{"myco page list", "myco page list --project growth"},
-		Flags:    []Flag{{Name: "project", Kind: String, Help: "Only this project's pages"}, adminFile},
+		Name:    "list",
+		Summary: "List the pages you can see",
+		Long: `With --template, only pages made from that app or template (its app id, such as
+myco/read-later, or its template id tp_...): for example the person's read-later page.`,
+		Examples: []string{"myco page list", "myco page list --project growth", "myco page list --template myco/read-later"},
+		Flags: []Flag{{Name: "project", Kind: String, Help: "Only this project's pages"},
+			{Name: "template", Kind: String, Help: "Only pages made from this app or template (myco/read-later, or tp_...)"}, adminFile},
 		Run: handler(func(e *env) error {
 			c, err := e.projectClient()
 			if err != nil {
 				return err
 			}
-			ps, err := c.Pages(e.in.Ctx, e.in.String("project"))
+			ps, err := c.PagesWhere(e.in.Ctx, client.PageFilter{Project: e.in.String("project"), Template: e.in.String("template")})
 			if err != nil {
 				return pageErr(err)
 			}
@@ -205,38 +209,148 @@ the same records. Hubs from v0.20.7.`,
 	}
 	set := &Command{
 		Name:     "set",
-		Summary:  "Say who may change a page's data: everyone who sees it, or those who manage it",
+		Summary:  "Say who may change a page's data, and which agent handles its work",
 		Mutating: true,
 		Long: `By default everyone who sees a page (its project's people and agents) changes its records and
 shared state. With --editors managers only those who manage it do (who published it, agents of
 the same person, workspace admins); the others still see it, and their writes are refused.
-Hubs from v0.22.2.`,
-		Examples: []string{"myco page set --page pg_abc123 --editors managers", "myco page set --page pg_abc123 --editors everyone"},
-		Flags:    []Flag{pageFlag, {Name: "editors", Help: "everyone (all who see it) or managers (those who manage it)", Required: true, Values: []string{"everyone", "managers"}}, adminFile},
+Hubs from v0.22.2.
+
+--handler chooses the agent that handles the page's work (hubs from v0.24.19): what the page
+sends (myco.send) goes to it instead of to whoever published the page, and links saved to a
+read-later page from elsewhere are handed to it. Only a person who manages the page chooses,
+and only one of their own agents (pass --admin-token-file); --handler "" clears it.`,
+		Examples: []string{"myco page set --page pg_abc123 --editors managers", "myco page set --page pg_abc123 --editors everyone",
+			"myco page set --page pg_abc123 --handler my-claude --admin-token-file ~/.myco/token"},
+		Flags: []Flag{pageFlag, {Name: "editors", Help: "everyone (all who see it) or managers (those who manage it)", Values: []string{"everyone", "managers"}},
+			{Name: "handler", Kind: String, Help: "The agent that handles its work (\"\" for none)"}, adminFile},
 		Run: handler(func(e *env) error {
-			if err := e.in.Require("page", "editors"); err != nil {
+			if err := e.in.Require("page"); err != nil {
 				return err
 			}
+			if !e.in.IsSet("editors") && !e.in.IsSet("handler") {
+				return errorf("invalid_usage", ExitUsage, "pass --editors everyone|managers, or --handler <agent>", "nothing to set")
+			}
 			ed := e.in.String("editors")
-			if ed != "everyone" && ed != "managers" {
+			if e.in.IsSet("editors") && ed != "everyone" && ed != "managers" {
 				return errorf("invalid_usage", ExitUsage, "pass --editors everyone or --editors managers", "--editors is everyone or managers, not %q", ed)
 			}
 			if e.in.Bool("dry-run") {
-				return e.dryRun(map[string]any{"action": "page_set", "page": e.in.String("page"), "editors": ed})
+				out := map[string]any{"action": "page_set", "page": e.in.String("page")}
+				if e.in.IsSet("editors") {
+					out["editors"] = ed
+				}
+				if e.in.IsSet("handler") {
+					out["handler"] = e.in.String("handler")
+				}
+				return e.dryRun(out)
 			}
 			c, err := e.projectClient()
 			if err != nil {
 				return err
 			}
-			p, err := c.SetPageEditors(e.in.Ctx, e.in.String("page"), ed)
-			if err != nil {
-				return pageErr(err)
+			var p *api.Page
+			if e.in.IsSet("editors") {
+				if p, err = c.SetPageEditors(e.in.Ctx, e.in.String("page"), ed); err != nil {
+					return pageErr(err)
+				}
+			}
+			if e.in.IsSet("handler") {
+				if p, err = c.SetPageHandler(e.in.Ctx, e.in.String("page"), e.in.String("handler")); err != nil {
+					return pageErr(err)
+				}
 			}
 			return e.p.Print(p, func(w io.Writer) {
-				if p.Editors == "managers" {
-					fmt.Fprintf(w, "only those who manage %s change it now\n", p.Name)
-				} else {
-					fmt.Fprintf(w, "everyone who sees %s changes it\n", p.Name)
+				if e.in.IsSet("editors") {
+					if p.Editors == "managers" {
+						fmt.Fprintf(w, "only those who manage %s change it now\n", p.Name)
+					} else {
+						fmt.Fprintf(w, "everyone who sees %s changes it\n", p.Name)
+					}
+				}
+				if e.in.IsSet("handler") {
+					if p.Handler == "" {
+						fmt.Fprintf(w, "%s has no handler: what it sends goes to %s\n", p.Name, p.Publisher)
+					} else {
+						fmt.Fprintf(w, "%s handles %s's work now\n", p.Handler, p.Name)
+					}
+				}
+			})
+		}),
+	}
+	readLater := &Command{
+		Name:     "read-later",
+		Summary:  "Save a link to the person's read-later page (made if they have none)",
+		Mutating: true,
+		Long: `Saves a web link to a read-later page (the myco/read-later app): the person's own, or --page.
+The first save makes the page. The same link written another way (www., tracking parameters, a
+trailing slash, #fragment) is the same record: saving it again leaves it alone, or brings it back
+to the inbox if it was archived. New links wait with process "queued"; when the page has a handler
+agent, the hub hands the link to it. Use it when the person sends you a link with "read later" /
+"稍后读". --url also takes shared text with a link in it. Hubs from v0.24.19.`,
+		Examples: []string{
+			"myco page read-later --url https://example.com/article",
+			`myco page read-later --url "看看这个 https://mp.weixin.qq.com/s/abc" --source chat --note "for the trip"`,
+		},
+		Flags: []Flag{
+			{Name: "url", Kind: String, Required: true, Help: "The link (or text with a link in it)"},
+			{Name: "title", Kind: String, Help: "Its title, if known"},
+			{Name: "note", Kind: String, Help: "A note to keep with it"},
+			{Name: "tag", Kind: List, Help: "Tags (repeatable or comma-separated)"},
+			{Name: "source", Kind: String, Default: "agent", Help: "Where it came from: chat, agent, cli, share, browser, desktop"},
+			{Name: "page", Kind: String, Help: "Save to this read-later page (default: the person's own)"},
+			adminFile,
+		},
+		Run: handler(func(e *env) error {
+			if err := e.in.Require("url"); err != nil {
+				return err
+			}
+			link, ok := readlater.FindURL(e.in.String("url"))
+			if !ok {
+				return errorf("invalid_argument", ExitUsage, "pass a web link, such as --url https://example.com/article", "no http(s) link in %q", e.in.String("url"))
+			}
+			id, err := readlater.ArticleID(link)
+			if err != nil {
+				return errorf("invalid_argument", ExitUsage, "pass a web link, such as --url https://example.com/article", "%q is not a web link", link)
+			}
+			note := e.in.String("note")
+			if rest := strings.TrimSpace(strings.Replace(e.in.String("url"), link, "", 1)); note == "" && rest != "" {
+				note = rest
+			}
+			in := api.ReadLaterSave{URL: link, Title: e.in.String("title"), Note: note, Tags: e.in.List("tag"), Source: orDefault(e.in.String("source"), "agent"),
+				Page: e.in.String("page"), DryRun: e.in.Bool("dry-run")}
+			c, err := e.projectClient()
+			if err != nil {
+				if in.DryRun {
+					return e.dryRun(map[string]any{"action": "page_read_later", "url": link, "id": id, "collection": readlater.Collection, "page": in.Page})
+				}
+				return err
+			}
+			out, err := c.SaveReadLater(e.in.Ctx, in)
+			if err != nil {
+				if ce, ok := client.AsError(err); ok && ce.Status == 404 && !strings.Contains(ce.Message, "page") {
+					return errorf("not_supported", ExitNotFound, "the hub needs v0.24.19 or later; until then: myco page list --template myco/read-later, then myco page data put --collection articles --id "+id, "this hub cannot save links for later yet")
+				}
+				return pageErr(err)
+			}
+			if in.DryRun {
+				return e.dryRun(map[string]any{"action": "page_read_later", "url": link, "id": out.ID, "collection": out.Collection, "page": out.Page.ID, "page_created": out.PageCreated, "handled_by": out.HandedTo})
+			}
+			return e.p.Print(out, func(w io.Writer) {
+				switch out.Result {
+				case "already":
+					fmt.Fprintf(w, "already saved in %s (%s)\n", out.Page.Name, out.ID)
+				case "restored":
+					fmt.Fprintf(w, "back in the inbox of %s (%s)\n", out.Page.Name, out.ID)
+				default:
+					fmt.Fprintf(w, "saved to %s (%s)\n", out.Page.Name, out.ID)
+				}
+				if out.PageCreated {
+					fmt.Fprintln(w, "made the read-later page:")
+				}
+				fmt.Fprintln(w, out.Page.URL)
+				if out.HandedTo != "" {
+					fmt.Fprintf(w, "%s will process it\n", out.HandedTo)
 				}
 			})
 		}),
@@ -385,7 +499,7 @@ takes up a live page it published before (same address).`,
 			return nil
 		}),
 	}
-	return (&Command{Name: "page", Summary: "Web pages people open in the App (reports, slides, prototypes)"}).Add(publish, serve, list, get, set, rm, upgrade, state, pageDataCommand(), pageFileCommand())
+	return (&Command{Name: "page", Summary: "Web pages people open in the App (reports, slides, prototypes)"}).Add(publish, serve, list, get, set, readLater, rm, upgrade, state, pageDataCommand(), pageFileCommand())
 }
 
 // pageErr says what to do on a hub without pages.

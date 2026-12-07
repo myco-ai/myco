@@ -42,6 +42,7 @@ func appMenu(app *application.App, zh trayLocale, send func(cmd string)) *applic
 	// File
 	file := m.AddSubmenu(zh.s("文件", "File"))
 	file.Add(zh.s("新建项目…", "New Project…")).SetAccelerator("CmdOrCtrl+n").OnClick(do("new-project"))
+	file.Add(zh.s("存到稍后读…", "Save to Read Later…")).SetAccelerator("CmdOrCtrl+Shift+s").OnClick(do("read-later"))
 	file.AddSeparator()
 	file.Add(zh.s("连接工作区…", "Connect a Workspace…")).OnClick(do("connect"))
 	file.Add(zh.s("连上一台电脑…", "Add a Computer…")).OnClick(do("add-computer"))

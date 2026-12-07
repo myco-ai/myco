@@ -38,6 +38,7 @@ func (s *Server) pageRoutes(m *http.ServeMux) {
 	m.HandleFunc("PUT /v1/pages/{id}/state", s.pageCaller(s.putPageState))
 	// A page's address, opened in a browser: say where it opens.
 	m.HandleFunc("GET /pages/{id}", s.pageLink)
+	m.HandleFunc("POST /v1/read-later", s.pageCaller(s.saveReadLater))
 }
 
 type pageCall struct {
@@ -69,7 +70,7 @@ func (s *Server) pageDTO(r *http.Request, by app.Actor, v *app.PageView) api.Pag
 	out := api.Page{ID: p.ID, Name: p.Name, Project: p.Project, Publisher: p.Publisher, Version: p.Latest,
 		URL: s.publicBase(r) + "/pages/" + p.ID, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 		CanManage: s.pages.Manages(by, p), Versions: []api.PageVersion{}, Live: p.Live, Port: p.Port, Template: s.pageTemplate(r.Context(), p),
-		Editors: p.Editors, ReadOnly: !s.pages.CanEdit(by, p, "")}
+		Editors: p.Editors, ReadOnly: !s.pages.CanEdit(by, p, ""), Handler: p.Handler}
 	if s.pageAttachments != nil && !p.Live {
 		out.AttachmentVersion = 1
 	}
@@ -92,7 +93,11 @@ func (s *Server) listPages(w http.ResponseWriter, r *http.Request, c pageCall) {
 		return
 	}
 	out := api.PageList{Pages: []api.Page{}}
+	template := r.URL.Query().Get("template")
 	for _, v := range vs {
+		if template != "" && !app.MadeFrom(v.Page, template) {
+			continue
+		}
 		out.Pages = append(out.Pages, s.pageDTO(r, c.by, v))
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -249,14 +254,26 @@ func (s *Server) patchPage(w http.ResponseWriter, r *http.Request, c pageCall) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Editors == nil {
-		writeError(w, domain.Errf(domain.CodeInvalidArgument, "nothing to change").WithSuggestion(`send {"editors": "everyone" | "managers"}`))
+	if req.Editors == nil && req.Handler == nil {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "nothing to change").WithSuggestion(`send {"editors": "everyone" | "managers"} or {"handler": "<agent>"}`))
 		return
 	}
-	v, err := s.pages.SetEditors(r.Context(), c.by, r.PathValue("id"), *req.Editors)
-	if err != nil {
-		writeError(w, err)
-		return
+	var (
+		v   *app.PageView
+		err error
+	)
+	if req.Editors != nil {
+		if v, err = s.pages.SetEditors(r.Context(), c.by, r.PathValue("id"), *req.Editors); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	if req.Handler != nil {
+		if v, err = s.pages.SetHandler(r.Context(), c.by, r.PathValue("id"), *req.Handler); err != nil {
+			writeError(w, err)
+			return
+		}
+		s.record(r, "page.handler", r.PathValue("id"), *req.Handler)
 	}
 	writeJSON(w, http.StatusOK, s.pageDTO(r, c.by, v))
 }

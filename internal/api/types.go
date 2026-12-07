@@ -1994,6 +1994,9 @@ type Page struct {
 	Online bool `json:"online,omitempty"`
 	// Template: the template it was made from (hubs from v0.20.5).
 	Template *PageTemplate `json:"template,omitempty"`
+	// Handler is the agent its owner chose to handle its work (hubs from
+	// v0.24.19): the page's myco.send goes there rather than to Publisher.
+	Handler string `json:"handler,omitempty"`
 }
 
 // PageOpen is the desktop console's response for an opened static page.
@@ -2261,6 +2264,39 @@ type TemplateCollection struct {
 // v0.22.2): who may change its records, "everyone" or "managers".
 type PageUpdate struct {
 	Editors *string `json:"editors,omitempty"`
+	// Handler chooses the agent that handles the page's work ("" clears
+	// it; hubs from v0.24.19). Only a person who manages the page may, and
+	// only one of their own agents.
+	Handler *string `json:"handler,omitempty"`
+}
+
+// ReadLaterSave saves a link to a read-later page (POST /v1/read-later,
+// hubs from v0.24.19): Page "" for the caller's own, made when they have
+// none. Source says where it came from (share, browser, desktop, chat,
+// cli, app, agent).
+type ReadLaterSave struct {
+	URL    string   `json:"url"`
+	Title  string   `json:"title,omitempty"`
+	Note   string   `json:"note,omitempty"`
+	Tags   []string `json:"tags,omitempty"`
+	Source string   `json:"source,omitempty"`
+	Page   string   `json:"page,omitempty"`
+	DryRun bool     `json:"dry_run,omitempty"`
+}
+
+// ReadLaterSaved says where the link went. Result: "saved" (new),
+// "restored" (it was archived, now back in the inbox) or "already"
+// (already waiting). HandedTo is the agent asked to process it ("" when
+// the page has no handler, or the caller is that agent).
+type ReadLaterSaved struct {
+	Page        Page   `json:"page"`
+	PageCreated bool   `json:"page_created,omitempty"`
+	ID          string `json:"id"`
+	Collection  string `json:"collection"`
+	Version     int    `json:"version,omitempty"`
+	Result      string `json:"result"`
+	HandedTo    string `json:"handed_to,omitempty"`
+	DryRun      bool   `json:"dry_run,omitempty"`
 }
 
 // TemplateVersion is one publish of a template.

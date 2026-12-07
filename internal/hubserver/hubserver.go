@@ -412,6 +412,7 @@ func Build(o Options) (*Hub, error) {
 	pages := app.NewPageService(sqlite.NewPageRepo(db), blob.FS{Dir: filesDir}, projectSvc, ids, clock)
 	actionSvc.SetPages(pages)
 	pages.SetEncrypted(e2e.Enabled)
+	pages.SetAgents(agentsRepo)
 	srv.SetPages(pages)
 	pageAttachments := app.NewPageAttachmentService(pages, sqlite.NewPageAttachmentRepo(db), blob.FS{Dir: filesDir}, ids, clock, pagePolicy, diskspace.Guard([]string{filepath.Dir(o.DBPath), filesDir}, storage.DiskMinFreeBytes, storage.DiskMinFreePercent))
 	srv.SetPageAttachments(pageAttachments)
@@ -442,6 +443,7 @@ func Build(o Options) (*Hub, error) {
 		o.Log.Warn("official templates", "err", err)
 	}
 	srv.SetTemplates(templateSvc)
+	srv.SetReadLater(app.NewReadLaterService(pages, templateSvc, pageData, clock))
 	srv.SetPerf(o.Perf)
 	// DBStats reads pool counters without waiting for a connection. The
 	// admin can inspect a saturated pool even while its queries are queued.

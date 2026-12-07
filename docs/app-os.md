@@ -608,3 +608,20 @@ must also feature-detect because old hosts do not understand this declaration.
 The code-host application requires this new bridge. Its old `forge.*` business
 bridge has been removed: upgrade the application and desktop, then reconnect
 accounts. There is no legacy fallback or automatic credential migration.
+
+## Who handles a page, proposed automations and read later
+
+Pages made from an app have no agent of their own: whoever made the page in the App is its
+publisher, so `myco.send` had no agent to go to. From hub and desktop App v0.24.19:
+
+| Feature | Call | What happens |
+| --- | --- | --- |
+| `page-handler` | `myco.handler.get()` | `{agent, name}` of the agent that handles this page, or `null` |
+| `page-handler` | `myco.handler.choose()` | The App lists **the person's own** conversations; they pick one (stored on the page with `PATCH /v1/pages/{id} {handler}`). `null` if they cancel. Only those who manage the page may choose; the page never names an agent itself |
+| | `myco.send(text)` | Goes to the page's handler, else its publisher. If the publisher is the person themself, the App first asks them to choose a handler. The once-per-run consent and 5-a-minute limit are unchanged |
+| `automation-propose` | `myco.automation.propose({name, cron, tz?, task})` | The App shows the name, the schedule in words (and the cron), the task and the agent it goes to; **Create** makes the automation as the person (it sends `task` to the handler on that schedule), **Not now** returns `null`. `tz` defaults to the person's time zone. Needs `"send"` in the app's `permissions`. `{id}` of the automation when made |
+| `read-later` | `myco.readLater.save({url, title?, note?})` | Opens the App's **Read later** dialog with the link filled in; the person saves it with one click. `{page, id, result}` or `null` |
+
+The hub checks everything again: only a person (not an agent, not a superagent) sets a
+page's handler, only to one of their own agents that sees the page; automations are made by
+the person's own App. See [Read later](read-later.md) for the whole flow.
