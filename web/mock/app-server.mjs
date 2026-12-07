@@ -2590,7 +2590,7 @@ const server = http.createServer(async (req, res) => {
     goalStore.set(hub.id, []); watchStore.set(hub.id, []);
     for (const [id, messages] of Object.entries(hub.threads)) if (id !== "th_api" && messages.some(m=>m.from===agent.name || m.to===agent.name)) delete hub.threads[id];
     const n = (b.messages || []).length;
-    const thread = (b.messages || []).map((m, i) => makeMessage({id:m.id,thread_id:"th_api",from:m.from === "me" ? CONSOLE : agent.name,to:m.from === "me" ? agent.name : CONSOLE,type:m.type,status:m.status || "done",reply_to:m.reply_to,trace:[],body:m.body,created_at:iso(n - i),updated_at:iso(n - i)}));
+    const thread = (b.messages || []).map((m, i) => makeMessage({id:m.id,thread_id:"th_api",from:m.from === "me" ? CONSOLE : agent.name,to:m.from === "me" ? agent.name : CONSOLE,type:m.type,status:m.status || "done",reply_to:m.reply_to,trace:[],body:m.body,...(m.attachments?{attachments:m.attachments}:{}),created_at:iso(m.ago ?? n - i),updated_at:iso(m.ago ?? n - i)}));
     const task = thread.find(m => m.type === "task");
     agent.current_thread = "th_api"; agent.current_from = CONSOLE; agent.current_id = task ? task.id : ""; agent.queued = 0;
     hub.threads.th_api = thread;
