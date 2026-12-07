@@ -4,19 +4,38 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.15
+## v0.24.16
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Preserve isolated live-page login sessions through the App and Hub ` (cc76ac58)
-- App: ` App: keep progress screenshots in reach above the composer ` (6cc86855)
+- App, CLI: ` Close the loop on tasks left open: inbox wait names them; the App says probably done, not stuck ` (95d2f807)
+- App: ` Keep the read deadline's explanation with its constant ` (ee5f7d19)
+- App: ` Preserve refresh catch-up and existing read deadlines ` (e6346cb7)
+- App: ` Keep live App status independent of auxiliary refreshes ` (4bbb9574)
+- App, Hub: ` Open loose chats before peer lookup and scope Hub state reads ` (ddee27ff)
+- App: ` App: open the chat of a session brought in from New conversation ` (357b6b7e)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Preserve isolated live-page login sessions through the App and Hub ` (cc76ac58)
-- 桌面应用：` App: keep progress screenshots in reach above the composer ` (6cc86855)
+- 桌面应用、命令行：` Close the loop on tasks left open: inbox wait names them; the App says probably done, not stuck ` (95d2f807)
+- 桌面应用：` Keep the read deadline's explanation with its constant ` (ee5f7d19)
+- 桌面应用：` Preserve refresh catch-up and existing read deadlines ` (e6346cb7)
+- 桌面应用：` Keep live App status independent of auxiliary refreshes ` (4bbb9574)
+- 桌面应用、Hub：` Open loose chats before peer lookup and scope Hub state reads ` (ddee27ff)
+- 桌面应用：` App: open the chat of a session brought in from New conversation ` (357b6b7e)
 
-https://github.com/myco-ai/myco/compare/9603ff337f120ddb1c53e0d808a19ea9d5baac2d...cc76ac5892764f34458c17372a269e28b15045f2
+https://github.com/myco-ai/myco/compare/cc76ac5892764f34458c17372a269e28b15045f2...31e88d8997f16f41645aa7c1f73438cc663cf70e
+
+## v0.24.15
+
+
+- App: live-page sign-ins persist across reloads for the same page and workspace. Separate live pages keep separate cookie sessions, and changing workspace credentials starts a fresh session.
+- App: while a task is open, screenshots attached to its progress updates stay in a small card when they scroll out of view. The newest appear first; click to enlarge or dismiss the card until a newer screenshot arrives.
+
+**中文**
+
+- 桌面应用：同一实时页面和工作区的登录状态可在刷新后保留。不同实时页面使用各自的 Cookie 会话；更换工作区凭据后会启用新会话。
+- 桌面应用：任务尚未结束时，进度消息附带的截图滚出视野后，会留在聊天底部的小卡片中。新图排在前面；可点击放大，或收起卡片直到有更新的截图。
 
 ## v0.24.14
 
