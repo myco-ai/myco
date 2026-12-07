@@ -162,9 +162,23 @@ func TestAgentForkRefusesStaleQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	actor, viewer := app.Actor{Agent: r.creator}, domain.Viewer{Agent: r.creator}
-	if _, err := r.svc.Fork(r.ctx, actor, viewer, app.ForkInput{From: string(r.source.Name), RequestID: "stale-quota"}, false); !domain.IsCode(err, domain.CodeInvalidState) {
+	_, err := r.svc.Fork(r.ctx, actor, viewer, app.ForkInput{From: string(r.source.Name), RequestID: "stale-quota"}, false)
+	if !domain.IsCode(err, domain.CodeInvalidState) {
 		t.Fatalf("stale quota accepted: %v", err)
 	}
+	// Waiting does not bring a report that never came: say so, and how to go on.
+	if !strings.Contains(err.Error(), "no usage-limit report") {
+		t.Fatalf("stale quota error does not say why: %v", err)
+	}
+	r.source.Runtime.Quota = &domain.Quota{Status: "rate_limited", At: r.clock.t.Add(-time.Minute), Source: "codex"}
+	if err := r.agents.SetRuntime(r.ctx, r.source.Name, r.source.Runtime); err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.svc.Fork(r.ctx, actor, viewer, app.ForkInput{From: string(r.source.Name), RequestID: "limited-quota"}, false)
+	if !domain.IsCode(err, domain.CodeInvalidState) || !strings.Contains(err.Error(), "usage limit") {
+		t.Fatalf("limited quota: %v", err)
+	}
+	r.source.Runtime.Quota = &domain.Quota{Status: "ok", Source: "codex"}
 	// Observed a minute ago, the same numbers pass the resource check.
 	r.source.Runtime.Quota.At = r.clock.t.Add(-time.Minute)
 	if err := r.agents.SetRuntime(r.ctx, r.source.Name, r.source.Runtime); err != nil {
