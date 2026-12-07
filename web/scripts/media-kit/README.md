@@ -67,6 +67,12 @@ node web/scripts/media-kit/upload.mjs --page <page-id> --out ../media-kit-output
 node web/scripts/media-kit/upload.mjs --page <page-id> --out ../media-kit-output --upload --metadata-only
 ```
 
+An existing draft entry keeps its title, pitches, tags, date and copy; only
+images and the source version are replaced. `--copy <file.json>` supplies
+reviewed `copy_zh`/`copy_en` (and optionally pitches) keyed by entry id, for
+example `{"feature-voice-call": {"copy_zh": "…", "copy_en": "…"}}`; it wins
+over both the existing text and the mock-boundary placeholder.
+
 `--page` is required, including for a dry run. Upgrade the Hub, CLI, and destination Media Kit page first. Application originals are never uploaded to project files. Choose a destination you are authorized to update; the helper has no default workspace, project or page. Uploads reuse stable content keys and CAS
 versions; a retry completes the same records instead of allocating duplicate
 file slots. Concurrent record conflicts stop for review. `uploaded.json` records
@@ -103,3 +109,18 @@ actual Web Automation official app's run history. All orders, machines and run
 updates are synthetic; the browser bridge advertises in-memory status only.
 It does not connect to a real workspace or drive a native browser. Capture both
 languages with `--scene web-automation-launch --video`; its clip is 28 seconds.
+
+## v0.24 features
+
+`recent.mjs` holds scenes for features shipped in v0.24.x: `color-themes`
+(Appearance palettes and custom CSS), `voice-call` (full-screen call view, text
+only), `slash-commands`, `progress-shots` (screenshots kept above the chat box)
+and `new-chat-options` (model, effort and access for a new conversation).
+
+```sh
+node web/scripts/media-kit-shots.mjs --out ../v024-shots --scene color-themes,voice-call,slash-commands,progress-shots,new-chat-options
+```
+
+Scenes in one run share a mock per language. `runner-queue` leaves Backend
+with a queued task, so capture `voice-call` in a separate run (`--resume`
+keeps the other shots).

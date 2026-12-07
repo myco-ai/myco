@@ -1,4 +1,5 @@
 import { interactionScenes } from "./interactions.mjs";
+import { recentScenes } from "./recent.mjs";
 import { coedit, design, motion, disk, servers, webAutomationLaunch, webAutomationLaunchVideo, webAutomationSelftest, webAutomationSelftestVideo } from "./apps.mjs";
 const click = async (x) => {
   await x.first().click();
@@ -58,6 +59,7 @@ export const scenes = [
         const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),...usage}});
       });
       await page.evaluate(()=>window.dispatchEvent(new CustomEvent("myco-open-settings",{detail:{section:"hubs"}})));
+      await page.evaluate(()=>window.dispatchEvent(new CustomEvent("myco-open-settings",{detail:{section:"storage"}})));
       const card=page.locator('[data-setting="project-storage"][data-hub="hub_studio"]');
       await card.locator("select").selectOption("website");
       await card.getByRole("spinbutton",{name:T("文件数上限","File count limit"),exact:true}).fill("2000");
@@ -215,7 +217,7 @@ export const scenes = [
     title: "团队用量分析 / Team usage insights",
     zh: "看清哪些成员、项目和模型用了多少 token。",
     en: "See token usage by member, project and model.",
-    tags: ["用量"],
+    tags: ["用量"], themes: ["light", "dark"],
     prepare: async ({ page }) => {
       await click(page.locator(".sp-switch .app-hub-trigger"));
       await click(page.locator("[data-testid=menu-usage]"));
@@ -557,6 +559,7 @@ scenes.push({
   },
 });
 scenes.push(...interactionScenes);
+scenes.push(...recentScenes);
 
 // Optional local video actions. Capture the interaction, not a motionless screenshot.
 const videos = {
