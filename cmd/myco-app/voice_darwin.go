@@ -91,6 +91,10 @@ static int vGeneration;
 // A cut-off reply fades out for a few tens of milliseconds before it stops:
 // stopping in mid-wave makes a pop. vFading is the fade under way (0: none).
 static int vFade, vFading;
+static void vCut(void) {
+	vFading = 0;
+	if (vPlayer) { [vPlayer stop]; vPlayer.volume = 1; [vPlayer play]; }
+}
 
 // One recognition session on the running microphone; the next starts when
 // it ends (a pause), while the call is on. (Main queue.)
@@ -310,10 +314,6 @@ static void mycoVoicePlay(const short *samples, int count, int rate) {
 	});
 }
 
-static void vCut(void) {
-	vFading = 0;
-	if (vPlayer) { [vPlayer stop]; vPlayer.volume = 1; [vPlayer play]; }
-}
 
 // Stops what is playing and drops what is queued (the person cut in).
 static void mycoVoiceFlush(void) {
