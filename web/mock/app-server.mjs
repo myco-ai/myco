@@ -349,6 +349,22 @@ const mockTemplates = officialOrder.filter((name) => existsSync(new URL(`${name}
 const madeFiles = new Map();
 // 这台电脑: a page trying myco.os (only with MOCK_OS_URL).
 if (OS_URL) madeFiles.set("pg_os", { "index.html": readFileSync(new URL("./os-page.html", import.meta.url), "utf8") });
+// 稍后读: a page made from the read-later app (no publishing agent): it asks
+// who handles it, proposes its daily digest and saves a link (page-handler,
+// automation-propose, read-later).
+madeFiles.set("pg_readlater", { "index.html": `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>稍后读</title></head>
+<body style="font:14px -apple-system,sans-serif;padding:48px 64px">
+<p><button id="who" type="button">谁来处理</button> <span id="who-out"></span></p>
+<p><button id="digest" type="button">每晚 3 篇</button> <span id="digest-out"></span></p>
+<p><button id="save" type="button">存一个链接</button> <span id="save-out"></span></p>
+<p><button id="send" type="button">处理排队的</button> <span id="send-out"></span></p>
+<script>
+const say = (id, p) => p.then((v) => { document.getElementById(id).textContent = JSON.stringify(v); }, (e) => { document.getElementById(id).textContent = "×" + (e.code || e.message); });
+document.getElementById("who").onclick = () => say("who-out", window.myco.handler.choose());
+document.getElementById("digest").onclick = () => say("digest-out", window.myco.automation.propose({ name: "稍后读 · 今晚 3 篇", cron: "30 18 * * *", task: "Read later: pick tonight's 3 for page pg_readlater (see the app guide, section Digest)" }));
+document.getElementById("save").onclick = () => say("save-out", window.myco.readLater.save({ url: "https://example.com/long-read", title: "A long read" }));
+document.getElementById("send").onclick = () => say("send-out", window.myco.send("Process the queued links: rl-0caaf24ab1"));
+</script></body></html>` });
 // 提醒我: a page that wants a system notification (myco.os.notify): the App
 // asks the person first (consent_required, below, until they allow it).
 madeFiles.set("pg_consent", { "index.html": `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>提醒我</title></head>
@@ -401,6 +417,13 @@ if (OS_URL) pages.set("pg_os", {
   id: "pg_os", name: "这台电脑", project: "website", publisher: "release-cloud", version: 1, entry: "index.html",
   url: "http://192.168.1.20:7780/pages/pg_os", created_at: iso(100), updated_at: iso(100), can_manage: true,
   versions: [{ n: 1, entry: "index.html", files: 1, size: 4000, sha256: "o1", by: "release-cloud", at: iso(100) }],
+});
+pages.set("pg_readlater", {
+  id: "pg_readlater", name: "稍后读", publisher: "alice", version: 1, entry: "index.html",
+  url: "http://192.168.1.20:7780/pages/pg_readlater", created_at: iso(80), updated_at: iso(80), can_manage: true,
+  versions: [{ n: 1, entry: "index.html", files: 1, size: 900, sha256: "rl1", by: "alice", at: iso(80) }],
+  template: { id: "tp_myco_read-later", slug: "myco/read-later", name: "稍后读", version: "1.0.0", permissions: ["send"], official: true, declares: true,
+    data: { articles: { fields: { url: "url", title: "text", status: "text", process: "text" } } } },
 });
 pages.set("pg_consent", {
   id: "pg_consent", name: "提醒我", project: "website", publisher: "release-cloud", version: 1, entry: "index.html",
@@ -3156,6 +3179,25 @@ const server = http.createServer(async (req, res) => {
       return send(res, 201, { page: p, template: t });
     }
   }
+  // Save to read later (v0.24.19): what this computer offers, and the save
+  // (to pg_readlater in the studio workspace; the same link twice is one).
+  if (url.pathname === "/app/read-later/suggest" && method === "GET") {
+    return send(res, 200, { tabs: [
+      { browser: "Safari", url: "https://www.example.com/2026/12/slow-reading/", title: "The case for slow reading" },
+      { browser: "Google Chrome", url: "https://news.example.org/a/agents-and-attention", title: "Agents and attention" },
+    ], clipboard: "https://blog.example.net/posts/42" });
+  }
+  if (parts[0] === "app" && parts[1] === "hubs" && parts[3] === "read-later" && method === "POST") {
+    const body = (await readBody(req)) || {};
+    if (!/^https?:\/\/|\./.test(String(body.url || ""))) return fail(res, 400, "invalid_argument", "not a web link");
+    const p = pages.get("pg_readlater");
+    state.readLater ||= new Set();
+    const key = String(body.url).replace(/^https?:\/\/(www\.)?/, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+    const again = state.readLater.has(key);
+    state.readLater.add(key);
+    return send(res, again ? 200 : 201, { page: p, id: "rl-" + Buffer.from(key).toString("hex").slice(0, 10), collection: "articles", version: 1,
+      result: again ? "already" : "saved", ...(p.handler && !again ? { handed_to: p.handler } : {}) });
+  }
   // /app/hubs/{id}/pages… — pages agents published (v0.19.24).
   if (parts[0] === "app" && parts[1] === "hubs" && parts[3] === "pages") {
     const mine = parts[2] === "hub_studio";
@@ -3167,6 +3209,10 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 5 && method === "DELETE") { pages.delete(p.id); res.writeHead(204); return res.end(); }
     if (parts.length === 5 && method === "PATCH") {
       const body = (await readBody(req)) || {};
+      if (body.handler !== undefined) {
+        if (!p.can_manage) return fail(res, 403, "permission_denied", "only those who manage page " + p.id + " choose who handles it");
+        if (body.handler) p.handler = body.handler; else delete p.handler;
+      }
       if (body.editors !== undefined) {
         if (!p.can_manage) return fail(res, 403, "permission_denied", "only those who manage this page can say who may change it");
         if (!["", "everyone", "managers"].includes(body.editors)) return fail(res, 400, "invalid_argument", "editors is everyone or managers");

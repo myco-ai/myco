@@ -31,6 +31,7 @@ type trayMenu struct {
 	wake    *application.MenuItem
 	update  *application.MenuItem
 	open    *application.MenuItem
+	later   *application.MenuItem
 	quit    *application.MenuItem
 	// checked is when the latest release was last looked up; latest is
 	// the newer release, if any.
@@ -42,8 +43,9 @@ type trayMenu struct {
 	waking  bool
 }
 
-// newTrayMenu builds the menu. show opens the window; quit quits.
-func newTrayMenu(app *application.App, h http.Handler, show, quit func()) *trayMenu {
+// newTrayMenu builds the menu. show opens the window; command opens it and
+// asks the pages for something (as the Mac's menu bar does); quit quits.
+func newTrayMenu(app *application.App, h http.Handler, show func(), command func(string), quit func()) *trayMenu {
 	zh := trayText(systemPrefersChinese())
 	if l := readUILang(h); l != "" {
 		zh = trayLanguage(l)
@@ -60,6 +62,8 @@ func newTrayMenu(app *application.App, h http.Handler, show, quit func()) *trayM
 	// A newer release: opening the window shows the update (sidebar).
 	t.update = t.menu.Add("").SetHidden(true).OnClick(func(*application.Context) { show() })
 	t.open = t.menu.Add(zh.s("打开 myco", "Open myco")).OnClick(func(*application.Context) { show() })
+	// Save the link a browser shows (or one on the clipboard) to read later.
+	t.later = t.menu.Add(zh.s("存到稍后读…", "Save to Read Later…")).OnClick(func(*application.Context) { command("read-later") })
 	t.wake = t.menu.Add(zh.wakeLabel()).OnClick(func(*application.Context) { go t.wakeNodes() })
 	t.menu.AddSeparator()
 	t.quit = t.menu.Add(zh.s("退出 myco", "Quit myco")).OnClick(func(*application.Context) { quit() })
@@ -77,6 +81,7 @@ func (t *trayMenu) setLang(language string) {
 	}
 	t.zh = trayLanguage(language)
 	t.open.SetLabel(t.zh.s("打开 myco", "Open myco"))
+	t.later.SetLabel(t.zh.s("存到稍后读…", "Save to Read Later…"))
 	t.quit.SetLabel(t.zh.s("退出 myco", "Quit myco"))
 	if !t.waking {
 		t.wake.SetLabel(t.zh.wakeLabel())

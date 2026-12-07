@@ -8,6 +8,10 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="myco" android:host="join" /></intent-filter>
         </activity>
+        <!-- Share a link from any app: saved to Read later (稍后读), a toast says so. -->
+        <activity android:name="dev.myco.android.ShareActivity" android:exported="true" android:label="@string/share_read_later" android:icon="@drawable/ic_myco" android:theme="@style/Theme.Myco.Invisible" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="">
+            <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
+        </activity>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" /></provider>
     </application>
 </manifest>

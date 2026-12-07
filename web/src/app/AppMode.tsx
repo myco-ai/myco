@@ -62,6 +62,9 @@ import { setSystemPicker } from "@/app/AvatarPicker";
 import { handleLinkClick, setOpenLinksViaApp } from "@/app/links";
 import { CommandPalette } from "@/app/CommandPalette";
 import { PageHost, PageToggle, setPageHubs, setPageMe, setPageNames, setPageWindows } from "@/app/pages";
+import { setPageAgents } from "@/app/page-handler";
+import { ReadLaterDialog } from "@/app/ReadLater";
+import type { ReadLaterAsk } from "@/app/read-later-event";
 import { setInstallSupport } from "@/app/install";
 import { PageRenderer } from "@/app/PageRenderer";
 import { VoiceChip } from "@/app/VoiceBar";
@@ -280,6 +283,13 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // this App may add one there.
   const [serverWs, setServerWs] = useState<WorkspaceState | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [readLaterOpen, setReadLaterOpen] = useState(false);
+  const [readLaterAsk, setReadLaterAsk] = useState<ReadLaterAsk | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => { setReadLaterAsk((e as CustomEvent<ReadLaterAsk>).detail); setReadLaterOpen(true); };
+    window.addEventListener("myco-read-later", on);
+    return () => window.removeEventListener("myco-read-later", on);
+  }, []);
   const [addAgent, setAddAgent] = useState<SpaceRef | null>(null);
   // Where a new conversation opens and the computer requested for it.
   const [draft, setDraft] = useState<{ space: SpaceRef; machine?: string; n: number } | null>(null);
@@ -506,6 +516,14 @@ export default function AppMode({ initialHubs, initialInfo }: {
     return out;
   }, [namedOv]);
   setPageMe((hid) => namedOv?.hubs.find((h) => h.id === hid)?.me?.member?.name || "");
+  // The agents a page may be handed to: your own conversations here.
+  setPageAgents((hid) => {
+    const h = namedOv?.hubs.find((x) => x.id === hid);
+    const mine = h?.me?.effective_member_id || h?.me?.member?.id || "";
+    return allRows.filter((r) => r.hub.id === hid && agentKind(r.st.agent) === "agent" && (!mine || !r.st.agent.owner_id || r.st.agent.owner_id === mine))
+      .map((r) => ({ name: r.st.agent.name, label: nodeName(r.st.agent, r.hub) }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  });
   setPageNames((hid, name) => {
     const r = allRows.find((x) => x.hub.id === hid && x.st.agent.name === name);
     return r ? nodeName(r.st.agent, r.hub) : name;
@@ -964,6 +982,12 @@ export default function AppMode({ initialHubs, initialInfo }: {
           e.preventDefault();
           setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
         }
+        // ⌘⇧S: save a link to read later (稍后读).
+        if (e.code === "KeyS" && !overlay() && keysRef.current.hasHub) {
+          e.preventDefault();
+          setReadLaterAsk(null);
+          setReadLaterOpen(true);
+        }
         // ⌘⇧F: 专注模式, the chat you are in alone (or back).
         if (e.code === "KeyF" && !overlay() && (focusRef.current || pageRef.current === "space")) {
           e.preventDefault();
@@ -1179,6 +1203,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
       case "text-smaller": setTextSize((s) => (s === "large" ? "standard" : "small")); break;
       case "text-standard": setTextSize("standard"); break;
       case "theme": setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark"); break;
+      case "read-later": if (hub) { setReadLaterAsk(null); setReadLaterOpen(true); } break;
     }
   };
   useEffect(() => {
@@ -1766,6 +1791,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
       <NamePrompt hubsOv={namedOv?.hubs} onRefresh={refresh} />
       <ConnectHubDialog open={connectOpen} onOpenChange={closeConnect} prefill={connectPrefill} onAdded={() => void hubAdded()} />
 
+      <ReadLaterDialog open={readLaterOpen} hubId={hub?.id || ""} ask={readLaterAsk} onOpenChange={(o) => { setReadLaterOpen(o); if (!o) setReadLaterAsk(null); }} />
       <NewProjectDialog open={newProjectOpen} hubs={hub ? [hub] : []} onClose={() => setNewProjectOpen(false)} onCreated={projectCreated} />
       <AddAgentDialog open={!!addAgent} hub={namedHubs.find((h) => h.id === addAgent?.hubId)} project={addAgentProject} projects={hubProjects.map((x) => x.p)} rows={rows}
         start={addAgentStart}

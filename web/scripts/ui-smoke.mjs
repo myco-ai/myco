@@ -53,6 +53,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.me
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 // (the hub's goal messages read as the App's cards: their parser, on its own)
 execFileSync(process.execPath,[fileURLToPath(new URL("./goal-text.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./read-later.test.mjs",import.meta.url))],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 const pageRouteScript = ts.transpileModule(await readFile(appsPath("templates", "src", "_lib", "page-route.ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^export /gm,"") + "\nwindow.__routeModule={subscribeAppRoute};";
@@ -6142,6 +6143,66 @@ async function runMatrix(browser, size, scheme) {
         await row.locator(".app-perm-item", { hasText: what }).waitFor({ state: "detached", timeout: 5_000 });
       }
       await row.waitFor({ state: "detached", timeout: 5_000 });
+    });
+
+    // 稍后读: a page made from an app has no agent of its own; the person
+    // picks who handles it, confirms the automation it proposes in one
+    // click, and the page's send goes to that agent. ⌘⇧S saves a browser's
+    // tab (or the clipboard's link) to read later.
+    await step("稍后读 · 处理者、自动化和保存", async () => {
+      await go(page, "官网改版", narrow);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("myco-open-page", { detail: { kind: "page", hubId: "hub_studio", id: "pg_readlater" } })));
+      const frame = page.frameLocator('iframe.pg-frame[aria-label="稍后读"]');
+      await frame.locator("#who").waitFor({ timeout: 15_000 });
+      await page.locator("[data-testid=page-loading]").waitFor({ state: "detached", timeout: 10_000 });
+      await settle(page, 300);
+      // who handles it: only the person's own conversations
+      await frame.locator("#who").dispatchEvent("click");
+      const pick = page.locator(".pg-ask", { hasText: "哪个会话来处理" });
+      await pick.waitFor({ timeout: 10_000 });
+      const rows = pick.locator(".pg-handler-list .app-row");
+      if (!(await rows.count())) throw new Error("应列出你的会话");
+      await settle(page, 200);
+      await shot(page, size, scheme, "read-later-handler");
+      await rows.first().click();
+      await frame.locator("#who-out", { hasText: "agent" }).waitFor({ timeout: 10_000 });
+      // the automation it proposes: said in words, made in one click
+      await frame.locator("#digest").dispatchEvent("click");
+      const prop = page.locator(".pg-ask", { hasText: "自动化" });
+      await prop.waitFor({ timeout: 10_000 });
+      const propText = await prop.innerText();
+      if (!propText.includes("每天 18:30") || !propText.includes("今晚 3 篇")) throw new Error(`应写明时间和名称：${propText}`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "read-later-automation");
+      await prop.getByRole("button", { name: "创建" }).click();
+      await frame.locator("#digest-out", { hasText: "id" }).waitFor({ timeout: 10_000 });
+      // a link the page saves: the person confirms it in the Read later dialog
+      await frame.locator("#save").dispatchEvent("click");
+      const save = page.locator(".rl-dialog");
+      await save.waitFor({ timeout: 10_000 });
+      if ((await save.locator("input").first().inputValue()) !== "https://example.com/long-read") throw new Error("应填好页面给的链接");
+      await save.getByRole("button", { name: "存下" }).click();
+      await save.locator(".rl-done", { hasText: "存到了稍后读" }).waitFor({ timeout: 10_000 });
+      await save.getByRole("button", { name: "完成" }).click();
+      await frame.locator("#save-out", { hasText: "saved" }).waitFor({ timeout: 10_000 });
+      const panel = page.locator(".pg-panel:visible");
+      if (await panel.count()) {
+        await clickVisible(page, panel.getByRole("button", { name: "收起" }).first());
+        await panel.waitFor({ state: "hidden", timeout: 5_000 });
+      }
+      // ⌘⇧S: the browsers' front tabs and the clipboard's link
+      await page.keyboard.press("ControlOrMeta+Shift+KeyS");
+      await save.waitFor({ timeout: 10_000 });
+      await save.locator(".rl-tabs .app-row", { hasText: "The case for slow reading" }).waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "read-later-save");
+      await save.locator(".rl-tabs .app-row", { hasText: "Agents and attention" }).click();
+      await save.getByRole("button", { name: "存下" }).click();
+      await save.locator(".rl-done").waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "read-later-saved");
+      await save.getByRole("button", { name: "完成" }).click();
+      await save.waitFor({ state: "detached", timeout: 5_000 });
     });
 
     // 侧栏显示: every entry shows until hidden, from Settings or by

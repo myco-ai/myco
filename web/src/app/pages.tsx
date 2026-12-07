@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AppWindow, Check, Copy, Download, ExternalLink, Link2, Lock, Monitor, MoreHorizontal, PanelRight, PanelRightClose, Pin as PinIcon, PinOff, Radio, RotateCw, Trash2, Users, X } from "lucide-react";
+import { AppWindow, Bot, Check, Copy, Download, ExternalLink, Link2, Lock, Monitor, MoreHorizontal, PanelRight, PanelRightClose, Pin as PinIcon, PinOff, Radio, RotateCw, Trash2, Users, X } from "lucide-react";
 import { canInstall, installApp, installed, isInstalled, uninstallApp } from "@/app/install";
-import type { Page, PageOpen } from "@/api";
+import type { Page, PageOpen, ReadLaterSaved } from "@/api";
+import { askReadLater } from "./read-later-event";
+import { findLink } from "./read-later-link";
 import { ApiError, appApi, isOldHub, type OsAnswer, type OsConsent, type BrowserStatus, type BrowserApprovalReview, type BrowserProfileSettingsInput } from "@/appapi";
 import { copyText } from "@/app/copy";
 import { useContextMenu, type MenuItem } from "@/app/ContextMenu";
@@ -20,6 +22,7 @@ import { usePagePreferences, localizedPageURL } from "./page-preferences";
 import { parsePageLink, pageFragmentURL, type PageLink } from "@/lib/page-links";
 import { messagePageLinks, pageRouteHint, type PageReference } from "@/lib/page-link-references";
 import { cn, timeAgo } from "@/lib/utils";
+import { AutomationProposal, checkProposal, HandlerPicker, pageAgents, type AutomationAsk, type HandlerAsk } from "./page-handler";
 
 /*
  * Web pages agents publish. A link to one,
@@ -197,6 +200,16 @@ export function PageCard({ hubId, id, url, label }: { hubId: string; id: string;
   const setEditors = (editors: "everyone" | "managers") => {
     appApi.setPageEditors(hubId, id, editors).then((p) => { known.set(`${hubId}/${id}`, Promise.resolve(p)); setPage(p); }, () => undefined);
   };
+  // Which of your agents handles its work (an app's page has no publisher
+  // agent; hubs from v0.24.19).
+  const [handlerAsk, setHandlerAsk] = useState<HandlerAsk | null>(null);
+  const chooseHandler = () => {
+    if (!page) return;
+    setHandlerAsk({ page: page.name, agents: pageAgents(hubId), current: page.handler || "", answer: (agent) => {
+      setHandlerAsk(null);
+      if (agent) appApi.setPageHandler(hubId, id, agent).then((p) => { known.set(`${hubId}/${id}`, Promise.resolve(p)); setPage(p); }, (e) => console.error(e));
+    } });
+  };
   const items: MenuItem[] = [
     { label: L("打开", "Open"), icon: PanelRight, onSelect: () => openPage({ kind: "page", hubId, id, fragment: pageLinkOf(url)?.fragment }) },
     ...(pageWindows && !page?.live ? [{ label: L("在单独窗口打开", "Open in its own window"), icon: AppWindow, onSelect: () => openPageWindow(hubId, id, page?.name || "") }] : []),
@@ -207,6 +220,9 @@ export function PageCard({ hubId, id, url, label }: { hubId: string; id: string;
     ...(page?.can_manage && !page.live ? [managersOnly
       ? { label: L("让能看到的人都能改", "Let everyone who sees it edit"), icon: Users, onSelect: () => setEditors("everyone") }
       : { label: L("只让管理者改", "Only managers may edit"), icon: Lock, onSelect: () => setEditors("managers") }] : []),
+    ...(page?.can_manage && page.template && !page.live ? [{
+      label: page.handler ? L(E`处理它的会话：${nameOf(hubId, page.handler)}…`, E`Handled by ${nameOf(hubId, page.handler)}…`) : L("选处理它的会话…", "Choose who handles it…"),
+      icon: Bot, onSelect: chooseHandler }] : []),
     "sep",
     { label: L("复制链接", "Copy the link"), icon: Copy, onSelect: () => void copyText(url) },
   ];
@@ -228,6 +244,7 @@ export function PageCard({ hubId, id, url, label }: { hubId: string; id: string;
       <span className="pg-card-open">{L("打开", "Open")}</span>
     </button>
     {menu.element}
+    <HandlerPicker ask={handlerAsk} />
     </>
   );
 }
@@ -498,6 +515,31 @@ function PageView({ target, open, active, reload, onMeta }: {
   const dataWatch = useRef(false);
   const dataSeq = useRef(0);
   const [asking, setAsking] = useState<{ text: string; to: string; answer: (ok: boolean) => void } | null>(null);
+  const [handlerAsk, setHandlerAsk] = useState<HandlerAsk | null>(null);
+  const [automationAsk, setAutomationAsk] = useState<AutomationAsk | null>(null);
+  // The person picks the agent that handles this page (myco.handler.choose,
+  // or when the page needs one and has none); the hub checks it is theirs.
+  const chooseHandler = async (hubId: string, id: string): Promise<string | null> => {
+    const { page: p, opened: o } = live.current;
+    if (p && !p.can_manage) throw Object.assign(new Error(L("只有管理这个网页的人能选处理它的会话", "Only those who manage this page choose who handles it")), { code: "permission_denied" });
+    const agent = await new Promise<string | null>((resolve) => setHandlerAsk({ page: o?.name || p?.name || "", agents: pageAgents(hubId), current: p?.handler || "", answer: resolve }));
+    setHandlerAsk(null);
+    if (!agent) return null;
+    const next = await appApi.setPageHandler(hubId, id, agent);
+    setPage(next);
+    return next.handler || agent;
+  };
+  // Who the page's work goes to: its handler, else whoever published it
+  // (unless that is you: then you choose a handler first).
+  const recipient = async (hubId: string, id: string): Promise<string> => {
+    const p = live.current.page;
+    if (p?.handler) return p.handler;
+    const me = meOf(hubId);
+    if (p?.publisher && p.publisher !== me && !p.publisher.startsWith("@console:")) return p.publisher;
+    const chosen = await chooseHandler(hubId, id);
+    if (!chosen) throw Object.assign(new Error(L("这个网页还没有处理它的会话", "This page has no agent to handle it yet")), { code: "denied" });
+    return chosen;
+  };
   // a page wanting a group of the computer's capabilities the person has not allowed yet
   const [consent, setConsent] = useState<(OsConsent & { name: string; answer: (a: OsAnswer) => void }) | null>(null);
   const [remoteAsking, setRemoteAsking] = useState<{text:string; title?:string; review?:BrowserApprovalReview; settingsReview?:BrowserSettingsReview; answer:(ok:boolean)=>void} | null>(null);
@@ -586,9 +628,8 @@ function PageView({ target, open, active, reload, onMeta }: {
           undeclared("send");
           const text = String(args.text || "").trim();
           if (!text) throw new Error(L("消息是空的", "The message is empty"));
-          const to = p?.publisher || "";
-          if (!to) throw new Error(L("不知道这个网页是谁发布的", "Who published this page is not known"));
           const k = `${t.hubId}/${t.id}`;
+          const to = await recipient(t.hubId, t.id);
           const recent = (sends.get(k) || []).filter((at) => Date.now() - at < 60_000);
           if (recent.length >= 5) throw Object.assign(new Error(L("发得太快了：一分钟最多 5 条", "Too many: at most 5 a minute")), { code: "rate_limited" });
           if (!allowedSend.has(k)) {
@@ -604,6 +645,34 @@ function PageView({ target, open, active, reload, onMeta }: {
             ...(p?.project ? { project: p.project } : {}),
           });
           return { id: m.id };
+        }
+        case "handler.get": {
+          const h = p?.handler || "";
+          return h ? { agent: h, name: nameOf(t.hubId, h) } : null;
+        }
+        case "handler.choose": {
+          const h = await chooseHandler(t.hubId, t.id);
+          return h ? { agent: h, name: nameOf(t.hubId, h) } : null;
+        }
+        case "readLater.save": {
+          const url = findLink(String(args.url || ""));
+          if (!url) throw Object.assign(new Error(L("这不是网页链接", "That is not a web link")), { code: "invalid_argument" });
+          const saved = await new Promise<ReadLaterSaved | null>((resolve) => askReadLater({ url, title: String(args.title || ""), note: String(args.note || ""), source: "app", done: resolve }));
+          return saved ? { page: saved.page.id, id: saved.id, result: saved.result } : null;
+        }
+        case "automation.propose": {
+          undeclared("send");
+          const prop = checkProposal(args);
+          const to = await recipient(t.hubId, t.id);
+          const tz = prop.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+          const ok = await new Promise<boolean>((resolve) => setAutomationAsk({ page: o?.name || p?.name || "", ...prop, tz, to: nameOf(t.hubId, to), answer: resolve }));
+          setAutomationAsk(null);
+          if (!ok) return null;
+          const made = await appApi.createAutomation(t.hubId, {
+            name: prop.name, to, body: prop.task, schedule: { cron: prop.cron, ...(tz ? { tz } : {}) },
+            ...(live.current.page?.project ? { project: live.current.page.project } : {}),
+          });
+          return { id: made.automation.id };
         }
         case "storage.get":
         case "storage.set": {
@@ -967,6 +1036,8 @@ function PageView({ target, open, active, reload, onMeta }: {
         <button type="button" className="app-btn app-btn-primary" onClick={() => consent?.answer(consent.once_only ? "once" : "always")}>{consent?.once_only ? L("这次允许", "Allow this time") : L("始终允许", "Always allow")}</button>
       </div>
     </Modal>
+    <HandlerPicker ask={handlerAsk} />
+    <AutomationProposal ask={automationAsk} />
     <Modal open={!!asking} onOpenChange={(o) => { if (!o) asking?.answer(false); }} className="pg-ask"
       title={L(E`允许这个网页以你的名义给 ${asking?.to || ""} 发消息吗？`, E`Let this page message ${asking?.to || ""} as you?`)}
       description={L("网页是 agent 写的。允许后，这次打开 App 期间它可以直接发，一分钟最多 5 条；发出的消息在你和它的对话里。", "An agent wrote this page. If you allow it, it may send messages until you quit the App, at most 5 a minute; they show in your chat with the agent.")}>

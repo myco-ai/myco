@@ -278,7 +278,7 @@
     // "download-media": myco.download saves video and sound too (mp4, …);
     // "os": myco.os (this computer: files, commands, the screen…).
     // "net-media": myco.media.url plays a public audio or video address.
-    features: ["download-media", "os", "ssh", "preferences", "remote", "page-actions", "net-media", "data-reset", "data-query", "page-files", "credential-http-v1"] /*__MYCO_BROWSER_FEATURE__*/,
+    features: ["download-media", "os", "ssh", "preferences", "remote", "page-actions", "net-media", "data-reset", "data-query", "page-files", "credential-http-v1", "page-handler", "automation-propose", "read-later"] /*__MYCO_BROWSER_FEATURE__*/,
     // An address for <audio> / <video> of a public http(s) file (a podcast
     // episode): the App streams it, with seeking, since the page itself
     // cannot load media from the internet. Private addresses are refused.
@@ -372,6 +372,32 @@
       });
     },
     send: function (text) { return call("send", { text: String(text) }, 120000); },
+    // The agent that handles this page's work ("page-handler"): myco.send
+    // goes to it. get() says which (null for none); choose() lets the person
+    // pick one of their agents in the App (null if they cancel). The page
+    // never names an agent itself.
+    handler: {
+      get: function () { return call("handler.get", {}); },
+      choose: function () { return call("handler.choose", {}, 600000); },
+    },
+    // Save a link to the person's read-later page ("read-later"): the App
+    // shows it and the person saves it with one click. Resolves to what was
+    // saved ({page, id, result}) or null if they closed it.
+    readLater: {
+      save: function (p) {
+        p = typeof p === "string" ? { url: p } : (p || {});
+        return call("readLater.save", { url: String(p.url || ""), title: p.title ? String(p.title) : "", note: p.note ? String(p.note) : "" }, 600000);
+      },
+    },
+    // Propose an automation ("automation-propose"): {name, cron, tz?, task}.
+    // The person sees it and confirms in one click; it then sends task to
+    // the page's handler on that schedule. {id} when made, null if declined.
+    automation: {
+      propose: function (p) {
+        p = p || {};
+        return call("automation.propose", { name: String(p.name || ""), cron: String(p.cron || ""), tz: p.tz ? String(p.tz) : "", task: String(p.task || "") }, 600000);
+      },
+    },
     // The page's records (hubs from v0.20.5): collections of JSON objects,
     // each written on its own with a version. put without opts.id makes a
     // new one; with opts.ifVersion it is refused (err.code "conflict",
