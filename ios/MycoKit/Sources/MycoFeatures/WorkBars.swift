@@ -234,15 +234,36 @@ struct QuotaPill: View {
                     Text(note)
                 }
             } label: {
-                Text(QuotaWords.pill(worst) + (stale ? " · " + (quota.at.map { RelativeTime.short($0) } ?? "") : ""))
-                    .font(.caption.weight(.medium).monospacedDigit())
-                    .foregroundStyle(stale ? MycoColor.muted : level == .out ? MycoColor.red : level == .low ? MycoColor.amber : MycoColor.muted)
-                    .padding(.horizontal, 8).frame(minHeight: 28)
-                    .background(stale || level == .ok ? MycoColor.pill : (level == .out ? MycoColor.redSoft : MycoColor.amberSoft), in: Capsule())
+                // A ring, not words: the input row has room for one small
+                // thing here. How old the reading is, and every window,
+                // are in its menu.
+                QuotaRing(
+                    left: QuotaWords.spent(worst) ? 0 : QuotaWords.left(worst),
+                    color: stale ? MycoColor.faint : level == .out ? MycoColor.red : level == .low ? MycoColor.amber : MycoColor.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel(L("额度：", "Usage: ") + QuotaWords.pill(worst) + (QuotaWords.staleNote(quota).map { " · " + $0 } ?? ""))
             .accessibilityIdentifier("composer.quota")
         }
+    }
+}
+
+/// What is left of the tightest window, as a ring and its percent.
+struct QuotaRing: View {
+    let left: Int
+    let color: Color
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(MycoColor.line, lineWidth: 2.5)
+            Circle().trim(from: 0, to: CGFloat(left) / 100)
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text("\(left)").font(.system(size: 9, weight: .semibold).monospacedDigit()).foregroundStyle(color)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(width: 24, height: 24)
     }
 }
 

@@ -437,6 +437,20 @@ struct ConversationBuilderTests {
         #expect(line([old, report]) == .status(.working(since: at(-36_000)), taskID: "t1"))
         // Steps that stopped an hour ago: quiet since the last of them.
         #expect(line([old], activity: ["t1": at(-3_600)]) == .status(.maybeStuck(quietSince: at(-3_600)), taskID: "t1"))
+        // It said something else here since (an answer to another task):
+        // quiet since then, not since the task. Not "10 hours" under what
+        // it said 45 minutes ago; and two minutes ago, it is at work.
+        let other = Message(id: "t0", from: "me", to: "lead", body: "fix the dot", status: "done", createdAt: at(-40_000))
+        let since = Message(id: "r0", from: "lead", to: "me", threadId: "t0", replyTo: "t0", type: "reply", body: "merged", status: "done", createdAt: at(-2_700))
+        #expect(line([other, old, since]) == .status(.maybeStuck(quietSince: at(-2_700)), taskID: "t1"))
+        let just = Message(id: "m0", from: "lead", to: "me", type: "note", body: "on it", status: "done", createdAt: at(-120))
+        guard case .status(.working, "t1")? = line([other, old, just]) else {
+            Issue.record("it spoke two minutes ago: at work, not stuck")
+            return
+        }
+        // What it said before the task is no sign of life for it.
+        let before = Message(id: "m1", from: "lead", to: "me", type: "note", body: "hello", status: "done", createdAt: at(-36_200))
+        #expect(line([before, old]) == .status(.maybeStuck(quietSince: at(-36_000)), taskID: "t1"))
         // Its session ended its turn long ago: it waits (for me, or for
         // others). No line about being stuck; and stopped, no line at all.
         #expect(line([old], activity: ["t1": at(-3_600)], ended: ["t1"]) == .status(.working(since: at(-3_600)), taskID: "t1"))
