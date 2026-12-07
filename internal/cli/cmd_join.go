@@ -600,7 +600,23 @@ Safe to re-run: the same session gets the same agent back.`,
 				if project != "" {
 					d["project"] = project
 				}
-				return e.dryRun(d)
+				return e.dryRunText(d, func(w io.Writer) {
+					fmt.Fprintf(w, "dry run: would join %s as %s (%s)\n", hub, res.Agent.Name, how)
+					if bd := res.Agent.Binding; bd.SessionID != "" {
+						fmt.Fprintf(w, "  session: %s %s in %s\n", bd.Harness, bd.SessionID, bd.Workdir)
+					}
+					if len(elsewhere) > 0 {
+						labels := make([]string, len(elsewhere))
+						for i := range elsewhere {
+							labels[i] = identityLabel(elsewhere[i].Config)
+						}
+						fmt.Fprintf(w, "  also: %s (this workspace gets the %s session)\n", strings.Join(labels, ", "), sessionMode)
+					}
+					if project != "" {
+						fmt.Fprintf(w, "  and would join project %s\n", project)
+					}
+					fmt.Fprintln(w, "nothing was changed")
+				})
 			}
 			if account := runtimeAccount(b.Harness, accountHome(e.in.Getenv), e.in.Getenv); account != "" {
 				if c, err := client.New(hub, res.Token); err == nil {

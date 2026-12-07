@@ -993,6 +993,11 @@ func TestJoinLinks(t *testing.T) {
 
 	// Sessions join with zero arguments: Claude Code...
 	sess := &harnessT{t, map[string]string{"CLAUDE_CODE_SESSION_ID": "abcd-1234-ef56"}}
+	// ...and a text dry run reads as text.
+	code, out, e = sess.run("join", "--dry-run", "--format", "text")
+	if code != ExitDryRun || !strings.Contains(out, "dry run: would join") || !strings.Contains(out, "test-box-claude-ef56") || strings.HasPrefix(strings.TrimSpace(out), "{") {
+		t.Fatalf("join --dry-run --format text: %d %s %s", code, out, e)
+	}
 	code, out, e = sess.run("join", "--format", "json")
 	if code != 0 || !strings.Contains(out, `"name": "test-box-claude-ef56"`) || !strings.Contains(out, "machine=test-box") {
 		t.Fatalf("claude join: %d %s %s", code, out, e)

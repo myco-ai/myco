@@ -484,6 +484,14 @@ func (e *env) dryRun(v any) error {
 	return dryRunDone{}
 }
 
+// dryRunText is dryRun with a text rendering for --format text.
+func (e *env) dryRunText(v any, text func(w io.Writer)) error {
+	if err := e.p.Print(v, text); err != nil {
+		return err
+	}
+	return dryRunDone{}
+}
+
 // hubEnvPath is where install-hub.sh keeps the admin token and local hub
 // URL (root-only). `myco hub up` keeps its own in ~/.myco/hub/hub.env.
 // Admin commands run on the hub's machine use them when nothing else is set.
