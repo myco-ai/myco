@@ -6146,7 +6146,9 @@ button.app-label:hover { filter: brightness(0.95); }
   cursor: default;
 }
 .au-chip:hover:not(:disabled) { background: var(--pill-hover); color: var(--fg); }
-.au-chip.is-on { background: var(--btn); color: var(--btn-fg); }
+/* (the chosen one keeps its colour under the pointer: the hover rule
+   above outranks a plain .is-on) */
+.au-chip.is-on, .au-chip.is-on:hover:not(:disabled) { background: var(--btn); color: var(--btn-fg); }
 .au-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .au-time { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-2); }
 .au-time .app-select-field { width: 64px; }
@@ -7809,7 +7811,8 @@ body.is-resizing {
 .app-convpick-place:hover:not(:disabled) {
   background: var(--nav-hover);
 }
-.app-convpick-place.active {
+.app-convpick-place.active,
+.app-convpick-place.active:hover:not(:disabled) {
   background: var(--pill-hover);
   color: var(--fg);
 }

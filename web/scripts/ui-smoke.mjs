@@ -6797,6 +6797,15 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".conv-head").getByRole("button", { name: "更多" }).click();
       await page.getByRole("menuitem", { name: "定时唤醒", exact: true }).click();
       const dlg = page.locator(".wake-dialog"); await dlg.waitFor();
+      // The chosen delay keeps its colour under the pointer.
+      await dlg.getByRole("button", { name: "一会儿后", exact: true }).click();
+      const chosen = dlg.locator(".au-chip.is-on").first();
+      await chosen.waitFor();
+      const bgOf = () => chosen.evaluate((el) => getComputedStyle(el).backgroundColor);
+      await page.mouse.move(0, 0);
+      const calm = await bgOf();
+      await chosen.hover(); await page.waitForTimeout(250);
+      if ((await bgOf()) !== calm) throw new Error(`选中的时间悬停时不该变回未选中的颜色：${calm} → ${await bgOf()}`);
       await dlg.getByLabel("名称", { exact: true }).fill("Build condition");
       await dlg.locator("textarea").fill("Review the build when it fails.");
       await dlg.getByRole("button", { name: "条件", exact: true }).click();

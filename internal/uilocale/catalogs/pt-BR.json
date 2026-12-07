@@ -3958,5 +3958,6 @@
   "Who handles \"{0}\"?": "Quem cuida de \"{0}\"?",
   "Work this app sends (such as new saved links) goes to it. Only your own conversations are listed; change it any time from the page's menu.": "O trabalho que este app envia (como links salvos) vai para esta conversa. Só as suas conversas aparecem; troque quando quiser no menu da página.",
   "You have no conversations in this workspace yet. Add one, then come back to choose.": "Você ainda não tem conversas neste espaço de trabalho. Crie uma e volte para escolher.",
-  "Clipboard": "Área de transferência"
+  "Clipboard": "Área de transferência",
+  "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "Salve links e leia depois com calma: caixa de entrada, ler depois, arquivo, favoritos e tags, uma visualização de leitura limpa que lembra onde você parou, destaques em cinco cores com notas e exportação em Markdown. Salve pelo compartilhamento do celular, por um navegador ou pedindo a um agent; os agents buscam as páginas com o seu navegador já conectado, escrevem resumos, sugerem tags e escolhem as três de hoje à noite."
 }

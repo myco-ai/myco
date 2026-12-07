@@ -3958,5 +3958,6 @@
   "Who handles \"{0}\"?": "「{0}」を処理するのは？",
   "Work this app sends (such as new saved links) goes to it. Only your own conversations are listed; change it any time from the page's menu.": "このアプリが送る作業（新しく保存したリンクなど）はこの会話に渡されます。自分の会話だけが表示されます。ページのメニューからいつでも変更できます。",
   "You have no conversations in this workspace yet. Add one, then come back to choose.": "このワークスペースにはまだ会話がありません。作成してから選んでください。",
-  "Clipboard": "クリップボード"
+  "Clipboard": "クリップボード",
+  "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "読みたいリンクを保存して、あとで落ち着いて読めます：受信箱、あとで読む、アーカイブ、お気に入り、タグ。読んだ位置を覚えるすっきりした閲覧表示、5 色のハイライトとメモは Markdown で書き出せます。スマホの共有、ブラウザ、または agent に伝えるだけで保存でき、agent はあなたがログイン済みのブラウザで本文を取得し、要約を書き、タグを提案し、今夜読む 3 本を選びます。"
 }
