@@ -37,7 +37,15 @@ func (s *MessageService) SendFromConsole(ctx context.Context, device string, in 
 }
 
 // SendFromMember sends as a member writing in the app ("@console:<name>").
+// With memberID, the member's current name wins over name: automations and
+// workflow runs keep the name their owner had when they were made, and a
+// member renamed since then reads their chats as the new name only.
 func (s *MessageService) SendFromMember(ctx context.Context, name, memberID string, in SendInput) (*SendOutput, error) {
+	if memberID != "" && s.memberName != nil {
+		if current := s.memberName(ctx, memberID); current != "" {
+			name = current
+		}
+	}
 	return s.send(ctx, &domain.Agent{Name: ConsoleSender(name), Owner: memberID}, in, true)
 }
 
