@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -134,45 +135,40 @@ func TestMachineReportKeepsConcurrentOwnerAndNameChanges(t *testing.T) {
 
 // An administrator handing a computer to someone on the hub does not make
 // it theirs to open up: the new owner holds it unconfirmed until the
-// computer's own machine node confirms it, naming the owner it saw.
+// computer's own machine node confirms it, naming the owner it saw. Giving
+// it back to the owner the computer agreed to restores them.
 func TestMachineTransferNeedsTheComputersConfirmation(t *testing.T) {
 	ctx := context.Background()
-	db, err := sqlite.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
+	s, repo, agents := newMachineRig(t)
+	node := agents.add(t, &domain.Agent{Name: "box-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	m, err := s.Report(ctx, node, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), Name: "box"})
+	if err != nil || !m.OwnedBy("alice") || m.Node != "box-machine" {
+		t.Fatalf("the machine node's report: %v %+v", err, m)
 	}
-	defer db.Close()
-	repo := sqlite.NewMachineRepo(db)
-	now := time.Unix(1_000_000, 0)
-	s := app.NewMachineService(repo, sqlite.NewAgentRepo(db), nil, security.IDs{}, &fakeClock{t: now}, time.Minute)
-	node := &domain.Agent{Name: "box-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}}
-	// As a first report records it: owned by whoever the link it joined
-	// with names.
-	m := &domain.Machine{ID: "mch_a", FingerprintHash: strings.Repeat("a", 64), Name: "box", Owner: "alice", CreatedAt: now, LastSeenAt: now}
-	if err := repo.Create(ctx, m); err != nil {
-		t.Fatal(err)
-	}
-	if m, err = repo.Get(ctx, m.ID); err != nil || !m.OwnedBy("alice") {
-		t.Fatalf("the owner it joined with is confirmed: %v %+v", err, m)
-	}
-	node.MachineID = m.ID
-	if m, err = s.SetOwner(ctx, m.ID, "alice"); err != nil || !m.OwnedBy("alice") {
-		t.Fatalf("giving it to its confirmed owner again: %v %+v", err, m)
-	}
-	if m, err = s.SetOwner(ctx, m.ID, "mallory"); err != nil || m.Owner != "mallory" || m.OwnedBy("mallory") || m.OwnedBy("alice") {
+	if m, err = s.SetOwner(ctx, m.ID, "mallory"); err != nil || m.Owner != "mallory" || m.OwnedBy("mallory") || m.OwnedBy("alice") || !m.OwnerUnconfirmed() {
 		t.Fatalf("transfer: %v %+v", err, m)
 	}
-	if got, _ := repo.Get(ctx, m.ID); !got.OwnerUnconfirmed {
-		t.Fatalf("unconfirmed not stored: %+v", got)
+	if got, _ := repo.Get(ctx, m.ID); !got.OwnerUnconfirmed() || got.ConfirmedOwner != "alice" {
+		t.Fatalf("not stored: %+v", got)
+	}
+	// Back to alice: hers again, no confirmation needed (an administrator
+	// cannot lock the real owner out by moving it away and back).
+	if m, err = s.SetOwner(ctx, m.ID, "alice"); err != nil || !m.OwnedBy("alice") {
+		t.Fatalf("back to the confirmed owner: %v %+v", err, m)
+	}
+	if m, err = s.SetOwner(ctx, m.ID, "mallory"); err != nil {
+		t.Fatal(err)
 	}
 	// A runner report keeps the transfer unconfirmed.
-	if m, err = s.Report(ctx, node, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), MycoVersion: "v2"}); err != nil || !m.OwnerUnconfirmed {
+	if m, err = s.Report(ctx, node, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), MycoVersion: "v2"}); err != nil || !m.OwnerUnconfirmed() {
 		t.Fatalf("report confirmed it: %v %+v", err, m)
 	}
 	for _, who := range []*domain.Agent{
 		nil,
 		{Name: "box-rev", MachineID: m.ID, Owner: "mallory", Binding: domain.Binding{Harness: "claude"}},
 		{Name: "other-machine", Binding: domain.Binding{Harness: domain.HarnessMachine}},
+		// A machine node claiming to be on it, but not the one that speaks for it.
+		{Name: "mallory-machine", MachineID: m.ID, Owner: "mallory", Binding: domain.Binding{Harness: domain.HarnessMachine}},
 	} {
 		if _, err := s.ConfirmOwner(ctx, who, "mallory"); err == nil {
 			t.Fatalf("%+v confirmed the owner", who)
@@ -184,7 +180,110 @@ func TestMachineTransferNeedsTheComputersConfirmation(t *testing.T) {
 	if m, err = s.ConfirmOwner(ctx, node, "mallory"); err != nil || !m.OwnedBy("mallory") {
 		t.Fatalf("confirm: %v %+v", err, m)
 	}
-	if got, _ := repo.Get(ctx, m.ID); got.OwnerUnconfirmed {
+	if got, _ := repo.Get(ctx, m.ID); got.OwnerUnconfirmed() {
 		t.Fatalf("confirmation not stored: %+v", got)
 	}
+}
+
+// Another machine node cannot report someone else's computer (by its
+// fingerprint) to become its machine node and confirm itself as owner.
+func TestMachineNodeCannotTakeAnotherComputer(t *testing.T) {
+	ctx := context.Background()
+	s, _, agents := newMachineRig(t)
+	alice := agents.add(t, &domain.Agent{Name: "a-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	mallory := agents.add(t, &domain.Agent{Name: "m-machine", Owner: "mallory", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	box, err := s.Report(ctx, alice, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), Name: "box"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A fresh machine node reporting alice's fingerprint.
+	if _, err := s.Report(ctx, mallory, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("second machine node took the computer: %v", err)
+	}
+	// A machine node already on its own computer moving to alice's.
+	own, err := s.Report(ctx, mallory, domain.MachineReport{Fingerprint: strings.Repeat("m", 64), Name: "mbox"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Report(ctx, mallory, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("machine node moved to another computer: %v", err)
+	}
+	if got, _ := agents.Get(ctx, "m-machine"); got.MachineID != own.ID {
+		t.Fatalf("rebound: %+v", got)
+	}
+	if _, err := s.SetOwner(ctx, box.ID, "mallory"); err != nil {
+		t.Fatal(err)
+	}
+	// Her node confirms only its own computer, never alice's.
+	if m, err := s.ConfirmOwner(ctx, mallory, "mallory"); err == nil && m.ID == box.ID {
+		t.Fatal("another computer's machine node confirmed the owner")
+	}
+	if got, _ := s.Get(ctx, box.ID); !got.OwnerUnconfirmed() || got.ConfirmedOwner != "alice" {
+		t.Fatalf("box: %+v", got)
+	}
+	// Only alice's node is the computer's spawn node.
+	views, _, err := s.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range views {
+		if v.ID == box.ID && v.SpawnNode == "m-machine" {
+			t.Fatalf("spawn node: %+v", v)
+		}
+	}
+}
+
+// An agent that is not the machine node can name an owner for a machine
+// nobody owns, but not a confirmed one; the machine node's join owner
+// replaces it.
+func TestMachineOwnerFromOtherAgentsIsUnconfirmed(t *testing.T) {
+	ctx := context.Background()
+	s, _, agents := newMachineRig(t)
+	session := agents.add(t, &domain.Agent{Name: "rev", Owner: "mallory", Binding: domain.Binding{Harness: "claude"}})
+	m, err := s.Report(ctx, session, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), Name: "box"})
+	if err != nil || m.Owner != "mallory" || !m.OwnerUnconfirmed() {
+		t.Fatalf("named by a session: %v %+v", err, m)
+	}
+	node := agents.add(t, &domain.Agent{Name: "box-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	if m, err = s.Report(ctx, node, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); err != nil || !m.OwnedBy("alice") || m.Node != "box-machine" {
+		t.Fatalf("the machine node's join owner: %v %+v", err, m)
+	}
+}
+
+// newMachineRig: a machine service whose agents joined with links owned by
+// their Owner (enrollment "enr_<owner>").
+func newMachineRig(t *testing.T) (*app.MachineService, *sqlite.MachineRepo, *machineRigAgents) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	clock := &fakeClock{t: time.Unix(1_000_000, 0)}
+	repo, agentRepo, enrollRepo := sqlite.NewMachineRepo(db), sqlite.NewAgentRepo(db), sqlite.NewEnrollmentRepo(db)
+	for i, owner := range []string{"alice", "mallory"} {
+		if err := enrollRepo.Create(ctx, &domain.Enrollment{ID: "enr_" + owner, TokenHash: strings.Repeat(string(rune('0'+i)), 64), Kind: domain.EnrollmentMachine, Owner: owner, CreatedAt: clock.t}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := app.NewMachineService(repo, agentRepo, nil, security.IDs{}, clock, time.Minute)
+	s.SetRemovalDeps(nil, app.NewEnrollmentService(enrollRepo, agentRepo, nil, security.IDs{}, clock))
+	return s, repo, &machineRigAgents{AgentRepo: agentRepo}
+}
+
+type machineRigAgents struct {
+	*sqlite.AgentRepo
+	n int
+}
+
+// add stores a, joined with its owner's link.
+func (r *machineRigAgents) add(t *testing.T, a *domain.Agent) *domain.Agent {
+	t.Helper()
+	r.n++
+	a.ID, a.TokenHash, a.EnrolledBy = fmt.Sprintf("agt_%d", r.n), strings.Repeat(fmt.Sprint(r.n%10), 64), "enr_"+a.Owner
+	if err := r.Create(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	return a
 }

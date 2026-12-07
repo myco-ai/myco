@@ -6,6 +6,7 @@ import type { AgentRow } from "@/app/types";
 import { ErrorText, Modal } from "@/app/dialogs";
 import { thisComputerId } from "@/app/nodes";
 import { L, E } from "@/lib/i18n";
+import { confirmOwnerHint } from "@/lib/machine-dirs";
 
 /*
  * How many agent CLIs a computer runs at once (its runner, shared between
@@ -17,8 +18,11 @@ import { L, E } from "@/lib/i18n";
  */
 
 /** You own this computer (its owner may change its limit). Without a member
- *  (the workspace's own token) you are its owner. */
-export function ownsMachine(hub: AgentRow["hub"], m: Machine): boolean {
+ *  (the workspace's own token) you are its owner. An owner an administrator
+ *  assigned isn't, from another computer, until that computer confirms them
+ *  (`here`: the App runs on it and changes its own setting). */
+export function ownsMachine(hub: AgentRow["hub"], m: Machine, here = false): boolean {
+  if (m.owner_unconfirmed && !here) return false;
   const me = hub.me?.member;
   if (!me) return true;
   return m.owner_id ? m.owner_id === me.id : m.owner ? m.owner === me.name : me.role === "owner";
@@ -62,8 +66,10 @@ function useConcurrency(hubId: string, machineId: string, here: boolean) {
 }
 
 /** The limit, how many run and wait, and (for its owner) a way to change it. */
-export function ConcurrencyLimit({ hubId, machine, here, owns, slots, onChanged, titled = true }: {
+export function ConcurrencyLimit({ hubId, machine, here, owns, awaitsConfirmation, slots, onChanged, titled = true }: {
   hubId: string; machine: Machine; here: boolean; owns: boolean;
+  /** you are its owner on the workspace, but the computer has not confirmed you */
+  awaitsConfirmation?: boolean;
   /** with its own title (a dialog that has one says it already: false) */
   titled?: boolean;
   /** what its agents last reported (shown until the computer answers) */
@@ -150,7 +156,9 @@ export function ConcurrencyLimit({ hubId, machine, here, owns, slots, onChanged,
         <p className="app-small-note cc-note" data-testid="concurrency-too-old">{L("那台电脑上的 myco 版本较旧，在这里看不到也改不了。在那台电脑上升级 myco 后就可以了。", "That computer's myco is too old to show or change this here. Upgrade myco on it.")}</p>
       )}
       {!owns && limit !== undefined && (
-        <p className="app-small-note cc-note">{L("只有这台电脑的主人能改。", "Only this computer's owner can change it.")}</p>
+        awaitsConfirmation
+          ? <p className="app-small-note cc-note" data-testid="owner-unconfirmed">{confirmOwnerHint(machine)}</p>
+          : <p className="app-small-note cc-note">{L("只有这台电脑的主人能改。", "Only this computer's owner can change it.")}</p>
       )}
       {waitingFor !== null && <p className="app-small-note cc-note">{L("几秒内生效，正在跑的任务不受影响…", "Takes effect within seconds; running tasks are not interrupted…")}</p>}
       {here && state?.notLive && (state.setting || 0) > 0 && (

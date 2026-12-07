@@ -1,0 +1,80 @@
+package sqlite
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+// Upgrading a hub keeps the owner each computer joined with as confirmed,
+// and a transfer made by an administrator before the upgrade unconfirmed.
+func TestMachineConfirmationMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`ALTER TABLE machines DROP COLUMN confirmed_owner`,
+		`ALTER TABLE machines DROP COLUMN node`,
+		`INSERT INTO enrollments (id, token_hash, name_prefix, created_at, owner, kind) VALUES ('enr_a','ha','a-',1,'alice','machine'),('enr_b','hb','b-',1,'bob','machine')`,
+		`INSERT INTO agents (id, name, token_hash, created_at, harness, machine_id, enrolled_by) VALUES
+		 ('ag1','a-machine','t1',1,'machine','mch_a','enr_a'),
+		 ('ag2','b-machine','t2',1,'machine','mch_b','enr_b'),
+		 ('ag3','b-rev','t3',1,'claude','mch_b','enr_b')`,
+		`INSERT INTO machines (id, fingerprint_hash, name, created_at, owner) VALUES
+		 ('mch_a','fa','a',1,'mallory'),
+		 ('mch_b','fb','b',1,'bob'),
+		 ('mch_c','fc','c',1,'carol'),
+		 ('mch_d','fd','d',1,'dave'),
+		 ('mch_e','fe','e',1,'')`,
+		`INSERT INTO audit_log (id, at, action, target) VALUES ('au1',1,'machine.owner','c')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+	if db, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	want := map[string][2]string{
+		"mch_a": {"alice", "a-machine"}, // moved to mallory by an administrator: unconfirmed
+		"mch_b": {"bob", "b-machine"},
+		"mch_c": {"", ""}, // transferred (audit), join owner unknown
+		"mch_d": {"dave", ""},
+		"mch_e": {"", ""},
+	}
+	rows, err := db.Query(`SELECT id, confirmed_owner, node FROM machines`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var id string
+		var got [2]string
+		if err := rows.Scan(&id, &got[0], &got[1]); err != nil {
+			t.Fatal(err)
+		}
+		if got != want[id] {
+			t.Errorf("%s: got %v, want %v", id, got, want[id])
+		}
+		n++
+	}
+	if n != len(want) {
+		t.Fatalf("%d machines", n)
+	}
+	// Opening again does not redo it.
+	if _, err := db.Exec(`UPDATE machines SET confirmed_owner='mallory' WHERE id='mch_a'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	var c string
+	if err := db.QueryRow(`SELECT confirmed_owner FROM machines WHERE id='mch_a'`).Scan(&c); err != nil || c != "mallory" {
+		t.Fatalf("migrated twice: %q %v", c, err)
+	}
+}

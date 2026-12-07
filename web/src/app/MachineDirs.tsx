@@ -7,7 +7,7 @@ import { thisComputerId } from "@/app/nodes";
 import { forgetMachineInfo } from "@/app/machineInfoCache";
 import { ErrorText, Modal } from "@/app/dialogs";
 import { L, E } from "@/lib/i18n";
-import { ownsMachineFolders } from "@/lib/machine-dirs";
+import { awaitsOwnerConfirmation, confirmOwnerHint, ownsMachineFolders } from "@/lib/machine-dirs";
 import { FolderUpgrade } from "@/app/MycoUpgrade";
 
 /**
@@ -36,7 +36,9 @@ export function MachineDirs({ hubId, hub, machine, info, onChanged, prefill }: {
   }, [hubId, machine.id]);
   useEffect(() => { if (prefill) setAdding(prefill); }, [prefill]);
   const here = !!local && thisComputerId(hub, local) === machine.id;
-  const owns = ownsMachineFolders(hub.me, machine.owner_id);
+  // On that computer itself the App changes its own file: a person there.
+  const owns = ownsMachineFolders(hub.me, machine.owner_id, machine.owner_unconfirmed && !here);
+  const unconfirmed = !here && awaitsOwnerConfirmation(hub.me, machine);
   const can = owns && (here || !!route);
   const dirs = info.dirs;
 
@@ -72,7 +74,7 @@ export function MachineDirs({ hubId, hub, machine, info, onChanged, prefill }: {
             placeholder={L("再允许一个文件夹，比如 ~/code/acme", "Allow another folder, e.g. ~/code/acme")} aria-label={L("要允许的文件夹", "Folder to allow")} spellCheck={false} />
           <button type="submit" className="app-btn" disabled={!value || !!busy || !local}><FolderPlus />{busy === "add" ? L("正在改…", "Saving…") : L("允许", "Allow")}</button>
         </form>
-      ) : <span className="app-small-note">{L("只有这台电脑的主人能允许", "Only this computer's owner can allow folders")}</span>}
+      ) : <span className="app-small-note" data-testid={unconfirmed ? "owner-unconfirmed" : undefined}>{unconfirmed ? confirmOwnerHint(machine) : L("只有这台电脑的主人能允许", "Only this computer's owner can allow folders")}</span>}
       <ErrorText error={error} />
       <p className="app-small-note mdirs-note">
         {said ? `${said} ` : ""}{L("新的允许范围立即生效，不用重启。", "The new allowed scope takes effect immediately, without restarting.")}
@@ -101,8 +103,9 @@ export function AllowFolder({ hubId, hub, machine, dir, onAllowed, buttonLabel, 
     return () => controller.abort();
   }, [hubId, machine.id, dir]);
   useEffect(() => { let off = false; appApi.local().then(l => { if (!off) setLocal(l); }).catch(() => {}); return () => { off = true; }; }, [hubId, machine.id]);
-  const owns = ownsMachineFolders(hub.me, machine.owner_id);
   const here = !!local && thisComputerId(hub, local) === machine.id;
+  const owns = ownsMachineFolders(hub.me, machine.owner_id, machine.owner_unconfirmed && !here);
+  const unconfirmed = !here && awaitsOwnerConfirmation(hub.me, machine);
   const code = error instanceof ApiError ? error.code : "";
   const unknownOwner = !!hub.me?.admin && !hub.me.member && !hub.me.effective_member_id && !!machine.owner_id;
   const denied = (!owns && !unknownOwner) || code === "permission_denied";
@@ -124,6 +127,7 @@ export function AllowFolder({ hubId, hub, machine, dir, onAllowed, buttonLabel, 
     } catch (e) { if (!signal.aborted) { setError(e); setConfirm(false); } }
     finally { if (!signal.aborted) setBusy(false); }
   };
+  if (denied && unconfirmed) return <span className="app-small-note" data-testid="owner-unconfirmed">{confirmOwnerHint(machine)}</span>;
   if (denied) return <button type="button" className="app-btn app-btn-small" disabled data-testid="allow-folder-owner">{L("只有这台电脑的主人能允许", "Only this computer's owner can allow folders")}</button>;
   return <span className="mdirs-allow">
     {oldHub || old ? <FolderUpgrade kind={oldHub ? "hub" : "machine"} hubId={hubId} machine={machine} here={here}

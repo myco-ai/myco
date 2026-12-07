@@ -69,38 +69,32 @@ func TestLoadMachineMalformed(t *testing.T) {
 	}
 }
 
-// The owner this computer accepted is kept per hub and survives joining
-// that hub again.
-func TestSetMachineOwnerPerHub(t *testing.T) {
+// The owner this computer accepted is kept per hub in the state directory.
+func TestAcceptedOwnerPerHub(t *testing.T) {
 	testutil.SetHome(t, t.TempDir())
 	def := filepath.Join(t.TempDir(), "config.yaml")
-	if err := SetMachineOwner(def, "https://a", "alice"); err != ErrNotJoined {
-		t.Fatalf("never joined: %v", err)
+	if _, ok, err := LoadAcceptedOwner(def, "https://a"); err != nil || ok {
+		t.Fatalf("none yet: %v %v", ok, err)
 	}
-	m := &Machine{}
-	m.Put(MachineHub{Hub: "https://a", Machine: "box"})
-	m.Put(MachineHub{Hub: "https://b", Machine: "box"})
-	m.Spawn.Dirs = []string{"~/code"}
-	if err := SaveMachine(def, m); err != nil {
+	if err := SetAcceptedOwner(def, "https://a/", "mem_a", "join"); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetMachineOwner(def, "https://B/", "bob"); err != nil {
+	if err := SetAcceptedOwner(def, "https://b", "mem_b", "confirm"); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetMachineOwner(def, "https://c", "carol"); err != ErrNotJoined {
-		t.Fatalf("hub not joined: %v", err)
+	if a, ok, err := LoadAcceptedOwner(def, "HTTPS://A"); err != nil || !ok || a.OwnerID != "mem_a" || a.Source != "join" {
+		t.Fatalf("a: %+v %v %v", a, ok, err)
 	}
-	got, err := LoadMachine(def)
-	if err != nil {
+	if err := SetAcceptedOwner(def, "https://a", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := got.For("https://a")
-	b, _ := got.For("https://b")
-	if a.OwnerID != "" || b.OwnerID != "bob" || len(got.Spawn.Dirs) != 1 {
-		t.Fatalf("owners: %+v", got)
+	if _, ok, _ := LoadAcceptedOwner(def, "https://a"); ok {
+		t.Fatal("forgetting kept it")
 	}
-	got.Put(MachineHub{Hub: "https://b", Machine: "box", EnrollToken: "new"})
-	if b, _ := got.For("https://b"); b.OwnerID != "bob" || b.EnrollToken != "new" {
-		t.Fatalf("joining again lost the accepted owner: %+v", b)
+	if b, ok, _ := LoadAcceptedOwner(def, "https://b"); !ok || b.OwnerID != "mem_b" {
+		t.Fatalf("b lost: %+v", b)
+	}
+	if st, err := os.Stat(AcceptedOwnersPath(def)); err != nil || (osutil.UnixPermissions && st.Mode().Perm() != 0o600) {
+		t.Fatalf("file: %v %v", st, err)
 	}
 }

@@ -702,7 +702,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 	if s.machines != nil && a.MachineID != "" {
 		if machine, err := s.machines.Get(r.Context(), a.MachineID); err == nil {
 			dto.MachineOwnerID = &machine.Owner
-			dto.MachineOwnerUnconfirmed = machine.OwnerUnconfirmed
+			dto.MachineOwnerUnconfirmed = machine.OwnerUnconfirmed()
 			dto.MachineOwner = s.ownerName(machine.Owner)
 		}
 	}
@@ -823,6 +823,10 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	m := out.Machine
 	resp := api.JoinResponse{Machine: m.Machine, Token: out.Token, Created: out.Created, NamePrefix: m.NamePrefix, Harness: m.Harness,
 		AllowFrom: make([]string, 0, len(m.AllowFrom)), Labels: nonNil(m.Labels), DryRun: dry}
+	// The link's owner: whoever joins with it accepts that person.
+	if out.Link != nil {
+		resp.OwnerID, resp.Owner = out.Link.Owner, s.ownerName(out.Link.Owner)
+	}
 	for _, n := range m.AllowFrom {
 		resp.AllowFrom = append(resp.AllowFrom, string(n))
 	}

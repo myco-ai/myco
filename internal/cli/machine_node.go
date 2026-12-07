@@ -241,13 +241,6 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 		return nil, errorf("permission_denied", ExitPermission, "set spawn.disabled: false in ~/.myco/machine.yaml to allow it",
 			"spawning is disabled on this machine")
 	}
-	// Remember the owner this computer starts out with, as soon as the hub
-	// shows it confirmed, so a later transfer on the hub is told apart.
-	if m.OwnerID == "" {
-		if pin, ok := acceptedOwner(me, ""); ok && pin != "" {
-			_ = config.SetMachineOwner(e.defaultPath, m.Hub, pin)
-		}
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -428,8 +421,8 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 			// How many agent CLIs run at once here (runner start --all).
 			Concurrency:    sh.limit.viewFunc(),
 			SetConcurrency: sh.limit.setFunc(),
-			DirsOwner: func(ctx context.Context) error {
-				return e.dirsOwnerOK(ctx, c, m.Hub)
+			OwnerCheck: func(ctx context.Context) error {
+				return e.ownerAccepted(ctx, c, m.Hub)
 			},
 			SetDirs: func(add []string) (api.MachineDirsChange, error) {
 				ch, err := config.SetSpawnDirs(e.defaultPath, home, add, nil)
@@ -447,7 +440,7 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 				} else if peek.Harness == machinenode.ExecCLI {
 					return "", errors.New("that is a shell node link; add shell nodes from the app instead")
 				}
-				nm, _, err := e.joinHubAs(ctx, hub, tok, m.Machine)
+				nm, err := e.joinHubForHub(ctx, hub, tok, m.Machine)
 				if err != nil {
 					return "", err
 				}
@@ -593,53 +586,68 @@ func providerSenderOK(ctx context.Context, c *client.Client, sender, sealedBy st
 // A machine can be transferred independently of its nodes. Unknown ownership on
 // an older Hub must never authorize a destructive process operation.
 func processOwnerCurrent(current, expected *api.Agent) bool {
-	return current != nil && expected != nil && current.MachineOwnerID != nil &&
+	return current != nil && expected != nil && current.MachineOwnerID != nil && !current.MachineOwnerUnconfirmed &&
 		*current.MachineOwnerID == expected.OwnerID && current.OwnerID == expected.OwnerID &&
 		current.MachineID != "" && (expected.MachineID == "" || current.MachineID == expected.MachineID)
 }
 
-// dirsOwnerOK: folders are allowed from the hub only for the owner this
-// computer accepted on that hub. The first owner the hub shows as
-// confirmed is remembered here (machine.yaml owner_id); after that, an
-// administrator handing the computer to someone else on the hub is not
-// enough: the person at this computer runs myco machine owner confirm.
-func (e *env) dirsOwnerOK(ctx context.Context, c *client.Client, hub string) error {
+// ownerAccepted: owner-only changes asked through the hub (allowing
+// folders, the limit, MCP sign-in) are taken only for the owner this
+// computer accepted on that hub, by a person's action here (joining with
+// a link, or myco machine owner confirm), and only while the hub names
+// that owner, confirmed. An administrator's transfer on the hub, or a hub
+// this computer joined at another hub's request, is not enough.
+func (e *env) ownerAccepted(ctx context.Context, c *client.Client, hub string) error {
 	me, err := c.Me(ctx)
 	if err != nil {
 		return errors.New("this computer's owner could not be checked")
 	}
-	mf, err := config.LoadMachine(e.defaultPath)
-	if err != nil || mf == nil {
-		return errors.New("this computer's accepted owner could not be read")
+	pin, ok, err := config.LoadAcceptedOwner(e.defaultPath, hub)
+	if err != nil {
+		return errors.New("the owner this computer accepted could not be read")
 	}
-	h, _ := mf.For(hub)
-	pin, ok := acceptedOwner(me, h.OwnerID)
 	if !ok {
-		return errors.New("the hub's owner of this computer is not the one it accepted; whoever uses it can run myco machine owner confirm there, or myco machine dirs --add")
+		pin.OwnerID = ""
 	}
-	if pin != h.OwnerID {
-		if err := config.SetMachineOwner(e.defaultPath, hub, pin); err != nil {
-			return errors.New("this computer's accepted owner could not be saved")
-		}
+	return ownerCheck(me, pin.OwnerID)
+}
+
+// ownerCheck compares the hub's view of this computer's owner (me, from
+// its machine node's /v1/me) with pinned, the owner the computer accepted
+// ("" = none). The refusal says what to run on the computer.
+func ownerCheck(me *api.Agent, pinned string) error {
+	if me == nil || me.MachineOwnerID == nil {
+		return errors.New("the hub does not say who owns this computer (upgrade the hub), so owner-only changes are made on the computer itself")
+	}
+	owner := *me.MachineOwnerID
+	if owner == "" {
+		return errors.New("nobody owns this computer on the hub, so owner-only changes are made on the computer itself")
+	}
+	who := owner
+	if me.MachineOwner != "" {
+		who = me.MachineOwner + " (" + owner + ")"
+	}
+	run := "myco machine owner confirm --owner " + owner
+	switch {
+	case me.MachineOwnerUnconfirmed:
+		return fmt.Errorf("the hub's owner of this computer, %s, was assigned by an administrator and this computer has not confirmed them; to accept them, run on this computer: %s", who, run)
+	case pinned == "":
+		return fmt.Errorf("this computer has not accepted an owner for this hub yet; to accept %s, run on this computer: %s", who, run)
+	case pinned != owner:
+		return fmt.Errorf("the hub names %s as this computer's owner, not the owner it accepted (%s); to accept them, run on this computer: %s", who, pinned, run)
 	}
 	return nil
 }
 
-// acceptedOwner decides whether the hub's view of this computer's owner
-// (me, from /v1/me of its machine node) matches pinned, the owner the
-// computer accepted (""= none yet). It returns the owner to remember. An
-// owner the hub marks unconfirmed is never accepted; a hub too old to say
-// who the owner is is accepted only while nothing is pinned.
-func acceptedOwner(me *api.Agent, pinned string) (string, bool) {
-	if me == nil || me.MachineOwnerID == nil {
-		return pinned, pinned == ""
+// joinHubForHub joins hub with link token tok at a hub's request (spawn
+// with join_link), not by a person here: this computer accepts no owner
+// there, whatever the link says, until someone confirms one on it (myco
+// machine owner confirm). spawn.dirs are this computer's, for every hub, so
+// another workspace must not get to widen them by being joined remotely.
+func (e *env) joinHubForHub(ctx context.Context, hub, tok, machine string) (config.MachineHub, error) {
+	nm, _, err := e.joinHubAs(ctx, hub, tok, machine)
+	if err != nil {
+		return nm, err
 	}
-	owner := *me.MachineOwnerID
-	switch {
-	case me.MachineOwnerUnconfirmed:
-		return pinned, false
-	case pinned == "":
-		return owner, true
-	}
-	return pinned, owner == pinned
+	return nm, config.SetAcceptedOwner(e.defaultPath, nm.Hub, "", "")
 }

@@ -522,6 +522,15 @@ func TestConcurrencyRequest(t *testing.T) {
 	if res.Concurrency == nil || res.Concurrency.Limit != 3 || res.Concurrency.Waiting != 2 || len(set) != 0 || !strings.Contains(res.Reply, `"limit":3`) {
 		t.Fatalf("read: %+v", res)
 	}
+	// No owner check, or one that fails: reading works, changing does not.
+	if res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.ConcurrencyCLI, MaxConcurrent: 12}); !res.Denied || len(set) != 0 {
+		t.Fatalf("changed without an owner check: %+v", res)
+	}
+	r.node.Deps.OwnerCheck = func(context.Context) error { return errors.New("not the accepted owner") }
+	if res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.ConcurrencyCLI, MaxConcurrent: 12}); !res.Denied || len(set) != 0 || !strings.Contains(res.Error, "accepted owner") {
+		t.Fatalf("changed for an owner the computer did not accept: %+v", res)
+	}
+	r.node.Deps.OwnerCheck = func(context.Context) error { return nil }
 	res = r.run(t, AdminSender, api.SpawnRequest{CLI: api.ConcurrencyCLI, MaxConcurrent: 12})
 	if res.Concurrency == nil || res.Concurrency.Limit != 12 || res.Concurrency.Source != "setting" || len(set) != 1 {
 		t.Fatalf("set: %+v", res)
@@ -597,7 +606,7 @@ func TestOwnerAllowsOnlyExistingFolders(t *testing.T) {
 		return api.MachineDirsChange{Dirs: append(append([]string(nil), r.node.Policy.Dirs...), add...), Changed: true}, nil
 	}
 	var ownerErr error
-	r.node.Deps.DirsOwner = func(context.Context) error { return ownerErr }
+	r.node.Deps.OwnerCheck = func(context.Context) error { return ownerErr }
 	for _, tc := range []struct {
 		from string
 		add  []string
@@ -616,12 +625,12 @@ func TestOwnerAllowsOnlyExistingFolders(t *testing.T) {
 		!strings.Contains(res.Error, "not confirmed") {
 		t.Fatalf("unconfirmed owner widened scope: %+v", res)
 	}
-	r.node.Deps.DirsOwner = nil
+	r.node.Deps.OwnerCheck = nil
 	if res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{"~/code/./app"}}); !res.Denied || calls != 0 {
 		t.Fatalf("no owner check, yet scope widened: %+v", res)
 	}
 	ownerErr = nil
-	r.node.Deps.DirsOwner = func(context.Context) error { return ownerErr }
+	r.node.Deps.OwnerCheck = func(context.Context) error { return ownerErr }
 	res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{"~/code/./app"}})
 	if res.Dirs == nil || calls != 1 || len(res.Dirs.Dirs) != 2 || res.Dirs.Dirs[0] != filepath.Join(r.home, "original") || res.Dirs.Dirs[1] != "~/code/app" {
 		t.Fatalf("only add: %+v", res)

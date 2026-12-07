@@ -3921,5 +3921,6 @@
   "Put away until a newer one arrives": "Recolher até chegar uma mais nova",
   "Ask whether it is done: it replies with the result if so": "Perguntar se já terminou: se sim, responde com o resultado",
   "It is back in its inbox waiting for messages (quiet for {0}): this is probably done, just not closed": "Voltou à caixa de entrada e espera mensagens (sem atividade há {0}): provavelmente está pronta, só não foi fechada",
-  "Probably done, not closed": "Provavelmente pronta, não fechada"
+  "Probably done, not closed": "Provavelmente pronta, não fechada",
+  "“{0}” hasn't confirmed you as its owner, so you can't allow folders or change its settings from here yet. On that computer, run: {1}": "“{0}” ainda não confirmou você como dono, então você ainda não pode permitir pastas nem mudar as configurações dele daqui. Naquele computador, execute: {1}"
 }
