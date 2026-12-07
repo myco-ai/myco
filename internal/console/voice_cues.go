@@ -135,17 +135,8 @@ func (c *voiceCall) armUtterance() {
 	c.quietSeq++
 	seq := c.quietSeq
 	at := c.partialAt
-	if c.d.backchannels {
-		c.cueTimer = time.AfterFunc(c.afterSilence(450*time.Millisecond), func() {
-			c.do(func() {
-				if c.partial != "" && c.partialAt.Equal(at) && c.quietSeq == seq && !c.userSpeaking {
-					if c.listeningCues < 1 && c.cue(c.say("嗯。", "Mm-hm.")) {
-						c.listeningCues++
-					}
-				}
-			})
-		})
-	}
+	// No "Mm-hm" in the person's pauses: a pause is often only a breath, and
+	// a filler there talked over them and sounded mechanical.
 	c.endTimer = time.AfterFunc(c.afterSilence(c.d.endOfSpeech), func() {
 		c.do(func() {
 			if c.partialAt.Equal(at) && c.quietSeq == seq && !c.userSpeaking {
@@ -153,34 +144,6 @@ func (c *voiceCall) armUtterance() {
 			}
 		})
 	})
-}
-
-func (c *voiceCall) waitingCue(t *voiceTurn) {
-	if !c.d.backchannels {
-		return
-	}
-	delay := c.afterSilence(450 * time.Millisecond)
-	go func() {
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
-		for {
-			select {
-			case <-c.ctx.Done():
-				return
-			case <-t.done:
-				return
-			case <-timer.C:
-				c.do(func() {
-					if c.turn == t && (t.waiting.Load() || !t.audible.Load()) && t.cues < 2 && c.partial == "" && !c.userSpeaking {
-						if c.cue(c.say("我看看。", "Let me check.")) {
-							t.cues++
-						}
-					}
-				})
-				timer.Reset(2 * time.Second)
-			}
-		}
-	}()
 }
 
 // Use microphone silence time rather than the arrival of a tardy ASR result.

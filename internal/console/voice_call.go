@@ -87,7 +87,6 @@ type voiceCall struct {
 	cueTimer                  *time.Timer
 	cuePlaying                bool
 	quietSeq                  uint64
-	listeningCues             int
 	userSpeaking, hasActivity bool
 	lastCue                   time.Time
 	lastAck                   atomic.Pointer[voiceAck]
@@ -111,7 +110,6 @@ type voiceTurn struct {
 	audible atomic.Bool
 	playing atomic.Bool
 	waiting atomic.Bool
-	cues    int
 	done    chan struct{}
 }
 
@@ -424,7 +422,6 @@ func (c *voiceCall) finishUtterance() {
 		return
 	}
 	c.utterancePrefix = ""
-	c.listeningCues = 0
 	text := strings.TrimSpace(c.partial)
 	c.partial = ""
 	if c.endTimer != nil {
@@ -542,7 +539,6 @@ func (c *voiceCall) startTurn() {
 	}
 	c.v.setState(stThinking)
 	t.waiting.Store(true)
-	c.waitingCue(t)
 	// (a copy: a correction can change a line on the loop meanwhile)
 	go c.runTurn(ctx, t, append([]chatMsg(nil), trimHistory(c.history)...))
 }

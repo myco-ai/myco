@@ -32,34 +32,17 @@ func loopSync(c *voiceCall, f func()) {
 	<-done
 }
 
-func TestVoiceCuesWaitForSilenceAndStopOnActivity(t *testing.T) {
+// No filler of its own: nothing in the person's pause, and no "let me
+// check" while the reply is still coming when nothing is being looked up.
+func TestVoiceSaysNoFillerInPausesOrWhileThinking(t *testing.T) {
 	_, c, a := newTestCall(t, &scriptModel{}, &fakeHub{}, func(d *voiceDeps) { d.backchannels = true; d.endOfSpeech = 2 * time.Second })
 	waitFor(t, "warm cues", func() bool { return cueReady(c) })
 	c.SpeechActivity(true)
 	c.Heard("我想先说清楚需求", false)
-	time.Sleep(500 * time.Millisecond)
-	if audioCount(a) != 0 {
-		t.Fatal("a cue talked over active speech")
-	}
-	at := time.Now()
 	c.SpeechActivity(false)
-	waitFor(t, "quiet acknowledgement", func() bool { return audioCount(a) > 0 })
-	t.Logf("warm acknowledgement enqueue after detected silence: %s", time.Since(at))
-	if time.Since(at) > time.Second {
-		t.Fatal("warm cue missed the first-audio budget")
-	}
-	n := audioCount(a)
-	c.SpeechActivity(true)
-	loopSync(c, func() {
-		if c.cuePlaying || c.speaking {
-			t.Error("activity did not immediately stop the cue")
-		}
-	})
-	c.Played()
-	c.SpeechActivity(false)
-	time.Sleep(500 * time.Millisecond)
-	if audioCount(a) != n {
-		t.Fatal("cue cooldown did not prevent repetition")
+	time.Sleep(1200 * time.Millisecond)
+	if n := audioCount(a); n != 0 {
+		t.Fatalf("a filler played in the pause (%d chunks)", n)
 	}
 }
 
@@ -80,7 +63,8 @@ func TestVoiceBargeInRejectsLateProviderAudio(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("sentence was not streamed to TTS")
 	}
-	waitFor(t, "thinking cue", func() bool { return audioCount(a) > 0 })
+	turnOn := false
+	waitFor(t, "reply turn", func() bool { loopSync(c, func() { turnOn = c.turn != nil }); return turnOn })
 	c.SpeechActivity(true)
 	loopSync(c, func() {
 		if c.turn != nil {
