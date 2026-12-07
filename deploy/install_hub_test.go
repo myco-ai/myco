@@ -150,7 +150,11 @@ func install(t *testing.T, root string, e env, args ...string) run {
 	}
 	bin := filepath.Join(root, ".bin")
 	state := filepath.Join(root, ".state")
-	for _, d := range []string{bin, state} {
+	dirs := []string{bin, state}
+	if e["NO_SYSTEMD"] == "" {
+		dirs = append(dirs, filepath.Join(root, "run/systemd/system")) // booted with systemd
+	}
+	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -342,6 +346,18 @@ func TestBehindPanelPrintsSettings(t *testing.T) {
 		t.Error("panel mode touched /etc/nginx")
 	}
 	wantNotIn(t, "calls", r.calls(t), "nginx -t", "reload nginx")
+}
+
+func TestWithoutSystemdStopsBeforeChangingAnything(t *testing.T) {
+	r := install(t, "", env{"NO_SYSTEMD": "1"}, "--local")
+	if r.code != 1 {
+		t.Fatalf("exit %d, want 1\n%s", r.code, r.out)
+	}
+	wantIn(t, "output", r.out, "systemd is not running", "myco hub up --tunnel none --no-service")
+	wantNotIn(t, "calls", r.calls(t), "curl", "systemctl")
+	if _, err := os.Stat(filepath.Join(r.root, "etc/myco")); err == nil {
+		t.Fatal("wrote /etc/myco without systemd")
+	}
 }
 
 func TestPlainHTTP(t *testing.T) {

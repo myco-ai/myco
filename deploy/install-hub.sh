@@ -122,6 +122,19 @@ fi
 
 [[ $EUID -eq 0 || -n "$ROOT" ]] || { echo "run as root (sudo)" >&2; exit 1; }
 command -v systemctl >/dev/null || { echo "systemd is required" >&2; exit 1; }
+# systemctl can be installed where systemd does not run (containers, WSL
+# without systemd): stop before downloading or writing anything.
+if [[ ! -d "$ROOT/run/systemd/system" ]]; then
+  cat >&2 <<'EOF'
+systemd is not running on this machine (a container, or WSL without systemd), so the hub
+cannot be installed as a service. Either:
+  - on WSL, turn systemd on (/etc/wsl.conf: [boot] systemd=true, then wsl --shutdown) and run this again, or
+  - run the hub yourself: install myco (deploy/install-client.sh), run
+      myco hub up --tunnel none --no-service
+    and keep the command it prints running (nohup, tmux, or the container's process manager).
+EOF
+  exit 1
+fi
 if [[ "$NAME_SET" -eq 1 && ( -z "$NAME" || ${#NAME} -gt 32 || ! "$NAME" =~ ^[a-z0-9-]+$ ) ]]; then
   echo "--name must be 1-32 lowercase letters, digits or hyphens" >&2; exit 2
 fi
