@@ -207,8 +207,14 @@ func (s *ForkService) Fork(ctx context.Context, a Actor, v domain.Viewer, in For
 	capacity := -1
 	if !in.Force {
 		q := s.machines.AccountQuota(ctx, src)
-		if domain.QuotaAvailability(q, s.clock.Now()) != "available" {
-			return nil, domain.Errf(domain.CodeInvalidState, "source quota status is not ok").WithSuggestion("wait for healthy quota data or pass --force to override only the resource checks")
+		switch domain.QuotaAvailability(q, s.clock.Now()) {
+		case "available":
+		case "blocked":
+			return nil, domain.Errf(domain.CodeInvalidState, "source quota status is not ok: its account reports a usage limit").WithSuggestion("wait for the limit to reset, or pass --force to override only the resource checks")
+		default:
+			// A new setup has none yet: usage limits are learned from the
+			// source's own runs (and Claude Code's status line).
+			return nil, domain.Errf(domain.CodeInvalidState, "source quota status is not ok: no usage-limit report from the source's account in the last hour").WithSuggestion("pass --force to fork without it (only the resource checks are skipped), or fork after the source has run a task")
 		}
 		var slots struct {
 			MaxConcurrent int       `json:"max_concurrent"`
