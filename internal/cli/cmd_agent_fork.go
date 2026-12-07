@@ -56,6 +56,24 @@ Copies idle for 30 minutes retire automatically. Keep the returned request ID wh
 				if f.State != "planned" {
 					continue
 				}
+				if e.cfg.Agent == "" || f.ForkedBy != e.cfg.Agent {
+					// Asked with an owner/admin credential (on the hub's own
+					// computer, or with --admin-token-file), not as an agent:
+					// there is no inbox to wait in for the machine's reply.
+					// The fork record says when the machine is done.
+					observed, err := waitForkRecord(ctx, c, f.ID)
+					if err != nil {
+						return forkBatchError(err, key, out.Forks)
+					}
+					if observed == nil {
+						return &Error{Code: "timeout", Message: "copy registration is still pending", Suggestion: "retry with the same --idempotency-key " + key, Retryable: true, Exit: ExitTimeout, Input: map[string]any{"request_id": key, "forks": compactForks(out.Forks)}}
+					}
+					out.Forks[i] = observed
+					if observed.Error != "" {
+						return &Error{Code: "fork_failed", Message: observed.Error, Suggestion: "inspect the machine node, then retire the failed copy or retry the batch; key: " + key, Exit: ExitError, Input: map[string]any{"request_id": key, "forks": compactForks(out.Forks)}}
+					}
+					continue
+				}
 				reply, err := c.WaitReply(ctx, f.MessageID, e.in.Duration("timeout"))
 				if err != nil {
 					return forkBatchError(err, key, out.Forks)
@@ -148,6 +166,30 @@ Only the recorded creator, the machine owner, or a Hub administrator may retire 
 				}
 			})
 		}),
+	}
+}
+
+// waitForkRecord polls a planned copy until the machine has made it (ready)
+// or recorded why it could not (Error); nil when ctx ends first.
+func waitForkRecord(ctx context.Context, c *client.Client, id string) (*api.AgentFork, error) {
+	for {
+		f, err := c.AgentFork(ctx, id)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, nil
+			}
+			return nil, err
+		}
+		if f.State != "planned" || f.Error != "" {
+			return f, nil
+		}
+		timer := time.NewTimer(500 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, nil
+		case <-timer.C:
+		}
 	}
 }
 
