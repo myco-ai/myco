@@ -175,7 +175,15 @@ public enum ConversationBuilder {
         /// The desktop app's rule.
         func state(of task: Message) -> RunState {
             var task = task
-            let last = max(task.activeAt ?? task.updatedAt, saidAt[task.id] ?? .distantPast, activity[task.id] ?? .distantPast)
+            // Anything it said here after the task is a sign of life too: an
+            // answer to another task, a message of its own. Without it, a
+            // task left open reads "quiet for 10 hours" under what it said
+            // an hour ago.
+            let spokeSince = messages
+                .filter { $0.from == task.to && $0.createdAt >= task.createdAt }
+                .map(\.createdAt).max() ?? .distantPast
+            let last = max(
+                task.activeAt ?? task.updatedAt, saidAt[task.id] ?? .distantPast, activity[task.id] ?? .distantPast, spokeSince)
             task.activeAt = last
             let recipient = status(task.to)
             let observedNow = seenAt.map { now.timeIntervalSince($0) > 20 ? $0 : now } ?? now

@@ -1245,9 +1245,15 @@ struct ConversationBody: View {
                     since: since, elapsed: { RelativeTime.working(since: $0) })
             }
         case .maybeStuck(let quietSince):
+            // As the desktop says it: a task quiet this long may be done
+            // and left open as much as stuck; offline, it was left open.
+            let quiet = RelativeTime.elapsed(since: quietSince)
+            let offline = session.status(of: model.agent)?.state == "offline"
             NoticeLine(
                 .attention,
-                L("\(RelativeTime.elapsed(since: quietSince))没有动静，可能卡住了", "Quiet for \(RelativeTime.elapsed(since: quietSince)). It may be stuck."),
+                offline
+                    ? L("\(quiet)没有动静，它也不在线：这条任务没收尾", "No activity for \(quiet) and it is offline: this task was left open")
+                    : L("\(quiet)没有动静：可能做完了没收尾，也可能卡住了", "No activity for \(quiet): it may be done but left open, or stuck"),
                 actions: stuckActions(taskID))
         case .done, .stopped, .failed:
             EmptyView()
