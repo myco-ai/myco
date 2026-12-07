@@ -144,13 +144,20 @@ func Latest(ctx context.Context, hc *http.Client, api string) (string, error) {
 	if err == nil {
 		return tag, nil
 	}
+	// The Gitee mirror can lag a release behind GitHub, whose release page
+	// still answers when its API refuses (rate limit, blocked): ask both and
+	// take the newer, so a release just published is not reported missing.
+	best := ""
 	if t, merr := latestFromMirror(ctx, hc, api); merr == nil {
-		return t, nil
+		best = t
 	}
 	if page := latestPage(api); page != "" {
-		if t, perr := latestFromPage(ctx, hc, page); perr == nil {
-			return t, nil
+		if t, perr := latestFromPage(ctx, hc, page); perr == nil && (best == "" || Newer(t, best)) {
+			best = t
 		}
+	}
+	if best != "" {
+		return best, nil
 	}
 	return "", err
 }

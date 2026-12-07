@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -432,6 +433,40 @@ func TestLatestFallsBackToTheReleasePage(t *testing.T) {
 		t.Fatalf("other URL: %v", err)
 	}
 }
+
+// The mirror can lag a release behind: with GitHub's API refusing, the
+// release page's newer tag wins over the mirror's.
+func TestLatestTakesTheNewerFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Host == "api.github.com":
+			w.WriteHeader(http.StatusForbidden)
+		case r.Host == "gitee.com":
+			fmt.Fprint(w, `{"tag_name":"v0.24.15"}`)
+		case r.Host == "github.com" && r.URL.Path == "/myco-ai/myco/releases/latest":
+			http.Redirect(w, r, "/myco-ai/myco/releases/tag/v0.24.16", http.StatusFound)
+		default:
+			t.Errorf("unexpected request %s %s", r.Host, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	target, _ := url.Parse(srv.URL)
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.Host = r.URL.Host
+		r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+		return (&http.Transport{}).RoundTrip(r)
+	})}
+	tag, err := Latest(context.Background(), hc, DefaultAPI)
+	if err != nil || tag != "v0.24.16" {
+		t.Fatalf("Latest = %q, %v; want the page's v0.24.16 over the mirror's v0.24.15", tag, err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // A download cut off midway resumes with a range request instead of
 // starting over; a server that ignores the range sends it all again.
