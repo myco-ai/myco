@@ -644,9 +644,16 @@ func ownerCheck(me *api.Agent, pinned string) error {
 // there, whatever the link says, until someone confirms one on it (myco
 // machine owner confirm). spawn.dirs are this computer's, for every hub, so
 // another workspace must not get to widen them by being joined remotely.
+//
+// Only a hub this computer was not in yet is affected: asking it to join a
+// hub it already belongs to keeps the owner a person accepted there.
 func (e *env) joinHubForHub(ctx context.Context, hub, tok, machine string) (config.MachineHub, error) {
+	member := false
+	if mf, err := config.LoadMachine(e.defaultPath); err == nil && mf != nil {
+		_, member = mf.For(hub)
+	}
 	nm, _, err := e.joinHubAs(ctx, hub, tok, machine)
-	if err != nil {
+	if err != nil || member {
 		return nm, err
 	}
 	return nm, config.SetAcceptedOwner(e.defaultPath, nm.Hub, "", "")

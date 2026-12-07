@@ -142,7 +142,7 @@ func TestMachineTransferNeedsTheComputersConfirmation(t *testing.T) {
 	s, repo, agents := newMachineRig(t)
 	node := agents.add(t, &domain.Agent{Name: "box-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
 	m, err := s.Report(ctx, node, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), Name: "box"})
-	if err != nil || !m.OwnedBy("alice") || m.Node != "box-machine" {
+	if err != nil || !m.OwnedBy("alice") || m.NodeID != node.ID {
 		t.Fatalf("the machine node's report: %v %+v", err, m)
 	}
 	if m, err = s.SetOwner(ctx, m.ID, "mallory"); err != nil || m.Owner != "mallory" || m.OwnedBy("mallory") || m.OwnedBy("alice") || !m.OwnerUnconfirmed() {
@@ -234,19 +234,88 @@ func TestMachineNodeCannotTakeAnotherComputer(t *testing.T) {
 }
 
 // An agent that is not the machine node can name an owner for a machine
-// nobody owns, but not a confirmed one; the machine node's join owner
-// replaces it.
-func TestMachineOwnerFromOtherAgentsIsUnconfirmed(t *testing.T) {
+// nobody owns, but not a confirmed one. A machine node then claims the
+// machine only if it joined with that owner's link: fingerprints are not
+// secret, so another person's node must not win the race to it.
+func TestMachineClaimNeedsTheOwnersLink(t *testing.T) {
 	ctx := context.Background()
 	s, _, agents := newMachineRig(t)
-	session := agents.add(t, &domain.Agent{Name: "rev", Owner: "mallory", Binding: domain.Binding{Harness: "claude"}})
+	session := agents.add(t, &domain.Agent{Name: "rev", Owner: "alice", Binding: domain.Binding{Harness: "claude"}})
 	m, err := s.Report(ctx, session, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), Name: "box"})
-	if err != nil || m.Owner != "mallory" || !m.OwnerUnconfirmed() {
+	if err != nil || m.Owner != "alice" || !m.OwnerUnconfirmed() || m.NodeID != "" {
 		t.Fatalf("named by a session: %v %+v", err, m)
 	}
+	mallory := agents.add(t, &domain.Agent{Name: "m-machine", Owner: "mallory", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	if _, err := s.Report(ctx, mallory, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("another person's node claimed the machine: %v", err)
+	}
+	if got, _ := s.Get(ctx, m.ID); got.Owner != "alice" || got.ConfirmedOwner != "" || got.NodeID != "" {
+		t.Fatalf("after the refused claim: %+v", got)
+	}
+	if got, _ := agents.Get(ctx, "m-machine"); got.MachineID != "" {
+		t.Fatalf("refused node bound anyway: %+v", got)
+	}
 	node := agents.add(t, &domain.Agent{Name: "box-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
-	if m, err = s.Report(ctx, node, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); err != nil || !m.OwnedBy("alice") || m.Node != "box-machine" {
-		t.Fatalf("the machine node's join owner: %v %+v", err, m)
+	if m, err = s.Report(ctx, node, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); err != nil || !m.OwnedBy("alice") || m.NodeID != node.ID {
+		t.Fatalf("the owner's node: %v %+v", err, m)
+	}
+}
+
+// A host name is anyone's to report: a machine node not linked to a
+// machine never becomes its spawn node through it.
+func TestSpawnNodeNotByHostName(t *testing.T) {
+	ctx := context.Background()
+	s, _, agents := newMachineRig(t)
+	session := agents.add(t, &domain.Agent{Name: "rev", Owner: "alice", Binding: domain.Binding{Harness: "claude", Environment: "alice-mbp"}})
+	m, err := s.Report(ctx, session, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), Hostname: "alice-mbp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mallory := agents.add(t, &domain.Agent{Name: "m-machine", Owner: "mallory", Binding: domain.Binding{Harness: domain.HarnessMachine, Environment: "alice-mbp"}})
+	if err := agents.Touch(ctx, mallory.Name, time.Unix(1_000_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	views, _, err := s.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range views {
+		if v.ID == m.ID && v.SpawnNode != "" {
+			t.Fatalf("spawn node by host name: %+v", v)
+		}
+	}
+}
+
+// The node a machine is bound to is an agent, not a name: once it is
+// removed, a node joined with the owner's link claims the machine again
+// (a re-join under a new name, or the same name re-created); another
+// person's node still cannot.
+func TestMachineNodeReplacedAfterRemoval(t *testing.T) {
+	ctx := context.Background()
+	s, _, agents := newMachineRig(t)
+	old := agents.add(t, &domain.Agent{Name: "box-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	m, err := s.Report(ctx, old, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.Delete(ctx, old.Name); err != nil {
+		t.Fatal(err)
+	}
+	mallory := agents.add(t, &domain.Agent{Name: "m-machine", Owner: "mallory", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	if _, err := s.Report(ctx, mallory, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("another person's node took the freed machine: %v", err)
+	}
+	again := agents.add(t, &domain.Agent{Name: "box-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	if again.ID == old.ID {
+		t.Fatal("rig reused the id")
+	}
+	if m, err = s.Report(ctx, again, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); err != nil || m.NodeID != again.ID || !m.OwnedBy("alice") {
+		t.Fatalf("re-created node: %v %+v", err, m)
+	}
+	// While it exists, a second node of alice's cannot take over either.
+	other := agents.add(t, &domain.Agent{Name: "box2-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	if _, err := s.Report(ctx, other, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("second node took a claimed machine: %v", err)
 	}
 }
 

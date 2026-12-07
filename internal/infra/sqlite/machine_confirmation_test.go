@@ -15,19 +15,26 @@ func TestMachineConfirmationMigration(t *testing.T) {
 	}
 	for _, q := range []string{
 		`ALTER TABLE machines DROP COLUMN confirmed_owner`,
-		`ALTER TABLE machines DROP COLUMN node`,
-		`INSERT INTO enrollments (id, token_hash, name_prefix, created_at, owner, kind) VALUES ('enr_a','ha','a-',1,'alice','machine'),('enr_b','hb','b-',1,'bob','machine')`,
-		`INSERT INTO agents (id, name, token_hash, created_at, harness, machine_id, enrolled_by) VALUES
-		 ('ag1','a-machine','t1',1,'machine','mch_a','enr_a'),
-		 ('ag2','b-machine','t2',1,'machine','mch_b','enr_b'),
-		 ('ag3','b-rev','t3',1,'claude','mch_b','enr_b')`,
+		`ALTER TABLE machines DROP COLUMN node_id`,
+		`INSERT INTO enrollments (id, token_hash, name_prefix, created_at, owner, kind) VALUES ('enr_a','ha','a-',1,'alice','machine'),('enr_b','hb','b-',1,'bob','machine'),('enr_f','hf','f-',1,'frank','machine'),('enr_x','hx','x-',1,'mallory','machine')`,
+		`INSERT INTO agents (id, name, token_hash, created_at, last_seen_at, harness, machine_id, enrolled_by) VALUES
+		 ('ag1','a-machine','t1',1,1,'machine','mch_a','enr_a'),
+		 ('ag2','b-machine','t2',1,1,'machine','mch_b','enr_b'),
+		 ('ag3','b-rev','t3',1,1,'claude','mch_b','enr_b'),
+		 ('ag4','f-machine','t4',1,5,'machine','mch_f','enr_f'),
+		 ('ag5','f2-machine','t5',1,7,'machine','mch_f','enr_f'),
+		 ('ag6','x-machine','t6',1,9,'machine','mch_f','enr_x'),
+		 ('ag7','x2-machine','t7',1,1,'machine','mch_h','enr_x')`,
 		`INSERT INTO machines (id, fingerprint_hash, name, created_at, owner) VALUES
 		 ('mch_a','fa','a',1,'mallory'),
 		 ('mch_b','fb','b',1,'bob'),
 		 ('mch_c','fc','c',1,'carol'),
 		 ('mch_d','fd','d',1,'dave'),
-		 ('mch_e','fe','e',1,'')`,
-		`INSERT INTO audit_log (id, at, action, target) VALUES ('au1',1,'machine.owner','c')`,
+		 ('mch_e','fe','e',1,''),
+		 ('mch_f','ff','f',1,'frank'),
+		 ('mch_g','fg','g-renamed',1,'gina'),
+		 ('mch_h','fh','h',1,'hank')`,
+		`INSERT INTO audit_log (id, at, action, target) VALUES ('au1',1,'machine.owner','c'),('au2',1,'machine.owner','mch_g'),('au3',1,'machine.owner','a')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -39,13 +46,21 @@ func TestMachineConfirmationMigration(t *testing.T) {
 	}
 	defer db.Close()
 	want := map[string][2]string{
-		"mch_a": {"alice", "a-machine"}, // moved to mallory by an administrator: unconfirmed
-		"mch_b": {"bob", "b-machine"},
+		// Moved to mallory by an administrator: unconfirmed, and its node
+		// (alice's link) is not trusted with mallory's machine.
+		"mch_a": {"alice", ""},
+		"mch_b": {"bob", "ag2"},
 		"mch_c": {"", ""}, // transferred (audit), join owner unknown
 		"mch_d": {"dave", ""},
 		"mch_e": {"", ""},
+		// Several nodes: the one seen last among those of the owner's link;
+		// mallory's, seen later still, is not one.
+		"mch_f": {"frank", "ag5"},
+		"mch_g": {"", ""}, // transferred (audit by id), renamed since
+		// Only another person's node bound, no transfer on record.
+		"mch_h": {"", ""},
 	}
-	rows, err := db.Query(`SELECT id, confirmed_owner, node FROM machines`)
+	rows, err := db.Query(`SELECT id, confirmed_owner, node_id FROM machines`)
 	if err != nil {
 		t.Fatal(err)
 	}

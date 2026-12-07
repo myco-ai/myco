@@ -277,16 +277,15 @@ func (e *env) joinMachine(hub, tok string, extra func(out map[string]any) []stri
 	}
 	out := map[string]any{"machine": m.Machine, "hub": hub, "created": res.Created, "labels": res.Labels,
 		"config": config.MachinePath(e.defaultPath)}
-	if res.Harness != execnode.Name {
+	if res.Harness != execnode.Name && res.OwnerID != "" {
 		// Joined here, by a person: the link's owner is the owner this
-		// computer accepts on this hub (another person's link replaces it;
-		// a link naming nobody, or an older hub, leaves none).
+		// computer accepts on this hub (another person's link replaces
+		// it). A link naming nobody, or an older hub that does not say,
+		// keeps whatever was accepted before.
 		if err := config.SetAcceptedOwner(e.defaultPath, hub, res.OwnerID, "join"); err != nil {
 			return err
 		}
-		if res.OwnerID != "" {
-			out["owner_id"], out["owner"] = res.OwnerID, res.Owner
-		}
+		out["owner_id"], out["owner"] = res.OwnerID, res.Owner
 	}
 	// Whoever ran the join here chose to let agents open a terminal too.
 	if e.in.Bool("allow-shell") {
