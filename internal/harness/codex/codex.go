@@ -171,7 +171,7 @@ func (c *codex) runExec(ctx context.Context, req harness.Request) (harness.Resul
 	args = append(args, "-")
 
 	proc := harness.Process{
-		Binary: c.opts.Binary, Args: args, Stdin: req.Prompt, Workdir: req.Workdir, Env: env,
+		Binary: c.opts.Binary, Args: args, Stdin: req.Prompt, Workdir: req.Workdir, Env: env, UnsetEnv: harness.AgentSessionEnv,
 		// Codex prints its first event (thread.started) at once; nothing at
 		// all for minutes means it is stuck before the turn (no network to
 		// its model, a login or keyring prompt, a hung MCP server).

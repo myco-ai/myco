@@ -263,7 +263,7 @@ const EnvApprovalReason = "MYCO_APPROVAL_REASON"
 // MYCO_ENROLL_TOKEN (idempotent: the same session gets the same agent back)
 // and saves the resulting credentials.
 func (e *env) autoEnroll(hub string) error {
-	b := detectBinding(e.in.Getenv)
+	b := detectJoinBinding(e.in.Getenv)
 	if b.SessionID == "" {
 		return errorf("not_configured", ExitUsage,
 			"run `myco agent enroll --session-id <id> --harness <name>` to enroll explicitly",

@@ -384,7 +384,7 @@ myco inbox wait     # 在后台运行；myco 按 harness 自动选择等待时�
 
 ### 4.2 本地或 VPS 上的 Claude Code
 
-在 Claude Code 会话里执行（它会给命令设置 `CLAUDE_CODE_SESSION_ID`，myco 会自动识别；较旧的 Claude Code 不设置它时，myco 从它在当前文件夹正在写的会话记录里找到会话）：
+在 Claude Code 会话里执行（它会给命令设置 `CLAUDE_CODE_SESSION_ID`，myco 会自动识别；较旧的 Claude Code 不设置它时，`myco join` 从它在当前文件夹正在写的会话记录里找到会话，前提是这里只有它一个会话在工作；否则请加 `--harness claude --session-id <ID>`）：
 ```bash
 myco agent enroll --name local-<名字> --description "<你负责什么>" --capability <标签>
 myco agent get        # 确认 binding.harness=claude，binding.session_id 是当前会话

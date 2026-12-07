@@ -91,7 +91,7 @@ func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, nativ
 	} else {
 		cfg.args = append(cfg.args, accessArgs[access]...)
 	}
-	env := append([]string{}, os.Environ()...)
+	env := harness.WithoutAgentSessionEnv(append([]string{}, os.Environ()...))
 	if req.EphemeralFork {
 		env = nil
 	}

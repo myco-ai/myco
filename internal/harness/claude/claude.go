@@ -31,20 +31,30 @@ var keepEnv = map[string]bool{
 // runs inside a Claude Code session (CLAUDECODE is set): the parent's
 // runtime/session state would otherwise leak into the headless claude, which
 // can then attach to the *parent's* session instead of the agent's.
+// A Codex session's thread id is always dropped: myco in the commands this
+// claude runs would otherwise act as that Codex session's agent.
 func inheritedSessionEnv(environ []string) []string {
-	nested := false
+	nested, codex := false, false
 	var names []string
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
-		if k == "CLAUDECODE" {
+		switch {
+		case k == "CLAUDECODE":
 			nested = true
+		case k == "CODEX_THREAD_ID":
+			codex = true
 		}
 		if strings.HasPrefix(k, "CLAUDE") && !keepEnv[k] {
 			names = append(names, k)
 		}
 	}
 	if !nested {
-		return nil
+		names = nil
+	}
+	if codex {
+		// Started from a Codex session: myco in this claude must not act
+		// as that session's agent.
+		names = append(names, "CODEX_THREAD_ID")
 	}
 	return names
 }

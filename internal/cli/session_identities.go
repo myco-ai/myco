@@ -27,7 +27,9 @@ import (
 
 // pickSessionProfile chooses the profile for session sessionID: MYCO_AGENT
 // when it names one of them, else the first. all is every profile of the
-// session (nil when it has none).
+// session (nil when it has none). MYCO_AGENT naming another agent picks
+// nothing here: the command then acts as that agent (adoptProfile), or says
+// there is none, rather than quietly acting as this session's.
 func pickSessionProfile(getenv func(string) string, def, sessionID string) (path string, all []config.Profile, byEnv bool) {
 	all = config.SessionProfiles(config.ProfilesDir(def), sessionID)
 	if len(all) == 0 {
@@ -39,6 +41,7 @@ func pickSessionProfile(getenv func(string) string, def, sessionID string) (path
 				return p.Path, all, true
 			}
 		}
+		return "", nil, false
 	}
 	return all[0].Path, all, false
 }

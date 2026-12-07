@@ -444,14 +444,6 @@ func detectBinding(getenv func(string) string) api.Binding {
 	if id := strings.TrimSpace(getenv("CODEX_THREAD_ID")); id != "" {
 		return api.Binding{Harness: "codex", SessionID: id, Environment: hostname(), Workdir: wd}
 	}
-	// Claude Code before 2.1 sets CLAUDECODE=1 for its commands but exports
-	// the session id only behind a flag: find the session from its
-	// transcript, the one written to last in this folder.
-	if getenv("CLAUDECODE") == "1" {
-		if id, ok := recentClaudeSession(getenv, wd, time.Now()); ok {
-			return api.Binding{Harness: "claude", SessionID: id, Environment: hostname(), Workdir: wd}
-		}
-	}
 	return api.Binding{Environment: hostname(), Workdir: wd}
 }
 

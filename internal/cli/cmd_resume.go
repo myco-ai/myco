@@ -37,7 +37,7 @@ func resumeTokenAndHub(raw string) (token, hub string, err error) {
 }
 
 func (e *env) resumeBinding() api.Binding {
-	if b := detectBinding(e.in.Getenv); b.Harness != "" && b.SessionID != "" {
+	if b := detectJoinBinding(e.in.Getenv); b.Harness != "" && b.SessionID != "" {
 		return b
 	}
 	wd, _ := os.Getwd()

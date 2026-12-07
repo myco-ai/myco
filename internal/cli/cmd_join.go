@@ -794,15 +794,30 @@ func detectSession(e *env) (api.Binding, string, error) {
 		}
 		return api.Binding{Harness: h, SessionID: id, Environment: hostname(), Workdir: wd}, "given by flags", nil
 	}
-	if b := detectBinding(e.in.Getenv); b.SessionID != "" {
-		want := e.in.String("harness")
-		claudeFamily := func(h string) bool { return h == "claude" || h == "claude-cloud" }
-		if want == "" || want == b.Harness || (claudeFamily(want) && claudeFamily(b.Harness)) {
-			return b, "detected " + b.Harness + " session " + b.SessionID, nil
+	want := e.in.String("harness")
+	claudeFamily := func(h string) bool { return h == "claude" || h == "claude-cloud" }
+	codexID := strings.TrimSpace(e.in.Getenv("CODEX_THREAD_ID"))
+	b := detectBinding(e.in.Getenv)
+	if want == "" && claudeFamily(b.Harness) && codexID != "" {
+		// One CLI started the other and its variables were inherited: which
+		// session runs this command cannot be told.
+		return api.Binding{}, "", errorf("invalid_argument", ExitUsage, "add --harness claude or --harness codex",
+			"this command runs with both a Claude Code and a Codex session id set (one started the other)")
+	}
+	if want == "codex" && codexID != "" {
+		b = api.Binding{Harness: "codex", SessionID: codexID, Environment: hostname(), Workdir: wd}
+	}
+	how := "detected "
+	if b.SessionID == "" && (want == "" || claudeFamily(want)) {
+		if g := detectJoinBinding(e.in.Getenv); g.SessionID != "" {
+			b, how = g, "found from its transcript: "
 		}
 	}
-	if want := e.in.String("harness"); want == "" || want == "codex" {
-		inCodex := false
+	if b.SessionID != "" && (want == "" || want == b.Harness || (claudeFamily(want) && claudeFamily(b.Harness))) {
+		return b, how + b.Harness + " session " + b.SessionID, nil
+	}
+	if want == "" || want == "codex" {
+		inCodex := codexID != ""
 		for _, kv := range os.Environ() {
 			if strings.HasPrefix(kv, "CODEX_") {
 				inCodex = true
