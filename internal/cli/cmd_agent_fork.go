@@ -61,7 +61,7 @@ Copies idle for 30 minutes retire automatically. Keep the returned request ID wh
 					// computer, or with --admin-token-file), not as an agent:
 					// there is no inbox to wait in for the machine's reply.
 					// The fork record says when the machine is done.
-					observed, err := waitForkRecord(ctx, c, f.ID)
+					observed, err := waitForkRecord(ctx, c, f)
 					if err != nil {
 						return forkBatchError(err, key, out.Forks)
 					}
@@ -69,8 +69,12 @@ Copies idle for 30 minutes retire automatically. Keep the returned request ID wh
 						return &Error{Code: "timeout", Message: "copy registration is still pending", Suggestion: "retry with the same --idempotency-key " + key, Retryable: true, Exit: ExitTimeout, Input: map[string]any{"request_id": key, "forks": compactForks(out.Forks)}}
 					}
 					out.Forks[i] = observed
-					if observed.Error != "" {
-						return &Error{Code: "fork_failed", Message: observed.Error, Suggestion: "inspect the machine node, then retire the failed copy or retry the batch; key: " + key, Exit: ExitError, Input: map[string]any{"request_id": key, "forks": compactForks(out.Forks)}}
+					if observed.Error != "" || observed.State != "ready" {
+						msg := observed.Error
+						if msg == "" {
+							msg = "the copy was " + observed.State + " before it was ready"
+						}
+						return &Error{Code: "fork_failed", Message: msg, Suggestion: "inspect the machine node, then retire the failed copy or retry the batch; key: " + key, Exit: ExitError, Input: map[string]any{"request_id": key, "forks": compactForks(out.Forks)}}
 					}
 					continue
 				}
@@ -169,25 +173,40 @@ Only the recorded creator, the machine owner, or a Hub administrator may retire 
 	}
 }
 
-// waitForkRecord polls a planned copy until the machine has made it (ready)
-// or recorded why it could not (Error); nil when ctx ends first.
-func waitForkRecord(ctx context.Context, c *client.Client, id string) (*api.AgentFork, error) {
+// waitForkRecord polls a planned copy until the machine has made it or
+// recorded why it could not (Error); nil when ctx ends first. Transient hub
+// errors are ridden out. A machine node that is offline cannot answer, so
+// the wait ends with that instead of running out the clock.
+func waitForkRecord(ctx context.Context, c *client.Client, f *api.AgentFork) (*api.AgentFork, error) {
+	nodeChecked := time.Now()
+	var transient error // the hub's last answer, if it never recovered
 	for {
-		f, err := c.AgentFork(ctx, id)
+		got, err := c.AgentFork(ctx, f.ID)
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil, nil
+				return nil, transient
 			}
-			return nil, err
+			if ce, ok := client.AsError(err); !ok || !ce.Retryable {
+				return nil, err
+			}
+			transient = err
+		} else if got.State != "planned" || got.Error != "" {
+			return got, nil
+		} else {
+			transient = nil
 		}
-		if f.State != "planned" || f.Error != "" {
-			return f, nil
+		if f.Node != "" && time.Since(nodeChecked) >= 10*time.Second {
+			nodeChecked = time.Now()
+			if node, err := c.GetAgent(ctx, f.Node); err == nil && !node.Online {
+				return nil, &Error{Code: "unavailable", Message: "machine node " + f.Node + " is offline, so it cannot make the copy",
+					Suggestion: "start its runner on that computer (myco runner start --all)", Retryable: true, Exit: ExitUnavailable}
+			}
 		}
 		timer := time.NewTimer(500 * time.Millisecond)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, nil
+			return nil, transient
 		case <-timer.C:
 		}
 	}
