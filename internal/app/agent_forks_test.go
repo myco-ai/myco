@@ -57,6 +57,12 @@ func newForkRig(t *testing.T) *forkRig {
 	r.creator = makeAgent("coordinator", "codex", "coord-session")
 	r.source = makeAgent("demo-source", "codex", "source-session")
 	r.node = makeAgent("demo-machine", "machine", "machine:demo")
+	// The node that claimed the machine speaks for it.
+	if m, e := machines.Get(r.ctx, "machine-demo"); e != nil {
+		t.Fatal(e)
+	} else if m.NodeID, m.ConfirmedOwner = r.node.ID, m.Owner; machines.Save(r.ctx, m) != nil {
+		t.Fatal("save machine")
+	}
 	r.node.AllowFrom = []domain.AgentName{r.creator.Name}
 	r.node.Runtime.Features = app.ForkFeature
 	if err = r.agents.Save(r.ctx, r.node); err != nil {

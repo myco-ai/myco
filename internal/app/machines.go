@@ -185,10 +185,12 @@ func NewMachineService(machines domain.MachineRepository, agents domain.AgentRep
 // that fingerprint, created on first report, and links the agent to it.
 //
 // A machine node speaks for its computer, so it is held to it: once bound
-// it does not move to another machine, and a machine keeps the first
-// machine node that reported it (Machine.Node). That node's join link
-// owner is the owner the computer agreed to (ConfirmedOwner). Other agents
-// can name an owner for a machine nobody owns, but not a confirmed one.
+// it does not move to another machine, and a machine is claimed by one
+// machine node (Machine.NodeID). Fingerprints are not secret, so a node
+// claims a machine only when the owner of the link it joined with is the
+// machine's owner, or the machine has no owner yet; a claim never makes
+// anyone else the confirmed owner. Other agents can name an owner for a
+// machine nobody owns, but not a confirmed one.
 func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.MachineReport) (*domain.Machine, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err
@@ -216,7 +218,11 @@ func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.M
 		m = &domain.Machine{ID: s.ids.New("mch"), FingerprintHash: r.Fingerprint, Name: s.uniqueName(ctx, defaultMachineName(r)),
 			Hostname: r.Hostname, OS: r.OS, Arch: r.Arch, MycoVersion: r.MycoVersion, CreatedAt: now, LastSeenAt: now, Owner: a.Owner}
 		if isNode {
-			s.claimForNode(ctx, m, a)
+			// Nobody owns it yet: the node's join owner does, confirmed.
+			m.NodeID = a.ID
+			if owner := s.joinOwner(ctx, a); owner != "" {
+				m.Owner, m.ConfirmedOwner = owner, owner
+			}
 		}
 		if err := s.machines.Create(ctx, m); err != nil {
 			if !domain.IsCode(err, domain.CodeConflict) {
@@ -247,22 +253,10 @@ func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.M
 }
 
 func (s *MachineService) reportExisting(ctx context.Context, m *domain.Machine, a *domain.Agent, r domain.MachineReport, isNode bool, now time.Time) error {
-	if isNode && m.Node != a.Name {
-		if m.Node != "" {
-			return domain.Errf(domain.CodePermissionDenied, "computer %s already has its machine node", m.Name)
-		}
-		// Machines from before Node was kept: only if no other machine
-		// node is bound to it.
-		all, err := s.agents.List(ctx)
-		if err != nil {
+	if isNode && m.NodeID != a.ID {
+		if err := s.claimForNode(ctx, m, a); err != nil {
 			return err
 		}
-		for _, o := range all {
-			if o.MachineID == m.ID && o.Name != a.Name && o.Binding.Harness == domain.HarnessMachine {
-				return domain.Errf(domain.CodePermissionDenied, "computer %s already has its machine node", m.Name)
-			}
-		}
-		s.claimForNode(ctx, m, a)
 	}
 	m.Hostname, m.OS, m.Arch, m.MycoVersion, m.LastSeenAt = r.Hostname, r.OS, r.Arch, r.MycoVersion, now
 	if m.Name == "" {
@@ -275,18 +269,46 @@ func (s *MachineService) reportExisting(ctx context.Context, m *domain.Machine, 
 	return s.machines.Save(ctx, m)
 }
 
-// claimForNode makes node the machine's machine node. Unless the computer
-// already confirmed an owner, the owner of the link the node joined with
-// becomes its owner, confirmed: the computer's own join outranks an owner
-// another agent or an administrator named before it reported.
-func (s *MachineService) claimForNode(ctx context.Context, m *domain.Machine, node *domain.Agent) {
-	m.Node = node.Name
-	if m.ConfirmedOwner != "" {
-		return
+// claimForNode makes node the machine node of m, which another node does
+// not hold (it has none, or its node agent is gone: removed, retired, or
+// re-created under its name as a new agent). Only a node whose join link
+// owner is m's owner may, or any node when nobody owns m; it then becomes
+// the owner, confirmed. An owner already confirmed stays as it is.
+func (s *MachineService) claimForNode(ctx context.Context, m *domain.Machine, node *domain.Agent) error {
+	if m.NodeID != "" {
+		all, err := s.agents.List(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range all {
+			if o.ID == m.NodeID && o.Binding.Harness == domain.HarnessMachine {
+				return domain.Errf(domain.CodePermissionDenied, "computer %s already has its machine node (%s)", m.Name, o.Name).
+					WithSuggestion("if this computer was joined again, remove the old node (myco agent remove --name %s), then restart this runner", o.Name)
+			}
+		}
 	}
-	if owner := s.joinOwner(ctx, node); owner != "" {
+	owner := s.joinOwner(ctx, node)
+	switch {
+	case m.Owner == "" && m.ConfirmedOwner == "":
 		m.Owner, m.ConfirmedOwner = owner, owner
+	case owner != "" && owner == m.Owner:
+		if m.ConfirmedOwner == "" {
+			m.ConfirmedOwner = owner
+		}
+	default:
+		return domain.Errf(domain.CodePermissionDenied, "machine node %s joined with %s's link, but computer %s belongs to %s on this hub, so it cannot speak for it",
+			node.Name, orUnknown(owner), m.Name, orUnknown(m.Owner)).
+			WithSuggestion("if it is the same computer, an administrator gives it to the link's owner first (PUT /v1/machines/%s/owner), then restarts this runner; the computer then confirms any later owner", m.ID)
 	}
+	m.NodeID = node.ID
+	return nil
+}
+
+func orUnknown(s string) string {
+	if s == "" {
+		return "nobody"
+	}
+	return s
 }
 
 // joinOwner is the owner of the link an agent joined with ("" if unknown).
@@ -471,6 +493,7 @@ func (s *MachineService) ListWithAgents(ctx context.Context, agents []*domain.Ag
 			continue // people and cloud sandboxes are not on machines
 		}
 		id := a.MachineID
+		byHostname := false
 		if _, ok := views[id]; !ok || id == "" {
 			// Not reported yet: the machine with that host name, or a
 			// legacy machine for the environment.
@@ -479,7 +502,7 @@ func (s *MachineService) ListWithAgents(ctx context.Context, agents []*domain.Ag
 				continue
 			}
 			if mid, ok := byHost[hostKey(env)]; ok {
-				id = mid
+				id, byHostname = mid, true
 			} else {
 				id = "env:" + hostKey(env)
 				if _, ok := views[id]; !ok {
@@ -508,8 +531,11 @@ func (s *MachineService) ListWithAgents(ctx context.Context, agents []*domain.Ag
 			}
 		}
 		if a.Kind() == domain.KindMachine {
-			if v.Node != "" && v.Node != a.Name {
-				continue // not the node that speaks for this computer
+			// Only the node that claimed a machine speaks for it; a host
+			// name is anyone's to report. Legacy machines (runners from
+			// before machine reports) have nothing else to go by.
+			if !v.Legacy && (byHostname || v.NodeID == "" || v.NodeID != a.ID) {
+				continue
 			}
 			if online {
 				v.SpawnNode = a.Name
@@ -677,7 +703,7 @@ func (s *MachineService) ConfirmOwner(ctx context.Context, node *domain.Agent, e
 	if err != nil {
 		return nil, err
 	}
-	if m.Node != node.Name {
+	if m.NodeID == "" || m.NodeID != node.ID {
 		return nil, deny
 	}
 	if m.Owner == "" {

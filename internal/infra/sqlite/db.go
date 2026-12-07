@@ -368,7 +368,7 @@ CREATE TABLE IF NOT EXISTS machines (
   last_seen_at     INTEGER NOT NULL DEFAULT 0,
   owner TEXT NOT NULL DEFAULT '',
   confirmed_owner TEXT NOT NULL DEFAULT '',
-  node TEXT NOT NULL DEFAULT ''
+  node_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS console_tokens (
   id           TEXT PRIMARY KEY,

@@ -134,8 +134,18 @@ func (e *env) reportToHub(c *client.Client, me *api.Agent, h harness.Harness, rc
 		}
 		// A claude.ai cloud container is a temporary sandbox, not a machine.
 		if e.in.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID") == "" {
-			if err := c.ReportMachine(ctx, r); err != nil {
+			err := c.ReportMachine(ctx, r)
+			if ae, ok := client.AsError(err); ok && ae.Code == "permission_denied" {
+				// The hub would not link this agent to this computer (a
+				// machine node another node already speaks for, or whose
+				// join owner is not the computer's owner): say so, here and
+				// in myco doctor, instead of failing quietly.
+				log.Warn("the hub refused this computer's report", "agent", me.Name, "err", ae.Message, "suggestion", ae.Suggestion)
+				saveMachineReportRefusal(e.defaultPath, string(me.Name), ae.Message+" ("+ae.Suggestion+")")
+			} else if err != nil {
 				log.Debug("machine report failed (older hub?)", "err", err)
+			} else {
+				saveMachineReportRefusal(e.defaultPath, string(me.Name), "")
 			}
 		}
 		rt := base
@@ -648,4 +658,20 @@ func (r *runtimeReporter) AsideSupport(supported bool) {
 	if changed {
 		r.flushLater()
 	}
+}
+
+// machineReportRefusalPath keeps why the hub last refused an agent's
+// machine report, for myco doctor.
+func machineReportRefusalPath(defaultPath, agent string) string {
+	return filepath.Join(config.Dir(defaultPath), "state", agent+".machine-report-refused")
+}
+
+func saveMachineReportRefusal(defaultPath, agent, why string) {
+	p := machineReportRefusalPath(defaultPath, agent)
+	if why == "" {
+		_ = os.Remove(p)
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o700)
+	_ = os.WriteFile(p, []byte(why), 0o600)
 }

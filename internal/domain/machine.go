@@ -31,10 +31,13 @@ type Machine struct {
 	// widen what the machine exposes (spawn.dirs) or use the other
 	// owner-only controls.
 	ConfirmedOwner string
-	// Node is the machine node that speaks for this computer: the first
-	// machine node that reported it. Another machine node cannot report
-	// it, confirm its owner or become its spawn node.
-	Node AgentName
+	// NodeID is the id of the machine node agent that speaks for this
+	// computer: the one that claimed it, which only a node whose join link
+	// owner is the machine's owner (or a node of a machine nobody owns)
+	// can. Another machine node cannot report it, confirm its owner or
+	// become its spawn node. A node re-created under the same name is
+	// another agent; once the node is gone, a matching node claims it anew.
+	NodeID string
 }
 
 // OwnerUnconfirmed reports an owner the computer has not agreed to.
