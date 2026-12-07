@@ -36,8 +36,16 @@ func resumeTokenAndHub(raw string) (token, hub string, err error) {
 	return token, hub, nil
 }
 
-func (e *env) resumeBinding() api.Binding {
-	if b := detectBinding(e.in.Getenv); b.Harness != "" && b.SessionID != "" {
+// resumeBinding is the session to resume as. Only the explicit resume
+// command may guess an older Claude Code session from its transcript
+// (guess); resuming on the fly from MYCO_RESUME, before any command, never
+// does: a wrong guess there would take another agent over unasked.
+func (e *env) resumeBinding(guess bool) api.Binding {
+	detect := detectBinding
+	if guess {
+		detect = detectJoinBinding
+	}
+	if b := detect(e.in.Getenv); b.Harness != "" && b.SessionID != "" {
 		return b
 	}
 	wd, _ := os.Getwd()
@@ -47,7 +55,7 @@ func (e *env) resumeBinding() api.Binding {
 	return inboxBinding(wd)
 }
 
-func (e *env) resumeIdentity(raw, hub string, dry bool) (*api.RegisterResponse, error) {
+func (e *env) resumeIdentity(raw, hub string, dry, guess bool) (*api.RegisterResponse, error) {
 	token, fromURL, err := resumeTokenAndHub(raw)
 	if err != nil {
 		return nil, err
@@ -61,7 +69,7 @@ func (e *env) resumeIdentity(raw, hub string, dry bool) (*api.RegisterResponse, 
 			return nil, err
 		}
 	}
-	b := e.resumeBinding()
+	b := e.resumeBinding(guess)
 	if dry {
 		return &api.RegisterResponse{Agent: api.Agent{Binding: b}, DryRun: true}, nil
 	}
@@ -93,7 +101,7 @@ func (e *env) autoResume() error {
 	if raw == "" || e.cfg.Token != "" {
 		return nil
 	}
-	res, err := e.resumeIdentity(raw, "", false)
+	res, err := e.resumeIdentity(raw, "", false, false)
 	if err != nil {
 		return err
 	}
@@ -123,7 +131,7 @@ func resumeCommands() []*Command {
 			if hub == "" {
 				hub = e.cfg.Hub
 			}
-			res, err := e.resumeIdentity(token, hub, e.in.Bool("dry-run"))
+			res, err := e.resumeIdentity(token, hub, e.in.Bool("dry-run"), true)
 			if err != nil {
 				return err
 			}

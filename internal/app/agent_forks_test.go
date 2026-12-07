@@ -57,6 +57,12 @@ func newForkRig(t *testing.T) *forkRig {
 	r.creator = makeAgent("coordinator", "codex", "coord-session")
 	r.source = makeAgent("demo-source", "codex", "source-session")
 	r.node = makeAgent("demo-machine", "machine", "machine:demo")
+	// The node that claimed the machine speaks for it.
+	if m, e := machines.Get(r.ctx, "machine-demo"); e != nil {
+		t.Fatal(e)
+	} else if m.NodeID, m.ConfirmedOwner = r.node.ID, m.Owner; machines.Save(r.ctx, m) != nil {
+		t.Fatal("save machine")
+	}
 	r.node.AllowFrom = []domain.AgentName{r.creator.Name}
 	r.node.Runtime.Features = app.ForkFeature
 	if err = r.agents.Save(r.ctx, r.node); err != nil {
@@ -162,9 +168,23 @@ func TestAgentForkRefusesStaleQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	actor, viewer := app.Actor{Agent: r.creator}, domain.Viewer{Agent: r.creator}
-	if _, err := r.svc.Fork(r.ctx, actor, viewer, app.ForkInput{From: string(r.source.Name), RequestID: "stale-quota"}, false); !domain.IsCode(err, domain.CodeInvalidState) {
+	_, err := r.svc.Fork(r.ctx, actor, viewer, app.ForkInput{From: string(r.source.Name), RequestID: "stale-quota"}, false)
+	if !domain.IsCode(err, domain.CodeInvalidState) {
 		t.Fatalf("stale quota accepted: %v", err)
 	}
+	// Waiting does not bring a report that never came: say so, and how to go on.
+	if !strings.Contains(err.Error(), "no recent usable usage-limit report") {
+		t.Fatalf("stale quota error does not say why: %v", err)
+	}
+	r.source.Runtime.Quota = &domain.Quota{Status: "rate_limited", At: r.clock.t.Add(-time.Minute), Source: "codex"}
+	if err := r.agents.SetRuntime(r.ctx, r.source.Name, r.source.Runtime); err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.svc.Fork(r.ctx, actor, viewer, app.ForkInput{From: string(r.source.Name), RequestID: "limited-quota"}, false)
+	if !domain.IsCode(err, domain.CodeInvalidState) || !strings.Contains(err.Error(), "usage limit") {
+		t.Fatalf("limited quota: %v", err)
+	}
+	r.source.Runtime.Quota = &domain.Quota{Status: "ok", Source: "codex"}
 	// Observed a minute ago, the same numbers pass the resource check.
 	r.source.Runtime.Quota.At = r.clock.t.Add(-time.Minute)
 	if err := r.agents.SetRuntime(r.ctx, r.source.Name, r.source.Runtime); err != nil {
@@ -172,6 +192,28 @@ func TestAgentForkRefusesStaleQuota(t *testing.T) {
 	}
 	if _, err := r.svc.Fork(r.ctx, actor, viewer, app.ForkInput{From: string(r.source.Name), RequestID: "fresh-quota"}, false); err != nil {
 		t.Fatalf("fresh quota refused: %v", err)
+	}
+}
+
+// The machine reports a failure even when the plan's own checks would now
+// refuse it (the source was rebound meanwhile): the copy's waiter learns it.
+func TestAgentForkCompleteRecordsMachineErrorAfterRebind(t *testing.T) {
+	r := newForkRig(t)
+	f := r.fork(t, "rebound")
+	r.source.Binding.SessionID = "another-session"
+	if err := r.agents.Save(r.ctx, r.source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.MachinePlan(r.ctx, r.node, f.ID); !domain.IsCode(err, domain.CodeConflict) {
+		t.Fatalf("plan for a rebound source: %v", err)
+	}
+	out, err := r.svc.Complete(r.ctx, r.node, f.ID, app.ForkCompletion{Error: "machine operation failed"})
+	if err != nil || out.Error == "" {
+		t.Fatalf("machine error not recorded: %+v %v", out, err)
+	}
+	// Only the fork's own machine node may record it.
+	if _, err := r.svc.Complete(r.ctx, r.creator, f.ID, app.ForkCompletion{Error: "x"}); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("another identity recorded an error: %v", err)
 	}
 }
 

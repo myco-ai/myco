@@ -68,3 +68,33 @@ func TestLoadMachineMalformed(t *testing.T) {
 		t.Fatalf("malformed machine.yaml: m=%+v err=%v", m, err)
 	}
 }
+
+// The owner this computer accepted is kept per hub in the state directory.
+func TestAcceptedOwnerPerHub(t *testing.T) {
+	testutil.SetHome(t, t.TempDir())
+	def := filepath.Join(t.TempDir(), "config.yaml")
+	if _, ok, err := LoadAcceptedOwner(def, "https://a"); err != nil || ok {
+		t.Fatalf("none yet: %v %v", ok, err)
+	}
+	if err := SetAcceptedOwner(def, "https://a/", "mem_a", "join"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetAcceptedOwner(def, "https://b", "mem_b", "confirm"); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok, err := LoadAcceptedOwner(def, "HTTPS://A"); err != nil || !ok || a.OwnerID != "mem_a" || a.Source != "join" {
+		t.Fatalf("a: %+v %v %v", a, ok, err)
+	}
+	if err := SetAcceptedOwner(def, "https://a", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := LoadAcceptedOwner(def, "https://a"); ok {
+		t.Fatal("forgetting kept it")
+	}
+	if b, ok, _ := LoadAcceptedOwner(def, "https://b"); !ok || b.OwnerID != "mem_b" {
+		t.Fatalf("b lost: %+v", b)
+	}
+	if st, err := os.Stat(AcceptedOwnersPath(def)); err != nil || (osutil.UnixPermissions && st.Mode().Perm() != 0o600) {
+		t.Fatalf("file: %v %v", st, err)
+	}
+}

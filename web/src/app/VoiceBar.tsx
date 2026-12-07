@@ -321,8 +321,9 @@ export function VoiceBar({ agent }: { agent?: Agent }) {
     <div className="vc-bar" role="region" aria-label={label}
       onKeyDown={(e) => { if (e.key === "Escape") endCall(); }}>
       <span ref={anchor} hidden />
-      <VoiceMatrix state={matrixState(l)} on={l.on} pitch={6} className="vc-matrix" />
-      <div className="vc-bar-main">
+      {/* (no matrix here: folded, the room goes to the talk; the LED in
+          the readout says the state) */}
+      <div className="vc-bar-main" data-state={matrixState(l)}>
       <div className="vc-bar-head">
         {readout}
         <span className="vc-bar-who">{label}</span>

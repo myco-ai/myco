@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpCircle } from "lucide-react";
 import { ApiError, appApi } from "@/appapi";
 import type { Machine } from "@/api";
 import type { AgentRow } from "@/app/types";
-import { ErrorText } from "@/app/dialogs";
+import { ErrorText, Modal } from "@/app/dialogs";
 import { CopyButton } from "@/app/copy";
 import { hubAtLeast, waitForHubVersion } from "@/app/hubVersion";
 import { ver } from "@/app/nodes";
@@ -32,6 +32,101 @@ export function useLatestRelease(): string {
 /** Whether version (a myco build) is behind latest ("" unknown: no). */
 export function behind(version: string | undefined, latest: string): boolean {
   return !!latest && !!version && !hubAtLeast(version, latest);
+}
+
+/** Recover a folder permission action in place. A request being accepted
+ * is not completion: observe the restarted workspace/runner's version
+ * before resuming the original action, and never resume after leaving it. */
+export function FolderUpgrade({ kind, hubId, version, manages, machine, here, signal, onReady }: {
+  kind: "hub" | "machine"; hubId: string; version?: string; manages: boolean;
+  machine: Machine; here: boolean; signal: AbortSignal;
+  onReady: (version: string) => Promise<void>;
+}) {
+  const release = useLatestRelease();
+  const [checked, setChecked] = useState("");
+  const [phase, setPhase] = useState<"" | "checking" | "upgrading" | "waiting">("");
+  const [note, setNote] = useState("");
+  const [denied, setDenied] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [target, setTarget] = useState("");
+  const [observed, setObserved] = useState<string>();
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const alive = () => mounted.current && !signal.aborted;
+  const latest = checked || release;
+  const busy = !!phase;
+  const current = !!latest && !!(observed || version) && hubAtLeast(observed || version, latest);
+  const allowed = manages && !denied;
+  const readVersion = async () => {
+    if (kind === "hub") return (await appApi.hubs()).find(h => h.id === hubId)?.hub_version;
+    const h = (await appApi.overview()).hubs.find(h => h.id === hubId);
+    return h?.ok ? h.overview?.machines?.find(m => m.id === machine.id)?.myco_version : undefined;
+  };
+  useEffect(() => {
+    let off = false;
+    void readVersion().then(v => { if (!off && !signal.aborted) setObserved(v); }, () => {});
+    return () => { off = true; };
+  }, [kind, hubId, machine.id, signal]);
+  const check = async () => {
+    setPhase("checking"); setNote("");
+    try {
+      const r = await appApi.update();
+      if (alive()) setChecked((r.latest || "").replace(/^v/, ""));
+    } catch { /* Unknown is not evidence there is no newer release. */ }
+    finally { if (alive()) setPhase(""); }
+  };
+  const go = async () => {
+    setConfirm(false); setNote(""); setPhase("upgrading");
+    try {
+      let want = target;
+      if (!want) {
+        if (kind === "hub") want = (await appApi.upgradeHub(hubId)).to;
+        else if (here) want = (await appApi.upgradeMyco()).version;
+        else want = (await appApi.upgradeMachine(hubId, machine.id)).to || latest;
+        if (!alive()) return;
+        setTarget(want);
+      }
+      if (!want) throw new Error("upgrade target missing");
+      setPhase("waiting");
+      const confirmed = await waitForHubVersion(want, readVersion, undefined, signal);
+      if (!alive()) return;
+      if (!confirmed) {
+        setNote(L("升级已请求，还没确认完成。", "Upgrade requested; completion is not confirmed yet."));
+        return;
+      }
+      await onReady(want);
+    } catch (e) {
+      if (!alive()) return;
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setDenied(true);
+      else if (e instanceof ApiError && (e.code === "too_old" || e.code === "hub_too_old")) setUnsupported(true);
+      else {
+        const v = await readVersion().catch(() => undefined);
+        if (!alive()) return;
+        setObserved(v);
+        setNote(L("升级没完成，请重试。", "The upgrade did not finish. Please try again."));
+      }
+    } finally { if (alive()) setPhase(""); }
+  };
+  const text = !allowed ? kind === "hub" ? L("请工作区管理员升级。", "Ask a workspace administrator to upgrade.") : L("只有这台电脑的主人能升级。", "Only this computer's owner can upgrade it.")
+    : busy ? phase === "checking" ? L("正在检查更新…", "Checking for updates…") : phase === "waiting" ? L("正在等升级完成…", "Waiting for the upgrade to finish…") : L("正在升级…", "Upgrading…")
+    : unsupported ? L("暂时无法从 App 升级，请联系管理员。", "Upgrading from the App is unavailable. Contact an administrator.")
+      : current && !target ? L("最新版本还不支持，等下一个版本。", "The latest release does not support this yet. Wait for the next release.")
+      : note || (!latest ? L("暂时查不到最新版本。", "The latest version is unavailable.")
+      : kind === "hub" ? L("先升级工作区，完成后自动继续。", "Upgrade the workspace, then continue automatically.") : L("先升级这台电脑，完成后自动继续。", "Upgrade this computer, then continue automatically."));
+  return <span className="mdirs-upgrade" data-testid="folder-upgrade" role="status">
+    <span>{busy && <span className="app-spinner" />}{text}</span>
+    {allowed && !unsupported && (!current || target) && !busy && (latest
+      ? <button type="button" className="app-btn app-btn-small" data-testid="allow-folder-upgrade" onClick={() => target ? void go() : setConfirm(true)}>{target ? L("继续检查", "Check again") : kind === "hub" ? L("升级工作区", "Upgrade the workspace") : L("升级这台电脑", "Upgrade this computer")}</button>
+      : <button type="button" className="app-btn app-btn-small" onClick={() => void check()}>{L("检查更新", "Check for updates")}</button>)}
+    <Modal open={confirm} onOpenChange={setConfirm} title={kind === "hub" ? L("升级工作区？", "Upgrade the workspace?") : L("升级这台电脑？", "Upgrade this computer?")} className="app-confirm">
+      <p>{kind === "hub" ? L("升级时工作区会短暂重启，完成后自动继续。", "The workspace briefly restarts during the upgrade, then continues automatically.") : L("升级会重启这台电脑上的 myco，正在跑的任务会中断，完成后自动继续。", "Upgrading restarts myco on this computer and interrupts running tasks, then continues automatically.")}</p>
+      <div className="app-modal-actions">
+        <button type="button" className="app-btn" onClick={() => setConfirm(false)}>{L("取消", "Cancel")}</button>
+        <button type="button" className="app-btn app-btn-primary" data-testid="confirm-folder-upgrade" onClick={() => void go()}>{kind === "hub" ? L("升级工作区", "Upgrade the workspace") : L("升级这台电脑", "Upgrade this computer")}</button>
+      </div>
+    </Modal>
+  </span>;
 }
 
 type How = "here" | "node" | "none";

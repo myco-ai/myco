@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -149,5 +150,134 @@ func TestAsideHangupCancelsFork(t *testing.T) {
 	r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Deadline: time.Now().Add(10 * time.Second)})
 	if time.Since(start) > 3*time.Second {
 		t.Fatal("hangup did not cancel")
+	}
+}
+
+type startupAsideHarness struct {
+	asideFakeHarness
+	checked *bool
+}
+
+func (h startupAsideHarness) CheckAside(context.Context, harness.Request) error {
+	*h.checked = true
+	return nil
+}
+
+type startupAsideHub struct {
+	*asideFakeHub
+	cancel context.CancelFunc
+}
+
+func (h startupAsideHub) PullAsides(context.Context, string, time.Duration) ([]api.Aside, error) {
+	h.cancel()
+	return nil, context.Canceled
+}
+func TestAsideStartupNeverRunsCLIProbe(t *testing.T) {
+	checked := false
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hub := startupAsideHub{asideFakeHub: &asideFakeHub{fakeHub: newFakeHub()}, cancel: cancel}
+	providerRead := false
+	h := startupAsideHarness{checked: &checked}
+	r := New(hub, h, NewMemorySessions(), nil, Options{CommandRunnerID: "runner", Provider: func() *harness.ProviderSettings {
+		providerRead = true
+		return &harness.ProviderSettings{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "never-probe"}}
+	}}, quiet())
+	r.runAsides(ctx)
+	if checked || providerRead {
+		t.Fatal("startup executed capability probe or provider lookup")
+	}
+}
+
+func TestAsideSlotsBelongToEachRunner(t *testing.T) {
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	h := asideFakeHarness{fnAside: func(ctx context.Context, _ harness.Request) (harness.Result, error) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+			return harness.Result{SessionID: "copy", Output: "answer"}, nil
+		case <-ctx.Done():
+			return harness.Result{}, ctx.Err()
+		}
+	}}
+	done := make(chan struct{}, 2)
+	for _, name := range []string{"a", "b"} {
+		hub := &asideFakeHub{fakeHub: newFakeHub()}
+		sessions := NewMemorySessions()
+		_ = sessions.Put("agent", "source")
+		r := New(hub, h, sessions, nil, Options{Self: name, CommandRunnerID: "runner"}, quiet())
+		go func() {
+			r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Deadline: time.Now().Add(5 * time.Second)})
+			done <- struct{}{}
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("another runner consumed this agent's aside slot")
+		}
+	}
+	close(release)
+	<-done
+	<-done
+}
+func TestAsidePausedRunnerReturnsImmediately(t *testing.T) {
+	activity := &Activity{}
+	if !activity.PauseIfIdle() {
+		t.Fatal("pause failed")
+	}
+	hub := &asideFakeHub{fakeHub: newFakeHub()}
+	sessions := NewMemorySessions()
+	_ = sessions.Put("agent", "source")
+	h := asideFakeHarness{fnAside: func(context.Context, harness.Request) (harness.Result, error) {
+		t.Fatal("paused runner forked")
+		return harness.Result{}, nil
+	}}
+	r := New(hub, h, sessions, nil, Options{Activity: activity}, quiet())
+	start := time.Now()
+	r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Deadline: time.Now().Add(time.Minute)})
+	if time.Since(start) > time.Second || hub.result.Error != "unavailable" {
+		t.Fatal("paused aside waited for Resume")
+	}
+}
+
+func TestAsideRequestFailureDoesNotDisableInstalledCapability(t *testing.T) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "MYCO_") || strings.HasPrefix(k, "CLAUDE") {
+			t.Setenv(k, "")
+		}
+	}
+	for _, permanent := range []bool{false, true} {
+		t.Run(fmt.Sprint(permanent), func(t *testing.T) {
+			hub := &asideFakeHub{fakeHub: newFakeHub()}
+			sessions := NewMemorySessions()
+			_ = sessions.Put("agent", "source")
+			attempts := 0
+			h := asideFakeHarness{fnAside: func(context.Context, harness.Request) (harness.Result, error) {
+				attempts++
+				if !permanent && attempts > 1 {
+					return harness.Result{SessionID: "new-fork", Output: "current answer"}, nil
+				}
+				if permanent {
+					return harness.Result{}, harness.ErrAsideUnsupported
+				}
+				return harness.Result{}, harness.ErrForkUnsupported
+			}}
+			r := New(hub, h, sessions, nil, Options{Self: "worker", CommandRunnerID: "runner"}, quiet())
+			r.handleAside(context.Background(), hub, h, api.Aside{ID: "aside", Claim: "claim", Question: "q", Deadline: time.Now().Add(time.Second)})
+			if r.asideUnsupported != permanent {
+				t.Fatal("request-local failure disabled runner")
+			}
+			if !permanent {
+				r.handleAside(context.Background(), hub, h, api.Aside{ID: "next-aside", Claim: "next", Question: "q2", Deadline: time.Now().Add(time.Second)})
+				if hub.result.Answer != "current answer" {
+					t.Fatal("next consultation did not recover")
+				}
+			}
+		})
 	}
 }

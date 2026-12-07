@@ -191,6 +191,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		limit = domain.MaxPageAttachment + 1
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	r = withAuthMemo(r)
 	if r = s.superagentGate(w, r); r == nil {
 		return // held for its owner's approval
 	}
@@ -213,7 +214,7 @@ func (s *Server) routes() {
 	s.usageRoutes(m)
 	s.taskMonitorRoutes(m)
 	m.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		h := api.Health{Aside: s.asides != nil, Connect: s.connect != nil, OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
+		h := api.Health{Aside: s.asides != nil && (s.e2e == nil || !s.e2e.Enabled(r.Context())), Connect: s.connect != nil, OK: true, Version: api.Version, PublicURL: s.PublicURL(), ServerVersion: s.version, Workspace: strings.TrimPrefix(s.prefix, "/w/")}
 		if h.PublicURL != "" {
 			h.PublicURL += s.prefix
 		}
@@ -237,7 +238,9 @@ func (s *Server) routes() {
 	m.HandleFunc("PATCH /v1/machines/{id}", s.admin(s.renameMachine))
 	m.HandleFunc("DELETE /v1/machines/{id}", s.admin(s.removeMachine))
 	m.HandleFunc("POST /v1/machines/{id}/spawn", s.admin(s.spawnOnMachine))
+	m.HandleFunc("POST /v1/machines/{id}/dirs", s.admin(s.allowMachineDirs))
 	m.HandleFunc("PUT /v1/me/machine", s.agent(s.reportMachine))
+	m.HandleFunc("POST /v1/me/machine/owner/confirm", s.agent(s.confirmMachineOwner))
 	m.HandleFunc("PUT /v1/me/runtime", s.agent(s.reportRuntime))
 	// Console tokens: only the hub's own admin token manages them, so a
 	// leaked console token cannot mint more.
@@ -409,7 +412,7 @@ func (s *Server) isAdmin(r *http.Request) bool {
 	if s.console == nil {
 		return false
 	}
-	_, ok := s.console.Authenticate(r.Context(), bearer(r))
+	_, ok := s.consoleToken(r)
 	return ok
 }
 
@@ -700,6 +703,8 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 	if s.machines != nil && a.MachineID != "" {
 		if machine, err := s.machines.Get(r.Context(), a.MachineID); err == nil {
 			dto.MachineOwnerID = &machine.Owner
+			dto.MachineOwnerUnconfirmed = machine.OwnerUnconfirmed()
+			dto.MachineOwner = s.ownerName(machine.Owner)
 		}
 	}
 	if s.resume != nil {
@@ -819,6 +824,10 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	m := out.Machine
 	resp := api.JoinResponse{Machine: m.Machine, Token: out.Token, Created: out.Created, NamePrefix: m.NamePrefix, Harness: m.Harness,
 		AllowFrom: make([]string, 0, len(m.AllowFrom)), Labels: nonNil(m.Labels), DryRun: dry}
+	// The link's owner: whoever joins with it accepts that person.
+	if out.Link != nil {
+		resp.OwnerID, resp.Owner = out.Link.Owner, s.ownerName(out.Link.Owner)
+	}
 	for _, n := range m.AllowFrom {
 		resp.AllowFrom = append(resp.AllowFrom, string(n))
 	}
@@ -1290,6 +1299,10 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
+	// current=preview: the start of each open message, which is what a
+	// dashboard shows. Whole bodies made the App's refresh, every few
+	// seconds, carry megabytes for agents with long results waiting.
+	preview := r.URL.Query().Get("current") == "preview"
 	ov, err := s.overview.Snapshot(r.Context(), viewer, limit)
 	if err != nil {
 		writeError(w, err)
@@ -1362,6 +1375,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		if cur := readable(sc, a.Current); len(cur) > 0 {
 			st.Current = s.messageList(cur).Messages
+			if preview {
+				for i := range st.Current {
+					st.Current[i].Body = previewBody(st.Current[i].Body)
+				}
+			}
 		}
 		out.Agents = append(out.Agents, st)
 		out.Totals.Agents++
@@ -1377,6 +1395,27 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// previewRunes: how much of an open message's body the overview's
+// current=preview keeps.
+const previewRunes = 500
+
+// previewBody cuts body to previewRunes characters and an ellipsis. An
+// end-to-end encrypted body stays whole: only the reader can open it, and
+// a part of it cannot be opened.
+func previewBody(body string) string {
+	if len(body) <= previewRunes || domain.IsSealed(body) {
+		return body
+	}
+	n := 0
+	for i := range body {
+		if n == previewRunes {
+			return body[:i] + "…"
+		}
+		n++
+	}
+	return body
 }
 
 func (s *Server) filesEnabled(w http.ResponseWriter) bool {
@@ -1892,6 +1931,16 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if strings.TrimSpace(in.CLI) == api.DirsCLI {
+		in = api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: in.DirsAdd}
+		if len(in.DirsAdd) == 0 || len(in.DirsAdd) > 20 {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "name between 1 and 20 folders to allow"))
+			return
+		}
+		if !s.isMachineOwner(w, r, r.PathValue("id"), "allow folders on it") {
+			return
+		}
+	}
 	if strings.TrimSpace(in.CLI) == api.StopProcessCLI {
 		if in.ProcessRef == "" || len(in.ProcessRef) > 128 {
 			writeError(w, domain.Errf(domain.CodeInvalidArgument, "a current process reference is required"))
@@ -1992,6 +2041,11 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 			s.record(r, "machine.concurrency", r.PathValue("id"), strconv.Itoa(res.Concurrency.Limit)+" at once")
 		}
 		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.DirsCLI:
+		if res.Dirs != nil {
+			s.record(r, "machine.dirs", r.PathValue("id"), strings.Join(in.DirsAdd, ", "))
+		}
+		writeJSON(w, http.StatusOK, res)
 	case in.CLI == api.UpgradeCLI:
 		if res.Upgrade != nil {
 			s.record(r, "machine.upgrade", r.PathValue("id"), res.Upgrade.From+" -> "+orNone(res.Upgrade.To))
@@ -2030,6 +2084,26 @@ func (s *Server) reportMachine(w http.ResponseWriter, r *http.Request, a *domain
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"machine_id": m.ID, "name": m.Name})
+}
+
+// confirmMachineOwner: the computer itself (its machine node's credential,
+// used by myco machine owner confirm there) accepts the owner an
+// administrator gave it on the hub.
+func (s *Server) confirmMachineOwner(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
+	if !s.machinesEnabled(w) {
+		return
+	}
+	var in api.MachineOwnerConfirm
+	if !decode(w, r, &in) {
+		return
+	}
+	m, err := s.machines.ConfirmOwner(r.Context(), a, in.OwnerID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	s.record(r, "machine.owner.confirm", m.Name, "confirmed on the computer: owned by "+s.ownerName(m.Owner))
+	writeJSON(w, http.StatusOK, map[string]any{"id": m.ID, "name": m.Name, "owner": s.ownerName(m.Owner), "owner_id": m.Owner, "owner_unconfirmed": m.OwnerUnconfirmed})
 }
 
 func encodeProviderOptions(p *[]api.ProviderOption) string {
@@ -2100,7 +2174,7 @@ func (s *Server) consoleDevice(r *http.Request) string {
 		return "superagent " + string(c.agent.Name)
 	}
 	if s.console != nil && !s.isMasterAdmin(r) {
-		if t, ok := s.console.Authenticate(r.Context(), bearer(r)); ok {
+		if t, ok := s.consoleToken(r); ok {
 			return t.Name
 		}
 	}

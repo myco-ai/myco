@@ -1,3 +1,4 @@
+import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
@@ -8,7 +9,7 @@ import { appApi, isTransient } from "@/appapi";
 import type { Agent, Message } from "@/api";
 import { SHROOM, useIsSuperagent } from "@/app/superagentMark";
 import type { AgentRow } from "@/app/types";
-import { heldTaskLabel, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
+import { heldTaskLabel, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
 import { MessageContent, filesBelow, filesFor, inlineAttachmentIds, type InlineFiles } from "@/app/Markdown";
 import { UI_REPLY } from "@/app/ui/UiBlock";
 import { PromptSign, STOPPED, Terminal } from "@/app/Terminal";
@@ -70,6 +71,7 @@ import { chatQueueKey, keepQueue, queueOf, queuedId, type Queued } from "@/app/q
 import { hubAtLeast, hubHasHandover } from "@/app/hubVersion";
 import { HandoverDivider, handoverEntry, openHandover, useHandovers } from "@/app/Handover";
 import { ApprovalStrip, GrantStrip } from "@/app/Superagent";
+import { ProgressShots, type ProgressShot } from "@/app/ProgressShots";
 
 export interface ConversationTarget {
   hubId: string;
@@ -593,6 +595,15 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // and the chat says it is behind instead of calling the task stuck.
   const syncedAt = useRef(0);
   const syncOpened = useRef(Date.now());
+  const timingKey = cacheKey(target);
+  const [loadedTimingKey, setLoadedTimingKey] = useState(timingKey);
+  useLayoutEffect(() => {
+    if (messages === null || loadedTimingKey !== timingKey) return;
+    conversationStage(target.hubId, target.agent, "dom_ready");
+    let second = 0;
+    const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => conversationStage(target.hubId, target.agent, "paint_opportunity")); });
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+  }, [messages, loadedTimingKey, timingKey, target.hubId, target.agent]);
   const repoll = useRef<() => Promise<void>>(async () => undefined);
   const [repolling, setRepolling] = useState(false);
   useEffect(() => {
@@ -602,6 +613,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     // Seen before in this window: show it at once, refresh behind it.
     const key = cacheKey(target);
     const hit = recall<SeenConversation>(key);
+    setLoadedTimingKey(hit ? key : "");
+    if (hit) conversationStage(target.hubId, target.agent, "history_received", { cache: true, messages: hit.messages.length });
     setMessages(hit ? hit.messages : null);
     setLoadError(null);
     setSendError(null);
@@ -644,6 +657,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       since = changedUntil(ms);
       setLoadError(null);
       if (same) return;
+      conversationStage(target.hubId, target.agent, "history_received", { cache: false, messages: ms.length });
+      setLoadedTimingKey(key);
       setMessages(ms);
       remember(key, ms, m);
     };
@@ -1045,7 +1060,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   );
   // At work, by one rule for the loading and the box: not stopped by its
   // trace; one set aside (held) only once its trace says it moved again.
+  // Its session went back to waiting for messages without closing it (see
+  // isLeftOpen below): not at work, nothing running to stop or watch.
+  const leftInInbox = (m: Message): boolean => row?.st.state !== "offline"
+    && leftOpen(m, { ...inboxOf(row?.st), seenAt: syncedAt.current || syncOpened.current }, now);
   const atWork = (m: Message): boolean => {
+    if (leftInInbox(m)) return false;
     const p = runPaused.get(m.id);
     return (traceStatuses.get(m.id) || m.status) === "held" ? p === false : p !== true;
   };
@@ -1088,13 +1108,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const seenAt = syncedAt.current || syncOpened.current;
   const behind = !!(target.peer || target.threadId) && now - seenAt > SEEN_SLACK_MS;
   const rowOf = (name: string) => rows.find((x) => x.hub.id === target.hubId && x.st.agent.name === name);
+  // Left open: its session went back to waiting for messages after the
+  // task last moved (it took itself to be done) and the task got no reply.
+  // Not stuck: it is right there; the task only needs closing.
+  const isLeftOpen = (m: Message): boolean => isOpen(m.status) && row?.st.state !== "offline"
+    && leftOpen({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { ...inboxOf(row?.st), seenAt }, now);
   const isStuck = (m: Message): boolean => {
     const offline = row?.st.state === "offline";
     if (!offline && runnerQueueText(rowOf(m.to)?.st.agent,m.id)) return false;
+    if (isLeftOpen(m)) return false;
     if (hubStale.has(m.id)) return true;
     if (!offline && runActivity.get(m.id)?.ended) return false;
-    return possiblyStuck({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { agent: row?.st.agent, receiving: row?.st.receiving, offline, seenAt }, now);
+    return possiblyStuck({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { agent: row?.st.agent, receiving: row?.st.receiving, offline, seenAt, ...inboxOf(row?.st) }, now);
   };
+  const leftOpenLine = (m: Message): string => L(
+    E`它已经回到收件箱等新消息了（${quietFor(seenNow(now, seenAt), activeAt(m))}没动静）：这条大概做完了，只是没关`,
+    E`It is back in its inbox waiting for messages (quiet for ${quietFor(seenNow(now, seenAt), activeAt(m))}): this is probably done, just not closed`);
   const stuckLine = (m: Message): string => {
     const quiet = quietFor(seenNow(now, seenAt), activeAt(m));
     return row?.st.state === "offline"
@@ -1109,9 +1138,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // running task is not in the conversation yet.)
   const openTasks = consoleTasks.filter((m) => isOpen(m.status));
   const allStuck = openTasks.length > 0 && openTasks.every(isStuck);
+  const allLeftOpen = openTasks.length > 0 && openTasks.every(isLeftOpen);
   // The header's 可能卡住 takes you to the (first) stuck task: in a long
   // conversation it can be far above the bottom you are looking at.
-  const firstStuck = openTasks.find(isStuck);
+  const firstStuck = openTasks.find(isStuck) || openTasks.find(isLeftOpen);
   const toStuck = () => {
     const el = firstStuck && scrollRef.current?.querySelector<HTMLElement>(`[data-stuck="${firstStuck.id}"]`);
     if (!el) return;
@@ -1127,6 +1157,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   };
   const state = busy
     ? { dot: "pending", label: L("会话被占用", "Session in use") }
+    : allLeftOpen
+    ? { dot: "idle", label: L("可能做完了，没关", "Probably done, not closed") }
     : allStuck
     ? { dot: "pending", label: L("可能卡住", "May be stuck") }
     : openTask?.asking
@@ -1520,6 +1552,25 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const footLive = !!working && !working.queued && !runnerQueueText(rowOf(working.task.to)?.st.agent,working.task.id)
     && (!liveRun || new Date(working.task.created_at).getTime() > new Date(liveRun.created_at).getTime());
   const liveId = footLive ? "" : liveRun?.id || "";
+  // Screenshots from the progress of tasks still open here, newest first:
+  // kept in reach over the foot of the chat (ProgressShots).
+  const floatShots: ProgressShot[] = (() => {
+    if (termMode || observed || !shown) return [];
+    const seen = new Set<string>();
+    const out: ProgressShot[] = [];
+    for (const m of shown) {
+      if (m.type !== "task" || !isOpen(traceStatuses.get(m.id) || m.status) || answerOf.has(m.id)) continue;
+      for (const p of progressOf.get(m.id) || []) {
+        if (p.unreadable) continue;
+        for (const a of p.attachments || []) {
+          if (!isPicture(a) || seen.has(a.file_id)) continue;
+          seen.add(a.file_id);
+          out.push({ a, msg: p.id, at: p.created_at });
+        }
+      }
+    }
+    return out.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+  })();
   // The one at work, wherever its loading is (another waits behind it).
   const atWorkId = liveId || (footLive && working ? working.task.id : "");
   // Its plan, pinned at the top (PlanBar): the newest any of its parts
@@ -2674,6 +2725,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 stuck goes under it) */}
             <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} onWaiting={goesOnBelow(m.id) ? undefined : onWaiting} onStartup={onStartup} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
           answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={othersIn(m.id)} />
+            {isLeftOpen(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-left-open">
+            <span className="dot idle" aria-hidden />
+            <span className="conv-stuck-text">{leftOpenLine(m)}</span>
+            <span className="conv-stuck-actions">
+              {canClose && (
+                <button type="button" className="conv-steer-btn" disabled={resending === m.id} onClick={() => void markDone(m)}
+                  title={L("已经做完了：关掉这条任务，不再算在干活", "It is done: close this task so it no longer counts as work")}>
+                  {L("标记完成", "Mark done")}
+                </button>
+              )}
+              <button type="button" className="conv-steer-btn" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
+                title={L("问它这条做完了没有：做完了它会回复结果", "Ask whether it is done: it replies with the result if so")}>
+                {nudged.has(m.id) ? L("已经问了", "Asked") : L("问一下", "Ask")}
+              </button>
+            </span>
+          </div>)}
             {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
             <span className="dot pending" aria-hidden />
             <span className="conv-stuck-text">{stuckLine(m)}</span>
@@ -2943,6 +3010,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           }}>{L("撤销", "Undo")}</button>
         </div>
       )}
+      {floatShots.length > 0 && <ProgressShots hubId={target.hubId} shots={floatShots} scroller={scrollRef} />}
       {away && (() => {
         const fresh = (visible || []).filter((m) => !isMe(m.from, row?.hub) && m.type !== "progress" && (firstSeen.get(m.id) ?? 0) > awaySince.current).length;
         const label = fresh ? L(E`${fresh} 条新消息`, E`${fresh} new`) : L("回到底部", "Back to the bottom");

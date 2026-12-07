@@ -256,6 +256,8 @@ var (
 	spaceRe    = regexp.MustCompile(`\s+`)
 	funcSuffix = regexp.MustCompile(`(\.func\d+)+$|\[[^\]]*\]`)
 	summaries  sync.Map // query -> "SELECT messages #1a2b"
+	callers    sync.Map // [48]uintptr (a call site's stack) -> "MessageRepo.Get"
+	callerN    atomic.Int64
 	summaryN   int64
 	summaryMu  sync.Mutex
 )
@@ -263,9 +265,23 @@ var (
 // statementName: the outermost function of this package on the stack (the
 // repository method the service called), then what the statement is.
 func statementName(query string) string {
-	pcs := make([]uintptr, 48)
-	n := runtime.Callers(2, pcs)
-	frames := runtime.CallersFrames(pcs[:n])
+	var pcs [48]uintptr
+	n := runtime.Callers(2, pcs[:])
+	if c, ok := callers.Load(pcs); ok {
+		return c.(string) + ": " + summary(query)
+	}
+	caller := callerOf(pcs[:n])
+	if callerN.Add(1) <= 10000 { // (bounded like summaries)
+		callers.Store(pcs, caller)
+	}
+	return caller + ": " + summary(query)
+}
+
+// callerOf names the repository method on a stack. Resolving frames and
+// trimming names cost more than many statements themselves, so
+// statementName keeps the answer per call site (the same program counters).
+func callerOf(pcs []uintptr) string {
+	frames := runtime.CallersFrames(pcs)
 	caller := ""
 	for {
 		f, more := frames.Next()
@@ -287,7 +303,7 @@ func statementName(query string) string {
 	if caller == "" {
 		caller = "sqlite"
 	}
-	return caller + ": " + summary(query)
+	return caller
 }
 
 // summary: the statement's verb, its first table and a hash of its text

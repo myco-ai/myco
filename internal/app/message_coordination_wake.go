@@ -11,6 +11,13 @@ import (
 func preparePendingDisclosure(ctx context.Context, repo domain.MessageRepository, recipient domain.AgentName, pending []*domain.Message, now time.Time) ([]*domain.Message, error) {
 	out := make([]*domain.Message, 0, len(pending))
 	for _, old := range pending {
+		// Already disclosed: the flag never goes back (reassignment needs
+		// it unset), so there is nothing to record. Writing it again cost a
+		// transaction per pending message on every inbox wait and pull.
+		if old.EverDelivered && old.To == recipient {
+			out = append(out, old)
+			continue
+		}
 		eligible := false
 		m, err := repo.Mutate(ctx, old.ID, func(cur *domain.Message) ([]*domain.Message, error) {
 			if cur.To == recipient && cur.IsDue(now) {

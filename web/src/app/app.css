@@ -8298,9 +8298,9 @@ body.is-resizing {
 }
 
 /* VoiceBar: a voice chat with the agent, docked above the box of its chat.
-   On the left its picture, a small dot matrix (VoiceMatrix) that moves with
-   the sound; on the right a readout line in monospace (state, time, IN/OUT
-   levels), the last lines of the talk, mute and hang up. Sci-fi by its
+   A readout line in monospace (state, time, IN/OUT levels), the last lines
+   of the talk, mute and hang up. (The dot matrix (VoiceMatrix) is only in
+   full screen and the top bar's pill: folded, the room goes to the talk.) Sci-fi by its
    lines and motion, not by glow: light only in the status LED's 4px. */
 .vc-bar {
   display: flex;
@@ -9716,6 +9716,11 @@ body.is-resizing {
 .pcd-titles h1 .pc-rename:hover { color: var(--fg); }
 .pcd-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 5px 0 0; font-size: 12.5px; color: var(--muted); }
 .pcd-sub .mono { font-size: 12px; }
+/* Machine health, at a glance: a quiet line that opens its tab. */
+.pcd-health { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.pcd-health:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
+.pcd-health.is-alert { color: var(--amber); }
+.pcd-health .dot { flex: none; }
 .pcd-head .ph-actions .app-btn svg { width: 14px; height: 14px; }
 .pcd .pc-list { border-radius: 14px; }
 .pcd-agent { width: 100%; border: 0; background: none; font: inherit; text-align: left; color: var(--fg); cursor: default; }
@@ -11574,3 +11579,68 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pal-import svg { width: 13px; height: 13px; }
 .pal-editor .pal-css { display: block; width: 100%; min-height: 340px; resize: vertical; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; line-height: 1.55; white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 2; }
 .pal-editor .pal-remove { margin-right: auto; }
+
+/* Progress screenshots kept in reach (ProgressShots.tsx): a small card at
+   the foot of the chat, on the column's right edge (the agent's working
+   line stays readable on the left), while the task they
+   came with is open and the chat has moved them out of view. */
+.conv-floatshots {
+  position: absolute;
+  bottom: 12px;
+  right: max(var(--conv-pad), calc((100% - var(--conv-col)) / 2 + var(--conv-pad)));
+  z-index: 5;
+  max-width: calc(100% - var(--conv-pad-l) - var(--conv-pad));
+  padding: 6px 6px 6px 10px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--pop-shadow);
+  animation: app-fade 0.12s ease-out;
+}
+.conv-floatshots-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.conv-floatshots-close {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.conv-floatshots-close:hover { background: var(--nav-hover); color: var(--fg); }
+.conv-floatshots-close svg { width: 14px; height: 14px; }
+.conv-floatshots-row { display: flex; gap: 6px; padding-right: 4px; }
+.conv-floatshots-pic {
+  position: relative;
+  flex: none;
+  height: 64px;
+  max-width: 120px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--pill);
+  cursor: zoom-in;
+}
+.conv-floatshots-pic img { display: block; height: 100%; width: auto; max-width: 120px; object-fit: cover; }
+.conv-floatshots-pic:hover img { filter: brightness(0.96); }
+.conv-floatshots-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}

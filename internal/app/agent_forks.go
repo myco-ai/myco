@@ -207,8 +207,14 @@ func (s *ForkService) Fork(ctx context.Context, a Actor, v domain.Viewer, in For
 	capacity := -1
 	if !in.Force {
 		q := s.machines.AccountQuota(ctx, src)
-		if domain.QuotaAvailability(q, s.clock.Now()) != "available" {
-			return nil, domain.Errf(domain.CodeInvalidState, "source quota status is not ok").WithSuggestion("wait for healthy quota data or pass --force to override only the resource checks")
+		switch domain.QuotaAvailability(q, s.clock.Now()) {
+		case "available":
+		case "blocked":
+			return nil, domain.Errf(domain.CodeInvalidState, "source quota status is not ok: its account reports a usage limit").WithSuggestion("wait for the limit to reset, or pass --force to override only the resource checks")
+		default:
+			// A new setup has none yet: usage limits are learned from the
+			// source's own runs (and Claude Code's status line).
+			return nil, domain.Errf(domain.CodeInvalidState, "source quota status is not ok: no recent usable usage-limit report from the source's account").WithSuggestion("pass --force to fork without it (only the resource checks are skipped), or fork after the source has run a task")
 		}
 		var slots struct {
 			MaxConcurrent int       `json:"max_concurrent"`
@@ -406,8 +412,9 @@ func (s *ForkService) dispatchRetire(ctx context.Context, f *domain.AgentFork) e
 	return err
 }
 
-// MachinePlan is readable only by the exact registered machine-node identity.
-func (s *ForkService) MachinePlan(ctx context.Context, node *domain.Agent, id string) (*domain.AgentFork, error) {
+// nodeFork is fork id when node is the exact registered machine-node
+// identity it belongs to.
+func (s *ForkService) nodeFork(ctx context.Context, node *domain.Agent, id string) (*domain.AgentFork, error) {
 	f, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -418,6 +425,15 @@ func (s *ForkService) MachinePlan(ctx context.Context, node *domain.Agent, id st
 	}
 	if node.ID != f.NodeID || node.Kind() != domain.KindMachine || node.MachineID != f.MachineID || node.Owner != f.Owner || m.Owner != f.Owner {
 		return nil, domain.Errf(domain.CodePermissionDenied, "copy belongs to a different machine identity or owner")
+	}
+	return f, nil
+}
+
+// MachinePlan is readable only by the exact registered machine-node identity.
+func (s *ForkService) MachinePlan(ctx context.Context, node *domain.Agent, id string) (*domain.AgentFork, error) {
+	f, err := s.nodeFork(ctx, node, id)
+	if err != nil {
+		return nil, err
 	}
 	if f.State == "retiring" && !f.Now {
 		busy, e := s.repo.Busy(ctx, f)
@@ -440,15 +456,21 @@ func (s *ForkService) MachinePlan(ctx context.Context, node *domain.Agent, id st
 	return f, nil
 }
 func (s *ForkService) Complete(ctx context.Context, node *domain.Agent, id string, in ForkCompletion) (*domain.AgentFork, error) {
-	f, err := s.MachinePlan(ctx, node, id)
-	if err != nil {
-		return nil, err
-	}
 	if in.Error != "" {
+		// A failure is recorded whatever made it fail, a changed source
+		// binding included (the plan's own checks would refuse it): whoever
+		// waits for the copy learns it will not come.
+		if _, err := s.nodeFork(ctx, node, id); err != nil {
+			return nil, err
+		}
 		return s.repo.Mutate(ctx, id, func(x *domain.AgentFork) error {
 			x.Error = "machine could not complete the operation; check its local logs"
 			return nil
 		})
+	}
+	f, err := s.MachinePlan(ctx, node, id)
+	if err != nil {
+		return nil, err
 	}
 	if in.Retired {
 		if f.State == "retired" {

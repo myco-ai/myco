@@ -87,7 +87,6 @@ type voiceCall struct {
 	cueTimer                  *time.Timer
 	cuePlaying                bool
 	quietSeq                  uint64
-	listeningCues             int
 	userSpeaking, hasActivity bool
 	lastCue                   time.Time
 	lastAck                   atomic.Pointer[voiceAck]
@@ -111,7 +110,6 @@ type voiceTurn struct {
 	audible atomic.Bool
 	playing atomic.Bool
 	waiting atomic.Bool
-	cues    int
 	done    chan struct{}
 }
 
@@ -215,6 +213,42 @@ func (c *voiceCall) Heard(text string, final bool) {
 	c.do(func() { c.heard(c.d.fix.Fix(strings.TrimSpace(text)), final) })
 }
 
+// HeardWhen also rechecks generation on the call loop: a queued cloud result
+// from before mute must not become input after a quick mute/unmute.
+func (c *voiceCall) HeardWhen(text string, final bool, valid func() bool) {
+	c.do(func() {
+		if valid() {
+			c.heard(c.d.fix.Fix(strings.TrimSpace(text)), final)
+		}
+	})
+}
+
+func (c *voiceCall) RecognitionReset() {
+	c.do(func() {
+		if c.endTimer != nil {
+			c.endTimer.Stop()
+			c.endTimer = nil
+		}
+		c.partial = ""
+		c.utterancePrefix = ""
+		c.revising = 0
+		c.userSpeaking = false
+		c.hasActivity = false
+	})
+}
+
+// RecognitionNotice explains a startup fallback without changing recognition
+// midway through an utterance or turning a service error into spoken input.
+func (c *voiceCall) RecognitionNotice(code string) {
+	c.do(func() {
+		text := c.say("豆包识别暂不可用，已使用系统识别。", "Doubao recognition is unavailable; using system recognition.")
+		if code == "doubao-no-key" {
+			text = c.say("未配置豆包识别密钥，已使用系统识别。", "No Doubao recognition key; using system recognition.")
+		}
+		c.notice(text)
+	})
+}
+
 // Hints are the words the platform's recognizer should listen for.
 func (c *voiceCall) Hints() []string { return c.d.hints }
 
@@ -255,6 +289,8 @@ func micError(en bool, err string) string {
 	case "speech-denied":
 		return say("没有语音识别权限：在「系统设置 › 隐私与安全性 › 语音识别」里允许 myco。",
 			"No speech recognition access: allow myco under System Settings › Privacy & Security › Speech Recognition.")
+	case "doubao-disconnected":
+		return say("豆包识别已断开，通话已结束，请重新拨打。", "Doubao recognition disconnected. The call ended; please call again.")
 	case "unavailable":
 		return say("这台电脑上现在用不了语音识别。", "Speech recognition is not available on this computer right now.")
 	}
@@ -386,7 +422,6 @@ func (c *voiceCall) finishUtterance() {
 		return
 	}
 	c.utterancePrefix = ""
-	c.listeningCues = 0
 	text := strings.TrimSpace(c.partial)
 	c.partial = ""
 	if c.endTimer != nil {
@@ -504,7 +539,6 @@ func (c *voiceCall) startTurn() {
 	}
 	c.v.setState(stThinking)
 	t.waiting.Store(true)
-	c.waitingCue(t)
 	// (a copy: a correction can change a line on the loop meanwhile)
 	go c.runTurn(ctx, t, append([]chatMsg(nil), trimHistory(c.history)...))
 }

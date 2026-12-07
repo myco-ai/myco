@@ -19,6 +19,8 @@ func TestMessageAfterGateAndMigration(t *testing.T) {
 	// Simulate a database from before the after column existed.
 	_, err = db.Exec(`DROP INDEX idx_messages_after`)
 	mustNoErr(t, err)
+	_, err = db.Exec(`DROP INDEX idx_messages_open_state`) // (newer than the column)
+	mustNoErr(t, err)
 	_, err = db.Exec(`ALTER TABLE messages DROP COLUMN after`)
 	mustNoErr(t, err)
 	mustNoErr(t, db.Close())

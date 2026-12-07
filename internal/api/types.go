@@ -34,12 +34,17 @@ type Delivery struct {
 type Agent struct {
 	// MachineOwnerID is present only on /v1/me when the bound machine can be read.
 	// Nil means unknown (including older Hubs), while a pointer to empty means unowned.
-	MachineOwnerID *string     `json:"machine_owner_id,omitempty"`
-	Updating       bool        `json:"updating,omitempty"`
-	ID             string      `json:"id"`
-	Resume         *ResumeInfo `json:"resume,omitempty"`
-	Name           string      `json:"name"`
-	DisplayName    string      `json:"display_name,omitempty"`
+	MachineOwnerID *string `json:"machine_owner_id,omitempty"`
+	// MachineOwnerUnconfirmed goes with MachineOwnerID: an administrator's
+	// transfer this computer has not confirmed. Absent from older Hubs.
+	MachineOwnerUnconfirmed bool `json:"machine_owner_unconfirmed,omitempty"`
+	// MachineOwner is that owner's name, for showing on the computer.
+	MachineOwner string      `json:"machine_owner,omitempty"`
+	Updating     bool        `json:"updating,omitempty"`
+	ID           string      `json:"id"`
+	Resume       *ResumeInfo `json:"resume,omitempty"`
+	Name         string      `json:"name"`
+	DisplayName  string      `json:"display_name,omitempty"`
 	// Avatar is the face people chose: "look:<parts>" (drawn by clients)
 	// or "pic:<hash>" (GET /v1/agents/{name}/avatar; the hash changes with
 	// the picture). Empty: draw the default one from the id.
@@ -482,6 +487,17 @@ type Machine struct {
 	// Owner is the member whose machine it is (name); OwnerID their id.
 	Owner   string `json:"owner,omitempty"`
 	OwnerID string `json:"owner_id,omitempty"`
+	// OwnerUnconfirmed: an administrator gave it to Owner from the hub and
+	// the computer has not confirmed it yet (myco machine owner confirm, run
+	// there). Until then Owner cannot allow more folders on it or use its
+	// other owner-only controls.
+	OwnerUnconfirmed bool `json:"owner_unconfirmed,omitempty"`
+}
+
+// MachineOwnerConfirm is the body of POST /v1/me/machine/owner/confirm: the
+// owner the person at the computer saw and accepts.
+type MachineOwnerConfirm struct {
+	OwnerID string `json:"owner_id"`
 }
 
 // MachineList is the body of GET /v1/machines.
@@ -950,6 +966,11 @@ type JoinResponse struct {
 	AllowFrom  []string `json:"allow_from"`
 	Labels     []string `json:"labels"`
 	DryRun     bool     `json:"dry_run,omitempty"`
+	// OwnerID and Owner (name) are the person the link makes the machine's
+	// owner. Joining locally records OwnerID as the owner the computer
+	// accepted. Absent from older hubs.
+	OwnerID string `json:"owner_id,omitempty"`
+	Owner   string `json:"owner,omitempty"`
 }
 
 // EnrollmentList wraps a list of enrollments.
@@ -1098,6 +1119,8 @@ type SpawnRequest struct {
 	// MaxConcurrent, with CLI ConcurrencyCLI: the new limit (0: only say
 	// what it is). Hubs older than it drop the field: nothing changes.
 	MaxConcurrent int `json:"max_concurrent,omitempty"`
+	// DirsAdd is used only by DirsCLI, sent by the computer's owner.
+	DirsAdd []string `json:"dirs_add,omitempty"`
 }
 
 // HubUpgrade is POST /v1/admin/upgrade: the hub brings its own myco to a
@@ -1176,7 +1199,25 @@ type SpawnResult struct {
 	// Concurrency answers a request with CLI ConcurrencyCLI (also as JSON
 	// in Reply, which hubs older than it pass on).
 	Concurrency *MachineConcurrency `json:"concurrency,omitempty"`
+	Dirs        *MachineDirsChange  `json:"dirs,omitempty"`
 }
+
+// MachineDirsRequest only adds existing folders. Removing or replacing the
+// scope over a machine node is deliberately unsupported.
+type MachineDirsRequest struct {
+	Add    []string `json:"add"`
+	Remove []string `json:"remove,omitempty"`
+}
+
+type MachineDirsChange struct {
+	Dirs           []string `json:"dirs"`
+	Changed        bool     `json:"changed"`
+	AlreadyAllowed []string `json:"already_allowed,omitempty"`
+	NotListed      []string `json:"not_listed,omitempty"`
+	Via            string   `json:"via,omitempty"`
+}
+
+const DirsCLI = "dirs"
 
 // ConcurrencyCLI, as a spawn request's CLI, asks the machine node how many
 // agent CLIs its runner runs at once, or sets it (MaxConcurrent). Only the
@@ -1475,8 +1516,11 @@ type OwnerRequest struct {
 
 // Whoami is GET /v1/console/me: the person behind a console token.
 type Whoami struct {
-	Member *Member `json:"member,omitempty"` // nil for the hub's admin token
-	Admin  bool    `json:"admin,omitempty"`  // the hub's admin token
+	// EffectiveMemberID is the immutable person represented by this token,
+	// including the workspace owner represented by an administrator token.
+	EffectiveMemberID string  `json:"effective_member_id,omitempty"`
+	Member            *Member `json:"member,omitempty"` // nil for the hub's admin token
+	Admin             bool    `json:"admin,omitempty"`  // the hub's admin token
 	// Device is this console token (this app on this device).
 	Device *ConsoleToken `json:"device,omitempty"`
 	// CanManage: owner or admin (manage members and every node).
@@ -1749,6 +1793,8 @@ type HiddenUpdate struct {
 // devices and never logs it. UpdatedAt is when the person changed it, by
 // the device they changed it on: the newest wins (a PUT older than what
 // the hub holds changes nothing, and the answer is what it holds).
+// Input/call recognition choices are local App settings and are never synced
+// here: selecting cloud dictation on one device cannot enable call uploads.
 type VoiceSettings struct {
 	// The model the voice thinks with: an OpenAI-compatible chat API.
 	LLMBaseURL string `json:"llm_base_url,omitempty"`

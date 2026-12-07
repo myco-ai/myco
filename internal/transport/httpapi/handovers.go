@@ -183,6 +183,14 @@ func (s *Server) handOver(w http.ResponseWriter, r *http.Request) {
 			in.CLI = orDefaultStr(old.Runtime.CLI, old.Binding.Harness)
 		}
 	}
+	// Only session CLIs belong in a handover. Machine operations have
+	// separate authorization in spawnOnMachine (or their dedicated route)
+	// and must never be forwarded with the hub's protected sender here.
+	switch strings.TrimSpace(in.CLI) {
+	case api.DirsCLI, api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, app.ForkOperationCLI, app.RetireOperationCLI:
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "a handover requires an agent CLI, not machine operation %q", in.CLI))
+		return
+	}
 	if strings.TrimSpace(in.Machine) == "" {
 		writeError(w, domain.Errf(domain.CodeInvalidArgument, "say which machine starts the new session (machine id or name)"))
 		return

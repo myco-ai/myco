@@ -67,7 +67,7 @@ One row per agent on this computer: what it is doing, which folder, which projec
 
 This tab shows **that computer's own rules**. They live on that computer, not in the workspace, so people elsewhere cannot simply change them.
 
-- **Where agents may start**: new agents can only start in these folders (and the folders inside them). Allowed folders show as small tags. When the App runs on that computer, or reaches it over SSH or WSL, you can type a folder and click **Allow**, or click × on a tag to stop allowing it; the next new agent follows the new list, with no restart. When the App cannot reach it, you get the command to run on that computer instead.
+- **Where agents may start**: new agents can only start in these folders (and the folders inside them). Allowed folders show as small tags. When the App runs on that computer, or reaches it over SSH or WSL, you can type a folder and click **Allow**, or click × on a tag to stop allowing it; the next new agent follows the new list, with no restart. Without a direct connection, the computer’s owner can still add an existing folder through its connection to the workspace. Removing a folder requires the local App or an SSH/WSL connection. When importing a session, click **Allow and add**, confirm its exact working folder, and the session joins automatically. Only that computer’s owner can allow folders; older components offer an upgrade in the App.
 - **Highest access**: the most an agent there can be given: read only, its own folder, or full. This, too, is changed on that computer.
 - **Agents run commands here**: terminals need this first. For the computer you are on, allow it right in the App. For another one, run `myco machine shell-access --allow` on it, or click "Allow" in its own myco App; this page updates by itself.
 
@@ -119,6 +119,6 @@ On a Mac that is being controlled, allow **Screen Recording** (to show the scree
 
 **A computer shows as away.** Check that it is on and online, then go to its Check and fix tab and click **Check**. A Mac that went to sleep with its lid closed also shows as away.
 
-**It is connected, but its sessions are not listed.** That session's folder may not be under "Where agents may start". Allow it in the Access tab and try again.
+**It is connected, but its sessions are not listed.** That session's folder may not be under "Where agents may start". In the import list, click **Allow and add** and confirm that exact folder; the App allows it and imports a copy at once, including over the workspace connection. Another person’s computer can only be allowed by its owner. If an upgrade is needed, use the upgrade action in the App.
 
 **A cloud server cannot connect at all.** Your workspace is most likely only on your local network. [Open it to the internet](#help/public) first.

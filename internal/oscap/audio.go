@@ -73,15 +73,9 @@ func CapturePCM(ctx context.Context, source string, emit func([]byte)) (func(), 
 	if b == nil {
 		return nil, unsupported("audio.record")
 	}
-	r := resampler{to: RecordRate}
+	r := PCM16Converter{}
 	return b.Capture(ctx, source, func(samples []float32, rate int) {
-		samples = r.push(samples, rate)
-		pcm := make([]byte, len(samples)*2)
-		for i, sample := range samples {
-			v := math.Max(-1, math.Min(1, float64(sample)))
-			binary.LittleEndian.PutUint16(pcm[2*i:], uint16(int16(v*32767)))
-		}
-		if len(pcm) != 0 {
+		if pcm := r.Convert(samples, rate); len(pcm) != 0 {
 			emit(pcm)
 		}
 	})
@@ -541,4 +535,20 @@ func readWAV(path string) (rate, channels int, dataOff, dataLen int64, err error
 		}
 		off += 8 + size + size%2
 	}
+}
+
+// PCM16Converter resamples a serial stream of mono floats to 16 kHz signed
+// little-endian PCM, without opening a microphone or saving audio. One instance
+// belongs to one capture; callers serialize Convert calls.
+type PCM16Converter struct{ r resampler }
+
+func (c *PCM16Converter) Convert(samples []float32, rate int) []byte {
+	c.r.to = RecordRate
+	samples = c.r.push(samples, rate)
+	pcm := make([]byte, len(samples)*2)
+	for i, sample := range samples {
+		v := math.Max(-1, math.Min(1, float64(sample)))
+		binary.LittleEndian.PutUint16(pcm[2*i:], uint16(int16(v*32767)))
+	}
+	return pcm
 }

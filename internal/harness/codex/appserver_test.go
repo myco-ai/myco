@@ -130,6 +130,9 @@ func fakeAppServer() {
 				policy["set"] = map[string]string{"MYCO_MESSAGE_ID": "user-policy"}
 			}
 			config := map[string]any{"shell_environment_policy": policy}
+			if os.Getenv("TEST_CODEX_MANAGED_ASIDE") == "1" {
+				config["mcp_servers"] = map[string]any{"managed": map[string]any{"command": "never"}}
+			}
 			if summary := os.Getenv("TEST_CODEX_SUMMARY"); summary != "" {
 				config["model_reasoning_summary"] = summary
 			}

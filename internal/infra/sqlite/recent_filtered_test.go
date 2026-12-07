@@ -179,7 +179,7 @@ func TestFilteredRecentPlansStayCovering(t *testing.T) {
 		if strings.Count(strings.Join(plan, "\n"), "CORRELATED") > 1 {
 			t.Fatalf("membership check repeated for each message: %v", plan)
 		}
-		if !strings.Contains(strings.Join(plan, "\n"), "COVERING INDEX idx_messages_recent") {
+		if !strings.Contains(strings.Join(plan, "\n"), "COVERING INDEX idx_messages_recent") && !strings.Contains(strings.Join(plan, "\n"), "COVERING INDEX idx_messages_from_recent") {
 			t.Fatalf("missing covering recent index: %v", plan)
 		}
 	}

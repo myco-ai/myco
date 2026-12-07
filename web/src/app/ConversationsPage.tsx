@@ -11,7 +11,7 @@ import type { Project } from "@/api";
 import type { ProjectRef } from "@/app/ProjectPage";
 import { ErrorText } from "@/app/dialogs";
 import type { AgentRow } from "@/app/types";
-import { heldTaskLabel, groupsOf, isMe, possiblyStuck, tagsOf, nodeName } from "@/app/nodes";
+import { heldTaskLabel, groupsOf, inboxOf, isMe, leftOpen, possiblyStuck, tagsOf, nodeName } from "@/app/nodes";
 import { parseExecResult } from "@/app/Markdown";
 import { cn, timeAgo } from "@/lib/utils";
 import { summarize } from "@/app/summary";
@@ -88,7 +88,8 @@ function fromConversation(c: Conversation): RecentItem {
 }
 
 // Shown as a dot on the row's icon (none when done); the label is its tooltip.
-function stateTag(s: RecentItem["state"], stuck = false): { label: string } {
+function stateTag(s: RecentItem["state"], stuck = false, left = false): { label: string } {
+  if (left) return { label: L("可能做完了，没关", "Probably done, not closed") };
   if (stuck) return { label: L("可能卡住", "May be stuck") };
   switch (s) {
     case "queued": return { label: L("排队中", "Queued") };
@@ -429,8 +430,15 @@ export function ConversationsPage({ hubs, hub, rows, now, onOpen, onNew, onInspe
     if (!task) return false;
     const node = rows.find((x) => x.hub.id === r.hubId && x.st.agent.name === task.to);
     return possiblyStuck(task, node
-      ? { agent: node.st.agent, receiving: node.st.receiving, offline: node.st.state === "offline", seenAt: node.hub.seen_at }
+      ? { agent: node.st.agent, receiving: node.st.receiving, offline: node.st.state === "offline", seenAt: node.hub.seen_at, ...inboxOf(node.st) }
       : undefined, now);
+  };
+  // Its session went back to waiting for messages without closing it.
+  const leftOpenOf = (r: ConversationRow): boolean => {
+    const task = r.item.open || (r.item.state === "working" ? r.item.task : undefined);
+    if (!task) return false;
+    const node = rows.find((x) => x.hub.id === r.hubId && x.st.agent.name === task.to);
+    return !!node && node.st.state !== "offline" && leftOpen(task, { ...inboxOf(node.st), seenAt: node.hub.seen_at }, now);
   };
   const matching = items.filter((r) => matchesState(r.item, filters.state, stuckOf(r)) && onSide(r));
   const firstLoad = loading && items.length === 0;
@@ -601,7 +609,7 @@ export function ConversationsPage({ hubs, hub, rows, now, onOpen, onNew, onInspe
             const displayState = task?.status === "held" ? "held" : it.state;
             const tag = displayState === "held" && task
               ? { label: heldTaskLabel(task, task.from.replace(/^@console:/, "")) }
-              : stateTag(displayState, stuck);
+              : stateTag(displayState, stuck, leftOpenOf(row));
             const shell = shellRow(row);
             const Icon = shell ? IconPrompt : it.participants.some((p) => p.startsWith(CONSOLE)) ? IconChat : IconExchange;
             const key = rowKey(row);

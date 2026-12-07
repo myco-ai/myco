@@ -15,13 +15,15 @@ import (
 // AsideService deliberately has no repository, message service, audit or logger.
 // Questions and answers live only until the private owner's HTTP call returns.
 type AsideService struct {
-	agents  *AgentService
-	members *MemberService
-	mu      sync.Mutex
-	pending map[string]*asidePending
-	calls   map[string]*asideBudget
-	changed chan struct{}
-	timeout time.Duration
+	agents    *AgentService
+	members   *MemberService
+	mu        sync.Mutex
+	pending   map[string]*asidePending
+	calls     map[string]*asideBudget
+	rates     map[string][]time.Time
+	budgetNow func() time.Time
+	changed   chan struct{}
+	timeout   time.Duration
 }
 type asidePending struct {
 	item                   api.Aside
@@ -30,13 +32,14 @@ type asidePending struct {
 	answer                 chan api.AsideAnswer
 }
 type asideBudget struct {
-	count int
-	busy  bool
-	at    time.Time
+	owner, agent string
+	count        int
+	busy         bool
+	at           time.Time
 }
 
 func NewAsideService(agents *AgentService, members *MemberService) *AsideService {
-	return &AsideService{agents: agents, members: members, pending: map[string]*asidePending{}, calls: map[string]*asideBudget{}, changed: make(chan struct{}), timeout: 60 * time.Second}
+	return &AsideService{agents: agents, members: members, pending: map[string]*asidePending{}, calls: map[string]*asideBudget{}, rates: map[string][]time.Time{}, budgetNow: time.Now, changed: make(chan struct{}), timeout: 52 * time.Second}
 }
 func (s *AsideService) notify() { close(s.changed); s.changed = make(chan struct{}) }
 func (s *AsideService) Ask(ctx context.Context, actor Actor, name string, in api.AsideRequest) (api.AsideAnswer, error) {
@@ -68,28 +71,66 @@ func (s *AsideService) Ask(ctx context.Context, actor Actor, name string, in api
 	if !a.IsOnline(s.agents.Now(), s.agents.OnlineWindow()) || a.Runtime.Away != "" || a.Runtime.RunnerInstance == "" || !slices.Contains(a.Runtime.FeatureList(), "aside") {
 		return api.AsideAnswer{Error: "unavailable"}, nil
 	}
-	now := time.Now()
+	now := s.budgetNow()
 	key := owner + ":" + in.CallID
 	s.mu.Lock()
+	ownerCalls, agentCalls, ownerPending, agentPending := 0, 0, 0, 0
 	for k, b := range s.calls {
-		if !b.busy && now.Sub(b.at) > 24*time.Hour {
+		if !b.busy && now.Sub(b.at) > time.Hour {
 			delete(s.calls, k)
+			continue
+		}
+		if b.owner == owner {
+			ownerCalls++
+		}
+		if b.agent == a.ID {
+			agentCalls++
+		}
+	}
+	for _, p := range s.pending {
+		if p.owner == owner {
+			ownerPending++
+		}
+		if p.agentID == a.ID {
+			agentPending++
+		}
+	}
+	for id, times := range s.rates {
+		kept := times[:0]
+		for _, at := range times {
+			if now.Sub(at) < time.Minute {
+				kept = append(kept, at)
+			}
+		}
+		if len(kept) == 0 {
+			delete(s.rates, id)
+		} else {
+			s.rates[id] = kept
 		}
 	}
 	b := s.calls[key]
+	if len(s.rates[owner]) >= 12 || ownerPending >= 2 || agentPending >= 1 {
+		s.mu.Unlock()
+		return empty, domain.Errf(domain.CodeRateLimited, "consultation rate or pending limit reached for this owner or agent")
+	}
 	if b == nil {
-		if len(s.calls) >= 4096 {
+		if ownerCalls >= 32 || agentCalls >= 16 || len(s.calls) >= 4096 {
 			s.mu.Unlock()
-			return empty, domain.Errf(domain.CodeRateLimited, "too many active voice calls")
+			return empty, domain.Errf(domain.CodeRateLimited, "consultation call limit reached for this owner or agent")
 		}
-		b = &asideBudget{}
+		b = &asideBudget{owner: owner, agent: a.ID}
 		s.calls[key] = b
 	}
-	if b.busy || b.count >= 10 || len(s.pending) >= 64 {
+	if b.agent != a.ID {
+		s.mu.Unlock()
+		return empty, domain.Errf(domain.CodeInvalidArgument, "a voice call is bound to one agent")
+	}
+	if b.busy || b.count >= 10 {
 		s.mu.Unlock()
 		return empty, domain.Errf(domain.CodeRateLimited, "one aside at a time and at most ten per call")
 	}
-	p := &asidePending{item: api.Aside{ID: "aside_" + rand.Text(), Claim: rand.Text(), Question: in.Question, ThreadID: in.ThreadID, Deadline: now.Add(s.timeout)}, agentID: a.ID, owner: owner, runner: a.Runtime.RunnerInstance, answer: make(chan api.AsideAnswer, 1)}
+	s.rates[owner] = append(s.rates[owner], now)
+	p := &asidePending{item: api.Aside{ID: "aside_" + rand.Text(), Claim: rand.Text(), Question: in.Question, ThreadID: in.ThreadID, Deadline: time.Now().Add(s.timeout)}, agentID: a.ID, owner: owner, runner: a.Runtime.RunnerInstance, answer: make(chan api.AsideAnswer, 1)}
 	b.busy = true
 	b.count++
 	b.at = now
@@ -100,7 +141,7 @@ func (s *AsideService) Ask(ctx context.Context, actor Actor, name string, in api
 		s.mu.Lock()
 		delete(s.pending, p.item.ID)
 		b.busy = false
-		b.at = time.Now()
+		b.at = s.budgetNow()
 		s.notify()
 		s.mu.Unlock()
 	}()

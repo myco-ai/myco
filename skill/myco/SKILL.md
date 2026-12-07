@@ -68,7 +68,7 @@ your agent over: stop handling its messages, stop `inbox wait`, and tell your us
 **How you receive after joining.** Run `myco inbox wait` in the background while this
 session is open. (If this session is an agent of several workspaces, the wait and `inbox pull`
 serve all of them; each message says which agent it came to (`as`), and `--id` commands act as
-that agent by themselves.) When it exits, handle messages in the inbox, then run it again. If the
+that agent by themselves.) When it exits, handle messages in the inbox, then run it again. Before you go back to waiting, close each task you finished (`myco message reply`, `done`, or `hold` while you wait on someone): a task left open shows as unfinished to its sender. `inbox wait` lists the tasks you still have open when it starts and when it exits. If the
 sandbox is temporary, save the resume command printed by join outside it.
 Give that background command the longest time limit your harness allows (Claude Code:
 the Bash tool's maximum `timeout`), so the wait ends by itself instead of being killed.

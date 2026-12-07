@@ -542,6 +542,11 @@ esac
 func TestAgentSpawnEndToEnd(t *testing.T) {
 	testutil.NeedsPOSIXShell(t) // fakePi
 	home := isolatedHome(t)
+	realHome, homeErr := filepath.EvalSymlinks(home)
+	if homeErr != nil {
+		t.Fatal(homeErr)
+	}
+	home = realHome
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "pi"), []byte(fakePi), 0o755); err != nil {
 		t.Fatal(err)
@@ -722,6 +727,64 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if info, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.InfoCLI}, 20*time.Second); err != nil || info.Info.Concurrency == nil || info.Info.Concurrency.Limit != 7 {
 		t.Fatalf("info after: %v %+v", err, info)
 	}
+
+	rootIdentity, identityErr := h.admin().Whoami(c)
+	if identityErr != nil || rootIdentity.EffectiveMemberID == "" {
+		t.Fatalf("admin token has no immutable owner identity: %v %+v", identityErr, rootIdentity)
+	}
+	opsIdentity, identityErr := h.client(opsPair.Token).Whoami(c)
+	if identityErr != nil || opsIdentity.Member == nil || opsIdentity.EffectiveMemberID != opsIdentity.Member.ID || opsIdentity.EffectiveMemberID == rootIdentity.EffectiveMemberID {
+		t.Fatalf("member identity: %v %+v", identityErr, opsIdentity)
+	}
+	// The owner may add an existing folder over the machine connection,
+	// without SSH or a restart. Other admins and agents cannot expand it.
+	extra, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDirsError := func(what string, err error, status int, code string) {
+		t.Helper()
+		if e, ok := client.AsError(err); !ok || e.Status != status || e.Code != code {
+			t.Fatalf("%s: want %d %s, got %v", what, status, code, err)
+		}
+	}
+	_, err = h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
+	wantDirsError("non-owner admin allows folders", err, 403, "permission_denied")
+	if e, _ := client.AsError(err); !strings.Contains(e.Message, "only the owner of this computer") {
+		t.Fatalf("non-owner did not reach owner check: %v", err)
+	}
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{extra}}, 20*time.Second)
+	wantDirsError("non-owner admin bypasses dedicated route", err, 403, "permission_denied")
+	if e, _ := client.AsError(err); !strings.Contains(e.Message, "only the owner of this computer") {
+		t.Fatalf("spawn did not reach owner check: %v", err)
+	}
+	// Agent tokens are rejected by the console middleware, before ownership
+	// is checked. The administrator cases above exercise isMachineOwner.
+	_, err = h.client(leadCfg.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
+	wantDirsError("agent uses console route", err, 403, "permission_denied")
+	if e, _ := client.AsError(err); !strings.Contains(e.Message, "admin token required") {
+		t.Fatalf("agent was not rejected by console authentication: %v", err)
+	}
+	for _, operation := range []string{api.DirsCLI, " dirs ", api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, app.ForkOperationCLI, app.RetireOperationCLI} {
+		_, err = h.client(opsPair.Token).HandOver(c, "box-rev", api.HandoverRequest{Machine: "box", CLI: operation, Dir: extra}, 20*time.Second, false)
+		wantDirsError("handover forwards "+operation, err, 400, "invalid_argument")
+	}
+	if hs, err := h.admin().Handovers(c, "box-rev"); err != nil || len(hs) != 0 {
+		t.Fatalf("rejected machine operation created a handover: %+v %v", hs, err)
+	}
+	_, err = h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}, Remove: []string{"~"}}, 20*time.Second)
+	wantDirsError("remote removal", err, 400, "invalid_argument")
+	for _, dir := range []string{filepath.Join(extra, "missing"), "/.", "/tmp/..", "~/..", "..", `C:\.`} {
+		_, err = h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{dir}}, 20*time.Second)
+		wantDirsError("unsafe or missing folder "+dir, err, 409, "invalid_state")
+	}
+	dirs, err := h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
+	if err != nil || dirs.Dirs == nil || len(dirs.Dirs.Dirs) != 2 || !dirs.Dirs.Changed {
+		t.Fatalf("allow folder: %v %+v", err, dirs)
+	}
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: "pi", Dir: extra, Name: "allowed-folder"}, 20*time.Second); err != nil || res.Workdir != extra {
+		t.Fatalf("new policy not live: %v %+v", err, res)
+	}
 	// Once the computer is ops's, ops changes it from the App (its console
 	// asks the machine node through the hub), and the hub's owner no longer.
 	if opsPair.Member == nil {
@@ -737,8 +800,79 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if code, _, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 99}); code != 400 {
 		t.Fatalf("app out of range: %d %s", code, raw)
 	}
+	// An administrator's transfer alone gives ops none of the owner-only
+	// controls: allowing more folders would let them start agents in
+	// someone else's folders without that person agreeing.
+	if ms, err := h.admin().Machines(c); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, m := range ms {
+			if m.ID == boxID && (!m.OwnerUnconfirmed || m.OwnerID != opsPair.Member.ID) {
+				t.Fatalf("transferred machine not shown unconfirmed: %+v", m)
+			}
+		}
+	}
+	notConfirmed := func(what string, err error) {
+		t.Helper()
+		if e, ok := client.AsError(err); !ok || e.Code != "permission_denied" || !strings.Contains(e.Message, "has not confirmed you") {
+			t.Fatalf("%s before the computer confirmed: %v", what, err)
+		}
+	}
+	other, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{other}}, 20*time.Second)
+	notConfirmed("new owner allows folders", err)
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.DirsCLI, DirsAdd: []string{other}}, 20*time.Second)
+	notConfirmed("new owner allows folders through spawn", err)
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.ConcurrencyCLI, MaxConcurrent: 3}, 20*time.Second)
+	notConfirmed("new owner changes concurrency", err)
+	if code, _, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 12}); code == 200 {
+		t.Fatalf("app changed it before the computer confirmed: %s", raw)
+	}
+	// Only the computer can confirm: not the new owner, not an agent.
+	if err := h.client(leadCfg.Token).ConfirmMachineOwner(c, opsPair.Member.ID); err == nil {
+		t.Fatal("an agent that is not the machine node confirmed the owner")
+	}
+	if code, _, errOut := box.run(c, "machine", "owner", "confirm", "--owner", "somebody-else"); code == 0 || !strings.Contains(errOut, "no hub names") {
+		t.Fatalf("confirming someone the hub does not name: %d %s", code, errOut)
+	}
+	if out := box.must(c, "machine", "owner", "show"); !strings.Contains(out, opsPair.Member.ID) || !strings.Contains(out, `"owner_unconfirmed": true`) {
+		t.Fatalf("owner show: %s", out)
+	}
+	if code, _, errOut := box.run(c, "machine", "owner", "confirm", "--owner", "ops"); code == 0 || !strings.Contains(errOut, "no hub names") {
+		t.Fatalf("confirming by a name an administrator can change: %d %s", code, errOut)
+	}
+	boxDefault := filepath.Join(home, ".myco", "config.yaml")
+	box.must(c, "machine", "owner", "confirm", "--owner", opsPair.Member.ID)
+	if a, ok, err := config.LoadAcceptedOwner(boxDefault, h.url); err != nil || !ok || a.OwnerID != opsPair.Member.ID {
+		t.Fatalf("the computer did not remember the owner it accepted: %v %+v", err, a)
+	}
+	// Confirmed: ops widens the computer for real now.
+	if d, err := h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{other}}, 20*time.Second); err != nil || d.Dirs == nil || !d.Dirs.Changed {
+		t.Fatalf("confirmed owner allows a folder: %v %+v", err, d)
+	}
+	// The computer holds its own record: while it accepts someone else
+	// than the hub names (here, written by hand), it refuses even though the
+	// hub lets the request through, and says what to run.
+	if err := config.SetAcceptedOwner(boxDefault, h.url, "mem_someone_else", "confirm"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{t.TempDir()}}, 20*time.Second)
+	if e, ok := client.AsError(err); !ok || e.Code != "permission_denied" || !strings.Contains(e.Message, "myco machine owner confirm --owner "+opsPair.Member.ID) {
+		t.Fatalf("the computer took a change for an owner it did not accept: %v", err)
+	}
+	if err := config.SetAcceptedOwner(boxDefault, h.url, opsPair.Member.ID, "confirm"); err != nil {
+		t.Fatal(err)
+	}
 	if code, m, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 12}); code != 200 || m["limit"] != float64(12) || m["source"] != "setting" {
 		t.Fatalf("app sets it: %d %s", code, raw)
+	}
+	_, err = h.admin().AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second)
+	wantDirsError("former owner after transfer", err, 403, "permission_denied")
+	if d, err := h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{extra}}, 20*time.Second); err != nil || d.Dirs == nil || d.Dirs.Changed {
+		t.Fatalf("new owner repeat allow: %v %+v", err, d)
 	}
 	_, err = h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.ConcurrencyCLI, MaxConcurrent: 3}, 20*time.Second)
 	if e, ok := client.AsError(err); !ok || e.Code != "permission_denied" {
@@ -1424,6 +1558,41 @@ func TestInboxPullNamesTasksLeftOpen(t *testing.T) {
 	}
 	if len(pulled.Open) != 0 {
 		t.Fatalf("still open after the reply: %+v", pulled.Open)
+	}
+}
+
+// Waiting for messages is what a session does when it thinks it is done:
+// a task it acked and never closed is named with what the wait returns,
+// and on a timeout, so it gets closed instead of looking stuck.
+func TestInboxWaitNamesTasksLeftOpen(t *testing.T) {
+	home := isolatedHome(t)
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	alice := newCLI(t, h, filepath.Join(home, "alice.yaml"))
+	bob := newCLI(t, h, filepath.Join(home, "bob.yaml"))
+	alice.must(c, "agent", "register", "--name", "alice")
+	bob.must(c, "agent", "register", "--name", "bob")
+	var sent api.SendResponse
+	if err := json.Unmarshal([]byte(alice.must(c, "message", "send", "--to", "bob", "--body", "first job")), &sent); err != nil {
+		t.Fatal(err)
+	}
+	bob.must(c, "inbox", "pull")
+	bob.must(c, "message", "ack", "--id", sent.Message.ID)
+	if code, _, e := bob.run(c, "inbox", "wait", "--timeout", "1s"); code == 0 || !strings.Contains(e, sent.Message.ID) {
+		t.Fatalf("a timed-out wait should name the task left open: %d %s", code, e)
+	}
+	alice.must(c, "message", "send", "--to", "bob", "--body", "second job")
+	var waited struct {
+		Open []struct {
+			ID string `json:"id"`
+		} `json:"open"`
+		Hint string `json:"hint"`
+	}
+	if err := json.Unmarshal([]byte(bob.must(c, "inbox", "wait", "--timeout", "5s")), &waited); err != nil {
+		t.Fatal(err)
+	}
+	if len(waited.Open) != 1 || waited.Open[0].ID != sent.Message.ID || !strings.Contains(waited.Hint, sent.Message.ID) {
+		t.Fatalf("wait: %+v", waited)
 	}
 }
 

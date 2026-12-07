@@ -32,34 +32,17 @@ func loopSync(c *voiceCall, f func()) {
 	<-done
 }
 
-func TestVoiceCuesWaitForSilenceAndStopOnActivity(t *testing.T) {
+// No filler of its own: nothing in the person's pause, and no "let me
+// check" while the reply is still coming when nothing is being looked up.
+func TestVoiceSaysNoFillerInPausesOrWhileThinking(t *testing.T) {
 	_, c, a := newTestCall(t, &scriptModel{}, &fakeHub{}, func(d *voiceDeps) { d.backchannels = true; d.endOfSpeech = 2 * time.Second })
 	waitFor(t, "warm cues", func() bool { return cueReady(c) })
 	c.SpeechActivity(true)
 	c.Heard("我想先说清楚需求", false)
-	time.Sleep(500 * time.Millisecond)
-	if audioCount(a) != 0 {
-		t.Fatal("a cue talked over active speech")
-	}
-	at := time.Now()
 	c.SpeechActivity(false)
-	waitFor(t, "quiet acknowledgement", func() bool { return audioCount(a) > 0 })
-	t.Logf("warm acknowledgement enqueue after detected silence: %s", time.Since(at))
-	if time.Since(at) > time.Second {
-		t.Fatal("warm cue missed the first-audio budget")
-	}
-	n := audioCount(a)
-	c.SpeechActivity(true)
-	loopSync(c, func() {
-		if c.cuePlaying || c.speaking {
-			t.Error("activity did not immediately stop the cue")
-		}
-	})
-	c.Played()
-	c.SpeechActivity(false)
-	time.Sleep(500 * time.Millisecond)
-	if audioCount(a) != n {
-		t.Fatal("cue cooldown did not prevent repetition")
+	time.Sleep(1200 * time.Millisecond)
+	if n := audioCount(a); n != 0 {
+		t.Fatalf("a filler played in the pause (%d chunks)", n)
 	}
 }
 
@@ -80,7 +63,8 @@ func TestVoiceBargeInRejectsLateProviderAudio(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("sentence was not streamed to TTS")
 	}
-	waitFor(t, "thinking cue", func() bool { return audioCount(a) > 0 })
+	turnOn := false
+	waitFor(t, "reply turn", func() bool { loopSync(c, func() { turnOn = c.turn != nil }); return turnOn })
 	c.SpeechActivity(true)
 	loopSync(c, func() {
 		if c.turn != nil {
@@ -251,4 +235,40 @@ func TestVoiceRejectsIncompleteToolStreams(t *testing.T) {
 			t.Fatal("accepted incomplete stream or leaked provider error", err)
 		}
 	}
+}
+
+// playingSpeech plays its first sound at once, then keeps talking until cut off.
+type playingSpeech struct{}
+
+func (playingSpeech) Speak(ctx context.Context, text string, play func([]byte, int)) error {
+	play([]byte{3, 0}, 24000)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// While the reply is heard, a sound on the microphone alone (a cough, a key,
+// the reply's own voice not fully cancelled) does not cut it off mid-word;
+// the person's words do.
+func TestVoiceSoundAloneDoesNotCutOffAReplyBeingHeard(t *testing.T) {
+	_, c, _ := newTestCall(t, &scriptModel{replies: []chatMsg{{Role: "assistant", Content: "这是一个比较长的回答。"}}}, &fakeHub{}, func(d *voiceDeps) { d.tts = playingSpeech{} })
+	c.Heard("现在情况如何", true)
+	waitFor(t, "reply playing", func() bool {
+		on := false
+		loopSync(c, func() { on = c.turn != nil && c.speaking })
+		return on
+	})
+	c.SpeechActivity(true)
+	c.SpeechActivity(false)
+	loopSync(c, func() {
+		if c.turn == nil || !c.speaking {
+			t.Error("a sound alone cut off the reply")
+		}
+	})
+	c.SpeechActivity(true)
+	c.Heard("等一下先别说", false)
+	loopSync(c, func() {
+		if c.turn != nil || c.speaking {
+			t.Error("the person's words did not cut in")
+		}
+	})
 }

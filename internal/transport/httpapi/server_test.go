@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,7 +28,11 @@ type hub struct {
 
 func newHub(t *testing.T, policy app.MessagePolicy) *hub {
 	t.Helper()
-	h, err := hubserver.Build(hubserver.Options{DBPath: ":memory:", AdminToken: adminToken, Policy: policy, OfficialDir: testutil.OfficialDir(t),
+	return newHubWithClock(t, policy, nil)
+}
+func newHubWithClock(t *testing.T, policy app.MessagePolicy, clock app.Clock) *hub {
+	t.Helper()
+	h, err := hubserver.Build(hubserver.Options{DBPath: ":memory:", AdminToken: adminToken, Policy: policy, Clock: clock, OfficialDir: testutil.OfficialDir(t),
 		OnlineWindow: time.Minute, FilesDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
@@ -441,8 +446,16 @@ func TestLongPollPullReturnsWhenMessageArrives(t *testing.T) {
 	}
 }
 
+type leaseTestClock struct{ nanos atomic.Int64 }
+
+func (c *leaseTestClock) Now() time.Time          { return time.Unix(0, c.nanos.Load()).UTC() }
+func (c *leaseTestClock) advance(d time.Duration) { c.nanos.Add(int64(d)) }
 func TestPullTypesAndLeaseRedelivery(t *testing.T) {
-	h := newHub(t, shortPolicy())
+	// HTTP/SQLite scheduling must not expire the first note before the task
+	// pull. Only the explicit clock advances below consume the 100ms lease.
+	clock := &leaseTestClock{}
+	clock.nanos.Store(time.Now().UTC().UnixNano())
+	h := newHubWithClock(t, shortPolicy(), clock)
 	alice := h.register("alice", nil)
 	bob := h.register("bob", nil)
 	task := h.send(alice, "bob", "task")
@@ -457,7 +470,7 @@ func TestPullTypesAndLeaseRedelivery(t *testing.T) {
 		t.Fatalf("task pull: %s", r.raw)
 	}
 	// Not acked: after the (100ms) lease the task is redelivered.
-	time.Sleep(150 * time.Millisecond)
+	clock.advance(150 * time.Millisecond)
 	r = h.do("POST", "/v1/inbox/pull", bob, nil).want(t, 200)
 	ms := messages(t, r)
 	if len(ms) == 0 {
@@ -477,7 +490,7 @@ func TestPullTypesAndLeaseRedelivery(t *testing.T) {
 	}
 	// Acked: never again.
 	h.do("POST", "/v1/messages/"+task+"/ack", bob, nil).want(t, 200)
-	time.Sleep(150 * time.Millisecond)
+	clock.advance(150 * time.Millisecond)
 	r = h.do("POST", "/v1/inbox/pull", bob, nil).want(t, 200)
 	for _, m := range messages(t, r) {
 		if m["id"] == task {
@@ -893,3 +906,50 @@ func TestAskCountsAndAnswers(t *testing.T) {
 		t.Fatalf("a later steer answers nothing: %s", r.raw)
 	}
 }
+
+// The App asks the overview for previews of open messages: it shows two
+// lines of each, and whole bodies made every refresh carry megabytes.
+// Without the parameter (the CLI, older Apps) bodies stay whole, and an
+// encrypted body is never cut (a part of it cannot be opened).
+func TestOverviewCurrentPreview(t *testing.T) {
+	h := newHub(t, app.DefaultMessagePolicy())
+	alice := h.register("alice", nil)
+	h.register("bob", nil)
+	long := strings.Repeat("é", previewRunes+100)
+	sealed := domain.SealedPrefix + strings.Repeat("x", previewRunes+100)
+	h.do("POST", "/v1/messages", alice, map[string]any{"to": "bob", "body": long}).want(t, 201)
+	h.do("POST", "/v1/messages", alice, map[string]any{"to": "bob", "body": sealed}).want(t, 201)
+	bodies := func(path string) []string {
+		r := h.do("GET", path, adminToken, nil).want(t, 200)
+		var out []string
+		for _, a := range r.body["agents"].([]any) {
+			if str(a, "agent", "name") != "bob" {
+				continue
+			}
+			for _, m := range a.(map[string]any)["current"].([]any) {
+				out = append(out, str(m, "body"))
+			}
+		}
+		if len(out) != 2 {
+			t.Fatalf("%s: bob's current: %s", path, r.raw)
+		}
+		return out
+	}
+	for _, b := range bodies("/v1/overview") {
+		if b != long && b != sealed {
+			t.Fatalf("whole body changed: %q", b[:20])
+		}
+	}
+	for _, b := range bodies("/v1/overview?current=preview") {
+		switch {
+		case strings.HasPrefix(b, domain.SealedPrefix):
+			if b != sealed {
+				t.Fatal("sealed body cut")
+			}
+		case b != strings.Repeat("é", previewRunes)+"…":
+			t.Fatalf("preview: %d runes %q…", len([]rune(b)), b[:10])
+		}
+	}
+}
+
+const previewRunes = 500 // (the hub's preview length)

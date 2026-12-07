@@ -142,7 +142,8 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
   projects?: Project[];
   rows: AgentRow[];
   onClose: () => void;
-  onAdded: () => void;
+  /** someone came in (the newest): the App opens its chat on close */
+  onAdded: (agent: string) => void;
 }) {
   const hubId = hub?.id || "";
   const [where, setWhere] = useState<Where>("here");
@@ -261,7 +262,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
       const name = r.st.agent.name;
       void addToProject(hubId, project, rows, name).catch(() => undefined).finally(() => {
         setJoined((j) => (j.includes(name) ? j : [...j, name]));
-        onAdded();
+        onAdded(name);
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,7 +284,7 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
     adding.current.add(agent);
     await addToProject(hubId, project, rows, agent).catch(() => undefined);
     setJoined((j) => (j.includes(agent) ? j : [...j, agent]));
-    onAdded();
+    onAdded(agent);
   };
 
   const joinLocal = async (s: LocalSession) => {
@@ -453,9 +454,13 @@ export function AddAgentDialog({ open, hub, project, projects = [], rows, start,
         </div>
       )}
 
-      {where.startsWith("m:") && how === "existing" && picked && (
-        <RemoteSessions hubId={hubId} machine={picked} state={pickedInfo} joining={joining} joinError={joinError}
-          onJoin={(s) => void joinRemote(picked, s)} onRetry={() => loadInfo(picked)} />
+      {where.startsWith("m:") && how === "existing" && picked && ov && (
+        <RemoteSessions hubId={hubId} hub={ov} machine={picked} state={pickedInfo} joining={joining} joinError={joinError}
+          onAllowed={(dirs) => setInfos((s) => {
+            const current = s[picked.id]?.info;
+            return current ? { ...s, [picked.id]: { info: { ...current, dirs } } } : s;
+          })}
+          onJoin={(s) => joinRemote(picked, s)} onRetry={() => loadInfo(picked)} />
       )}
 
       {onComputer && how === "new" && (
@@ -549,10 +554,10 @@ function SessionRow({ cli, title, workdir, at, action, taken, sub, subTitle, ind
     <div className={cn("add-local-row", taken && "is-taken", index !== undefined && "add-row-in")}
       style={index !== undefined ? { animationDelay: `${Math.min(index, 12) * 35}ms` } : undefined}>
       <span className="add-local-icon"><Icon /></span>
-      <span className="add-local-main">
+      <div className="add-local-main">
         <span className="add-local-name">{title || folderOf(workdir)}</span>
         <span className="add-local-sub" title={subTitle || workdir}>{sub || `${cli === "codex" ? "Codex" : "Claude Code"} · ${folderOf(workdir)}${at ? ` · ${timeAgo(at)}` : ""}`}</span>
-      </span>
+      </div>
       {action}
     </div>
   );
@@ -571,13 +576,15 @@ function ByProgram({ count, open, children }: { count: number; open: boolean; ch
 }
 
 /** The sessions on another computer: a copy of one joins (it starts there). */
-function RemoteSessions({ hubId, machine, state, joining, joinError, onJoin, onRetry }: {
+function RemoteSessions({ hubId, hub, machine, state, joining, joinError, onAllowed, onJoin, onRetry }: {
   hubId: string;
+  hub: AgentRow["hub"];
   machine: Machine;
   state?: InfoState;
   joining: string;
   joinError: unknown;
-  onJoin: (s: MachineSession) => void;
+  onAllowed: (dirs: string[]) => void;
+  onJoin: (s: MachineSession) => void | Promise<void>;
   onRetry: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -615,11 +622,12 @@ function RemoteSessions({ hubId, machine, state, joining, joinError, onJoin, onR
               const ok = insideDirs(s.workdir, info);
               return (
                 <SessionRow key={`${s.cli}:${s.session_id}`} index={i} cli={s.cli} title={s.title} workdir={s.workdir} at={s.last_active}
-                  sub={ok ? undefined : L(E`${folderOf(s.workdir)} 不在那台电脑允许的文件夹里`, E`${folderOf(s.workdir)} is outside the folders that computer allows`)}
-                  action={<button type="button" className="app-btn app-btn-small" disabled={!!joining || !ok} onClick={() => onJoin(s)}
-                    title={ok ? undefined : L(E`允许的文件夹：${info.dirs.join("、")}`, E`Allowed: ${info.dirs.join(", ")}`)}>
+                  sub={ok ? undefined : L(E`${tildeOf(s.workdir, info.home)} · 不在允许的文件夹里`, E`${tildeOf(s.workdir, info.home)} · Folder not allowed`)}
+                  subTitle={ok ? undefined : `${s.workdir}\n${L(E`允许的文件夹：${info.dirs.join("、")}`, E`Allowed: ${info.dirs.join(", ")}`)}`}
+                  action={ok ? <button type="button" className="app-btn app-btn-small" disabled={!!joining} onClick={() => onJoin(s)}>
                     {joining === s.session_id ? L("正在加入…", "Joining…") : L("加入", "Add")}
-                  </button>} />
+                  </button> : <AllowFolder hubId={hubId} hub={hub} machine={machine} dir={s.workdir} disabled={!!joining}
+                    buttonLabel={L("允许并加入", "Allow and add")} onAllowed={async dirs => { onAllowed(dirs); await onJoin(s); }} />} />
               );
               };
               const mine = free.filter((s) => !s.auto);

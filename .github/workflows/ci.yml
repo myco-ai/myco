@@ -106,6 +106,7 @@ jobs:
       RACE_SOURCE: ${{ inputs.source_sha || github.sha }}
       RACE_TOOLS: ${{ github.workflow_sha }}
       RACE_RUN: ${{ github.run_id }}
+      ASIDE_GUARD_REQUIRED: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -130,6 +131,14 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
+      - name: Install and verify private consultation sandbox
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap
+          if ! bwrap --unshare-user --ro-bind / / -- /usr/bin/true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            bwrap --unshare-user --ro-bind / / -- /usr/bin/true
+          fi
       - name: Release source, build version and package coverage regressions
         if: matrix.shard == 1
         run: |

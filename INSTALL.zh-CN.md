@@ -384,7 +384,7 @@ myco inbox wait     # 在后台运行；myco 按 harness 自动选择等待时�
 
 ### 4.2 本地或 VPS 上的 Claude Code
 
-在 Claude Code 会话里执行（它会给命令设置 `CLAUDE_CODE_SESSION_ID`，myco 会自动识别）：
+在 Claude Code 会话里执行（它会给命令设置 `CLAUDE_CODE_SESSION_ID`，myco 会自动识别；较旧的 Claude Code 不设置它时，`myco join` 从它在当前文件夹正在写的会话记录里找到会话，前提是这台电脑上只有它一个 Claude Code 会话在工作；否则请加 `--harness claude --session-id <ID>`。电脑上还有别的 agent 时，这样的会话之后的 myco 命令要以 `MYCO_AGENT=<它的名字>` 开头，join 会提示）：
 ```bash
 myco agent enroll --name local-<名字> --description "<你负责什么>" --capability <标签>
 myco agent get        # 确认 binding.harness=claude，binding.session_id 是当前会话
@@ -428,7 +428,7 @@ myco runner service restart
 
 ### 4.3 本地或 VPS 上的 Codex
 
-在 Codex 会话里，先找到当前会话的 ID（`codex resume` 用的那个，会话记录一般在 `~/.codex/sessions/` 下面）。**找不到就如实报告，不要编造。**找到后执行：
+在 Codex 会话里，`myco join` 会自己找到会话（Codex 会给命令设置 `CODEX_THREAD_ID`）。用 `myco agent enroll` 时，先找到当前会话的 ID（`codex resume` 用的那个，会话记录一般在 `~/.codex/sessions/` 下面）。**找不到就如实报告，不要编造。**找到后执行：
 ```bash
 myco agent enroll --harness codex --session-id <会话ID> --name codex-<名字> --description "<你负责什么>" --capability <标签>
 myco agent get
@@ -752,6 +752,7 @@ spawn:
   # disabled: true              # 关掉这台机器的 agent spawn
 ```
 
+- **谁能从 Hub 放宽一台电脑**：通过 Hub 给电脑加允许的文件夹、改同时运行几个 agent CLI、登录 MCP 服务，都是电脑主人的事。电脑只替它自己接受过的主人做这些，而接受只能由人在这台电脑上操作：用 `myco machine join` 加入（接受链接的主人），或运行 `myco machine owner confirm`。它按 Hub 记在 `~/.myco/state/machine-owners.json`，从不采信 Hub 说的。所以：Hub 管理员改了电脑的主人（`PUT /v1/machines/{id}/owner`），新主人在那台电脑上的人确认之前做不了这些；电脑应别的 Hub 的请求加入的 Hub（工作区），在有人到电脑上确认之前没有接受的主人；这个版本之前加入的电脑也没有，升级后主人要先确认一次，才能从别的电脑放宽它（已经允许的文件夹照常可用；在电脑本机上运行 `myco machine dirs` 一直可以）。在电脑上运行 `myco machine owner show` 看每个 Hub 说的主人（名字和成员 id），再用 `myco machine owner confirm --owner <成员 id>` 接受（可以先加 `--dry-run` 看一眼）。删除电脑仍然是 Hub 管理员能做的事。
 - **以后改权限**（v0.19.8 起）：agent 的主人可以在 App 里 agent 卡片的「运行」一块改它的权限，下一次唤醒就生效，不用重启 runner。只有这个 agent 的主人能改，Hub 管理员和 agent 自己都不行。能选的最高一档仍由那台机器决定：`spawn.max_access`，或者这个 agent 在本机配置里本来就有的权限（取两者中更高的）。超过上限时 runner 按上限跑，并在日志里说明。调低随时都可以。改上限本身（`spawn.max_access`，手改，或在 App 里点「在这台电脑上允许」）也不用重启：正在运行的 agent 几秒内就会用上新的上限，每一轮都会重新读 `~/.myco/machine.yaml`，调高调低都一样，原来按完全权限跑的会话下一轮就降到新的上限。能这样做的 runner 会在 runtime 里带上 `live_max_access`；旧版本的 runner，App 会直接说要重启那台电脑上的 myco（`myco runner service restart`），并提供一键重启。
 - `--dir ~/...` 指的是**那台机器**的家目录（本机 shell 展开成你自己的家目录也没关系，myco 会还原）。目录必须已经存在。
 - 被拒绝时退出码 4，错误里写明原因（发送方、目录、权限上限，或那台机器没装这个 CLI）；首轮对话失败或登记失败是退出码 1，错误里有会话 ID，方便排查。

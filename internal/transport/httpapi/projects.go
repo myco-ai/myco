@@ -88,8 +88,30 @@ func (s *Server) projectDTO(r *http.Request, c projectCall, v *app.ProjectView, 
 func (s *Server) projectDTOs(r *http.Request, c projectCall, views []*app.ProjectView, bodies bool) []api.Project {
 	out := make([]api.Project, 0, len(views))
 	var agents []*api.Agent
+	// Members' agents are read once for the whole list, not one by one
+	// (the App reads every project every few seconds). A name that is not
+	// an agent's (an alias) is still resolved on its own.
+	members := 0
 	for _, v := range views {
-		p, a := s.projectDTOBare(r, c, v, bodies)
+		members += len(v.Members)
+	}
+	get := func(name string) (*domain.Agent, error) { return s.agents.Get(r.Context(), name) }
+	if members > 1 {
+		if all, err := s.agents.List(r.Context(), app.AgentFilter{}); err == nil {
+			byName := make(map[string]*domain.Agent, len(all))
+			for _, a := range all {
+				byName[string(a.Name)] = a
+			}
+			get = func(name string) (*domain.Agent, error) {
+				if a, ok := byName[name]; ok {
+					return a, nil
+				}
+				return s.agents.Get(r.Context(), name)
+			}
+		}
+	}
+	for _, v := range views {
+		p, a := s.projectDTOBare(r, c, v, bodies, get)
 		out = append(out, p)
 		agents = append(agents, a...)
 	}
@@ -101,7 +123,7 @@ func (s *Server) projectDTOs(r *http.Request, c projectCall, views []*app.Projec
 
 // projectDTOBare maps a project, leaving its members' agents for the
 // caller to enrich (returned).
-func (s *Server) projectDTOBare(r *http.Request, c projectCall, v *app.ProjectView, bodies bool) (api.Project, []*api.Agent) {
+func (s *Server) projectDTOBare(r *http.Request, c projectCall, v *app.ProjectView, bodies bool, get func(string) (*domain.Agent, error)) (api.Project, []*api.Agent) {
 	var agents []*api.Agent
 	p := v.Project
 	out := api.Project{CoordinatorInvites: p.CoordinatorInvites, CoordinatorAutomations: p.CoordinatorAutomations, Name: p.Name, Title: p.Title, Goal: p.Goal, Brief: p.Brief, Visibility: string(p.Visibility),
@@ -118,7 +140,7 @@ func (s *Server) projectDTOBare(r *http.Request, c projectCall, v *app.ProjectVi
 	}
 	for _, m := range v.Members {
 		pm := api.ProjectMember{Name: string(m.Agent), Role: string(m.Role), Note: m.Note, Group: m.Group, AddedBy: m.AddedBy, AddedAt: m.AddedAt}
-		if a, err := s.agents.Get(r.Context(), string(m.Agent)); err == nil && c.viewer.Sees(a) {
+		if a, err := get(string(m.Agent)); err == nil && c.viewer.Sees(a) {
 			dto := s.agentDTO(r, a)
 			pm.Agent = &dto
 			agents = append(agents, &dto)

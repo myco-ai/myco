@@ -438,6 +438,12 @@ func detectBinding(getenv func(string) string) api.Binding {
 	if id := getenv("CLAUDE_CODE_SESSION_ID"); id != "" {
 		return api.Binding{Harness: "claude", SessionID: id, Environment: hostname(), Workdir: wd}
 	}
+	// Codex exports the thread id (the id `codex resume` takes) to the
+	// commands it runs. Without it, a folder with several recent Codex
+	// sessions would be guessed from file times.
+	if id := strings.TrimSpace(getenv("CODEX_THREAD_ID")); id != "" {
+		return api.Binding{Harness: "codex", SessionID: id, Environment: hostname(), Workdir: wd}
+	}
 	return api.Binding{Environment: hostname(), Workdir: wd}
 }
 

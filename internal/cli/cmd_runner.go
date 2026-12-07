@@ -379,7 +379,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 	}
 	var rep *runtimeReporter
 	if !sh.once {
-		rep = e.reportToHub(c, me, h, config.Runner{Model: first(ov.model, rc.Model)}, access, maxAccess, initial, workdir, log)
+		rep = e.reportToHub(c, cfg.Hub, me, h, config.Runner{Model: first(ov.model, rc.Model)}, access, maxAccess, initial, workdir, log)
 		if sh.processes != nil {
 			go rep.watchHealth(e.in.Ctx, sh.processes, cfg.Hub, me.OwnerID)
 		}

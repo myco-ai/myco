@@ -150,3 +150,94 @@ I/O instead of additional five-second capacity gates on shared race-instrumented
 hosts. Teardown keeps its existing independent bounds. SLOs remain in the report;
 the standalone tool still uses its configured request/drain deadlines and fails
 its acceptance check.
+
+## Conversation switching
+
+A conversation opens before its recent-pair identity lookup completes. The App
+uses the last known peer (or the current console identity), and only applies a
+late correction if that exact view remains selected. Project and non-project
+conversations use the same immediate-display behaviour. Concurrent peer lookups
+within a space share the in-flight request.
+
+For a reproducible slow switch, the App records bounded, local diagnostics:
+
+- User Timing marks named `myco.conversation-switch`: selection, view readiness,
+  peer resolution, history receipt, DOM commit and the next paint opportunity.
+- `myco.conversation-request`: the request ID, route kind (`recent`, `exchanges`
+  or `thread`), status, fetch, body-read and JSON-parse times. Fetch time includes
+  the App backend, network and Hub work; it is not a SQL-only measurement.
+- The last 32 switch summaries are saved under the browser-storage key
+  `myco.conversation-timings`, including cache hits and message counts. Requests
+  remain in the bounded User Timing buffer, which is cleared on page reload.
+
+These records contain no conversation names, message bodies, query strings,
+credentials or provider settings, and are not uploaded automatically. With the
+App's developer tools, reproduce a switch and collect:
+
+```js
+JSON.stringify({
+  switches: JSON.parse(localStorage.getItem("myco.conversation-timings") || "[]"),
+  requests: performance.getEntriesByName("myco.conversation-request").map(x => x.detail)
+})
+```
+
+A large request time points to the backend/network path; a large gap between
+history receipt and DOM/paint opportunity points to client rendering or a busy
+main thread. A large peer-resolution time must no longer delay the initial chat.
+A paint opportunity is a frame-scheduling observation, not proof that the display
+has presented a frame. Compare request IDs with Hub slow-request logs when
+available. A cached history can render before the refresh request completes.
+
+Hub optimizations keep single-agent live-state reads recipient-scoped instead
+of recomputing every agent's counters/activity. Recent thread membership and
+node-pair filters use sender/recipient covering indexes; message-body search
+remains an explicit search operation. No cross-request permission cache or
+connection-pool size change is needed. Existing databases build the additional
+indexes once on upgrade; budget time and disk space for that migration.
+
+For a repeatable synthetic stress comparison (60,000 open tasks over 100 recipients), run:
+
+```sh
+go test ./internal/infra/sqlite -run '^$' -bench '^BenchmarkConversationHotReads' -benchmem
+```
+
+This benchmark compares scoped and global work on a development machine; its
+speedup is not a claim about production latency or capacity.
+
+## Idle Hub CPU with polling Apps
+
+A Hub with about 95 agents (about 60 online: runners long-polling
+`/v1/inbox/pull`, sessions holding `myco inbox wait`) and a few Apps open
+spends its CPU on what the Apps poll every five seconds (`/v1/overview?recent=50`,
+`/v1/projects`, `/v1/console/recent`, `/v1/console/exchanges`, `/v1/console/me`,
+`/v1/hub/settings`, `/v1/health`), not on the agents. Things that made it
+expensive, now fixed, and what to check if it comes back:
+
+- **Long waits ending in a request loop.** `client.WaitPending`, `WaitReply`
+  and `WaitReplyProgress` asked for `wait_seconds=0` during the last second
+  before their deadline (the remaining time rounded down), and the Hub
+  answered each at once: about 4,000 requests at the end of every
+  `myco inbox wait` and every waited send. They now round up.
+- **Per-agent work inside one request.** The overview and the project list
+  re-authenticated the caller's console token (and read its member) for each
+  agent they showed; a read request now resolves its caller once.
+  The project list read each member agent separately; it reads them once.
+- **Sorting an agent's whole backlog.** The overview's `current` (each agent's
+  first ten open messages) sorted every open message of each agent, and an
+  agent that is gone collects unread replies. `idx_messages_open_state`
+  serves them in order.
+- **Whole bodies on every refresh.** With long results waiting, `current`
+  made each overview megabytes. The App asks for `current=preview` (500
+  characters per message).
+- **A hidden capability.** The Hub wraps its message repository to publish
+  events; the wrapper hid `OpenStateFor`, so single-agent views (`GET /v1/me`,
+  an agent's page) read every agent's state.
+- **Statement names.** With timings on, naming each statement resolved the
+  whole call stack and ran regular expressions; names are kept per call site.
+- **Rewriting what is already recorded.** Each inbox wait and dispatcher wake
+  marked every pending message as disclosed again, one write transaction per
+  message; already-disclosed messages are skipped.
+
+`GET /v1/admin/perf` (statements by count and total time) is the first thing
+to read: a statement whose count is a multiple of the number of agents per
+request is an N+1.

@@ -13,9 +13,12 @@ func TestRunnerRestartPresenceAcrossHTTP(t *testing.T) {
 	c := ctx(t)
 	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
 	admin := h.admin()
-	names := []string{"demo-worker", "demo-shell", "demo-machine"}
+	// The machine node reports first and claims the machine (an admin
+	// registered it, so it joined with nobody's link: it can claim only a
+	// machine nobody owns yet).
+	names := []string{"demo-machine", "demo-worker", "demo-shell"}
 	for i, name := range names {
-		cli := []string{"codex", "exec", "machine"}[i]
+		cli := []string{"machine", "codex", "exec"}[i]
 		node := h.client(h.register(api.RegisterRequest{Name: name, Binding: api.Binding{Harness: cli}}))
 		if err := node.ReportMachine(c, api.MachineReport{Fingerprint: "demo-machine-0123456789abcdef", Name: "demo-mac", Hostname: "demo-mac", OS: "darwin"}); err != nil {
 			t.Fatal(err)

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -146,6 +147,13 @@ func (s *Server) liveProxy(tu *tunnel) *httputil.ReverseProxy {
 			pr.Out.Host = host
 			pr.Out.Header.Del("Authorization")
 			pr.Out.Header.Del("Cookie")
+			pr.Out.Header.Del(api.LiveCookieHeader)
+			pr.Out.Header.Del(api.LiveSetCookieHeader)
+			// Hub/browser cookies never leave the hub. Only an explicitly
+			// encapsulated application cookie supplied by the App may pass.
+			if raw, err := base64.RawStdEncoding.DecodeString(pr.In.Header.Get(api.LiveCookieHeader)); err == nil && len(raw) > 0 && !strings.ContainsAny(string(raw), "\r\n") {
+				pr.Out.Header.Set("Cookie", string(raw))
+			}
 			// A dev server checks where a request comes from; to it, this
 			// is its own computer.
 			if pr.Out.Header.Get("Origin") != "" {
@@ -154,6 +162,11 @@ func (s *Server) liveProxy(tu *tunnel) *httputil.ReverseProxy {
 		},
 		ModifyResponse: func(res *http.Response) error {
 			res.Header.Set("X-Content-Type-Options", "nosniff")
+			res.Header.Del(api.LiveCookieHeader)
+			res.Header.Del(api.LiveSetCookieHeader)
+			for _, cookie := range res.Header.Values("Set-Cookie") {
+				res.Header.Add(api.LiveSetCookieHeader, base64.RawStdEncoding.EncodeToString([]byte(cookie)))
+			}
 			res.Header.Del("Set-Cookie")
 			return nil
 		},

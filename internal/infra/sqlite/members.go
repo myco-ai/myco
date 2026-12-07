@@ -46,7 +46,7 @@ func (r *MemberRepo) Save(ctx context.Context, m *domain.Member) error {
 func (r *MemberRepo) AssignUnowned(ctx context.Context, memberID string) error {
 	for _, q := range []string{
 		`UPDATE agents SET owner=? WHERE owner=''`,
-		`UPDATE machines SET owner=? WHERE owner=''`,
+		`UPDATE machines SET owner=?1, confirmed_owner=CASE WHEN confirmed_owner='' THEN ?1 ELSE confirmed_owner END WHERE owner=''`,
 		`UPDATE enrollments SET owner=? WHERE owner=''`,
 		`UPDATE console_tokens SET member_id=? WHERE member_id=''`,
 	} {

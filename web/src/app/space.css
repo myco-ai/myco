@@ -1042,6 +1042,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.mdirs-confirm-path { overflow-wrap: anywhere; }
+.add-local-row > .mdirs-allow { margin-top: 0; flex-shrink: 0; }
+.mdirs-upgrade { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-size: 12px; }
+.mdirs-upgrade > span { display: inline-flex; align-items: center; gap: 6px; }
+.add-local-row:has(.mdirs-upgrade) { flex-wrap: wrap; }
+.add-local-row > .mdirs-allow:has(.mdirs-upgrade) { flex-basis: 100%; padding-left: 40px; }
 
 /* Picking a computer for a workspace. */
 .ws-computers {

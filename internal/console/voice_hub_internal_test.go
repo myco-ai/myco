@@ -156,4 +156,17 @@ func TestVoiceAsideOnAHubIsPrivateAndEphemeral(t *testing.T) {
 	if msgs, e := bot.Pull(ctx, 10, 0); e != nil || len(msgs) != 0 {
 		t.Fatalf("aside became a task: %v count=%d", e, len(msgs))
 	}
+	if _, e = owner.SetHubSettings(ctx, api.HubSettings{E2E: true}); e != nil {
+		t.Fatal(e)
+	}
+	health, e := owner.Health(ctx)
+	if e != nil || health.Aside {
+		t.Fatal("encrypted Hub advertised unsealed asides")
+	}
+	if _, e = owner.AskAside(ctx, "aside-worker", api.AsideRequest{CallID: "call-encrypted", Question: "must not dispatch"}); e == nil {
+		t.Fatal("encrypted consultation downgraded to plaintext")
+	}
+	if items, e := bot.PullAsides(ctx, "aside-runner", 0); e == nil || len(items) != 0 {
+		t.Fatal("encrypted Hub dispatched an unsealed question")
+	}
 }

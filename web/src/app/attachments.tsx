@@ -47,7 +47,7 @@ export function MessageAttachments({ hubId, items }: { hubId: string; items: Att
                 <button key={a.file_id} type="button" className="conv-attach is-image" onClick={() => setOpen(i)}
                   title={L(E`${a.name} · 点一下看大图`, E`${a.name} · click to enlarge`)}
                   style={box ? { width: box[0], aspectRatio: `${box[0]} / ${box[1]}` } : undefined}>
-                  <img src={appApi.attachmentUrl(hubId, a.file_id)} alt={a.name} loading="lazy" draggable={false}
+                  <img src={appApi.attachmentUrl(hubId, a.file_id)} alt={a.name} loading="lazy" draggable={false} data-file={a.file_id}
                     onLoad={(e) => { const r = e.currentTarget.getBoundingClientRect(); noteSize(key, Math.round(r.width), Math.round(r.height)); }}
                     onError={(e) => { if (!retryImage(e.currentTarget)) fail(a.file_id); }} />
                 </button>

@@ -9,8 +9,8 @@ import (
 	"github.com/myco-ai/myco/internal/oscap"
 )
 
-// The choice is local to this computer, like its microphone. Calls keep
-// their echo-cancelled native recognition until that engine exposes PCM.
+// This dictation choice is local to this computer. Calls have a separate
+// explicit recognition choice and retain their existing echo-cancelled engine.
 func (b *Backend) listenDictation(start context.Context, lang string, h *Hearing) (func(), error) {
 	if err := start.Err(); err != nil {
 		return nil, err

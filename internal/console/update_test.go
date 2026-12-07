@@ -344,7 +344,9 @@ func TestUpdateTriesDirectAfterProxy(t *testing.T) {
 
 func TestInstallExeRetriesHeldFiles(t *testing.T) {
 	defer func(n int, w time.Duration) { renameTries, renameWait = n, w }(renameTries, renameWait)
-	renameTries, renameWait = 50, 10*time.Millisecond
+	// A generous budget: a slow Windows runner can take over half a
+	// second before the directory in the way is gone.
+	renameTries, renameWait = 1000, 10*time.Millisecond
 	dir := t.TempDir()
 	// A rename that fails for a moment (as while an antivirus holds the
 	// file; here a directory in the way, removed shortly) is tried again;

@@ -366,7 +366,9 @@ CREATE TABLE IF NOT EXISTS machines (
   myco_version     TEXT NOT NULL DEFAULT '',
   created_at       INTEGER NOT NULL,
   last_seen_at     INTEGER NOT NULL DEFAULT 0,
-  owner TEXT NOT NULL DEFAULT ''
+  owner TEXT NOT NULL DEFAULT '',
+  confirmed_owner TEXT NOT NULL DEFAULT '',
+  node_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS console_tokens (
   id           TEXT PRIMARY KEY,
@@ -686,6 +688,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 			return nil, fmt.Errorf("migrate: %w", err)
 		}
 	}
+	if err := migrateMachineConfirmation(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate machines: %w", err)
+	}
 	if err := migrateQuotaAccounts(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate quota accounts: %w", err)
@@ -708,12 +714,24 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		// Open messages only (see openStatus in messages.go): inboxes, due
 		// scans and counters read this instead of the whole history.
 		`CREATE INDEX IF NOT EXISTS idx_messages_open ON messages(to_agent, status, created_at) WHERE status IN ('queued','delivered','acked','held')`,
+		// Open messages again, holding what the counters read (every
+		// overview, agent list and project list): they are answered from
+		// the index alone, without reading each open message from the table,
+		// and an agent's open list comes in the order it is shown (in
+		// progress first, then the newest) instead of being sorted. Agents
+		// that are gone collect unread replies, so the open set is not
+		// always small.
+		`CREATE INDEX IF NOT EXISTS idx_messages_open_state ON messages(to_agent, (status='queued'), updated_at DESC, status, asking, after, active_at, id) WHERE status IN ('queued','delivered','acked','held')`,
 		// The newest messages (the overview's recent list).
 		`CREATE INDEX IF NOT EXISTS idx_messages_updated ON messages(updated_at DESC, id)`,
 		// Per-agent recent lists take a bounded page from each direction
 		// before loading message bodies, ordered by update rather than creation.
 		`CREATE INDEX IF NOT EXISTS idx_messages_from_updated ON messages(from_agent, updated_at DESC, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_to_updated ON messages(to_agent, updated_at DESC, id)`,
+		// Membership filters and shell-pair refreshes range over only the
+		// requested senders/recipients, using metadata without message bodies.
+		`CREATE INDEX IF NOT EXISTS idx_messages_from_recent ON messages(from_agent, to_agent, thread_id, updated_at, project)`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_to_recent ON messages(to_agent, from_agent, thread_id, updated_at, project)`,
 		// Refresh lists and thread membership checks read metadata without
 		// fetching large message bodies from the table.
 		`CREATE INDEX IF NOT EXISTS idx_messages_recent ON messages(updated_at DESC, id, thread_id, from_agent, to_agent, project)`,

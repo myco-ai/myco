@@ -1,20 +1,25 @@
 package claude
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/myco-ai/myco/internal/harness"
 )
 
 func (c *claude) CheckAside(ctx context.Context, req harness.Request) error {
 	if len(c.opts.Args) != 0 || (runtime.GOOS != "darwin" && runtime.GOOS != "linux") {
-		return harness.ErrForkUnsupported
+		return harness.ErrAsideUnsupported
 	}
 	// Managed settings can override an explicit settings file. Do not promise
 	// isolated tools/hooks where machine policy may add its own integrations.
@@ -47,15 +52,52 @@ func (c *claude) CheckAside(ctx context.Context, req harness.Request) error {
 			return harness.ErrForkUnsupported
 		}
 	}
-	out, e := harness.Exec(ctx, harness.Process{Binary: c.opts.Binary, Args: []string{"--help"}, Env: req.Env, UnsetEnv: inheritedSessionEnv(os.Environ()), MaxOutput: 256 << 10})
+	binary, e := exec.LookPath(c.opts.Binary)
 	if e != nil {
+		return harness.ErrAsideUnsupported
+	}
+	st, e := os.Stat(binary)
+	if e != nil {
+		return harness.ErrAsideUnsupported
+	}
+	key := fmt.Sprintf("%s:%d:%d", binary, st.Size(), st.ModTime().UnixNano())
+	if supported, ok := c.asideCaps.Load(key); ok {
+		if supported.(bool) {
+			return nil
+		}
+		return harness.ErrAsideUnsupported
+	}
+	probeHome, e := os.MkdirTemp("", "myco-aside-capability-")
+	if e != nil {
+		return e
+	}
+	defer os.RemoveAll(probeHome)
+	out, e := harness.Exec(ctx, harness.Process{Binary: c.opts.Binary, Args: []string{"--help"}, Workdir: probeHome, Env: harness.AsideProbeEnvironment(probeHome), CleanEnv: true, MaxOutput: 256 << 10})
+
+	if e != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return harness.ErrForkUnsupported
 	}
 	for _, flag := range []string{"--restricted", "--safe-mode", "--no-session-persistence", "--fork-session", "--strict-mcp-config", "--permission-prompts", "--setting-sources"} {
 		if !strings.Contains(out.Stdout, flag) {
-			return harness.ErrForkUnsupported
+			c.asideCaps.Store(key, false)
+			return harness.ErrAsideUnsupported
 		}
 	}
+	version, e := harness.Exec(ctx, harness.Process{Binary: binary, Args: []string{"--version"}, Workdir: probeHome, Env: harness.AsideProbeEnvironment(probeHome), CleanEnv: true, MaxOutput: 4096})
+	if e != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return harness.ErrForkUnsupported
+	}
+	if !asidePathPolicySupported(version.Stdout) {
+		c.asideCaps.Store(key, false)
+		return harness.ErrAsideUnsupported
+	}
+	c.asideCaps.Store(key, true)
 	return nil
 }
 func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Result, error) {
@@ -65,12 +107,53 @@ func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Res
 	if req.SessionID == "" || strings.ContainsAny(req.SessionID, "/\\*?[]") {
 		return harness.Result{}, harness.ErrForkUnsupported
 	}
+	sourceHome := configDir(req.Env)
+	sources, _ := filepath.Glob(filepath.Join(sourceHome, "projects", "*", req.SessionID+".jsonl"))
+	if len(sources) != 1 {
+		return harness.Result{}, harness.ErrForkUnsupported
+	}
 	dir, e := os.MkdirTemp("", "myco-aside-")
 	if e != nil {
 		return harness.Result{}, e
 	}
 	defer os.RemoveAll(dir)
-	settings := map[string]any{"env": asideProviderEnvironment(req), "disableAllHooks": true, "autoMemoryEnabled": false, "permissions": map[string]any{"allow": []string{"Read", "Glob", "Grep"}, "deny": []string{"Bash", "PowerShell", "Edit", "Write", "NotebookEdit", "Agent", "Task", "WebFetch", "WebSearch", "mcp__*"}}}
+	dir, e = filepath.EvalSymlinks(dir)
+	if e != nil {
+		return harness.Result{}, e
+	}
+	privateHome := filepath.Join(dir, "home")
+	privateConfig := filepath.Join(dir, "config")
+	privateTmp := filepath.Join(dir, "tmp")
+	workdir := filepath.Join(dir, "work")
+	for _, p := range []string{privateHome, privateConfig, privateTmp, workdir} {
+		if e = os.MkdirAll(p, 0700); e != nil {
+			return harness.Result{}, e
+		}
+	}
+	// Memory-only consultation: no Read/Glob/Grep or shell tools. In particular,
+	// project hard links cannot turn an allowed file path into a credential read.
+	// The cwd is also fresh, so project startup files are never imported.
+	project := strings.NewReplacer("/", "-", ".", "-", "_", "-").Replace(workdir)
+	dest := filepath.Join(privateConfig, "projects", project, req.SessionID+".jsonl")
+	if e = copyAsideTranscript(sources[0], dest); e != nil {
+		return harness.Result{}, e
+	}
+	guard := c.asideGuard
+	if guard == nil {
+		guard = harness.AsideGuard
+	}
+	wrapper, e := guard(ctx, dir, harness.AsideCredentialPaths(req.Env))
+	if e != nil {
+		return harness.Result{}, e
+	}
+	providerEnv := asideProviderEnvironment(req)
+	if providerEnv["CLAUDE_CODE_OAUTH_TOKEN"] == "" && providerEnv["ANTHROPIC_API_KEY"] == "" && providerEnv["ANTHROPIC_AUTH_TOKEN"] == "" && req.Provider == nil {
+		if token := asideOAuthToken(ctx, sourceHome); token != "" {
+			providerEnv["CLAUDE_CODE_OAUTH_TOKEN"] = token
+		}
+	}
+	denied := []string{"Read", "Glob", "Grep", "Bash", "PowerShell", "Edit", "Write", "NotebookEdit", "Agent", "Task", "WebFetch", "WebSearch", "mcp__*"}
+	settings := map[string]any{"env": providerEnv, "disableAllHooks": true, "autoMemoryEnabled": false, "permissions": map[string]any{"deny": denied, "blockReadsOutsideWorkingDirectories": true}}
 	for k := range settings["env"].(map[string]string) {
 		if !providerKey(k) {
 			delete(settings["env"].(map[string]string), k)
@@ -84,7 +167,7 @@ func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Res
 	if e = os.WriteFile(path, b, 0600); e != nil {
 		return harness.Result{}, e
 	}
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--resume", req.SessionID, "--fork-session", "--no-session-persistence", "--restricted", "--safe-mode", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep", "--permission-mode", "plan", "--permission-prompts", "none", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--disable-slash-commands", "--settings", path, "--debug-file", os.DevNull}
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--resume", req.SessionID, "--fork-session", "--no-session-persistence", "--restricted", "--safe-mode", "--tools", "", "--permission-mode", "plan", "--permission-prompts", "none", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--disable-slash-commands", "--settings", path, "--debug-file", os.DevNull}
 	var defaults struct {
 		Model  string `json:"model"`
 		Effort string `json:"effortLevel"`
@@ -113,10 +196,15 @@ func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Res
 		}
 		clean = append(clean, kv)
 	}
-	clean = append(clean, "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
+	clean = append(clean, "HOME="+privateHome, "CLAUDE_CONFIG_DIR="+privateConfig, "TMPDIR="+privateTmp, "TMP="+privateTmp, "TEMP="+privateTmp, "XDG_CACHE_HOME="+filepath.Join(privateHome, ".cache"), "XDG_CONFIG_HOME="+filepath.Join(privateHome, ".config"), "XDG_STATE_HOME="+filepath.Join(privateHome, ".state"), "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	var live liveParser
 	cost := &liveProcess{cost: sessionCost(req)}
-	proc := harness.Process{Binary: c.opts.Binary, Args: args, Stdin: req.Prompt, Workdir: req.Workdir, Env: clean, CleanEnv: true, MaxOutput: 1 << 20}
+	binary := c.opts.Binary
+	if len(wrapper) > 0 {
+		args = append(append(append([]string{}, wrapper[1:]...), binary), args...)
+		binary = wrapper[0]
+	}
+	proc := harness.Process{Binary: binary, Args: args, Stdin: req.Prompt, Workdir: workdir, Env: clean, CleanEnv: true, MaxOutput: 1 << 20}
 	proc.OnStdoutLine = func(line []byte) {
 		var meta struct {
 			Type string `json:"type"`
@@ -164,4 +252,71 @@ func asideProviderEnvironment(req harness.Request) map[string]string {
 		}
 	}
 	return env
+}
+
+// This fail-closed file-tool boundary was introduced in 2.1.257. Scoped allow
+// rules only grant approval; they are not a replacement for the read boundary.
+func asidePathPolicySupported(version string) bool {
+	fields := strings.Fields(version)
+	if len(fields) == 0 || strings.Trim(fields[0], "0123456789.") != "" {
+		return false
+	}
+	var major, minor, patch int
+	if n, _ := fmt.Sscanf(fields[0], "%d.%d.%d", &major, &minor, &patch); n != 3 {
+		return false
+	}
+	return major > 2 || major == 2 && (minor > 1 || minor == 1 && patch >= 257)
+}
+
+func copyAsideTranscript(source, dest string) error {
+	f, e := os.Open(source)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	raw, e := io.ReadAll(io.LimitReader(f, 64<<20+1))
+	if e != nil {
+		return e
+	}
+	if len(raw) > 64<<20 {
+		return harness.ErrForkUnsupported
+	}
+	end := bytes.LastIndexByte(raw, '\n')
+	if end < 0 {
+		return harness.ErrForkUnsupported
+	}
+	if e = os.MkdirAll(filepath.Dir(dest), 0700); e != nil {
+		return e
+	}
+	return os.WriteFile(dest, raw[:end+1], 0600)
+}
+
+// Only an unexpired access token crosses into the disposable profile. Refresh
+// tokens and the source credential store stay outside the guarded process.
+func asideOAuthToken(ctx context.Context, home string) string {
+	raw, _ := os.ReadFile(filepath.Join(home, ".credentials.json"))
+	if len(raw) == 0 && runtime.GOOS == "darwin" {
+		user, _ := os.UserHomeDir()
+		defaultHome := filepath.Join(user, ".claude")
+		real, _ := filepath.EvalSymlinks(home)
+		def, _ := filepath.EvalSymlinks(defaultHome)
+		if real != "" && real == def {
+			read, end := context.WithTimeout(ctx, 2*time.Second)
+			out, e := harness.Exec(read, harness.Process{Binary: "/usr/bin/security", Args: []string{"find-generic-password", "-s", "Claude Code-credentials", "-w"}, MaxOutput: 64 << 10})
+			end()
+			if e == nil && !out.Truncated {
+				raw = []byte(out.Stdout)
+			}
+		}
+	}
+	var auth struct {
+		OAuth struct {
+			Access  string `json:"accessToken"`
+			Expires int64  `json:"expiresAt"`
+		} `json:"claudeAiOauth"`
+	}
+	if json.Unmarshal(raw, &auth) != nil || auth.OAuth.Expires <= time.Now().Add(time.Minute).UnixMilli() {
+		return ""
+	}
+	return auth.OAuth.Access
 }

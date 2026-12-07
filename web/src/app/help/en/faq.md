@@ -110,3 +110,7 @@ Usually WebView2, the Windows part that draws the window's contents, cannot star
 ### Anything else
 
 Tell your superagent, or any agent, what is wrong: they can help you look into it. You are also welcome to ask in the [community](#help/community) or open an issue on GitHub.
+
+## A session’s folder is not allowed when importing
+
+Choose **Allow and add** on that row and confirm its exact working folder. The App allows it on the computer and adds a copy of the session, even without SSH/WSL. Only the computer’s owner can expand its allowed folders; older workspace or computer versions offer an upgrade in the App.

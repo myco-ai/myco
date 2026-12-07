@@ -43,6 +43,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./fork.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -282,6 +284,7 @@ const intentionalPageOriginBusy = new WeakSet();
 const intentionalUpgradeAckLoss = new WeakSet();
 const intentionalDraftSendFailure = new WeakSet();
 const intentionalImportUnsupported = new WeakSet();
+const intentionalFolderUpgrade = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
 const intentionalTemplatesFail = new WeakSet();
 
@@ -321,6 +324,7 @@ function watchPage(page, size, scheme) {
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
     if (intentionalDraftSendFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/messages:\d/.test(where)) return;
     // Only the Orca unsupported-source fixture deliberately returns this 400.
+    if (intentionalFolderUpgrade.has(page) && /403|409/.test(msg.text()) && /\/machines\/m_vps\/(dirs|upgrade)|\/hubs\/hub_studio\/upgrade/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
@@ -664,7 +668,7 @@ async function runMatrix(browser, size, scheme) {
     try {
       await fn();
     } catch (first) {
-      if (NO_RETRY || label === "会话导入 · t3code" || label === "项目 · 添加 agent") {
+      if (NO_RETRY || label === "会话导入 · t3code" || label === "会话导入 · 允许文件夹" || label === "项目 · 添加 agent") {
         await page.screenshot({ path: path.join(OUT, `failed-${size.width}x${size.height}-${scheme}-${no}.png`) }).catch(() => undefined);
         throw first;
       }
@@ -2289,6 +2293,48 @@ async function runMatrix(browser, size, scheme) {
       if (narrow) await sidebar(page, false);
     });
 
+    await step("非项目会话 · 切换不等待列表", async () => {
+      const preview=await browser.newContext({viewport:size,colorScheme:scheme,locale:"zh-CN"});
+      let release;const gate=new Promise(resolve=>{release=resolve;});let pairs=0,released=false;let check;
+      const failures=[];
+      try {
+        await preview.addInitScript(({scheme})=>{
+          localStorage.setItem("myco-lang","zh");localStorage.setItem("myco-theme",scheme);
+          const fetch=window.fetch.bind(window);window.fetch=(input,init)=>String(input).includes("app/notices/focus")?Promise.resolve(new Response(null,{status:204})):fetch(input,init);
+        },{scheme});
+        check=await preview.newPage();check.on("pageerror",e=>failures.push(e.name));
+        await check.route(/\/app\/cache(?:[/?]|$)/,route=>route.fulfill({json:{enabled:false,entries:[]}}));
+        await check.route(/\/app\/hubs\/[^/]+\/projects$/,route=>route.fulfill({json:{projects:[]}}));
+        await check.route(/\/app\/hubs\/[^/]+\/recent(?:\?|$)/,async route=>{
+          const url=new URL(route.request().url());
+          if(url.searchParams.get("group")==="pair"&&url.searchParams.get("side")==="me"){
+            pairs++;await gate;await route.fulfill({json:{items:[{kind:"pair",node:"pm-codex",other:"@console:old-device"}],more:false}});
+          }else await route.fulfill({json:{items:[],more:false}});
+        });
+        await check.route(/\/app\/hubs\/[^/]+\/exchanges(?:\?|$)/,route=>{
+          const url=new URL(route.request().url()),agent=url.searchParams.get("a"),peer=url.searchParams.get("b"),at=new Date().toISOString();
+          return route.fulfill({json:{messages:[{id:`timing-${agent}`,thread_id:`timing-${agent}`,from:agent,to:peer,type:"reply",status:"done",body:agent==="pm-codex"?"首个会话已显示":"第二个会话已显示",created_at:at,updated_at:at}],more:false}});
+        });
+        await check.goto(`${r.base}/?lang=zh`);await check.locator(".app-shell").waitFor();await check.locator(".sp-home, .sp-group, .sp-first").first().waitFor();await go(check,"聊天",narrow);await check.locator(".sp-group").waitFor();
+        const pick=async name=>narrow?clickVisible(check,check.locator(`.sp-strip-face[title="${name}"]`)):clickVisible(check,check.locator(".sp-side .sp-member:visible",{hasText:name}));
+        const started=Date.now();await pick("PM (Codex)");
+        await check.locator(".conv-detail").getByText("首个会话已显示",{exact:true}).waitFor({timeout:5000});
+        if(released)throw Error("会话首屏必须在身份列表仍被挂起时出现");
+        log(`    loose chat visible before pair lookup completes: ${Date.now()-started} ms`);
+        if(narrow)await clickVisible(check,check.locator('.conv-head button[aria-label="返回"]'));
+        await pick("Release (Claude 云端)");await check.locator(".conv-detail").getByText("第二个会话已显示",{exact:true}).waitFor({timeout:5000});
+        const before=pairs;released=true;release();
+        await check.waitForFunction(()=>performance.getEntriesByName("myco.conversation-switch").some(e=>e.detail?.stage==="peer_ready"));
+        await check.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        if(pairs!==before)throw Error("重复身份查询不应在同一切换中串行排队");
+        await check.locator(".conv-detail").getByText("第二个会话已显示",{exact:true}).waitFor();
+        if(await check.locator(".conv-detail").getByText("首个会话已显示",{exact:true}).count())throw Error("旧会话的迟到响应覆盖了新选择");
+        await check.waitForFunction(()=>performance.getEntriesByName("myco.conversation-switch").some(e=>e.detail?.stage==="paint_opportunity"));
+        if(failures.length)throw Error(`切换脚本错误：${failures.join(",")}`);
+        await shot(check,size,scheme,"loose-chat-switch");
+      }catch(e){ if(check){await check.screenshot({path:path.join(OUT,`failed-loose-${size.width}-${scheme}.png`)});}throw e;}finally{release();await preview.close();}
+    });
+
     // A member opens on the right; either pane can take the whole width.
     await step("项目 · 单聊", async () => {
       if (narrow) await clickVisible(page, page.locator(".sp-strip-face:not(.is-add)").nth(1));
@@ -2781,6 +2827,194 @@ async function runMatrix(browser, size, scheme) {
 
     });
 
+    await step("会话导入 · 允许文件夹", async () => {
+      for (const language of ["zh", "en"]) {
+        const preview = await browser.newContext({ viewport: size, colorScheme: scheme, deviceScaleFactor: 2 });
+        await preview.addInitScript(({ language, scheme }) => {
+          localStorage.setItem("myco-lang", language); localStorage.setItem("myco-theme", scheme);
+        }, { language, scheme });
+        const check = await preview.newPage(); watchPage(check, size, scheme);
+        const workdir = "/home/alice/tmp/mac3-env-probe";
+        let dirs = ["~/code/demo-team"], owner = true, mode = "ok", joined = false;
+        let unknownOwner = false, manages = true, hubVersion = "0.24.13", machineVersion = "0.24.13", latest = "0.24.14";
+        let upgradeAt = 0, upgradeKind = "", refuseUpgrade = false, stillUnsupported = false, versionObserved = false;
+        const actions = [];
+        const advance = () => {
+          if (upgradeAt && Date.now() >= upgradeAt) {
+            if (upgradeKind === "hub") hubVersion = latest; else machineVersion = latest;
+            mode = stillUnsupported ? (upgradeKind === "hub" ? "hub_too_old" : "too_old") : "ok";
+            versionObserved = true;
+          }
+        };
+        await check.route("**/app/update", route => route.fulfill({json:{current:"v0.24.13",latest,available:!!latest,can_install:true}}));
+        await check.route("**/app/hubs", async route => {
+          const response = await route.fetch(); const hubs = await response.json(); advance();
+          for (const h of hubs) if (h.id === "hub_studio") h.hub_version = hubVersion;
+          await route.fulfill({json:hubs});
+        });
+        for (const kind of ["hub", "machine"]) await check.route(kind === "hub" ? "**/app/hubs/hub_studio/upgrade" : "**/app/hubs/hub_studio/machines/m_vps/upgrade", async route => {
+          actions.push({kind:`upgrade-${kind}`});
+          if (refuseUpgrade) return route.fulfill({status:403,json:{error:"permission_denied",message:"Only the owner can upgrade"}});
+          upgradeKind = kind; upgradeAt = Date.now() + 4000;
+          await new Promise(resolve => setTimeout(resolve, 500));
+          await route.fulfill({status:kind === "hub" ? 202 : 200,json:{from:"v0.24.13",to:latest,restarting:true,via:"service"}});
+        });
+        await check.route("**/app/overview", async route => {
+          const response = await route.fetch(); const ov = await response.json(); advance();
+          for (const h of ov.hubs) {
+            h.hub_version = hubVersion;
+            if (unknownOwner) h.me = {admin:true,can_manage:manages};
+            else if (language === "en") h.me = { admin:true, can_manage:manages, effective_member_id:"mem_alice" };
+            else h.me = {...h.me,can_manage:manages};
+            for (const m of h.overview?.machines || []) if (m.id === "m_vps") { m.owner_id = owner ? "mem_alice" : "mem_bob"; m.myco_version = machineVersion; }
+          }
+          await route.fulfill({ json: ov });
+        });
+        await check.route("**/app/hubs/hub_studio/machines/m_vps/info", async route => {
+          const response = await route.fetch(); const info = await response.json();
+          await route.fulfill({ json: { ...info, dirs, sessions: [
+            { ...info.sessions[0], workdir, title: language === "zh" ? "检查导入会话时的文件夹提示" : "Review the folder hint when importing", joined: joined ? "pm-codex" : undefined },
+            { ...info.sessions[1], workdir, title: language === "zh" ? "继续检查这个文件夹" : "Continue reviewing this folder", joined: undefined },
+          ] } });
+        });
+        await check.route("**/app/hubs/hub_studio/machines/m_vps/reach", route => route.fulfill({ json: { route: null } }));
+        await check.route("**/app/hubs/hub_studio/machines/m_vps/dirs", async route => {
+          const body = route.request().postDataJSON(); actions.push({ kind: "dirs", body });
+          if (mode !== "ok") return route.fulfill({ status: 409, json: { error: mode, message: "Upgrade required", suggestion: "Upgrade from the App" } });
+          dirs = [...dirs, ...body.add]; await route.fulfill({ json: { dirs, changed: true, via: "node" } });
+        });
+        await check.route("**/app/hubs/hub_studio/machines/m_vps/spawn", async route => {
+          actions.push({ kind: "spawn", body: route.request().postDataJSON() }); joined = true;
+          await route.fulfill({ json: { agent: "pm-codex", cli: "claude", workdir } });
+        });
+        const open = async () => {
+          await check.goto(`${r.base}/?lang=${language}`); await check.locator(".app-shell").waitFor();
+          await go(check, "官网改版", narrow);
+          await clickVisible(check, check.locator(narrow ? ".sp-strip-face.is-add" : ".sp-side .sp-side-add").first());
+          await clickVisible(check, check.getByTestId("draft-import"));
+          const dialog = check.locator(".app-modal-add");
+          await clickVisible(check, dialog.getByRole("tab", { name: "VPS 东京", exact: true }));
+          await dialog.getByTestId("remote-sessions").locator(".add-local-row").nth(1).waitFor();
+          return dialog;
+        };
+        try {
+          let dialog = await open();
+          let row = dialog.getByTestId("remote-sessions").locator(".add-local-row").first();
+          if (!(await row.locator(".add-local-sub").innerText()).includes("~/tmp/mac3-env-probe")) throw Error("Missing full working folder");
+          if (await dialog.locator(".add-local-permission, .mdirs-far, code").count()) throw Error("Import rows must not repeat permission lists or terminal commands");
+          if ((await row.boundingBox()).height > 72) throw Error("Disallowed row must stay compact");
+          await row.getByTestId("allow-folder").focus();
+          if (!await row.getByTestId("allow-folder").evaluate(el => el === document.activeElement)) throw Error("Allow and add must support keyboard focus");
+          await settle(check,350); await check.evaluate(() => document.fonts.ready);
+          await shot(check,size,scheme,`import-folder-compact-${language}-2x`);
+          await row.getByTestId("allow-folder").click();
+          const confirm = check.locator(".app-confirm");
+          await confirm.getByText(workdir,{exact:true}).waitFor();
+          if (actions.length) throw Error("No permission change before confirmation");
+          await settle(check,350); await shot(check,size,scheme,`import-folder-confirm-${language}-2x`);
+          await confirm.getByRole("button",{name:language === "zh" ? "取消" : "Cancel",exact:true}).click();
+          if (actions.length) throw Error("Cancelling confirmation must not allow or join");
+          await row.getByTestId("allow-folder").click();
+          await check.getByTestId("confirm-allow-folder").click();
+          await dialog.locator(".add-arrived").waitFor();
+          await dialog.getByTestId("remote-sessions").locator(".is-taken").waitFor();
+          if (actions.length !== 2 || actions[0].kind !== "dirs" || actions[1].kind !== "spawn" || JSON.stringify(actions[0].body.add) !== JSON.stringify([workdir]) || actions[1].body.dir !== workdir || !actions[1].body.fork_from) throw Error(`Allow then add must use exactly the chosen workdir: ${JSON.stringify(actions)}`);
+          await settle(check,350); await shot(check,size,scheme,`import-folder-joined-${language}-2x`);
+          // Starting a new session shares the same in-App folder permission,
+          // but allowing it alone must not start a session yet.
+          await dialog.getByRole("tab",{name:language === "zh" ? "新开一个" : "Start a new one",exact:true}).click();
+          const newWorkdir = "/home/alice/tmp/new-work";
+          await dialog.locator("input.app-input.mono").first().fill(newWorkdir);
+          await dialog.getByTestId("allow-folder").click();
+          await check.getByTestId("confirm-allow-folder").click();
+          await dialog.locator("[data-testid=allowed-dirs].is-bad").waitFor({state:"hidden"});
+          if (actions.length !== 3 || actions[2].kind !== "dirs" || JSON.stringify(actions[2].body.add) !== JSON.stringify([newWorkdir])) throw Error("New-session folder must use the same exact-folder path without spawning");
+          // The owner restriction is explicit even for a workspace admin.
+          owner = false; joined = false; dirs = ["~/code/demo-team"];
+          dialog = await open();
+          await dialog.getByTestId("allow-folder-owner").first().waitFor();
+          if (await dialog.getByTestId("allow-folder").count()) throw Error("A different owner must not see an allow action");
+          // Upgrade recovery stays in this row. Acceptance must not retry
+          // until the actual workspace/runner reports the target version.
+          intentionalFolderUpgrade.add(check);
+          const resetUpgrade = kind => {
+            owner = true; manages = true; unknownOwner = false; joined = false; dirs = ["~/code/demo-team"];
+            mode = kind === "hub" ? "hub_too_old" : "too_old";
+            hubVersion = machineVersion = "0.24.13"; latest = "0.24.14";
+            upgradeAt = 0; upgradeKind = ""; refuseUpgrade = false; stillUnsupported = false; versionObserved = false; actions.length = 0;
+          };
+          const requireUpgrade = async () => {
+            dialog = await open();
+            await dialog.getByTestId("allow-folder").first().click();
+            await check.getByTestId("confirm-allow-folder").click();
+            const recovery = dialog.getByTestId("folder-upgrade").first();
+            await recovery.waitFor();
+            if (await recovery.locator(".app-error-text, .app-error-id, .app-error-actions, .app-error-detail, code").count()) throw Error("Upgrade recovery must be a quiet line without generic error details or commands");
+            return recovery;
+          };
+          const startUpgrade = async recovery => {
+            await recovery.getByTestId("allow-folder-upgrade").click();
+            await check.getByTestId("confirm-folder-upgrade").click();
+          };
+          for (const kind of ["hub", "machine"]) {
+            resetUpgrade(kind); let recovery = await requireUpgrade();
+            await settle(check,350); await shot(check,size,scheme,`import-folder-${kind}-upgrade-${language}-2x`);
+            await startUpgrade(recovery);
+            await recovery.locator(".app-spinner").waitFor();
+            await check.waitForTimeout(600);
+            if (actions.filter(a => a.kind === "dirs").length !== 1 || actions.some(a => a.kind === "spawn")) throw Error("An accepted upgrade must not allow or join before the new version is observed");
+            await shot(check,size,scheme,`import-folder-${kind}-upgrading-${language}-2x`);
+            await dialog.locator(".add-arrived").waitFor();
+            if (!versionObserved || JSON.stringify(actions.map(a => a.kind)) !== JSON.stringify(["dirs",`upgrade-${kind}`,"dirs","spawn"])) throw Error(`Upgrade must automatically retry exactly once after confirmation: ${JSON.stringify(actions)}`);
+            await settle(check,350); await shot(check,size,scheme,`import-folder-${kind}-upgraded-joined-${language}-2x`);
+            // No workspace permission: no upgrade button. A lost computer
+            // ownership during an upgrade is likewise refused, with no retry.
+            resetUpgrade(kind);
+            if (kind === "hub") manages = false; else refuseUpgrade = true;
+            recovery = await requireUpgrade();
+            if (kind === "machine") await startUpgrade(recovery);
+            await recovery.getByText(kind === "hub" ? (language === "zh" ? "请工作区管理员升级。" : "Ask a workspace administrator to upgrade.") : (language === "zh" ? "只有这台电脑的主人能升级。" : "Only this computer's owner can upgrade it."),{exact:true}).waitFor();
+            if (await recovery.getByTestId("allow-folder-upgrade").count() || actions.some(a => a.kind === "spawn") || actions.filter(a => a.kind === "dirs").length !== 1) throw Error("No permission must not offer an upgrade or retry allowing");
+            await shot(check,size,scheme,`import-folder-${kind}-upgrade-denied-${language}-2x`);
+            // Already latest: no useless upgrade request.
+            resetUpgrade(kind); hubVersion = machineVersion = latest;
+            recovery = await requireUpgrade();
+            await recovery.getByText(language === "zh" ? "最新版本还不支持，等下一个版本。" : "The latest release does not support this yet. Wait for the next release.",{exact:true}).waitFor();
+            if (await recovery.getByTestId("allow-folder-upgrade").count() || actions.some(a => a.kind.startsWith("upgrade"))) throw Error("Latest version must not offer an ineffective upgrade");
+            // A confirmed upgrade can still lack the feature. Stop after
+            // one automatic retry and explain, rather than upgrading again.
+            resetUpgrade(kind); stillUnsupported = true; recovery = await requireUpgrade(); await startUpgrade(recovery);
+            await dialog.getByTestId("folder-upgrade").first().getByText(language === "zh" ? "最新版本还不支持，等下一个版本。" : "The latest release does not support this yet. Wait for the next release.",{exact:true}).waitFor();
+            if (JSON.stringify(actions.map(a => a.kind)) !== JSON.stringify(["dirs",`upgrade-${kind}`,"dirs"]) || await dialog.getByTestId("allow-folder-upgrade").count() > 0) throw Error("Unsupported latest must not loop upgrade or join");
+          }
+          resetUpgrade("hub"); latest = "";
+          let recovery = await requireUpgrade();
+          await recovery.getByText(language === "zh" ? "暂时查不到最新版本。" : "The latest version is unavailable.",{exact:true}).waitFor();
+          if (await recovery.getByTestId("allow-folder-upgrade").count()) throw Error("Unknown update information must not offer a blind upgrade");
+          latest = "0.24.14";
+          await recovery.getByRole("button",{name:language === "zh" ? "检查更新" : "Check for updates",exact:true}).click();
+          await recovery.getByTestId("allow-folder-upgrade").waitFor();
+          // Leaving during restart cancels the continuation, not the
+          // accepted upgrade itself. It must not import after the dialog closes.
+          resetUpgrade("hub"); recovery = await requireUpgrade(); await startUpgrade(recovery);
+          await recovery.locator(".app-spinner").waitFor();
+          await dialog.getByRole("button",{name:language === "zh" ? "好了" : "Done",exact:true}).click();
+          await dialog.waitFor({state:"hidden"}); await check.waitForTimeout(4500);
+          if (actions.some(a => a.kind === "spawn") || actions.filter(a => a.kind === "dirs").length !== 1) throw Error("Leaving during upgrade must not auto-import later");
+          // When an old workspace cannot identify the computer owner,
+          // upgrading preflight alone must never authorize a folder.
+          resetUpgrade("hub"); unknownOwner = true; dialog = await open();
+          await startUpgrade(dialog.getByTestId("folder-upgrade").first());
+          await check.getByTestId("confirm-allow-folder").waitFor();
+          await check.locator(".app-confirm").getByText(workdir,{exact:true}).waitFor();
+          if (actions.some(a => a.kind === "dirs" || a.kind === "spawn")) throw Error("Upgrading identity support must not replace exact-folder consent");
+          await check.getByTestId("confirm-allow-folder").click();
+          await dialog.locator(".add-arrived").waitFor();
+        } catch(error) { await shot(check,size,scheme,`import-folder-error-${language}`); throw error; }
+        finally { await check.unrouteAll({ behavior: "wait" }); intentionalFolderUpgrade.delete(check); await preview.close(); }
+      }
+    });
+
     // First where the agent is: one already in the workspace, this computer,
     // another computer (a VPS), one to connect, or an AI elsewhere; on a
     // computer, a session already there or a new one. Each shows up at once.
@@ -2816,8 +3050,8 @@ async function runMatrix(browser, size, scheme) {
       const remote = dialog.locator("[data-testid=remote-sessions]");
       await remote.locator(".add-local-row", { hasText: "把订单接口的分页改成游标分页" }).waitFor({ timeout: 10_000 });
       const outside = remote.locator(".add-local-row", { hasText: "试一下 bun 的启动速度" });
-      await outside.locator(".add-local-sub", { hasText: "不在那台电脑允许的文件夹里" }).waitFor({ timeout: 5_000 });
-      if (!(await outside.locator("button").isDisabled())) throw new Error("允许的文件夹之外的会话不能加入");
+      await outside.locator(".add-local-sub", { hasText: "~/scratch · 不在允许的文件夹里" }).waitFor({ timeout: 5_000 });
+      await outside.getByRole("button", { name: "允许并加入", exact: true }).waitFor();
       await remote.locator(".add-local-row.is-taken", { hasText: "已经加入了：tokyo-vps-claude-ops" }).waitFor({ timeout: 5_000 });
       // What programs started (myco, scripts) is there too, folded away.
       const byProgram = remote.locator("[data-testid=by-program]");
@@ -2885,7 +3119,7 @@ async function runMatrix(browser, size, scheme) {
       await vpsFolder.fill("~/elsewhere");
       await dialog.locator("[data-testid=allowed-dirs].is-bad").waitFor({ timeout: 5_000 });
       // This App reaches it: it can allow that folder there at once.
-      await dialog.locator("[data-testid=allow-folder]", { hasText: "~/elsewhere" }).waitFor({ timeout: 10_000 });
+      await dialog.locator("[data-testid=allow-folder]", { hasText: "允许这个文件夹" }).waitFor({ timeout: 10_000 });
       // (The footer's button follows a render later.)
       await page.waitForFunction(() => [...document.querySelectorAll(".app-modal-add button")].some((b) => b.textContent?.trim() === "开一个" && b.disabled), null, { timeout: 5_000 })
         .catch(() => { throw new Error("允许范围外的文件夹不能开"); });
@@ -2982,8 +3216,15 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "add-agent-claude-auth");
       await clickVisible(page, fix.getByRole("button", { name: /沿用终端里的 API 设置/ }));
       await dialog.locator(".add-arrived").nth(3).waitFor({ timeout: 20_000 });
+      const newest = (await dialog.locator(".add-arrived b").last().innerText()).trim();
       await clickVisible(page, dialog.getByRole("button", { name: "好了" }));
       await page.locator(".app-modal").waitFor({ state: "hidden" });
+      // Done: you are in the chat of the newest one that came in (as after
+      // a draft's first message), not left on the draft or the project.
+      await page.locator(".conv-detail:not(.draft-conv) .conv-head h2", { hasText: newest }).first().waitFor({ timeout: 10_000 });
+      if (await page.locator("[data-testid=draft-conversation]").count()) throw new Error("导入或新开之后应直接进到它的会话，草稿不该还开着");
+      await settle(page, 300);
+      await shot(page, size, scheme, "add-agent-opened");
     });
 
     await step("会话 · 右键复制一份", async () => {
@@ -3067,6 +3308,8 @@ async function runMatrix(browser, size, scheme) {
       // the dialog says so (not "too old") and fixes it from the App.
       await page.evaluate(async () => { await fetch("/app/mock/no-spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: true }) }); });
       try {
+        // (the step before left you in the new one's chat)
+        await go(page, "官网改版", narrow);
         if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
         else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
         // (+ opens a draft; the dialog is its 导入已有会话)
@@ -6016,6 +6259,35 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".conv-head button").first());
     });
 
+    // A screenshot an agent showed with its progress, buried by later
+    // messages while its task is still open: it floats over the foot of the
+    // chat (not while the chat shows it), opens full size, and × puts it away.
+    await step("单聊 · 进度截图浮在输入框上方", async () => {
+      await fetch(`http://${HOST}:${mockPort()}/app/mock/progress-shot`, { method: "POST" });
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      const float = page.locator(".conv-detail [data-testid=progress-shots]");
+      await float.waitFor({ timeout: 15_000 });
+      if ((await float.locator(".conv-floatshots-pic").count()) !== 1) throw new Error("进度截图应浮出一张");
+      const fb = await float.boundingBox();
+      const cb = await page.locator(".conv-detail .conv-compose-box").boundingBox();
+      if (!fb || !cb || fb.y + fb.height > cb.y + 1) throw new Error("浮出的截图应在输入框上方，不压住输入框");
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-progress-shots");
+      // Scrolled back to it (as a person scrolls): no copy over it.
+      const sb = await page.locator(".conv-detail .conv-scroll").boundingBox();
+      await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+      for (let i = 0; i < 40 && await float.count(); i++) { await page.mouse.wheel(0, -250); await page.waitForTimeout(120); }
+      await float.waitFor({ state: "detached", timeout: 5_000 });
+      await page.locator(".conv-detail .conv-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await float.waitFor({ timeout: 5_000 });
+      await clickVisible(page, float.locator(".conv-floatshots-pic").first());
+      await page.locator(".lightbox").waitFor({ timeout: 5_000 });
+      await page.keyboard.press("Escape");
+      await page.locator(".lightbox").waitFor({ state: "detached", timeout: 5_000 });
+      await clickVisible(page, float.getByRole("button", { name: "收起进度截图" }));
+      await float.waitFor({ state: "detached", timeout: 5_000 });
+    });
+
     // A question that comes after a later task was answered: in the chat
     // below that answer (in time), with its choices, answered for the task
     // it was asked on (not drawn dead inside the answered run).
@@ -7072,6 +7344,30 @@ async function runMatrix(browser, size, scheme) {
       if (count < 2) throw new Error(`重发后应有旧任务和新任务两条，实际 ${count} 条`);
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-stuck-resend");
+    });
+
+    // A session that went back to waiting on its inbox without replying:
+    // the task was left open, not stuck. Said so in neutral words (it is no
+    // fault), with closing it as the first thing to do.
+    await step("单聊 · 做完了没关", async () => {
+      await fetch(`http://${HOST}:${mockPort()}/app/mock/left-open`, { method: "POST" });
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await page.waitForFunction(
+        () => (document.querySelector(".conv-detail .conv-head-state")?.textContent || "").includes("可能做完了，没关"),
+        null,
+        { timeout: 10_000 },
+      ).catch(async () => { throw new Error(`回到收件箱的会话，标题应说「可能做完了，没关」，实际「${await page.locator(".conv-detail .conv-head-state").innerText().catch(() => "")}」`); });
+      const note = page.locator(".conv-detail [data-testid=task-left-open]");
+      await note.waitFor({ timeout: 10_000 });
+      const text = compactText(await note.innerText());
+      if (!text.includes("回到收件箱") || !text.includes("大概做完了") || text.includes("卡住")) throw new Error(`没关的任务应说它回到收件箱、大概做完了，不说卡住，实际「${text}」`);
+      if (await page.locator(".conv-detail .conv-stuck:not(.is-left-open)").count()) throw new Error("回到收件箱的会话不该再显示「可能卡住」");
+      if (await note.locator(".dot.pending").count()) throw new Error("没关的任务用中性的点，不用琥珀色");
+      await note.scrollIntoViewIfNeeded();
+      await settle(page, 300);
+      await shot(page, size, scheme, "conversation-left-open");
+      await clickVisible(page, note.getByRole("button", { name: "标记完成" }));
+      await note.waitFor({ state: "detached", timeout: 10_000 });
     });
 
     // An older task can be the stuck one after a newer task was stopped:
@@ -8864,7 +9160,18 @@ async function runMatrix(browser, size, scheme) {
       await detail.locator(".pc-row").first().waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-detail");
+      // Machine health is secondary: a quiet line in the header, its details
+      // on a tab of their own, not open above everything else.
+      if (await detail.getByTestId("machine-health").count()) throw new Error("Machine health must not be open on the first tab");
+      const healthChip = detail.locator(".pcd-sub [data-testid=machine-health-chip]");
+      await healthChip.waitFor();
+      if ((await healthChip.boundingBox()).height > 24) throw new Error("Machine health in the header must stay one line");
+      await clickVisible(page, healthChip);
+      await detail.locator("[data-testid=pc-tabs] [role=tab][aria-selected=true]", { hasText: "机器健康" }).waitFor();
       const health = detail.getByTestId("machine-health");
+      await health.waitFor();
+      await settle(page, 150);
+      await shot(page, size, scheme, "computer-health");
       await health.getByText("来源未知", { exact: false }).first().waitFor();
       const unknownProcess = health.locator(".app-row", { hasText: "legacy-worker" });
       if (await unknownProcess.getByRole("button").count()) throw new Error("Unknown process must not have an End button");
@@ -8903,7 +9210,7 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, dirsBox.getByRole("button", { name: "允许" }));
       const chip = dirsBox.locator(".mdirs-chip", { hasText: folder });
       await chip.waitFor({ timeout: 10_000 });
-      if (!(await dirsBox.locator(".mdirs-note").innerText()).includes("SSH tokyo-vps")) throw new Error("应说明是通过 SSH 在那台电脑上改的");
+      if (!(await dirsBox.locator(".mdirs-note").innerText()).includes("立即生效")) throw new Error("应说明允许范围立即生效");
       await settle(page, 200);
       await shot(page, size, scheme, "computer-dirs");
       await clickVisible(page, chip.getByRole("button", { name: `不再允许 ${folder}` }));
@@ -10486,7 +10793,8 @@ async function runMatrix(browser, size, scheme) {
         await pick("不分组");
         await pick("按名字");
         const names = (await side.locator(".sp-member .sp-member-name-text").allInnerTexts()).map((t) => t.trim()).slice(1, 3);
-        if (names.length === 2 && names[0].localeCompare(names[1]) > 0) throw new Error(`按名字排序应按名字排，实际 ${names.join("、")}`);
+        // (compared in the page: the App sorts in the browser's locale, where Chinese names may come first)
+        if (names.length === 2 && (await page.evaluate(([a, b]) => a.localeCompare(b), names)) > 0) throw new Error(`按名字排序应按名字排，实际 ${names.join("、")}`);
       } finally {
         await page.evaluate(() => localStorage.removeItem("myco-members-arrange"));
         await page.reload({ waitUntil: "domcontentloaded" });
@@ -10943,13 +11251,10 @@ async function runMatrix(browser, size, scheme) {
       });
       if (Math.abs(edges.dl) > 1 || Math.abs(edges.dr) > 1) throw new Error(`语音条应和输入框左右对齐，差 ${edges.dl} / ${edges.dr}px`);
       if (new Set(edges.texts).size > 1) throw new Error(`语音条里每行说的话应从同一处开始，实际 ${edges.texts.join(" / ")}`);
-      // Its picture is a dot matrix that follows the call's state, with a
-      // readout: how long the call has run and the IN/OUT levels.
-      const matrix = call.locator("canvas.vc-matrix");
-      await call.locator('canvas.vc-matrix[data-state="listening"]').waitFor({ timeout: 10_000 });
-      const box = await matrix.boundingBox();
-      // (17×13 dots; the App's text size can scale it)
-      if (!box || box.width < 80 || Math.abs(box.width / box.height - 17 / 13) > 0.02) throw new Error(`点阵应是 17×13 点，实际 ${box && `${box.width}×${box.height}`}`);
+      // Folded, no dot matrix (the room goes to the talk); the readout says
+      // the state, how long the call has run and the IN/OUT levels.
+      await call.locator('.vc-bar-main[data-state="listening"]').waitFor({ timeout: 10_000 });
+      if (await call.locator("canvas.vc-matrix").count()) throw new Error("缩小后的语音条不该再有点阵");
       if (!/^\d\d:\d\d$/.test(compactText(await call.locator(".vc-clock").innerText()))) throw new Error("语音条应有通话时长 mm:ss");
       await call.locator(".vc-meters .vc-meter i.on").first().waitFor({ timeout: 5_000 });
       await settle(page, 300);
@@ -11044,6 +11349,8 @@ async function runMatrix(browser, size, scheme) {
       await page.locator("input[placeholder='S_…']").waitFor({ timeout: 5_000 });
       await pick.selectOption("zh_female_vv_uranus_bigtts");
       const recognition = page.getByTestId("voice-recognition");
+      const callRecognition = page.getByTestId("voice-call-recognition");
+      if (await callRecognition.inputValue() !== "system") throw new Error("Calls require their own explicit cloud recognition choice");
       if (await recognition.inputValue() !== "system") throw new Error("Dictation should default to system even with a synthesis key");
       if (await recognition.locator('option[value="auto"]').count()) throw new Error("Automatic recognition should not be offered");
       await recognition.selectOption("system");
@@ -11067,6 +11374,14 @@ async function runMatrix(browser, size, scheme) {
         if (i > 50) throw new Error("Doubao recognition choice should persist");
         await settle(page, 100);
       }
+      if ((await (await fetch(`http://${HOST}:${mockPort()}/app/voice`)).json()).config?.call_recognition !== "system") throw new Error("Doubao dictation silently enabled call upload");
+      await page.waitForFunction(() => !document.querySelector('[data-testid="voice-call-recognition"]').disabled);
+      await callRecognition.selectOption("doubao");
+      await clickVisible(page, page.locator("[data-setting=voice-words] .app-btn-primary"));
+      await page.waitForFunction(() => !document.querySelector('[data-testid="voice-call-recognition"]').disabled);
+      if ((await (await fetch(`http://${HOST}:${mockPort()}/app/voice`)).json()).config?.call_recognition !== "doubao") throw new Error("Explicit call recognition choice was not saved");
+      await callRecognition.selectOption("system");
+      await clickVisible(page, page.locator("[data-setting=voice-words] .app-btn-primary"));
       await settle(page, 200);
       // Shareable settings images use mock credentials, both languages,
       // both themes and 2x pixels, without changing the active test page.

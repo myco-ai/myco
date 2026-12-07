@@ -16,7 +16,8 @@ package main
 // automatic gain): what the assistant says is played through the same
 // engine, so it is taken out of what the microphone hears, and the person
 // can cut in while it talks. What is heard goes to Apple's speech
-// recognition (on this Mac when it can), restarted after each pause for as
+// recognition (on this Mac when it can), or to Go as PCM for the explicitly
+// selected cloud recognizer. System recognition restarts after pauses for as
 // long as the call is on. Text goes to Go (mycoVoiceHeard), the end of what
 // was queued to play (mycoVoicePlayed), the end of the call (mycoVoiceEnded).
 
@@ -24,6 +25,8 @@ extern void mycoVoiceHeard(char *text, int final);
 extern void mycoVoicePlayed(void);
 extern void mycoVoiceActivity(int active);
 extern void mycoVoiceEnded(char *err);
+extern void mycoVoiceReady(unsigned long long callID, char *err);
+extern void mycoVoicePCM(float *samples, int count, int rate, unsigned long long callID);
 
 static AVAudioEngine *vEngine;
 static AVAudioPlayerNode *vPlayer;
@@ -32,7 +35,9 @@ static SFSpeechRecognizer *vRecognizer;
 static SFSpeechAudioBufferRecognitionRequest *vRequest;
 static SFSpeechRecognitionTask *vTask;
 static NSObject *vLock;
-static BOOL vOn;
+static BOOL vOn, vPCM;
+static unsigned long long vCallID;
+static NSUInteger vLaunch;
 // Activity is measured only on echo-cancelled microphone input. Otherwise
 // recognition text remains the interruption signal (do not hear our own voice).
 static BOOL vActivityEnabled, vVoiceActive;
@@ -83,6 +88,13 @@ static NSArray<NSString *> *vHintsFrom(const char *hints) {
 // flush makes the older ones not count).
 static int vPending;
 static int vGeneration;
+// A cut-off reply fades out for a few tens of milliseconds before it stops:
+// stopping in mid-wave makes a pop. vFading is the fade under way (0: none).
+static int vFade, vFading;
+static void vCut(void) {
+	vFading = 0;
+	if (vPlayer) { [vPlayer stop]; vPlayer.volume = 1; [vPlayer play]; }
+}
 
 // One recognition session on the running microphone; the next starts when
 // it ends (a pause), while the call is on. (Main queue.)
@@ -126,6 +138,7 @@ static void vTeardown(void) {
 		if (vRequest) { [vRequest endAudio]; [vRequest release]; vRequest = nil; }
 	}
 	if (vTask) { [vTask cancel]; [vTask release]; vTask = nil; }
+	vFading = 0;
 	if (vPlayer) { [vPlayer stop]; [vPlayer release]; vPlayer = nil; }
 	if (vPlayFormat) { [vPlayFormat release]; vPlayFormat = nil; }
 	if (vEngine) { [vEngine release]; vEngine = nil; }
@@ -134,11 +147,17 @@ static void vTeardown(void) {
 	vGeneration++;
 }
 
-static void vStartOnMain(NSString *loc) {
+static void vStartError(BOOL pcm, unsigned long long callID, char *error) {
+ if (pcm) mycoVoiceReady(callID,error); else mycoVoiceEnded(error);
+}
+
+static void vStartOnMain(NSString *loc, BOOL pcm, unsigned long long callID) {
 	if (!vLock) vLock = [[NSObject alloc] init];
 	vTeardown();
-	vRecognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:loc]];
-	if (!vRecognizer || ![vRecognizer isAvailable]) { mycoVoiceEnded("unavailable"); return; }
+	vPCM = pcm;
+	vCallID = callID;
+	if (!pcm) vRecognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:loc]];
+	if (!pcm && (!vRecognizer || ![vRecognizer isAvailable])) { mycoVoiceEnded("unavailable"); return; }
 	vEngine = [[AVAudioEngine alloc] init];
 	AVAudioInputNode *input = [vEngine inputNode];
 	NSError *err = nil;
@@ -150,6 +169,7 @@ static void vStartOnMain(NSString *loc) {
 			err = nil;
 		}
 	}
+	if (pcm && !vActivityEnabled) { vTeardown(); vStartError(pcm,callID,"unavailable"); return; }
 	AVAudioFormat *inFormat = [input outputFormatForBus:0];
 	NSLog(@"myco voice: microphone %@", inFormat);
 	// With voice processing on, the microphone gives several channels (the
@@ -189,8 +209,9 @@ static void vStartOnMain(NSString *loc) {
 				if (vVoiceActive && vQuietSeconds >= 0.12) { vVoiceActive = NO; activity = 0; }
 			}
 			if (vRequest) [vRequest appendAudioPCMBuffer:heard];
+			if (vOn && vPCM && vCallID == callID && heard.floatChannelData) mycoVoicePCM(heard.floatChannelData[0], (int)heard.frameLength, (int)heard.format.sampleRate, callID);
 		}
-		if (activity >= 0) mycoVoiceActivity(activity);
+		if (activity >= 0 && vCallID == callID) mycoVoiceActivity(activity);
 		if (out) [out release];
 	}];
 	[mono release];
@@ -206,26 +227,63 @@ static void vStartOnMain(NSString *loc) {
 	}];
 	vOn = YES;
 	[vEngine prepare];
-	if (![vEngine startAndReturnError:&err]) { vTeardown(); mycoVoiceEnded("microphone"); return; }
+	if (![vEngine startAndReturnError:&err]) { vTeardown(); vStartError(pcm,callID,"microphone"); return; }
 	[vPlayer play];
-	vSession();
+	if (!pcm) vSession(); else mycoVoiceReady(callID,NULL);
 }
 
-static void mycoVoiceStart(const char *locale, const char *hints) {
+static void mycoVoiceStart(const char *locale, const char *hints, int pcm, unsigned long long callID) {
 	NSString *loc = [[NSString alloc] initWithUTF8String:locale];
 	NSArray<NSString *> *words = vHintsFrom(hints);
 	dispatch_async(dispatch_get_main_queue(), ^{
+		NSUInteger launch = ++vLaunch;
 		if (vHints) [vHints release];
 		vHints = words;
-		[SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
-			if (status != SFSpeechRecognizerAuthorizationStatusAuthorized) { mycoVoiceEnded("speech-denied"); [loc release]; return; }
+		void (^mic)(void) = ^{
 			[AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
-				if (!granted) { mycoVoiceEnded("mic-denied"); [loc release]; return; }
 				dispatch_async(dispatch_get_main_queue(), ^{
-					vStartOnMain(loc);
+					if (launch == vLaunch) {
+						if (granted) vStartOnMain(loc, pcm != 0, callID);
+						else vStartError(pcm!=0,callID,"mic-denied");
+					}
 					[loc release];
 				});
 			}];
+		};
+		if (pcm) mic();
+		else [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
+			if (status == SFSpeechRecognizerAuthorizationStatusAuthorized) mic();
+			else {
+				dispatch_async(dispatch_get_main_queue(), ^{
+					if (launch == vLaunch) mycoVoiceEnded("speech-denied");
+					[loc release];
+				});
+			}
+		}];
+	});
+}
+
+// Change recognition only; keep the AEC engine and player running.
+static void mycoVoiceSystem(const char *locale, unsigned long long callID) {
+	NSString *loc = [[NSString alloc] initWithUTF8String:locale];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		NSUInteger launch = vLaunch;
+		[SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (launch == vLaunch && vOn && vCallID == callID) {
+					if (status != SFSpeechRecognizerAuthorizationStatusAuthorized) mycoVoiceReady(callID,"speech-denied");
+					else {
+						vRecognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:loc]];
+						if (!vRecognizer || ![vRecognizer isAvailable]) mycoVoiceReady(callID,"unavailable");
+						else {
+							@synchronized(vLock) { vPCM = NO; vVoiceActive = NO; vHotSeconds = vQuietSeconds = 0; }
+							vSession();
+							mycoVoiceReady(callID,NULL);
+						}
+					}
+				}
+				[loc release];
+			});
 		}];
 	});
 }
@@ -236,6 +294,7 @@ static void mycoVoicePlay(const short *samples, int count, int rate) {
 	NSData *data = [[NSData alloc] initWithBytes:samples length:(NSUInteger)count * 2];
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (!vOn || !vPlayer || rate != 24000) { [data release]; return; }
+		if (vFading) vCut(); // a new reply: the old one stops now, at full volume again
 		AVAudioPCMBuffer *buf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:vPlayFormat frameCapacity:(AVAudioFrameCount)count];
 		buf.frameLength = (AVAudioFrameCount)count;
 		const short *in = (const short *)[data bytes];
@@ -255,33 +314,50 @@ static void mycoVoicePlay(const short *samples, int count, int rate) {
 	});
 }
 
+
 // Stops what is playing and drops what is queued (the person cut in).
 static void mycoVoiceFlush(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		vGeneration++;
 		vPending = 0;
-		if (vPlayer) { [vPlayer stop]; [vPlayer play]; }
+		if (!vPlayer) return;
+		int fade = vFading = ++vFade;
+		vPlayer.volume = 0.4;
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+			if (vFading == fade && vPlayer) vPlayer.volume = 0.1;
+		});
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+			if (vFading == fade) vCut();
+		});
 	});
 }
 
 static void mycoVoiceStop(void) {
-	dispatch_async(dispatch_get_main_queue(), ^{ vTeardown(); });
+	dispatch_async(dispatch_get_main_queue(), ^{ ++vLaunch; vTeardown(); });
 }
 */
 import "C"
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/myco-ai/myco/internal/console"
+	"github.com/myco-ai/myco/internal/oscap"
 )
 
 // macVoice is the Mac's microphone and speaker for voice calls.
 type macVoice struct {
-	mu sync.Mutex
-	ev console.VoiceEvents
+	mu         sync.Mutex
+	ev         console.VoiceEvents
+	pcm        func([]byte)
+	converter  oscap.PCM16Converter
+	generation uint64
+	ready      chan error
 }
 
 var theVoice = &macVoice{}
@@ -292,8 +368,23 @@ var _ console.VoiceLevels = (*macVoice)(nil)
 func init() { voiceAudio = theVoice }
 
 func (m *macVoice) Start(lang string, ev console.VoiceEvents) error {
+	return m.start(context.Background(), lang, ev, nil)
+}
+func (m *macVoice) StartPCM(ctx context.Context, lang string, ev console.VoiceEvents, pcm func([]byte)) error {
+	return m.start(ctx, lang, ev, pcm)
+}
+func (m *macVoice) start(ctx context.Context, lang string, ev console.VoiceEvents, pcm func([]byte)) error {
 	m.mu.Lock()
 	m.ev = ev
+	m.pcm = pcm
+	m.converter = oscap.PCM16Converter{}
+	m.generation++
+	generation := m.generation
+	var ready chan error
+	if pcm != nil {
+		ready = make(chan error, 1)
+	}
+	m.ready = ready
 	m.mu.Unlock()
 	cs := C.CString(lang)
 	defer C.free(unsafe.Pointer(cs))
@@ -303,7 +394,17 @@ func (m *macVoice) Start(lang string, ev console.VoiceEvents) error {
 	}
 	ch := C.CString(strings.Join(hints, "\n"))
 	defer C.free(unsafe.Pointer(ch))
-	C.mycoVoiceStart(cs, ch)
+	mode := 0
+	if pcm != nil {
+		mode = 1
+	}
+	C.mycoVoiceStart(cs, ch, C.int(mode), C.ulonglong(generation))
+	if ready != nil {
+		if e := awaitVoiceStart(ctx, ready); e != nil {
+			m.stopStart(generation)
+			return e
+		}
+	}
 	return nil
 }
 
@@ -327,6 +428,8 @@ func (m *macVoice) Levels() (in, out float64) {
 func (m *macVoice) Stop() {
 	m.mu.Lock()
 	m.ev = nil
+	m.pcm = nil
+	m.generation++
 	m.mu.Unlock()
 	C.mycoVoiceStop()
 }
@@ -335,4 +438,52 @@ func (m *macVoice) events() console.VoiceEvents {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.ev
+}
+
+func awaitVoiceStart(ctx context.Context, ready <-chan error) error {
+	timer := time.NewTimer(30 * time.Second)
+	defer timer.Stop()
+	select {
+	case e := <-ready:
+		return e
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return errors.New("voice startup timed out")
+	}
+}
+func (m *macVoice) readyResult(generation uint64, message string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if generation != m.generation || m.ready == nil {
+		return
+	}
+	var e error
+	if message != "" {
+		e = errors.New(message)
+	}
+	select {
+	case m.ready <- e:
+	default:
+	}
+}
+func (m *macVoice) stopStart(generation uint64) {
+	m.mu.Lock()
+	current := m.generation == generation
+	m.mu.Unlock()
+	if current {
+		m.Stop()
+	}
+}
+func (m *macVoice) UseSystemRecognition(ctx context.Context, lang string, ev console.VoiceEvents) error {
+	m.mu.Lock()
+	id := m.generation
+	m.pcm = nil
+	m.ready = make(chan error, 1)
+	ready := m.ready
+	m.mu.Unlock()
+	cs := C.CString(lang)
+	C.mycoVoiceSystem(cs, C.ulonglong(id))
+	C.free(unsafe.Pointer(cs))
+	return awaitVoiceStart(ctx, ready)
 }

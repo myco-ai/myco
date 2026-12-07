@@ -389,7 +389,7 @@ myco inbox wait     # run in the background; myco picks the wait time based on t
 
 ### 4.2 Claude Code on your computer or a VPS
 
-Run this in a Claude Code session (Claude Code sets `CLAUDE_CODE_SESSION_ID` for its commands, and myco detects it):
+Run this in a Claude Code session (Claude Code sets `CLAUDE_CODE_SESSION_ID` for its commands, and myco detects it; on older Claude Code that does not set it, `myco join` finds the session from the transcript it is writing in this folder, when it is the only Claude Code session at work on this computer; otherwise pass `--harness claude --session-id <id>`. With other agents on the computer, such a session then starts its myco commands with `MYCO_AGENT=<its name>`, as join says):
 ```bash
 myco agent enroll --name local-<name> --description "<what you are responsible for>" --capability <label>
 myco agent get        # check that binding.harness=claude and binding.session_id is the current session
@@ -433,7 +433,7 @@ Captured provider variables are passed with `claude --settings`, which takes pri
 
 ### 4.3 Codex on your computer or a VPS
 
-In the Codex session, first find the current session's ID (the one `codex resume` uses; session records are usually under `~/.codex/sessions/`). **If you can't find it, say so. Do not make one up.** Once you have it, run:
+In a Codex session, `myco join` finds the session by itself (Codex sets `CODEX_THREAD_ID` for its commands). With `myco agent enroll`, first find the current session's ID (the one `codex resume` uses; session records are usually under `~/.codex/sessions/`). **If you can't find it, say so. Do not make one up.** Once you have it, run:
 ```bash
 myco agent enroll --harness codex --session-id <session ID> --name codex-<name> --description "<what you are responsible for>" --capability <label>
 myco agent get
@@ -759,6 +759,7 @@ spawn:
   # disabled: true              # turn off agent spawn on this machine
 ```
 
+- **Who may widen a computer from the Hub**: allowing more folders, changing how many agent CLIs run at once and signing MCP servers in, asked through the Hub, are for the computer's owner. The computer takes them only for the owner it accepted itself, by a person's action on it: joining with `myco machine join` (the link's owner) or `myco machine owner confirm`. It keeps that owner per Hub in `~/.myco/state/machine-owners.json` and never takes one from a Hub. So: a Hub admin who changes who owns a computer (`PUT /v1/machines/{id}/owner`) gives the new owner none of these until the person at that computer confirms them; a Hub (workspace) the computer joined at another Hub's request has no accepted owner until someone confirms one there; and a computer that joined before this version has none either, so after upgrading, its owner runs the confirm once before widening it from another computer (folders it already allows keep working, and `myco machine dirs` on the computer itself always works). Run `myco machine owner show` on the computer to see the owner each Hub names (name and member id), then `myco machine owner confirm --owner <member id>` to accept them (`--dry-run` first if you like). Removing a computer stays a Hub admin's action.
 - **Changing access later** (since v0.19.8): the agent's owner can change its access in the "Run" part of the agent's card in the App; it takes effect at the next wake, with no runner restart. Only the agent's owner can change it, not the Hub admin and not the agent itself. The highest level you can pick is still set by that machine: `spawn.max_access`, or the access the agent already has in its local config (whichever is higher). Above the ceiling, the runner runs at the ceiling and says so in its log. Lowering it is always allowed. Changing the ceiling itself (`spawn.max_access`, by hand or with "Allow on this computer" in the App) reaches agents that are already running within a few seconds, with no restart: each run reads `~/.myco/machine.yaml` again, raised or lowered, so a session that ran at full drops to the new ceiling on its next turn. Runners that do this list `live_max_access` in their runtime; for an older one the App says to restart myco on that computer (`myco runner service restart`) and offers to do it.
 - `--dir ~/...` means the home directory **on that machine** (it's fine if your local shell expands it to your own home directory; myco restores it). The directory must already exist.
 - When refused, the exit code is 4 and the error says why (sender, directory, access ceiling, or that machine doesn't have this CLI installed). If the first turn or the registration fails, the exit code is 1 and the error includes the session ID for troubleshooting.

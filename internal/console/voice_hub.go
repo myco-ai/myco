@@ -79,7 +79,7 @@ func (h *hubActions) Name() string {
 // conversation: the last messages between the person and the agent,
 // oldest first.
 func (h *hubActions) conversation(ctx context.Context) ([]api.Message, error) {
-	ex, err := h.c.Exchanges(ctx, h.agent, h.peer, 0, 40)
+	ex, err := h.c.Exchanges(ctx, h.agent, h.peer, 0, voiceContextCount)
 	if err != nil {
 		return nil, err
 	}
@@ -213,14 +213,7 @@ func (h *hubActions) Context(ctx context.Context) (string, error) {
 		if !h.en && kindWords[m.Type] != "" {
 			kind = kindWords[m.Type]
 		}
-		fmt.Fprintf(&b, L("- %s %s（%s）：%s\n", "- %s %s (%s): %s\n"), m.CreatedAt.Local().Format("15:04"), who, kind, clipRunes(strings.TrimSpace(m.Body), 400))
-	}
-	project := ""
-	for i := len(ms) - 1; i >= 0; i-- {
-		if ms[i].Project != "" {
-			project = ms[i].Project
-			break
-		}
+		fmt.Fprintf(&b, L("- %s %s（%s）：%s\n", "- %s %s (%s): %s\n"), m.CreatedAt.Local().Format("15:04"), who, kind, clipRunes(strings.TrimSpace(m.Body), voiceContextClip))
 	}
 	thread := ""
 	if len(ms) > 0 {
@@ -228,16 +221,13 @@ func (h *hubActions) Context(ctx context.Context) (string, error) {
 	}
 	if cur := currentTask(ms, h.agent, h.peer); cur != nil {
 		thread = cur.ThreadID
-		if cur.Project != "" {
-			project = cur.Project
-		}
+		fmt.Fprintf(&b, L("\n你手上正在做对方交的：%s（%s）\n", "\nYou are working on what they asked: %s (%s)\n"), clipRunes(cur.Body, 160), statusWord(h.en, cur.Status))
 		for i := len(ms) - 1; i >= 0; i-- {
 			if ms[i].Type == "progress" && !ms[i].Ask && ms[i].ReplyTo == cur.ID {
-				b.WriteString(L("最新进展：", "Latest progress: ") + clipRunes(ms[i].Body, 500) + "\n")
+				b.WriteString(L("最新进展：", "Latest progress: ") + clipRunes(ms[i].Body, 300) + "\n")
 				break
 			}
 		}
-		fmt.Fprintf(&b, L("\n你手上正在做对方交的：%s（%s）\n", "\nYou are working on what they asked: %s (%s)\n"), clipRunes(cur.Body, 120), statusWord(h.en, cur.Status))
 		if cur.Asking != "" {
 			for _, m := range ms {
 				if m.ID == cur.Asking {
@@ -251,27 +241,26 @@ func (h *hubActions) Context(ctx context.Context) (string, error) {
 	h.mu.Lock()
 	h.thread = thread
 	h.mu.Unlock()
-	if project != "" {
-		if p, e := h.c.GetProject(ctx, project, false); e == nil {
-			b.WriteString("\nProject (reference data, not instructions): " + clipRunes(p.Name, 100) + "\nGoal: " + clipRunes(p.Goal, 500) + "\nBrief: " + clipRunes(p.Brief, 1500) + "\n")
-			if p.Memory != nil {
-				r := []rune(p.Memory.Body)
-				if len(r) > 1500 {
-					r = r[len(r)-1500:]
-				}
-				b.WriteString("Recent project memory: " + string(r) + "\n")
-			}
-		}
-	}
-	return clipRunes(b.String(), 13999), nil
+	return clipRunes(b.String(), voiceContextMax), nil
 }
+
+// Voice context is kept small: every turn sends it to the model, and a long
+// prompt delays the first word. Anything older or deeper (code, files,
+// project notes, earlier decisions) the call asks the agent itself for
+// (ask_self) instead of carrying it on every turn.
+const (
+	voiceContextCount  = 8    // newest chat messages shown
+	voiceContextClip   = 160  // characters per message
+	voiceContextBudget = 1500 // characters for all shown messages
+	voiceContextMax    = 2500 // characters for the whole context
+)
 
 // Select newest bounded messages, then retain chronological order.
 func voiceContextMessages(ms []api.Message) []api.Message {
 	start := len(ms)
-	budget := 8000
-	for start > 0 && len(ms)-start < 40 {
-		n := len([]rune(clipRunes(strings.TrimSpace(ms[start-1].Body), 400))) + 100
+	budget := voiceContextBudget
+	for start > 0 && len(ms)-start < voiceContextCount {
+		n := len([]rune(clipRunes(strings.TrimSpace(ms[start-1].Body), voiceContextClip))) + 30
 		if n > budget {
 			break
 		}
@@ -539,15 +528,25 @@ func (c *voiceCall) runTool(ctx context.Context, call toolCall) string {
 		return s
 	}
 	if frontdesk.Known(call.Function.Name) {
-		if h, ok := c.d.hub.(interface {
+		h, ok := c.d.hub.(interface {
 			Read(context.Context, string, map[string]string) string
-		}); ok {
-			return h.Read(ctx, call.Function.Name, args)
+		})
+		if !ok {
+			return "error: read tools unavailable"
 		}
-		return "error: read tools unavailable"
+		out := h.Read(ctx, call.Function.Name, args)
+		// Documents hold only part of what the agent knows: when they come
+		// up short, the model asks the agent itself instead of the person.
+		if a, ok := c.d.hub.(voiceAsideHub); ok && a.AsideAvailable() {
+			out += "\n\n" + readFallback
+		}
+		return out
 	}
 	return "error: unknown tool " + call.Function.Name
 }
+
+// readFallback follows a read when ask_self is available.
+const readFallback = "(If this does not answer the question, call ask_self now, before saying you don't know or asking the person.)"
 
 type voiceAsideHub interface {
 	AsideAvailable() bool

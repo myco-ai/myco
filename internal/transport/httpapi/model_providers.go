@@ -149,7 +149,11 @@ func (s *Server) checkSpawnProvider(w http.ResponseWriter, r *http.Request, in *
 		writeError(w, err)
 		return false
 	}
-	if !(m.Owner == member || (m.Owner == "" && actor.IsOwner())) {
+	if !(m.OwnedBy(member) || (m.Owner == "" && !m.OwnerUnconfirmed() && actor.IsOwner())) {
+		if m.Owner == member {
+			writeError(w, s.unconfirmedOwnerError(m, "send it a provider"))
+			return false
+		}
 		writeError(w, domain.Errf(domain.CodePermissionDenied, "only the owner of this computer may send it a provider"))
 		return false
 	}

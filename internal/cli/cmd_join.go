@@ -238,7 +238,7 @@ node right away. --allow-shell also lets agents open a terminal (shell node) her
 			return e.joinMachine(hub, tok, nil)
 		}),
 	}
-	return (&Command{Name: "machine", Summary: "This machine's membership in the network"}).Add(join, machineShellCommand(), machineDirsCommand(), machineConcurrencyCommand(), machineRemoveCommand())
+	return (&Command{Name: "machine", Summary: "This machine's membership in the network"}).Add(join, machineShellCommand(), machineDirsCommand(), machineConcurrencyCommand(), machineOwnerCommand(), machineRemoveCommand())
 }
 
 // joinMachine trades join link token tok of hub for this machine's
@@ -277,6 +277,16 @@ func (e *env) joinMachine(hub, tok string, extra func(out map[string]any) []stri
 	}
 	out := map[string]any{"machine": m.Machine, "hub": hub, "created": res.Created, "labels": res.Labels,
 		"config": config.MachinePath(e.defaultPath)}
+	if res.Harness != execnode.Name && res.OwnerID != "" {
+		// Joined here, by a person: the link's owner is the owner this
+		// computer accepts on this hub (another person's link replaces
+		// it). A link naming nobody, or an older hub that does not say,
+		// keeps whatever was accepted before.
+		if err := config.SetAcceptedOwner(e.defaultPath, hub, res.OwnerID, "join"); err != nil {
+			return err
+		}
+		out["owner_id"], out["owner"] = res.OwnerID, res.Owner
+	}
 	// Whoever ran the join here chose to let agents open a terminal too.
 	if e.in.Bool("allow-shell") {
 		if _, err := config.SetShellAccess(e.defaultPath, true); err != nil {
@@ -600,7 +610,23 @@ Safe to re-run: the same session gets the same agent back.`,
 				if project != "" {
 					d["project"] = project
 				}
-				return e.dryRun(d)
+				return e.dryRunText(d, func(w io.Writer) {
+					fmt.Fprintf(w, "dry run: would join %s as %s (%s)\n", hub, res.Agent.Name, how)
+					if bd := res.Agent.Binding; bd.SessionID != "" {
+						fmt.Fprintf(w, "  session: %s %s in %s\n", bd.Harness, bd.SessionID, bd.Workdir)
+					}
+					if len(elsewhere) > 0 {
+						labels := make([]string, len(elsewhere))
+						for i := range elsewhere {
+							labels[i] = identityLabel(elsewhere[i].Config)
+						}
+						fmt.Fprintf(w, "  also: %s (this workspace gets the %s session)\n", strings.Join(labels, ", "), sessionMode)
+					}
+					if project != "" {
+						fmt.Fprintf(w, "  and would join project %s\n", project)
+					}
+					fmt.Fprintln(w, "nothing was changed")
+				})
 			}
 			if account := runtimeAccount(b.Harness, accountHome(e.in.Getenv), e.in.Getenv); account != "" {
 				if c, err := client.New(hub, res.Token); err == nil {
@@ -681,6 +707,15 @@ Safe to re-run: the same session gets the same agent back.`,
 			} else {
 				out["receive"] = openSessionNote
 			}
+			// A session found from its transcript does not say which it is to
+			// later commands: with other agents on this computer they cannot
+			// tell it is this one.
+			agentNote := ""
+			if strings.HasPrefix(how, "found from its transcript") && len(agentProfiles(e.defaultPath)) > 1 {
+				agentNote = fmt.Sprintf("This Claude Code does not tell myco which session runs a command, and other agents live on this computer: start later myco commands in this session with MYCO_AGENT=%s (for example MYCO_AGENT=%s myco inbox wait)", res.Agent.Name, res.Agent.Name)
+				out["agent_env"] = "MYCO_AGENT=" + string(res.Agent.Name)
+				out["agent_note"] = agentNote
+			}
 			return e.p.Print(out, func(w io.Writer) {
 				verb := "joined as"
 				if !res.Created {
@@ -719,6 +754,9 @@ Safe to re-run: the same session gets the same agent back.`,
 				}
 				fmt.Fprintln(w, "Read the guide once now, for this version: myco skill show (receiving, progress, plans, asking, delegating)")
 				fmt.Fprintln(w, "Others can now reach it: myco message send --to "+res.Agent.Name+" --body \"...\"")
+				if agentNote != "" {
+					fmt.Fprintln(w, agentNote)
+				}
 			})
 		}),
 	}
@@ -794,13 +832,41 @@ func detectSession(e *env) (api.Binding, string, error) {
 		}
 		return api.Binding{Harness: h, SessionID: id, Environment: hostname(), Workdir: wd}, "given by flags", nil
 	}
-	if want := e.in.String("harness"); want == "" || want == "claude" || want == "claude-cloud" {
-		if b := detectBinding(e.in.Getenv); b.SessionID != "" {
-			return b, "detected " + b.Harness + " session " + b.SessionID, nil
+	want := e.in.String("harness")
+	claudeFamily := func(h string) bool { return h == "claude" || h == "claude-cloud" }
+	codexID := strings.TrimSpace(e.in.Getenv("CODEX_THREAD_ID"))
+	getenv := e.in.Getenv
+	if claudeFamily(want) {
+		// Asked for Claude Code: a Codex id is one inherited from the
+		// Codex session that started it.
+		getenv = func(k string) string {
+			if k == "CODEX_THREAD_ID" {
+				return ""
+			}
+			return e.in.Getenv(k)
 		}
 	}
-	if want := e.in.String("harness"); want == "" || want == "codex" {
-		inCodex := false
+	b := detectBinding(getenv)
+	if want == "" && codexID != "" && (claudeFamily(b.Harness) || e.in.Getenv("CLAUDECODE") == "1") {
+		// One CLI started the other and its variables were inherited: which
+		// session runs this command cannot be told.
+		return api.Binding{}, "", errorf("invalid_argument", ExitUsage, "add --harness claude or --harness codex",
+			"this command runs with both a Claude Code and a Codex session id set (one started the other)")
+	}
+	if want == "codex" && codexID != "" {
+		b = api.Binding{Harness: "codex", SessionID: codexID, Environment: hostname(), Workdir: wd}
+	}
+	how := "detected "
+	if b.SessionID == "" && (want == "" || claudeFamily(want)) {
+		if g := detectJoinBinding(getenv); g.SessionID != "" {
+			b, how = g, "found from its transcript: "
+		}
+	}
+	if b.SessionID != "" && (want == "" || want == b.Harness || (claudeFamily(want) && claudeFamily(b.Harness))) {
+		return b, how + b.Harness + " session " + b.SessionID, nil
+	}
+	if want == "" || want == "codex" {
+		inCodex := codexID != ""
 		for _, kv := range os.Environ() {
 			if strings.HasPrefix(kv, "CODEX_") {
 				inCodex = true
@@ -932,7 +998,7 @@ func (e *env) joinHubAs(ctx context.Context, hub, tok, name string) (config.Mach
 		if old, ok := mf.For(hub); ok && old.Harness != execnode.Name {
 			if peek, err := c.Join(ctx, name, true); err == nil && peek.Harness != execnode.Name && e.stillMember(ctx, old) {
 				return old, &api.JoinResponse{Machine: old.Machine, NamePrefix: old.NamePrefix, Harness: old.Harness,
-					AllowFrom: old.AllowFrom, Labels: []string{"machine=" + old.Machine}}, nil
+					AllowFrom: old.AllowFrom, Labels: []string{"machine=" + old.Machine}, OwnerID: peek.OwnerID, Owner: peek.Owner}, nil
 			}
 		}
 	}

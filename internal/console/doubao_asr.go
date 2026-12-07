@@ -30,7 +30,7 @@ import (
 //   - doubaoFlash: a recording, in one request (录音文件识别极速版), for
 //     speech.transcribe's engine "doubao";
 //   - doubaoStream: speech as it is said (流式语音识别, a websocket), for
-//     Mac dictation. Voice calls retain their native recognizer.
+//     Mac dictation and calls using the same echo-cancelled audio engine.
 
 var (
 	doubaoFlashURL  = "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
@@ -298,6 +298,11 @@ type doubaoStream struct {
 }
 
 func dialDoubaoStream(ctx context.Context, key string, hotwords []string, heard func(text string, final bool)) (*doubaoStream, error) {
+	return dialDoubaoStreamResults(ctx, key, hotwords, heard, nil)
+}
+
+// Calls need utterance boundaries instead of dictation's cumulative text.
+func dialDoubaoStreamResults(ctx context.Context, key string, hotwords []string, heard func(string, bool), result func(*doubaoResult, bool)) (*doubaoStream, error) {
 	if key == "" {
 		return nil, &oscap.Error{Code: oscap.CodeNoCredentials, Message: "add the Doubao recognition API key under Settings › Voice › Voice input"}
 	}
@@ -367,6 +372,9 @@ func dialDoubaoStream(ctx context.Context, key string, hotwords []string, heard 
 				var se *doubaoStreamErr
 				if errors.As(err, &se) {
 					if se.code == doubaoSilence {
+						if result != nil {
+							result(nil, true)
+						}
 						if lastText != "" && heard != nil {
 							heard(lastText, true)
 						}
@@ -380,6 +388,9 @@ func dialDoubaoStream(ctx context.Context, key string, hotwords []string, heard 
 			if first {
 				close(s.ready)
 				first = false
+			}
+			if result != nil {
+				result(r, last)
 			}
 			if r != nil && strings.TrimSpace(r.Text) != "" {
 				lastText = strings.TrimSpace(r.Text)

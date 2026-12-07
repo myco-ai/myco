@@ -114,6 +114,14 @@ type Deps struct {
 	// serving one agent).
 	Concurrency    func() *api.MachineConcurrency
 	SetConcurrency func(n int) (*api.MachineConcurrency, error)
+	// SetDirs adds validated, existing folders to this computer's scope.
+	SetDirs func(add []string) (api.MachineDirsChange, error)
+	// OwnerCheck checks, before an owner-only change asked through the hub
+	// (allowing folders, changing the limit, MCP sign-in), that the hub's
+	// owner of this computer is the one the computer itself accepted, not
+	// only an administrator's transfer on the hub. Nil: those changes are
+	// refused.
+	OwnerCheck func(ctx context.Context) error
 	// Machine fills in the agent CLIs and the recent sessions on this
 	// machine for an info request (api.InfoCLI). Nil: they are left empty.
 	Machine func(ctx context.Context) (ais []api.MachineAI, sessions []api.MachineSession)
@@ -171,6 +179,13 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 		if sr.MCPDefinition.Name != sr.MCP.Name || sr.MCPDefinition.Validate(false) != nil {
 			return denied("invalid MCP operation")
 		}
+		switch sr.MCP.Action {
+		case "test", "status":
+		default: // signing in or out changes credentials shared on this computer
+			if err := n.ownerCheck(ctx); err != nil {
+				return denied("%s", err.Error())
+			}
+		}
 		result, err := n.Deps.MCP(ctx, *sr.MCPDefinition, *sr.MCP)
 		if err != nil {
 			return denied("MCP operation failed; check the target computer's sign-in")
@@ -222,7 +237,10 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 		return api.SpawnResult{CLI: api.UpgradeCLI, Upgrade: &up, Reply: string(b)}
 	}
 	if strings.TrimSpace(sr.CLI) == api.ConcurrencyCLI {
-		return n.concurrency(req, sr.MaxConcurrent)
+		return n.concurrency(ctx, req, sr.MaxConcurrent)
+	}
+	if strings.TrimSpace(sr.CLI) == api.DirsCLI {
+		return n.allowDirs(ctx, req, sr.DirsAdd)
 	}
 	if strings.TrimSpace(sr.CLI) == api.InfoCLI {
 		info := n.info(ctx)
@@ -329,7 +347,16 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 // concurrency answers a ConcurrencyCLI request: the limit and slots, after
 // setting the limit to max when it is not 0. Only through the hub (its
 // administrator sender), which lets only the machine's owner change it.
-func (n *Node) concurrency(req harness.Request, max int) api.SpawnResult {
+// ownerCheck runs Deps.OwnerCheck; without one, owner-only changes asked
+// through the hub are refused.
+func (n *Node) ownerCheck(ctx context.Context) error {
+	if n.Deps.OwnerCheck == nil {
+		return errors.New("this runner cannot check this computer's owner, so it does not take owner-only changes from the hub")
+	}
+	return n.Deps.OwnerCheck(ctx)
+}
+
+func (n *Node) concurrency(ctx context.Context, req harness.Request, max int) api.SpawnResult {
 	if req.From != AdminSender {
 		return denied("only this computer's owner can see or change how many agent CLIs run at once on machine %s", n.Machine)
 	}
@@ -338,6 +365,9 @@ func (n *Node) concurrency(req harness.Request, max int) api.SpawnResult {
 	}
 	v := n.Deps.Concurrency()
 	if max != 0 {
+		if err := n.ownerCheck(ctx); err != nil {
+			return denied("%s", err.Error())
+		}
 		var err error
 		if v, err = n.Deps.SetConcurrency(max); err != nil {
 			return api.SpawnResult{CLI: api.ConcurrencyCLI, Error: "changing the limit failed: " + err.Error()}

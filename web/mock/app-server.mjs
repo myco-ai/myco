@@ -522,7 +522,7 @@ const grokExhaustedTask = makeMessage({
 // folder, has Claude Code (not Codex), and a few sessions of its own.
 const vpsMachine = () => ({
   id: "m_vps", name: "VPS 东京", hostname: "tokyo-vps", os: "linux", arch: "x86_64",
-  myco_version: "0.20.14", online: true, last_seen_at: iso(8), can_spawn: true,
+  myco_version: "0.24.14", online: true, last_seen_at: iso(8), can_spawn: true,
 });
 // Hosts in the mock SSH config, and computers being connected over SSH or WSL.
 const sshHosts = [
@@ -2776,6 +2776,47 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // /app/mock/left-open — a cloud session that worked on a task, said how it
+  // went 40 minutes ago, and went back to waiting on its inbox 20 minutes ago
+  // without replying: left open, not stuck.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "left-open" && parts.length === 3) {
+    if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const agent = "review-cloud";
+    const t = "th_left_open";
+    const task = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
+      body: "把设置页的改动审一遍，有问题直接指出来", created_at: iso(50 * 60), updated_at: iso(40 * 60) });
+    task.active_at = iso(40 * 60);
+    const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id,
+      body: "审完了，两处小问题已经在 PR 里评论了。", created_at: iso(40 * 60), updated_at: iso(40 * 60) });
+    hub.threads[t] = [task, said];
+    const a = hub.agents.find((x) => x.name === agent);
+    if (a) Object.assign(a, { inbox_wait: "open", inbox_wait_at: iso(20 * 60) });
+    return send(res, 200, { task: task.id });
+  }
+
+  // /app/mock/progress-shot — a task to MCP Claude still at work, whose
+  // progress carried a screenshot, then a later question and a long answer
+  // that push the screenshot out of view (it floats over the chat's foot).
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "progress-shot" && parts.length === 3) {
+    if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const agent = "mcp-claude";
+    const t = "th_progress_shot";
+    const pic = { file_id: "f_demo_shot_float", name: "登录页进度.png", size: DEMO_PNG.length, sha256: "", content_type: "image/png" };
+    const work = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
+      body: "把登录页改成新设计，边改边给我看截图", created_at: iso(900), updated_at: iso(30) });
+    const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: work.id,
+      body: "表单和按钮换好了，先看看现在的样子。", attachments: [pic], created_at: iso(840), updated_at: iso(840) });
+    const ask = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "done",
+      body: "顺便说说登录失败时现在怎么提示？", created_at: iso(600), updated_at: iso(540) });
+    const ans = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "reply", status: "done", reply_to: ask.id,
+      body: "现在是这样提示的：\n\n" + Array.from({ length: 14 }, (_, i) => `${i + 1}. ${"密码错误、账号锁定、网络断开各有一句提示，都在表单下方，红字一行。".slice(0, 18 + (i % 4) * 6)}`).join("\n"),
+      created_at: iso(540), updated_at: iso(540) });
+    hub.threads[t] = [work, said, ask, ans];
+    return send(res, 200, { task: work.id, progress: said.id });
+  }
+
   // /app/mock/late-ask — a question that comes after its run went quiet:
   // a long task to MCP Claude still open, a later task answered, then the long
   // one asks (it shows in the chat, in time, answerable).
@@ -3303,7 +3344,7 @@ const server = http.createServer(async (req, res) => {
   // the chat marked as said by voice, and answers), so a test can watch the
   // lines and states change.
   if (parts[0] === "app" && parts[1] === "voice") {
-    const v = (state.voice ||= { cfg: { input_recognition: "system", tts_speaker: "zh_male_wennuanahu_uranus_bigtts" }, llmKey: true, ttsKey: true, on: false, muted: false, st: "idle", seq: 0, lines: [], timers: [] });
+    const v = (state.voice ||= { cfg: { input_recognition: "system", call_recognition:"system", tts_speaker: "zh_male_wennuanahu_uranus_bigtts" }, llmKey: true, ttsKey: true, on: false, muted: false, st: "idle", seq: 0, lines: [], timers: [] });
     // The speech services come from the backend; the settings are kept on
     // the workspaces' hubs unless sharing is off (one hub here is too old).
     const providers = () => [{ id: "doubao", name: "豆包语音", name_en: "Doubao Speech", default_speaker: "zh_male_wennuanahu_uranus_bigtts",
@@ -3331,7 +3372,8 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       if (b?.tts_provider && !["doubao","minimax","openai"].includes(b.tts_provider)) return fail(res, 400, "invalid_argument", "unknown speech service " + b.tts_provider);
       if (b?.input_recognition !== undefined && !["", "auto", "system", "doubao"].includes(b.input_recognition)) return fail(res, 400, "invalid_argument", "unknown speech recognizer");
-      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "tts_model", "tts_region", "input_recognition", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
+      if (b?.call_recognition !== undefined && !["", "system", "doubao"].includes(b.call_recognition)) return fail(res,400,"invalid_argument","unknown call recognizer");
+      for (const k of ["llm_base_url", "llm_model", "tts_provider", "tts_speaker", "tts_rate", "tts_model", "tts_region", "input_recognition", "call_recognition", "words", "polish"]) if (b?.[k] !== undefined) v.cfg[k] = b[k];
       if (typeof b?.share === "boolean") v.share = b.share;
       if (b?.asr_key) v.asrKey = true;
       if (b?.clear_asr_key) v.asrKey = false;
@@ -3366,6 +3408,7 @@ const server = http.createServer(async (req, res) => {
       const name = agent.display_name || agent.name;
       const at = (ms, f) => v.timers.push(setTimeout(f, ms));
       if (process.env.MOCK_MEDIA_KIT === "1" && (b.aside_demo_lang === "zh" || b.aside_demo_lang === "en")) {
+        v.lines = [];
         const T = (zh,en) => b.aside_demo_lang === "en" ? en : zh;
         at(150,()=>{line("user",T("之前为什么选本地保存草稿？", "Why did we choose to save drafts locally?"));v.st="thinking";});
         at(350,()=>{line("assistant",T("我查一下。", "Let me check."));v.st="thinking";});
@@ -5334,10 +5377,7 @@ const server = http.createServer(async (req, res) => {
       if (!machine) return fail(res, 404, "not_found", "没有这台机器");
       const rt = machineReach.get(`${hub.id}/${machine.id}`);
       const q = (d) => `'${d}'`;
-      if (!body.here && !rt) {
-        return fail(res, 409, "not_reachable", "only that computer can change its folders, and this App does not reach it",
-          ["myco machine dirs", ...(body.add || []).map((d) => `--add ${q(d)}`), ...(body.remove || []).map((d) => `--remove ${q(d)}`)].join(" "));
-      }
+      if (!body.here && !rt && body.remove?.length) return fail(res,409,"add_only","Only adding folders is supported through the workspace");
       await sleep(500);
       let dirs = [...(machineDirs.get(machine.id) || machineInfoOf(machine).dirs)];
       const covered = [];
@@ -5351,7 +5391,7 @@ const server = http.createServer(async (req, res) => {
         dirs = dirs.filter((r) => r !== d);
       }
       machineDirs.set(machine.id, dirs);
-      return send(res, 200, { dirs, changed: true, ...(covered.length ? { already_allowed: covered } : {}), via: body.here ? "here" : rt.via });
+      return send(res, 200, { dirs, changed: true, ...(covered.length ? { already_allowed: covered } : {}), via: body.here ? "here" : rt?.via || "node" });
     }
 
     // /app/hubs/{id}/machines/{mid}/spawn — start a session on that machine.
@@ -5401,7 +5441,10 @@ const server = http.createServer(async (req, res) => {
         await sleep(600);
         return fail(res, 502, "spawn_failed", "starting the claude session failed: claude reported an error: Failed to authenticate: OAuth session expired and could not be refreshed");
       }
-      if (machine.id === "m_vps" && !/^(~|\/home\/alice)\/code\/demo-team(\/|$)/.test(dir)) {
+      if (machine.id === "m_vps" && !(machineDirs.get(machine.id) || vpsInfo.dirs).some(root => {
+        const expand = d => d.replace(/^~(?=\/|$)/, "/home/alice").replace(/\/$/, "");
+        return expand(dir) === expand(root) || expand(dir).startsWith(expand(root) + "/");
+      })) {
         return fail(res, 403, "permission_denied", `directory ${dir} is outside the folders this computer allows (~/code/demo-team); its owner can change spawn.dirs in ~/.myco/machine.yaml there`);
       }
       const access = body.access === undefined ? "workspace" : body.access;

@@ -1530,6 +1530,7 @@ function VoiceSection() {
   const [preset, setPreset] = useState("custom");
   const [speaker, setSpeaker] = useState("");
   const [rate, setRate] = useState(0);
+  const [callRecognition, setCallRecognition] = useState<"system" | "doubao">("system");
   const [recognition, setRecognition] = useState<"doubao" | "system">("system");
   const [words, setWords] = useState("");
   const [ttsKey, setTtsKey] = useState("");
@@ -1550,6 +1551,7 @@ function VoiceSection() {
     setTtsModel(v.config.tts_model || ""); setTtsRegion(v.config.tts_region || "mainland");
     const sp = v.config.tts_speaker || "";
     setSpeaker(sp); setRate(v.config.tts_rate || 0);
+    setCallRecognition(v.config.call_recognition === "doubao" ? "doubao" : "system");
     setRecognition(v.config.input_recognition === "doubao" ? "doubao" : "system");
     setWords((v.config.words || []).join("\n"));
     const list = v.tts_providers?.find((p) => p.id === pid)?.voices || [];
@@ -1584,7 +1586,7 @@ function VoiceSection() {
     try {
       const v = await appApi.putVoiceConfig({
         llm_base_url: baseUrl.trim(), llm_model: model.trim(), tts_provider: provider, tts_speaker: speaker.trim(), tts_rate: rate, tts_model: ttsModel, tts_region: ttsRegion,
-        input_recognition: recognition,
+        input_recognition: recognition, call_recognition: callRecognition,
         ...(asrKey.trim() ? { asr_key: asrKey.trim() } : {}),
         words: words.split("\n").map((w) => w.trim()).filter(Boolean),
         ...(llmKey.trim() ? { llm_key: llmKey.trim() } : baseUrl.trim() !== (info?.config.llm_base_url || "") ? { clear_llm_key: true } : {}), ...(ttsKey.trim() ? { tts_key: ttsKey.trim() } : {}), ...extra,
@@ -1633,7 +1635,17 @@ function VoiceSection() {
             </select>
           </label>
         </div>
-        {recognition === "doubao" && <>
+        <div className="app-setting-line tr-fields" data-setting="voice-call-recognition">
+          <label>{L("通话语音识别", "Call speech recognition")}
+            <select className="app-select-field" data-testid="voice-call-recognition" value={callRecognition} disabled={busy}
+              onChange={(e) => { setCallRecognition(e.target.value as typeof callRecognition); setSaved(false); }}>
+              <option value="system">{L("系统", "System")}</option>
+              <option value="doubao">{L("豆包", "Doubao")}</option>
+            </select>
+          </label>
+        </div>
+        <div className="app-setting-line"><p className="tr-note">{L("通话默认使用系统识别。选择豆包后，通话声音会发送给豆包；静音会停止上传。通话识别使用下面同一份识别密钥。", "Calls use system recognition by default. Choosing Doubao sends call audio to Doubao; muting stops upload. Calls use the same recognition key below.")}</p></div>
+        {(recognition === "doubao" || callRecognition === "doubao") && <>
           <div className="app-setting-line tr-fields" data-setting="voice-asr-key">
             <label>{L("识别密钥", "Recognition key")}
               <input className="app-input mono" data-testid="voice-asr-key" type="password" value={asrKey} disabled={busy}
@@ -1651,8 +1663,8 @@ function VoiceSection() {
             "Enable Doubao streaming speech recognition in Volcengine and paste its key here. Leave it empty to use the Doubao synthesis key; synthesis never uses the recognition key.")}</p></div>
         </>}
         <div className="app-setting-line"><p className="tr-note">{L(
-          "默认使用系统识别。选择豆包后，缺少密钥或启动失败时会提示并回退到系统。此选择只用于这台 Mac 的听写；Windows 语音输入和语音聊天暂用系统识别。录音不保存。",
-          "System recognition is the default. When Doubao is selected, a missing key or startup failure falls back to system recognition with a notice. This choice applies to dictation on this Mac; Windows dictation and voice calls still use system recognition. No recordings are saved.")}</p></div>
+          "听写和通话分别选择识别方式，默认均为系统。豆包缺少密钥、启动失败或连接中断时会提示并改用系统识别。Windows 语音输入使用系统识别。录音不保存。",
+          "Dictation and calls have separate recognition choices, both defaulting to System. A missing Doubao key, startup failure or lost connection switches to system recognition with a notice. Windows dictation uses system recognition. No recordings are saved.")}</p></div>
       </section>
       <h4 className="app-setting-group">{L("语音用的模型", "The voice's model")}</h4>
       <section className="app-setting-card app-setting-lines">

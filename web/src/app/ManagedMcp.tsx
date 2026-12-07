@@ -12,6 +12,9 @@ const blank = (): ManagedMcpServer => ({ name: "", title: "", transport: "http",
 const isDefinition = (entry: ProjectMcpSettings[string]): entry is ManagedMcpServer => "transport" in entry;
 
 function ownsMcpMachine(viewer: HubOverview["me"], machine: Machine): boolean {
+  // An owner an administrator assigned signs nothing in on it until the
+  // computer confirms them (myco machine owner confirm there).
+  if (machine.owner_unconfirmed) return false;
   const member = viewer?.member;
   return member
     ? machine.owner_id === member.id || (!machine.owner_id && member.role === "owner")

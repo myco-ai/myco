@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -206,6 +207,52 @@ func TestLivePageOpensOnAPortOfItsOwn(t *testing.T) {
 	}
 	agent, _ := client.New(r.hubURL, reg.Token)
 	dev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || r.Header.Get(api.LiveCookieHeader) != "" || r.Header.Get(api.LiveSetCookieHeader) != "" {
+			t.Error("credentials or private envelope reached the application")
+		}
+		switch r.URL.Path {
+		case "/login":
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "application-session", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(w, &http.Cookie{Name: "private", Value: "scoped", Path: "/private"})
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case "/logout":
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "", Path: "/", MaxAge: -1})
+			return
+		case "/ws", "/stream":
+			cookie, err := r.Cookie("session")
+			if err != nil || cookie.Value != "application-session" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if r.URL.Path == "/stream" {
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, "data: first\n\n")
+				w.(http.Flusher).Flush()
+				io.WriteString(w, "data: second\n\n")
+				return
+			}
+			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+			if err != nil {
+				return
+			}
+			defer conn.CloseNow()
+			conn.Write(r.Context(), websocket.MessageText, []byte("signed in"))
+			conn.Close(websocket.StatusNormalClosure, "")
+			return
+		case "/session", "/private/session":
+			cookie, err := r.Cookie("session")
+			if err != nil || cookie.Value != "application-session" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, private := r.Cookie("private")
+			if (private == nil) != strings.HasPrefix(r.URL.Path, "/private/") {
+				t.Error("cookie path scope was lost")
+			}
+			io.WriteString(w, "signed in")
+			return
+		}
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Set("X-Frame-Options", "DENY")
 		io.WriteString(w, "<html><head></head><body>dev "+r.URL.Path+"</body></html>")
@@ -277,6 +324,88 @@ func TestLivePageOpensOnAPortOfItsOwn(t *testing.T) {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	// The Hub must not treat its browser's cookies as application cookies.
+	rawRequest, _ := http.NewRequest(http.MethodGet, r.hubURL+"/v1/pages/"+p.ID+"/live/session", nil)
+	rawRequest.Header.Set("Authorization", "Bearer "+adminToken)
+	rawRequest.Header.Set("Cookie", "session=application-session")
+	rawResponse, err := http.DefaultClient.Do(rawRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawResponse.Body.Close()
+	if rawResponse.StatusCode != http.StatusUnauthorized {
+		t.Fatal("Hub browser cookie reached application")
+	}
+	rawRequest, _ = http.NewRequest(http.MethodGet, r.hubURL+"/v1/pages/"+p.ID+"/live/login", nil)
+	rawRequest.Header.Set("Authorization", "Bearer "+adminToken)
+	rawResponse, err = http.DefaultClient.Do(rawRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawResponse.Body.Close()
+	if rawResponse.Header.Get("Set-Cookie") != "" || len(rawResponse.Header.Values(api.LiveSetCookieHeader)) != 2 {
+		t.Fatal("Hub did not encapsulate application cookies")
+	}
+	// The browser never receives raw cookies or the private transport headers.
+	if res, _ := get(u + "session"); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("signed in before login: %d", res.StatusCode)
+	}
+	if res, _ := get(u + "login"); res.StatusCode != http.StatusNoContent || res.Header.Get("Set-Cookie") != "" || res.Header.Get(api.LiveSetCookieHeader) != "" {
+		t.Fatalf("login leaked cookies: %d", res.StatusCode)
+	}
+	// Browser-supplied cookies and forged envelopes cannot replace the jar.
+	req, _ := http.NewRequest(http.MethodGet, u+"session", nil)
+	req.Header.Set("Cookie", "session=browser-cookie")
+	req.Header.Set(api.LiveCookieHeader, "Zm9yZ2Vk")
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("session lost after login: %d", response.StatusCode)
+	}
+	for _, path := range []string{"session", "private/session"} {
+		if res, _ := get(u + path); res.StatusCode != http.StatusOK {
+			t.Fatalf("session refresh %s: %d", path, res.StatusCode)
+		}
+	}
+	if res, body := get(u + "stream"); res.StatusCode != http.StatusOK || body != "data: first\n\ndata: second\n\n" {
+		t.Fatalf("authenticated stream: %d %q", res.StatusCode, body)
+	}
+	wsctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(wsctx, "ws"+strings.TrimPrefix(u, "http")+"ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, message, err := ws.Read(wsctx)
+	if err != nil || string(message) != "signed in" {
+		t.Fatalf("authenticated websocket: %q %v", message, err)
+	}
+	ws.Close(websocket.StatusNormalClosure, "")
+	// Reopening the page reuses its gateway and session.
+	_, reopened, _ := r.do("POST", "/app/hubs/"+hub+"/pages/"+p.ID+"/open", nil)
+	if reopened["url"] != u {
+		t.Fatal("reopening changed the session's gateway")
+	}
+	req, _ = http.NewRequest(http.MethodPost, u+"logout", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:1")
+	response, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-page request accepted: %d", response.StatusCode)
+	}
+	if res, _ := get(u + "session"); res.StatusCode != http.StatusOK {
+		t.Fatal("rejected cross-page request changed session")
+	}
+	get(u + "logout")
+	if res, _ := get(u + "session"); res.StatusCode != http.StatusUnauthorized {
+		t.Fatal("logout did not expire the cookie")
 	}
 	res, body := get(u + "src/main.ts")
 	if res.StatusCode != 200 || body != `<html><head><script src="/__myco/page.js"></script></head><body>dev /src/main.ts</body></html>` {

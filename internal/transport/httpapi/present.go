@@ -109,7 +109,7 @@ func (s *Server) agentDTO(r *http.Request, a *domain.Agent) api.Agent {
 func (s *Server) machineDTO(v *app.MachineView) api.Machine {
 	out := api.Machine{ID: v.ID, Name: v.Name, Hostname: v.Hostname, OS: v.OS, Arch: v.Arch, MycoVersion: v.MycoVersion,
 		Updating: v.Updating, Online: v.Online, LastSeenAt: timePtr(v.LastSeenAt), CanSpawn: v.SpawnNode != "", Node: string(v.SpawnNode), Legacy: v.Legacy, Agents: []string{},
-		OwnerID: v.Owner, Owner: s.ownerName(v.Owner), Health: v.Health, CanStopProcess: v.CanStopProcess}
+		OwnerID: v.Owner, Owner: s.ownerName(v.Owner), OwnerUnconfirmed: v.OwnerUnconfirmed(), Health: v.Health, CanStopProcess: v.CanStopProcess}
 	for _, a := range v.Agents {
 		out.Agents = append(out.Agents, string(a))
 	}
@@ -126,7 +126,17 @@ func (s *Server) enrich(ctx context.Context, dtos ...*api.Agent) {
 	if s.overview == nil {
 		return
 	}
-	if states, err := s.overview.States(ctx); err == nil {
+	var states map[domain.AgentName]app.AgentOverview
+	var err error
+	if len(dtos) == 1 {
+		name := domain.AgentName(dtos[0].Name)
+		var state app.AgentOverview
+		state, err = s.overview.State(ctx, name)
+		states = map[domain.AgentName]app.AgentOverview{name: state}
+	} else {
+		states, err = s.overview.States(ctx)
+	}
+	if err == nil {
 		for _, d := range dtos {
 			if st, ok := states[domain.AgentName(d.Name)]; ok {
 				d.Watching = st.Watching

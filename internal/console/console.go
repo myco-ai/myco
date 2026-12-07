@@ -1835,7 +1835,7 @@ func (b *Backend) overview(w http.ResponseWriter, r *http.Request) {
 				st = v
 			}
 		}()
-		ov, oer = c.Overview(ctx, 50)
+		ov, oer = c.OverviewPreview(ctx, 50) // (the App shows two lines of each open message)
 		wg.Wait()
 		if oer != nil {
 			failed = oer

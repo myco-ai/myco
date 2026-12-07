@@ -128,3 +128,28 @@ func (a *Activity) hasPending() bool {
 	}
 	return false
 }
+
+// TryWork admits independent, time-sensitive work without waiting for Resume.
+func (a *Activity) TryWork(ctx context.Context) (func(), bool) {
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	if a == nil {
+		return func() {}, true
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.paused {
+		return nil, false
+	}
+	a.work++
+	return a.Done, true
+}
+func (a *Activity) Paused() bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.paused
+}

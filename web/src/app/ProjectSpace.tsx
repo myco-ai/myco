@@ -1,3 +1,4 @@
+import { beginConversationSwitch, conversationStage } from "@/lib/conversation-timing";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { activePaneId } from "@/app/ChatSearch";
@@ -209,7 +210,9 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     const kept = panes.get(paneKey);
     return kept?.view && kept.tap === home ? kept.view : { kind: "home" };
   });
+  const currentView = useRef(view);
   const setView = (v: View) => {
+    currentView.current = v;
     // (without a message to go to: coming back is not a search again)
     keep({ view: "focus" in v && v.focus ? { ...v, focus: undefined } : v, tap: home });
     setViewState(v);
@@ -219,9 +222,14 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   // your own name when there are none yet.
   // Who you are to each agent (kept, so a chat opens at once).
   const pairsKey = `pairs\u0000${hubId}`;
-  const loadPairs = async () => {
-    const r = await appApi.recent(hubId, { group: "pair", side: "me" });
-    return remember(pairsKey, r.items.filter((x) => x.kind === "pair").map((x) => ({ node: x.node || "", other: x.other || "" })));
+  const pairsLoading = useRef<{ hub: string; promise: Promise<{ node: string; other: string }[]> } | null>(null);
+  const loadPairs = () => {
+    if (pairsLoading.current?.hub === hubId) return pairsLoading.current.promise;
+    const promise = appApi.recent(hubId, { group: "pair", side: "me" })
+      .then((r) => remember(pairsKey, r.items.filter((x) => x.kind === "pair").map((x) => ({ node: x.node || "", other: x.other || "" }))))
+      .finally(() => { if (pairsLoading.current?.promise === promise) pairsLoading.current = null; });
+    pairsLoading.current = { hub: hubId, promise };
+    return promise;
   };
   useEffect(() => { void loadPairs().catch(() => undefined); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [hubId]);
   const peerIn = (pairs: { node: string; other: string }[] | undefined, agent: string) => {
@@ -383,12 +391,15 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   // The pane a picked member shows in (for the members list's highlight).
   const focusedSide = sides.find((x) => x.id === lastSide) || sides[sides.length - 1];
   const chatWith = async (agent: string, focus?: string) => {
+    const timing = beginConversationSwitch(hubId, agent, project ? "project" : "loose");
     // The coordinator is the home view.
     // One pane taking the whole width stays so: whoever you pick next
     // takes it (the coordinator on the left, a member on the right) until
     // you go back to two panes.
     if (agent === coordinator && !focus) {
       setView({ kind: "home" });
+      conversationStage(hubId, agent, "view_ready", undefined, timing);
+      conversationStage(hubId, agent, "peer_ready", undefined, timing);
       if (zoom) setZoom(MAIN);
       return;
     }
@@ -399,14 +410,26 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
       const next = { agent, peer: known || me, focus, also: project ? othersOf(agent) : undefined };
       setView({ kind: "home" });
       showSide(next);
+      conversationStage(hubId, agent, "view_ready", undefined, timing);
       if (!known) {
         void peerFor(agent).then((p) => {
+          conversationStage(hubId, agent, "peer_ready", undefined, timing);
           if (p && p !== next.peer) setGrid((g) => ({ ...g, sides: g.sides.map((x) => (x.agent === agent && x.peer === next.peer ? { ...x, peer: p } : x)) }));
         });
-      }
+      } else conversationStage(hubId, agent, "peer_ready", undefined, timing);
       return;
     }
-    setView({ kind: "chat", agent, peer: await peerFor(agent), focus, also: project ? othersOf(agent) : undefined });
+    // A loose chat must open just as promptly as a project's pane. A slow
+    // recent-list lookup only corrects the peer while this exact view stays
+    // selected; a late result must never undo a newer click/navigation.
+    const known = peerIn(recall(pairsKey), agent);
+    const next: View = { kind: "chat", agent, peer: known || me, focus, also: project ? othersOf(agent) : undefined };
+    setView(next);
+    conversationStage(hubId, agent, "view_ready", undefined, timing);
+    void peerFor(agent).then((peer) => {
+      conversationStage(hubId, agent, "peer_ready", undefined, timing);
+      if (peer && peer !== next.peer && currentView.current === next) setView({ ...next, peer });
+    });
   };
   // What two members said to each other (a handoff card): their exchange,
   // read-only, at that message; beside the coordinator when there is room.

@@ -63,6 +63,37 @@ func TestVoiceAsideGatingAndCallLimit(t *testing.T) {
 		}
 	}
 }
+
+type readAsideVoiceHub struct{ asideVoiceHub }
+
+func (h *readAsideVoiceHub) Read(context.Context, string, map[string]string) string {
+	return "no weekly goals in the project documents"
+}
+
+// A document read that comes up short leads to asking the agent itself
+// (ask_self), not to "I don't know" or a question back to the person.
+func TestVoiceReadPointsToAskSelfWhenDocumentsFallShort(t *testing.T) {
+	h := &readAsideVoiceHub{}
+	c := &voiceCall{d: voiceDeps{hub: h}}
+	call := toolCall{}
+	call.Function.Name = "project_info"
+	call.Function.Arguments = `{}`
+	if out := c.runTool(context.Background(), call); strings.Contains(out, "ask_self") {
+		t.Fatalf("ask_self suggested while unavailable: %q", out)
+	}
+	h.available = true
+	out := c.runTool(context.Background(), call)
+	if !strings.HasPrefix(out, "no weekly goals") || !strings.Contains(out, readFallback) {
+		t.Fatalf("read without the ask_self fallback: %q", out)
+	}
+	for _, lang := range []string{"en", "zh"} {
+		p := voiceSystemPrompt(lang, "agent", "")
+		if !strings.Contains(p, map[string]string{"en": "before you say you don't know or ask them back", "zh": "先用 ask_self 问自己"}[lang]) {
+			t.Fatalf("%s prompt lacks the ask_self fallback", lang)
+		}
+	}
+}
+
 func TestVoiceAsideNeverPersistsDerivedSpeech(t *testing.T) {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")

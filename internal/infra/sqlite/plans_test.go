@@ -3,6 +3,7 @@ package sqlite
 import (
 	"database/sql/driver"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -23,14 +24,19 @@ func TestHotMessageQueriesUseIndexes(t *testing.T) {
 	for _, c := range []struct {
 		name, query, index string
 		args               []any
+		covering           bool   // read from the index alone
+		uses               string // the index's search terms must include this
 	}{
-		{"after recipients (every reply, done, fail)", afterRecipientsSQL, "idx_messages_after", []any{"msg_x"}},
-		{"due recipients (dispatcher sweep)", dueRecipientsSQL, "idx_messages_open", []any{1}},
-		{"open counts (agent list, overview)", openCountsSQL, "idx_messages_open", nil},
-		{"acked activity (agent list, overview)", ackedActivitySQL, "idx_messages_open", nil},
-		{"due for one agent (every pull)", `SELECT id FROM messages ` + dueForWhere + ` ORDER BY created_at, id LIMIT ?`, "idx_messages_open", []any{"a", 1, 20}},
-		{"open for one agent (overview)", `SELECT id FROM messages ` + listOpenWhere, "idx_messages_open", []any{"a", 10}},
-		{"recent (overview)", `SELECT id FROM messages ` + listRecentAllWhere, "idx_messages_updated", []any{50}},
+		{"after recipients (every reply, done, fail)", afterRecipientsSQL, "idx_messages_after", []any{"msg_x"}, false, ""},
+		{"due recipients (dispatcher sweep)", dueRecipientsSQL, "idx_messages_open", []any{1}, false, ""},
+		{"open counts (agent list, overview)", openCountsSQL, "idx_messages_open_state", nil, true, ""},
+		{"recipient counters", recipientCountsSQL, "idx_messages_open_state", []any{"a"}, true, "to_agent=?"},
+		// (not all the agent's open entries: a backlog can be thousands)
+		{"recipient activity", recipientActivitySQL, "idx_messages_open", []any{"a"}, false, "status=?"},
+		{"acked activity (agent list, overview)", ackedActivitySQL, "idx_messages_open_state", nil, true, ""},
+		{"due for one agent (every pull)", `SELECT id FROM messages ` + dueForWhere + ` ORDER BY created_at, id LIMIT ?`, "idx_messages_open", []any{"a", 1, 20}, false, "to_agent=?"},
+		{"open for one agent (overview)", `SELECT id FROM messages ` + listOpenWhere, "idx_messages_open_state", []any{"a", 10}, true, "to_agent=?"},
+		{"recent (overview)", `SELECT id FROM messages ` + listRecentAllWhere, "idx_messages_updated", []any{50}, true, ""},
 	} {
 		rows, err := db.Query(`EXPLAIN QUERY PLAN `+c.query, c.args...)
 		if err != nil {
@@ -47,12 +53,25 @@ func TestHotMessageQueriesUseIndexes(t *testing.T) {
 		}
 		rows.Close()
 		// The first step is how the messages themselves are read (later
-		// steps are the afterReady lookup by id and sorting).
-		if len(plan) == 0 || !strings.Contains(plan[0], c.index) {
-			t.Errorf("%s: want %s first, plan is:\n  %s", c.name, c.index, strings.Join(plan, "\n  "))
+		// steps are the afterReady lookup by id and sorting). Index names
+		// are compared whole: idx_messages_open is a prefix of others.
+		var first []string
+		if len(plan) > 0 {
+			first = planIndex.FindStringSubmatch(plan[0])
+		}
+		if first == nil || first[2] != c.index || (first[1] != "") != c.covering || !strings.Contains(first[3], c.uses) {
+			t.Errorf("%s: want %s (covering %v, using %q) first, plan is:\n  %s", c.name, c.index, c.covering, c.uses, strings.Join(plan, "\n  "))
+		}
+		// An agent's open list is read in order: its first ten, not a sort
+		// of all it has open.
+		if c.name == "open for one agent (overview)" && strings.Contains(strings.Join(plan, "\n"), "TEMP B-TREE") {
+			t.Errorf("%s sorts: %s", c.name, strings.Join(plan, "\n  "))
 		}
 	}
 }
+
+// planIndex reads a plan step: covering or not, the index, its search terms.
+var planIndex = regexp.MustCompile(`USING (COVERING )?INDEX (\S+)(?: \(([^)]*)\))?`)
 
 // The recent lists and a pair's messages are read in index order and stop
 // once the page is full: a GROUP BY over every message, or reading all of a
@@ -75,18 +94,18 @@ func TestRecentListsReadIndexesInOrder(t *testing.T) {
 		want []string
 	}{
 		{"recent (no filter)", func() { r.ListRecentThreads(ctx, domain.RecentFilter{Limit: 30}) }, []string{"idx_messages_recent"}},
-		{"recent, older page", func() { r.ListRecentThreads(ctx, domain.RecentFilter{Limit: 30, Before: 1}) }, []string{"idx_messages_recent", "idx_messages_thread_parties"}},
+		{"recent, older page", func() { r.ListRecentThreads(ctx, domain.RecentFilter{Limit: 30, Before: 1}) }, []string{"idx_messages_recent", "idx_messages_thread_parties", "idx_messages_from_recent", "idx_messages_to_recent"}},
 		{"conversations", func() {
 			r.ListRecentThreads(ctx, domain.RecentFilter{SenderPrefix: console, Skip: []domain.AgentName{"n"}, Limit: 30})
 		},
-			[]string{"idx_messages_recent", "idx_messages_thread_parties"}},
+			[]string{"idx_messages_recent", "idx_messages_thread_parties", "idx_messages_from_recent", "idx_messages_to_recent"}},
 		{"conversations of an agent", func() {
 			r.ListRecentThreads(ctx, domain.RecentFilter{SenderPrefix: console, Match: []domain.AgentName{"a"}, Limit: 30})
-		}, []string{"idx_messages_recent", "idx_messages_thread_parties"}},
+		}, []string{"idx_messages_recent", "idx_messages_thread_parties", "idx_messages_from_recent", "idx_messages_to_recent"}},
 		{"pairs", func() {
 			r.ListRecentPairs(ctx, domain.RecentFilter{AllPairs: true, Skip: []domain.AgentName{"admin"}, Limit: 30})
 		},
-			[]string{"idx_messages_recent", "idx_messages_from"}},
+			[]string{"idx_messages_recent", "idx_messages_from", "idx_messages_to_recent"}},
 		{"between", func() { r.ListBetween(ctx, "a", "b", 5, 20) }, []string{"idx_messages_from", "INTEGER PRIMARY KEY"}},
 	}
 	// Some rows, so that each list has pairs and threads to look at.

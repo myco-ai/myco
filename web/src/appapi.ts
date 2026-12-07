@@ -1,3 +1,5 @@
+import { conversationRequest } from "@/lib/conversation-timing";
+import { READ_TIMEOUT_MS } from "./lib/read-timeout";
 import type { Wake, WakeInput, WakeResult } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
@@ -39,8 +41,10 @@ export interface Hub {
 
 /** Voice calls: what the person chose (no keys) and whether this App can. */
 export interface VoiceConfig {
-  /** This computer’s dictation recognizer; empty and legacy auto mean system. Calls keep native recognition. */
+  /** This computer’s dictation recognizer; empty and legacy auto mean system. */
   input_recognition?: "auto" | "doubao" | "system";
+ /** Call recognition is a separate, explicit local choice; default system. */
+ call_recognition?: "doubao" | "system";
   llm_base_url?: string;
   llm_model?: string;
   /** the speech service the voice speaks with (one of VoiceInfo.tts_providers) */
@@ -656,15 +660,6 @@ export interface ConnectJob {
   done: boolean;
 }
 
-/** How long a read may take before it is given up (a later poll asks
- *  again). On a poor network a request can hang with no answer at all;
- *  one that never ends must not hold up the polls behind it (they skip
- *  while one is out), or the window shows old news until it restarts.
- *  The console bounds its own calls to a hub (12 s; 45 s for a computer's
- *  details), so this is only for a request that went missing. Writes are
- *  not cut short: some take minutes (a session starting, an upload). */
-const READ_TIMEOUT_MS = 60_000;
-
 /** A request id: 16 hex digits. */
 function newRequestId(): string {
   const b = new Uint8Array(8);
@@ -711,6 +706,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   }
   let r: Response;
   let text: string;
+  let headersAt = started, bodyAt = started;
   try {
     r = await fetch(path, {
       method,
@@ -719,8 +715,12 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
       signal: ctl ? ctl.signal : signal,
     });
+    headersAt = performance.now();
     text = await r.text();
+    bodyAt = performance.now();
   } catch (e) {
+    const failedAt = performance.now();
+    conversationRequest(path, requestId, started, headersAt === started ? failedAt : headersAt, failedAt, failedAt, 0);
     if (timedOut) throw Object.assign(new ApiError(L("等了太久没有回应", "No answer in time"), 0, "timeout"), { requestId, elapsedMs: took() });
     if (e instanceof Error && !(e instanceof DOMException && e.name === "AbortError")) Object.assign(e, { requestId, elapsedMs: took() });
     throw e;
@@ -729,6 +729,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   }
   let data: unknown = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON */ }
+  conversationRequest(path, requestId, started, headersAt, bodyAt, performance.now(), r.status);
   if (!r.ok) {
     const e = (data ?? {}) as { error?: string; message?: string; suggestion?: string; latest?: unknown; reason?: string; error_node?: string; group?: string; host?: string; declared?: boolean; once_only?: boolean };
     // A gateway's own page (no JSON) still says why: keep its first words for 详细信息.
@@ -855,16 +856,16 @@ export const appApi = {
  update: () => request<AppUpdate>("GET", "app/update"),
   /** Downloads and installs the latest app, then the app reopens itself. */
   installUpdate: () => request<{ installed: string; relaunching: boolean }>("POST", "app/update"),
-  hubs: () => request<Hub[]>("GET", "app/hubs"),
+  hubs: (signal?: AbortSignal) => request<Hub[]>("GET", "app/hubs", undefined, signal),
   addHub: (input: NewHub) => request<Hub>("POST", "app/hubs", input),
   /** Adds a hub from the App link printed by the hub installer. */
   addHubByLink: (input: NewHubLink) => request<Hub>("POST", "app/hubs", input),
   /** A console link the App was opened with, consumed once. */
-  pendingLink: () => request<PendingLink>("GET", "app/pending-link"),
+  pendingLink: (signal?: AbortSignal) => request<PendingLink>("GET", "app/pending-link", undefined, signal),
   removeHub: (id: string) => request<void>("DELETE", `app/hubs/${enc(id)}`),
-  overview: async () => {
+  overview: async (signal?: AbortSignal) => {
     const asked = Date.now();
-    const ov = await request<AppOverview>("GET", "app/overview");
+    const ov = await request<AppOverview>("GET", "app/overview", undefined, signal);
     // (listed by an overview asked for after its removal: added back)
     for (const h of ov.hubs || []) if ((removedHubs.get(h.id) ?? Infinity) < asked) removedHubs.delete(h.id);
     return ov;
@@ -978,7 +979,7 @@ export const appApi = {
   setRunSettings: (hubId: string, name: string, input: { model?: string; effort?: string; access?: RuntimeAccess | ""; mcp_tools?: boolean; provider?: string; models_refresh?: string }) =>
     request<Agent>("PUT", `app/hubs/${enc(hubId)}/agents/${enc(name)}/run-settings`, input),
   // Projects
-  projects: (hubId: string) => request<{ projects: Project[] }>("GET", `app/hubs/${enc(hubId)}/projects`),
+  projects: (hubId: string, signal?: AbortSignal) => request<{ projects: Project[] }>("GET", `app/hubs/${enc(hubId)}/projects`, undefined, signal),
   project: (hubId: string, name: string, bodies = false) =>
     request<Project>("GET", `app/hubs/${enc(hubId)}/projects/${enc(name)}${bodies ? "?docs=body" : ""}`),
   projectStorage: (hubId: string, name: string) => request<import("@/api").ProjectStorage>("GET", `app/hubs/${enc(hubId)}/projects/${enc(name)}/storage`),
@@ -1115,12 +1116,9 @@ export const appApi = {
     request<{ route: RemoteRoute | null }>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/reach`),
   setMachineReach: (hubId: string, machineId: string, route: RemoteRoute) =>
     request<{ route: RemoteRoute }>("PUT", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/reach`, route),
-  /** Changes the folders agents may start in on a computer (spawn.dirs): here when it is this
-   *  computer, else over the SSH or WSL route this App reaches it by; 409 not_reachable with the
-   *  command to run there otherwise. */
-  setMachineDirs: (hubId: string, machineId: string, change: { add?: string[]; remove?: string[]; here?: boolean }) =>
-    request<{ dirs: string[]; changed: boolean; already_allowed?: string[]; not_listed?: string[]; via: string }>(
-      "POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/dirs`, change),
+  /** Change locally, over SSH/WSL, or (add only) through the owner's machine connection. */
+  setMachineDirs: (hubId: string, machineId: string, change: import("@/lib/machine-dirs").MachineDirsInput) =>
+    request<import("@/api").MachineDirsChange>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/dirs`, change),
   /** Looks at a computer over SSH or WSL: its myco, runner, linger, proxies, hubs, log. */
   diagnoseMachine: (hubId: string, machineId: string) =>
     request<Diagnosis>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/diagnose`),
@@ -1158,7 +1156,7 @@ export const appApi = {
     return request<{ entries: AuditEntry[] }>("GET", `app/hubs/${enc(hubId)}/audit${qs ? `?${qs}` : ""}`);
   },
 
-  local: () => request<LocalState>("GET", "app/local"),
+  local: (signal?: AbortSignal) => request<LocalState>("GET", "app/local", undefined, signal),
   /** An agent's chat-app bots (Feishu/Lark, Slack) this computer runs. */
   imBridges: (hubId: string, agent: string) => request<{ bridges: IMBridge[]; slack_create_url: string }>("GET", `app/im?hub_id=${enc(hubId)}&agent=${enc(agent)}`),
   /** A Feishu QR code to scan: makes the bot and connects it. */

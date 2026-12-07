@@ -156,6 +156,11 @@ func TestCLIAutoEnroll(t *testing.T) {
 func TestGatewayErrorsAreRetryable(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// (only the wait itself: what else the CLI asks may fail quietly)
+		if !strings.HasPrefix(r.URL.Path, "/v1/inbox/wait") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		calls++
 		if calls == 1 {
 			w.WriteHeader(http.StatusBadGateway)
@@ -988,6 +993,11 @@ func TestJoinLinks(t *testing.T) {
 
 	// Sessions join with zero arguments: Claude Code...
 	sess := &harnessT{t, map[string]string{"CLAUDE_CODE_SESSION_ID": "abcd-1234-ef56"}}
+	// ...and a text dry run reads as text.
+	code, out, e = sess.run("join", "--dry-run", "--format", "text")
+	if code != ExitDryRun || !strings.Contains(out, "dry run: would join") || !strings.Contains(out, "test-box-claude-ef56") || strings.HasPrefix(strings.TrimSpace(out), "{") {
+		t.Fatalf("join --dry-run --format text: %d %s %s", code, out, e)
+	}
 	code, out, e = sess.run("join", "--format", "json")
 	if code != 0 || !strings.Contains(out, `"name": "test-box-claude-ef56"`) || !strings.Contains(out, "machine=test-box") {
 		t.Fatalf("claude join: %d %s %s", code, out, e)

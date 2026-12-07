@@ -4,21 +4,114 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.12
+## v0.24.17
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Wakeups: theme hover card, times in the App's language, Markdown prompt editor ` (e3474376)
-- Android: ` Refine Android creation recovery and native validation ` (6f9dc5f8)
-- Android: ` Create Android conversations and projects with durable partial-result recovery ` (ec1b6b19)
+- App: ` Voice bar: no dot matrix when folded, the room goes to the talk ` (80418fb7)
+- App: ` Mac voice: define the fade-out helper before its first use ` (42dbf674)
+- App: ` Voice: a sound alone no longer cuts off the reply mid-word ` (83b62b08)
+- App: ` Voice: ask the agent before saying "I don't know" ` (7c325c55)
+- App: ` Voice: keep the per-turn context short; ask the agent for the rest ` (238cb693)
+- App: ` Voice: no filler of its own in pauses or while a reply is coming ` (a7183a83)
+- Hub: ` Hub CPU follow-ups: exact plan checks, activity index hint, memo on writes ` (059bdd45)
+- CLI, Hub: ` Confirm the owner on a matching claim; trust the accepted owner for providers ` (41f06dd5)
+- CLI, Hub: ` Claim a machine only with its owner's link; bind its node by agent id ` (dd3c6032)
+- App, Runner, CLI, Hub: ` Hold machine nodes to their computer; pin the accepted owner only locally ` (b4f2f5ee)
+- App, Runner, CLI, Hub: ` Require the computer's confirmation before a transferred owner can widen it ` (a640d158)
+- App, Hub: ` Cut idle Hub CPU from polling Apps and long waits ` (4de130d9)
+
+9 additional production commits are listed in the comparison below.
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Wakeups: theme hover card, times in the App's language, Markdown prompt editor ` (e3474376)
-- 安卓客户端：` Refine Android creation recovery and native validation ` (6f9dc5f8)
-- 安卓客户端：` Create Android conversations and projects with durable partial-result recovery ` (ec1b6b19)
+- 桌面应用：` Voice bar: no dot matrix when folded, the room goes to the talk ` (80418fb7)
+- 桌面应用：` Mac voice: define the fade-out helper before its first use ` (42dbf674)
+- 桌面应用：` Voice: a sound alone no longer cuts off the reply mid-word ` (83b62b08)
+- 桌面应用：` Voice: ask the agent before saying "I don't know" ` (7c325c55)
+- 桌面应用：` Voice: keep the per-turn context short; ask the agent for the rest ` (238cb693)
+- 桌面应用：` Voice: no filler of its own in pauses or while a reply is coming ` (a7183a83)
+- Hub：` Hub CPU follow-ups: exact plan checks, activity index hint, memo on writes ` (059bdd45)
+- 命令行、Hub：` Confirm the owner on a matching claim; trust the accepted owner for providers ` (41f06dd5)
+- 命令行、Hub：` Claim a machine only with its owner's link; bind its node by agent id ` (dd3c6032)
+- 桌面应用、任务执行器、命令行、Hub：` Hold machine nodes to their computer; pin the accepted owner only locally ` (b4f2f5ee)
+- 桌面应用、任务执行器、命令行、Hub：` Require the computer's confirmation before a transferred owner can widen it ` (a640d158)
+- 桌面应用、Hub：` Cut idle Hub CPU from polling Apps and long waits ` (4de130d9)
 
-https://github.com/myco-ai/myco/compare/140e2f4c2d2e6c56cd90eb77e7005174cd2dbc94...d902816c70a1526a16cc7e1ef8fb0a72845f77f7
+另有 9 条生产提交，见下方完整比较。
+
+https://github.com/myco-ai/myco/compare/31e88d8997f16f41645aa7c1f73438cc663cf70e...80418fb73e1c639bbbf9ba8835e2f96ed76b00d4
+
+## v0.24.16
+
+
+- CLI and App: `myco inbox wait` reminds agents about acknowledged tasks left open. If an agent has returned to its inbox and a task has been quiet for five minutes, the App labels it “Probably done, not closed” and offers Ask or, when permitted, Mark done.
+- App: live overview status refreshes without waiting for local discovery, workspace lists or project reads. A refresh requested while the status read is busy gets a follow-up read.
+- App: chats outside projects open using the known conversation identity without waiting for the recent-chat lookup. A later lookup updates the identity only if that chat is still selected.
+- App: after adding a session from New conversation, closing the dialog opens the most recently added session’s chat.
+
+**中文**
+
+- 命令行与桌面应用：`myco inbox wait` 会提醒 Agent 注意已接手但尚未关闭的任务。如果 Agent 已回到收件箱，且任务五分钟没有活动，应用会标为“可能已完成，但尚未关闭”，并提供“问一下”；有权限时还可“标记完成”。
+- 桌面应用：实时概览状态的刷新不再等待本机发现、工作区列表或项目读取；状态读取期间再次请求刷新时，完成后会补读一次。
+- 桌面应用：打开非项目会话时，会先用已知身份显示聊天，无需等待最近会话查询；迟到的查询结果只会修正仍在查看的会话。
+- 桌面应用：从“新建会话”加入会话后，关闭弹窗会打开最近加入的会话聊天。
+
+## v0.24.15
+
+
+- App: live-page sign-ins persist across reloads for the same page and workspace. Separate live pages keep separate cookie sessions, and changing workspace credentials starts a fresh session.
+- App: while a task is open, screenshots attached to its progress updates stay in a small card when they scroll out of view. The newest appear first; click to enlarge or dismiss the card until a newer screenshot arrives.
+
+**中文**
+
+- 桌面应用：同一实时页面和工作区的登录状态可在刷新后保留。不同实时页面使用各自的 Cookie 会话；更换工作区凭据后会启用新会话。
+- 桌面应用：任务尚未结束时，进度消息附带的截图滚出视野后，会留在聊天底部的小卡片中。新图排在前面；可点击放大，或收起卡片直到有更新的截图。
+
+## v0.24.14
+
+
+- Hub: overlapping computer status reports no longer overwrite a change to that computer’s name or owner.
+- App: computer details now show a brief health summary in the header. When health data is available, click it to see load, memory and processes on a dedicated tab.
+- App: when a remote session’s working folder is outside its computer’s allowed folders, the computer’s owner can confirm the exact path and choose “Allow and add” from the import list. For an online computer without a direct connection, the App can request the folder addition through its workspace connection.
+- App: if an older workspace or computer blocks “Allow and add,” eligible users can upgrade it in place. The App resumes the folder action only after confirming the new version; an unconfirmed upgrade remains available to check again.
+
+**中文**
+
+- Hub：电脑状态上报与改名或变更主人同时发生时，上报不再覆盖这些修改。
+- 桌面应用：电脑详情的顶部现在显示简短的健康状态。有健康数据时，点击可在独立标签页查看负载、内存和进程。
+- 桌面应用：远程会话的工作目录不在电脑允许范围内时，电脑主人可在导入列表确认具体路径，再选择“允许并加入”。若在线电脑没有直连路径，应用可通过工作区连接请求添加该目录。
+- 桌面应用：旧版工作区或电脑阻止“允许并加入”时，有权限的用户可在原处升级。应用确认新版本生效后才继续添加目录；升级尚未确认时可继续检查。
+
+## v0.24.13
+
+
+- Mac App: choose System or Doubao recognition separately for voice calls. System remains the default; if Doubao has no key or cannot start, the call reports the problem and uses system recognition.
+- Voice calls: an agent’s human owner can ask it a private consultation question when its runner supports the feature. Consultations have availability and per-call limits.
+- App: choose from six colour themes or create a custom CSS theme in Appearance. Custom themes can be previewed while editing, imported from a CSS file, and saved on this computer.
+- App: voice calls open in a full-screen view with a dot matrix, the current spoken line and earlier lines. You can minimize the call to the chat bar; on supported Macs, the matrix and meters respond to microphone and playback levels.
+- App: when speech recognition promptly extends a line it just reported, the call revises that line instead of showing the continuation as a second utterance.
+- App: after the first message of a new conversation is accepted, the App opens that conversation without waiting for the background overview to list its agent.
+
+**中文**
+
+- Mac 桌面应用：可为语音通话单独选择“系统”或“豆包”识别，默认仍为系统识别。豆包缺少密钥或无法启动时，通话会提示原因并改用系统识别。
+- 语音通话：当 Agent 的 runner 支持该功能时，其人类所有者可向它发起私有咨询；咨询受可用状态和每通电话的次数限制。
+- 桌面应用：可在“外观”中选择六种配色，或创建自定义 CSS 主题。编辑时可实时预览、导入 CSS 文件，并将主题保存在这台电脑上。
+- 桌面应用：语音通话会以全屏视图展示点阵、当前说出的内容及此前的话语，也可缩小到聊天输入框上方。在受支持的 Mac 上，点阵和音量表会随麦克风及播放音量变化。
+- 桌面应用：语音识别很快续上刚报告的一句话时，通话会修订原句，而不是把续写内容显示为第二句话。
+- 桌面应用：新会话的首条消息获接受后，应用即可打开该会话，无需等待后台概览列出新 Agent。
+
+## v0.24.12
+
+
+- App: the wakeup clock’s hover card follows the App theme and shows schedules and next times in the App’s language. The new-wakeup dialog previews delayed or timed wakeups and offers a Markdown editor with Write and Preview tabs.
+- Android: start a conversation on an available computer or create a project from the workspace. If creation stops partway through, the saved draft can continue from confirmed results; when a computer’s response is uncertain, the App asks you to check the conversation list instead of automatically creating another.
+
+**中文**
+
+- 桌面应用：唤醒时钟的悬停卡片适配应用主题，并按应用语言显示计划和下次时间。新建唤醒时可预览延时或指定时间的触发时刻，并使用带“编辑”和“预览”切换的 Markdown 输入框。
+- Android：可从工作区在可用电脑上开启会话或创建项目。创建中途停止后，可依据已确认的结果继续保存的草稿；若电脑的创建结果未确认，应用会提示先检查会话列表，不会自动再建一个。
 
 ## v0.24.11
 

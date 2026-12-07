@@ -2,12 +2,28 @@ import { useEffect, useRef, useState } from "react";
 import type { Machine, MachineProcess } from "@/api";
 import { appApi } from "@/appapi";
 import { ConfirmDialog, ErrorText } from "@/app/dialogs";
-import { L } from "@/lib/i18n";
+import { L, E } from "@/lib/i18n";
 
 export function healthState(machine: Machine, now = Date.now()): "unknown" | "healthy" | "alert" {
   const h = machine.machine_health;
   if (!machine.online || !h?.complete || !Number.isFinite(Date.parse(h.at)) || now - Date.parse(h.at) > 120_000 || Date.parse(h.at) > now + 30_000) return "unknown";
   return h.alert ? "alert" : "healthy";
+}
+
+/** A quiet line in the computer's header: how it is doing, at a glance.
+ *  The details (processes, ending one) are on its own tab. */
+export function MachineHealthChip({ machine, onOpen }: { machine: Machine; onOpen: () => void }) {
+  const h = machine.machine_health;
+  if (!h) return null;
+  const state = healthState(machine);
+  const suspects = (h.processes || []).filter((p) => p.suspicious).length;
+  const mem = h.memory_total ? `${(100 * h.memory_available / h.memory_total).toFixed(0)}%` : "—";
+  const text = state === "unknown" ? L("健康数据已过期", "Health data stale")
+    : state === "alert" ? (suspects ? L(E`需要关注 · ${suspects} 个可疑进程`, E`Needs attention · ${suspects} suspect processes`) : L("需要关注", "Needs attention"))
+    : L(E`负载 ${(h.load_ratio * 100).toFixed(0)}% · 内存可用 ${mem}`, E`Load ${(h.load_ratio * 100).toFixed(0)}% · ${mem} memory free`);
+  return <button type="button" className={`pcd-health is-${state}`} data-testid="machine-health-chip" onClick={onOpen} title={L("看机器健康", "See machine health")}>
+    <span className={`dot ${state === "alert" ? "pending" : state === "unknown" ? "offline" : "idle"}`} />{text}
+  </button>;
 }
 
 /** Only a fresh server-authorized process reference enables a destructive action. */

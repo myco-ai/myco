@@ -219,6 +219,9 @@ func doctorProfile(ctx context.Context, p config.Profile, add func(scope, check,
 		add(scope, "runner.access", "fail", err.Error(), "use readonly, workspace or full")
 	}
 	if name == machinenode.Name {
+		if b, err := os.ReadFile(machineReportRefusalPath(filepath.Dir(filepath.Dir(p.Path)), me.Name, cfg.Hub)); err == nil && len(b) > 0 {
+			add(scope, "machine", "fail", "the hub refused this computer's report: "+string(b), "see the suggestion; until then agent spawn does not reach this computer")
+		}
 		var found []string
 		for _, c := range machinenode.SpawnableCLIs {
 			if _, err := exec.LookPath(spawnBinary(c)); err == nil {
@@ -257,13 +260,8 @@ func doctorProfile(ctx context.Context, p config.Profile, add func(scope, check,
 			add(scope, "workdir", "ok", rc.Workdir, "")
 		}
 	}
-	if bp, ok := h.(harness.BusyProber); ok && me.Binding.SessionID != "" {
-		if last, found := bp.LastActivity(me.Binding.SessionID); found {
-			add(scope, "session", "ok", "transcript found, last activity "+time.Since(last).Round(time.Second).String()+" ago", "")
-		} else {
-			add(scope, "session", "warn", "transcript for session "+me.Binding.SessionID+" not found",
-				"busy detection is off for this agent; check the session id and CLAUDE_CONFIG_DIR / CODEX_HOME")
-		}
+	if status, detail, hint := doctorSession(h, me.Binding.SessionID); status != "" {
+		add(scope, "session", status, detail, hint)
 	}
 	if rc.EnvFile != "" {
 		path := rc.EnvFile
@@ -287,4 +285,23 @@ func doctorProfile(ctx context.Context, p config.Profile, add func(scope, check,
 	if access == harness.AccessFull {
 		add(scope, "access", "warn", "full: no approvals, no sandbox", "use workspace unless this machine is isolated")
 	}
+}
+
+// doctorSession checks that the agent's session has a transcript (the
+// runner's busy detection reads it). "" when there is nothing to check.
+func doctorSession(h harness.Harness, sessionID string) (status, detail, hint string) {
+	if src, copy := harness.ForkSource(sessionID); copy {
+		// A copy that joined (myco join --fork, agent fork) is made on its
+		// first task: until then there is no transcript of its own.
+		return "ok", "a copy of session " + src + ", made on its first task", ""
+	}
+	bp, ok := h.(harness.BusyProber)
+	if !ok || sessionID == "" {
+		return "", "", ""
+	}
+	if last, found := bp.LastActivity(sessionID); found {
+		return "ok", "transcript found, last activity " + time.Since(last).Round(time.Second).String() + " ago", ""
+	}
+	return "warn", "transcript for session " + sessionID + " not found",
+		"busy detection is off for this agent; check the session id and CLAUDE_CONFIG_DIR / CODEX_HOME"
 }

@@ -122,6 +122,36 @@ func (s *OverviewService) watchCounts(ctx context.Context) (map[string]int, erro
 	return out, nil
 }
 
+// State returns one agent's live state, keeping the all-agent fallback for
+// repository adapters that do not implement recipient-scoped state reads.
+func (s *OverviewService) State(ctx context.Context, name domain.AgentName) (AgentOverview, error) {
+	reader, ok := s.messages.(domain.RecipientStateReader)
+	if !ok {
+		states, err := s.States(ctx)
+		return states[name], err
+	}
+	agent, err := s.agents.Get(ctx, name)
+	if err != nil {
+		return AgentOverview{}, err
+	}
+	counts, activity, err := reader.OpenStateFor(ctx, name)
+	if err != nil {
+		return AgentOverview{}, err
+	}
+	goals, err := s.goalMap(ctx)
+	if err != nil {
+		return AgentOverview{}, err
+	}
+	watching, err := s.watchCounts(ctx)
+	if err != nil {
+		return AgentOverview{}, err
+	}
+	state := s.stateOf(agent, counts, activity, s.clock.Now())
+	state.Goal = goals[string(name)]
+	state.Watching = watching[string(name)]
+	return state, nil
+}
+
 // States returns every agent's live state and counters, without message
 // contents (for agent listings).
 func (s *OverviewService) States(ctx context.Context) (map[domain.AgentName]AgentOverview, error) {
