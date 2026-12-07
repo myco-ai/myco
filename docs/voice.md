@@ -68,6 +68,13 @@ when a question needs them. These texts are reference data, not tool permissions
 Upgrade the Hub, runner and calling App to enable consultations. Older components
 retain the existing voice tools; there is no hidden compatibility task dispatch.
 
+## Greeting
+
+A call starts with the agent saying a short hello. If the person starts asking
+something before that hello is spoken, their words cut it off, and the
+instruction to greet is dropped with it: the first answer responds to what
+they said instead of greeting them again.
+
 ## Recognition during Mac calls
 
 Calls have their own local **System / Doubao** recognition choice, defaulting

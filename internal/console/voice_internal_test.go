@@ -806,3 +806,35 @@ func TestVoiceCallSameLineAgainIsNotANewLine(t *testing.T) {
 		t.Fatalf("want one line and no cut, got %d lines, %d cuts: %+v", n, flushes, lines(v))
 	}
 }
+
+// The person asking something while the hello is still being thought of
+// gets an answer to what they asked: the instruction to say hello does not
+// outlive the hello it was for, or the model greets them again ("我在，有什么
+// 要我做的？") instead of answering.
+func TestVoiceCallAnswersAQuestionAskedOverTheHello(t *testing.T) {
+	m := &scriptModel{replies: []chatMsg{
+		{Role: "assistant", Content: "我在，有什么要我做的？"},
+		{Role: "assistant", Content: "登录页的报错我去看一下。"},
+	}, slow: 40 * time.Millisecond}
+	v, c, _ := newTestCall(t, m, &fakeHub{}, func(d *voiceDeps) { d.greet = true })
+	waitFor(t, "the hello to be asked for", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.seen) == 1
+	})
+	c.Heard("帮", false)
+	c.Heard("帮我看一下", false)
+	c.Heard("帮我看一下登录页的报错", true)
+	waitFor(t, "the answer", func() bool { return has(v, vAssistant, "登录页的报错") })
+	m.mu.Lock()
+	last := m.seen[len(m.seen)-1]
+	m.mu.Unlock()
+	for _, msg := range last[1:] {
+		if strings.Contains(msg.Content, "电话刚接通") {
+			t.Fatalf("the hello instruction is still there for the answer: %+v", last[1:])
+		}
+	}
+	if u := last[len(last)-1]; u.Role != "user" || u.Content != "帮我看一下登录页的报错" {
+		t.Fatalf("the model should answer the whole question: %+v", last[1:])
+	}
+}
