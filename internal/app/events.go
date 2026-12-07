@@ -50,7 +50,17 @@ func (b *EventBus) Publish(ctx context.Context, e domain.Event) {
 // repo (sent, or made by a mutation: replies, progress, events, steers) and
 // MessageChanged for every message a mutation changed.
 func ObserveMessages(repo domain.MessageRepository, bus *EventBus) domain.MessageRepository {
-	return &observedMessages{MessageRepository: repo, bus: bus}
+	o := &observedMessages{MessageRepository: repo, bus: bus}
+	// The optional reader passes through: embedding the interface hides
+	// it, and single-agent views (GET /v1/me, an agent's page) then fell
+	// back to reading every agent's state.
+	if state, ok := repo.(domain.RecipientStateReader); ok {
+		return struct {
+			*observedMessages
+			domain.RecipientStateReader
+		}{o, state}
+	}
+	return o
 }
 
 type observedMessages struct {

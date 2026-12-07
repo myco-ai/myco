@@ -742,6 +742,15 @@ func TestMessageRepoThreadsAndListings(t *testing.T) {
 	if th, _ := r.ListThread(ctx, "nope"); len(th) != 0 {
 		t.Fatalf("unknown thread: %v", ids(th))
 	}
+	// Several at once: each in ListThread's order; unknown ones absent.
+	many, err := r.ListThreads(ctx, []string{"root", "elsewhere", "nope"})
+	mustNoErr(t, err)
+	if len(many) != 2 || !slices.Equal(ids(many["root"]), []string{"root", "mid", "follow"}) || !slices.Equal(ids(many["elsewhere"]), []string{"elsewhere"}) {
+		t.Fatalf("ListThreads: %v", many)
+	}
+	if none, err := r.ListThreads(ctx, nil); err != nil || len(none) != 0 {
+		t.Fatalf("no threads: %v %v", none, err)
+	}
 
 	recent, err := r.ListRecent(ctx, "", 2)
 	mustNoErr(t, err)

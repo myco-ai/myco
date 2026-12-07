@@ -906,3 +906,50 @@ func TestAskCountsAndAnswers(t *testing.T) {
 		t.Fatalf("a later steer answers nothing: %s", r.raw)
 	}
 }
+
+// The App asks the overview for previews of open messages: it shows two
+// lines of each, and whole bodies made every refresh carry megabytes.
+// Without the parameter (the CLI, older Apps) bodies stay whole, and an
+// encrypted body is never cut (a part of it cannot be opened).
+func TestOverviewCurrentPreview(t *testing.T) {
+	h := newHub(t, app.DefaultMessagePolicy())
+	alice := h.register("alice", nil)
+	h.register("bob", nil)
+	long := strings.Repeat("é", previewRunes+100)
+	sealed := domain.SealedPrefix + strings.Repeat("x", previewRunes+100)
+	h.do("POST", "/v1/messages", alice, map[string]any{"to": "bob", "body": long}).want(t, 201)
+	h.do("POST", "/v1/messages", alice, map[string]any{"to": "bob", "body": sealed}).want(t, 201)
+	bodies := func(path string) []string {
+		r := h.do("GET", path, adminToken, nil).want(t, 200)
+		var out []string
+		for _, a := range r.body["agents"].([]any) {
+			if str(a, "agent", "name") != "bob" {
+				continue
+			}
+			for _, m := range a.(map[string]any)["current"].([]any) {
+				out = append(out, str(m, "body"))
+			}
+		}
+		if len(out) != 2 {
+			t.Fatalf("%s: bob's current: %s", path, r.raw)
+		}
+		return out
+	}
+	for _, b := range bodies("/v1/overview") {
+		if b != long && b != sealed {
+			t.Fatalf("whole body changed: %q", b[:20])
+		}
+	}
+	for _, b := range bodies("/v1/overview?current=preview") {
+		switch {
+		case strings.HasPrefix(b, domain.SealedPrefix):
+			if b != sealed {
+				t.Fatal("sealed body cut")
+			}
+		case b != strings.Repeat("é", previewRunes)+"…":
+			t.Fatalf("preview: %d runes %q…", len([]rune(b)), b[:10])
+		}
+	}
+}
+
+const previewRunes = 500 // (the hub's preview length)

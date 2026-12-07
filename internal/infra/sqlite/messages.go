@@ -217,6 +217,28 @@ func (r *MessageRepo) ListThread(ctx context.Context, threadID string) ([]*domai
 	return r.many(ctx, r.db, `WHERE thread_id=? ORDER BY created_at, rowid`, threadID)
 }
 
+// ListThreads reads several threads at once (the recent list shows a page
+// of them on every App refresh), in chunks within SQLite's argument limit.
+func (r *MessageRepo) ListThreads(ctx context.Context, threadIDs []string) (map[string][]*domain.Message, error) {
+	out := make(map[string][]*domain.Message, len(threadIDs))
+	for len(threadIDs) > 0 {
+		chunk := threadIDs[:min(len(threadIDs), 500)]
+		threadIDs = threadIDs[len(chunk):]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		msgs, err := r.many(ctx, r.db, `WHERE thread_id IN (?`+strings.Repeat(",?", len(chunk)-1)+`) ORDER BY thread_id, created_at, rowid`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range msgs {
+			out[m.ThreadID] = append(out[m.ThreadID], m)
+		}
+	}
+	return out, nil
+}
+
 // The hub's hot queries only ever look at open messages (the few that are
 // queued, delivered, acked or held), never at the history. They name
 // openStatus word for word as idx_messages_open does, so SQLite reads that
@@ -239,7 +261,8 @@ const (
 		GROUP BY to_agent, st`
 	// In progress first (delivered, acked, held), then what waits (queued).
 	listOpenWhere = `WHERE to_agent=? AND ` + openStatus + `
-		ORDER BY CASE status WHEN 'queued' THEN 1 ELSE 0 END, updated_at DESC LIMIT ?`
+		ORDER BY ` + listOpenOrder + ` LIMIT ?`
+	listOpenOrder      = `(status='queued'), updated_at DESC`
 	listRecentAllWhere = `ORDER BY updated_at DESC, id LIMIT ?`
 	recentAgentWhere   = `WHERE rowid IN (
    SELECT rowid FROM (SELECT rowid FROM messages WHERE from_agent=? ORDER BY updated_at DESC, id LIMIT ?)

@@ -191,6 +191,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		limit = domain.MaxPageAttachment + 1
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	r = withAuthMemo(r)
 	if r = s.superagentGate(w, r); r == nil {
 		return // held for its owner's approval
 	}
@@ -410,7 +411,7 @@ func (s *Server) isAdmin(r *http.Request) bool {
 	if s.console == nil {
 		return false
 	}
-	_, ok := s.console.Authenticate(r.Context(), bearer(r))
+	_, ok := s.consoleToken(r)
 	return ok
 }
 
@@ -1291,6 +1292,10 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
+	// current=preview: the start of each open message, which is what a
+	// dashboard shows. Whole bodies made the App's refresh, every few
+	// seconds, carry megabytes for agents with long results waiting.
+	preview := r.URL.Query().Get("current") == "preview"
 	ov, err := s.overview.Snapshot(r.Context(), viewer, limit)
 	if err != nil {
 		writeError(w, err)
@@ -1363,6 +1368,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		if cur := readable(sc, a.Current); len(cur) > 0 {
 			st.Current = s.messageList(cur).Messages
+			if preview {
+				for i := range st.Current {
+					st.Current[i].Body = previewBody(st.Current[i].Body)
+				}
+			}
 		}
 		out.Agents = append(out.Agents, st)
 		out.Totals.Agents++
@@ -1378,6 +1388,27 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// previewRunes: how much of an open message's body the overview's
+// current=preview keeps.
+const previewRunes = 500
+
+// previewBody cuts body to previewRunes characters and an ellipsis. An
+// end-to-end encrypted body stays whole: only the reader can open it, and
+// a part of it cannot be opened.
+func previewBody(body string) string {
+	if len(body) <= previewRunes || domain.IsSealed(body) {
+		return body
+	}
+	n := 0
+	for i := range body {
+		if n == previewRunes {
+			return body[:i] + "…"
+		}
+		n++
+	}
+	return body
 }
 
 func (s *Server) filesEnabled(w http.ResponseWriter) bool {
@@ -2116,7 +2147,7 @@ func (s *Server) consoleDevice(r *http.Request) string {
 		return "superagent " + string(c.agent.Name)
 	}
 	if s.console != nil && !s.isMasterAdmin(r) {
-		if t, ok := s.console.Authenticate(r.Context(), bearer(r)); ok {
+		if t, ok := s.consoleToken(r); ok {
 			return t.Name
 		}
 	}

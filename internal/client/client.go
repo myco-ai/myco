@@ -270,8 +270,7 @@ func (c *Client) Bind(ctx context.Context, b api.Binding) (*api.Agent, error) {
 func (c *Client) WaitPending(ctx context.Context, total time.Duration) ([]api.Message, error) {
 	deadline := time.Now().Add(total)
 	for {
-		secs := max(int(time.Until(deadline).Seconds()), 0)
-		q := url.Values{"wait_seconds": {strconv.Itoa(min(secs, 60))}}
+		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(deadline))}}
 		var out api.PendingResponse
 		if err := c.do(ctx, http.MethodGet, "/v1/inbox/wait", q, nil, &out); err != nil {
 			if err := RideOut(ctx, err, deadline); err != nil {
@@ -284,6 +283,18 @@ func (c *Client) WaitPending(ctx context.Context, total time.Duration) ([]api.Me
 			return out.Pending, nil
 		}
 	}
+}
+
+// pollSeconds is the wait_seconds of one long poll until deadline: at most
+// a minute, rounded up. Rounded down, the last second before the deadline
+// asked for 0 again and again: an immediate answer each time, so every
+// long wait ended with up to a second of back-to-back requests.
+func pollSeconds(deadline time.Time) int {
+	d := time.Until(deadline)
+	if d <= 0 {
+		return 0
+	}
+	return min(int((d+time.Second-1)/time.Second), 60)
 }
 
 // retryPause is how long long-poll loops back off after a retryable error.
@@ -409,8 +420,19 @@ func (c *Client) BroadcastStatus(ctx context.Context, id string, consume bool) (
 
 // Overview returns the network snapshot visible to this client's token.
 func (c *Client) Overview(ctx context.Context, recent int) (*api.Overview, error) {
+	return c.overview(ctx, url.Values{"recent": {strconv.Itoa(recent)}})
+}
+
+// OverviewPreview is Overview with only the start of each agent's open
+// messages (current), as a dashboard shows them; hubs before it send them
+// whole.
+func (c *Client) OverviewPreview(ctx context.Context, recent int) (*api.Overview, error) {
+	return c.overview(ctx, url.Values{"recent": {strconv.Itoa(recent)}, "current": {"preview"}})
+}
+
+func (c *Client) overview(ctx context.Context, q url.Values) (*api.Overview, error) {
 	var out api.Overview
-	if err := c.do(ctx, http.MethodGet, "/v1/overview", url.Values{"recent": {strconv.Itoa(recent)}}, nil, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/v1/overview", q, nil, &out); err != nil {
 		return &out, err
 	}
 	c.openAll(ctx, out.Recent)
@@ -620,12 +642,7 @@ func (c *Client) Fail(ctx context.Context, id, reason string, dry bool) (*api.Me
 func (c *Client) WaitReply(ctx context.Context, id string, total time.Duration) (*api.Message, error) {
 	deadline := time.Now().Add(total)
 	for {
-		remaining := time.Until(deadline)
-		secs := int(remaining.Seconds())
-		if secs < 0 {
-			secs = 0
-		}
-		q := url.Values{"wait_seconds": {strconv.Itoa(min(secs, 60))}}
+		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(deadline))}}
 		var out api.WaitResponse
 		if err := c.do(ctx, http.MethodGet, "/v1/messages/"+esc(id)+"/reply", q, nil, &out); err != nil {
 			if err := RideOut(ctx, err, deadline); err != nil {
@@ -900,8 +917,7 @@ func (c *Client) WaitReplyProgress(ctx context.Context, id string, total time.Du
 	deadline := time.Now().Add(total)
 	since := "0"
 	for {
-		secs := max(int(time.Until(deadline).Seconds()), 0)
-		q := url.Values{"wait_seconds": {strconv.Itoa(min(secs, 60))}, "progress_since": {since}}
+		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(deadline))}, "progress_since": {since}}
 		var out api.WaitResponse
 		if err := c.do(ctx, http.MethodGet, "/v1/messages/"+esc(id)+"/reply", q, nil, &out); err != nil {
 			if err := RideOut(ctx, err, deadline); err != nil {

@@ -91,7 +91,7 @@ func (s *Server) putDeviceKeys(w http.ResponseWriter, r *http.Request) {
 		writeError(w, domain.Errf(domain.CodeInvalidArgument, "only a device (an app or a member's CLI) has keys; the hub's admin token does not"))
 		return
 	}
-	t, ok := s.console.Authenticate(r.Context(), bearer(r))
+	t, ok := s.consoleToken(r)
 	if !ok {
 		writeError(w, domain.Errf(domain.CodeUnauthenticated, "console token missing or invalid"))
 		return

@@ -69,6 +69,8 @@ type MessageRepository interface {
 	// exactly the returned steers in the same transaction.
 	ListOpenSteers(ctx context.Context, id string, consume bool, now time.Time) ([]*Message, error)
 	ListThread(ctx context.Context, threadID string) ([]*Message, error)
+	// ListThreads is ListThread for several threads in one read.
+	ListThreads(ctx context.Context, threadIDs []string) (map[string][]*Message, error)
 	// ListBroadcast returns the messages of a broadcast, oldest first.
 	ListBroadcast(ctx context.Context, broadcastID string) ([]*Message, error)
 	// OpenCounts returns, per recipient, how many messages are in each open

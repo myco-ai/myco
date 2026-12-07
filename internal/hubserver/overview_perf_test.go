@@ -130,3 +130,50 @@ func BenchmarkOverviewFleet120(b *testing.B) {
 		}
 	}
 }
+
+func statementCount(timings *perf.Timings, prefix string) int64 {
+	var count int64
+	for _, s := range timings.Statements.Report(5*time.Minute, 0) {
+		if strings.HasPrefix(s.Name, prefix) {
+			count += s.Count
+		}
+	}
+	return count
+}
+
+// An App (a console token) polls the overview and the project list every
+// few seconds. What it may see of each agent (its account, its quota, its
+// resume link) depends on who it is: that is worked out once per request,
+// not by looking its token and member up again for every agent.
+func TestAppReadsAuthenticateOncePerRequest(t *testing.T) {
+	h, timings, _ := overviewFleet(t, 12)
+	do := func(method, path, token, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.Handler.ServeHTTP(w, r)
+		if w.Code >= 300 {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		return w
+	}
+	var tok api.CreateConsoleTokenResponse
+	if err := json.Unmarshal(do("POST", "/v1/console/tokens", "overview-test-admin", `{"name":"app"}`).Body.Bytes(), &tok); err != nil {
+		t.Fatal(err)
+	}
+	do("POST", "/v1/projects", tok.Token, `{"name":"web"}`)
+	for i := 0; i < 12; i++ {
+		do("PUT", fmt.Sprintf("/v1/projects/web/members/demo-%03d", i), tok.Token, `{}`)
+	}
+	for _, path := range []string{"/v1/overview?recent=5", "/v1/projects"} {
+		tokens, members := statementCount(timings, "ConsoleTokenRepo.GetByTokenHash"), statementCount(timings, "MemberRepo.Get:")
+		do("GET", path, tok.Token, "")
+		if got := statementCount(timings, "ConsoleTokenRepo.GetByTokenHash") - tokens; got != 1 {
+			t.Errorf("%s: console token looked up %d times, want 1", path, got)
+		}
+		if got := statementCount(timings, "MemberRepo.Get:") - members; got > 2 {
+			t.Errorf("%s: member read %d times for 12 agents", path, got)
+		}
+	}
+}

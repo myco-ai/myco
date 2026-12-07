@@ -216,10 +216,18 @@ func (s *MessageService) Conversations(ctx context.Context, sc Scope, agent, que
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		ids = append(ids, ref.ID)
+	}
+	byThread, err := s.messages.ListThreads(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Conversation, 0, len(refs))
 	for _, ref := range refs {
-		msgs, err := s.messages.ListThread(ctx, ref.ID)
-		if err != nil || len(msgs) == 0 {
+		msgs := byThread[ref.ID]
+		if len(msgs) == 0 {
 			continue
 		}
 		c := Conversation{ThreadID: ref.ID, UpdatedAt: ref.UpdatedAt, First: msgs[0], Last: msgs[len(msgs)-1], Messages: len(msgs)}
@@ -320,12 +328,18 @@ func (s *MessageService) Recent(ctx context.Context, agents []*domain.Agent, in 
 	if err != nil {
 		return nil, false, err
 	}
+	ids := make([]string, 0, len(threads))
 	for _, t := range threads {
-		msgs, err := s.messages.ListThread(ctx, t.ID)
-		if err != nil || len(msgs) == 0 {
-			continue
+		ids = append(ids, t.ID)
+	}
+	byThread, err := s.messages.ListThreads(ctx, ids)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, t := range threads {
+		if msgs := byThread[t.ID]; len(msgs) > 0 {
+			items = append(items, threadItem(t, msgs))
 		}
-		items = append(items, threadItem(t, msgs))
 	}
 	for _, p := range pairs {
 		msgs, err := s.messages.ListBetween(ctx, p.Other, p.Node, 0, 20)

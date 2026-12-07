@@ -27,7 +27,25 @@ func (s *Server) actorOf(r *http.Request) app.Actor {
 	if s.isMasterAdmin(r) || s.console == nil {
 		return app.Actor{Admin: true}
 	}
-	t, ok := s.console.Authenticate(r.Context(), bearer(r))
+	if m := authMemoOf(r); m != nil {
+		m.mu.Lock()
+		done, a := m.actorDone, m.actor
+		m.mu.Unlock()
+		if done {
+			return a
+		}
+		a = s.consoleActor(r)
+		m.mu.Lock()
+		m.actor, m.actorDone = a, true
+		m.mu.Unlock()
+		return a
+	}
+	return s.consoleActor(r)
+}
+
+// consoleActor is actorOf for a console token.
+func (s *Server) consoleActor(r *http.Request) app.Actor {
+	t, ok := s.consoleToken(r)
 	if !ok {
 		return app.Actor{}
 	}
@@ -368,7 +386,7 @@ func (s *Server) currentDevice(r *http.Request) *domain.ConsoleToken {
 	if s.console == nil || s.isMasterAdmin(r) {
 		return nil
 	}
-	t, ok := s.console.Authenticate(r.Context(), bearer(r))
+	t, ok := s.consoleToken(r)
 	if !ok {
 		return nil
 	}
