@@ -8298,9 +8298,9 @@ body.is-resizing {
 }
 
 /* VoiceBar: a voice chat with the agent, docked above the box of its chat.
-   On the left its picture, a small dot matrix (VoiceMatrix) that moves with
-   the sound; on the right a readout line in monospace (state, time, IN/OUT
-   levels), the last lines of the talk, mute and hang up. Sci-fi by its
+   A readout line in monospace (state, time, IN/OUT levels), the last lines
+   of the talk, mute and hang up. (The dot matrix (VoiceMatrix) is only in
+   full screen and the top bar's pill: folded, the room goes to the talk.) Sci-fi by its
    lines and motion, not by glow: light only in the status LED's 4px. */
 .vc-bar {
   display: flex;

@@ -11251,13 +11251,10 @@ async function runMatrix(browser, size, scheme) {
       });
       if (Math.abs(edges.dl) > 1 || Math.abs(edges.dr) > 1) throw new Error(`语音条应和输入框左右对齐，差 ${edges.dl} / ${edges.dr}px`);
       if (new Set(edges.texts).size > 1) throw new Error(`语音条里每行说的话应从同一处开始，实际 ${edges.texts.join(" / ")}`);
-      // Its picture is a dot matrix that follows the call's state, with a
-      // readout: how long the call has run and the IN/OUT levels.
-      const matrix = call.locator("canvas.vc-matrix");
-      await call.locator('canvas.vc-matrix[data-state="listening"]').waitFor({ timeout: 10_000 });
-      const box = await matrix.boundingBox();
-      // (17×13 dots; the App's text size can scale it)
-      if (!box || box.width < 80 || Math.abs(box.width / box.height - 17 / 13) > 0.02) throw new Error(`点阵应是 17×13 点，实际 ${box && `${box.width}×${box.height}`}`);
+      // Folded, no dot matrix (the room goes to the talk); the readout says
+      // the state, how long the call has run and the IN/OUT levels.
+      await call.locator('.vc-bar-main[data-state="listening"]').waitFor({ timeout: 10_000 });
+      if (await call.locator("canvas.vc-matrix").count()) throw new Error("缩小后的语音条不该再有点阵");
       if (!/^\d\d:\d\d$/.test(compactText(await call.locator(".vc-clock").innerText()))) throw new Error("语音条应有通话时长 mm:ss");
       await call.locator(".vc-meters .vc-meter i.on").first().waitFor({ timeout: 5_000 });
       await settle(page, 300);
