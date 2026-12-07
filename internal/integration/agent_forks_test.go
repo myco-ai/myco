@@ -276,4 +276,15 @@ func TestAgentForkRetireWorktreeEndToEnd(t *testing.T) {
 	if got := git("status", "--porcelain"); got != "" {
 		t.Fatalf("source modified: %s", got)
 	}
+	// On the hub's own computer the CLI forks with the owner/admin credential:
+	// that is no agent, so it cannot wait in an inbox for the machine's reply.
+	owner := newCLI(t, h, filepath.Join(home, "owner.yaml"))
+	raw = owner.must(c, "agent", "fork", "--from", source.Name, "--force", "--worktree", "--timeout", "20s")
+	var ownerBatch struct {
+		Forks []*api.AgentFork `json:"forks"`
+	}
+	if err = json.Unmarshal([]byte(raw), &ownerBatch); err != nil || len(ownerBatch.Forks) != 1 || ownerBatch.Forks[0].State != "ready" {
+		t.Fatalf("admin fork output: %v %s", err, raw)
+	}
+	owner.must(c, "agent", "retire", "--name", ownerBatch.Forks[0].Name, "--now", "--timeout", "20s")
 }
