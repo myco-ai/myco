@@ -26,7 +26,9 @@ func migrateMachineConfirmation(db *sql.DB) error {
 		return err
 	}
 	if existed > 0 {
-		return nil
+		// Databases from a preview of this change had confirmed_owner
+		// without node_id.
+		return addColumns(db, "machines", [][2]string{{"node_id", "TEXT NOT NULL DEFAULT ''"}})
 	}
 	tx, err := db.Begin()
 	if err != nil {

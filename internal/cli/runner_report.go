@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math"
 	"os"
@@ -87,7 +89,7 @@ type runtimeReporter struct {
 
 // reportToHub reports this machine (once) and the agent's runtime, and
 // returns the reporter for later provider changes.
-func (e *env) reportToHub(c *client.Client, me *api.Agent, h harness.Harness, rc config.Runner, access, maxAccess harness.Access, choice providerChoice, workdir string, log *slog.Logger) *runtimeReporter {
+func (e *env) reportToHub(c *client.Client, hub string, me *api.Agent, h harness.Harness, rc config.Runner, access, maxAccess harness.Access, choice providerChoice, workdir string, log *slog.Logger) *runtimeReporter {
 	// Capacity reports must not wait for CLI version/tool discovery (which
 	// may take seconds on a busy computer). Enrich the same base later.
 	base := api.Runtime{RunnerInstance: runnerInstance, CLI: h.Name(), Access: string(access), MaxAccess: string(maxAccess), Features: runnerFeatures(h), Env: runnerEnv()}
@@ -141,11 +143,11 @@ func (e *env) reportToHub(c *client.Client, me *api.Agent, h harness.Harness, rc
 				// join owner is not the computer's owner): say so, here and
 				// in myco doctor, instead of failing quietly.
 				log.Warn("the hub refused this computer's report", "agent", me.Name, "err", ae.Message, "suggestion", ae.Suggestion)
-				saveMachineReportRefusal(e.defaultPath, string(me.Name), ae.Message+" ("+ae.Suggestion+")")
+				saveMachineReportRefusal(config.Dir(e.defaultPath), me.Name, hub, ae.Message+" ("+ae.Suggestion+")")
 			} else if err != nil {
 				log.Debug("machine report failed (older hub?)", "err", err)
 			} else {
-				saveMachineReportRefusal(e.defaultPath, string(me.Name), "")
+				saveMachineReportRefusal(config.Dir(e.defaultPath), me.Name, hub, "")
 			}
 		}
 		rt := base
@@ -660,14 +662,16 @@ func (r *runtimeReporter) AsideSupport(supported bool) {
 	}
 }
 
-// machineReportRefusalPath keeps why the hub last refused an agent's
-// machine report, for myco doctor.
-func machineReportRefusalPath(defaultPath, agent string) string {
-	return filepath.Join(config.Dir(defaultPath), "state", agent+".machine-report-refused")
+// machineReportRefusalPath keeps why a hub last refused an agent's
+// machine report, for myco doctor: per agent and hub (agent names are per
+// hub). mycoDir is the config directory.
+func machineReportRefusalPath(mycoDir, agent, hub string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimRight(strings.TrimSpace(hub), "/"))))
+	return filepath.Join(mycoDir, "state", fmt.Sprintf("%s@%x.machine-report-refused", agent, sum[:6]))
 }
 
-func saveMachineReportRefusal(defaultPath, agent, why string) {
-	p := machineReportRefusalPath(defaultPath, agent)
+func saveMachineReportRefusal(mycoDir, agent, hub, why string) {
+	p := machineReportRefusalPath(mycoDir, agent, hub)
 	if why == "" {
 		_ = os.Remove(p)
 		return
