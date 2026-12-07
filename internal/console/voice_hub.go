@@ -528,15 +528,25 @@ func (c *voiceCall) runTool(ctx context.Context, call toolCall) string {
 		return s
 	}
 	if frontdesk.Known(call.Function.Name) {
-		if h, ok := c.d.hub.(interface {
+		h, ok := c.d.hub.(interface {
 			Read(context.Context, string, map[string]string) string
-		}); ok {
-			return h.Read(ctx, call.Function.Name, args)
+		})
+		if !ok {
+			return "error: read tools unavailable"
 		}
-		return "error: read tools unavailable"
+		out := h.Read(ctx, call.Function.Name, args)
+		// Documents hold only part of what the agent knows: when they come
+		// up short, the model asks the agent itself instead of the person.
+		if a, ok := c.d.hub.(voiceAsideHub); ok && a.AsideAvailable() {
+			out += "\n\n" + readFallback
+		}
+		return out
 	}
 	return "error: unknown tool " + call.Function.Name
 }
+
+// readFallback follows a read when ask_self is available.
+const readFallback = "(If this does not answer the question, call ask_self now, before saying you don't know or asking the person.)"
 
 type voiceAsideHub interface {
 	AsideAvailable() bool

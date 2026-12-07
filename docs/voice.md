@@ -3,8 +3,12 @@
 A private voice call can quietly consult the same agent's working conversation.
 For a question about code, files or an earlier decision that is absent from the
 voice context, the voice says “Let me check”, calls `ask_self`, and speaks the
-gist. It does not create a task just to answer a question. Status, quota, release
-and project questions use the existing read-only tools first.
+gist. It does not create a task just to answer a question. Status, quota and
+release questions use the existing read-only tools. Plans, goals and earlier
+agreements usually live only in the working conversation, so when a document
+read or the context does not answer, the voice asks `ask_self` before it says it
+does not know or asks the person back (each read result reminds it of this
+while `ask_self` is available).
 
 The tool appears only when both the Hub and the online runner support `aside`.
 The current in-memory transport is disabled on end-to-end encrypted Hubs; it
