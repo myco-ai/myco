@@ -160,7 +160,8 @@ for (const [id, shots] of groups) {
     pitch_zh: copy.pitch_zh || prev.pitch_zh || s.pitch_zh,
     pitch_en: copy.pitch_en || prev.pitch_en || s.pitch_en,
     tags: prev.tags?.length ? prev.tags : s.tags,
-    status: "draft",
+    // A new entry is a draft; one people already published stays published.
+    status: prev.status || "draft",
     version: manifest.source.slice(0, 8),
     copy_zh: copy.copy_zh || prev.copy_zh || "使用隔离模拟数据展示界面，不代表真实远程执行。",
     copy_en: copy.copy_en || prev.copy_en || s.boundary,
