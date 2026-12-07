@@ -27,9 +27,14 @@ type authMemo struct {
 	actor     app.Actor
 }
 
+// withAuthMemo gives a read a fresh memo and takes any away from other
+// requests (one could reach here in a context made for another request).
 func withAuthMemo(r *http.Request) *http.Request {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		return r
+		if authMemoOf(r) == nil {
+			return r
+		}
+		return r.WithContext(context.WithValue(r.Context(), authMemoKey{}, (*authMemo)(nil)))
 	}
 	return r.WithContext(context.WithValue(r.Context(), authMemoKey{}, &authMemo{}))
 }

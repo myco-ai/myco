@@ -270,7 +270,7 @@ func (c *Client) Bind(ctx context.Context, b api.Binding) (*api.Agent, error) {
 func (c *Client) WaitPending(ctx context.Context, total time.Duration) ([]api.Message, error) {
 	deadline := time.Now().Add(total)
 	for {
-		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(deadline))}}
+		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(time.Until(deadline)))}}
 		var out api.PendingResponse
 		if err := c.do(ctx, http.MethodGet, "/v1/inbox/wait", q, nil, &out); err != nil {
 			if err := RideOut(ctx, err, deadline); err != nil {
@@ -285,12 +285,11 @@ func (c *Client) WaitPending(ctx context.Context, total time.Duration) ([]api.Me
 	}
 }
 
-// pollSeconds is the wait_seconds of one long poll until deadline: at most
+// pollSeconds is the wait_seconds of one long poll with d left: at most
 // a minute, rounded up. Rounded down, the last second before the deadline
 // asked for 0 again and again: an immediate answer each time, so every
 // long wait ended with up to a second of back-to-back requests.
-func pollSeconds(deadline time.Time) int {
-	d := time.Until(deadline)
+func pollSeconds(d time.Duration) int {
 	if d <= 0 {
 		return 0
 	}
@@ -642,7 +641,7 @@ func (c *Client) Fail(ctx context.Context, id, reason string, dry bool) (*api.Me
 func (c *Client) WaitReply(ctx context.Context, id string, total time.Duration) (*api.Message, error) {
 	deadline := time.Now().Add(total)
 	for {
-		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(deadline))}}
+		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(time.Until(deadline)))}}
 		var out api.WaitResponse
 		if err := c.do(ctx, http.MethodGet, "/v1/messages/"+esc(id)+"/reply", q, nil, &out); err != nil {
 			if err := RideOut(ctx, err, deadline); err != nil {
@@ -917,7 +916,7 @@ func (c *Client) WaitReplyProgress(ctx context.Context, id string, total time.Du
 	deadline := time.Now().Add(total)
 	since := "0"
 	for {
-		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(deadline))}, "progress_since": {since}}
+		q := url.Values{"wait_seconds": {strconv.Itoa(pollSeconds(time.Until(deadline)))}, "progress_since": {since}}
 		var out api.WaitResponse
 		if err := c.do(ctx, http.MethodGet, "/v1/messages/"+esc(id)+"/reply", q, nil, &out); err != nil {
 			if err := RideOut(ctx, err, deadline); err != nil {

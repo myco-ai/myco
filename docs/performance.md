@@ -224,7 +224,7 @@ expensive, now fixed, and what to check if it comes back:
   The project list read each member agent separately; it reads them once.
 - **Sorting an agent's whole backlog.** The overview's `current` (each agent's
   first ten open messages) sorted every open message of each agent, and an
-  agent that is gone collects unread replies. `idx_messages_open_order`
+  agent that is gone collects unread replies. `idx_messages_open_state`
   serves them in order.
 - **Whole bodies on every refresh.** With long results waiting, `current`
   made each overview megabytes. The App asks for `current=preview` (500

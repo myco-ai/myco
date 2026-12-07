@@ -126,14 +126,13 @@ func TestLongPollsDoNotSpinBeforeTheDeadline(t *testing.T) {
 }
 
 func TestPollSeconds(t *testing.T) {
-	now := time.Now()
 	for _, c := range []struct {
-		in   time.Duration
+		left time.Duration
 		want int
-	}{{-time.Second, 0}, {0, 0}, {time.Millisecond, 1}, {999 * time.Millisecond, 1}, {1500 * time.Millisecond, 2}, {59 * time.Second, 59}, {10 * time.Minute, 60}} {
-		// (a little slack: time passes between now and the call)
-		if got := pollSeconds(now.Add(c.in)); got != c.want && !(c.in == 59*time.Second && got == 59) {
-			t.Errorf("pollSeconds(+%v) = %d, want %d", c.in, got, c.want)
+	}{{-time.Second, 0}, {0, 0}, {time.Nanosecond, 1}, {time.Millisecond, 1}, {999 * time.Millisecond, 1}, {time.Second, 1},
+		{1500 * time.Millisecond, 2}, {59 * time.Second, 59}, {60 * time.Second, 60}, {10 * time.Minute, 60}} {
+		if got := pollSeconds(c.left); got != c.want {
+			t.Errorf("pollSeconds(%v) = %d, want %d", c.left, got, c.want)
 		}
 	}
 }
