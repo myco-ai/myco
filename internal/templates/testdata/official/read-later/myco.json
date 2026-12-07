@@ -12,11 +12,11 @@
         "url": "url",
         "title": "text",
         "note": "text",
-        "tags": "json",
-        "status": "text",
+        "tags": "multi",
+        "status": "select",
         "process": "text",
         "source": "text",
-        "added_by": "text",
+        "added_by": "person",
         "added_at": "datetime",
         "summary": "markdown"
       }
