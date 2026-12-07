@@ -93,3 +93,25 @@ func TestMachineConfirmationMigration(t *testing.T) {
 		t.Fatalf("migrated twice: %q %v", c, err)
 	}
 }
+
+// A database from a preview of this change has confirmed_owner but no
+// node_id: opening it adds node_id.
+func TestMachineConfirmationMigrationFromPreview(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE machines DROP COLUMN node_id`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('machines') WHERE name='node_id'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("node_id: %d %v", n, err)
+	}
+}

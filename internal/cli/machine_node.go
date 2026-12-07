@@ -374,7 +374,7 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 				return res.Agent.Name, nil
 			},
 			SealedProvider: func(ctx context.Context, cli, sender string, p api.EncryptedProvider) (map[string]string, *harness.ProviderSettings, error) {
-				if err := providerSenderOK(ctx, c, sender, p.From); err != nil {
+				if err := providerSenderOK(ctx, c, sender, p.From, e.acceptedOwnerID(m.Hub)); err != nil {
 					return nil, nil, err
 				}
 				raw, err := c.OpenProvider(ctx, p)
@@ -390,7 +390,7 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 				return vars, ps, nil
 			},
 			HubProvider: func(ctx context.Context, cli, sender, grant string) (map[string]string, *harness.ProviderSettings, error) {
-				return hubProvider(ctx, c, cli, sender, grant)
+				return hubProvider(ctx, c, cli, sender, grant, e.acceptedOwnerID(m.Hub))
 			},
 			ProviderFor: func(cli string) *harness.ProviderSettings {
 				cfg, err := config.Load(config.ProfilePath(e.defaultPath, me.Name))
@@ -532,7 +532,7 @@ func spawnedEnvFile(defaultPath, agent, machineFile string, vars map[string]stri
 // from anyone else is refused before the grant is used (it would be spent,
 // and the request denied, for nothing). The settings are then taken only
 // when this computer's owner set them, as a sealed one.
-func hubProvider(ctx context.Context, c *client.Client, cli, sender, grant string) (map[string]string, *harness.ProviderSettings, error) {
+func hubProvider(ctx context.Context, c *client.Client, cli, sender, grant, accepted string) (map[string]string, *harness.ProviderSettings, error) {
 	if sender != machinenode.AdminSender {
 		return nil, nil, errors.New("a provider the hub keeps comes only with a request the hub sent")
 	}
@@ -540,7 +540,7 @@ func hubProvider(ctx context.Context, c *client.Client, cli, sender, grant strin
 	if err != nil {
 		return nil, nil, errors.New("it could not be fetched from the hub")
 	}
-	if err := providerSenderOK(ctx, c, sender, got.From); err != nil {
+	if err := providerSenderOK(ctx, c, sender, got.From, accepted); err != nil {
 		return nil, nil, err
 	}
 	man := provider.Manual{BaseURL: got.BaseURL, APIKey: got.APIKey, Model: got.Model, WireAPI: got.WireAPI, SmallModel: got.SmallModel}
@@ -553,11 +553,11 @@ func hubProvider(ctx context.Context, c *client.Client, cli, sender, grant strin
 }
 
 // providerSenderOK: a provider sealed for this computer is taken only from
-// its owner (a person's device, "@console:<owner>"), sent by them, or by the
+// its owner (the one it accepted, when it accepted one: accepted) (a person's device, "@console:<owner>"), sent by them, or by the
 // hub for them ("@admin": the hub checked it was the computer's owner at
 // one of their devices). An agent, or anyone sealing for another, is
 // refused: it could point the new agent, and all it is given, elsewhere.
-func providerSenderOK(ctx context.Context, c *client.Client, sender, sealedBy string) error {
+func providerSenderOK(ctx context.Context, c *client.Client, sender, sealedBy, accepted string) error {
 	owner, ok := strings.CutPrefix(sealedBy, "@console:")
 	if !ok || owner == "" {
 		return errors.New("it was not sealed by a person")
@@ -568,6 +568,18 @@ func providerSenderOK(ctx context.Context, c *client.Client, sender, sealedBy st
 	me, err := c.Me(ctx)
 	if err != nil {
 		return errors.New("this computer's owner could not be checked")
+	}
+	if accepted != "" {
+		// The owner this computer accepted (by member id), as the hub names
+		// it now: not the machine node's owner, which an administrator can
+		// change on the hub.
+		if me.MachineOwnerID == nil || *me.MachineOwnerID != accepted || me.MachineOwnerUnconfirmed || me.MachineOwner == "" {
+			return errors.New("the hub does not name the owner this computer accepted as its owner; whoever uses it runs myco machine owner show there")
+		}
+		if owner != me.MachineOwner {
+			return errors.New("it was not sealed by the owner this computer accepted")
+		}
+		return nil
 	}
 	if me.Owner == "" {
 		// No owner on record: only through the hub, which checked that the
@@ -581,6 +593,16 @@ func providerSenderOK(ctx context.Context, c *client.Client, sender, sealedBy st
 		return errors.New("it was not sealed by this computer's owner")
 	}
 	return nil
+}
+
+// acceptedOwnerID is the member id this computer accepted as its owner on
+// hub ("" when none or unreadable).
+func (e *env) acceptedOwnerID(hub string) string {
+	a, ok, err := config.LoadAcceptedOwner(e.defaultPath, hub)
+	if err != nil || !ok {
+		return ""
+	}
+	return a.OwnerID
 }
 
 // A machine can be transferred independently of its nodes. Unknown ownership on

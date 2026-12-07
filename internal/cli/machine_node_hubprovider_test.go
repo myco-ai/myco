@@ -30,17 +30,52 @@ func TestAHubProviderGrantIsUsedOnlyForARequestTheHubSent(t *testing.T) {
 	}
 	ctx := context.Background()
 	for _, sender := range []string{"@console:mallory", "planter", ""} {
-		if _, _, err := hubProvider(ctx, c, "claude", sender, "pgr_x"); err == nil {
+		if _, _, err := hubProvider(ctx, c, "claude", sender, "pgr_x", ""); err == nil {
 			t.Fatalf("a request from %q was taken", sender)
 		}
 	}
 	if n := asked.Load(); n != 0 {
 		t.Fatalf("the grant was used %d times for requests the hub did not send", n)
 	}
-	if _, _, err := hubProvider(ctx, c, "claude", machinenode.AdminSender, "pgr_x"); err == nil {
+	if _, _, err := hubProvider(ctx, c, "claude", machinenode.AdminSender, "pgr_x", ""); err == nil {
 		t.Fatal("a refused grant was taken")
 	}
 	if asked.Load() != 1 {
 		t.Fatal("the hub's own request did not fetch")
+	}
+}
+
+// A provider sealed for this computer is taken from the owner it accepted
+// (by member id), not from whoever an administrator made its machine
+// node's owner on the hub.
+func TestProviderSenderFollowsTheAcceptedOwner(t *testing.T) {
+	me := `{"id":"a1","name":"box-machine","owner":"mallory","owner_id":"mem_m","machine_owner_id":"mem_a","machine_owner":"alice"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(me))
+	}))
+	defer srv.Close()
+	c, err := client.New(srv.URL, "node-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	admin := machinenode.AdminSender
+	if err := providerSenderOK(ctx, c, admin, "@console:mallory", "mem_a"); err == nil {
+		t.Fatal("the machine node's (transferred) owner was trusted over the accepted one")
+	}
+	if err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_a"); err != nil {
+		t.Fatalf("the accepted owner: %v", err)
+	}
+	if err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_other"); err == nil {
+		t.Fatal("taken while the hub names someone else than the accepted owner")
+	}
+	me = `{"id":"a1","name":"box-machine","owner":"mallory","owner_id":"mem_m","machine_owner_id":"mem_a","machine_owner":"alice","machine_owner_unconfirmed":true}`
+	if err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_a"); err == nil {
+		t.Fatal("taken while the hub's owner is unconfirmed")
+	}
+	// Nothing accepted here yet: as before, the node's owner.
+	if err := providerSenderOK(ctx, c, admin, "@console:mallory", ""); err != nil {
+		t.Fatalf("without an accepted owner: %v", err)
 	}
 }

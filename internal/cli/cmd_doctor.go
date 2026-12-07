@@ -219,7 +219,7 @@ func doctorProfile(ctx context.Context, p config.Profile, add func(scope, check,
 		add(scope, "runner.access", "fail", err.Error(), "use readonly, workspace or full")
 	}
 	if name == machinenode.Name {
-		if b, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(p.Path)), "state", me.Name+".machine-report-refused")); err == nil && len(b) > 0 {
+		if b, err := os.ReadFile(machineReportRefusalPath(filepath.Dir(filepath.Dir(p.Path)), me.Name, cfg.Hub)); err == nil && len(b) > 0 {
 			add(scope, "machine", "fail", "the hub refused this computer's report: "+string(b), "see the suggestion; until then agent spawn does not reach this computer")
 		}
 		var found []string

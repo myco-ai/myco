@@ -272,8 +272,8 @@ func (s *MachineService) reportExisting(ctx context.Context, m *domain.Machine, 
 // claimForNode makes node the machine node of m, which another node does
 // not hold (it has none, or its node agent is gone: removed, retired, or
 // re-created under its name as a new agent). Only a node whose join link
-// owner is m's owner may, or any node when nobody owns m; it then becomes
-// the owner, confirmed. An owner already confirmed stays as it is.
+// owner is m's owner may, or any node when nobody owns m; that owner is
+// then the confirmed one.
 func (s *MachineService) claimForNode(ctx context.Context, m *domain.Machine, node *domain.Agent) error {
 	if m.NodeID != "" {
 		all, err := s.agents.List(ctx)
@@ -282,7 +282,7 @@ func (s *MachineService) claimForNode(ctx context.Context, m *domain.Machine, no
 		}
 		for _, o := range all {
 			if o.ID == m.NodeID && o.Binding.Harness == domain.HarnessMachine {
-				return domain.Errf(domain.CodePermissionDenied, "computer %s already has its machine node (%s)", m.Name, o.Name).
+				return domain.Errf(domain.CodePermissionDenied, "computer %s already has its machine node (%s)", machineLabel(m), o.Name).
 					WithSuggestion("if this computer was joined again, remove the old node (myco agent remove --name %s), then restart this runner", o.Name)
 			}
 		}
@@ -292,16 +292,28 @@ func (s *MachineService) claimForNode(ctx context.Context, m *domain.Machine, no
 	case m.Owner == "" && m.ConfirmedOwner == "":
 		m.Owner, m.ConfirmedOwner = owner, owner
 	case owner != "" && owner == m.Owner:
-		if m.ConfirmedOwner == "" {
-			m.ConfirmedOwner = owner
-		}
+		// A node joined with the owner's link is this computer confirming
+		// them, over whatever an earlier node (perhaps another computer's,
+		// reporting this fingerprint) confirmed.
+		m.ConfirmedOwner = owner
 	default:
 		return domain.Errf(domain.CodePermissionDenied, "machine node %s joined with %s's link, but computer %s belongs to %s on this hub, so it cannot speak for it",
-			node.Name, orUnknown(owner), m.Name, orUnknown(m.Owner)).
-			WithSuggestion("if it is the same computer, an administrator gives it to the link's owner first (PUT /v1/machines/%s/owner), then restarts this runner; the computer then confirms any later owner", m.ID)
+			node.Name, orUnknown(owner), machineLabel(m), orUnknown(m.Owner)).
+			WithSuggestion("if it is the same computer, an administrator gives it to the link's owner (PUT /v1/machines/%s/owner); this runner then claims it at its next start", m.ID)
 	}
 	m.NodeID = node.ID
 	return nil
+}
+
+// machineLabel names a machine in a message: its name, else its host
+// name, else its id.
+func machineLabel(m *domain.Machine) string {
+	for _, s := range []string{m.Name, m.Hostname, m.ID} {
+		if s != "" {
+			return s
+		}
+	}
+	return "?"
 }
 
 func orUnknown(s string) string {

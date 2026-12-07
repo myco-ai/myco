@@ -319,6 +319,61 @@ func TestMachineNodeReplacedAfterRemoval(t *testing.T) {
 	}
 }
 
+// A node joined with the owner's link is the computer confirming them: an
+// owner an earlier node confirmed (here another person's computer that
+// reported this fingerprint while the machine was given to her) does not
+// survive the real computer's claim.
+func TestMachineClaimResetsAnEarlierConfirmation(t *testing.T) {
+	ctx := context.Background()
+	s, _, agents := newMachineRig(t)
+	x := agents.add(t, &domain.Agent{Name: "a-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	m, err := s.Report(ctx, x, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.Delete(ctx, x.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetOwner(ctx, m.ID, "mallory"); err != nil {
+		t.Fatal(err)
+	}
+	n := agents.add(t, &domain.Agent{Name: "m-machine", Owner: "mallory", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	if _, err := s.Report(ctx, n, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err = s.ConfirmOwner(ctx, n, "mallory"); err != nil || !m.OwnedBy("mallory") {
+		t.Fatalf("her node confirms: %v %+v", err, m)
+	}
+	if err := agents.Delete(ctx, n.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetOwner(ctx, m.ID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	x2 := agents.add(t, &domain.Agent{Name: "a-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	if m, err = s.Report(ctx, x2, domain.MachineReport{Fingerprint: strings.Repeat("a", 64)}); err != nil || !m.OwnedBy("alice") || m.ConfirmedOwner != "alice" {
+		t.Fatalf("alice's node claims: %v %+v", err, m)
+	}
+	if m, err = s.SetOwner(ctx, m.ID, "mallory"); err != nil || m.OwnedBy("mallory") || !m.OwnerUnconfirmed() {
+		t.Fatalf("a later transfer to mallory is confirmed at once: %v %+v", err, m)
+	}
+}
+
+// A refusal names the machine by its host name when it has no name.
+func TestMachineClaimRefusalNamesTheMachine(t *testing.T) {
+	ctx := context.Background()
+	s, repo, agents := newMachineRig(t)
+	now := time.Unix(1_000_000, 0)
+	if err := repo.Create(ctx, &domain.Machine{ID: "mch_x", FingerprintHash: strings.Repeat("a", 64), Hostname: "alice-mbp", Owner: "alice", CreatedAt: now, LastSeenAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	n := agents.add(t, &domain.Agent{Name: "m-machine", Owner: "mallory", Binding: domain.Binding{Harness: domain.HarnessMachine}})
+	_, err := s.Report(ctx, n, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), Hostname: "alice-mbp"})
+	if e, ok := err.(*domain.Error); !ok || !strings.Contains(e.Message, "computer alice-mbp belongs to alice") || !strings.Contains(e.Suggestion, "gives it to the link's owner") {
+		t.Fatalf("refusal: %v", err)
+	}
+}
+
 // newMachineRig: a machine service whose agents joined with links owned by
 // their Owner (enrollment "enr_<owner>").
 func newMachineRig(t *testing.T) (*app.MachineService, *sqlite.MachineRepo, *machineRigAgents) {
