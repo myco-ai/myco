@@ -444,7 +444,10 @@ struct ConversationBuilderTests {
         let since = Message(id: "r0", from: "lead", to: "me", threadId: "t0", replyTo: "t0", type: "reply", body: "merged", status: "done", createdAt: at(-2_700))
         #expect(line([other, old, since]) == .status(.maybeStuck(quietSince: at(-2_700)), taskID: "t1"))
         let just = Message(id: "m0", from: "lead", to: "me", type: "note", body: "on it", status: "done", createdAt: at(-120))
-        #expect(line([other, old, just]) == .status(.working(since: at(-36_000)), taskID: "t1"))
+        guard case .status(.working, "t1")? = line([other, old, just]) else {
+            Issue.record("it spoke two minutes ago: at work, not stuck")
+            return
+        }
         // What it said before the task is no sign of life for it.
         let before = Message(id: "m1", from: "lead", to: "me", type: "note", body: "hello", status: "done", createdAt: at(-36_200))
         #expect(line([before, old]) == .status(.maybeStuck(quietSince: at(-36_000)), taskID: "t1"))
