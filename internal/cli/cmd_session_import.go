@@ -107,7 +107,7 @@ func importConversations(e *env) error {
 		// Agent profiles belong to the imported session, never the invoking agent.
 		getenv := func(k string) string {
 			switch k {
-			case "MYCO_CONFIG", "MYCO_AGENT", "MYCO_TOKEN", "MYCO_MESSAGE_ID", "MYCO_SESSION_ID", "MYCO_ENROLL_TOKEN", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID":
+			case "MYCO_CONFIG", "MYCO_AGENT", "MYCO_TOKEN", "MYCO_MESSAGE_ID", "MYCO_SESSION_ID", "MYCO_ENROLL_TOKEN", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDECODE":
 				return ""
 			}
 			return e.in.Getenv(k)

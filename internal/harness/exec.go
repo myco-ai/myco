@@ -309,6 +309,15 @@ func errorLines(stderr string) string {
 	return strings.Join(keep, "\n")
 }
 
+// AgentSessionEnv are the variables Claude Code and Codex set for the
+// commands they run, naming the session that runs them. An agent CLI the
+// runner starts must not inherit another session's (myco inside it would act
+// as that session's agent); each CLI sets its own.
+var AgentSessionEnv = []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CODEX_THREAD_ID"}
+
+// WithoutAgentSessionEnv is env without AgentSessionEnv.
+func WithoutAgentSessionEnv(env []string) []string { return filterEnv(env, AgentSessionEnv) }
+
 func filterEnv(env, unset []string) []string {
 	if len(unset) == 0 {
 		return env

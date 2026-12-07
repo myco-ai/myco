@@ -45,6 +45,15 @@ func TestInheritedSessionEnv(t *testing.T) {
 	}
 }
 
+// Started from a Codex session, claude must not hand that session's id to
+// myco in its commands (myco would act as the Codex session's agent).
+func TestInheritedSessionEnvDropsCodexThread(t *testing.T) {
+	got := inheritedSessionEnv([]string{"CODEX_THREAD_ID=t1", "CLAUDE_CONFIG_DIR=/x", "PATH=/bin"})
+	if len(got) != 1 || got[0] != "CODEX_THREAD_ID" {
+		t.Fatalf("got %v", got)
+	}
+}
+
 // The provider file overrides settings.json key by key: keys the user's
 // settings set but the provider does not are blanked, others kept out.
 func TestProviderSettingsFile(t *testing.T) {
