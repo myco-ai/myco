@@ -110,7 +110,11 @@ func (c *voiceCall) SpeechActivity(active bool) {
 			if c.endTimer != nil {
 				c.endTimer.Stop()
 			}
-			if c.turn != nil || c.speaking {
+			// Sound alone cuts off only what has not started playing (a reply
+			// still being thought out) or a cue. While the reply is heard, a
+			// cough, a key, or its own voice not fully cancelled would cut it
+			// off mid-word: there the person's words do it (heard).
+			if c.cuePlaying || (c.turn != nil && !c.speaking) {
 				c.interrupt()
 			}
 		} else {

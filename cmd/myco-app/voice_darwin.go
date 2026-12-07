@@ -88,6 +88,9 @@ static NSArray<NSString *> *vHintsFrom(const char *hints) {
 // flush makes the older ones not count).
 static int vPending;
 static int vGeneration;
+// A cut-off reply fades out for a few tens of milliseconds before it stops:
+// stopping in mid-wave makes a pop. vFading is the fade under way (0: none).
+static int vFade, vFading;
 
 // One recognition session on the running microphone; the next starts when
 // it ends (a pause), while the call is on. (Main queue.)
@@ -131,6 +134,7 @@ static void vTeardown(void) {
 		if (vRequest) { [vRequest endAudio]; [vRequest release]; vRequest = nil; }
 	}
 	if (vTask) { [vTask cancel]; [vTask release]; vTask = nil; }
+	vFading = 0;
 	if (vPlayer) { [vPlayer stop]; [vPlayer release]; vPlayer = nil; }
 	if (vPlayFormat) { [vPlayFormat release]; vPlayFormat = nil; }
 	if (vEngine) { [vEngine release]; vEngine = nil; }
@@ -286,6 +290,7 @@ static void mycoVoicePlay(const short *samples, int count, int rate) {
 	NSData *data = [[NSData alloc] initWithBytes:samples length:(NSUInteger)count * 2];
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (!vOn || !vPlayer || rate != 24000) { [data release]; return; }
+		if (vFading) vCut(); // a new reply: the old one stops now, at full volume again
 		AVAudioPCMBuffer *buf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:vPlayFormat frameCapacity:(AVAudioFrameCount)count];
 		buf.frameLength = (AVAudioFrameCount)count;
 		const short *in = (const short *)[data bytes];
@@ -305,12 +310,25 @@ static void mycoVoicePlay(const short *samples, int count, int rate) {
 	});
 }
 
+static void vCut(void) {
+	vFading = 0;
+	if (vPlayer) { [vPlayer stop]; vPlayer.volume = 1; [vPlayer play]; }
+}
+
 // Stops what is playing and drops what is queued (the person cut in).
 static void mycoVoiceFlush(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		vGeneration++;
 		vPending = 0;
-		if (vPlayer) { [vPlayer stop]; [vPlayer play]; }
+		if (!vPlayer) return;
+		int fade = vFading = ++vFade;
+		vPlayer.volume = 0.4;
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+			if (vFading == fade && vPlayer) vPlayer.volume = 0.1;
+		});
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+			if (vFading == fade) vCut();
+		});
 	});
 }
 

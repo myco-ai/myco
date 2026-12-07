@@ -236,3 +236,39 @@ func TestVoiceRejectsIncompleteToolStreams(t *testing.T) {
 		}
 	}
 }
+
+// playingSpeech plays its first sound at once, then keeps talking until cut off.
+type playingSpeech struct{}
+
+func (playingSpeech) Speak(ctx context.Context, text string, play func([]byte, int)) error {
+	play([]byte{3, 0}, 24000)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// While the reply is heard, a sound on the microphone alone (a cough, a key,
+// the reply's own voice not fully cancelled) does not cut it off mid-word;
+// the person's words do.
+func TestVoiceSoundAloneDoesNotCutOffAReplyBeingHeard(t *testing.T) {
+	_, c, _ := newTestCall(t, &scriptModel{replies: []chatMsg{{Role: "assistant", Content: "这是一个比较长的回答。"}}}, &fakeHub{}, func(d *voiceDeps) { d.tts = playingSpeech{} })
+	c.Heard("现在情况如何", true)
+	waitFor(t, "reply playing", func() bool {
+		on := false
+		loopSync(c, func() { on = c.turn != nil && c.speaking })
+		return on
+	})
+	c.SpeechActivity(true)
+	c.SpeechActivity(false)
+	loopSync(c, func() {
+		if c.turn == nil || !c.speaking {
+			t.Error("a sound alone cut off the reply")
+		}
+	})
+	c.SpeechActivity(true)
+	c.Heard("等一下先别说", false)
+	loopSync(c, func() {
+		if c.turn != nil || c.speaking {
+			t.Error("the person's words did not cut in")
+		}
+	})
+}
