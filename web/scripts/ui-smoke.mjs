@@ -6267,7 +6267,8 @@ async function runMatrix(browser, size, scheme) {
       await openMember(page, narrow, "聊天", "MCP Claude");
       const float = page.locator(".conv-detail [data-testid=progress-shots]");
       await float.waitFor({ timeout: 15_000 });
-      if ((await float.locator(".conv-floatshots-pic").count()) !== 1) throw new Error("进度截图应浮出一张");
+      await page.evaluate(() => localStorage.removeItem("myco-progress-shots-dismissed"));
+      if ((await float.locator(".conv-floatshots-pic").count()) !== 2) throw new Error("两张进度截图都应浮出来");
       const fb = await float.boundingBox();
       const cb = await page.locator(".conv-detail .conv-compose-box").boundingBox();
       if (!fb || !cb || fb.y + fb.height > cb.y + 1) throw new Error("浮出的截图应在输入框上方，不压住输入框");
@@ -6284,8 +6285,29 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".lightbox").waitFor({ timeout: 5_000 });
       await page.keyboard.press("Escape");
       await page.locator(".lightbox").waitFor({ state: "detached", timeout: 5_000 });
+      // Put away while one of them is in view (only the other floats): both
+      // stay away, also once scrolled past, after leaving the chat, and
+      // after a reload.
+      const seenCounts = [];
+      await page.mouse.move(sb.x + sb.width / 2, sb.y + 40);
+      for (let i = 0; i < 40 && (await float.locator(".conv-floatshots-pic").count()) !== 1; i++) { seenCounts.push(await float.locator(".conv-floatshots-pic").count()); await page.mouse.wheel(0, -120); await page.waitForTimeout(120); }
+      if ((await float.locator(".conv-floatshots-pic").count()) !== 1) throw new Error(`滚到一张截图在视野里时，浮窗应只剩另一张：${seenCounts.join(",")}`);
       await clickVisible(page, float.getByRole("button", { name: "收起进度截图" }));
       await float.waitFor({ state: "detached", timeout: 5_000 });
+      await page.locator(".conv-detail .conv-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await settle(page, 400);
+      if (await float.count()) throw new Error("收起后滚回底部，截图浮窗不该又出来");
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      await page.locator(".conv-detail .conv-head", { hasText: "MCP Claude" }).waitFor({ timeout: 10_000 });
+      await settle(page, 600);
+      if (await float.count()) throw new Error("收起后离开再进来，截图浮窗不该又出来");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      await page.locator(".conv-detail .conv-head", { hasText: "MCP Claude" }).waitFor({ timeout: 10_000 });
+      await settle(page, 600);
+      if (await float.count()) throw new Error("收起后重新加载，截图浮窗不该又出来");
     });
 
     // A question that comes after a later task was answered: in the chat

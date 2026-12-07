@@ -2806,6 +2806,13 @@ const server = http.createServer(async (req, res) => {
     const pic = { file_id: "f_demo_shot_float", name: "登录页进度.png", size: DEMO_PNG.length, sha256: "", content_type: "image/png" };
     const work = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
       body: "把登录页改成新设计，边改边给我看截图", created_at: iso(900), updated_at: iso(30) });
+    // (an earlier picture, then a long note between the two: one can be in
+    // view while the other is not)
+    const pic0 = { file_id: "f_demo_shot_float_0", name: "登录页改前.png", size: DEMO_PNG.length, sha256: "", content_type: "image/png" };
+    const said0 = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: work.id,
+      body: "先截一张改之前的样子。", attachments: [pic0], created_at: iso(880), updated_at: iso(880) });
+    const note = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: work.id,
+      body: "改动清单：\n\n" + Array.from({ length: 12 }, (_, i) => `- 第 ${i + 1} 处：间距、字号、颜色按新设计调整`).join("\n"), created_at: iso(860), updated_at: iso(860) });
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: work.id,
       body: "表单和按钮换好了，先看看现在的样子。", attachments: [pic], created_at: iso(840), updated_at: iso(840) });
     const ask = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "done",
@@ -2813,7 +2820,7 @@ const server = http.createServer(async (req, res) => {
     const ans = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "reply", status: "done", reply_to: ask.id,
       body: "现在是这样提示的：\n\n" + Array.from({ length: 14 }, (_, i) => `${i + 1}. ${"密码错误、账号锁定、网络断开各有一句提示，都在表单下方，红字一行。".slice(0, 18 + (i % 4) * 6)}`).join("\n"),
       created_at: iso(540), updated_at: iso(540) });
-    hub.threads[t] = [work, said, ask, ans];
+    hub.threads[t] = [work, said0, note, said, ask, ans];
     return send(res, 200, { task: work.id, progress: said.id });
   }
 

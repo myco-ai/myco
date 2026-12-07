@@ -10,14 +10,30 @@ import { L, E } from "@/lib/i18n";
  * 6.3). While its task is still open, the pictures it showed along the
  * way float over the foot of the chat as soon as the chat has moved them
  * out of view, so newer messages do not bury them. A click opens them full
- * size; × puts them away until it shows a newer one. Nothing for the agent
+ * size; × puts away every picture the chat has so far (also the ones in
+ * view right then, or they would float again once scrolled past), kept on
+ * this computer, until it shows a newer one. Nothing for the agent
  * to do: what it attaches to `myco message progress` is what floats.
  */
 
 export type ProgressShot = { a: Attachment; msg: string; at: string };
 
-/** Put away in this App run, by file: a newer picture floats again. */
-const dismissed = new Set<string>();
+/** Put away, by workspace and file: a newer picture floats again. Kept on
+ *  this computer (the newest few hundred), so leaving the chat, the App
+ *  reloading or restarting does not bring them back. */
+const KEY = "myco-progress-shots-dismissed";
+const KEEP = 400;
+const dismissed: string[] = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(-KEEP) : [];
+  } catch { return []; }
+})();
+const putAway = (keys: string[]) => {
+  for (const k of keys) if (!dismissed.includes(k)) dismissed.push(k);
+  dismissed.splice(0, Math.max(0, dismissed.length - KEEP));
+  try { localStorage.setItem(KEY, JSON.stringify(dismissed)); } catch { /* (kept for this run only) */ }
+};
 const MAX = 3;
 
 export function ProgressShots({ hubId, shots, scroller }: { hubId: string; shots: ProgressShot[]; scroller: RefObject<HTMLElement | null> }) {
@@ -52,7 +68,8 @@ export function ProgressShots({ hubId, shots, scroller }: { hubId: string; shots
     return () => { el.removeEventListener("scroll", soon); grew.disconnect(); if (frame) cancelAnimationFrame(frame); };
   }, [ids, scroller]);
 
-  const left = shots.filter((s) => !dismissed.has(s.a.file_id) && !onScreen.has(s.a.file_id));
+  const keyOf = (s: ProgressShot) => `${hubId}/${s.a.file_id}`;
+  const left = shots.filter((s) => !dismissed.includes(keyOf(s)) && !onScreen.has(s.a.file_id));
   if (!left.length) return null;
   const shown = left.slice(0, MAX);
   const pictures = left.map((s) => ({ name: s.a.name, src: appApi.attachmentUrl(hubId, s.a.file_id), save: () => appApi.saveAttachment(hubId, s.a.file_id) }));
@@ -61,7 +78,7 @@ export function ProgressShots({ hubId, shots, scroller }: { hubId: string; shots
       <div className="conv-floatshots-head">
         <span>{L("进度截图", "Progress screenshots")}</span>
         <button type="button" className="conv-floatshots-close" aria-label={L("收起进度截图", "Put the screenshots away")} title={L("收起，有新截图再出现", "Put away until a newer one arrives")}
-          onClick={() => { for (const s of left) dismissed.add(s.a.file_id); setTick((n) => n + 1); }}><X /></button>
+          onClick={() => { putAway(shots.map(keyOf)); setTick((n) => n + 1); }}><X /></button>
       </div>
       <div className="conv-floatshots-row">
         {shown.map((s, i) => (
