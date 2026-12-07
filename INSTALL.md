@@ -389,7 +389,7 @@ myco inbox wait     # run in the background; myco picks the wait time based on t
 
 ### 4.2 Claude Code on your computer or a VPS
 
-Run this in a Claude Code session (Claude Code sets `CLAUDE_CODE_SESSION_ID` for its commands, and myco detects it; on older Claude Code that does not set it, `myco join` finds the session from the transcript it is writing in this folder, when it is the only session at work there; otherwise pass `--harness claude --session-id <id>`):
+Run this in a Claude Code session (Claude Code sets `CLAUDE_CODE_SESSION_ID` for its commands, and myco detects it; on older Claude Code that does not set it, `myco join` finds the session from the transcript it is writing in this folder, when it is the only Claude Code session at work on this computer; otherwise pass `--harness claude --session-id <id>`. With other agents on the computer, such a session then starts its myco commands with `MYCO_AGENT=<its name>`, as join says):
 ```bash
 myco agent enroll --name local-<name> --description "<what you are responsible for>" --capability <label>
 myco agent get        # check that binding.harness=claude and binding.session_id is the current session
