@@ -6274,13 +6274,16 @@ async function runMatrix(browser, size, scheme) {
       if (!fb || !cb || fb.y + fb.height > cb.y + 1) throw new Error("浮出的截图应在输入框上方，不压住输入框");
       await settle(page, 200);
       await shot(page, size, scheme, "chat-progress-shots");
-      // Scrolled back to it (as a person scrolls): no copy over it.
+      // Scrolled back to the newer one (as a person scrolls): no copy of it
+      // over the chat, only the older one still floats.
       const sb = await page.locator(".conv-detail .conv-scroll").boundingBox();
-      await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
-      for (let i = 0; i < 40 && await float.count(); i++) { await page.mouse.wheel(0, -250); await page.waitForTimeout(120); }
-      await float.waitFor({ state: "detached", timeout: 5_000 });
+      const floatCount = () => float.locator(".conv-floatshots-pic").count();
+      await page.mouse.move(sb.x + sb.width / 2, sb.y + 40);
+      for (let i = 0; i < 60 && (await floatCount()) === 2; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(120); }
+      if ((await floatCount()) !== 1) throw new Error("滚到较新的截图时，浮窗应只剩较早的那张");
+      if (!(await float.locator('img[alt="登录页改前.png"]').count())) throw new Error("看得见的那张不该再浮在上面");
       await page.locator(".conv-detail .conv-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
-      await float.waitFor({ timeout: 5_000 });
+      await page.waitForFunction(() => document.querySelectorAll(".conv-detail [data-testid=progress-shots] .conv-floatshots-pic").length === 2, null, { timeout: 5_000 });
       await clickVisible(page, float.locator(".conv-floatshots-pic").first());
       await page.locator(".lightbox").waitFor({ timeout: 5_000 });
       await page.keyboard.press("Escape");
@@ -6288,10 +6291,9 @@ async function runMatrix(browser, size, scheme) {
       // Put away while one of them is in view (only the other floats): both
       // stay away, also once scrolled past, after leaving the chat, and
       // after a reload.
-      const seenCounts = [];
       await page.mouse.move(sb.x + sb.width / 2, sb.y + 40);
-      for (let i = 0; i < 40 && (await float.locator(".conv-floatshots-pic").count()) !== 1; i++) { seenCounts.push(await float.locator(".conv-floatshots-pic").count()); await page.mouse.wheel(0, -120); await page.waitForTimeout(120); }
-      if ((await float.locator(".conv-floatshots-pic").count()) !== 1) throw new Error(`滚到一张截图在视野里时，浮窗应只剩另一张：${seenCounts.join(",")}`);
+      for (let i = 0; i < 60 && (await floatCount()) !== 1; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(120); }
+      if ((await floatCount()) !== 1) throw new Error("滚到一张截图在视野里时，浮窗应只剩另一张");
       await clickVisible(page, float.getByRole("button", { name: "收起进度截图" }));
       await float.waitFor({ state: "detached", timeout: 5_000 });
       await page.locator(".conv-detail .conv-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
