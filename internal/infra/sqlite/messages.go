@@ -49,7 +49,11 @@ func updateMessage(ctx context.Context, x execer, m *domain.Message) error {
 // Preserve the global state rules while constraining the outer recipient.
 var recipientCountsSQL = strings.Replace(openCountsSQL, "WHERE ", "WHERE to_agent=? AND ", 1)
 
-const recipientActivitySQL = ackedActivitySQL + ` AND to_agent=?`
+// One agent's acked messages, found by (to_agent, status) in
+// idx_messages_open. SQLite would otherwise prefer the covering
+// idx_messages_open_state and read every open entry of the agent: a
+// recipient can have thousands queued and only a few acked.
+const recipientActivitySQL = `SELECT to_agent, id, MAX(active_at, updated_at) FROM messages INDEXED BY idx_messages_open WHERE ` + openStatus + ` AND status='acked' AND to_agent=?`
 
 func (r *MessageRepo) Create(ctx context.Context, m *domain.Message) error {
 	return insertMessage(ctx, r.db, m)
