@@ -708,6 +708,14 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		// Open messages only (see openStatus in messages.go): inboxes, due
 		// scans and counters read this instead of the whole history.
 		`CREATE INDEX IF NOT EXISTS idx_messages_open ON messages(to_agent, status, created_at) WHERE status IN ('queued','delivered','acked','held')`,
+		// Open messages again, holding what the counters read (every
+		// overview, agent list and project list): they are answered from
+		// the index alone, without reading each open message from the table,
+		// and an agent's open list comes in the order it is shown (in
+		// progress first, then the newest) instead of being sorted. Agents
+		// that are gone collect unread replies, so the open set is not
+		// always small.
+		`CREATE INDEX IF NOT EXISTS idx_messages_open_state ON messages(to_agent, (status='queued'), updated_at DESC, status, asking, after, active_at, id) WHERE status IN ('queued','delivered','acked','held')`,
 		// The newest messages (the overview's recent list).
 		`CREATE INDEX IF NOT EXISTS idx_messages_updated ON messages(updated_at DESC, id)`,
 		// Per-agent recent lists take a bounded page from each direction

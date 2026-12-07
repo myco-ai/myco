@@ -165,7 +165,7 @@ func (s *Server) remoteAllowed(w http.ResponseWriter, r *http.Request, id string
 			return true
 		}
 		if s.console != nil {
-			if token, ok := s.console.Authenticate(r.Context(), bearer(r)); ok && id == "app:"+token.ID {
+			if token, ok := s.consoleToken(r); ok && id == "app:"+token.ID {
 				return true
 			}
 		}

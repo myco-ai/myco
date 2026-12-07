@@ -84,3 +84,56 @@ func TestCallsAreBounded(t *testing.T) {
 		t.Fatalf("caller deadline: %v", err)
 	}
 }
+
+// The last second of a long wait asks the hub to wait out what is left,
+// not wait_seconds=0 over and over (each answered at once: a request loop
+// at the end of every `myco inbox wait`).
+func TestLongPollsDoNotSpinBeforeTheDeadline(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		secs, _ := time.ParseDuration(r.URL.Query().Get("wait_seconds") + "s")
+		time.Sleep(secs) // a hub with nothing to give waits as asked
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/inbox/wait" {
+			w.Write([]byte(`{"pending":[],"timed_out":true}`))
+		} else {
+			w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "myco_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for name, wait := range map[string]func() error{
+		"WaitPending": func() error { _, err := c.WaitPending(ctx, 1500*time.Millisecond); return err },
+		"WaitReply":   func() error { _, err := c.WaitReply(ctx, "msg_x", 1500*time.Millisecond); return err },
+		"WaitReplyProgress": func() error {
+			_, err := c.WaitReplyProgress(ctx, "msg_x", 1500*time.Millisecond, nil)
+			return err
+		},
+	} {
+		n.Store(0)
+		if err := wait(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := n.Load(); got > 3 {
+			t.Errorf("%s: %d requests for a 1.5s wait, want at most 3", name, got)
+		}
+	}
+}
+
+func TestPollSeconds(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		in   time.Duration
+		want int
+	}{{-time.Second, 0}, {0, 0}, {time.Millisecond, 1}, {999 * time.Millisecond, 1}, {1500 * time.Millisecond, 2}, {59 * time.Second, 59}, {10 * time.Minute, 60}} {
+		// (a little slack: time passes between now and the call)
+		if got := pollSeconds(now.Add(c.in)); got != c.want && !(c.in == 59*time.Second && got == 59) {
+			t.Errorf("pollSeconds(+%v) = %d, want %d", c.in, got, c.want)
+		}
+	}
+}

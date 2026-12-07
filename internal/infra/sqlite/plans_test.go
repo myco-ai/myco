@@ -26,12 +26,12 @@ func TestHotMessageQueriesUseIndexes(t *testing.T) {
 	}{
 		{"after recipients (every reply, done, fail)", afterRecipientsSQL, "idx_messages_after", []any{"msg_x"}},
 		{"due recipients (dispatcher sweep)", dueRecipientsSQL, "idx_messages_open", []any{1}},
-		{"open counts (agent list, overview)", openCountsSQL, "idx_messages_open", nil},
+		{"open counts (agent list, overview)", openCountsSQL, "COVERING INDEX idx_messages_open_state", nil},
 		{"recipient counters", recipientCountsSQL, "idx_messages_open", []any{"a"}},
 		{"recipient activity", recipientActivitySQL, "idx_messages_open", []any{"a"}},
-		{"acked activity (agent list, overview)", ackedActivitySQL, "idx_messages_open", nil},
+		{"acked activity (agent list, overview)", ackedActivitySQL, "COVERING INDEX idx_messages_open_state", nil},
 		{"due for one agent (every pull)", `SELECT id FROM messages ` + dueForWhere + ` ORDER BY created_at, id LIMIT ?`, "idx_messages_open", []any{"a", 1, 20}},
-		{"open for one agent (overview)", `SELECT id FROM messages ` + listOpenWhere, "idx_messages_open", []any{"a", 10}},
+		{"open for one agent (overview)", `SELECT id FROM messages ` + listOpenWhere, "idx_messages_open_state", []any{"a", 10}},
 		{"recent (overview)", `SELECT id FROM messages ` + listRecentAllWhere, "idx_messages_updated", []any{50}},
 	} {
 		rows, err := db.Query(`EXPLAIN QUERY PLAN `+c.query, c.args...)
@@ -52,6 +52,11 @@ func TestHotMessageQueriesUseIndexes(t *testing.T) {
 		// steps are the afterReady lookup by id and sorting).
 		if len(plan) == 0 || !strings.Contains(plan[0], c.index) {
 			t.Errorf("%s: want %s first, plan is:\n  %s", c.name, c.index, strings.Join(plan, "\n  "))
+		}
+		// An agent's open list is read in order: its first ten, not a sort
+		// of all it has open.
+		if c.index == "idx_messages_open_state" && strings.Contains(strings.Join(plan, "\n"), "TEMP B-TREE") {
+			t.Errorf("%s sorts: %s", c.name, strings.Join(plan, "\n  "))
 		}
 	}
 }
