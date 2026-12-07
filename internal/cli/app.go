@@ -239,9 +239,13 @@ func (e *env) agentClient() (*client.Client, error) {
 		}
 	}
 	if e.cfg.Token == "" {
-		return nil, errorf("not_configured", ExitUsage,
-			"set MYCO_TOKEN or MYCO_ENROLL_TOKEN, or register this agent: myco agent register --name <name>",
-			"no agent token configured")
+		// Say the next step of a first run: the machine joins with a link,
+		// then a session joins with myco join.
+		hint := "add this computer first: run a join link's command (curl -fsSL <link> | bash; an admin makes one with myco link create), then run `myco join` in your Claude Code or Codex session; or set MYCO_TOKEN or MYCO_ENROLL_TOKEN"
+		if m, _ := config.LoadMachine(e.defaultPath); m != nil && m.Hub != "" {
+			hint = "this computer has joined " + m.Hub + ", but no agent on it has: run `myco join` in your Claude Code or Codex session (in a plain terminal it joins as an inbox-only agent); or set MYCO_TOKEN"
+		}
+		return nil, errorf("not_configured", ExitUsage, hint, "no agent token configured")
 	}
 	c, err := client.New(hub, e.cfg.Token)
 	if err != nil {
