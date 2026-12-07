@@ -131,3 +131,60 @@ func TestMachineReportKeepsConcurrentOwnerAndNameChanges(t *testing.T) {
 		})
 	}
 }
+
+// An administrator handing a computer to someone on the hub does not make
+// it theirs to open up: the new owner holds it unconfirmed until the
+// computer's own machine node confirms it, naming the owner it saw.
+func TestMachineTransferNeedsTheComputersConfirmation(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := sqlite.NewMachineRepo(db)
+	now := time.Unix(1_000_000, 0)
+	s := app.NewMachineService(repo, sqlite.NewAgentRepo(db), nil, security.IDs{}, &fakeClock{t: now}, time.Minute)
+	node := &domain.Agent{Name: "box-machine", Owner: "alice", Binding: domain.Binding{Harness: domain.HarnessMachine}}
+	// As a first report records it: owned by whoever the link it joined
+	// with names.
+	m := &domain.Machine{ID: "mch_a", FingerprintHash: strings.Repeat("a", 64), Name: "box", Owner: "alice", CreatedAt: now, LastSeenAt: now}
+	if err := repo.Create(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if m, err = repo.Get(ctx, m.ID); err != nil || !m.OwnedBy("alice") {
+		t.Fatalf("the owner it joined with is confirmed: %v %+v", err, m)
+	}
+	node.MachineID = m.ID
+	if m, err = s.SetOwner(ctx, m.ID, "alice"); err != nil || !m.OwnedBy("alice") {
+		t.Fatalf("giving it to its confirmed owner again: %v %+v", err, m)
+	}
+	if m, err = s.SetOwner(ctx, m.ID, "mallory"); err != nil || m.Owner != "mallory" || m.OwnedBy("mallory") || m.OwnedBy("alice") {
+		t.Fatalf("transfer: %v %+v", err, m)
+	}
+	if got, _ := repo.Get(ctx, m.ID); !got.OwnerUnconfirmed {
+		t.Fatalf("unconfirmed not stored: %+v", got)
+	}
+	// A runner report keeps the transfer unconfirmed.
+	if m, err = s.Report(ctx, node, domain.MachineReport{Fingerprint: strings.Repeat("a", 64), MycoVersion: "v2"}); err != nil || !m.OwnerUnconfirmed {
+		t.Fatalf("report confirmed it: %v %+v", err, m)
+	}
+	for _, who := range []*domain.Agent{
+		nil,
+		{Name: "box-rev", MachineID: m.ID, Owner: "mallory", Binding: domain.Binding{Harness: "claude"}},
+		{Name: "other-machine", Binding: domain.Binding{Harness: domain.HarnessMachine}},
+	} {
+		if _, err := s.ConfirmOwner(ctx, who, "mallory"); err == nil {
+			t.Fatalf("%+v confirmed the owner", who)
+		}
+	}
+	if _, err := s.ConfirmOwner(ctx, node, "alice"); !domain.IsCode(err, domain.CodeConflict) {
+		t.Fatalf("confirming an owner the hub no longer names: %v", err)
+	}
+	if m, err = s.ConfirmOwner(ctx, node, "mallory"); err != nil || !m.OwnedBy("mallory") {
+		t.Fatalf("confirm: %v %+v", err, m)
+	}
+	if got, _ := repo.Get(ctx, m.ID); got.OwnerUnconfirmed {
+		t.Fatalf("confirmation not stored: %+v", got)
+	}
+}

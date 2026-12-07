@@ -366,7 +366,8 @@ CREATE TABLE IF NOT EXISTS machines (
   myco_version     TEXT NOT NULL DEFAULT '',
   created_at       INTEGER NOT NULL,
   last_seen_at     INTEGER NOT NULL DEFAULT 0,
-  owner TEXT NOT NULL DEFAULT ''
+  owner TEXT NOT NULL DEFAULT '',
+  owner_unconfirmed INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS console_tokens (
   id           TEXT PRIMARY KEY,
@@ -657,7 +658,8 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	for table, cols := range map[string][][2]string{
-		"machines": {{"owner", "TEXT NOT NULL DEFAULT ''"}},
+		// An administrator's transfer the computer has not confirmed yet.
+		"machines": {{"owner", "TEXT NOT NULL DEFAULT ''"}, {"owner_unconfirmed", "INTEGER NOT NULL DEFAULT 0"}},
 		// The computers a project's coordinators may start agents on (v0.21.2).
 		// Member groups (JSON list, in display order; v0.21.34).
 		"projects": {{"files_max", "INTEGER NOT NULL DEFAULT 0"}, {"bytes_max", "INTEGER NOT NULL DEFAULT 0"}, {"coordinator_automations", "INTEGER NOT NULL DEFAULT 0"}, {"coordinator_invites", "INTEGER NOT NULL DEFAULT 0"}, {"machines", "TEXT NOT NULL DEFAULT '[]'"}, {"member_groups", "TEXT NOT NULL DEFAULT '[]'"}},

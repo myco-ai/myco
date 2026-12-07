@@ -316,7 +316,10 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 // isMachineOwner: only the person who owns the machine, from their own
 // device or with the hub's administrator token when they own the hub (the
 // hub's owner for a machine nobody owns); not an administrator for them and
-// not an agent: what runs on someone's computer is their call.
+// not an agent: what runs on someone's computer is their call. An owner an
+// administrator assigned on the hub counts only once the computer itself
+// confirmed it: taking a machine over from the hub must not be a way to
+// open more of someone's computer.
 func (s *Server) isMachineOwner(w http.ResponseWriter, r *http.Request, id, what string) bool {
 	actor := s.actorOf(r)
 	m, err := s.machines.Get(r.Context(), id)
@@ -326,13 +329,19 @@ func (s *Server) isMachineOwner(w http.ResponseWriter, r *http.Request, id, what
 	}
 	switch {
 	case actor.Agent != nil || actor.Via != nil:
-	case actor.Member != nil && m.Owner == actor.Member.ID:
+	case actor.Member != nil && m.OwnedBy(actor.Member.ID):
 		return true
-	case actor.Member == nil && actor.Admin && m.Owner == s.ownerIDFor(r.Context(), actor):
+	case actor.Member == nil && actor.Admin && m.OwnedBy(s.ownerIDFor(r.Context(), actor)):
 		// The hub's administrator token stands for its owner.
 		return true
 	case m.Owner == "" && actor.IsOwner():
 		return true
+	}
+	if m.OwnerUnconfirmed && m.Owner != "" && (actor.Member != nil && m.Owner == actor.Member.ID ||
+		actor.Member == nil && actor.Admin && m.Owner == s.ownerIDFor(r.Context(), actor)) {
+		writeError(w, domain.Errf(domain.CodePermissionDenied, "this computer has not confirmed you as its owner, so you may not %s yet", what).
+			WithSuggestion("whoever uses that computer runs `myco machine owner confirm` there; until then, its own myco machine dirs is the way to allow folders"))
+		return false
 	}
 	writeError(w, domain.Errf(domain.CodePermissionDenied, "only the owner of this computer may %s", what))
 	return false

@@ -241,6 +241,13 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 		return nil, errorf("permission_denied", ExitPermission, "set spawn.disabled: false in ~/.myco/machine.yaml to allow it",
 			"spawning is disabled on this machine")
 	}
+	// Remember the owner this computer starts out with, as soon as the hub
+	// shows it confirmed, so a later transfer on the hub is told apart.
+	if m.OwnerID == "" {
+		if pin, ok := acceptedOwner(me, ""); ok && pin != "" {
+			_ = config.SetMachineOwner(e.defaultPath, m.Hub, pin)
+		}
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -421,6 +428,9 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 			// How many agent CLIs run at once here (runner start --all).
 			Concurrency:    sh.limit.viewFunc(),
 			SetConcurrency: sh.limit.setFunc(),
+			DirsOwner: func(ctx context.Context) error {
+				return e.dirsOwnerOK(ctx, c, m.Hub)
+			},
 			SetDirs: func(add []string) (api.MachineDirsChange, error) {
 				ch, err := config.SetSpawnDirs(e.defaultPath, home, add, nil)
 				return api.MachineDirsChange{Dirs: ch.Dirs, Changed: ch.Changed, AlreadyAllowed: ch.Covered}, err
@@ -586,4 +596,50 @@ func processOwnerCurrent(current, expected *api.Agent) bool {
 	return current != nil && expected != nil && current.MachineOwnerID != nil &&
 		*current.MachineOwnerID == expected.OwnerID && current.OwnerID == expected.OwnerID &&
 		current.MachineID != "" && (expected.MachineID == "" || current.MachineID == expected.MachineID)
+}
+
+// dirsOwnerOK: folders are allowed from the hub only for the owner this
+// computer accepted on that hub. The first owner the hub shows as
+// confirmed is remembered here (machine.yaml owner_id); after that, an
+// administrator handing the computer to someone else on the hub is not
+// enough: the person at this computer runs myco machine owner confirm.
+func (e *env) dirsOwnerOK(ctx context.Context, c *client.Client, hub string) error {
+	me, err := c.Me(ctx)
+	if err != nil {
+		return errors.New("this computer's owner could not be checked")
+	}
+	mf, err := config.LoadMachine(e.defaultPath)
+	if err != nil || mf == nil {
+		return errors.New("this computer's accepted owner could not be read")
+	}
+	h, _ := mf.For(hub)
+	pin, ok := acceptedOwner(me, h.OwnerID)
+	if !ok {
+		return errors.New("the hub's owner of this computer is not the one it accepted; whoever uses it can run myco machine owner confirm there, or myco machine dirs --add")
+	}
+	if pin != h.OwnerID {
+		if err := config.SetMachineOwner(e.defaultPath, hub, pin); err != nil {
+			return errors.New("this computer's accepted owner could not be saved")
+		}
+	}
+	return nil
+}
+
+// acceptedOwner decides whether the hub's view of this computer's owner
+// (me, from /v1/me of its machine node) matches pinned, the owner the
+// computer accepted (""= none yet). It returns the owner to remember. An
+// owner the hub marks unconfirmed is never accepted; a hub too old to say
+// who the owner is is accepted only while nothing is pinned.
+func acceptedOwner(me *api.Agent, pinned string) (string, bool) {
+	if me == nil || me.MachineOwnerID == nil {
+		return pinned, pinned == ""
+	}
+	owner := *me.MachineOwnerID
+	switch {
+	case me.MachineOwnerUnconfirmed:
+		return pinned, false
+	case pinned == "":
+		return owner, true
+	}
+	return pinned, owner == pinned
 }

@@ -1,6 +1,7 @@
 package machinenode
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 
@@ -9,11 +10,11 @@ import (
 	"github.com/myco-ai/myco/internal/harness"
 )
 
-func (n *Node) allowDirs(req harness.Request, add []string) api.SpawnResult {
+func (n *Node) allowDirs(ctx context.Context, req harness.Request, add []string) api.SpawnResult {
 	if req.From != AdminSender {
 		return denied("only the computer's owner may allow folders")
 	}
-	if n.Deps.SetDirs == nil {
+	if n.Deps.SetDirs == nil || n.Deps.DirsOwner == nil {
 		return denied("this runner does not support allowing folders")
 	}
 	if len(add) == 0 || len(add) > 20 {
@@ -30,6 +31,12 @@ func (n *Node) allowDirs(req harness.Request, add []string) api.SpawnResult {
 			return api.SpawnResult{CLI: api.DirsCLI, Error: "folder " + d + " does not exist on this computer"}
 		}
 		clean[i] = d
+	}
+	// The hub checked its owner; this computer checks it is the owner it
+	// accepted, so an administrator's transfer on the hub alone cannot
+	// widen it.
+	if err := n.Deps.DirsOwner(ctx); err != nil {
+		return denied("%s", err.Error())
 	}
 	v, err := n.Deps.SetDirs(clean)
 	if err != nil {

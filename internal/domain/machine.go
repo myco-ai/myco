@@ -24,6 +24,18 @@ type Machine struct {
 	LastSeenAt      time.Time
 	// Owner is the member whose machine this is (from the link it joined with).
 	Owner string
+	// OwnerUnconfirmed is set when an administrator gave the machine to
+	// Owner from the hub. Until the computer itself confirms it (myco
+	// machine owner confirm, run there), Owner may not widen what the
+	// machine exposes (spawn.dirs) or use other owner-only controls.
+	OwnerUnconfirmed bool
+}
+
+// OwnedBy reports whether member is the machine's owner as the computer
+// itself agreed to: set from the link it joined with, or confirmed there
+// after a transfer.
+func (m *Machine) OwnedBy(member string) bool {
+	return m != nil && !m.OwnerUnconfirmed && m.Owner == member
 }
 
 // MachineReport is what a runner says about its machine.

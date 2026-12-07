@@ -262,6 +262,10 @@ export interface ProjectDoc {
 export interface Agent {
   /** Current bound-machine owner, only from /v1/me; absent means unknown. */
   machine_owner_id?: string;
+  /** only from /v1/me: that owner came from an administrator's transfer the computer has not confirmed */
+  machine_owner_unconfirmed?: boolean;
+  /** only from /v1/me: that owner's name */
+  machine_owner?: string;
   updating?: boolean;
   /** what it is watching for in the background (myco watch); absent on older hubs */
   watching?: number;
@@ -319,6 +323,10 @@ export interface Machine {
   legacy?: boolean;
   /** whose machine it is (member name) */
   owner?: string; owner_id?: string;
+  /** an administrator gave it to owner on the hub and the computer has not
+   *  confirmed it yet (myco machine owner confirm, run there): until then
+   *  owner cannot allow more folders on it or change its limits */
+  owner_unconfirmed?: boolean;
 }
 export interface MachineRemoveResult { machine: Machine; removed: string[]; dry_run: boolean }
 /** Automations (hubs from v0.19.22): a task sent, as its owner, to one

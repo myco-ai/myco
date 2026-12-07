@@ -568,7 +568,11 @@ func (s *MachineService) Get(ctx context.Context, id string) (*domain.Machine, e
 	return s.machines.Get(ctx, id)
 }
 
-// SetOwner gives a machine to a member.
+// SetOwner gives a machine to a member. It is an administrator's action on
+// the hub, not the computer's: the new owner holds it unconfirmed, without
+// the owner-only controls that widen what the machine exposes, until the
+// computer confirms it (ConfirmOwner). Giving it back to the owner the
+// computer already confirmed changes nothing.
 func (s *MachineService) SetOwner(ctx context.Context, id, memberID string) (*domain.Machine, error) {
 	s.machineMu.Lock()
 	defer s.machineMu.Unlock()
@@ -576,7 +580,38 @@ func (s *MachineService) SetOwner(ctx context.Context, id, memberID string) (*do
 	if err != nil {
 		return nil, err
 	}
-	m.Owner = memberID
+	if m.Owner == memberID {
+		return m, nil
+	}
+	m.Owner, m.OwnerUnconfirmed = memberID, true
+	return m, s.machines.Save(ctx, m)
+}
+
+// ConfirmOwner records that the computer itself accepted its owner on the
+// hub: called with the machine node's own credential, from that computer
+// (myco machine owner confirm). expected is the owner the person there
+// saw, so a transfer made meanwhile is not confirmed by mistake.
+func (s *MachineService) ConfirmOwner(ctx context.Context, node *domain.Agent, expected string) (*domain.Machine, error) {
+	if node == nil || node.MachineID == "" || node.Binding.Harness != domain.HarnessMachine {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only a computer's machine node may confirm its owner").
+			WithSuggestion("run myco machine owner confirm on that computer")
+	}
+	s.machineMu.Lock()
+	defer s.machineMu.Unlock()
+	m, err := s.machines.Get(ctx, node.MachineID)
+	if err != nil {
+		return nil, err
+	}
+	if m.Owner == "" {
+		return nil, domain.Errf(domain.CodeInvalidState, "this computer has no owner on the hub to confirm")
+	}
+	if expected != m.Owner {
+		return nil, domain.Errf(domain.CodeConflict, "the owner on the hub changed; check it again before confirming")
+	}
+	if !m.OwnerUnconfirmed {
+		return m, nil
+	}
+	m.OwnerUnconfirmed = false
 	return m, s.machines.Save(ctx, m)
 }
 

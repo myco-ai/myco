@@ -240,6 +240,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /v1/machines/{id}/spawn", s.admin(s.spawnOnMachine))
 	m.HandleFunc("POST /v1/machines/{id}/dirs", s.admin(s.allowMachineDirs))
 	m.HandleFunc("PUT /v1/me/machine", s.agent(s.reportMachine))
+	m.HandleFunc("POST /v1/me/machine/owner/confirm", s.agent(s.confirmMachineOwner))
 	m.HandleFunc("PUT /v1/me/runtime", s.agent(s.reportRuntime))
 	// Console tokens: only the hub's own admin token manages them, so a
 	// leaked console token cannot mint more.
@@ -702,6 +703,8 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 	if s.machines != nil && a.MachineID != "" {
 		if machine, err := s.machines.Get(r.Context(), a.MachineID); err == nil {
 			dto.MachineOwnerID = &machine.Owner
+			dto.MachineOwnerUnconfirmed = machine.OwnerUnconfirmed
+			dto.MachineOwner = s.ownerName(machine.Owner)
 		}
 	}
 	if s.resume != nil {
@@ -2077,6 +2080,26 @@ func (s *Server) reportMachine(w http.ResponseWriter, r *http.Request, a *domain
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"machine_id": m.ID, "name": m.Name})
+}
+
+// confirmMachineOwner: the computer itself (its machine node's credential,
+// used by myco machine owner confirm there) accepts the owner an
+// administrator gave it on the hub.
+func (s *Server) confirmMachineOwner(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
+	if !s.machinesEnabled(w) {
+		return
+	}
+	var in api.MachineOwnerConfirm
+	if !decode(w, r, &in) {
+		return
+	}
+	m, err := s.machines.ConfirmOwner(r.Context(), a, in.OwnerID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	s.record(r, "machine.owner.confirm", m.Name, "confirmed on the computer: owned by "+s.ownerName(m.Owner))
+	writeJSON(w, http.StatusOK, map[string]any{"id": m.ID, "name": m.Name, "owner": s.ownerName(m.Owner), "owner_id": m.Owner, "owner_unconfirmed": m.OwnerUnconfirmed})
 }
 
 func encodeProviderOptions(p *[]api.ProviderOption) string {

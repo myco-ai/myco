@@ -68,3 +68,39 @@ func TestLoadMachineMalformed(t *testing.T) {
 		t.Fatalf("malformed machine.yaml: m=%+v err=%v", m, err)
 	}
 }
+
+// The owner this computer accepted is kept per hub and survives joining
+// that hub again.
+func TestSetMachineOwnerPerHub(t *testing.T) {
+	testutil.SetHome(t, t.TempDir())
+	def := filepath.Join(t.TempDir(), "config.yaml")
+	if err := SetMachineOwner(def, "https://a", "alice"); err != ErrNotJoined {
+		t.Fatalf("never joined: %v", err)
+	}
+	m := &Machine{}
+	m.Put(MachineHub{Hub: "https://a", Machine: "box"})
+	m.Put(MachineHub{Hub: "https://b", Machine: "box"})
+	m.Spawn.Dirs = []string{"~/code"}
+	if err := SaveMachine(def, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetMachineOwner(def, "https://B/", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetMachineOwner(def, "https://c", "carol"); err != ErrNotJoined {
+		t.Fatalf("hub not joined: %v", err)
+	}
+	got, err := LoadMachine(def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := got.For("https://a")
+	b, _ := got.For("https://b")
+	if a.OwnerID != "" || b.OwnerID != "bob" || len(got.Spawn.Dirs) != 1 {
+		t.Fatalf("owners: %+v", got)
+	}
+	got.Put(MachineHub{Hub: "https://b", Machine: "box", EnrollToken: "new"})
+	if b, _ := got.For("https://b"); b.OwnerID != "bob" || b.EnrollToken != "new" {
+		t.Fatalf("joining again lost the accepted owner: %+v", b)
+	}
+}

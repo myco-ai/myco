@@ -1,0 +1,177 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+
+	"github.com/myco-ai/myco/internal/api"
+	. "github.com/myco-ai/myco/internal/cli/cmdkit"
+	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/domain"
+)
+
+// machineOwnerCommand shows and confirms who owns this computer on each hub
+// it joined. An administrator can hand a computer to someone else on the
+// hub, but that person gets the owner-only controls (allowing more folders,
+// changing its limits) only once this computer confirms them: run here,
+// with the computer's own credentials, by whoever uses it.
+func machineOwnerCommand() *Command {
+	show := &Command{Name: "show", Summary: "Show who owns this computer on each hub, and whether this computer confirmed it",
+		Long: `For each hub (workspace) this computer joined: the owner the hub names, whether that owner came from
+an administrator's transfer this computer has not confirmed yet, and the owner this computer accepted
+(owner_id in ~/.myco/machine.yaml).`,
+		Examples: []string{"myco machine owner show"},
+		Flags:    []Flag{{Name: "hub", Kind: String, Help: "Only this hub (its URL)"}},
+		Run: handler(func(e *env) error {
+			rows, err := e.machineOwners(e.in.String("hub"))
+			if err != nil {
+				return err
+			}
+			return e.p.Print(map[string]any{"hubs": rows}, func(w io.Writer) { printMachineOwners(w, rows) })
+		}),
+	}
+	confirm := &Command{Name: "confirm", Summary: "Accept, on this computer, the owner the hub names for it", Mutating: true,
+		Long: `When an administrator gives this computer to someone on the hub, the new owner cannot allow more
+folders on it (spawn.dirs) or change its other owner-only settings until this computer agrees. Run
+this here, as the person who uses this computer, naming the owner you accept (their name or id, as
+myco machine owner show prints it). Without --hub it applies to every hub that names that owner.`,
+		Examples: []string{"myco machine owner confirm --owner alice", "myco machine owner confirm --owner alice --hub https://hub.example.com --dry-run"},
+		Flags: []Flag{
+			{Name: "owner", Kind: String, Required: true, Help: "The owner you accept: their name or member id"},
+			{Name: "hub", Kind: String, Help: "Only this hub (its URL)"},
+		},
+		Run: handler(func(e *env) error {
+			want := e.in.String("owner")
+			if want == "" {
+				return errorf("invalid_argument", ExitUsage, "name the owner you accept: --owner <name>", "--owner is required")
+			}
+			rows, err := e.machineOwners(e.in.String("hub"))
+			if err != nil {
+				return err
+			}
+			var match []machineOwnerRow
+			for _, r := range rows {
+				if r.OwnerID != "" && (r.Owner == want || r.OwnerID == want) {
+					match = append(match, r)
+				}
+			}
+			if len(match) == 0 {
+				return errorf("not_found", ExitNotFound, "check the owner with: myco machine owner show",
+					"no hub names %s as this computer's owner", want)
+			}
+			if e.in.Bool("dry-run") {
+				return e.dryRun(map[string]any{"action": "machine_owner_confirm", "hubs": match})
+			}
+			for i, r := range match {
+				c, err := machineNodeClient(e.defaultPath, r.Hub)
+				if err != nil {
+					return err
+				}
+				if err := c.ConfirmMachineOwner(e.in.Ctx, r.OwnerID); err != nil {
+					return err
+				}
+				if err := config.SetMachineOwner(e.defaultPath, r.Hub, r.OwnerID); err != nil {
+					return err
+				}
+				match[i].Unconfirmed, match[i].Accepted = false, r.OwnerID
+			}
+			return e.p.Print(map[string]any{"confirmed": match}, func(w io.Writer) {
+				for _, r := range match {
+					fmt.Fprintf(w, "%s: this computer now accepts %s as its owner (已确认)\n", r.Hub, ownerLabel(r))
+				}
+			})
+		}),
+	}
+	return (&Command{Name: "owner", Summary: "Who owns this computer on each hub, and confirming a new owner here"}).Add(show, confirm)
+}
+
+type machineOwnerRow struct {
+	Hub         string `json:"hub"`
+	Machine     string `json:"machine"`
+	Owner       string `json:"owner,omitempty"`
+	OwnerID     string `json:"owner_id,omitempty"`
+	Unconfirmed bool   `json:"owner_unconfirmed,omitempty"`
+	// Accepted is the owner this computer accepted on that hub ("" = none yet).
+	Accepted string `json:"accepted_owner_id,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+func ownerLabel(r machineOwnerRow) string {
+	if r.Owner != "" {
+		return r.Owner + " (" + r.OwnerID + ")"
+	}
+	return r.OwnerID
+}
+
+func printMachineOwners(w io.Writer, rows []machineOwnerRow) {
+	for _, r := range rows {
+		switch {
+		case r.Error != "":
+			fmt.Fprintf(w, "%s: %s\n", r.Hub, r.Error)
+		case r.OwnerID == "":
+			fmt.Fprintf(w, "%s: no owner\n", r.Hub)
+		case r.Unconfirmed || (r.Accepted != "" && r.Accepted != r.OwnerID):
+			fmt.Fprintf(w, "%s: %s, not confirmed on this computer (未确认): myco machine owner confirm --owner %s\n", r.Hub, ownerLabel(r), r.OwnerID)
+		default:
+			fmt.Fprintf(w, "%s: %s\n", r.Hub, ownerLabel(r))
+		}
+	}
+}
+
+// machineOwners asks each hub this computer joined (or only hub) who owns it.
+func (e *env) machineOwners(hub string) ([]machineOwnerRow, error) {
+	m, err := config.LoadMachine(e.defaultPath)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		return nil, errorf("not_configured", ExitUsage, "join this computer with a link first: curl -fsSL <link> | bash",
+			"this computer has not joined a hub as a machine yet")
+	}
+	var rows []machineOwnerRow
+	for _, h := range m.Hubs() {
+		if hub != "" && !config.SameHub(h.Hub, hub) {
+			continue
+		}
+		row := machineOwnerRow{Hub: h.Hub, Machine: h.Machine, Accepted: h.OwnerID}
+		c, err := machineNodeClient(e.defaultPath, h.Hub)
+		if err == nil {
+			var me *api.Agent
+			if me, err = c.Me(e.in.Ctx); err == nil {
+				if me.MachineOwnerID == nil {
+					row.Error = "the hub does not say who owns this computer (its myco may be too old)"
+				} else {
+					row.OwnerID, row.Owner, row.Unconfirmed = *me.MachineOwnerID, me.MachineOwner, me.MachineOwnerUnconfirmed
+				}
+			}
+		}
+		if err != nil {
+			row.Error = err.Error()
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 && hub != "" {
+		return nil, errorf("not_found", ExitNotFound, "list them with: myco machine owner show", "this computer has not joined %s", hub)
+	}
+	return rows, nil
+}
+
+// machineNodeClient is a client with this computer's machine node
+// credential on hub (its runner profile).
+func machineNodeClient(defaultPath, hub string) (*client.Client, error) {
+	m, err := config.LoadMachine(defaultPath)
+	if err != nil || m == nil {
+		return nil, errorf("not_configured", ExitUsage, "join this computer with a link first", "this computer has not joined a hub as a machine yet")
+	}
+	h, ok := m.For(hub)
+	if !ok {
+		return nil, errorf("not_found", ExitNotFound, "list them with: myco machine owner show", "this computer has not joined %s", hub)
+	}
+	cfg, err := config.Load(config.ProfilePath(defaultPath, domain.MachineNodeName(h.NamePrefix)))
+	if err != nil || cfg.Token == "" {
+		return nil, errorf("not_configured", ExitUsage, "start the runner once (myco runner start --all) so this computer's machine node exists",
+			"this computer has no machine node on %s yet", hub)
+	}
+	return client.New(h.Hub, cfg.Token)
+}
