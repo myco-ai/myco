@@ -334,13 +334,12 @@ func (s *Server) isMachineOwner(w http.ResponseWriter, r *http.Request, id, what
 	case actor.Member == nil && actor.Admin && m.OwnedBy(s.ownerIDFor(r.Context(), actor)):
 		// The hub's administrator token stands for its owner.
 		return true
-	case m.Owner == "" && actor.IsOwner():
+	case m.Owner == "" && !m.OwnerUnconfirmed() && actor.IsOwner():
 		return true
 	}
-	if m.OwnerUnconfirmed && m.Owner != "" && (actor.Member != nil && m.Owner == actor.Member.ID ||
+	if m.OwnerUnconfirmed() && m.Owner != "" && (actor.Member != nil && m.Owner == actor.Member.ID ||
 		actor.Member == nil && actor.Admin && m.Owner == s.ownerIDFor(r.Context(), actor)) {
-		writeError(w, domain.Errf(domain.CodePermissionDenied, "this computer has not confirmed you as its owner, so you may not %s yet", what).
-			WithSuggestion("whoever uses that computer runs `myco machine owner confirm` there; until then, its own myco machine dirs is the way to allow folders"))
+		writeError(w, s.unconfirmedOwnerError(m, what))
 		return false
 	}
 	writeError(w, domain.Errf(domain.CodePermissionDenied, "only the owner of this computer may %s", what))
@@ -490,4 +489,15 @@ func (s *Server) removeMyDevice(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeError(w, domain.Errf(domain.CodeNotFound, "no such device of yours"))
+}
+
+// unconfirmedOwnerError tells an owner an administrator assigned what the
+// computer's user runs there to confirm them.
+func (s *Server) unconfirmedOwnerError(m *domain.Machine, what string) error {
+	who := m.Owner
+	if n := s.ownerName(m.Owner); n != "" {
+		who = n + " (" + m.Owner + ")"
+	}
+	return domain.Errf(domain.CodePermissionDenied, "computer %s has not confirmed you as its owner, so you may not %s yet", m.Name, what).
+		WithSuggestion("whoever uses that computer runs there, to accept %s: myco machine owner confirm --owner %s (folders can also be allowed there with myco machine dirs --add)", who, m.Owner)
 }

@@ -841,9 +841,30 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if out := box.must(c, "machine", "owner", "show"); !strings.Contains(out, opsPair.Member.ID) || !strings.Contains(out, `"owner_unconfirmed": true`) {
 		t.Fatalf("owner show: %s", out)
 	}
-	box.must(c, "machine", "owner", "confirm", "--owner", "ops")
-	if mf, err := config.LoadMachine(filepath.Join(home, ".myco", "config.yaml")); err != nil || mf == nil || mf.OwnerID != opsPair.Member.ID {
-		t.Fatalf("the computer did not remember the owner it accepted: %v %+v", err, mf)
+	if code, _, errOut := box.run(c, "machine", "owner", "confirm", "--owner", "ops"); code == 0 || !strings.Contains(errOut, "no hub names") {
+		t.Fatalf("confirming by a name an administrator can change: %d %s", code, errOut)
+	}
+	boxDefault := filepath.Join(home, ".myco", "config.yaml")
+	box.must(c, "machine", "owner", "confirm", "--owner", opsPair.Member.ID)
+	if a, ok, err := config.LoadAcceptedOwner(boxDefault, h.url); err != nil || !ok || a.OwnerID != opsPair.Member.ID {
+		t.Fatalf("the computer did not remember the owner it accepted: %v %+v", err, a)
+	}
+	// Confirmed: ops widens the computer for real now.
+	if d, err := h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{other}}, 20*time.Second); err != nil || d.Dirs == nil || !d.Dirs.Changed {
+		t.Fatalf("confirmed owner allows a folder: %v %+v", err, d)
+	}
+	// The computer holds its own record: while it accepts someone else
+	// than the hub names (here, written by hand), it refuses even though the
+	// hub lets the request through, and says what to run.
+	if err := config.SetAcceptedOwner(boxDefault, h.url, "mem_someone_else", "confirm"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{t.TempDir()}}, 20*time.Second)
+	if e, ok := client.AsError(err); !ok || e.Code != "permission_denied" || !strings.Contains(e.Message, "myco machine owner confirm --owner "+opsPair.Member.ID) {
+		t.Fatalf("the computer took a change for an owner it did not accept: %v", err)
+	}
+	if err := config.SetAcceptedOwner(boxDefault, h.url, opsPair.Member.ID, "confirm"); err != nil {
+		t.Fatal(err)
 	}
 	if code, m, raw := opsApp.do("POST", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/concurrency", map[string]int{"max_concurrent": 12}); code != 200 || m["limit"] != float64(12) || m["source"] != "setting" {
 		t.Fatalf("app sets it: %d %s", code, raw)

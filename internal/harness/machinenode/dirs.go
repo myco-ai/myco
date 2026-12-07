@@ -14,7 +14,7 @@ func (n *Node) allowDirs(ctx context.Context, req harness.Request, add []string)
 	if req.From != AdminSender {
 		return denied("only the computer's owner may allow folders")
 	}
-	if n.Deps.SetDirs == nil || n.Deps.DirsOwner == nil {
+	if n.Deps.SetDirs == nil {
 		return denied("this runner does not support allowing folders")
 	}
 	if len(add) == 0 || len(add) > 20 {
@@ -35,7 +35,7 @@ func (n *Node) allowDirs(ctx context.Context, req harness.Request, add []string)
 	// The hub checked its owner; this computer checks it is the owner it
 	// accepted, so an administrator's transfer on the hub alone cannot
 	// widen it.
-	if err := n.Deps.DirsOwner(ctx); err != nil {
+	if err := n.ownerCheck(ctx); err != nil {
 		return denied("%s", err.Error())
 	}
 	v, err := n.Deps.SetDirs(clean)

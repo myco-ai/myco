@@ -277,6 +277,17 @@ func (e *env) joinMachine(hub, tok string, extra func(out map[string]any) []stri
 	}
 	out := map[string]any{"machine": m.Machine, "hub": hub, "created": res.Created, "labels": res.Labels,
 		"config": config.MachinePath(e.defaultPath)}
+	if res.Harness != execnode.Name {
+		// Joined here, by a person: the link's owner is the owner this
+		// computer accepts on this hub (another person's link replaces it;
+		// a link naming nobody, or an older hub, leaves none).
+		if err := config.SetAcceptedOwner(e.defaultPath, hub, res.OwnerID, "join"); err != nil {
+			return err
+		}
+		if res.OwnerID != "" {
+			out["owner_id"], out["owner"] = res.OwnerID, res.Owner
+		}
+	}
 	// Whoever ran the join here chose to let agents open a terminal too.
 	if e.in.Bool("allow-shell") {
 		if _, err := config.SetShellAccess(e.defaultPath, true); err != nil {
@@ -988,7 +999,7 @@ func (e *env) joinHubAs(ctx context.Context, hub, tok, name string) (config.Mach
 		if old, ok := mf.For(hub); ok && old.Harness != execnode.Name {
 			if peek, err := c.Join(ctx, name, true); err == nil && peek.Harness != execnode.Name && e.stillMember(ctx, old) {
 				return old, &api.JoinResponse{Machine: old.Machine, NamePrefix: old.NamePrefix, Harness: old.Harness,
-					AllowFrom: old.AllowFrom, Labels: []string{"machine=" + old.Machine}}, nil
+					AllowFrom: old.AllowFrom, Labels: []string{"machine=" + old.Machine}, OwnerID: peek.OwnerID, Owner: peek.Owner}, nil
 			}
 		}
 	}

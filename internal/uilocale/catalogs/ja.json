@@ -3921,5 +3921,6 @@
   "Put away until a newer one arrives": "新しいものが届くまでしまう",
   "Ask whether it is done: it replies with the result if so": "終わったか聞く：終わっていれば結果を返信します",
   "It is back in its inbox waiting for messages (quiet for {0}): this is probably done, just not closed": "受信箱に戻って新しいメッセージを待っています（{0}動きなし）：おそらく完了していて、閉じていないだけです",
-  "Probably done, not closed": "おそらく完了・未クローズ"
+  "Probably done, not closed": "おそらく完了・未クローズ",
+  "“{0}” hasn't confirmed you as its owner, so you can't allow folders or change its settings from here yet. On that computer, run: {1}": "「{0}」はまだあなたを所有者として確認していないため、ここからフォルダーを許可したり設定を変更したりできません。そのコンピューターで次を実行してください: {1}"
 }

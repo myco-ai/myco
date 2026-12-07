@@ -183,6 +183,12 @@ func NewMachineService(machines domain.MachineRepository, agents domain.AgentRep
 
 // Report records the machine an agent's runner runs on: the machine with
 // that fingerprint, created on first report, and links the agent to it.
+//
+// A machine node speaks for its computer, so it is held to it: once bound
+// it does not move to another machine, and a machine keeps the first
+// machine node that reported it (Machine.Node). That node's join link
+// owner is the owner the computer agreed to (ConfirmedOwner). Other agents
+// can name an owner for a machine nobody owns, but not a confirmed one.
 func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.MachineReport) (*domain.Machine, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err
@@ -192,12 +198,26 @@ func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.M
 	}
 	s.machineMu.Lock()
 	defer s.machineMu.Unlock()
+	isNode := a.Binding.Harness == domain.HarnessMachine
+	if isNode && a.MachineID != "" {
+		bound, err := s.machines.Get(ctx, a.MachineID)
+		switch {
+		case err == nil && bound.FingerprintHash != r.Fingerprint:
+			return nil, domain.Errf(domain.CodePermissionDenied, "machine node %s belongs to computer %s and cannot report another", a.Name, bound.Name).
+				WithSuggestion("if this really is another computer now, remove the old one (myco machine remove) and join this one with a link")
+		case err != nil && !domain.IsCode(err, domain.CodeNotFound):
+			return nil, err
+		}
+	}
 	now := s.clock.Now()
 	m, err := s.machines.GetByFingerprint(ctx, r.Fingerprint)
 	switch {
 	case domain.IsCode(err, domain.CodeNotFound):
 		m = &domain.Machine{ID: s.ids.New("mch"), FingerprintHash: r.Fingerprint, Name: s.uniqueName(ctx, defaultMachineName(r)),
 			Hostname: r.Hostname, OS: r.OS, Arch: r.Arch, MycoVersion: r.MycoVersion, CreatedAt: now, LastSeenAt: now, Owner: a.Owner}
+		if isNode {
+			s.claimForNode(ctx, m, a)
+		}
 		if err := s.machines.Create(ctx, m); err != nil {
 			if !domain.IsCode(err, domain.CodeConflict) {
 				return nil, err
@@ -206,18 +226,14 @@ func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.M
 			if m, err = s.machines.GetByFingerprint(ctx, r.Fingerprint); err != nil {
 				return nil, err
 			}
+			if err := s.reportExisting(ctx, m, a, r, isNode, now); err != nil {
+				return nil, err
+			}
 		}
 	case err != nil:
 		return nil, err
 	default:
-		m.Hostname, m.OS, m.Arch, m.MycoVersion, m.LastSeenAt = r.Hostname, r.OS, r.Arch, r.MycoVersion, now
-		if m.Name == "" {
-			m.Name = s.uniqueName(ctx, defaultMachineName(r))
-		}
-		if m.Owner == "" {
-			m.Owner = a.Owner
-		}
-		if err := s.machines.Save(ctx, m); err != nil {
+		if err := s.reportExisting(ctx, m, a, r, isNode, now); err != nil {
 			return nil, err
 		}
 	}
@@ -228,6 +244,61 @@ func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.M
 		a.MachineID = m.ID
 	}
 	return m, nil
+}
+
+func (s *MachineService) reportExisting(ctx context.Context, m *domain.Machine, a *domain.Agent, r domain.MachineReport, isNode bool, now time.Time) error {
+	if isNode && m.Node != a.Name {
+		if m.Node != "" {
+			return domain.Errf(domain.CodePermissionDenied, "computer %s already has its machine node", m.Name)
+		}
+		// Machines from before Node was kept: only if no other machine
+		// node is bound to it.
+		all, err := s.agents.List(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range all {
+			if o.MachineID == m.ID && o.Name != a.Name && o.Binding.Harness == domain.HarnessMachine {
+				return domain.Errf(domain.CodePermissionDenied, "computer %s already has its machine node", m.Name)
+			}
+		}
+		s.claimForNode(ctx, m, a)
+	}
+	m.Hostname, m.OS, m.Arch, m.MycoVersion, m.LastSeenAt = r.Hostname, r.OS, r.Arch, r.MycoVersion, now
+	if m.Name == "" {
+		m.Name = s.uniqueName(ctx, defaultMachineName(r))
+	}
+	if m.Owner == "" {
+		// Named by an agent on it, but not confirmed by the computer.
+		m.Owner = a.Owner
+	}
+	return s.machines.Save(ctx, m)
+}
+
+// claimForNode makes node the machine's machine node. Unless the computer
+// already confirmed an owner, the owner of the link the node joined with
+// becomes its owner, confirmed: the computer's own join outranks an owner
+// another agent or an administrator named before it reported.
+func (s *MachineService) claimForNode(ctx context.Context, m *domain.Machine, node *domain.Agent) {
+	m.Node = node.Name
+	if m.ConfirmedOwner != "" {
+		return
+	}
+	if owner := s.joinOwner(ctx, node); owner != "" {
+		m.Owner, m.ConfirmedOwner = owner, owner
+	}
+}
+
+// joinOwner is the owner of the link an agent joined with ("" if unknown).
+func (s *MachineService) joinOwner(ctx context.Context, a *domain.Agent) string {
+	if s.enroll == nil || a.EnrolledBy == "" {
+		return ""
+	}
+	e, err := s.enroll.Get(ctx, a.EnrolledBy)
+	if err != nil {
+		return ""
+	}
+	return e.Owner
 }
 
 func defaultMachineName(r domain.MachineReport) string {
@@ -437,6 +508,9 @@ func (s *MachineService) ListWithAgents(ctx context.Context, agents []*domain.Ag
 			}
 		}
 		if a.Kind() == domain.KindMachine {
+			if v.Node != "" && v.Node != a.Name {
+				continue // not the node that speaks for this computer
+			}
 			if online {
 				v.SpawnNode = a.Name
 				controlRunners[a.Name] = a.Runtime.RunnerInstance
@@ -569,10 +643,10 @@ func (s *MachineService) Get(ctx context.Context, id string) (*domain.Machine, e
 }
 
 // SetOwner gives a machine to a member. It is an administrator's action on
-// the hub, not the computer's: the new owner holds it unconfirmed, without
-// the owner-only controls that widen what the machine exposes, until the
-// computer confirms it (ConfirmOwner). Giving it back to the owner the
-// computer already confirmed changes nothing.
+// the hub, not the computer's: unless memberID is the owner the computer
+// agreed to, they hold it unconfirmed, without the owner-only controls that
+// widen what the machine exposes, until the computer confirms them
+// (ConfirmOwner). Giving it back to the confirmed owner restores them.
 func (s *MachineService) SetOwner(ctx context.Context, id, memberID string) (*domain.Machine, error) {
 	s.machineMu.Lock()
 	defer s.machineMu.Unlock()
@@ -583,18 +657,19 @@ func (s *MachineService) SetOwner(ctx context.Context, id, memberID string) (*do
 	if m.Owner == memberID {
 		return m, nil
 	}
-	m.Owner, m.OwnerUnconfirmed = memberID, true
+	m.Owner = memberID
 	return m, s.machines.Save(ctx, m)
 }
 
 // ConfirmOwner records that the computer itself accepted its owner on the
-// hub: called with the machine node's own credential, from that computer
+// hub: called with its machine node's own credential, from that computer
 // (myco machine owner confirm). expected is the owner the person there
 // saw, so a transfer made meanwhile is not confirmed by mistake.
 func (s *MachineService) ConfirmOwner(ctx context.Context, node *domain.Agent, expected string) (*domain.Machine, error) {
+	deny := domain.Errf(domain.CodePermissionDenied, "only a computer's own machine node may confirm its owner").
+		WithSuggestion("run myco machine owner confirm on that computer")
 	if node == nil || node.MachineID == "" || node.Binding.Harness != domain.HarnessMachine {
-		return nil, domain.Errf(domain.CodePermissionDenied, "only a computer's machine node may confirm its owner").
-			WithSuggestion("run myco machine owner confirm on that computer")
+		return nil, deny
 	}
 	s.machineMu.Lock()
 	defer s.machineMu.Unlock()
@@ -602,16 +677,19 @@ func (s *MachineService) ConfirmOwner(ctx context.Context, node *domain.Agent, e
 	if err != nil {
 		return nil, err
 	}
+	if m.Node != node.Name {
+		return nil, deny
+	}
 	if m.Owner == "" {
 		return nil, domain.Errf(domain.CodeInvalidState, "this computer has no owner on the hub to confirm")
 	}
 	if expected != m.Owner {
 		return nil, domain.Errf(domain.CodeConflict, "the owner on the hub changed; check it again before confirming")
 	}
-	if !m.OwnerUnconfirmed {
+	if m.ConfirmedOwner == m.Owner {
 		return m, nil
 	}
-	m.OwnerUnconfirmed = false
+	m.ConfirmedOwner = m.Owner
 	return m, s.machines.Save(ctx, m)
 }
 

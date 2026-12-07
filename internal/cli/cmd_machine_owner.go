@@ -33,18 +33,20 @@ an administrator's transfer this computer has not confirmed yet, and the owner t
 	}
 	confirm := &Command{Name: "confirm", Summary: "Accept, on this computer, the owner the hub names for it", Mutating: true,
 		Long: `When an administrator gives this computer to someone on the hub, the new owner cannot allow more
-folders on it (spawn.dirs) or change its other owner-only settings until this computer agrees. Run
-this here, as the person who uses this computer, naming the owner you accept (their name or id, as
-myco machine owner show prints it). Without --hub it applies to every hub that names that owner.`,
-		Examples: []string{"myco machine owner confirm --owner alice", "myco machine owner confirm --owner alice --hub https://hub.example.com --dry-run"},
+folders on it (spawn.dirs), change its limit or sign its MCP servers in until this computer agrees.
+The same goes for a hub this computer joined at another hub's request. Run this here, as the person
+who uses this computer, naming the owner you accept by member id, as myco machine owner show
+prints it next to their name. This computer remembers them (~/.myco/state/machine-owners.json), then
+tells the hub. Without --hub it applies to every hub that names that owner.`,
+		Examples: []string{"myco machine owner confirm --owner mem_abc123", "myco machine owner confirm --owner mem_abc123 --hub https://hub.example.com --dry-run"},
 		Flags: []Flag{
-			{Name: "owner", Kind: String, Required: true, Help: "The owner you accept: their name or member id"},
+			{Name: "owner", Kind: String, Required: true, Help: "The owner you accept: their member id (see myco machine owner show)"},
 			{Name: "hub", Kind: String, Help: "Only this hub (its URL)"},
 		},
 		Run: handler(func(e *env) error {
 			want := e.in.String("owner")
 			if want == "" {
-				return errorf("invalid_argument", ExitUsage, "name the owner you accept: --owner <name>", "--owner is required")
+				return errorf("invalid_argument", ExitUsage, "name the owner you accept by member id: --owner <id> (see myco machine owner show)", "--owner is required")
 			}
 			rows, err := e.machineOwners(e.in.String("hub"))
 			if err != nil {
@@ -52,33 +54,43 @@ myco machine owner show prints it). Without --hub it applies to every hub that n
 			}
 			var match []machineOwnerRow
 			for _, r := range rows {
-				if r.OwnerID != "" && (r.Owner == want || r.OwnerID == want) {
+				if r.OwnerID != "" && r.OwnerID == want {
 					match = append(match, r)
 				}
 			}
 			if len(match) == 0 {
-				return errorf("not_found", ExitNotFound, "check the owner with: myco machine owner show",
+				return errorf("not_found", ExitNotFound, "check the owner's member id with: myco machine owner show",
 					"no hub names %s as this computer's owner", want)
 			}
 			if e.in.Bool("dry-run") {
 				return e.dryRun(map[string]any{"action": "machine_owner_confirm", "hubs": match})
 			}
 			for i, r := range match {
+				// This computer's own record first: it is what the runner
+				// trusts, whatever the hub does next.
+				if err := config.SetAcceptedOwner(e.defaultPath, r.Hub, r.OwnerID, "confirm"); err != nil {
+					return err
+				}
+				match[i].Accepted = r.OwnerID
 				c, err := machineNodeClient(e.defaultPath, r.Hub)
 				if err != nil {
 					return err
 				}
 				if err := c.ConfirmMachineOwner(e.in.Ctx, r.OwnerID); err != nil {
+					if ae, ok := client.AsError(err); ok && ae.Status == 404 {
+						match[i].Error = "the hub is too old to record the confirmation; this computer accepts them all the same"
+						continue
+					}
 					return err
 				}
-				if err := config.SetMachineOwner(e.defaultPath, r.Hub, r.OwnerID); err != nil {
-					return err
-				}
-				match[i].Unconfirmed, match[i].Accepted = false, r.OwnerID
+				match[i].Unconfirmed = false
 			}
 			return e.p.Print(map[string]any{"confirmed": match}, func(w io.Writer) {
 				for _, r := range match {
 					fmt.Fprintf(w, "%s: this computer now accepts %s as its owner (已确认)\n", r.Hub, ownerLabel(r))
+					if r.Error != "" {
+						fmt.Fprintf(w, "  %s\n", r.Error)
+					}
 				}
 			})
 		}),
@@ -92,7 +104,8 @@ type machineOwnerRow struct {
 	Owner       string `json:"owner,omitempty"`
 	OwnerID     string `json:"owner_id,omitempty"`
 	Unconfirmed bool   `json:"owner_unconfirmed,omitempty"`
-	// Accepted is the owner this computer accepted on that hub ("" = none yet).
+	// Accepted is the owner this computer accepted on that hub ("" = none
+	// yet), from ~/.myco/state/machine-owners.json.
 	Accepted string `json:"accepted_owner_id,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
@@ -111,8 +124,8 @@ func printMachineOwners(w io.Writer, rows []machineOwnerRow) {
 			fmt.Fprintf(w, "%s: %s\n", r.Hub, r.Error)
 		case r.OwnerID == "":
 			fmt.Fprintf(w, "%s: no owner\n", r.Hub)
-		case r.Unconfirmed || (r.Accepted != "" && r.Accepted != r.OwnerID):
-			fmt.Fprintf(w, "%s: %s, not confirmed on this computer (未确认): myco machine owner confirm --owner %s\n", r.Hub, ownerLabel(r), r.OwnerID)
+		case r.Unconfirmed || r.Accepted != r.OwnerID:
+			fmt.Fprintf(w, "%s: %s, not confirmed on this computer (未确认); to accept them: myco machine owner confirm --owner %s\n", r.Hub, ownerLabel(r), r.OwnerID)
 		default:
 			fmt.Fprintf(w, "%s: %s\n", r.Hub, ownerLabel(r))
 		}
@@ -134,7 +147,10 @@ func (e *env) machineOwners(hub string) ([]machineOwnerRow, error) {
 		if hub != "" && !config.SameHub(h.Hub, hub) {
 			continue
 		}
-		row := machineOwnerRow{Hub: h.Hub, Machine: h.Machine, Accepted: h.OwnerID}
+		row := machineOwnerRow{Hub: h.Hub, Machine: h.Machine}
+		if a, ok, err := config.LoadAcceptedOwner(e.defaultPath, h.Hub); err == nil && ok {
+			row.Accepted = a.OwnerID
+		}
 		c, err := machineNodeClient(e.defaultPath, h.Hub)
 		if err == nil {
 			var me *api.Agent

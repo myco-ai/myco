@@ -966,6 +966,11 @@ type JoinResponse struct {
 	AllowFrom  []string `json:"allow_from"`
 	Labels     []string `json:"labels"`
 	DryRun     bool     `json:"dry_run,omitempty"`
+	// OwnerID and Owner (name) are the person the link makes the machine's
+	// owner. Joining locally records OwnerID as the owner the computer
+	// accepted. Absent from older hubs.
+	OwnerID string `json:"owner_id,omitempty"`
+	Owner   string `json:"owner,omitempty"`
 }
 
 // EnrollmentList wraps a list of enrollments.

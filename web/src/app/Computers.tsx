@@ -17,6 +17,7 @@ import { hasTools, ToolInventory } from "@/app/ToolInventory";
 import { LocalShellAccess } from "@/app/LocalShellAccess";
 import { ConcurrencyLimit, ownsMachine } from "@/app/Concurrency";
 import { MachineDirs } from "@/app/MachineDirs";
+import { awaitsOwnerConfirmation } from "@/lib/machine-dirs";
 import { ComputerCheck } from "@/app/ComputerCheck";
 import { MachineUpgrade, UpgradeAll, useLatestRelease } from "@/app/MycoUpgrade";
 import { agentQuotaHint, quotaLiveWindows } from "@/app/quota";
@@ -209,7 +210,7 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
         {tab === "work" && (<>
           {m.online && (
             <section className="app-setting-card pcd-cc" data-testid="computer-runner-slots">
-              <ConcurrencyLimit hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m)} slots={slots} onChanged={onChanged} />
+              <ConcurrencyLimit hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m, isHere(m))} awaitsConfirmation={!isHere(m) && awaitsOwnerConfirmation(hub.me, m)} slots={slots} onChanged={onChanged} />
             </section>
           )}
           <SectionHead title="Agent" count={agents.length} />
