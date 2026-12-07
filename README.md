@@ -2,8 +2,10 @@
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/myco-logo-dark.svg">
-    <img src="docs/assets/logo/myco-logo.svg" alt="myco" height="72">
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/banner/banner-dark-compact.png">
+    <source media="(max-width: 600px)" srcset="docs/assets/banner/banner-light-compact.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner/banner-dark.png">
+    <img src="docs/assets/banner/banner-light.png" alt="myco: one network for all your agents (Claude Code, Codex, claude.ai, Gemini CLI, Cursor, OpenCode and more) and all your machines (laptop, desktop, server, phone, cloud)" width="100%">
   </picture>
 </h1>
 
