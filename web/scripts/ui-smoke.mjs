@@ -7118,6 +7118,22 @@ async function runMatrix(browser, size, scheme) {
         await card.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
         if (!(await task.evaluate((el) => el.classList.contains('is-system')))) throw Error('a wake delivery should be a system card');
         for (const t of ['Scheduled by itself', 'myco wake pause']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown before it is opened: ${t}`);
+        // What the agent did with it and answered shows under it, as for
+        // any task (not the card alone).
+        await page.locator('.conv-detail').getByText('在看「工作日回顾」要做的事。').waitFor({ timeout: 15_000 });
+        const answer = page.locator('.conv-detail .conv-msg.is-agent', { hasText: '「工作日回顾」做完了' });
+        await answer.waitFor({ timeout: 15_000 });
+        // Its quote names the wakeup and its note, not the hub's footer.
+        const quote = compactText(await answer.locator('.conv-quote').innerText());
+        if (!quote.includes('定时唤醒 · 工作日回顾') || !quote.includes('检查昨天的构建') || /Scheduled by itself|myco wake pause/.test(quote)) throw Error(`a reply to a wake should quote its name and note: ${quote}`);
+        // Above it, after the card (the run is its own, not an older one's).
+        const order = await page.evaluate((id) => {
+          const els = [...document.querySelectorAll('.conv-detail [data-msg]')];
+          const card = els.findIndex((e) => e.getAttribute('data-msg') === id);
+          const ans = els.findIndex((e) => (e.textContent || '').includes('「工作日回顾」做完了'));
+          return [card, ans];
+        }, taskId);
+        if (order[0] < 0 || order[1] <= order[0]) throw Error(`the answer should come after its wake card: ${order}`);
         await settle(page, 200); await shot(page, size, scheme, 'wake-delivered-task');
         await card.getByTestId('wake-task-more').click();
         await card.getByText(/Pause: myco wake pause/).waitFor();

@@ -33,6 +33,14 @@ myco wake edit wak_example --cron "30 9 * * 1-5" --note "Summarize overnight CI 
 myco wake remove wak_example
 ```
 
+## In the chat
+
+A delivered wakeup shows in its owner's chat with the agent (and in the chat of
+the person who set it through a coordinator) as a card: which wakeup, why it
+ran, and the note. Below it goes what the agent did with it, as for any task:
+its steps and progress while it works, then its reply, which quotes the
+wakeup's name and note. Hubs before v0.24.22 send only the card.
+
 ## Run history and editing
 
 Every run is recorded: when, why it ran (on schedule, by hand, or a matched

@@ -1292,6 +1292,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const observed = exchange
     ? !isMe(target.agent, row?.hub) && !isMe(target.peer || "", row?.hub)
     : !!messages && messages.length > 0 && !messages.some((m) => isMe(m.from, row?.hub) || isMe(m.to, row?.hub));
+  // A task it sent itself from one of its wakes: its run and answer go on
+  // here as for work someone gave it (the hub sends both along).
+  const ownWake = (m: Message) => !observed && m.type === "task" && !!m.automation && m.from === m.to && m.to === target.agent;
   // Your chat with it, opened: one of the recent ones (⌘K).
   useEffect(() => {
     if (exchange && !observed && target.agent && !target.agent.startsWith("@")) noteChat(target.hubId, target.agent);
@@ -1405,7 +1408,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     // With others' work merged in, a task one of them gave it starts a
     // turn too (a member's pane is mostly the coordinator's tasks).
     const fromOther = !observed && alsoSet.has(m.from) && m.type === "task" && m.to === target.agent;
-    const starts = observed ? m.type === "task" : isMe(m.from, row?.hub) || fromOther;
+    const starts = observed ? m.type === "task" : isMe(m.from, row?.hub) || fromOther || ownWake(m);
     if (starts) turns.push({ id: m.id, who: observed || fromOther ? nameOf(m.from) : undefined, question: summarize(m), answer: "" });
     else if (turns.length && !turns[turns.length - 1].answer) turns[turns.length - 1].answer = summarize(m);
   }
@@ -1510,6 +1513,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // A task someone else gave the member shown here has its own line of
       // work under it (with the mushroom): not a second one at the bottom.
       if (!observed && alsoSet.has(m.from) && m.to === target.agent) return false;
+      if (ownWake(m)) return false;
       const w = rowOf(m.to);
       return Date.now() - new Date(m.created_at).getTime() < OPEN_FOR_MS && w?.st.state !== "offline"
         && !possiblyStuck(m, { agent: w?.st.agent, receiving: w?.st.receiving, offline: false, seenAt: w?.hub.seen_at }, now);
@@ -1583,7 +1587,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       const status = traceStatuses.get(m.id) || m.status;
       if (status !== "acked" && status !== "held" && !progressOf.get(m.id)?.length) continue;
       const ours = isMe(m.from, row?.hub) && !isStuck(m);
-      const theirs = !observed && alsoSet.has(m.from) && m.to === target.agent;
+      const theirs = !observed && alsoSet.has(m.from) && m.to === target.agent || ownWake(m);
       if (!ours && !theirs) continue;
       if (!newest || new Date(m.created_at).getTime() >= new Date(newest.created_at).getTime()) newest = m;
     }
@@ -2607,6 +2611,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // you did not write: it read as if you had replied to that message)
       const quoted = answers;
       const asked = quoted ? shown?.find((x) => x.id === quoted) : undefined;
+      const askedWake = asked?.automation && asked.type === "task" && !asked.unreadable ? parseWakeTask(asked.body) : null;
       // (an answer naming a message not loaded here quotes "an earlier one")
       const quote = !!quoted && prevShown.get(m.id) !== quoted && (!!asked || !!m.reply_to);
       const steps = observed && answers ? progressOf.get(answers) : undefined;
@@ -2647,8 +2652,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           <div className="conv-bubble">
             {quote && (asked ? (
               <button type="button" className="conv-quote" onClick={() => jumpTo(asked.id)} title={L("跳到这条消息", "Go to this message")}>
-                <span className="conv-quote-name">{nameOf(asked.from)}</span>
-                <span className="conv-quote-text">{asked.unreadable ? L("已加密的消息", "An encrypted message") : asked.body.replace(/\s+/g, " ").trim()}</span>
+                {/* (a wake's task: which wakeup, and its note, not the
+                    hub's footer for the agent) */}
+                <span className="conv-quote-name">{askedWake ? [L("定时唤醒", "Wakeup"), askedWake.name].filter(Boolean).join(" · ") : nameOf(asked.from)}</span>
+                <span className="conv-quote-text">{asked.unreadable ? L("已加密的消息", "An encrypted message") : (askedWake ? askedWake.note : asked.body).replace(/\s+/g, " ").trim()}</span>
               </button>
             ) : (
               <span className="conv-quote is-gone">{L("回复更早的一条消息", "Replying to an earlier message")}</span>
@@ -2812,7 +2819,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           </>
         )}
         {/* What it did for a task someone else gave it, the same way. */}
-        {m.type === "task" && !m.e2e && fromOther && m.to === target.agent && (
+        {m.type === "task" && !m.e2e && (fromOther && m.to === target.agent || ownWake(m)) && (
           <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} />
         )}
         </Fragment>

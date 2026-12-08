@@ -71,6 +71,10 @@ func TestHotMessageQueriesUseIndexes(t *testing.T) {
 	}
 }
 
+// wakeOfAnswer: a wake's own reply or progress (self-addressed) is kept by
+// finding the task it answers by its id, one lookup per such row.
+const wakeOfAnswer = "sqlite_autoindex_messages_1"
+
 // planIndex reads a plan step: covering or not, the index, its search terms.
 var planIndex = regexp.MustCompile(`USING (COVERING )?INDEX (\S+)(?: \(([^)]*)\))?`)
 
@@ -108,13 +112,13 @@ func TestRecentListsReadIndexesInOrder(t *testing.T) {
 		},
 			[]string{"idx_messages_recent", "idx_messages_from", "idx_messages_to_recent"}},
 		{"between", func() { r.ListBetween(ctx, "a", "b", 5, 20) }, []string{"idx_messages_from", "INTEGER PRIMARY KEY"}},
-		{"wakes", func() { r.ListWakes(ctx, "a", nil, 5, 20) }, []string{"idx_messages_from"}},
-		{"some wakes", func() { r.ListWakes(ctx, "a", []string{"wak_1", "wak_2"}, 5, 20) }, []string{"idx_messages_from"}},
+		{"wakes", func() { r.ListWakes(ctx, "a", nil, 5, 20) }, []string{"idx_messages_from", wakeOfAnswer}},
+		{"some wakes", func() { r.ListWakes(ctx, "a", []string{"wak_1", "wak_2"}, 5, 20) }, []string{"idx_messages_from", wakeOfAnswer}},
 		// Not the agent's whole inbox (idx_messages_to_updated): what it sent
 		// since, and its open tasks.
-		{"wakes since", func() { r.ListWakesSince(ctx, "a", nil, 5, 20) }, []string{"idx_messages_from_updated", "idx_messages_open", "idx_messages_inbox", "INTEGER PRIMARY KEY"}},
-		{"some wakes since", func() { r.ListWakesSince(ctx, "a", []string{"wak_1"}, 5, 20) }, []string{"idx_messages_from_updated", "idx_messages_open", "idx_messages_inbox", "INTEGER PRIMARY KEY"}},
-		{"wakes of several", func() { r.ListWakesOf(ctx, []domain.AgentName{"a", "b"}, 20) }, []string{"idx_messages_from", "INTEGER PRIMARY KEY"}},
+		{"wakes since", func() { r.ListWakesSince(ctx, "a", nil, 5, 20) }, []string{"idx_messages_from_updated", "idx_messages_open", "idx_messages_inbox", "INTEGER PRIMARY KEY", wakeOfAnswer}},
+		{"some wakes since", func() { r.ListWakesSince(ctx, "a", []string{"wak_1"}, 5, 20) }, []string{"idx_messages_from_updated", "idx_messages_open", "idx_messages_inbox", "INTEGER PRIMARY KEY", wakeOfAnswer}},
+		{"wakes of several", func() { r.ListWakesOf(ctx, []domain.AgentName{"a", "b"}, 20) }, []string{"idx_messages_from", "INTEGER PRIMARY KEY", wakeOfAnswer}},
 	}
 	// Some rows, so that each list has pairs and threads to look at.
 	t0 := time.Unix(1_800_000_000, 0)

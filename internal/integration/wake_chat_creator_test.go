@@ -79,11 +79,23 @@ func (x *chatHub) chat(t *testing.T, cl *client.Client, person string) *api.Exch
 
 func wakeTasks(ex *api.Exchange) (ids []string) {
 	for _, m := range ex.Messages {
-		if m.From == "bob-claude" && m.To == "bob-claude" {
+		if m.From == "bob-claude" && m.To == "bob-claude" && m.Automation != "" {
 			ids = append(ids, m.Automation)
 		}
 	}
 	return ids
+}
+
+// wakeAnswers: what the agent said to its wake tasks in the chat (its
+// replies, self-addressed with no automation of their own), by task.
+func wakeAnswers(ex *api.Exchange) map[string]string {
+	out := map[string]string{}
+	for _, m := range ex.Messages {
+		if m.From == "bob-claude" && m.To == "bob-claude" && m.Automation == "" && m.ReplyTo != "" {
+			out[m.ReplyTo] = m.Body
+		}
+	}
+	return out
 }
 
 // A wake a person set for an agent they do not own (through their
@@ -180,13 +192,21 @@ func TestWakeShowsInItsSettersChat(t *testing.T) {
 		}
 	}
 
-	bobs := wakeTasks(x.chat(t, x.bob, "bob"))
+	bobEx := x.chat(t, x.bob, "bob")
+	bobs := wakeTasks(bobEx)
 	if len(bobs) != 2 {
 		t.Fatalf("bob sees both wakes: %v", bobs)
+	}
+	// With what the agent answered each (not only the task).
+	if got := wakeAnswers(bobEx); len(got) != 2 {
+		t.Fatalf("bob sees the agent's answers to both wakes: %v", got)
 	}
 	ex = x.chat(t, x.carol, "carol")
 	if got := wakeTasks(ex); len(got) != 1 || got[0] != carolWake || len(ex.DeferredWakes) != 0 {
 		t.Fatalf("carol sees her wake only: %v %+v", got, ex.DeferredWakes)
+	}
+	if got := wakeAnswers(ex); len(got) != 1 {
+		t.Fatalf("carol sees the answer to her wake only: %v", got)
 	}
 	for _, m := range ex.Messages {
 		if m.Automation == own.Wake.ID {

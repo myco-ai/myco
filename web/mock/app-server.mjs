@@ -5107,6 +5107,15 @@ const server = http.createServer(async (req, res) => {
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };
         w.runs = [w.last_run, ...(w.runs || [])];
+        // The agent at work on it, as a hub sends it along: what it says
+        // to its own task (progress, then its reply) is self-addressed too.
+        const later = (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); };
+        later(400, () => Object.assign(msg, { status: "acked", updated_at: iso(0) }));
+        later(900, () => hub.threads[threadId]?.push(makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "progress", status: "done", reply_to: msg.id, body: `在看「${w.name}」要做的事。`, created_at: iso(0), updated_at: iso(0) })));
+        later(1800, () => {
+          hub.threads[threadId]?.push(makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "reply", status: "done", reply_to: msg.id, body: `「${w.name}」做完了：要跟进的两件事已记下。`, created_at: iso(0), updated_at: iso(0) }));
+          Object.assign(msg, { status: "done", updated_at: iso(0) });
+        });
       }
       return send(res, 200, { status: "applied", wake: w, run: w.last_run });
     }
