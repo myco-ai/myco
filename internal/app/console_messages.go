@@ -326,7 +326,7 @@ func (s *MessageService) Recent(ctx context.Context, agents []*domain.Agent, in 
 		}
 	}
 	if in.ByPair {
-		return s.recentPairs(ctx, f, in, limit)
+		return s.recentPairs(ctx, agents, f, in, limit)
 	}
 	threads, err := s.messages.ListRecentThreads(ctx, f)
 	if err != nil {
@@ -349,12 +349,14 @@ func (s *MessageService) Recent(ctx context.Context, agents []*domain.Agent, in 
 			items = append(items, threadItem(t, msgs))
 		}
 	}
-	for _, p := range pairs {
-		msgs, err := s.between(ctx, p.Other, p.Node, 0, 20)
-		if err != nil || len(msgs) == 0 {
-			continue
+	chats, err := s.pairChats(ctx, agents, pairs, 20)
+	if err != nil {
+		return nil, false, err
+	}
+	for i, p := range pairs {
+		if msgs := chats[i]; len(msgs) > 0 {
+			items = append(items, pairItem(p, msgs))
 		}
-		items = append(items, pairItem(p, msgs))
 	}
 	slices.SortStableFunc(items, func(a, b RecentItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 	if len(items) > limit {
@@ -365,7 +367,7 @@ func (s *MessageService) Recent(ctx context.Context, agents []*domain.Agent, in 
 
 // recentPairs is Recent with one row per pair of parties: the console (or
 // another node) as Other, the node as Node.
-func (s *MessageService) recentPairs(ctx context.Context, f domain.RecentFilter, in RecentInput, limit int) ([]RecentItem, bool, error) {
+func (s *MessageService) recentPairs(ctx context.Context, agents []*domain.Agent, f domain.RecentFilter, in RecentInput, limit int) ([]RecentItem, bool, error) {
 	f.AllPairs = true
 	f.Skip = append(f.Skip, AdminSender)
 	if in.Me != "" && (in.Side == "me" || in.Side == "others") {
@@ -375,14 +377,20 @@ func (s *MessageService) recentPairs(ctx context.Context, f domain.RecentFilter,
 	if err != nil {
 		return nil, false, err
 	}
-	var items []RecentItem
-	for _, p := range pairs {
+	for i, p := range pairs {
 		// A person (console) is always the Other side.
 		if IsConsoleSender(p.Node) && !IsConsoleSender(p.Other) {
-			p.Other, p.Node = p.Node, p.Other
+			pairs[i].Other, pairs[i].Node = p.Node, p.Other
 		}
-		msgs, err := s.between(ctx, p.Other, p.Node, 0, 20)
-		if err != nil || len(msgs) == 0 {
+	}
+	chats, err := s.pairChats(ctx, agents, pairs, 20)
+	if err != nil {
+		return nil, false, err
+	}
+	var items []RecentItem
+	for i, p := range pairs {
+		msgs := chats[i]
+		if len(msgs) == 0 {
 			continue
 		}
 		it := pairItem(p, msgs)
@@ -525,9 +533,18 @@ func (s *MessageService) Peers(ctx context.Context, sc Scope, agent domain.Agent
 	return out, nil
 }
 
+// WakeView is whose wakes a chat shows, and which: Agent "" for none,
+// Only nil for all of Agent's (its owner's chat), else just those ids (the
+// wakes the person set for it without owning it).
+type WakeView struct {
+	Agent domain.AgentName
+	Only  []string
+}
+
 // Between pages through the messages between nodes a and b (either
-// direction), newest first; before is unix ms (0 = now).
-func (s *MessageService) Between(ctx context.Context, sc Scope, a, b domain.AgentName, before int64, limit int) ([]*domain.Message, error) {
+// direction), newest first; before is unix ms (0 = now). wakes is whose
+// wakes the chat shows (WakeChats.Of).
+func (s *MessageService) Between(ctx context.Context, sc Scope, a, b domain.AgentName, wakes WakeView, before int64, limit int) ([]*domain.Message, error) {
 	if a == "" || b == "" {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "name both nodes (a and b)")
 	}
@@ -537,37 +554,91 @@ func (s *MessageService) Between(ctx context.Context, sc Scope, a, b domain.Agen
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	return s.between(ctx, a, b, before, limit)
+	ms, err := s.messages.ListBetween(ctx, a, b, before, limit)
+	if err != nil || wakes.Agent == "" {
+		return ms, err
+	}
+	ws, err := s.messages.ListWakes(ctx, wakes.Agent, wakes.Only, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return withWakes(ms, ws, limit), nil
 }
 
-// WakesOf is the agent whose wakes show in the chat between a and b, and
-// which of them: a wake is a task the agent sends itself, so it is in no
-// conversation with a person. One side must be a person's console, the
-// other an agent. Its owner's chat shows all its wakes (wakes nil); the
-// chat of a person who set some of them for it without owning it (through
-// a coordinator agent of theirs) shows those (WakeCreators). Anyone else's
-// chat with it shows none (agent "").
-func (s *MessageService) WakesOf(ctx context.Context, a, b domain.AgentName) (agent domain.AgentName, wakes []string) {
+// WakeChats answers WakesOf for one request: agents come from a list the
+// request already read (one at a time when it is not in it), and each
+// owner's name and each person's wakes set for an agent are read once, so
+// a listing of many chats, or one chat read twice (its messages, its
+// waiting wakes), does not read them again.
+type WakeChats struct {
+	s       *MessageService
+	agents  map[domain.AgentName]*domain.Agent
+	names   map[string]string
+	setters map[[2]string][]string
+}
+
+// WakeChats returns a resolver over agents (nil: read each as needed).
+func (s *MessageService) WakeChats(agents []*domain.Agent) *WakeChats {
+	w := &WakeChats{s: s, agents: make(map[domain.AgentName]*domain.Agent, len(agents)), names: map[string]string{}, setters: map[[2]string][]string{}}
+	for _, a := range agents {
+		w.agents[a.Name] = a
+	}
+	return w
+}
+
+// Of is whose wakes show in the chat between a and b, and which: a wake is
+// a task the agent sends itself, so it is in no conversation with a
+// person. One side must be a person's console, the other an agent. Its
+// owner's chat shows all its wakes (Only nil); the chat of a person who set
+// some of them for it without owning it (through a coordinator agent of
+// theirs) shows those (SetWakeCreators). Anyone else's chat with it shows
+// none (Agent "").
+func (w *WakeChats) Of(ctx context.Context, a, b domain.AgentName) WakeView {
 	if IsConsoleSender(b) {
 		a, b = b, a
 	}
+	s := w.s
 	if !IsConsoleSender(a) || IsConsoleSender(b) || s.memberName == nil {
-		return "", nil
+		return WakeView{}
 	}
-	ag, err := s.agents.Get(ctx, b)
-	if err != nil {
-		return "", nil
+	ag := w.agents[b]
+	if ag == nil {
+		var err error
+		if ag, err = s.agents.Get(ctx, b); err != nil {
+			return WakeView{}
+		}
+		w.agents[b] = ag
 	}
-	if ag.Owner != "" && ConsoleSender(s.memberName(ctx, ag.Owner)) == a {
-		return b, nil
+	if ag.Owner != "" {
+		name, ok := w.names[ag.Owner]
+		if !ok {
+			name = s.memberName(ctx, ag.Owner)
+			w.names[ag.Owner] = name
+		}
+		if ConsoleSender(name) == a {
+			return WakeView{Agent: b}
+		}
 	}
 	if s.wakeCreators == nil {
-		return "", nil
+		return WakeView{}
 	}
-	if ids := s.wakeCreators(ctx, ag, strings.TrimPrefix(string(a), ConsoleSenderPrefix)); len(ids) > 0 {
-		return b, ids
+	key := [2]string{string(b), string(a)}
+	ids, ok := w.setters[key]
+	if !ok {
+		ids = s.wakeCreators(ctx, ag, strings.TrimPrefix(string(a), ConsoleSenderPrefix))
+		w.setters[key] = ids
 	}
-	return "", nil
+	if len(ids) > 0 {
+		return WakeView{Agent: b, Only: ids}
+	}
+	return WakeView{}
+}
+
+// WakesOf is WakeChats(nil).Of for a single chat: the agent whose wakes
+// show in the chat between a and b, and which (nil: all).
+func (s *MessageService) WakesOf(ctx context.Context, a, b domain.AgentName) (agent domain.AgentName, wakes []string) {
+	v := s.WakeChats(nil).Of(ctx, a, b)
+	return v.Agent, v.Only
 }
 
 // SetWakeCreators tells the chats which of an agent's wakes a person set
@@ -576,20 +647,10 @@ func (s *MessageService) SetWakeCreators(f func(ctx context.Context, agent *doma
 	s.wakeCreators = f
 }
 
-// between is ListBetween with the agent's wakes merged in where the chat
-// shows them (WakesOf).
-func (s *MessageService) between(ctx context.Context, a, b domain.AgentName, before int64, limit int) ([]*domain.Message, error) {
-	ms, err := s.messages.ListBetween(ctx, a, b, before, limit)
-	if err != nil {
-		return nil, err
-	}
-	agent, only := s.WakesOf(ctx, a, b)
-	if agent == "" {
-		return ms, nil
-	}
-	wakes, err := s.messages.ListWakes(ctx, agent, only, before, limit)
-	if err != nil || len(wakes) == 0 {
-		return ms, err
+// withWakes merges an agent's wakes into a page of its chat, newest first.
+func withWakes(ms, wakes []*domain.Message, limit int) []*domain.Message {
+	if len(wakes) == 0 {
+		return ms
 	}
 	ms = append(ms, wakes...)
 	slices.SortStableFunc(ms, func(x, y *domain.Message) int {
@@ -601,12 +662,52 @@ func (s *MessageService) between(ctx context.Context, a, b domain.AgentName, bef
 	if len(ms) > limit {
 		ms = ms[:limit]
 	}
-	return ms, nil
+	return ms
+}
+
+// pairChats reads the newest limit messages of each pair, with the wakes
+// the chat shows (WakeChats): owners' chats have all their agents' wakes
+// read in one statement; a setter's chat (rare) reads its own.
+func (s *MessageService) pairChats(ctx context.Context, agents []*domain.Agent, pairs []domain.PairRef, limit int) ([][]*domain.Message, error) {
+	chats := s.WakeChats(agents)
+	views := make([]WakeView, len(pairs))
+	var owned []domain.AgentName
+	for i, p := range pairs {
+		views[i] = chats.Of(ctx, p.Other, p.Node)
+		if v := views[i]; v.Agent != "" && v.Only == nil && !slices.Contains(owned, v.Agent) {
+			owned = append(owned, v.Agent)
+		}
+	}
+	wakes, err := s.messages.ListWakesOf(ctx, owned, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([][]*domain.Message, len(pairs))
+	for i, p := range pairs {
+		ms, err := s.messages.ListBetween(ctx, p.Other, p.Node, 0, limit)
+		if err != nil {
+			continue
+		}
+		switch v := views[i]; {
+		case v.Agent == "":
+		case v.Only == nil:
+			// (its own copy: two chats can show the same agent's wakes)
+			ms = withWakes(ms, slices.Clone(wakes[v.Agent]), limit)
+		default:
+			ws, err := s.messages.ListWakes(ctx, v.Agent, v.Only, 0, limit)
+			if err != nil {
+				continue
+			}
+			ms = withWakes(ms, ws, limit)
+		}
+		out[i] = ms
+	}
+	return out, nil
 }
 
 // BetweenSince is Between's messages that changed after since (unix ms):
 // a view that has the rest only asks for what is new or updated.
-func (s *MessageService) BetweenSince(ctx context.Context, sc Scope, a, b domain.AgentName, since int64, limit int) ([]*domain.Message, error) {
+func (s *MessageService) BetweenSince(ctx context.Context, sc Scope, a, b domain.AgentName, wakes WakeView, since int64, limit int) ([]*domain.Message, error) {
 	if a == "" || b == "" {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "name both nodes (a and b)")
 	}
@@ -619,15 +720,14 @@ func (s *MessageService) BetweenSince(ctx context.Context, sc Scope, a, b domain
 		limit = 500
 	}
 	ms, err := s.messages.ListBetweenSince(ctx, a, b, since, limit)
-	agent, only := s.WakesOf(ctx, a, b)
-	if err != nil || agent == "" {
+	if err != nil || wakes.Agent == "" {
 		return ms, err
 	}
-	wakes, err := s.messages.ListWakesSince(ctx, agent, only, since, limit)
-	if err != nil || len(wakes) == 0 {
+	ws, err := s.messages.ListWakesSince(ctx, wakes.Agent, wakes.Only, since, limit)
+	if err != nil || len(ws) == 0 {
 		return ms, err
 	}
-	ms = append(ms, wakes...)
+	ms = append(ms, ws...)
 	slices.SortStableFunc(ms, func(x, y *domain.Message) int {
 		if c := x.UpdatedAt.Compare(y.UpdatedAt); c != 0 {
 			return c

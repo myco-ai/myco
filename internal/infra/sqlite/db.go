@@ -220,6 +220,7 @@ CREATE TABLE IF NOT EXISTS automations (
   last_skip_reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_automations_due ON automations(next_run_at) WHERE enabled = 1 AND next_run_at > 0;
+CREATE INDEX IF NOT EXISTS idx_automations_to ON automations(to_agent, from_agent);
 CREATE TABLE IF NOT EXISTS automation_runs (
   id            TEXT PRIMARY KEY,
   automation_id TEXT NOT NULL,
