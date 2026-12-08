@@ -107,6 +107,8 @@ func TestRecentListsReadIndexesInOrder(t *testing.T) {
 		},
 			[]string{"idx_messages_recent", "idx_messages_from", "idx_messages_to_recent"}},
 		{"between", func() { r.ListBetween(ctx, "a", "b", 5, 20) }, []string{"idx_messages_from", "INTEGER PRIMARY KEY"}},
+		{"wakes", func() { r.ListWakes(ctx, "a", 5, 20) }, []string{"idx_messages_from"}},
+		{"wakes since", func() { r.ListWakesSince(ctx, "a", 5, 20) }, []string{"idx_messages_from", "idx_messages_to_updated"}},
 	}
 	// Some rows, so that each list has pairs and threads to look at.
 	t0 := time.Unix(1_800_000_000, 0)

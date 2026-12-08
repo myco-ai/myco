@@ -103,6 +103,13 @@ type MessageRepository interface {
 	// ListBetweenSince returns the messages between a and b that changed
 	// after since (unix ms, updated_at), oldest change first.
 	ListBetweenSince(ctx context.Context, a, b AgentName, since int64, limit int) ([]*Message, error)
+	// ListWakes returns the wake tasks agent sent itself (self-addressed,
+	// from a wake automation), newest first; before pages back as in
+	// ListBetween.
+	ListWakes(ctx context.Context, agent AgentName, before int64, limit int) ([]*Message, error)
+	// ListWakesSince is ListWakes' messages that changed after since, oldest
+	// change first (as ListBetweenSince).
+	ListWakesSince(ctx context.Context, agent AgentName, since int64, limit int) ([]*Message, error)
 	// CreateMany stores several new messages atomically.
 	CreateMany(ctx context.Context, ms []*Message) error
 	// ListDue returns (without claiming) up to limit messages deliverable to

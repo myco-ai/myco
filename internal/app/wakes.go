@@ -750,6 +750,23 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	return r, s.autos.repo.AddRun(ctx, r, domain.MaxAutomationRuns)
 }
 
+// Deferred lists agent's one-off wakes put off because it was busy (they
+// retry every minute until it is free, at most MaxWakeBusyDelay). A
+// delivered one is turned off, so it leaves the list.
+func (s *WakeService) Deferred(ctx context.Context, agent domain.AgentName) ([]*domain.Automation, error) {
+	due, err := s.autos.repo.Due(ctx, s.autos.clock.Now().Add(2*time.Minute))
+	if err != nil {
+		return nil, err
+	}
+	var out []*domain.Automation
+	for _, w := range due {
+		if w.Kind == "wake" && w.To == agent && w.Once && w.Enabled && w.LastSkipReason == "busy" {
+			out = append(out, w)
+		}
+	}
+	return out, nil
+}
+
 func (s *WakeService) Name() string { return "wakes" }
 func (s *WakeService) Notices(ctx context.Context, e domain.Event) NoticeChange {
 	if n, ok := e.(domain.WakeNotice); ok && n.Owner != "" {

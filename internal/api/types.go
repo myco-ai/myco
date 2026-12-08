@@ -1393,6 +1393,19 @@ type Exchange struct {
 	// Since: as in MessageList. With it, Messages are the changes after it,
 	// oldest change first, and More means there are more changes.
 	Since int64 `json:"since,omitempty"`
+	// DeferredWakes: in a person's chat with an agent of theirs, its
+	// one-off wakes put off because it was busy, until they are delivered
+	// (hubs from v0.24.19; current state, in every answer, deltas too).
+	DeferredWakes []DeferredWake `json:"deferred_wakes,omitempty"`
+}
+
+// DeferredWake is a wake waiting for its agent to be free: due at Since,
+// delivered when the agent is free and at Until at the latest.
+type DeferredWake struct {
+	ID    string    `json:"id"`
+	Name  string    `json:"name"`
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
 }
 
 // RecentItem is one row of GET /v1/console/recent: a thread, or the

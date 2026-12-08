@@ -2412,6 +2412,7 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 		for _, m := range ms {
 			out.Messages = append(out.Messages, s.messageDTO(m))
 		}
+		out.DeferredWakes = s.deferredWakes(r, q.Get("a"), q.Get("b"))
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -2427,7 +2428,31 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 	for _, m := range ms {
 		out.Messages = append(out.Messages, s.messageDTO(m))
 	}
+	out.DeferredWakes = s.deferredWakes(r, q.Get("a"), q.Get("b"))
 	writeJSON(w, http.StatusOK, out)
+}
+
+// deferredWakes is what the chat between a and b says of the agent's wakes
+// waiting for it to be free: only in its owner's chat, as its wakes are
+// (MessageService.WakesOf). The state, not an event: one line per wake
+// while it waits, gone once it is delivered.
+func (s *Server) deferredWakes(r *http.Request, a, b string) []api.DeferredWake {
+	if s.wakes == nil {
+		return nil
+	}
+	agent := s.messages.WakesOf(r.Context(), domain.AgentName(a), domain.AgentName(b))
+	if agent == "" {
+		return nil
+	}
+	ws, err := s.wakes.Deferred(r.Context(), agent)
+	if err != nil {
+		return nil
+	}
+	var out []api.DeferredWake
+	for _, w := range ws {
+		out = append(out, api.DeferredWake{ID: w.ID, Name: w.Name, Since: w.StartsAt, Until: w.StartsAt.Add(app.MaxWakeBusyDelay)})
+	}
+	return out
 }
 
 // scopeOf is what the request may read from the console: the whole hub for
