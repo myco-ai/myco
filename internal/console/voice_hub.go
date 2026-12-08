@@ -65,6 +65,11 @@ type hubActions struct {
 	aside   bool
 	callID  string
 	thread  string
+	// team: the workspace's other agents, from the same overview read as
+	// profile; projects: the person's projects, read once per call.
+	team           []api.AgentStatus
+	projects       []api.Project
+	projectsLoaded bool
 }
 
 func (h *hubActions) Name() string {
@@ -120,6 +125,9 @@ func (h *hubActions) loadProfile(ctx context.Context) (*api.Agent, string) {
 	if err != nil {
 		return nil, ""
 	}
+	h.mu.Lock()
+	h.team = append([]api.AgentStatus(nil), ov.Agents...)
+	h.mu.Unlock()
 	for _, s := range ov.Agents {
 		if s.Agent.Name == h.agent {
 			a := s.Agent
@@ -132,6 +140,113 @@ func (h *hubActions) loadProfile(ctx context.Context) (*api.Agent, string) {
 	}
 	return nil, ""
 }
+
+// loadProjects reads the person's projects once per call: they rarely
+// change during a call, and Context runs before every answer.
+func (h *hubActions) loadProjects(ctx context.Context) {
+	h.mu.Lock()
+	done := h.projectsLoaded
+	h.mu.Unlock()
+	if done {
+		return
+	}
+	ps, err := h.c.ListProjects(ctx, false)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err == nil {
+		h.projects = ps
+		h.projectsLoaded = true
+	}
+}
+
+// Workspace lists are capped: the call needs names to route questions,
+// not the whole workspace on every turn.
+const (
+	voiceWorkspaceAgents = 12   // other agents listed
+	voiceWorkspaceProjs  = 12   // projects listed
+	voiceWorkspaceClip   = 80   // characters per one-line description
+	voiceWorkspaceMax    = 1800 // characters for the whole block
+)
+
+// workspace: the person's other agents and projects in myco, one line
+// each, so the call knows what exists and whom or where to look. Names,
+// state and a short description only: no tokens, owners or addresses.
+func (h *hubActions) workspace() string {
+	h.mu.Lock()
+	team := append([]api.AgentStatus(nil), h.team...)
+	projects := append([]api.Project(nil), h.projects...)
+	h.mu.Unlock()
+	L := func(zh, en string) string {
+		if h.en {
+			return en
+		}
+		return zh
+	}
+	states := map[string]string{"working": "在干活", "pending": "有活排队", "idle": "空闲", "offline": "离线"}
+	if h.en {
+		states = map[string]string{"working": "working", "pending": "work queued", "idle": "free", "offline": "offline"}
+	}
+	var b strings.Builder
+	var others []api.AgentStatus
+	for _, s := range team {
+		if s.Agent.Name == h.agent || s.Agent.Name == h.peer || s.Agent.Kind == "machine" {
+			continue
+		}
+		others = append(others, s)
+	}
+	if len(others) > 0 {
+		b.WriteString(L("\n这个人在 myco 里的其他 agent（只读名单；问到他们时用名字，不要说成是你做的）：\n",
+			"\nThe person's other agents in myco (for reference; name them, never claim their work):\n"))
+		for i, s := range others {
+			if i == voiceWorkspaceAgents {
+				fmt.Fprintf(&b, L("- 还有 %d 个\n", "- and %d more\n"), len(others)-i)
+				break
+			}
+			line := "- " + s.Agent.Name
+			if s.Agent.DisplayName != "" && s.Agent.DisplayName != s.Agent.Name {
+				line += L("（"+s.Agent.DisplayName+"）", " ("+s.Agent.DisplayName+")")
+			}
+			if w := states[s.State]; w != "" {
+				line += L("，"+w, ", "+w)
+			}
+			if d := oneLine(s.Agent.Description); d != "" {
+				line += L("：", ": ") + clipRunes(d, voiceWorkspaceClip)
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+	var open []api.Project
+	for _, p := range projects {
+		if !p.Archived {
+			open = append(open, p)
+		}
+	}
+	if len(open) > 0 {
+		b.WriteString(L("\n这个人的项目（细节用 project_info / project_document 查）：\n",
+			"\nThe person's projects (look up details with project_info / project_document):\n"))
+		for i, p := range open {
+			if i == voiceWorkspaceProjs {
+				fmt.Fprintf(&b, L("- 还有 %d 个\n", "- and %d more\n"), len(open)-i)
+				break
+			}
+			line := "- " + p.Name
+			if p.Title != "" && p.Title != p.Name {
+				line += L("（"+p.Title+"）", " ("+p.Title+")")
+			}
+			d := oneLine(p.Goal)
+			if d == "" {
+				d = oneLine(p.Brief)
+			}
+			if d != "" {
+				line += L("：", ": ") + clipRunes(d, voiceWorkspaceClip)
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+	return clipRunes(b.String(), voiceWorkspaceMax)
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 var kindWords = map[string]string{"task": "任务", "reply": "回复", "progress": "进展", "steer": "补充", "event": "通知", "note": "留言"}
 
@@ -146,6 +261,7 @@ func (h *hubActions) Context(ctx context.Context) (string, error) {
 		return zh
 	}
 	p, state := h.loadProfile(ctx)
+	h.loadProjects(ctx)
 	health, healthErr := h.c.Health(ctx)
 	h.mu.Lock()
 	h.aside = p != nil && p.Runtime != nil && state != "offline" && slices.Contains(p.Runtime.Features, "aside") && healthErr == nil && health != nil && health.Aside
@@ -198,7 +314,7 @@ func (h *hubActions) Context(ctx context.Context) (string, error) {
 	sort.SliceStable(ms, func(i, j int) bool { return ms[i].CreatedAt.Before(ms[j].CreatedAt) })
 	if len(ms) == 0 {
 		b.WriteString(L("\n你们还没有说过话。\n", "\nYou have not talked yet.\n"))
-		return b.String(), nil
+		return b.String() + h.workspace(), nil
 	}
 	b.WriteString(L("\n对话里最近的消息（旧的在前；「你」是你自己，「对方」是正在和你通话的这个人）：\n",
 		"\nThe latest messages in your chat (oldest first; \"You\" is you, \"They\" is the person on the call):\n"))
@@ -241,7 +357,7 @@ func (h *hubActions) Context(ctx context.Context) (string, error) {
 	h.mu.Lock()
 	h.thread = thread
 	h.mu.Unlock()
-	return clipRunes(b.String(), voiceContextMax), nil
+	return clipRunes(b.String(), voiceContextMax) + h.workspace(), nil
 }
 
 // Voice context is kept small: every turn sends it to the model, and a long
