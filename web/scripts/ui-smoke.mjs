@@ -7124,6 +7124,11 @@ async function runMatrix(browser, size, scheme) {
         await card.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
         if (!(await task.evaluate((el) => el.classList.contains('is-system')))) throw Error('a wake delivery should be a system card');
         for (const t of ['Scheduled by itself', 'myco wake pause']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown before it is opened: ${t}`);
+        // Its last check is plain information: grey, and the card is not framed in red like a failure.
+        await card.getByTestId('wake-task-check').filter({ hasText: '上次检查：exit 0' }).waitFor();
+        const frame = await task.locator('.conv-bubble').first().evaluate((el) => getComputedStyle(el).boxShadow);
+        const calm = await page.locator('.conv-detail .conv-msg.is-me.is-system .conv-bubble').evaluateAll((els) => els.filter((el) => !el.querySelector('.wfn-failed, .wfn.is-failed')).map((el) => getComputedStyle(el).boxShadow));
+        if (calm.length && frame !== calm[0]) throw Error(`a wake card with a last check must not be framed like a failure: ${frame} vs ${calm[0]}`);
         // What the agent did with it and answered shows under it, as for
         // any task (not the card alone).
         await page.locator('.conv-detail').getByText('在看「工作日回顾」要做的事。').waitFor({ timeout: 15_000 });

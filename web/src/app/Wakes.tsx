@@ -335,7 +335,7 @@ export function WakeTaskCard({ task, onOpen, children }: { task: WakeTask; onOpe
       <button type="button" className="wfn-open" onClick={onOpen} data-testid="wake-task-open">{L("管理", "Manage")}<ChevronRight /></button>
     </div>
     <div className="wfn-prompt">{children}</div>
-    {task.lastCheck && <div className="wfn-failed">{L(E`上次检查：${task.lastCheck}`, E`Last check: ${task.lastCheck}`)}</div>}
+    {task.lastCheck && <div className="waket-check" data-testid="wake-task-check">{L(E`上次检查：${task.lastCheck}`, E`Last check: ${task.lastCheck}`)}</div>}
     <button type="button" className="wfn-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="wake-task-more">
       <ChevronDown className="wfn-chev" /><span>{L("给 agent 的说明", "Instructions for the agent")}</span>
     </button>
