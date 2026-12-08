@@ -1200,6 +1200,9 @@ type SpawnResult struct {
 	// in Reply, which hubs older than it pass on).
 	Concurrency *MachineConcurrency `json:"concurrency,omitempty"`
 	Dirs        *MachineDirsChange  `json:"dirs,omitempty"`
+	// Files answers a request with CLI FilesCLI or FileReadCLI. Hubs older
+	// than it drop the field: the App then says to upgrade the workspace.
+	Files *MachineFiles `json:"files,omitempty"`
 }
 
 // MachineDirsRequest only adds existing folders. Removing or replacing the
@@ -1218,6 +1221,55 @@ type MachineDirsChange struct {
 }
 
 const DirsCLI = "dirs"
+
+// FilesCLI, as a spawn request's CLI, lists the folder in Dir on the
+// machine; FileReadCLI reads the file in Dir. Read-only, for the machine's
+// owner (the hub checks, the machine checks the owner it accepted), and
+// only inside the folders the machine lets sessions start in (spawn.dirs,
+// else its home), never in a credentials directory: whatever the hub may
+// start a session in, it may look at, and nothing more. Machines older
+// than it refuse it as an unknown CLI.
+const (
+	FilesCLI    = "files"
+	FileReadCLI = "file-read"
+)
+
+// MaxFileEntries and MaxFileRead bound one answer: it travels in a message.
+const (
+	MaxFileEntries = 500
+	MaxFileRead    = 100 << 10
+)
+
+// MachineFiles is a folder's entries (FilesCLI) or a file (FileReadCLI).
+// Path is where, as the machine resolved it, with ~ for its home; Roots
+// are the folders it may be looked in (the same form).
+type MachineFiles struct {
+	Path    string              `json:"path"`
+	Roots   []string            `json:"roots"`
+	Entries []MachineFileEntry  `json:"entries,omitempty"`
+	More    bool                `json:"more,omitempty"`
+	File    *MachineFileContent `json:"file,omitempty"`
+}
+
+// MachineFileEntry is one entry of a folder. Dir follows a symbolic link
+// (Link) to what it points to.
+type MachineFileEntry struct {
+	Name     string    `json:"name"`
+	Dir      bool      `json:"dir,omitempty"`
+	Link     bool      `json:"link,omitempty"`
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+}
+
+// MachineFileContent is a file read: its text up to MaxFileRead bytes
+// (Truncated beyond), or Binary with no text.
+type MachineFileContent struct {
+	Size      int64     `json:"size"`
+	Modified  time.Time `json:"modified"`
+	Text      string    `json:"text,omitempty"`
+	Truncated bool      `json:"truncated,omitempty"`
+	Binary    bool      `json:"binary,omitempty"`
+}
 
 // ConcurrencyCLI, as a spawn request's CLI, asks the machine node how many
 // agent CLIs its runner runs at once, or sets it (MaxConcurrent). Only the

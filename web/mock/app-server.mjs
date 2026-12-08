@@ -664,6 +664,24 @@ const machineInfoOf = (m) => m.id === "m_vps" ? vpsInfo : {
   ],
   sessions: [],
 };
+// A computer's files, as …/machines/{mid}/files shows them (every computer
+// shows the same small tree).
+const mockFiles = {
+  "~": { dir: true },
+  "~/.ssh": { dir: true, ago: 90 * 86400 },
+  "~/.zshrc": { text: "export PATH=\"$HOME/.local/bin:$PATH\"\nalias gs='git status'\n", ago: 20 * 86400 },
+  "~/code": { dir: true, ago: 600 },
+  "~/code/demo-team": { dir: true, ago: 600 },
+  "~/code/demo-team/README.md": { text: "# demo-team\n\n订单服务和它的网页。\n\n- `api/`：Go 写的接口\n- `web/`：React 页面\n\n```bash\nmake test\n```\n", ago: 3 * 3600 },
+  "~/code/demo-team/api": { dir: true, ago: 1200 },
+  "~/code/demo-team/api/main.go": { text: "package main\n\nimport \"log\"\n\nfunc main() {\n\tlog.Println(\"orders api listening on :8080\")\n}\n", ago: 1200 },
+  "~/code/demo-team/web": { dir: true, ago: 5 * 3600 },
+  "~/code/demo-team/logo.png": { binary: true, size: 48213, ago: 30 * 86400 },
+  "~/code/demo-team/current": { dir: true, link: true, ago: 86400 },
+  "~/Documents": { dir: true, ago: 2 * 86400 },
+  "~/Documents/notes.txt": { text: "周五前把发布说明发出去。\n", ago: 2 * 86400 },
+  "~/myco": { dir: true, ago: 4 * 86400 },
+};
 // Folders allowed from the App (POST …/machines/{mid}/dirs), by machine.
 const machineDirs = new Map();
 
@@ -5441,6 +5459,32 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, parts[4] === "m_studio" ? { ...studioConcurrency(), limit: n, source: "setting" } : { limit: n, in_use: 0, waiting: 0, source: "setting", ceiling: 64 });
       }
       return send(res, 200, parts[4] === "m_studio" ? studioConcurrency() : { limit: 10, in_use: 0, waiting: 0, source: "default", ceiling: 64 });
+    }
+    // /app/hubs/{id}/machines/{mid}/files?path=&read=1 — a computer's files
+    // (owner only, read-only, inside its allowed folders); Bench Linux's myco
+    // is too old to show them.
+    if (parts.length === 6 && parts[3] === "machines" && parts[5] === "files" && method === "GET") {
+      const machine = (hub.machines || []).find((m) => m.id === parts[4]);
+      if (!machine) return fail(res, 404, "not_found", "没有这台机器");
+      if (!machine.online) return fail(res, 409, "invalid_state", "the machine did not answer in time");
+      if (machine.id === "m_bench" || versionBelow(machine.myco_version, "0.20.14")) return fail(res, 409, "too_old", "that computer's myco is too old to show its files", "run myco upgrade on it");
+      const q = new URL(req.url, "http://x").searchParams;
+      const roots = machineDirs.get(machine.id) || machineInfoOf(machine).dirs;
+      const path = (q.get("path") || roots[0]).replace(/\/+$/, "") || "~";
+      const read = q.get("read") === "1";
+      await sleep(250);
+      if (/(^|\/)\.(ssh|aws|gnupg)(\/|$)/.test(path)) return fail(res, 400, "invalid_argument", `${path} is in a credentials directory, which is never shown`);
+      if (!roots.some((r) => r === "~" || path === r || path.startsWith(r + "/"))) return fail(res, 400, "invalid_argument", `${path} is outside the folders this computer allows (${roots.join(", ")})`);
+      const node = mockFiles[path];
+      if (read) {
+        if (typeof node !== "object" || node.dir) return fail(res, 400, "invalid_argument", `${path} does not exist on this computer`);
+        return send(res, 200, { path, roots, file: { size: node.size ?? (node.text || "").length, modified: iso(node.ago || 3600), ...(node.binary ? { binary: true } : { text: node.text }) } });
+      }
+      const entries = Object.entries(mockFiles).filter(([k]) => k !== path && k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/"))
+        .map(([k, v]) => ({ name: k.slice(path.length + 1), dir: !!v.dir, size: v.dir ? 0 : v.size ?? (v.text || "").length, modified: iso(v.ago || 3600), ...(v.link ? { link: true } : {}) }))
+        .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      if (!mockFiles[path]?.dir && !entries.length) return fail(res, 400, "invalid_argument", `${path} does not exist on this computer`);
+      return send(res, 200, { path, roots, entries });
     }
     if (parts.length === 6 && parts[3] === "machines" && parts[5] === "info" && method === "GET") {
       if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");

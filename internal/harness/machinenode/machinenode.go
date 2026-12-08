@@ -246,6 +246,9 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 	if strings.TrimSpace(sr.CLI) == api.DirsCLI {
 		return n.allowDirs(ctx, req, sr.DirsAdd)
 	}
+	if c := strings.TrimSpace(sr.CLI); c == api.FilesCLI || c == api.FileReadCLI {
+		return n.files(ctx, req, sr, c == api.FileReadCLI)
+	}
 	if strings.TrimSpace(sr.CLI) == api.InfoCLI {
 		info := n.info(ctx)
 		// Also as text in Reply: hubs older than Info re-encode the result

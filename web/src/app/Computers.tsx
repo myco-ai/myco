@@ -20,6 +20,7 @@ import { ConcurrencyLimit, ownsMachine } from "@/app/Concurrency";
 import { MachineDirs } from "@/app/MachineDirs";
 import { awaitsOwnerConfirmation } from "@/lib/machine-dirs";
 import { ComputerCheck } from "@/app/ComputerCheck";
+import { ComputerFiles } from "@/app/ComputerFiles";
 import { MachineUpgrade, UpgradeAll, useLatestRelease } from "@/app/MycoUpgrade";
 import { agentQuotaHint, quotaLiveWindows } from "@/app/quota";
 import { Avatar, AvatarStack, isWorkspace, stateWords } from "@/app/persona";
@@ -31,7 +32,7 @@ import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 type Projects = { hubId: string; p: Project }[];
-type PcTab = "work" | "term" | "health" | "access" | "ais" | "check";
+type PcTab = "work" | "term" | "files" | "health" | "access" | "ais" | "check";
 
 /** The tightest quota among the agents on a computer: out of quota first,
  *  then the most used; named in its title. */
@@ -185,6 +186,8 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
     const tabs: { key: PcTab; label: string; n?: number }[] = [
       { key: "work", label: "Agent", n: agents.length },
       { key: "term", label: L("终端", "Terminal"), n: terminals.length > 1 ? terminals.length : undefined },
+      // Its files: only its owner may look (the hub and the computer check too).
+      ...(ownsMachine(hub, m, isHere(m)) ? [{ key: "files" as const, label: L("文件", "Files") }] : []),
       ...(m.machine_health ? [{ key: "health" as const, label: L("机器健康", "Health"), n: healthState(m) === "alert" ? (m.machine_health.processes || []).filter((p) => p.suspicious).length : undefined }] : []),
       { key: "access", label: L("权限", "Access") },
       { key: "ais", label: L("AI 和工具", "AIs and tools") },
@@ -250,6 +253,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
           <ComputerTerminal hub={hub} terminals={terminals} pick={termPick} onPick={setTermPick} rows={rows} projects={projects} now={now} me={meOn(hub.id)}
             canOpen={!!m.can_spawn} onAdd={() => onAddTerminal(m)} onSettings={onSettings} onRefresh={onChanged} onAccess={() => setTab("access")} />
         )}
+        {tab === "files" && <ComputerFiles hubId={hub.id} machine={m} />}
         {tab === "health" && <MachineHealthPanel hubId={hub.id} machine={m} onChanged={onChanged} />}
         {tab === "access" && (<>
           <section className="app-setting-card app-setting-lines pcd-who" data-testid="pc-who">

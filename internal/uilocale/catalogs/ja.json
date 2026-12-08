@@ -4031,5 +4031,22 @@
   "Use a connected computer": "接続済みのコンピューターを使う",
   "Running it is that computer's consent: agents can run commands as you on that computer.": "実行することがそのコンピューターの同意になります。agent はあなたとしてそのコンピューターでコマンドを実行できます。",
   "The project's {0} agents can run commands on it, and so can those who join later.": "プロジェクトの {0} 個の agent がここでコマンドを実行でき、後から加わる agent も同様です。",
-  "The project's {0} agent can run commands on it, and so can those who join later.": "プロジェクトの {0} 個の agent がここでコマンドを実行でき、後から加わる agent も同様です。"
+  "The project's {0} agent can run commands on it, and so can those who join later.": "プロジェクトの {0} 個の agent がここでコマンドを実行でき、後から加わる agent も同様です。",
+  "A large file: only its first 100 KB is shown.": "大きなファイルのため、先頭の 100 KB だけを表示しています。",
+  "Asking the computer…": "コンピューターに問い合わせ中…",
+  "Back to folder": "フォルダに戻る",
+  "changed {0}": "{0}に変更",
+  "Hide hidden items": "隠し項目を表示しない",
+  "Location": "場所",
+  "Only the first 500 are listed.": "最初の 500 件だけを表示しています。",
+  "Only this computer's owner can look at its files.": "このコンピューターのファイルを見られるのは所有者だけです。",
+  "Read-only, and only you can see it. Only the folders this computer allows sessions in are shown, never credentials directories (~/.ssh and the like).": "読み取り専用で、見られるのはあなただけです。このコンピューターがセッションを許可しているフォルダだけを表示し、認証情報のディレクトリ（~/.ssh など）は表示しません。",
+  "Show {0} hidden": "隠し項目 {0} 件を表示",
+  "The myco on this computer can't show its files yet.": "このコンピューターの myco はまだファイルを表示できません。",
+  "This computer is away: its files can't be shown now.": "このコンピューターはオフラインのため、今はファイルを表示できません。",
+  "This folder is empty.": "このフォルダは空です。",
+  "This is not a text file, so its contents aren't shown here.": "テキストファイルではないため、内容はここに表示しません。",
+  "This workspace can't show a computer's files yet.": "このワークスペースはまだコンピューターのファイルを表示できません。",
+  "Upgrade its myco first (the upgrade at the top of this page).": "先にその myco をアップグレードしてください（このページ上部のアップグレード）。",
+  "Upgrade the workspace, then try again.": "ワークスペースをアップグレードしてから、もう一度お試しください。"
 }

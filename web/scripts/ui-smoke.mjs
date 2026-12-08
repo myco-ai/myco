@@ -305,6 +305,7 @@ function watchPage(page, size, scheme) {
     // On purpose: Bench Linux's myco is too old to say how many agents it
     // runs at once (单聊 · 等待电脑名额: the App says to upgrade it).
     if (msg.text().includes("409") && where.includes("/machines/m_bench/concurrency")) return;
+    if (msg.text().includes("409") && where.includes("/machines/m_bench/files")) return;
     // On purpose: 这台电脑 · 一键修复 turns off starting sessions here; a
     // draft opened before the App hears of it asks what this computer has
     // and is told it cannot say (409), and the dialog says how to fix it.
@@ -10847,6 +10848,46 @@ async function runMatrix(browser, size, scheme) {
     // A computer's check-up over SSH: VPS 东京's runner goes through a proxy
     // that no longer gets through; restarting says so; a computer the App
     // did not connect asks which SSH host it is.
+    // 文件: a computer's files, read-only, for its owner: folders open,
+    // text shows (Markdown rendered), a non-text file says so, dotfiles
+    // wait behind a link; a computer with an old myco says to upgrade it.
+    await step("电脑 · 文件", async () => {
+      await go(page, "电脑", narrow);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+      await pcTab(page, "文件");
+      const files = page.locator("[data-testid=pc-files]");
+      const list = files.locator("[data-testid=pc-files-list]");
+      await list.locator(".pcf-row", { hasText: "code" }).waitFor({ timeout: 10_000 });
+      if (await list.locator(".pcf-row", { hasText: ".zshrc" }).count()) throw new Error("隐藏文件默认不该列出来");
+      await clickVisible(page, files.getByRole("button", { name: "显示 2 个隐藏项" }));
+      await list.locator(".pcf-row", { hasText: ".zshrc" }).waitFor({ timeout: 5_000 });
+      await clickVisible(page, files.getByRole("button", { name: "不显示隐藏项" }));
+      await clickVisible(page, list.locator(".pcf-row", { hasText: /^code/ }));
+      await clickVisible(page, list.locator(".pcf-row", { hasText: "demo-team" }));
+      await list.locator(".pcf-row", { hasText: "README.md" }).waitFor({ timeout: 10_000 });
+      const crumbs = compactText(await files.locator("[data-testid=pc-files-crumbs]").innerText());
+      if (!crumbs.includes("code") || !crumbs.includes("demo-team")) throw new Error(`位置应是 ~ › code › demo-team，实际是「${crumbs}」`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-files");
+      await clickVisible(page, list.locator(".pcf-row", { hasText: "README.md" }));
+      const file = files.locator("[data-testid=pc-file]");
+      await file.locator(".pcf-md h1", { hasText: "demo-team" }).waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-file");
+      await clickVisible(page, file.getByRole("button", { name: "返回文件夹" }));
+      await clickVisible(page, list.locator(".pcf-row", { hasText: "logo.png" }));
+      await file.getByText("这不是文本文件").waitFor({ timeout: 10_000 });
+      // The root crumb goes back to the top.
+      await clickVisible(page, files.locator("[data-testid=pc-files-crumbs] button").first());
+      await list.locator(".pcf-row", { hasText: "Documents" }).waitFor({ timeout: 10_000 });
+      // An older myco there: upgrade it first.
+      await navBackClick(page);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Bench Linux" }));
+      await pcTab(page, "文件");
+      await files.getByText("这台电脑上的 myco 还看不了文件").waitFor({ timeout: 10_000 });
+      await navBackClick(page);
+    });
+
     await step("电脑 · 检查", async () => {
       await go(page, "电脑", narrow);
       await clickVisible(page, page.locator(".pc-card", { hasText: "VPS 东京" }));

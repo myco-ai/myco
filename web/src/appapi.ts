@@ -272,6 +272,34 @@ export interface MachineInfo {
   /** its home directory (what "~" stands for there) */
   home?: string;
 }
+/** What a computer shows of its files (owner only, read-only): a folder's
+ *  entries or a file's text, inside the folders sessions may start in. */
+export interface MachineFiles {
+  /** as resolved there, "~" for its home */
+  path: string;
+  /** the folders it shows, as written there */
+  roots: string[];
+  entries?: MachineFileEntry[];
+  /** more than 500 entries: the rest left out */
+  more?: boolean;
+  file?: MachineFileContent;
+}
+export interface MachineFileEntry {
+  name: string;
+  dir?: boolean;
+  link?: boolean;
+  size: number;
+  modified: string;
+}
+export interface MachineFileContent {
+  size: number;
+  modified: string;
+  /** up to 100 KB of it */
+  text?: string;
+  truncated?: boolean;
+  /** not text: no contents */
+  binary?: boolean;
+}
 export interface MachineAI {
   cli: string;
   name: string;
@@ -1099,6 +1127,10 @@ export const appApi = {
     request<SpawnResult>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/spawn`, input),
   machineInfo: (hubId: string, machineId: string) =>
     request<MachineInfo>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/info`),
+  /** A folder of a computer (path "": its first allowed folder), or a
+   *  file's text with read; only its owner may look. */
+  machineFiles: (hubId: string, machineId: string, path: string, read = false) =>
+    request<MachineFiles>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/files?path=${enc(path)}${read ? "&read=1" : ""}`, undefined, undefined, 50_000),
   renameMachine: (hubId: string, machineId: string, name: string) =>
     request<Machine>("PATCH", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}`, { name }),
   /** Removes a machine and every node on it. dryRun lists them first. */

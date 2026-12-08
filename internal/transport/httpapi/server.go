@@ -1944,6 +1944,17 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if c := strings.TrimSpace(in.CLI); c == api.FilesCLI || c == api.FileReadCLI {
+		// Looking at its files: where, nothing else; its owner's call only.
+		in = api.SpawnRequest{CLI: c, Dir: strings.TrimSpace(in.Dir)}
+		if len(in.Dir) > 4096 {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "the path is too long"))
+			return
+		}
+		if !s.isMachineOwner(w, r, r.PathValue("id"), "look at its files") {
+			return
+		}
+	}
 	if strings.TrimSpace(in.CLI) == api.StopProcessCLI {
 		if in.ProcessRef == "" || len(in.ProcessRef) > 128 {
 			writeError(w, domain.Errf(domain.CodeInvalidArgument, "a current process reference is required"))
@@ -2038,6 +2049,14 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, res)
 	case in.CLI == api.InfoCLI:
 		// Only looking: nothing to record.
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.FilesCLI:
+		// Only looking at a folder: nothing to record.
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.FileReadCLI:
+		if res.Files != nil {
+			s.record(r, "machine.file.read", r.PathValue("id"), res.Files.Path)
+		}
 		writeJSON(w, http.StatusOK, res)
 	case in.CLI == api.ConcurrencyCLI:
 		if in.MaxConcurrent != 0 && res.Concurrency != nil {

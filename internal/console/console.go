@@ -1051,6 +1051,39 @@ func (b *Backend) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, res.Info)
 	}))
+	// A computer's files, read-only (its owner; the hub and the computer
+	// check): ?path= a folder to list, or with read=1 a file to read.
+	m.HandleFunc("GET /app/hubs/{id}/machines/{mid}/files", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		cli := api.FilesCLI
+		if r.URL.Query().Get("read") == "1" {
+			cli = api.FileReadCLI
+		}
+		res, err := c.SpawnOnMachine(r.Context(), r.PathValue("mid"), api.SpawnRequest{CLI: cli, Dir: r.URL.Query().Get("path")}, 40*time.Second)
+		if err != nil {
+			if e, ok := client.AsError(err); ok && strings.Contains(e.Message, "cannot spawn \""+cli+"\"") {
+				writeErr(w, &client.Error{Status: http.StatusConflict, Code: "too_old",
+					Message: "that computer's myco is too old to show its files", Suggestion: "run myco upgrade on it"})
+				return
+			}
+			writeErr(w, err)
+			return
+		}
+		switch {
+		case res.Denied && strings.Contains(res.Error, "cannot spawn \""+cli+"\""):
+			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "too_old",
+				Message: "that computer's myco is too old to show its files", Suggestion: "run myco upgrade on it"})
+		case res.Denied:
+			writeErr(w, &client.Error{Status: http.StatusForbidden, Code: "permission_denied", Message: res.Error})
+		case res.Error != "":
+			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: res.Error})
+		case res.Files == nil:
+			// A hub older than it drops the answer.
+			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "hub_too_old",
+				Message: "the workspace is too old to show a computer's files", Suggestion: "upgrade the workspace"})
+		default:
+			writeJSON(w, http.StatusOK, res.Files)
+		}
+	}))
 	// How many agent CLIs a computer runs at once: asked of its machine
 	// node; changing it is its owner's call (the hub checks).
 	m.HandleFunc("GET /app/hubs/{id}/machines/{mid}/concurrency", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {

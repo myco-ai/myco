@@ -4031,5 +4031,22 @@
   "Use a connected computer": "연결된 컴퓨터 사용",
   "Running it is that computer's consent: agents can run commands as you on that computer.": "실행하는 것이 그 컴퓨터의 동의입니다. agent가 내 계정으로 그 컴퓨터에서 명령을 실행할 수 있습니다.",
   "The project's {0} agents can run commands on it, and so can those who join later.": "프로젝트의 agent {0}개가 이 컴퓨터에서 명령을 실행할 수 있고, 나중에 합류하는 agent도 마찬가지입니다.",
-  "The project's {0} agent can run commands on it, and so can those who join later.": "프로젝트의 agent {0}개가 이 컴퓨터에서 명령을 실행할 수 있고, 나중에 합류하는 agent도 마찬가지입니다."
+  "The project's {0} agent can run commands on it, and so can those who join later.": "프로젝트의 agent {0}개가 이 컴퓨터에서 명령을 실행할 수 있고, 나중에 합류하는 agent도 마찬가지입니다.",
+  "A large file: only its first 100 KB is shown.": "큰 파일이라 앞부분 100 KB만 표시합니다.",
+  "Asking the computer…": "컴퓨터에 묻는 중…",
+  "Back to folder": "폴더로 돌아가기",
+  "changed {0}": "{0} 변경됨",
+  "Hide hidden items": "숨김 항목 숨기기",
+  "Location": "위치",
+  "Only the first 500 are listed.": "처음 500개만 표시합니다.",
+  "Only this computer's owner can look at its files.": "이 컴퓨터의 파일은 소유자만 볼 수 있습니다.",
+  "Read-only, and only you can see it. Only the folders this computer allows sessions in are shown, never credentials directories (~/.ssh and the like).": "읽기 전용이며 나만 볼 수 있습니다. 이 컴퓨터가 세션을 허용한 폴더만 표시하고, 자격 증명 디렉터리(~/.ssh 등)는 표시하지 않습니다.",
+  "Show {0} hidden": "숨김 항목 {0}개 표시",
+  "The myco on this computer can't show its files yet.": "이 컴퓨터의 myco는 아직 파일을 보여 줄 수 없습니다.",
+  "This computer is away: its files can't be shown now.": "이 컴퓨터가 오프라인이라 지금은 파일을 볼 수 없습니다.",
+  "This folder is empty.": "이 폴더는 비어 있습니다.",
+  "This is not a text file, so its contents aren't shown here.": "텍스트 파일이 아니어서 내용을 여기에 표시하지 않습니다.",
+  "This workspace can't show a computer's files yet.": "이 워크스페이스는 아직 컴퓨터의 파일을 보여 줄 수 없습니다.",
+  "Upgrade its myco first (the upgrade at the top of this page).": "먼저 그 컴퓨터의 myco를 업그레이드하세요(이 페이지 상단의 업그레이드).",
+  "Upgrade the workspace, then try again.": "워크스페이스를 업그레이드한 뒤 다시 시도하세요."
 }

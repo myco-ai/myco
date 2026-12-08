@@ -765,7 +765,7 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if e, _ := client.AsError(err); !strings.Contains(e.Message, "admin token required") {
 		t.Fatalf("agent was not rejected by console authentication: %v", err)
 	}
-	for _, operation := range []string{api.DirsCLI, " dirs ", api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, app.ForkOperationCLI, app.RetireOperationCLI} {
+	for _, operation := range []string{api.DirsCLI, " dirs ", api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, api.FilesCLI, api.FileReadCLI, app.ForkOperationCLI, app.RetireOperationCLI} {
 		_, err = h.client(opsPair.Token).HandOver(c, "box-rev", api.HandoverRequest{Machine: "box", CLI: operation, Dir: extra}, 20*time.Second, false)
 		wantDirsError("handover forwards "+operation, err, 400, "invalid_argument")
 	}
@@ -785,6 +785,19 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: "pi", Dir: extra, Name: "allowed-folder"}, 20*time.Second); err != nil || res.Workdir != extra {
 		t.Fatalf("new policy not live: %v %+v", err, res)
 	}
+	// Its files: the owner looks, inside the folders it allows; another
+	// administrator cannot.
+	if err := os.WriteFile(filepath.Join(extra, "notes.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FilesCLI, Dir: extra}, 20*time.Second); err != nil || res.Files == nil || len(res.Files.Entries) == 0 {
+		t.Fatalf("owner lists files: %v %+v", err, res)
+	}
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FileReadCLI, Dir: filepath.Join(extra, "notes.txt")}, 20*time.Second); err != nil || res.Files == nil || res.Files.File == nil || res.Files.File.Text != "hello" {
+		t.Fatalf("owner reads a file: %v %+v", err, res)
+	}
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FileReadCLI, Dir: filepath.Join(extra, "notes.txt")}, 20*time.Second)
+	wantDirsError("non-owner admin reads a file", err, 403, "permission_denied")
 	// Once the computer is ops's, ops changes it from the App (its console
 	// asks the machine node through the hub), and the hub's owner no longer.
 	if opsPair.Member == nil {

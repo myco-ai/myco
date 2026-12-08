@@ -66,6 +66,12 @@ One row per agent on this computer: what it is doing, which folder, which projec
 
 Type commands on this computer right here; see [Terminals](#help/terminals). When it starts in more than one folder, switch between them at the top; beside it is who can use it (**Who can use it** to change that) and **+** to open another. When it is not open to agents yet, a card explains what to do, with a button.
 
+### Files
+
+Browse the computer's files, read-only; only its owner sees this tab. It starts in the folders it allows sessions in (its home when none are set): click a folder to go in, a text file to read it. Markdown is laid out, a large file shows its first 100 KB, and a file that is not text (an image, say) shows only its size. Each part of the path at the top goes back there; beside it are Copy and Refresh. Hidden items (names starting with `.`) are listed only after a click below the list; credentials directories (`~/.ssh`, `~/.aws` and the like) are never shown.
+
+What you see travels through the workspace, as terminal output does, and the workspace records which files you read. When the computer is away, or its myco or the workspace's is too old, the tab says so and which one to upgrade.
+
 ### Access
 
 At the top, **Who can run commands on this computer**: one row per terminal on it (its starting folder and who can use it: only you, a project's agents, or any agent), each with **Open** and **Settings**.

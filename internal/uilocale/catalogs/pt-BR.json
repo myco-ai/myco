@@ -4031,5 +4031,22 @@
   "Use a connected computer": "Usar um computador conectado",
   "Running it is that computer's consent: agents can run commands as you on that computer.": "Executá-lo é o consentimento desse computador: os agentes podem executar comandos como você nele.",
   "The project's {0} agents can run commands on it, and so can those who join later.": "Os {0} agentes do projeto podem executar comandos nele, e também os que entrarem depois.",
-  "The project's {0} agent can run commands on it, and so can those who join later.": "O {0} agente do projeto pode executar comandos nele, e também os que entrarem depois."
+  "The project's {0} agent can run commands on it, and so can those who join later.": "O {0} agente do projeto pode executar comandos nele, e também os que entrarem depois.",
+  "A large file: only its first 100 KB is shown.": "Arquivo grande: só os primeiros 100 KB são mostrados.",
+  "Asking the computer…": "Perguntando ao computador…",
+  "Back to folder": "Voltar à pasta",
+  "changed {0}": "alterado {0}",
+  "Hide hidden items": "Ocultar itens ocultos",
+  "Location": "Local",
+  "Only the first 500 are listed.": "Só os primeiros 500 são listados.",
+  "Only this computer's owner can look at its files.": "Só o dono deste computador pode ver os arquivos dele.",
+  "Read-only, and only you can see it. Only the folders this computer allows sessions in are shown, never credentials directories (~/.ssh and the like).": "Somente leitura, e só você pode ver. Só as pastas em que este computador permite sessões são mostradas, nunca diretórios de credenciais (~/.ssh e afins).",
+  "Show {0} hidden": "Mostrar {0} ocultos",
+  "The myco on this computer can't show its files yet.": "O myco deste computador ainda não pode mostrar os arquivos.",
+  "This computer is away: its files can't be shown now.": "Este computador está ausente: os arquivos não podem ser mostrados agora.",
+  "This folder is empty.": "Esta pasta está vazia.",
+  "This is not a text file, so its contents aren't shown here.": "Não é um arquivo de texto, então o conteúdo não é mostrado aqui.",
+  "This workspace can't show a computer's files yet.": "Este workspace ainda não pode mostrar os arquivos de um computador.",
+  "Upgrade its myco first (the upgrade at the top of this page).": "Atualize o myco dele primeiro (a atualização no topo desta página).",
+  "Upgrade the workspace, then try again.": "Atualize o workspace e tente de novo."
 }
