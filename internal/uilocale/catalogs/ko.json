@@ -3973,5 +3973,14 @@
   "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.": "이 Hub는 아직 깨우기를 편집할 수 없습니다. 관리자에게 Hub 업그레이드를 요청하거나, 이것을 제거하고 다시 추가하세요.",
   "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "이 Hub는 아직 실행 기록을 보여 줄 수 없습니다. 관리자에게 Hub 업그레이드를 요청하세요.",
   "Click to manage wakeups": "클릭해서 깨우기 관리",
-  "Last check: {0}": "마지막 확인: {0}"
+  "Last check: {0}": "마지막 확인: {0}",
+  "Add to its current task": "현재 작업에 추가",
+  "At the set time, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "정한 시간에 아래 내용을 보냅니다. 작업 중이면 대기열에 들어가고 한가해지면 처리합니다.",
+  "Goes straight into the task it is working on, like a note you add in the chat; if it is free, it is a new task.": "지금 하고 있는 작업에 바로 들어갑니다. 채팅에서 한마디 덧붙이는 것과 같습니다. 한가하면 새 작업이 됩니다.",
+  "Goes to its inbox like a message from you; it takes it up once it is free.": "내가 보낸 메시지처럼 받은편지함에 들어가고, 한가해지면 처리합니다.",
+  "If it is busy": "작업 중일 때",
+  "Put off": "연기",
+  "Queue": "대기열",
+  "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "한가해질 때까지 기다립니다. 한 번만 실행하는 것은 최대 30분, 반복하는 것은 이번 회차를 건너뜁니다.",
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "조건이 맞으면 아래 내용을 보냅니다. 작업 중이면 대기열에 들어가고 한가해지면 처리합니다."
 }

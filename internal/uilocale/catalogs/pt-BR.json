@@ -3973,5 +3973,14 @@
   "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.": "Este Hub ainda não pode editar lembretes; peça a um administrador para atualizar o Hub, ou remova este e adicione de novo.",
   "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "Este Hub ainda não pode mostrar o histórico de execuções; peça a um administrador para atualizar o Hub.",
   "Click to manage wakeups": "Clique para gerenciar os lembretes",
-  "Last check: {0}": "Última verificação: {0}"
+  "Last check: {0}": "Última verificação: {0}",
+  "Add to its current task": "Adicionar à tarefa atual",
+  "At the set time, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "No horário definido, envia o texto abaixo; se estiver ocupado, entra na fila e é atendido quando ficar livre.",
+  "Goes straight into the task it is working on, like a note you add in the chat; if it is free, it is a new task.": "Vai direto para a tarefa em que está trabalhando, como uma nota que você adiciona no chat; se estiver livre, vira uma tarefa nova.",
+  "Goes to its inbox like a message from you; it takes it up once it is free.": "Vai para a caixa de entrada como uma mensagem sua; é atendido quando ficar livre.",
+  "If it is busy": "Se estiver ocupado",
+  "Put off": "Adiar",
+  "Queue": "Fila",
+  "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "Espera até ficar livre; uma única espera no máximo 30 minutos, uma recorrente pula esta vez.",
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "Quando a condição for atendida, envia o texto abaixo; se estiver ocupado, entra na fila e é atendido quando ficar livre."
 }

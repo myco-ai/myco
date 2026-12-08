@@ -65,6 +65,31 @@ func NewWakeService(a *AutomationService, agents domain.AgentRepository, setting
 // SetOverview shares the App's live/stale window (runner versus session).
 func (s *WakeService) SetOverview(o *OverviewService) { s.overview = o }
 
+// What a wake does when it comes due while its agent is busy on a task.
+const (
+	// WakeBusyQueue (the default): delivered at once as a task in its
+	// inbox, taken when the agent is free, as a person's message is.
+	WakeBusyQueue = "queue"
+	// WakeBusySteer: delivered into the task it is busy on, as a steer
+	// (a normal task when it is not busy).
+	WakeBusySteer = "steer"
+	// WakeBusySkip: put off while it is busy (one-offs retry every minute,
+	// MaxWakeBusyDelay at most; a recurring one skips this time).
+	WakeBusySkip = "skip"
+)
+
+// WakeBusy is w's busy policy. Wakes made before it was kept (hubs before
+// v0.24.20) have only SkipIfBusy, which was then the default.
+func WakeBusy(w *domain.Automation) string {
+	if b := w.Inputs["wake_busy"]; b != "" {
+		return b
+	}
+	if w.SkipIfBusy {
+		return WakeBusySkip
+	}
+	return WakeBusyQueue
+}
+
 func (s *WakeService) busyTask(m *domain.Message, a *domain.Agent, now time.Time) bool {
 	if m.Type != domain.TypeTask || m.Status.Terminal() || m.Status == domain.StatusHeld || m.Asking != "" {
 		return false
@@ -272,8 +297,11 @@ func (s *WakeService) prepareExcept(ctx context.Context, a *domain.Agent, in Wak
 	if in.Command == "" && (in.EverySec != 0 || in.Match != "" || in.CooldownSec != nil || in.EachMatch) {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "every, match, cooldown and each_match require cmd")
 	}
-	if in.Busy != "" && in.Busy != "skip" && in.Busy != "queue" {
-		return nil, domain.Errf(domain.CodeInvalidArgument, "busy must be skip or queue")
+	if in.Busy == "" {
+		in.Busy = WakeBusyQueue
+	}
+	if in.Busy != WakeBusySkip && in.Busy != WakeBusyQueue && in.Busy != WakeBusySteer {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "busy must be queue, steer or skip")
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -282,8 +310,8 @@ func (s *WakeService) prepareExcept(ctx context.Context, a *domain.Agent, in Wak
 	if len([]rune(name)) > domain.MaxAutomationName {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "wake name is too long")
 	}
-	w := &domain.Automation{Kind: "wake", Name: name, Body: in.Note, To: a.Name, From: a.Name, OwnerID: a.Owner, CreatedBy: string(a.Name), Project: in.Project, Cron: in.Cron, TZ: in.TZ, SkipIfBusy: in.Busy != "queue", Enabled: true, CreatedAt: now, UpdatedAt: now}
-	w.Inputs = map[string]string{"wake_agent_id": a.ID}
+	w := &domain.Automation{Kind: "wake", Name: name, Body: in.Note, To: a.Name, From: a.Name, OwnerID: a.Owner, CreatedBy: string(a.Name), Project: in.Project, Cron: in.Cron, TZ: in.TZ, SkipIfBusy: in.Busy == WakeBusySkip, Enabled: true, CreatedAt: now, UpdatedAt: now}
+	w.Inputs = map[string]string{"wake_agent_id": a.ID, "wake_busy": in.Busy}
 	if a.Owner != "" {
 		m, e := s.members.Get(ctx, a.Owner)
 		if e != nil {
@@ -393,6 +421,9 @@ func (s *WakeService) Create(ctx context.Context, by Actor, target string, in Wa
 // The approval card includes the note and the immutable schedule, rather than
 // asking a person to approve an unexplained recurring instruction.
 func wakeApprovalDescription(in WakeInput) string {
+	if in.Busy == "" {
+		in.Busy = WakeBusyQueue
+	}
 	schedule := in.At
 	if in.Command != "" {
 		cooldown := 1800
@@ -650,6 +681,9 @@ func (s *WakeService) Edit(ctx context.Context, by Actor, id string, in WakeInpu
 		return nil, domain.Errf(domain.CodePermissionDenied, "wakeups are disabled by this agent's owner")
 	}
 	in.Project = w.Project // (where it reports stays as it was)
+	if in.Busy == "" {
+		in.Busy = WakeBusy(w) // (an edit without busy keeps it)
+	}
 	nw, e := s.prepareExcept(ctx, a, in, w.ID)
 	if e != nil {
 		return nil, e
@@ -663,6 +697,10 @@ func (s *WakeService) Edit(ctx context.Context, by Actor, id string, in WakeInpu
 	}
 	paused := !w.Enabled && w.DisabledReason == "paused"
 	w.Name, w.Body, w.SkipIfBusy = nw.Name, nw.Body, nw.SkipIfBusy
+	if w.Inputs == nil {
+		w.Inputs = map[string]string{}
+	}
+	w.Inputs["wake_busy"] = nw.Inputs["wake_busy"]
 	w.Cron, w.TZ, w.Once, w.StartsAt, w.EndsAt = nw.Cron, nw.TZ, nw.Once, nw.StartsAt, nw.EndsAt
 	if paused {
 		w.NextRunAt = time.Time{}
@@ -743,16 +781,22 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 		skip = "active period has not started"
 	}
 	// Only busy has a bounded one-off deferral. Quota/policy/cap remain gates.
-	if skip == "" && w.SkipIfBusy && !(w.Once && !w.StartsAt.IsZero() && !now.Before(w.StartsAt.Add(MaxWakeBusyDelay))) {
+	// busyOn: the task it is working on (the most recently active), for a
+	// wake that steers into it.
+	var busyOn *domain.Message
+	busy := WakeBusy(w)
+	if skip == "" && (busy == WakeBusySteer || busy == WakeBusySkip && !(w.Once && !w.StartsAt.IsZero() && !now.Before(w.StartsAt.Add(MaxWakeBusyDelay)))) {
 		open, e := s.autos.msgRepo.ListOpen(ctx, a.Name, -1)
 		if e != nil {
 			return nil, e
 		}
 		for _, m := range open {
-			if s.busyTask(m, a, now) {
-				skip = "busy"
-				break
+			if s.busyTask(m, a, now) && (busyOn == nil || m.LastActive().After(busyOn.LastActive())) {
+				busyOn = m
 			}
+		}
+		if busyOn != nil && busy == WakeBusySkip {
+			skip = "busy"
 		}
 	}
 	if skip == "" && s.machines != nil && domain.QuotaAvailability(s.machines.AccountQuota(ctx, a), now) == "blocked" {
@@ -822,7 +866,18 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if result != "" {
 		body += "\nLast check: " + domain.SanitizeWatchResult(result)
 	}
-	sent, e := s.autos.messages.send(ctx, a, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, true)
+	var sent *SendOutput
+	if busyOn != nil {
+		// Into the task it is at, as a steer; should that task have just
+		// ended, as a task after all.
+		var st *domain.Message
+		if st, e = s.autos.messages.selfSteer(ctx, a.Name, busyOn.ID, body, w.ID); e == nil {
+			sent = &SendOutput{Message: st}
+		}
+	}
+	if sent == nil {
+		sent, e = s.autos.messages.send(ctx, a, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, true)
+	}
 	if e != nil {
 		r.Outcome = domain.RunFailed
 		r.Error = errText(e)

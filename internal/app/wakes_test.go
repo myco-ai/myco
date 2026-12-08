@@ -69,7 +69,7 @@ func TestWakeBusyUsesActivityAndBoundsOneOffDeferral(t *testing.T) {
 			if err = mr.TouchActive(ctx, old.ID, clock.t.Add(-tc.active)); err != nil {
 				t.Fatal(err)
 			}
-			added, err := wakes.Create(ctx, app.Actor{Agent: agent}, "", app.WakeInput{InSec: 60, Note: "follow up"}, false)
+			added, err := wakes.Create(ctx, app.Actor{Agent: agent}, "", app.WakeInput{InSec: 60, Note: "follow up", Busy: app.WakeBusySkip}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,5 +129,23 @@ func TestWakeBusyUsesActivityAndBoundsOneOffDeferral(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Wakes kept before the busy policy was stored have only SkipIfBusy, which
+// was then the default: they keep skipping; new ones say what they chose.
+func TestWakeBusyOfOlderRecords(t *testing.T) {
+	for _, tc := range []struct {
+		w    domain.Automation
+		want string
+	}{
+		{domain.Automation{SkipIfBusy: true}, app.WakeBusySkip},
+		{domain.Automation{}, app.WakeBusyQueue},
+		{domain.Automation{Inputs: map[string]string{"wake_busy": "steer"}}, app.WakeBusySteer},
+		{domain.Automation{SkipIfBusy: true, Inputs: map[string]string{"wake_busy": "skip"}}, app.WakeBusySkip},
+	} {
+		if got := app.WakeBusy(&tc.w); got != tc.want {
+			t.Fatalf("%+v: %q, want %q", tc.w, got, tc.want)
+		}
 	}
 }

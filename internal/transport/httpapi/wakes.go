@@ -33,10 +33,7 @@ func (s *Server) wakeDTO(r *http.Request, o *app.AutomationOut) *api.Wake {
 		return nil
 	}
 	a := o.Automation
-	out := &api.Wake{CreatedBy: a.CreatedBy, SkippedCount: a.SkippedCount, LastSkipReason: a.LastSkipReason, ID: a.ID, Agent: string(a.To), Name: a.Name, Note: a.Body, Project: a.Project, Cron: a.Cron, TZ: a.TZ, Enabled: a.Enabled, Busy: "queue", DisabledReason: a.DisabledReason, LastRun: automationRunDTO(o.LastRun)}
-	if a.SkipIfBusy {
-		out.Busy = "skip"
-	}
+	out := &api.Wake{CreatedBy: a.CreatedBy, SkippedCount: a.SkippedCount, LastSkipReason: a.LastSkipReason, ID: a.ID, Agent: string(a.To), Name: a.Name, Note: a.Body, Project: a.Project, Cron: a.Cron, TZ: a.TZ, Enabled: a.Enabled, Busy: app.WakeBusy(a), DisabledReason: a.DisabledReason, LastRun: automationRunDTO(o.LastRun)}
 	if !a.NextRunAt.IsZero() {
 		v := a.NextRunAt
 		out.NextRunAt = &v
