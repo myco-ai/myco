@@ -4275,6 +4275,9 @@ async function runMatrix(browser, size, scheme) {
       await page.waitForFunction(() => (document.querySelector(".conv-detail .work-line")?.textContent || "").includes("回到收件箱"), null, { timeout: 15_000 })
         .catch(async () => { throw new Error(`会话回到收件箱后，底部应说它在等新消息、这条可能没关，实际「${compactText(await line.innerText().catch(() => ""))}」`); });
       if (!(await line.locator(".work-sprite.is-idle").count())) throw new Error("回到收件箱等消息时，小蘑菇应站着不动");
+      // Only minutes quiet: no "probably done, not closed" line with its
+      // buttons yet (that waits for half an hour without a word).
+      if (await page.locator(".conv-detail [data-testid=task-left-open]").count()) throw new Error("刚回到收件箱几分钟，不该就提示「这条大概做完了，只是没关」");
       await settle(page, 200);
       await shot(page, size, scheme, "conversation-session-back-in-inbox");
       await page.locator(".conv-detail .conv-send.is-stop").click().catch(() => undefined);

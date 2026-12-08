@@ -288,8 +288,10 @@ export function receivesInSession(a?: Agent, receiving?: string): boolean {
 
 /** A task this long quiet, its session back to waiting for messages since,
  *  reads as done but not closed (not before: a session may wait in the
- *  background while it still works). */
-export const LEFT_OPEN_AFTER_MS = 5 * 60_000;
+ *  background while it still works, or answer a few minutes later, and a
+ *  line with buttons after a few quiet minutes only disturbs; as long as a
+ *  session's own wait before "may be stuck"). */
+export const LEFT_OPEN_AFTER_MS = 30 * 60_000;
 
 /** Where a node's session waits for messages (myco inbox wait): "open"
  *  since inboxWaitAt (hubs from v0.24.4). */
