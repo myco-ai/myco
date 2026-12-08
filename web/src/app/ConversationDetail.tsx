@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
 import { appApi, isTransient } from "@/appapi";
-import type { Agent, Message } from "@/api";
+import type { Agent, DeferredWake, Message } from "@/api";
 import { SHROOM, useIsSuperagent } from "@/app/superagentMark";
 import type { AgentRow } from "@/app/types";
 import { heldTaskLabel, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
@@ -432,6 +432,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // (a reply done growing in shows its attachments: one more render)
   const [, setRevealedTick] = useState(0);
   const [loadError, setLoadError] = useState<unknown>(null);
+  // Its wakes put off because it is busy (in your chat with an agent of
+  // yours): one line each until it is delivered.
+  const [deferredWakes, setDeferredWakes] = useState<DeferredWake[]>([]);
   const [sendError, setSendError] = useState<unknown>(null);
   // What it waits for in the background (myco watch): at the top while it
   // watches, a grey line in the chat once that ends.
@@ -625,6 +628,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     setWithdrawn(new Set());
     setOlder([]);
     setMore(hit?.more ?? false);
+    setDeferredWakes([]);
 
     focusDone.current = false;
     focusTries.current = 0;
@@ -684,6 +688,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           });
           const r = await appApi.exchanges(target.hubId, target.agent, target.peer, undefined, delta ? since : undefined);
           if (cancelled) return;
+          const deferred = r.deferred_wakes || [];
+          setDeferredWakes((was) => (was.map((w) => w.id).join() === deferred.map((w) => w.id).join() ? was : deferred));
           syncedAt.current = Date.now();
           if (delta && r.since) {
             // Many changes at once: the whole page next time.
@@ -1419,7 +1425,21 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const goalLines = goals.ended.map((g) => ({
     id: "gol_" + g.id, at: g.ended_at!, node: <GoalEnded g={g} nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))} />,
   }));
-  const allInserts = handoverLines.length || watchLines.length || goalLines.length ? [...(baseInserts || []), ...handoverLines, ...watchLines, ...goalLines] : baseInserts;
+  // A wake waiting for it to be free: at the foot of the chat while it
+  // waits (the wake itself takes its place once it goes out).
+  const wakeLines = deferredWakes.map((w) => {
+    const most = Math.max(1, Math.round((Date.parse(w.until) - Date.parse(w.since)) / 60_000));
+    return {
+      id: "dwk_" + w.id, at: new Date(Math.max(now, Date.parse(w.since))).toISOString(), node: (
+        <div className="watch-ended" data-testid="wake-deferred" title={L(E`最晚 ${clockTime(w.until)} 送达`, E`Delivered by ${clockTime(w.until)} at the latest`)}>
+          <Clock />
+          <span>{L(E`唤醒「${w.name}」已推迟：对方正忙，空闲后送达（最晚 ${most} 分钟）`, E`Wakeup “${w.name}” put off: it is busy; it goes out once it is free (within ${most} minutes)`)}</span>
+          <span className="watch-ended-time">{clockTime(w.since)}</span>
+        </div>
+      ),
+    };
+  });
+  const allInserts = handoverLines.length || watchLines.length || goalLines.length || wakeLines.length ? [...(baseInserts || []), ...handoverLines, ...watchLines, ...goalLines, ...wakeLines] : baseInserts;
 
   // What each task got, by the task's id. Answers and progress updates
   // point at their task (reply_to). One without it (older runners) answers

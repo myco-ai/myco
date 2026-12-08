@@ -728,6 +728,26 @@ func (r *MessageRepo) ListBetweenSince(ctx context.Context, a, b domain.AgentNam
 		ORDER BY updated_at ASC, id ASC LIMIT ?`, a, b, b, a, since, since, limit)
 }
 
+// wakeTasks are the messages an agent sent itself from one of its wakes
+// (automation ids "wak_..."), read from idx_messages_from.
+const wakeTasks = `from_agent=? AND to_agent=? AND automation LIKE 'wak!_%' ESCAPE '!'`
+
+func (r *MessageRepo) ListWakes(ctx context.Context, agent domain.AgentName, before int64, limit int) ([]*domain.Message, error) {
+	args := []any{agent, agent}
+	q := `WHERE ` + wakeTasks
+	if before > 0 {
+		q += ` AND created_at < ?`
+		args = append(args, before)
+	}
+	return r.many(ctx, r.db, q+` ORDER BY created_at DESC, id DESC LIMIT ?`, append(args, limit)...)
+}
+
+func (r *MessageRepo) ListWakesSince(ctx context.Context, agent domain.AgentName, since int64, limit int) ([]*domain.Message, error) {
+	return r.many(ctx, r.db, `WHERE `+wakeTasks+`
+		AND (updated_at > ? OR (status IN ('acked','held') AND active_at > ?))
+		ORDER BY updated_at ASC, id ASC LIMIT ?`, agent, agent, since, since, limit)
+}
+
 // ListBetween: the newest messages between a and b. Each direction is read
 // newest first from idx_messages_from, at most limit each, then merged: an
 // OR of the two would read and sort every message the pair ever sent.
