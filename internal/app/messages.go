@@ -744,6 +744,26 @@ func (s *MessageService) SteerWith(ctx context.Context, agent *domain.Agent, id,
 	return out, nil
 }
 
+// selfSteer delivers a wake of agent's into open task id it is working on,
+// as a steer from itself (automation: the wake).
+func (s *MessageService) selfSteer(ctx context.Context, agent domain.AgentName, id, body, automation string) (*domain.Message, error) {
+	var out *domain.Message
+	_, err := s.messages.Mutate(ctx, id, func(m *domain.Message) ([]*domain.Message, error) {
+		st, err := m.SelfSteer(agent, s.ids.New("msg"), body, s.clock.Now())
+		if err != nil {
+			return nil, err
+		}
+		st.Automation = automation
+		out = st
+		return []*domain.Message{st}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.queued(out.To)
+	return out, nil
+}
+
 // Steers lists a task's unhandled corrections for its recipient. Consuming
 // marks the returned corrections done so an inbox agent need not pull them.
 func (s *MessageService) Steers(ctx context.Context, recipient *domain.Agent, id string, consume bool) ([]*domain.Message, error) {

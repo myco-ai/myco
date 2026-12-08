@@ -382,6 +382,22 @@ func (m *Message) Steer(by AgentName, id, body string, now time.Time) (*Message,
 	return st, err
 }
 
+// SelfSteer returns a note the recipient of open task m sends itself into
+// it, as a steer: its own wake arriving while it works on m. It answers no
+// question m waits on.
+func (m *Message) SelfSteer(recipient AgentName, id, body string, now time.Time) (*Message, error) {
+	if m.To != recipient {
+		return nil, Errf(CodePermissionDenied, "only the recipient of %s (%s) can steer itself into it", m.ID, m.To)
+	}
+	if m.Type != TypeTask {
+		return nil, Errf(CodeInvalidArgument, "only tasks can be steered; %s is a %s", m.ID, m.Type)
+	}
+	if m.Status.Terminal() {
+		return nil, Errf(CodeInvalidState, "task %s is already %s", m.ID, m.Status)
+	}
+	return m.follow(NewMessage(id, recipient, recipient, TypeSteer, body, m.ThreadID, m.ID, "", now))
+}
+
 func (m *Message) steer(by AgentName, id, body string, now time.Time) (*Message, error) {
 	if m.From != by {
 		return nil, Errf(CodePermissionDenied, "only the sender of %s (%s) can steer it", m.ID, m.From)

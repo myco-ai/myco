@@ -3971,5 +3971,14 @@
   "Showing the last 50 runs.": "直近 50 回を表示しています。",
   "The condition cannot change: for a new command, interval or match, add a new wakeup and remove this one. The name and prompt can change.": "条件は変更できません。コマンド、間隔、一致条件を変えるには、新しい実行予定を追加してからこれを削除してください。名前とプロンプトは変更できます。",
   "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.": "この Hub ではまだ実行予定を編集できません。管理者に Hub のアップグレードを依頼するか、これを削除して追加し直してください。",
-  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "この Hub ではまだ実行履歴を表示できません。管理者に Hub のアップグレードを依頼してください。"
+  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "この Hub ではまだ実行履歴を表示できません。管理者に Hub のアップグレードを依頼してください。",
+  "Add to its current task": "今のタスクに追加",
+  "At the set time, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "指定した時刻に下の内容を送ります。作業中なら順番待ちになり、手が空いたら取りかかります。",
+  "Goes straight into the task it is working on, like a note you add in the chat; if it is free, it is a new task.": "今取り組んでいるタスクに直接届きます。チャットで一言補足するのと同じです。空いていれば新しいタスクになります。",
+  "Goes to its inbox like a message from you; it takes it up once it is free.": "あなたからのメッセージと同じように受信箱に届き、手が空いたら取りかかります。",
+  "If it is busy": "作業中のとき",
+  "Put off": "延期",
+  "Queue": "順番待ち",
+  "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "手が空くまで待ちます。1 回限りは最長 30 分、繰り返しは今回をスキップします。",
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "条件を満たしたら下の内容を送ります。作業中なら順番待ちになり、手が空いたら取りかかります。"
 }

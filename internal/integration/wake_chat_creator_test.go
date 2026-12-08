@@ -118,7 +118,7 @@ func TestWakeShowsInItsSettersChat(t *testing.T) {
 	if err := x.bot.Ack(c, work.Message.ID); err != nil {
 		t.Fatal(err)
 	}
-	set, err := x.coord.AddWake(c, "bob-claude", api.WakeInput{Name: "standup", Project: p.Name, InSec: 60, Note: "post your status"}, false)
+	set, err := x.coord.AddWake(c, "bob-claude", api.WakeInput{Name: "standup", Project: p.Name, InSec: 60, Note: "post your status", Busy: "skip"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestWakeShowsInItsSettersChat(t *testing.T) {
 		t.Fatalf("carol's wake: %+v %v", list, err)
 	}
 	carolWake := list.Wakes[0].ID
-	own, err := x.bot.AddWake(c, "", api.WakeInput{Name: "check CI", InSec: 60, Note: "see whether CI passed"}, false)
+	own, err := x.bot.AddWake(c, "", api.WakeInput{Name: "check CI", InSec: 60, Note: "see whether CI passed", Busy: "skip"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

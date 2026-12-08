@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Clock, History, MessageSquare, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { appApi, errorMessage } from "@/appapi";
-import type { AutomationRun, Wake, WakeInput } from "@/api";
+import type { AutomationRun, Wake, WakeBusy, WakeInput } from "@/api";
 import { L, E } from "@/lib/i18n";
 import { ConfirmDialog, Modal } from "@/app/dialogs";
 import type { MenuItem } from "@/app/ContextMenu";
@@ -220,12 +220,14 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
   }, [open, adding, mode]);
   const [command, setCommand] = useState(""); const [interval, setInterval] = useState("5"); const [match, setMatch] = useState(""); const [cooldown, setCooldown] = useState("30"); const [each, setEach] = useState(false);
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  // While it is busy on a task: queue by default, as a person's message.
+  const [whenBusy, setWhenBusy] = useState<WakeBusy>("queue");
   useEffect(() => { if (open) setError(""); }, [open]);
   // Editing: the form starts as the wake is (read once, on opening).
   useEffect(() => {
     if (!open || !editing) return;
     const w = editing;
-    setName(w.name || ""); setNote(w.note || "");
+    setName(w.name || ""); setNote(w.note || ""); setWhenBusy(w.busy || "queue");
     if (w.cmd) {
       setMode("condition"); setCommand(w.cmd); setMatch(w.match || "");
       setInterval(String(Number(((w.every_sec || 60) / 60).toFixed(2)))); setCooldown(String(Number(((w.cooldown_sec || 0) / 60).toFixed(2)))); setEach(w.cond_mode === "each");
@@ -237,10 +239,10 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
   const add = async () => {
     setBusy(true); setError("");
     try {
-      const input: WakeInput = { name: name.trim(), note: note.trim(), ...(project ? { project } : {}) };
+      // (sent even when queue: older hubs took no busy as skip)
+      const input: WakeInput = { name: name.trim(), note: note.trim(), busy: whenBusy, ...(project ? { project } : {}) };
       if (editing) {
         // What the form does not show stays as it was.
-        input.busy = editing.busy;
         if (mode !== "at" && mode !== "in") { if (editing.starts_at && !editing.at) input.starts = editing.starts_at; if (editing.ends_at) input.ends = editing.ends_at; }
         else if (editing.ends_at) input.ends = editing.ends_at;
       }
@@ -261,7 +263,7 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
         if (mode === "in") input.in_sec = Math.ceil(seconds); else input.at = new Date(time).toISOString();
       }
       if (editing) { await appApi.editWake(hubId, editing.id, input); onAdded(); onOpenChange(false); return; }
-      await appApi.addWake(hubId, agent, input); onAdded(); onOpenChange(false); setNote(""); setName(""); setAtEdited(false); setAt(defaultWakeAt());
+      await appApi.addWake(hubId, agent, input); onAdded(); onOpenChange(false); setNote(""); setName(""); setWhenBusy("queue"); setAtEdited(false); setAt(defaultWakeAt());
     } catch (e) { setError((e as { code?: string }).code === "unsupported" && editing ? L("这个 Hub 还不能编辑定时唤醒，请让管理员升级 Hub；也可以移除后重新添加。", "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.") : errorMessage(e)); } finally { setBusy(false); }
   };
   if (!adding) return <Modal open={open} onOpenChange={onOpenChange} title={L("定时唤醒", "Wakeups")} className="goal-dialog wake-manager">
@@ -276,7 +278,7 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
     return Number.isFinite(minutes) && minutes >= 1 ? soonLabel(new Date(start + minutes * 60000), new Date(start)) : "";
   })() : mode === "at" && Number.isFinite(Date.parse(at)) ? soonLabel(new Date(Date.parse(at)), new Date(now)) : "";
   const submit = () => { if (note.trim() && !busy) void add(); };
-  return <Modal open={open} onOpenChange={onOpenChange} title={editing ? L("编辑定时唤醒", "Edit wakeup") : L("新建定时唤醒", "New wakeup")} className="goal-dialog wake-dialog" description={mode === "condition" ? L("条件满足时把下面的内容发给它；它正忙时默认跳过。", "When the condition is met, send it the prompt below; skipped by default while it is busy.") : L("到时间把下面的内容发给它；它正忙时默认跳过。", "At the set time, send it the prompt below; skipped by default while it is busy.")}>
+  return <Modal open={open} onOpenChange={onOpenChange} title={editing ? L("编辑定时唤醒", "Edit wakeup") : L("新建定时唤醒", "New wakeup")} className="goal-dialog wake-dialog" description={mode === "condition" ? L("条件满足时把下面的内容发给它；它正忙时先排队，忙完就处理。", "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.") : L("到时间把下面的内容发给它；它正忙时先排队，忙完就处理。", "At the set time, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.")}>
     <label className="app-field"><span className="app-field-label">{L("名称", "Name")}</span><input className="app-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={L("例如：每天早上看一下邮件", "e.g. Check the inbox every morning")} /></label>
     <div className="app-field wake-when"><span className="app-field-label">{L("什么时候", "When")}</span>
     <div className="seg">{([["in", L("一会儿后", "After a delay")], ["at", L("指定时间", "At a time")], ["cron", L("重复", "Recurring")], ["condition", L("条件", "Condition")]] as const).map(([value, text]) => <button type="button" key={value} aria-pressed={mode === value} disabled={!!editing && (lockedCondition ? value !== "condition" : value === "condition")} className={`seg-btn${mode === value ? " active" : ""}`} onClick={() => { if (value === "at" && !atEdited) setAt(defaultWakeAt()); setMode(value); }}>{text}</button>)}</div>
@@ -304,6 +306,12 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
       <label className="app-field"><span className="app-field-label">{L("冷却时间（分钟）", "Cooldown (minutes)")}</span><input className="app-input" type="number" min={0} value={cooldown} onChange={(e) => setCooldown(e.target.value)} /></label>
       <label className="app-field"><span><input type="checkbox" checked={each} onChange={(e) => setEach(e.target.checked)} /> {L("每次匹配都唤醒（仍遵守冷却时间）", "Wake on each match (cooldown still applies)")}</span></label>
     </>}
+    <div className="app-field wake-busy"><span className="app-field-label">{L("它正忙时", "If it is busy")}</span>
+      <div className="seg" role="radiogroup" aria-label={L("它正忙时", "If it is busy")}>{([["queue", L("排队", "Queue")], ["steer", L("插入当前任务", "Add to its current task")], ["skip", L("推迟", "Put off")]] as const).map(([value, text]) => <button type="button" key={value} role="radio" aria-checked={whenBusy === value} data-testid={`wake-busy-${value}`} className={`seg-btn${whenBusy === value ? " active" : ""}`} onClick={() => setWhenBusy(value)}>{text}</button>)}</div>
+      <p className="app-field-hint" data-testid="wake-busy-hint">{whenBusy === "queue" ? L("像你发的消息一样进它的收件箱，忙完就处理。", "Goes to its inbox like a message from you; it takes it up once it is free.")
+        : whenBusy === "steer" ? L("直接插进它手上正在做的任务，像你在聊天里补充一句；它空闲时就是一条新任务。", "Goes straight into the task it is working on, like a note you add in the chat; if it is free, it is a new task.")
+          : L("等它忙完再送；一次性的最多等 30 分钟，重复的这次跳过。", "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.")}</p>
+    </div>
     {soon && <p className="app-field-hint wake-soon" data-testid="wake-soon">{L(E`将在 ${soon} 唤醒`, E`Wakes ${soon}`)}</p>}
     <MarkdownField label={L("唤醒内容", "Wakeup prompt")} value={note} onChange={setNote} rows={7} maxLength={8192} disabled={busy} onSubmit={submit} testId="wake-note"
       placeholder={L("到时间它会收到这段话，像你发给它的一条消息。\n\n例如：\n## 看一下邮件\n- 有新的合作邮件就起草回复\n- [ ] 把要我决定的列出来", "It gets this when it wakes, like a message from you.\n\nFor example:\n## Check the inbox\n- Draft replies to new partnership emails\n- [ ] List what needs my decision")} />

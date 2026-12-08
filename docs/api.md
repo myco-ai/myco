@@ -2473,8 +2473,11 @@ wakes by project (optionally also `agent`). Personal wakes remain private.
 Mutations support `?dry_run=true`.
 
 POST takes `{name?, note, cron?, tz?, at?, in_sec?, starts?, ends?, busy?, project?}`.
-Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000; resolved against Hub time so the minimum delay survives network latency); `busy` defaults to
-`skip`, or `queue`. PATCH takes `{enabled: boolean}`. GET list returns
+Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000; resolved against Hub time so the minimum delay survives network latency); `busy` is
+`queue` (the default from v0.24.20: delivered at once, taken when the agent is free), `steer`
+(delivered into the task it is busy on as a steer from itself, `type: steer`, `reply_to` that task;
+a normal task when it is not busy) or `skip` (put off while busy; the default before v0.24.20, and what
+wakes made then keep). Older hubs accept only `skip` and `queue`. PATCH takes `{enabled: boolean}`. GET list returns
 `{wakes: Wake[]}`. A Wake contains `id`, `agent`, `created_by?`, `name`, `note`, `project?`,
 `cron?`, `tz?`, `at?`, `starts_at?`, `ends_at?`, `enabled`, `busy`,
 `disabled_reason?`, `next_run_at?`, `skipped_count?`, `last_skip_reason?`, and `last_run?` (the existing AutomationRun
@@ -2501,7 +2504,7 @@ Whoever may see the wake may see its runs. Older hubs answer `405` (PUT) and `40
 was introduced (existing records start at zero on upgrade);
 `last_skip_reason` is the latest reason (`busy`, `quota`, `policy off`,
 `daily limit`, or another run skip reason). Both fields are optional additions.
-A one-off retries busy skips once per minute and, 30 minutes after its original
+With `busy: skip`, a one-off retries busy skips once per minute and, 30 minutes after its original
 due time, bypasses only the busy gate. Busy follows the App live/stale activity
 window; held, asking, stale tasks and old queued tasks do not count.
 

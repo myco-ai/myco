@@ -3971,5 +3971,14 @@
   "Showing the last 50 runs.": "Se muestran las últimas 50 ejecuciones.",
   "The condition cannot change: for a new command, interval or match, add a new wakeup and remove this one. The name and prompt can change.": "La condición no se puede cambiar: para otro comando, intervalo o coincidencia, añade un recordatorio nuevo y quita este. El nombre y el mensaje sí se pueden cambiar.",
   "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.": "Este Hub aún no puede editar recordatorios; pide a un administrador que actualice el Hub, o quita este y vuelve a añadirlo.",
-  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "Este Hub aún no puede mostrar el historial de ejecuciones; pide a un administrador que actualice el Hub."
+  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "Este Hub aún no puede mostrar el historial de ejecuciones; pide a un administrador que actualice el Hub.",
+  "Add to its current task": "Añadir a su tarea actual",
+  "At the set time, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "A la hora fijada, le envía el texto de abajo; si está ocupado, espera en la cola y lo atiende cuando quede libre.",
+  "Goes straight into the task it is working on, like a note you add in the chat; if it is free, it is a new task.": "Entra directamente en la tarea en la que está trabajando, como una nota que añades en el chat; si está libre, es una tarea nueva.",
+  "Goes to its inbox like a message from you; it takes it up once it is free.": "Llega a su bandeja de entrada como un mensaje tuyo; lo atiende cuando quede libre.",
+  "If it is busy": "Si está ocupado",
+  "Put off": "Aplazar",
+  "Queue": "En cola",
+  "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "Espera a que quede libre; una única espera 30 minutos como máximo, una recurrente se salta esta vez.",
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "Cuando se cumple la condición, le envía el texto de abajo; si está ocupado, espera en la cola y lo atiende cuando quede libre."
 }

@@ -21,7 +21,7 @@ func TestWakeSelfDeliveryLimitsAndOwnerControls(t *testing.T) {
 	admin := h.admin()
 	worker := h.client(h.register(api.RegisterRequest{Name: "worker", Binding: api.Binding{Harness: "inbox", SessionID: "worker"}, AllowFrom: []string{"requester"}}))
 	other := h.client(h.register(api.RegisterRequest{Name: "other", Binding: api.Binding{Harness: "inbox", SessionID: "other"}}))
-	in := api.WakeInput{Name: "Follow up", Note: "Check the pending review", Cron: "*/30 * * * *"}
+	in := api.WakeInput{Name: "Follow up", Note: "Check the pending review", Cron: "*/30 * * * *", Busy: "skip"}
 	if _, e := worker.AddWake(c, "other", in, false); e == nil {
 		t.Fatal("agent targeted another agent")
 	}
@@ -112,7 +112,7 @@ func TestWakeSelfDeliveryLimitsAndOwnerControls(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	a.SkipIfBusy = false
+	a.SkipIfBusy, a.Inputs["wake_busy"] = false, "queue"
 	if e = repo.Save(c, a); e != nil {
 		t.Fatal(e)
 	}
@@ -311,7 +311,7 @@ func TestWakeStaleTaskAndBoundedBusyDeferralEndToEnd(t *testing.T) {
 			}
 			now := initial.Add(2 * time.Hour)
 			clock.at.Store(now.UnixNano())
-			added, err := worker.AddWake(c, "", api.WakeInput{InSec: 60, Note: "follow up on the review"}, false)
+			added, err := worker.AddWake(c, "", api.WakeInput{InSec: 60, Note: "follow up on the review", Busy: "skip"}, false)
 			if err != nil {
 				t.Fatal(err)
 			}

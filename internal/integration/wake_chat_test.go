@@ -61,7 +61,7 @@ func TestWakeShowsInItsOwnersChat(t *testing.T) {
 	if err := bot.Ack(c, work.Message.ID); err != nil {
 		t.Fatal(err)
 	}
-	added, err := bot.AddWake(c, "", api.WakeInput{Name: "check CI", InSec: 60, Note: "see whether CI passed"}, false)
+	added, err := bot.AddWake(c, "", api.WakeInput{Name: "check CI", InSec: 60, Note: "see whether CI passed", Busy: "skip"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

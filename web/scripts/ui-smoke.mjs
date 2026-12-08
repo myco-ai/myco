@@ -6826,9 +6826,11 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByLabel("名称", { exact: true }).fill("Build condition");
       await dlg.locator("textarea").fill("Review the build when it fails.");
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
-      await dlg.getByText("条件满足时把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("条件满足时把下面的内容发给它；它正忙时先排队，忙完就处理。", { exact: true }).waitFor();
+      // While it is busy: queue unless chosen otherwise (steer, or put off).
+      if (await dlg.getByTestId("wake-busy-queue").getAttribute("aria-checked") !== "true") throw Error("A new wake must queue while busy by default");
       await dlg.getByRole("button", { name: "重复", exact: true }).click();
-      await dlg.getByText("到时间把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("到时间把下面的内容发给它；它正忙时先排队，忙完就处理。", { exact: true }).waitFor();
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
       await dlg.getByLabel("检查命令", { exact: true }).fill("printf pending");
       await dlg.getByLabel("检查间隔（分钟）", { exact: true }).fill("5");
@@ -6861,7 +6863,7 @@ async function runMatrix(browser, size, scheme) {
         await ep.locator(".wake-manager").getByRole("button", { name: "Add", exact: true }).click();
         const ed = ep.locator(".wake-dialog");
         await ed.getByRole("button", { name: "Condition", exact: true }).click();
-        await ed.getByText("When the condition is met, send it the prompt below; skipped by default while it is busy.", { exact: true }).waitFor();
+        await ed.getByText("When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.", { exact: true }).waitFor();
       } finally { await english.close(); await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${hourlyID}`); }
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.locator(".wake-condition").filter({ hasText: "pending" }).waitFor();
