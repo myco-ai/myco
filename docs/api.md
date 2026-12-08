@@ -2476,8 +2476,8 @@ POST takes `{name?, note, cron?, tz?, at?, in_sec?, starts?, ends?, busy?, proje
 Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000; resolved against Hub time so the minimum delay survives network latency); `busy` is
 `queue` (the default from v0.24.20: delivered at once, taken when the agent is free), `steer`
 (delivered into the task it is busy on as a steer from itself, `type: steer`, `reply_to` that task;
-a normal task when it is not busy) or `skip` (put off while busy; the default before v0.24.20, and what
-wakes made then keep). Older hubs accept only `skip` and `queue`. PATCH takes `{enabled: boolean}`. GET list returns
+a normal task when it is not busy) or `skip` (put off while busy; the default before v0.24.20. The upgrade to v0.24.20 moves wakes
+made before then to `queue`). Older hubs accept only `skip` and `queue`. PATCH takes `{enabled: boolean}`. GET list returns
 `{wakes: Wake[]}`. A Wake contains `id`, `agent`, `created_by?`, `name`, `note`, `project?`,
 `cron?`, `tz?`, `at?`, `starts_at?`, `ends_at?`, `enabled`, `busy`,
 `disabled_reason?`, `next_run_at?`, `skipped_count?`, `last_skip_reason?`, and `last_run?` (the existing AutomationRun

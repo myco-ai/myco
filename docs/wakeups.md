@@ -76,8 +76,13 @@ busy policy (`--busy`, the App's **While it is busy** choice):
 - `steer`: delivered into the task it is working on as a steer, the way a
   person corrects a running task from the App (from the agent to itself, with
   the wake's `automation` id); when it is not busy, a normal task.
-- `skip`: put off while it is busy (below). Wakes made before v0.24.20 with no
-  `--busy` were made with `skip`, then the default, and keep it.
+- `skip`: put off while it is busy (below).
+
+Upgrading to v0.24.20 moves every existing wake to `queue`, once. Wakes kept
+before then cannot tell a `skip` someone chose from the old default, so those
+flip too; set `--busy skip` again (or choose **Put off** when editing it in the
+App) for one that should wait. Editing a wake keeps its busy policy unless the
+edit names another.
 
 Busy means a task with recent activity. It uses
 `Message.LastActive` (recipient activity or its last state transition) and the
