@@ -3355,7 +3355,9 @@ async function runMatrix(browser, size, scheme) {
         // Adding a computer is one command, as adding an agent is: run it in
         // the folder on that computer, and the dialog ticks itself; from a
         // project, the folder is in the project at once.
-        await clickVisible(page, page.locator(".sp-side").getByRole("button", { name: "加一个终端" }));
+        // The column lists computers (not terminals, not folders).
+        await page.locator(".sp-side [data-testid=project-computers] .sp-side-title", { hasText: /^电脑 \d+/ }).waitFor({ timeout: 10_000 });
+        await clickVisible(page, page.locator(".sp-side").getByRole("button", { name: "让项目用一台电脑" }));
         const dialog = page.locator(".app-modal-add");
         await dialog.waitFor();
         // With computers connected it starts at picking one; a computer not
@@ -3385,30 +3387,36 @@ async function runMatrix(browser, size, scheme) {
         await shot(page, size, scheme, "add-workspace-done");
         await clickVisible(page, box.getByRole("button", { name: "完成" }));
         await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 10_000 });
-        await page.locator(".sp-side .sp-member", { hasText: `wsl-${size.width}-${scheme}` }).waitFor({ timeout: 20_000 });
+        await page.locator(".sp-side [data-testid=project-computers] .sp-member", { hasText: `wsl-${size.width}-${scheme}` }).waitFor({ timeout: 20_000 });
 
-        // A folder on a computer already connected can still be picked; a
+        // A computer already connected is picked; the folder it starts in is
+        // optional (folded away, the home folder when empty). A
         // computer that has not allowed terminals says so there, with the
         // command to run on it, and cannot be added yet.
-        await clickVisible(page, page.locator(".sp-side").getByRole("button", { name: "加一个终端" }));
+        await clickVisible(page, page.locator(".sp-side").getByRole("button", { name: "让项目用一台电脑" }));
         await dialog.waitFor();
         await dialog.locator(".ws-computer.active").waitFor({ timeout: 10_000 });
+        const startDir = dialog.locator("details[data-testid=ws-start-dir]");
+        if (await startDir.evaluate((d) => d.open)) throw new Error("起始文件夹应收在「可选」里，默认不展开");
+        if (await dialog.getByText("哪个文件夹").count()) throw new Error("加电脑不该再问「哪个文件夹」");
         const office = dialog.locator(".ws-computer", { hasText: "Office PC" });
         await office.locator(".ws-computer-sub", { hasText: "还没允许" }).waitFor({ timeout: 10_000 });
         await clickVisible(page, office);
         await dialog.locator("[data-testid=shell-ask] code", { hasText: "myco machine shell-access --allow" }).waitFor({ timeout: 5_000 });
-        await dialog.locator("input.app-input").fill("~/code/office");
         if (await dialog.locator("button[type=submit]").isEnabled()) throw new Error("没允许开终端的电脑不该能点添加");
         await settle(page, 200);
         await shot(page, size, scheme, "add-workspace-not-allowed");
-        await dialog.locator("input.app-input").fill("");
         await clickVisible(page, dialog.locator(".ws-computer").first());
+        await clickVisible(page, startDir.locator("summary"));
         const folder = `~/code/smoke-${size.width}-${scheme}`;
-        await dialog.locator("input.app-input").fill(folder);
+        await startDir.locator("input.app-input").fill(folder);
         await dialog.locator("button[type=submit]").click();
         await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 20_000 });
+        // One row per computer (a second folder on it would join that row).
         const shell = `smoke-${size.width}-${scheme}-shell`;
-        await page.locator(".sp-side .sp-member", { hasText: shell }).waitFor({ timeout: 20_000 });
+        await page.locator(`.sp-side [data-testid=project-computers] .sp-member[data-agents~="${shell}"]`).waitFor({ timeout: 20_000 });
+        await settle(page, 200);
+        await shot(page, size, scheme, "project-computers");
       });
     }
 

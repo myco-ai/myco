@@ -875,6 +875,13 @@ export function insideDirs(dir: string, info: MachineInfo): boolean {
   });
 }
 
+/** Where a computer's terminal starts when no folder is given: the home
+ *  folder, or the first folder the computer allows when home is not one. */
+export function defaultStartDir(info?: MachineInfo): string {
+  if (!info || !info.dirs.length || insideDirs("~", info)) return "~";
+  return tildeOf(info.dirs[0], info.home);
+}
+
 const ACCESS_RANK: Record<string, number> = { readonly: 1, workspace: 2, full: 3 };
 
 /** Starts a new agent session on a computer: which AI, which folder. What
@@ -1251,12 +1258,34 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
     onAdded();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, link, arrived, rows]);
-  // Folders already used on that computer, one click away.
+  // Folders already used on that computer, one click away (advanced).
   const folders = usedFolders(rows, hubId, machineId);
-  // The workspace's computers not in this project yet: one click puts one
-  // in, and lets the project's agents use it.
+  // Terminals the project has already, and the workspace's others: a
+  // computer is what is added; the folder it starts in hardly matters.
   const inProject = new Set((project?.members || []).map((m) => m.name));
-  const existing = project ? rows.filter((r) => r.hub.id === hubId && isWorkspace(r.st.agent) && !inProject.has(r.st.agent.name)) : [];
+  const wsRows = rows.filter((r) => r.hub.id === hubId && isWorkspace(r.st.agent));
+  const usedBy = (m: Machine) => wsRows.filter((r) => r.st.agent.machine_id === m.id);
+  const inUse = (m: Machine) => !!project && usedBy(m).some((r) => inProject.has(r.st.agent.name));
+  // One of the workspace's terminals on that computer, not in the project
+  // yet: adding the computer puts it in (no second one is made).
+  const reuse = machine && !dir.trim() ? usedBy(machine).find((r) => !inProject.has(r.st.agent.name)) : undefined;
+  // Terminals on no computer the workspace lists (one run by its command):
+  // only these are listed on their own.
+  const existing = project ? wsRows.filter((r) => !inProject.has(r.st.agent.name) && !machines.some((m) => m.id === r.st.agent.machine_id)) : [];
+  // Where it starts: the home folder, or the first folder the computer allows.
+  const [info, setInfo] = useState<MachineInfo | undefined>();
+  useEffect(() => {
+    setInfo(undefined);
+    if (!open || !machine) return;
+    const known = cachedMachineInfo(hubId, machine.id)?.info;
+    if (known) setInfo(known);
+    if (!askable(machine)) return;
+    let off = false;
+    fetchMachineInfo(hubId, machine.id).then((i) => { if (!off) setInfo(i); }, () => undefined);
+    return () => { off = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, hubId, machine?.id]);
+  const startDir = dir.trim() || defaultStartDir(info);
   const [joining, setJoining] = useState<string | null>(null);
   const addExisting = async (r: AgentRow) => {
     if (!project || joining) return;
@@ -1282,11 +1311,12 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!machine || !dir.trim() || busy) return;
+    if (!machine || busy || (project && inUse(machine) && !dir.trim())) return;
+    if (reuse && project) return void addExisting(reuse);
     setBusy(new Date().toISOString());
     setError(null);
     try {
-      const r = await appApi.spawn(hubId, machine.id, { cli: "exec", dir: dir.trim(), allow_from: users.length ? users : [nobody()] });
+      const r = await appApi.spawn(hubId, machine.id, { cli: "exec", dir: startDir, allow_from: users.length ? users : [nobody()] });
       if (project) await appApi.putProjectMember(hubId, project.name, r.agent).catch(() => undefined);
       onAdded();
       onClose();
@@ -1303,16 +1333,16 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
 
   return (
     <Modal open={open} onOpenChange={(o) => !o && !busy && onClose()}
-      title={project ? L("给项目开一个终端", "Add a terminal to the project") : L("开一个终端", "Add a terminal")}
+      title={project ? L("让项目用一台电脑", "Let the project use a computer") : L("开放一台电脑", "Open a computer to agents")}
       description={mode === "command"
-        ? L("终端是一台电脑上的一个文件夹，agent 在里面跑命令，你点开就能看着。电脑还没连上的话，在它要用的文件夹里运行这一条命令，电脑也会顺便连上。", "A terminal is a folder on a computer: agents run commands in it, and you can open it to watch. For a computer not connected yet, run this one command in the folder to use; it connects the computer too.")
+        ? L("电脑还没连上的话，在那台电脑上运行这一条命令：它连上，agent 就能在上面跑命令，你也能在 myco 里看着。", "For a computer not connected yet, run this one command on it: it connects, agents can run commands on it, and you can watch in myco.")
         : project
-          ? L("选你的一台电脑和其中一个文件夹，项目里的 agent 就能在里面跑命令。你也可以打开它的终端在旁边看着。", "Pick one of your computers and a folder on it, and the project's agents can run commands there. You can open its terminal and watch.")
-          : L("选一台连上的电脑和其中一个文件夹，它就出现在侧栏的「终端」里，点开就能看着。把它加进项目，项目里的 agent 就能在里面跑命令。", "Pick a connected computer and a folder on it: it shows under Terminals in the sidebar, and opens for you to watch. Put it in a project and the project's agents can run commands there.")}
+          ? L("选你的一台电脑，项目里的 agent 就能在上面跑命令。你也能打开它的终端在旁边看着。", "Pick one of your computers and the project's agents can run commands on it. You can open its terminal and watch.")
+          : L("选一台连上的电脑。先只有你能用；把它加进项目，项目里的 agent 就能在上面跑命令。", "Pick a connected computer. Only you can use it at first; put it in a project and the project's agents can run commands on it.")}
       className="app-modal-add">
       {mode === "command" && (
         <div className="ws-command" data-testid="computer-command">
-          <div className="app-field-label">{L("在要用的那台电脑上打开终端，进到要给 agent 用的文件夹，运行这一行：", "On that computer, open a terminal in the folder agents should use, and run:")}</div>
+          <div className="app-field-label">{L("在那台电脑上打开终端，运行这一行（在主目录运行就行，命令从那里开始）：", "On that computer, open a terminal and run this (in your home folder is fine; commands start there):")}</div>
           <div className="seg ws-command-os" role="tablist" aria-label={L("那台电脑的系统", "That computer's system")}>
             <button type="button" role="tab" aria-selected={os === "sh"} className={cn("seg-btn", os === "sh" && "active")} onClick={() => setOs("sh")}>{L("Mac / Linux / WSL", "Mac / Linux / WSL")}</button>
             <button type="button" role="tab" aria-selected={os === "ps"} className={cn("seg-btn", os === "ps" && "active")} onClick={() => setOs("ps")}>{L("Windows（PowerShell）", "Windows (PowerShell)")}</button>
@@ -1325,7 +1355,7 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
           ) : linkError ? (
             // Only the workspace's owner or admins may make one (it lets agents run commands).
             (linkError as { code?: string }).code === "permission_denied"
-              ? <div className="app-small-note" data-testid="computer-command-denied">{L("只有工作区的主人或管理员能用命令加电脑：请他们来加。你也可以用已经连上的电脑选文件夹。", "Only the workspace's owner or admins can add a computer with a command: ask one of them. You can also pick a folder on a connected computer.")}</div>
+              ? <div className="app-small-note" data-testid="computer-command-denied">{L("只有工作区的主人或管理员能用命令加电脑：请他们来加。你也可以用已经连上的电脑。", "Only the workspace's owner or admins can add a computer with a command: ask one of them. You can also use a connected computer.")}</div>
               : <ErrorText error={linkError} onRetry={() => setLinkError(null)} />
           ) : (
             <div className="app-command"><span className="app-spinner" /><code>{L("正在生成…", "Making it…")}</code></div>
@@ -1335,7 +1365,7 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
               <Check />
               <span>{L(E`加好了：${nodeName(arrived.st.agent, arrived.hub)}`, E`Added: ${nodeName(arrived.st.agent, arrived.hub)}`)}
                 {arrived.st.agent.binding.workdir && <span className="mono"> · {arrived.st.agent.binding.workdir}</span>}
-                {project ? L("。项目里的 agent 现在就能在这里跑命令。", ". The project's agents can run commands there now.") : L("。在侧栏「终端」里，点开就能看着。", ". It is under Terminals in the sidebar; open it to watch.")}</span>
+                {project ? L("。项目里的 agent 现在就能在上面跑命令。", ". The project's agents can run commands on it now.") : L("。在「电脑」里能打开它的终端看着。", ". Open its terminal under Computers to watch.")}</span>
             </div>
           ) : link && (
             <div className="ws-command-wait"><span className="app-spinner" />{L("等它连上…运行完这里会自己打勾。命令 24 小时内有效，只能用一次。", "Waiting for it… this ticks itself once it has run. The command works once, for 24 hours.")}</div>
@@ -1346,7 +1376,7 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
                 ? L(E`项目里的 ${users.length} 个 agent 都能在那里跑命令，之后加入的也能。`, (users.length > 1 ? E`The project's ${users.length} agents can run commands there, and so can those who join later.` : E`The project's ${users.length} agent can run commands there, and so can those who join later.`))
                 : L("项目里还没有 agent。之后加进来的 agent 都能用它。", "No agents in the project yet; the ones you add later can use it.")
               : L("先不给 agent 用。把它加进项目后，项目里的 agent 就能在那里跑命令。", "No agent may use it yet: put it in a project and the project's agents can.")}
-            {" "}{L("运行命令就是那台电脑同意了：agent 能用你的身份在这台电脑上跑命令（从这个文件夹开始）。", "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).")}
+            {" "}{L("运行命令就是那台电脑同意了：agent 能用你的身份在这台电脑上跑命令。", "Running it is that computer's consent: agents can run commands as you on that computer.")}
           </div>
           {link && !arrived && (
             // The same, done by the agent already on that computer.
@@ -1361,7 +1391,7 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
           )}
           <div className="app-modal-actions">
             {machines.length > 0 && !arrived && (
-              <button type="button" className="app-btn app-btn-quiet ws-switch" onClick={() => setMode("pick")}>{L("用已经连上的电脑选文件夹", "Pick a folder on a connected computer")}</button>
+              <button type="button" className="app-btn app-btn-quiet ws-switch" onClick={() => setMode("pick")}>{L("用已经连上的电脑", "Use a connected computer")}</button>
             )}
             <button type="button" className={cn("app-btn", arrived && "app-btn-primary")} onClick={onClose}>{arrived ? L("完成", "Done") : L("关闭", "Close")}</button>
           </div>
@@ -1369,7 +1399,7 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
       )}
       {mode === "pick" && existing.length > 0 && (
         <div className="app-field">
-          <span className="app-field-label">{L("已有的电脑", "Computers you already have")}</span>
+          <span className="app-field-label">{L("已经开放的", "Already open to agents")}</span>
           <div className="ws-existing">
             {existing.map((r) => (
               <div key={r.st.agent.name} className={cn("ws-existing-row", r.st.state === "offline" && "is-away")}>
@@ -1384,7 +1414,7 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
               </div>
             ))}
           </div>
-          <div className="ws-or">{L("或者，用一台电脑上的另一个文件夹", "Or use another folder on a computer")}</div>
+          <div className="ws-or">{L("或者，选一台连上的电脑", "Or pick a connected computer")}</div>
         </div>
       )}
       {mode === "pick" && <form onSubmit={add}>
@@ -1398,7 +1428,8 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
                 <button key={m.id} type="button" className={cn("ws-computer", m.id === machineId && "active", !m.online && "is-away")} onClick={() => { setMachineId(m.id); setPicked(true); }} disabled={!!busy}>
                   <Icon />
                   <span className="ws-computer-name">{isHere(m) ? L("这台电脑", "This computer") : m.name}</span>
-                  {!m.online ? <span className="ws-computer-sub">{L("不在线", "Away")}</span>
+                  {inUse(m) ? <span className="ws-computer-sub">{L("已在用", "In use")}</span>
+                    : !m.online ? <span className="ws-computer-sub">{L("不在线", "Away")}</span>
                     : shellOf(m) === "no" && <span className="ws-computer-sub">{L("还没允许", "Not allowed yet")}</span>}
                 </button>
               );
@@ -1408,20 +1439,26 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
             </button>
           </div>
         </div>
-        <label className="app-field">
-          <span className="app-field-label">{L("哪个文件夹", "Which folder")}</span>
-          <input className="app-input mono" value={dir} onChange={(e) => setDir(e.target.value)} placeholder={L("比如 ~/code/我的项目", "e.g. ~/code/my-project")} disabled={!!busy} required />
-        </label>
-        {folders.length > 0 && (
-          <div className="app-convpick-folders">
-            {folders.map((d) => <button key={d} type="button" className={cn("app-convpick-folder mono", d === dir.trim() && "active")} onClick={() => setDir(d)} disabled={!!busy} title={d}>{shortDir(d)}</button>)}
+        <details className="app-advanced" data-testid="ws-start-dir">
+          <summary>{L("起始文件夹（可选）", "Starting folder (optional)")}<ChevronDown /></summary>
+          <div className="app-advanced-body">
+          <label className="app-field">
+            <span className="app-sr-only">{L("起始文件夹", "Starting folder")}</span>
+            <input className="app-input mono" value={dir} onChange={(e) => setDir(e.target.value)} placeholder={reuse ? tildeOf(reuse.st.agent.binding.workdir || "~", info?.home) : defaultStartDir(info)} disabled={!!busy} />
+          </label>
+          {folders.length > 0 && (
+            <div className="app-convpick-folders">
+              {folders.map((d) => <button key={d} type="button" className={cn("app-convpick-folder mono", d === dir.trim() && "active")} onClick={() => setDir(d)} disabled={!!busy} title={d}>{shortDir(d)}</button>)}
+            </div>
+          )}
+          <div className="app-small-note">{L("命令从这里开始，不限于这个文件夹。不填就是主目录。", "Commands start here; they are not limited to it. Empty means the home folder.")}</div>
           </div>
-        )}
+        </details>
         <div className="ws-who">
           {!project
-            ? L("先不给 agent 用。把它加进项目后，项目里的 agent 就能在这里跑命令。", "No agent may use it yet: put it in a project and the project's agents can.")
+            ? L("先只有你能用。把它加进项目后，项目里的 agent 就能在上面跑命令。", "Only you can use it at first: put it in a project and the project's agents can.")
             : users.length > 0
-              ? L(E`项目里的 ${users.length} 个 agent 都能在这里跑命令，之后加入的也能。`, (users.length > 1 ? E`The project's ${users.length} agents can run commands here, and so can those who join later.` : E`The project's ${users.length} agent can run commands here, and so can those who join later.`))
+              ? L(E`项目里的 ${users.length} 个 agent 都能在上面跑命令，之后加入的也能。`, (users.length > 1 ? E`The project's ${users.length} agents can run commands on it, and so can those who join later.` : E`The project's ${users.length} agent can run commands on it, and so can those who join later.`))
               : L("项目里还没有 agent。之后加进来的 agent 都能用它。", "No agents in the project yet; the ones you add later can use it.")}
         </div>
         {machine && <LocalShellAccess machine={machine} hub={ov} what="shell" shell={shell} />}
@@ -1432,7 +1469,7 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
           <div className="app-modal-actions">
             <button type="button" className="app-btn app-btn-quiet ws-switch" onClick={() => setMode("command")}>{L("在还没连上的电脑上开", "On a computer not connected yet")}</button>
             <button type="button" className="app-btn" onClick={onClose}>{L("取消", "Cancel")}</button>
-            <button type="submit" className="app-btn app-btn-primary" disabled={!machine || !dir.trim() || blocked}
+            <button type="submit" className="app-btn app-btn-primary" disabled={!machine || blocked || (!!project && inUse(machine) && !dir.trim())}
               title={blocked ? L("那台电脑还没允许开终端", "That computer hasn't allowed terminals yet") : undefined}>{L("添加", "Add")}</button>
           </div>
         )}

@@ -5502,7 +5502,9 @@ const server = http.createServer(async (req, res) => {
         }
         await sleep(1200);
         state.counter += 1;
-        const name = (typeof body.name === "string" && body.name.trim()) || `${dir.split("/").filter(Boolean).pop() || "app"}-shell`;
+        // (the home folder: named for the user, as a computer does)
+        const base = dir === "~" ? "alice" : dir.split("/").filter(Boolean).pop() || "app";
+        const name = (typeof body.name === "string" && body.name.trim()) || `${base}-shell`;
         const agent = makeAgent({
           name, description: typeof body.description === "string" ? body.description : "",
           kind: "shell", machine_id: machine.id, created_at: iso(0), last_seen_at: iso(0),
