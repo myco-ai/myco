@@ -444,7 +444,9 @@ function ComputerTerminal({ hub, terminals, pick, onPick, rows, projects, now, m
       const scroller = el.closest(".app-scroll");
       const bottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
       const top = el.getBoundingClientRect().top + (scroller ? scroller.scrollTop : 0);
-      setTall(Math.max(360, Math.floor(bottom - top - 20)));
+      // Rects are in zoomed pixels when the App is zoomed; a height is not.
+      const unit = el.offsetHeight ? el.getBoundingClientRect().height / el.offsetHeight : 1;
+      setTall(Math.max(360, Math.floor((bottom - top) / (unit || 1) - 20)));
     };
     fit();
     window.addEventListener("resize", fit);

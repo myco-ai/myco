@@ -10856,30 +10856,59 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
       await pcTab(page, "文件");
       const files = page.locator("[data-testid=pc-files]");
-      const list = files.locator("[data-testid=pc-files-list]");
-      await list.locator(".pcf-row", { hasText: "code" }).waitFor({ timeout: 10_000 });
-      if (await list.locator(".pcf-row", { hasText: ".zshrc" }).count()) throw new Error("隐藏文件默认不该列出来");
-      await clickVisible(page, files.getByRole("button", { name: "显示 2 个隐藏项" }));
-      await list.locator(".pcf-row", { hasText: ".zshrc" }).waitFor({ timeout: 5_000 });
+      const pane = files.locator("[data-testid=pc-files-list]");
+      const views = files.locator("[data-testid=pc-files-views]");
+      // Icons: a folder opens on a double click; dotfiles wait behind the eye.
+      await clickVisible(page, views.getByRole("radio", { name: "图标" }));
+      await pane.locator(".pcf-tile", { hasText: "Documents" }).waitFor({ timeout: 10_000 });
+      if (await pane.locator(".pcf-tile", { hasText: ".zshrc" }).count()) throw new Error("隐藏文件默认不该列出来");
+      await clickVisible(page, files.getByRole("button", { name: "显示隐藏项" }));
+      await pane.locator(".pcf-tile", { hasText: ".zshrc" }).waitFor({ timeout: 5_000 });
       await clickVisible(page, files.getByRole("button", { name: "不显示隐藏项" }));
-      await clickVisible(page, list.locator(".pcf-row", { hasText: /^code/ }));
-      await clickVisible(page, list.locator(".pcf-row", { hasText: "demo-team" }));
-      await list.locator(".pcf-row", { hasText: "README.md" }).waitFor({ timeout: 10_000 });
+      await pane.locator(".pcf-tile", { hasText: /^code$/ }).dblclick();
+      await pane.locator(".pcf-tile", { hasText: "demo-team" }).dblclick();
+      await pane.locator(".pcf-tile", { hasText: "README.md" }).waitFor({ timeout: 10_000 });
       const crumbs = compactText(await files.locator("[data-testid=pc-files-crumbs]").innerText());
       if (!crumbs.includes("code") || !crumbs.includes("demo-team")) throw new Error(`位置应是 ~ › code › demo-team，实际是「${crumbs}」`);
+      // Typing a name's start selects it; Space is Quick Look.
+      await pane.locator(".pcf-tile", { hasText: "api" }).click();
+      await page.keyboard.type("rea");
+      await pane.locator(".pcf-tile.is-sel", { hasText: "README.md" }).waitFor({ timeout: 5_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-files");
-      await clickVisible(page, list.locator(".pcf-row", { hasText: "README.md" }));
-      const file = files.locator("[data-testid=pc-file]");
-      await file.locator(".pcf-md h1", { hasText: "demo-team" }).waitFor({ timeout: 10_000 });
-      await settle(page, 200);
+      await page.keyboard.press("Space");
+      const look = files.locator(".pcf-look");
+      await look.locator(".pcf-md h1", { hasText: "demo-team" }).waitFor({ timeout: 10_000 });
+      await settle(page, 250);
       await shot(page, size, scheme, "computer-file");
-      await clickVisible(page, file.getByRole("button", { name: "返回文件夹" }));
-      await clickVisible(page, list.locator(".pcf-row", { hasText: "logo.png" }));
-      await file.getByText("这不是文本文件").waitFor({ timeout: 10_000 });
-      // The root crumb goes back to the top.
-      await clickVisible(page, files.locator("[data-testid=pc-files-crumbs] button").first());
-      await list.locator(".pcf-row", { hasText: "Documents" }).waitFor({ timeout: 10_000 });
+      await page.keyboard.press("Space");
+      await look.waitFor({ state: "hidden", timeout: 5_000 });
+      // List: sortable columns; a file that is not text says so.
+      await clickVisible(page, views.getByRole("radio", { name: "列表" }));
+      await pane.locator(".pcf-thead").waitFor({ timeout: 5_000 });
+      await clickVisible(page, pane.getByRole("button", { name: "大小" }));
+      const firstFile = compactText(await pane.locator(".pcf-row:not(.is-dir) .pcf-name").first().innerText());
+      if (firstFile !== "release-1.2.zip") throw new Error(`按大小排，最大的文件该在前面，实际是「${firstFile}」`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-files-list");
+      await pane.locator(".pcf-row", { hasText: "design.pdf" }).dblclick();
+      await look.getByText("这不是文本文件").waitFor({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
+      // Filter in this folder.
+      await files.getByRole("textbox", { name: "在这个文件夹里筛选" }).fill("make");
+      if ((await pane.locator(".pcf-row").count()) !== 1) throw new Error("筛选「make」应只剩 Makefile");
+      await files.getByRole("textbox", { name: "在这个文件夹里筛选" }).fill("");
+      // Columns: the folders above as columns; a file previews on the right.
+      await clickVisible(page, views.getByRole("radio", { name: "分栏" }));
+      await pane.locator(".pcf-col").nth(2).waitFor({ timeout: 10_000 });
+      await clickVisible(page, pane.locator(".pcf-col.is-last .pcf-crow", { hasText: "README.md" }));
+      await files.locator(".pcf-col-preview .pcf-md h1", { hasText: "demo-team" }).waitFor({ timeout: 10_000 });
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-files-columns");
+      // ⌘↑ / ‹: where you were.
+      await clickVisible(page, files.getByRole("button", { name: "后退" }));
+      await page.waitForFunction(() => !document.querySelector("[data-testid=pc-files-crumbs]")?.textContent?.includes("demo-team"), null, { timeout: 5_000 });
+      await clickVisible(page, views.getByRole("radio", { name: "图标" }));
       // An older myco there: upgrade it first.
       await navBackClick(page);
       await clickVisible(page, page.locator(".pc-card", { hasText: "Bench Linux" }));

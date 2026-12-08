@@ -68,7 +68,14 @@ Type commands on this computer right here; see [Terminals](#help/terminals). Whe
 
 ### Files
 
-Browse the computer's files, read-only; only its owner sees this tab. It starts in the folders it allows sessions in (its home when none are set): click a folder to go in, a text file to read it. Markdown is laid out, a large file shows its first 100 KB, and a file that is not text (an image, say) shows only its size. Each part of the path at the top goes back there; beside it are Copy and Refresh. Hidden items (names starting with `.`) are listed only after a click below the list; credentials directories (`~/.ssh`, `~/.aws` and the like) are never shown.
+Browse the computer's files the way Finder does, read-only; only its owner sees this tab. It starts in the folders it allows sessions in (its home when none are set).
+
+- **Three views**: switch between **Icons**, **List** and **Columns** at the top right; it remembers the last one. In List, click a column heading to sort by name, date modified, size or kind; in Columns, each folder is a column and a selected file previews on the right.
+- **Back and forward**: ‹ › at the top left; each part of the path goes back there.
+- **Click to select, double-click to open**: a folder opens in place; a file opens in Quick Look. Markdown is laid out, a large file shows its first 100 KB, and a file that is not text (an image, say) shows only its size.
+- **Keyboard**: arrows move, Return or ⌘↓ opens, ⌘↑ goes up a folder, Space is Quick Look (again to close), ⌘[ ⌘] go back and forward, and typing a name's start selects it.
+- **Filter**: narrows this folder by name; the eye shows or hides items whose names start with `.`. Credentials directories (`~/.ssh`, `~/.aws` and the like) are never shown.
+- A folder you have been to shows at once while the computer is asked again behind it; the line at the bottom says how many items there are and what is selected.
 
 What you see travels through the workspace, as terminal output does, and the workspace records which files you read. When the computer is away, or its myco or the workspace's is too old, the tab says so and which one to upgrade.
 
