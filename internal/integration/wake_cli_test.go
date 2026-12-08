@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,6 +34,24 @@ func TestWakeCLIEndToEnd(t *testing.T) {
 	var fired api.WakeResult
 	if err := json.Unmarshal([]byte(out), &fired); err != nil || fired.Run == nil || fired.Run.Outcome != "sent" {
 		t.Fatalf("run: %s %v", out, err)
+	}
+	var runs api.WakeRuns
+	if out = actor.must(c, "wake", "runs", added.Wake.ID); json.Unmarshal([]byte(out), &runs) != nil || len(runs.Runs) != 1 || runs.Runs[0].Outcome != "sent" {
+		t.Fatalf("runs: %s", out)
+	}
+	// Edit is for people: the agent is refused, its owner (here the admin) edits,
+	// and what is left out stays as it was.
+	if code, _, _ := actor.run(c, "wake", "edit", added.Wake.ID, "--note", "Changed"); code == 0 {
+		t.Fatal("an agent edited its wake in place")
+	}
+	tokenFile := filepath.Join(home, "admin.token")
+	if err := os.WriteFile(tokenFile, []byte(adminToken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out = actor.must(c, "wake", "edit", added.Wake.ID, "--admin-token-file", tokenFile, "--name", "Look again", "--cron", "0 9 * * *")
+	var edited api.WakeResult
+	if err := json.Unmarshal([]byte(out), &edited); err != nil || edited.Wake == nil || edited.Wake.Name != "Look again" || edited.Wake.Note != "Check the review" || edited.Wake.Cron != "0 9 * * *" || edited.Wake.At != nil {
+		t.Fatalf("edit: %s %v", out, err)
 	}
 	own := h.client(h.register(api.RegisterRequest{Name: "another-cli-agent"}))
 	if _, err := own.ChangeWake(c, added.Wake.ID, "run", false); err == nil {

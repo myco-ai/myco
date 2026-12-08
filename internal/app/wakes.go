@@ -244,6 +244,12 @@ func wakeDate(text string) (time.Time, error) {
 	return t.UTC(), nil
 }
 func (s *WakeService) prepare(ctx context.Context, a *domain.Agent, in WakeInput) (*domain.Automation, error) {
+	return s.prepareExcept(ctx, a, in, "")
+}
+
+// prepareExcept is prepare for a wake that replaces wake `except` (an edit):
+// that one does not count against the agent's limit.
+func (s *WakeService) prepareExcept(ctx context.Context, a *domain.Agent, in WakeInput, except string) (*domain.Automation, error) {
 	now := s.autos.clock.Now()
 	if strings.TrimSpace(in.Note) == "" || len(in.Note) > domain.MaxAutomationBody || domain.IsSealed(in.Note) {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "a wake needs a self-contained plain-text note, at most 8192 bytes")
@@ -327,7 +333,7 @@ func (s *WakeService) prepare(ctx context.Context, a *domain.Agent, in WakeInput
 			return nil, e
 		}
 	}
-	if e = s.limit(ctx, a.Name, ""); e != nil {
+	if e = s.limit(ctx, a.Name, except); e != nil {
 		return nil, e
 	}
 	s.autos.schedule(w, now)
@@ -598,6 +604,86 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 		}
 	}
 	return out, e
+}
+
+// Runs is what a wake did, newest first: each time it sent its note, or
+// skipped or failed to (at most limit, up to domain.MaxAutomationRuns).
+func (s *WakeService) Runs(ctx context.Context, by Actor, id string, limit int) ([]*domain.AutomationRun, error) {
+	if _, e := s.Get(ctx, by, id); e != nil {
+		return nil, e
+	}
+	if limit <= 0 || limit > domain.MaxAutomationRuns {
+		limit = domain.MaxAutomationRuns
+	}
+	return s.autos.repo.Runs(ctx, id, limit)
+}
+
+// Edit replaces a wake's name, note, busy rule and schedule, keeping its id,
+// creator and runs. Only a person who manages its agent edits a wake (an
+// agent removes its own and adds a new one, which its owner's policy may
+// ask to approve). A paused wake stays paused; one that finished or expired
+// is on again with its new schedule. A conditional wake keeps its condition
+// and dates: its command watch was set up for them, so changing them means
+// a new wake.
+func (s *WakeService) Edit(ctx context.Context, by Actor, id string, in WakeInput, dry bool) (*WakeChange, error) {
+	s.autos.mu.Lock()
+	defer s.autos.mu.Unlock()
+	o, e := s.Get(ctx, by, id)
+	if e != nil {
+		return nil, e
+	}
+	if by.Agent != nil || by.Via != nil {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only a person who manages its agent can edit a wakeup").
+			WithSuggestion("remove the wakeup and add a new one; its owner may need to approve it")
+	}
+	w := o.Automation
+	a, e := s.agents.Get(ctx, w.To)
+	if e != nil {
+		return nil, e
+	}
+	if w.Inputs["wake_agent_id"] != a.ID {
+		return nil, domain.Errf(domain.CodeInvalidState, "this wakeup belongs to a removed agent")
+	}
+	if p, e := s.policy(ctx, a); e != nil {
+		return nil, e
+	} else if p == "off" {
+		return nil, domain.Errf(domain.CodePermissionDenied, "wakeups are disabled by this agent's owner")
+	}
+	in.Project = w.Project // (where it reports stays as it was)
+	nw, e := s.prepareExcept(ctx, a, in, w.ID)
+	if e != nil {
+		return nil, e
+	}
+	if w.CondCmd != "" || nw.CondCmd != "" {
+		if nw.CondCmd != w.CondCmd || nw.CondMatch != w.CondMatch || nw.CondEverySec != w.CondEverySec || nw.CooldownSec != w.CooldownSec ||
+			nw.CondMode != w.CondMode || !nw.StartsAt.Equal(w.StartsAt) || !nw.EndsAt.Equal(w.EndsAt) {
+			return nil, domain.Errf(domain.CodeInvalidArgument, "a conditional wakeup's condition and dates cannot be changed in place").
+				WithSuggestion("remove this wakeup and add a new one with the new condition")
+		}
+	}
+	paused := !w.Enabled && w.DisabledReason == "paused"
+	w.Name, w.Body, w.SkipIfBusy = nw.Name, nw.Body, nw.SkipIfBusy
+	w.Cron, w.TZ, w.Once, w.StartsAt, w.EndsAt = nw.Cron, nw.TZ, nw.Once, nw.StartsAt, nw.EndsAt
+	if paused {
+		w.NextRunAt = time.Time{}
+	} else {
+		w.Enabled, w.DisabledReason = true, ""
+		w.NextRunAt = nw.NextRunAt
+	}
+	w.ApprovedBy = by.Name()
+	w.UpdatedAt = s.autos.clock.Now()
+	out := &WakeChange{Status: "applied", Automation: o}
+	if dry {
+		out.Status = "dry_run"
+		return out, nil
+	}
+	if e = s.autos.repo.Save(ctx, w); e != nil {
+		return nil, e
+	}
+	if e = s.syncConditionLocked(ctx, w); e != nil {
+		return nil, e
+	}
+	return out, nil
 }
 
 // fireLocked uses the automation scheduler's single dispatch lock, including

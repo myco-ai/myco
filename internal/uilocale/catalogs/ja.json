@@ -3962,5 +3962,14 @@
   "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "読みたいリンクを保存して、あとで落ち着いて読めます：受信箱、あとで読む、アーカイブ、お気に入り、タグ。読んだ位置を覚えるすっきりした閲覧表示、5 色のハイライトとメモは Markdown で書き出せます。スマホの共有、ブラウザ、または agent に伝えるだけで保存でき、agent はあなたがログイン済みのブラウザで本文を取得し、要約を書き、タグを提案し、今夜読む 3 本を選びます。",
   "Wakeup “{0}” put off: it is busy; it goes out once it is free (within {1} minutes)": "起動「{0}」を延期しました：作業中のため、空き次第届けます（最長 {1} 分）",
   "Delivered by {0} at the latest": "遅くとも {0} に届きます",
-  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "定期タスク「{0}」を {1} にスキップしました：前回送ったタスクがまだ終わっていません"
+  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "定期タスク「{0}」を {1} にスキップしました：前回送ったタスクがまだ終わっていません",
+  "Condition met": "条件一致",
+  "Deferred: {0}": "延期：{0}",
+  "Edit wakeup": "実行予定を編集",
+  "It has not run yet. Each run, on time or by hand, is listed here.": "まだ実行されていません。時間どおりの実行も手動の実行も、ここに一覧表示されます。",
+  "Run history": "実行履歴",
+  "Showing the last 50 runs.": "直近 50 回を表示しています。",
+  "The condition cannot change: for a new command, interval or match, add a new wakeup and remove this one. The name and prompt can change.": "条件は変更できません。コマンド、間隔、一致条件を変えるには、新しい実行予定を追加してからこれを削除してください。名前とプロンプトは変更できます。",
+  "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.": "この Hub ではまだ実行予定を編集できません。管理者に Hub のアップグレードを依頼するか、これを削除して追加し直してください。",
+  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "この Hub ではまだ実行履歴を表示できません。管理者に Hub のアップグレードを依頼してください。"
 }

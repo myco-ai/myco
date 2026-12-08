@@ -11567,6 +11567,21 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .md-field-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; color: var(--muted); font-size: 11px; }
 .md-field-foot .is-bad { color: var(--red); }
 .wake-condition code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: inherit; }
+/* A wake's last run opens its run history; the history lists each run. */
+.wake-last-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.wake-last-link:hover { color: var(--fg-2); text-decoration-style: solid; }
+.app-modal.wake-runs-dialog { width: min(560px, calc(100vw - 32px)); max-width: none; }
+.wake-runs-sum { margin: 0 0 8px; }
+.wake-runs { max-height: 55vh; overflow-y: auto; border-radius: 10px; background: var(--pill); }
+.wake-runs > .app-empty-note, .wake-runs > .app-error-text, .wake-runs > .app-small-note { margin: 0; padding: 12px; }
+.wake-run { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px; font-size: 12.5px; }
+.wake-run + .wake-run { border-top: 1px solid var(--line-2); }
+.wake-run-what { flex: 1; min-width: 0; color: var(--fg); }
+.wake-run-what > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wake-run .aud-run-trigger { flex: none; }
+.wake-run-when { flex: none; color: var(--fg-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.wake-run .app-btn svg { width: 13px; height: 13px; }
+@media (max-width: 520px) { .wake-run { flex-wrap: wrap; gap: 4px 8px; } .wake-run-what { flex-basis: 100%; } }
 
 /* Settings › Appearance › 配色 (PalettePicker.tsx): each palette as a small
    window in its own colours (.pal-swatch[data-pal] sets them), the chosen

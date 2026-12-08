@@ -2974,7 +2974,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       </div>
       {pinMenu.element}
       {headMenu.element}
-      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} />
+      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} onJump={(id) => setSeek({ id, tries: 0 })} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} hubId={target.hubId} agent={target.agent} name={agentName}
         project={target.project} onStarted={goals.put} />
       {!termMode && <ChatBgDialog open={bgOpen} onClose={() => setBgOpen(false)} chat={chatKey(target.hubId, target.agent)} name={agentName} />}

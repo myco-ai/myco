@@ -12,4 +12,6 @@ export interface WakeInput { cmd?: string; match?: string; every_sec?: number; c
  *  in the agent's owner's chat, and in the chat of whoever set it for an
  *  agent they do not own; hubs from v0.24.19). */
 export interface DeferredWake { id: string; name: string; since: string; until: string }
+/** A wake's runs, newest first (GET /app/hubs/{id}/wakes/{wid}/runs; hubs after v0.24.19). */
+export interface WakeRuns { runs: AutomationRun[] }
 export interface WakeResult { wake?: Wake; status: string; approval_id?: string; run?: AutomationRun }

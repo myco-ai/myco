@@ -624,7 +624,7 @@ boundaries as before. It skips while busy or when known quota is exhausted;
 `--busy queue` explicitly queues instead. Limits: 10 enabled wakes, cron at least
 30 minutes apart, one-off 1 minute to 90 days ahead, 48 deliveries per UTC day.
 
-Use `myco wake list`, `show ID`, `pause ID`, `resume ID`, `run ID`, and `remove ID`.
+Use `myco wake list`, `show ID`, `pause ID`, `resume ID`, `run ID`, and `remove ID`; `myco wake runs ID` shows each time it ran and why one was skipped. Only people edit a wake in place (`myco wake edit`); to change yours, remove it and add a new one.
 Remove wakes no longer needed. Do not use wakes instead of a task reply,
 `message hold --until`, or a bounded `watch` within the current task. Never make a
 wake-based polling loop.

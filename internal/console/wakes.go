@@ -2,6 +2,7 @@ package console
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -9,7 +10,7 @@ import (
 )
 
 func (b *Backend) wakeRoutes(m *http.ServeMux) {
-	for _, p := range []string{"GET /app/hubs/{id}/wakes", "POST /app/hubs/{id}/wakes", "GET /app/hubs/{id}/wakes/{wid}", "PATCH /app/hubs/{id}/wakes/{wid}", "DELETE /app/hubs/{id}/wakes/{wid}", "POST /app/hubs/{id}/wakes/{wid}/run", "GET /app/hubs/{id}/wakes/policy", "PATCH /app/hubs/{id}/wakes/policy"} {
+	for _, p := range []string{"GET /app/hubs/{id}/wakes", "POST /app/hubs/{id}/wakes", "GET /app/hubs/{id}/wakes/{wid}", "PATCH /app/hubs/{id}/wakes/{wid}", "PUT /app/hubs/{id}/wakes/{wid}", "GET /app/hubs/{id}/wakes/{wid}/runs", "DELETE /app/hubs/{id}/wakes/{wid}", "POST /app/hubs/{id}/wakes/{wid}/run", "GET /app/hubs/{id}/wakes/policy", "PATCH /app/hubs/{id}/wakes/policy"} {
 		m.HandleFunc(p, b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 			agent := r.URL.Query().Get("agent")
 			id := r.PathValue("wid")
@@ -26,6 +27,15 @@ func (b *Backend) wakeRoutes(m *http.ServeMux) {
 					v = &in.Policy
 				}
 				out, err = c.WakePolicy(r.Context(), agent, v, false)
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/runs"):
+				limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+				out, err = c.WakeRuns(r.Context(), id, limit)
+			case r.Method == http.MethodPut:
+				var in api.WakeInput
+				if !decode(w, r, &in) {
+					return
+				}
+				out, err = c.EditWake(r.Context(), id, in, false)
 			case r.Method == http.MethodGet:
 				if id == "" {
 					out, err = c.Wakes(r.Context(), agent)

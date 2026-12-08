@@ -6850,6 +6850,16 @@ async function runMatrix(browser, size, scheme) {
       await bar.locator(".wake-condition").filter({ hasText: "pending" }).waitFor();
       await page.waitForFunction(() => document.querySelector('.wake-manager .wake-condition')?.textContent?.includes('上次检查'));
       await shot(page, size, scheme, "wake-condition-bar");
+      // Editing a condition wake: its condition is shown, locked; the name changes.
+      await bar.getByRole("button", { name: "唤醒操作" }).click();
+      await page.getByRole("menuitem", { name: "编辑", exact: true }).click();
+      const ced = page.locator(".wake-dialog", { hasText: "编辑定时唤醒" }); await ced.waitFor();
+      await ced.getByTestId("wake-condition-locked").waitFor();
+      if (!(await ced.getByLabel("检查命令", { exact: true }).isDisabled())) throw Error("a condition wake's command must be locked when editing");
+      if (!(await ced.getByRole("button", { name: "重复", exact: true }).isDisabled())) throw Error("a condition wake cannot become a timed one in place");
+      await ced.getByLabel("名称", { exact: true }).fill("Build condition (CI)");
+      await ced.getByTestId("wake-submit").click(); await ced.waitFor({ state: "detached" });
+      await bar.locator("b", { hasText: "Build condition (CI)" }).waitFor();
       await bar.getByRole("button", { name: "唤醒操作" }).click();
       const pause = page.getByRole("menuitem", { name: "暂停", exact: true });
       await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
@@ -6904,6 +6914,31 @@ async function runMatrix(browser, size, scheme) {
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.getByText(/已唤醒/).waitFor();
       await shot(page, size, scheme, "chat-wake-bar");
+      // Its run history: the run by hand (delivered, with its task) over the deferred one.
+      await bar.getByTestId("wake-history-open").click();
+      const runs = page.locator(".wake-runs-dialog"); await runs.waitFor();
+      await runs.getByTestId("wake-run").nth(1).waitFor();
+      const first = runs.getByTestId("wake-run").first();
+      await first.getByText("已唤醒", { exact: true }).waitFor(); await first.getByText("手动", { exact: true }).waitFor();
+      await runs.getByTestId("wake-run").nth(1).getByText("到点", { exact: true }).waitFor();
+      await settle(page, 200); await shot(page, size, scheme, "chat-wake-runs");
+      // Edit from the history: the form starts as the wake is; save a new time.
+      await runs.getByRole("button", { name: "编辑", exact: true }).click(); await runs.waitFor({ state: "detached" });
+      const ed = page.locator(".wake-dialog", { hasText: "编辑定时唤醒" }); await ed.waitFor();
+      if (await ed.getByLabel("名称", { exact: true }).inputValue() !== "Review follow-up") throw Error("edit should start with the wake's name");
+      await ed.locator(".au-summary", { hasText: "工作日 09:00" }).waitFor();
+      await ed.getByRole("combobox", { name: "几点", exact: true }).selectOption("10");
+      await ed.getByLabel("名称", { exact: true }).fill("Review follow-up, later");
+      await settle(page, 200); await shot(page, size, scheme, "chat-wake-edit");
+      await ed.getByTestId("wake-submit").click(); await ed.waitFor({ state: "detached" });
+      await bar.getByText("Review follow-up, later", { exact: true }).waitFor();
+      await bar.getByText(/工作日 10:00/).waitFor();
+      // A delivered run opens its task in the chat.
+      await bar.getByTestId("wake-history-open").click(); await runs.waitFor();
+      await runs.getByTestId("wake-run").first().getByRole("button", { name: "看任务", exact: true }).click();
+      await page.locator(".wake-manager").waitFor({ state: "detached" });
+      await page.locator("[data-msg].is-flash").waitFor({ timeout: 5000 });
+      await page.getByTestId("wake-open").click();
       await bar.getByRole("button", { name: "唤醒操作" }).click();
       const pause = page.getByRole("menuitem", { name: "暂停", exact: true });
       await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');

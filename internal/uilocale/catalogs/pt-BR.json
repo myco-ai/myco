@@ -3962,5 +3962,14 @@
   "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "Salve links e leia depois com calma: caixa de entrada, ler depois, arquivo, favoritos e tags, uma visualização de leitura limpa que lembra onde você parou, destaques em cinco cores com notas e exportação em Markdown. Salve pelo compartilhamento do celular, por um navegador ou pedindo a um agent; os agents buscam as páginas com o seu navegador já conectado, escrevem resumos, sugerem tags e escolhem as três de hoje à noite.",
   "Wakeup “{0}” put off: it is busy; it goes out once it is free (within {1} minutes)": "Ativação “{0}” adiada: está ocupado; será entregue quando estiver livre (em até {1} minutos)",
   "Delivered by {0} at the latest": "Entregue até {0}, no máximo",
-  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "Automação “{0}” ignorada às {1}: a última tarefa que enviou não terminou"
+  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "Automação “{0}” ignorada às {1}: a última tarefa que enviou não terminou",
+  "Condition met": "Condição atendida",
+  "Deferred: {0}": "Adiado: {0}",
+  "Edit wakeup": "Editar lembrete",
+  "It has not run yet. Each run, on time or by hand, is listed here.": "Ainda não foi executado. Cada execução, no horário ou manual, aparece aqui.",
+  "Run history": "Histórico de execuções",
+  "Showing the last 50 runs.": "Mostrando as últimas 50 execuções.",
+  "The condition cannot change: for a new command, interval or match, add a new wakeup and remove this one. The name and prompt can change.": "A condição não pode mudar: para outro comando, intervalo ou correspondência, adicione um novo lembrete e remova este. O nome e a mensagem podem mudar.",
+  "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.": "Este Hub ainda não pode editar lembretes; peça a um administrador para atualizar o Hub, ou remova este e adicione de novo.",
+  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "Este Hub ainda não pode mostrar o histórico de execuções; peça a um administrador para atualizar o Hub."
 }

@@ -60,6 +60,21 @@ func printWakeText(out io.Writer, v any) {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", w.ID, w.Name, state, wakeScheduleText(w))
 		}
 		_ = tw.Flush()
+	case *api.WakeRuns:
+		if len(x.Runs) == 0 {
+			fmt.Fprintln(out, "No runs yet.")
+			return
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "AT\tTRIGGER\tOUTCOME\tTASK / REASON")
+		for _, r := range x.Runs {
+			what := r.MessageID
+			if r.Error != "" {
+				what = r.Error
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.At.Local().Format("2006-01-02 15:04"), r.Trigger, r.Outcome, what)
+		}
+		_ = tw.Flush()
 	case *api.Wake:
 		fmt.Fprintf(out, "%s · %s\nAgent: %s\nSchedule: %s\nEnabled: %t\nNote: %s\n", x.ID, x.Name, x.Agent, wakeScheduleText(*x), x.Enabled, x.Note)
 		fmt.Fprintf(out, "Busy: %s\n", x.Busy)
@@ -167,6 +182,88 @@ func wakeCommands() *Command {
 		v, err := c.WakesInProject(e.in.Ctx, e.in.String("agent"), e.in.String("project"))
 		return wakePrint(e, v, err)
 	})})
+	root.Add(&Command{Name: "runs", Summary: "Show what a wakeup did: each time it sent its note, or skipped or failed to", Args: "ID", Flags: []Flag{admin, {Name: "limit", Kind: Int, Default: "20", Help: "At most this many, newest first (up to 200)"}}, Run: handler(func(e *env) error {
+		if len(e.in.Args) != 1 {
+			return errorf("invalid_argument", ExitUsage, "use myco wake runs <id>", "one wakeup ID is required")
+		}
+		c, err := e.watchClient()
+		if err != nil {
+			return err
+		}
+		v, err := c.WakeRuns(e.in.Ctx, e.in.Args[0], e.in.Int("limit"))
+		return wakePrint(e, v, err)
+	})})
+	root.Add(&Command{Name: "edit", Summary: "Change a wakeup in place (people only); what you leave out stays as it is",
+		Long: "Changes a wakeup's name, note, busy rule or schedule, keeping its id and runs. Only a person who manages its agent can edit (pass --admin-token-file); an agent removes its wakeup and adds a new one. A paused wakeup stays paused. A conditional wakeup keeps its condition and dates: add a new one to change those.",
+		Args: "ID", Mutating: true, Flags: []Flag{admin,
+			{Name: "name", Kind: String, Help: "New short name"}, {Name: "note", Kind: String, Help: "New self-contained note"},
+			{Name: "cron", Kind: String, Help: "New five-field cron, at least 30 minutes apart"}, {Name: "tz", Kind: String, Help: "IANA time zone for cron"},
+			{Name: "at", Kind: String, Help: "New RFC3339 time with zone, 1 minute to 90 days ahead"}, {Name: "in", Kind: Duration, Help: "New delay from now, 1m to 2160h"},
+			{Name: "starts", Kind: String, Help: "RFC3339 start of active period"}, {Name: "ends", Kind: String, Help: "RFC3339 end of active period"},
+			{Name: "busy", Kind: Enum, Values: []string{"skip", "queue"}, Help: "Skip while busy, or queue"}}, Run: handler(func(e *env) error {
+			if len(e.in.Args) != 1 {
+				return errorf("invalid_argument", ExitUsage, "use myco wake edit <id> --note ... (or --name, --cron, --at, --in, --busy)", "one wakeup ID is required")
+			}
+			n := 0
+			for _, f := range []string{"cron", "at", "in"} {
+				if e.in.IsSet(f) {
+					n++
+				}
+			}
+			if n > 1 {
+				return errorf("invalid_argument", ExitUsage, "choose at most one of --cron, --at, --in", "one schedule at a time")
+			}
+			c, err := e.watchClient()
+			if err != nil {
+				return err
+			}
+			w, err := c.Wake(e.in.Ctx, e.in.Args[0])
+			if err != nil {
+				return wakePrint(e, nil, err)
+			}
+			in := wakeInputOf(w)
+			if e.in.IsSet("name") {
+				in.Name = e.in.String("name")
+			}
+			if e.in.IsSet("note") {
+				in.Note = e.in.String("note")
+			}
+			if e.in.IsSet("busy") {
+				in.Busy = e.in.String("busy")
+			}
+			if e.in.IsSet("starts") {
+				in.Starts = e.in.String("starts")
+			}
+			if e.in.IsSet("ends") {
+				in.Ends = e.in.String("ends")
+			}
+			if n == 1 || e.in.IsSet("tz") {
+				if w.Command != "" {
+					return errorf("invalid_argument", ExitUsage, "remove this wakeup and add a new one", "a conditional wakeup keeps its condition")
+				}
+				switch {
+				case e.in.IsSet("cron"):
+					in.Cron, in.At = e.in.String("cron"), ""
+				case e.in.IsSet("at"):
+					in.Cron, in.TZ, in.At, in.Starts = "", "", e.in.String("at"), ""
+				case e.in.IsSet("in"):
+					d := e.in.Duration("in")
+					if d < time.Minute || d > 90*24*time.Hour {
+						return errorf("invalid_argument", ExitUsage, "use --in 1m..2160h", "invalid wake delay")
+					}
+					in.Cron, in.TZ, in.At, in.Starts = "", "", "", ""
+					in.InSec = int((d + time.Second - 1) / time.Second)
+				}
+				if e.in.IsSet("tz") {
+					if in.Cron == "" {
+						return errorf("invalid_argument", ExitUsage, "--tz goes with a cron schedule", "no cron to set a time zone for")
+					}
+					in.TZ = e.in.String("tz")
+				}
+			}
+			v, err := c.EditWake(e.in.Ctx, e.in.Args[0], in, e.in.Bool("dry-run"))
+			return wakePrint(e, v, err)
+		})})
 	for _, a := range []string{"show", "pause", "resume", "remove", "run"} {
 		action := a
 		root.Add(&Command{Name: action, Summary: action + " a wakeup", Args: "ID", Mutating: action != "show", Flags: []Flag{admin}, Run: handler(func(e *env) error {
@@ -186,4 +283,24 @@ func wakeCommands() *Command {
 		})})
 	}
 	return root
+}
+
+// wakeInputOf is a wake as it stands, as the input that would set it up
+// again (what myco wake edit starts from).
+func wakeInputOf(w *api.Wake) api.WakeInput {
+	in := api.WakeInput{Name: w.Name, Note: w.Note, Busy: w.Busy, Cron: w.Cron, TZ: w.TZ}
+	if w.At != nil {
+		in.At = w.At.Format(time.RFC3339)
+	}
+	if w.StartsAt != nil {
+		in.Starts = w.StartsAt.Format(time.RFC3339)
+	}
+	if w.EndsAt != nil {
+		in.Ends = w.EndsAt.Format(time.RFC3339)
+	}
+	if w.Command != "" {
+		cooldown := w.CooldownSec
+		in.Command, in.Match, in.EverySec, in.CooldownSec, in.EachMatch = w.Command, w.Match, w.EverySec, &cooldown, w.Mode == "each"
+	}
+	return in
 }

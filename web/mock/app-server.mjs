@@ -2779,6 +2779,7 @@ const server = http.createServer(async (req, res) => {
     if (b.created_by) w.created_by = b.created_by;
     if (b.project) w.project = b.project;
     w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
+    w.runs = [w.last_run, ...(w.runs || [])];
     return send(res, 200, { wake: w });
   }
 
@@ -5073,6 +5074,26 @@ const server = http.createServer(async (req, res) => {
       }
       const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");
       if (method === "DELETE") { hub.wakes = hub.wakes.filter(x => x !== w); return send(res, 200, { status: "applied" }); }
+      // Run history, newest first (MOCK_OLD_WAKE_EDIT: a hub before it, 404).
+      if (parts[5] === "runs" && method === "GET") {
+        if (process.env.MOCK_OLD_WAKE_EDIT) return fail(res, 404, "unsupported", "this Hub cannot show wake runs yet");
+        const limit = Number(url.searchParams.get("limit")) || 20;
+        return send(res, 200, { runs: (w.runs || (w.last_run ? [w.last_run] : [])).slice(0, limit) });
+      }
+      // Edit: the new name, prompt and schedule; a condition stays as it was.
+      if (method === "PUT") {
+        if (process.env.MOCK_OLD_WAKE_EDIT) return fail(res, 404, "unsupported", "this Hub cannot edit wakeups yet");
+        const b = await readBody(req);
+        if (w.cmd && (b.cmd !== w.cmd || b.every_sec !== w.every_sec)) return fail(res, 400, "invalid_argument", "a conditional wakeup's condition and dates cannot be changed in place");
+        Object.assign(w, { name: b.name || w.name, note: b.note, busy: b.busy || w.busy });
+        if (!w.cmd) {
+          delete w.cron; delete w.tz; delete w.at;
+          if (b.cron) Object.assign(w, { cron: b.cron, tz: b.tz });
+          else w.at = b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString();
+          if (w.enabled) w.next_run_at = w.cron ? nextWakeCron(w.cron, w.tz) : w.at;
+        }
+        return send(res, 200, { status: "applied", wake: w });
+      }
       if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? (w.cron ? nextWakeCron(w.cron, w.tz) : new Date(Date.now() + (w.cmd ? w.every_sec * 1000 : 1800000)).toISOString()) : undefined; if (w.cmd) w.waiting_reason = b.enabled ? "waiting_for_runner" : "paused"; }
       if (parts[5] === "run" && w.cmd) {
         w.waiting_reason = ""; w.last_check = { at: iso(0), result: "pending", matched: false }; w.next_run_at = new Date(Date.now() + w.every_sec * 1000).toISOString();
@@ -5084,6 +5105,7 @@ const server = http.createServer(async (req, res) => {
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };
+        w.runs = [w.last_run, ...(w.runs || [])];
       }
       return send(res, 200, { status: "applied", wake: w, run: w.last_run });
     }

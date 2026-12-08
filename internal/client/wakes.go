@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -74,4 +75,35 @@ func (c *Client) WakePolicy(ctx context.Context, agent string, policy *string, d
 	}
 	e := c.do(ctx, method, "/v1/wakes/policy", q, in, &out)
 	return &out, wakeError(e)
+}
+
+// newerWakeError says an older Hub lacks a wake route added later (it
+// answers 404 or 405 for it).
+func newerWakeError(e error, what string) error {
+	if ce, ok := AsError(e); ok && (ce.Status == 405 || ce.Status == 404 && (ce.Code == "internal" || strings.Contains(ce.Message, "404 page"))) {
+		ce.Code = "unsupported"
+		ce.Message = "this Hub cannot " + what + " yet"
+		ce.Suggestion = "ask an administrator to upgrade the Hub"
+		ce.Retryable = false
+	}
+	return e
+}
+
+// EditWake replaces a wake's name, note, busy rule and schedule (a person
+// who manages its agent; hubs after v0.24.19).
+func (c *Client) EditWake(ctx context.Context, id string, in api.WakeInput, dry bool) (*api.WakeResult, error) {
+	var out api.WakeResult
+	e := c.do(ctx, http.MethodPut, "/v1/wakes/"+esc(id), dryQuery(dry), in, &out)
+	return &out, newerWakeError(e, "edit wakeups")
+}
+
+// WakeRuns is what a wake did, newest first (hubs after v0.24.19).
+func (c *Client) WakeRuns(ctx context.Context, id string, limit int) (*api.WakeRuns, error) {
+	var out api.WakeRuns
+	var q url.Values
+	if limit > 0 {
+		q = url.Values{"limit": {strconv.Itoa(limit)}}
+	}
+	e := c.do(ctx, http.MethodGet, "/v1/wakes/"+esc(id)+"/runs", q, nil, &out)
+	return &out, newerWakeError(e, "list a wakeup's runs")
 }

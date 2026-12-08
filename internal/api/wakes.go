@@ -57,6 +57,12 @@ type WakeResult struct {
 	ApprovalID string         `json:"approval_id,omitempty"`
 	Run        *AutomationRun `json:"run,omitempty"`
 }
+
+// WakeRuns is what a wake did, newest first (GET /v1/wakes/{id}/runs,
+// hubs after v0.24.19).
+type WakeRuns struct {
+	Runs []AutomationRun `json:"runs"`
+}
 type WakePatch struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }

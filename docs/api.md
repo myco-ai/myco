@@ -2464,7 +2464,7 @@ unavailable selections return `unsupported_session`. See
 ### Agent wakeups
 
 Wakeups share automation storage (`kind: wake`) but have a separate permission
-boundary. `GET|POST /v1/wakes`, `GET|PATCH|DELETE /v1/wakes/{id}`, and
+boundary. `GET|POST /v1/wakes`, `GET|PATCH|PUT|DELETE /v1/wakes/{id}`, `GET /v1/wakes/{id}/runs` and
 `POST /v1/wakes/{id}/run` accept agent or console credentials. An agent can create
 for itself, or pass `?agent=name` plus a body `project` for an eligible project
 member it coordinates. People pass `?agent=name` for an owned agent; administrators
@@ -2481,6 +2481,21 @@ Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000
 contract). Mutations return `{status, wake?, run?, approval_id?}`. Ask-policy
 creation returns `status: pending` and its approval id without creating a wake;
 normal changes return `applied`, previews `dry_run`.
+
+`PUT /v1/wakes/{id}` (hubs after v0.24.19) edits a wake in place: it takes the same body as POST
+(`project` is ignored: a wake stays where it reports) and replaces its name, note, busy rule and
+schedule, keeping its id, creator and runs. Only a person who manages its agent may edit (console
+credentials of its owner, or an administrator); an agent gets `permission_denied` and removes the
+wake and adds a new one, which an Ask policy sends for approval. A paused wake stays paused; one
+that finished, expired or was otherwise off is on again with its new schedule. A conditional wake
+(`cmd`) keeps its condition and dates: sending a different `cmd`, `match`, `every_sec`,
+`cooldown_sec`, mode, `starts` or `ends` (or a time schedule instead) is `invalid_argument`; add a
+new wake for that. `GET /v1/wakes/{id}/runs?limit=` (hubs after v0.24.19) returns `{runs:
+AutomationRun[]}`, newest first (at most 200): each time the wake sent its note (`outcome: sent`,
+`message_id` the task), was skipped (`skipped`, `error` says why: busy, quota, policy off, daily
+limit) or failed; `trigger` is `schedule`, `manual` or, for a command condition, `condition matched`.
+Whoever may see the wake may see its runs. Older hubs answer `405` (PUT) and `404`
+(runs); the CLI and App say the Hub needs an upgrade.
 
 `skipped_count` persists the number of skipped wake attempts since this counter
 was introduced (existing records start at zero on upgrade);

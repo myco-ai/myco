@@ -1,6 +1,6 @@
 import { conversationRequest } from "@/lib/conversation-timing";
 import { READ_TIMEOUT_MS } from "./lib/read-timeout";
-import type { DeferredWake, SkippedAutomation, Wake, WakeInput, WakeResult } from "@/api";
+import type { DeferredWake, SkippedAutomation, Wake, WakeInput, WakeResult, WakeRuns } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
@@ -1305,6 +1305,9 @@ export const appApi = {
   wakes: (hubId: string, agent: string) => request<{ wakes: Wake[] }>("GET", `app/hubs/${enc(hubId)}/wakes?agent=${enc(agent)}`),
   addWake: (hubId: string, agent: string, input: WakeInput) => request<WakeResult>("POST", `app/hubs/${enc(hubId)}/wakes?agent=${enc(agent)}`, input),
   wakeAction: (hubId: string, id: string, action: "pause" | "resume" | "remove" | "run") => request<WakeResult>(action === "remove" ? "DELETE" : action === "run" ? "POST" : "PATCH", `app/hubs/${enc(hubId)}/wakes/${enc(id)}${action === "run" ? "/run" : ""}`, action === "pause" || action === "resume" ? { enabled: action === "resume" } : undefined),
+  /** Change a wake's name, prompt, busy rule and schedule (a person; hubs after v0.24.19). */
+  editWake: (hubId: string, id: string, input: WakeInput) => request<WakeResult>("PUT", `app/hubs/${enc(hubId)}/wakes/${enc(id)}`, input),
+  wakeRuns: (hubId: string, id: string, limit = 50) => request<WakeRuns>("GET", `app/hubs/${enc(hubId)}/wakes/${enc(id)}/runs?limit=${limit}`),
   wakePolicy: (hubId: string, agent: string) => request<{ policy: "allow" | "ask" | "off" }>("GET", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`),
   setWakePolicy: (hubId: string, agent: string, policy: "allow" | "ask" | "off") => request<{ policy: "allow" | "ask" | "off" }>("PATCH", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`, { policy }),
   // Goals (myco goal; older hubs answer 404): a goal set on a chat, the

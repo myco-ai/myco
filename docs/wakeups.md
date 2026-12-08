@@ -28,8 +28,27 @@ myco wake add --at 2030-01-02T09:00:00+08:00 --note "Revisit the release checkli
 myco wake list
 myco wake show wak_example
 myco wake pause wak_example --dry-run
+myco wake runs wak_example
+myco wake edit wak_example --cron "30 9 * * 1-5" --note "Summarize overnight CI and flaky tests"
 myco wake remove wak_example
 ```
+
+## Run history and editing
+
+Every run is recorded: when, why it ran (on schedule, by hand, or a matched
+condition), and whether it was delivered (with the task it sent), deferred (and
+why: busy, quota, policy off, daily limit) or failed. In the App, the last run
+in a wakeup's row, or **Run history** in its menu, opens the list; **Task** on a
+delivered run jumps to that task in the chat. `myco wake runs ID [--limit N]`
+prints the same. The Hub keeps the last 200 runs of each wakeup.
+
+**Edit** (the App's row menu, or `myco wake edit ID` with any of `--name`,
+`--note`, `--cron`, `--tz`, `--at`, `--in`, `--starts`, `--ends`, `--busy`)
+changes a wakeup in place: its id and run history stay, and a paused one stays
+paused. Only a person who manages the agent can edit; an agent removes the
+wakeup and adds a new one instead. A condition wakeup keeps its command,
+interval, match and dates: for a new condition add a new wakeup. Editing and
+run history need a Hub after v0.24.19; an older Hub says it must be upgraded.
 
 Use cron or an absolute time with a zone, or a relative delay. An optional
 `--project` makes the wake visible to that project's coordinators, who may pause

@@ -345,7 +345,7 @@ export interface SkippedAutomation { id: string; name: string; at: string; reaso
 
 export interface AutomationRun {
   id: string; automation_id: string; at: string;
-  trigger: "schedule" | "webhook" | "manual"; outcome: "sent" | "skipped" | "failed";
+  trigger: "schedule" | "webhook" | "manual" | "condition matched"; outcome: "sent" | "skipped" | "failed";
   message_id?: string; error?: string;
   /** what a webhook call carried (hubs from v0.20.18); in a list of runs
    *  without its body: appApi.automationRun has it */
@@ -782,7 +782,7 @@ export interface LocalPreferences { version: number; values: Record<string, stri
 
 export type { ConnectHost, ConnectRegister, ConnectHosts, ConnectToken, LocalConnectStatus } from "@/lib/connect";
 
-export type { DeferredWake, Wake, WakeInput, WakeResult } from "@/lib/wake";
+export type { DeferredWake, Wake, WakeInput, WakeResult, WakeRuns } from "@/lib/wake";
 
 /** Private voice consultation. Never a chat message or board task. */
 export interface AsideRequest { call_id: string; question: string; thread_id?: string }

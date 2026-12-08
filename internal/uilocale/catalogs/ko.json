@@ -3962,5 +3962,14 @@
   "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "읽고 싶은 링크를 저장해 두고 나중에 차분히 읽으세요: 받은편지함, 나중에 읽기, 보관, 즐겨찾기와 태그, 읽던 위치를 기억하는 깔끔한 읽기 화면, 5가지 색 하이라이트와 메모는 Markdown으로 내보낼 수 있습니다. 휴대폰 공유, 브라우저, 또는 agent에게 말해서 저장할 수 있고, agent는 로그인된 브라우저로 본문을 가져와 요약을 쓰고 태그를 추천하며 오늘 밤 읽을 3개를 골라 줍니다.",
   "Wakeup “{0}” put off: it is busy; it goes out once it is free (within {1} minutes)": "깨우기 「{0}」 연기됨: 작업 중이라 한가해지면 전달합니다(최대 {1}분)",
   "Delivered by {0} at the latest": "늦어도 {0}에 전달됩니다",
-  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "자동화 「{0}」 {1}에 건너뜀: 지난번 보낸 작업이 아직 끝나지 않았습니다"
+  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "자동화 「{0}」 {1}에 건너뜀: 지난번 보낸 작업이 아직 끝나지 않았습니다",
+  "Condition met": "조건 충족",
+  "Deferred: {0}": "미룸: {0}",
+  "Edit wakeup": "깨우기 편집",
+  "It has not run yet. Each run, on time or by hand, is listed here.": "아직 실행되지 않았습니다. 예약 실행과 수동 실행이 모두 여기에 표시됩니다.",
+  "Run history": "실행 기록",
+  "Showing the last 50 runs.": "최근 50회를 표시합니다.",
+  "The condition cannot change: for a new command, interval or match, add a new wakeup and remove this one. The name and prompt can change.": "조건은 바꿀 수 없습니다. 명령, 간격, 일치 조건을 바꾸려면 새 깨우기를 추가하고 이것을 제거하세요. 이름과 프롬프트는 바꿀 수 있습니다.",
+  "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.": "이 Hub는 아직 깨우기를 편집할 수 없습니다. 관리자에게 Hub 업그레이드를 요청하거나, 이것을 제거하고 다시 추가하세요.",
+  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "이 Hub는 아직 실행 기록을 보여 줄 수 없습니다. 관리자에게 Hub 업그레이드를 요청하세요."
 }
