@@ -3982,5 +3982,14 @@
   "Put off": "延期",
   "Queue": "順番待ち",
   "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "手が空くまで待ちます。1 回限りは最長 30 分、繰り返しは今回をスキップします。",
-  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "条件を満たしたら下の内容を送ります。作業中なら順番待ちになり、手が空いたら取りかかります。"
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "条件を満たしたら下の内容を送ります。作業中なら順番待ちになり、手が空いたら取りかかります。",
+  "Its full-access local runner runs this command at each interval and wakes it when the result matches. Best set up by an agent or someone at home with commands.": "フル権限のローカル runner が一定間隔でこのコマンドを実行し、結果が一致したら起こします。agent やコマンドに慣れた人向けです。",
+  "Match output (optional)": "出力の一致条件（任意）",
+  "A regular expression run on the command's output; empty means the command succeeding (exit code 0) counts.": "コマンドの出力に対する正規表現です。空欄なら、コマンドの成功（終了コード 0）で一致とみなします。",
+  "Check every": "確認間隔",
+  "Cooldown": "クールダウン",
+  "min": "分",
+  "After a wake, it waits at least this long before the next one.": "一度起こした後、次に起こすまで少なくともこの時間をあけます。",
+  "Wake on every match": "一致するたびに起こす",
+  "By default it wakes once, when the result starts to match.": "既定では、結果が一致し始めたときに一度だけ起こします。"
 }

@@ -6848,9 +6848,15 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByText("到时间把下面的内容发给它；它正忙时先排队，忙完就处理。", { exact: true }).waitFor();
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
       await dlg.getByLabel("检查命令", { exact: true }).fill("printf pending");
-      await dlg.getByLabel("检查间隔（分钟）", { exact: true }).fill("5");
-      await dlg.getByLabel("匹配表达式（留空使用退出码 0）", { exact: true }).fill("^failure$");
-      await dlg.getByLabel("冷却时间（分钟）", { exact: true }).fill("30");
+      await dlg.getByLabel("检查间隔", { exact: true }).fill("5");
+      await dlg.getByLabel("匹配输出（可选）", { exact: true }).fill("^failure$");
+      await dlg.getByLabel("冷却时间", { exact: true }).fill("30");
+      // Interval and cooldown share a row; the command is monospace; the option is a styled checkbox line.
+      const boxOf = (label) => dlg.getByLabel(label, { exact: true }).boundingBox();
+      const [every, cool] = [await boxOf("检查间隔"), await boxOf("冷却时间")];
+      if (Math.abs(every.y - cool.y) > 1 || cool.x <= every.x + every.width) throw Error(`检查间隔和冷却时间应并排一行：${JSON.stringify({ every, cool })}`);
+      if (!(await dlg.getByLabel("检查命令", { exact: true }).evaluate((el) => getComputedStyle(el).fontFamily)).includes("monospace")) throw Error("检查命令应是等宽字体");
+      await dlg.locator(".app-check-line", { hasText: "每次符合都唤醒" }).waitFor();
       await shot(page, size, scheme, "wake-condition-dialog");
       await dlg.getByRole("button", { name: "添加", exact: true }).click(); await dlg.waitFor({ state: "detached" });
       await page.getByTestId("wake-warning").waitFor();

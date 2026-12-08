@@ -3982,5 +3982,14 @@
   "Put off": "Aplazar",
   "Queue": "En cola",
   "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "Espera a que quede libre; una única espera 30 minutos como máximo, una recurrente se salta esta vez.",
-  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "Cuando se cumple la condición, le envía el texto de abajo; si está ocupado, espera en la cola y lo atiende cuando quede libre."
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "Cuando se cumple la condición, le envía el texto de abajo; si está ocupado, espera en la cola y lo atiende cuando quede libre.",
+  "Its full-access local runner runs this command at each interval and wakes it when the result matches. Best set up by an agent or someone at home with commands.": "Su runner local con acceso total ejecuta este comando en cada intervalo y lo despierta cuando el resultado coincide. Pensado para un agent o alguien que domine los comandos.",
+  "Match output (optional)": "Coincidencia de salida (opcional)",
+  "A regular expression run on the command's output; empty means the command succeeding (exit code 0) counts.": "Una expresión regular sobre la salida del comando; vacía, cuenta que el comando termine bien (código de salida 0).",
+  "Check every": "Comprobar cada",
+  "Cooldown": "Enfriamiento",
+  "min": "min",
+  "After a wake, it waits at least this long before the next one.": "Tras despertarlo, espera al menos este tiempo antes del siguiente.",
+  "Wake on every match": "Despertar en cada coincidencia",
+  "By default it wakes once, when the result starts to match.": "Por defecto lo despierta una vez, cuando el resultado empieza a coincidir."
 }

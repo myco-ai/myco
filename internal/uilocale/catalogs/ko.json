@@ -3982,5 +3982,14 @@
   "Put off": "연기",
   "Queue": "대기열",
   "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "한가해질 때까지 기다립니다. 한 번만 실행하는 것은 최대 30분, 반복하는 것은 이번 회차를 건너뜁니다.",
-  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "조건이 맞으면 아래 내용을 보냅니다. 작업 중이면 대기열에 들어가고 한가해지면 처리합니다."
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "조건이 맞으면 아래 내용을 보냅니다. 작업 중이면 대기열에 들어가고 한가해지면 처리합니다.",
+  "Its full-access local runner runs this command at each interval and wakes it when the result matches. Best set up by an agent or someone at home with commands.": "전체 권한 로컬 runner가 간격마다 이 명령을 실행하고 결과가 일치하면 깨웁니다. agent나 명령어에 익숙한 사람에게 적합합니다.",
+  "Match output (optional)": "출력 일치(선택)",
+  "A regular expression run on the command's output; empty means the command succeeding (exit code 0) counts.": "명령 출력에 적용하는 정규식입니다. 비워 두면 명령 성공(종료 코드 0)을 일치로 봅니다.",
+  "Check every": "확인 간격",
+  "Cooldown": "쿨다운",
+  "min": "분",
+  "After a wake, it waits at least this long before the next one.": "한 번 깨운 뒤 다음까지 최소 이만큼 기다립니다.",
+  "Wake on every match": "일치할 때마다 깨우기",
+  "By default it wakes once, when the result starts to match.": "기본적으로 결과가 처음 일치하게 될 때 한 번만 깨웁니다."
 }

@@ -291,21 +291,22 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
     </div>}
     {mode === "at" && <label className="app-field"><span className="app-field-label">{L("本机时间", "Local time")}</span><input className="app-input" type="datetime-local" value={at} onChange={(e) => { setAtEdited(true); setAt(e.target.value); }} /></label>}
     {mode === "cron" && <ScheduleEditor value={schedule} onChange={setSchedule} tz={tz} now={now} disabled={busy} allowCustom={!!editing?.cron && fromCron(editing.cron).kind === "cron"} />}
-    {mode === "condition" && lockedCondition && <>
-      <p className="app-field-hint" data-testid="wake-condition-locked">{L("条件不能改：要换命令、间隔或匹配方式，请新建一个定时唤醒，再移除这个。名称和唤醒内容可以改。", "The condition cannot change: for a new command, interval or match, add a new wakeup and remove this one. The name and prompt can change.")}</p>
-      <label className="app-field"><span className="app-field-label">{L("检查命令", "Check command")}</span><input className="app-input" value={command} disabled readOnly /></label>
-      <label className="app-field"><span className="app-field-label">{L("检查间隔（分钟）", "Check interval (minutes)")}</span><input className="app-input" value={interval} disabled readOnly /></label>
-      {match && <label className="app-field"><span className="app-field-label">{L("匹配表达式（留空使用退出码 0）", "Match expression (empty means exit code 0)")}</span><input className="app-input" value={match} disabled readOnly /></label>}
-    </>}
-    {mode === "condition" && !lockedCondition && <>
-      <p className="app-empty-note">{L("条件检查适合 agent 或熟悉命令的人使用。", "Condition checks are for agents or people familiar with commands.")}</p>
-      <p className="app-empty-note">{L("仅在它自己的全权限本地 runner 上检查；默认只在未匹配变为匹配时唤醒。", "Checks run on its own full-access local runner; by default, wake only when the condition becomes true.")}</p>
-      <label className="app-field"><span className="app-field-label">{L("检查命令", "Check command")}</span><input className="app-input" value={command} onChange={(e) => setCommand(e.target.value)} /></label>
-      <label className="app-field"><span className="app-field-label">{L("检查间隔（分钟）", "Check interval (minutes)")}</span><input className="app-input" type="number" min={1} value={interval} onChange={(e) => setInterval(e.target.value)} /></label>
-      <label className="app-field"><span className="app-field-label">{L("匹配表达式（留空使用退出码 0）", "Match expression (empty means exit code 0)")}</span><input className="app-input" value={match} onChange={(e) => setMatch(e.target.value)} /></label>
-      <label className="app-field"><span className="app-field-label">{L("冷却时间（分钟）", "Cooldown (minutes)")}</span><input className="app-input" type="number" min={0} value={cooldown} onChange={(e) => setCooldown(e.target.value)} /></label>
-      <label className="app-field"><span><input type="checkbox" checked={each} onChange={(e) => setEach(e.target.checked)} /> {L("每次匹配都唤醒（仍遵守冷却时间）", "Wake on each match (cooldown still applies)")}</span></label>
-    </>}
+    {mode === "condition" && <div className="wake-cond">
+      {lockedCondition
+        ? <p className="app-field-hint" data-testid="wake-condition-locked">{L("条件不能改：要换命令、间隔或匹配方式，请新建一个定时唤醒，再移除这个。名称和唤醒内容可以改。", "The condition cannot change: for a new command, interval or match, add a new wakeup and remove this one. The name and prompt can change.")}</p>
+        : <p className="app-field-hint">{L("它的全权限本地 runner 按间隔运行这条命令，结果符合时唤醒它。适合 agent 或熟悉命令的人设置。", "Its full-access local runner runs this command at each interval and wakes it when the result matches. Best set up by an agent or someone at home with commands.")}</p>}
+      <label className="app-field"><span className="app-field-label">{L("检查命令", "Check command")}</span><input className="app-input is-mono" value={command} disabled={lockedCondition} readOnly={lockedCondition} onChange={(e) => setCommand(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="gh pr checks 42 --json state -q '.[].state'" /></label>
+      {(!lockedCondition || match) && <label className="app-field"><span className="app-field-label">{L("匹配输出（可选）", "Match output (optional)")}</span><input className="app-input is-mono" value={match} disabled={lockedCondition} readOnly={lockedCondition} onChange={(e) => setMatch(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="^failure$" /></label>}
+      {!lockedCondition && <span className="app-field-hint">{L("正则，对命令的输出匹配；留空时，命令成功（退出码 0）就算符合。", "A regular expression run on the command's output; empty means the command succeeding (exit code 0) counts.")}</span>}
+      <div className="wake-cond-row">
+        <label className="app-field"><span className="app-field-label">{L("检查间隔", "Check every")}</span><span className="wake-unit"><input className="app-input" aria-label={L("检查间隔", "Check every")} type="number" min={1} value={interval} disabled={lockedCondition} readOnly={lockedCondition} onChange={(e) => setInterval(e.target.value)} /><span aria-hidden="true">{L("分钟", "min")}</span></span></label>
+        <div>
+          <label className="app-field"><span className="app-field-label">{L("冷却时间", "Cooldown")}</span><span className="wake-unit"><input className="app-input" aria-label={L("冷却时间", "Cooldown")} type="number" min={0} value={cooldown} disabled={lockedCondition} readOnly={lockedCondition} onChange={(e) => setCooldown(e.target.value)} /><span aria-hidden="true">{L("分钟", "min")}</span></span></label>
+          {!lockedCondition && <span className="app-field-hint">{L("唤醒一次后，至少隔这么久才会再唤醒。", "After a wake, it waits at least this long before the next one.")}</span>}
+        </div>
+      </div>
+      {!lockedCondition && <label className="app-check-line"><input type="checkbox" checked={each} onChange={(e) => setEach(e.target.checked)} /><span>{L("每次符合都唤醒", "Wake on every match")}<small>{L("默认只在从不符合变成符合时唤醒一次。", "By default it wakes once, when the result starts to match.")}</small></span></label>}
+    </div>}
     <div className="app-field wake-busy"><span className="app-field-label">{L("它正忙时", "If it is busy")}</span>
       <div className="seg" role="radiogroup" aria-label={L("它正忙时", "If it is busy")}>{([["queue", L("排队", "Queue")], ["steer", L("插入当前任务", "Add to its current task")], ["skip", L("推迟", "Put off")]] as const).map(([value, text]) => <button type="button" key={value} role="radio" aria-checked={whenBusy === value} data-testid={`wake-busy-${value}`} className={`seg-btn${whenBusy === value ? " active" : ""}`} onClick={() => setWhenBusy(value)}>{text}</button>)}</div>
       <p className="app-field-hint" data-testid="wake-busy-hint">{whenBusy === "queue" ? L("像你发的消息一样进它的收件箱，忙完就处理。", "Goes to its inbox like a message from you; it takes it up once it is free.")

@@ -3982,5 +3982,14 @@
   "Put off": "Adiar",
   "Queue": "Fila",
   "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "Espera até ficar livre; uma única espera no máximo 30 minutos, uma recorrente pula esta vez.",
-  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "Quando a condição for atendida, envia o texto abaixo; se estiver ocupado, entra na fila e é atendido quando ficar livre."
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "Quando a condição for atendida, envia o texto abaixo; se estiver ocupado, entra na fila e é atendido quando ficar livre.",
+  "Its full-access local runner runs this command at each interval and wakes it when the result matches. Best set up by an agent or someone at home with commands.": "O runner local com acesso total executa este comando a cada intervalo e o acorda quando o resultado corresponde. Ideal para um agent ou alguém que domina comandos.",
+  "Match output (optional)": "Correspondência de saída (opcional)",
+  "A regular expression run on the command's output; empty means the command succeeding (exit code 0) counts.": "Uma expressão regular aplicada à saída do comando; vazia, conta o comando terminar bem (código de saída 0).",
+  "Check every": "Verificar a cada",
+  "Cooldown": "Intervalo mínimo",
+  "min": "min",
+  "After a wake, it waits at least this long before the next one.": "Depois de acordá-lo, espera pelo menos este tempo antes do próximo.",
+  "Wake on every match": "Acordar a cada correspondência",
+  "By default it wakes once, when the result starts to match.": "Por padrão, acorda uma vez, quando o resultado passa a corresponder."
 }
