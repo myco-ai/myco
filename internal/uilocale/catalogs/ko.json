@@ -3962,5 +3962,14 @@
   "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "읽고 싶은 링크를 저장해 두고 나중에 차분히 읽으세요: 받은편지함, 나중에 읽기, 보관, 즐겨찾기와 태그, 읽던 위치를 기억하는 깔끔한 읽기 화면, 5가지 색 하이라이트와 메모는 Markdown으로 내보낼 수 있습니다. 휴대폰 공유, 브라우저, 또는 agent에게 말해서 저장할 수 있고, agent는 로그인된 브라우저로 본문을 가져와 요약을 쓰고 태그를 추천하며 오늘 밤 읽을 3개를 골라 줍니다.",
   "Wakeup “{0}” put off: it is busy; it goes out once it is free (within {1} minutes)": "깨우기 「{0}」 연기됨: 작업 중이라 한가해지면 전달합니다(최대 {1}분)",
   "Delivered by {0} at the latest": "늦어도 {0}에 전달됩니다",
-  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "자동화 「{0}」 {1}에 건너뜀: 지난번 보낸 작업이 아직 끝나지 않았습니다"
+  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "자동화 「{0}」 {1}에 건너뜀: 지난번 보낸 작업이 아직 끝나지 않았습니다",
+  "Add to its current task": "현재 작업에 추가",
+  "At the set time, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "정한 시간에 아래 내용을 보냅니다. 작업 중이면 대기열에 들어가고 한가해지면 처리합니다.",
+  "Goes straight into the task it is working on, like a note you add in the chat; if it is free, it is a new task.": "지금 하고 있는 작업에 바로 들어갑니다. 채팅에서 한마디 덧붙이는 것과 같습니다. 한가하면 새 작업이 됩니다.",
+  "Goes to its inbox like a message from you; it takes it up once it is free.": "내가 보낸 메시지처럼 받은편지함에 들어가고, 한가해지면 처리합니다.",
+  "If it is busy": "작업 중일 때",
+  "Put off": "연기",
+  "Queue": "대기열",
+  "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "한가해질 때까지 기다립니다. 한 번만 실행하는 것은 최대 30분, 반복하는 것은 이번 회차를 건너뜁니다.",
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "조건이 맞으면 아래 내용을 보냅니다. 작업 중이면 대기열에 들어가고 한가해지면 처리합니다."
 }

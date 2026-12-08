@@ -6809,7 +6809,9 @@ async function runMatrix(browser, size, scheme) {
       await dlg.getByLabel("名称", { exact: true }).fill("Build condition");
       await dlg.locator("textarea").fill("Review the build when it fails.");
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
-      await dlg.getByText("条件满足时把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("条件满足时把下面的内容发给它；它正忙时先排队，忙完就处理。", { exact: true }).waitFor();
+      // While it is busy: queue unless chosen otherwise (steer, or put off).
+      if (await dlg.getByTestId("wake-busy-queue").getAttribute("aria-checked") !== "true") throw Error("A new wake must queue while busy by default");
       await dlg.getByRole("button", { name: "重复", exact: true }).click();
       await dlg.getByText("到时间把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
       await dlg.getByRole("button", { name: "条件", exact: true }).click();

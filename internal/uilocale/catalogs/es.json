@@ -3962,5 +3962,14 @@
   "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "Guarda enlaces y léelos después con calma: bandeja de entrada, para luego, archivo, favoritos y etiquetas, una vista de lectura limpia que recuerda dónde ibas, subrayados en cinco colores con notas y exportación a Markdown. Guarda desde el menú de compartir del móvil, un navegador o diciéndoselo a un agent; los agents obtienen las páginas con tu navegador con sesión iniciada, escriben resúmenes, sugieren etiquetas y eligen las tres de esta noche.",
   "Wakeup “{0}” put off: it is busy; it goes out once it is free (within {1} minutes)": "Activación «{0}» aplazada: está ocupado; se entrega cuando quede libre (en {1} minutos como máximo)",
   "Delivered by {0} at the latest": "Se entrega a más tardar a las {0}",
-  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "Tarea programada «{0}» omitida a las {1}: la última tarea que envió no está terminada"
+  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "Tarea programada «{0}» omitida a las {1}: la última tarea que envió no está terminada",
+  "Add to its current task": "Añadir a su tarea actual",
+  "At the set time, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "A la hora fijada, le envía el texto de abajo; si está ocupado, espera en la cola y lo atiende cuando quede libre.",
+  "Goes straight into the task it is working on, like a note you add in the chat; if it is free, it is a new task.": "Entra directamente en la tarea en la que está trabajando, como una nota que añades en el chat; si está libre, es una tarea nueva.",
+  "Goes to its inbox like a message from you; it takes it up once it is free.": "Llega a su bandeja de entrada como un mensaje tuyo; lo atiende cuando quede libre.",
+  "If it is busy": "Si está ocupado",
+  "Put off": "Aplazar",
+  "Queue": "En cola",
+  "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "Espera a que quede libre; una única espera 30 minutos como máximo, una recurrente se salta esta vez.",
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "Cuando se cumple la condición, le envía el texto de abajo; si está ocupado, espera en la cola y lo atiende cuando quede libre."
 }

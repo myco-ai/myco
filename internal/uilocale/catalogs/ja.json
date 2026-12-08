@@ -3962,5 +3962,14 @@
   "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "読みたいリンクを保存して、あとで落ち着いて読めます：受信箱、あとで読む、アーカイブ、お気に入り、タグ。読んだ位置を覚えるすっきりした閲覧表示、5 色のハイライトとメモは Markdown で書き出せます。スマホの共有、ブラウザ、または agent に伝えるだけで保存でき、agent はあなたがログイン済みのブラウザで本文を取得し、要約を書き、タグを提案し、今夜読む 3 本を選びます。",
   "Wakeup “{0}” put off: it is busy; it goes out once it is free (within {1} minutes)": "起動「{0}」を延期しました：作業中のため、空き次第届けます（最長 {1} 分）",
   "Delivered by {0} at the latest": "遅くとも {0} に届きます",
-  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "定期タスク「{0}」を {1} にスキップしました：前回送ったタスクがまだ終わっていません"
+  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "定期タスク「{0}」を {1} にスキップしました：前回送ったタスクがまだ終わっていません",
+  "Add to its current task": "今のタスクに追加",
+  "At the set time, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "指定した時刻に下の内容を送ります。作業中なら順番待ちになり、手が空いたら取りかかります。",
+  "Goes straight into the task it is working on, like a note you add in the chat; if it is free, it is a new task.": "今取り組んでいるタスクに直接届きます。チャットで一言補足するのと同じです。空いていれば新しいタスクになります。",
+  "Goes to its inbox like a message from you; it takes it up once it is free.": "あなたからのメッセージと同じように受信箱に届き、手が空いたら取りかかります。",
+  "If it is busy": "作業中のとき",
+  "Put off": "延期",
+  "Queue": "順番待ち",
+  "Waits until it is free; a one-off waits at most 30 minutes, a recurring one skips this time.": "手が空くまで待ちます。1 回限りは最長 30 分、繰り返しは今回をスキップします。",
+  "When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.": "条件を満たしたら下の内容を送ります。作業中なら順番待ちになり、手が空いたら取りかかります。"
 }

@@ -620,8 +620,10 @@ A wake task is sent from you to yourself. If you set it up, it is **your own
 earlier note**. If a project coordinator set it up for you, the footer names
 that coordinator and project; it remains your own wakeup under your control.
 Neither grants new permission from your owner. Follow the same authorization
-boundaries as before. It skips while busy or when known quota is exhausted;
-`--busy queue` explicitly queues instead. Limits: 10 enabled wakes, cron at least
+boundaries as before. If you are busy on a task when it comes due, it is queued in
+your inbox like any message (`--busy queue`, the default); `--busy steer` delivers it
+into the task you are working on instead, and `--busy skip` puts it off until you are
+free. It is skipped while known quota is exhausted. Limits: 10 enabled wakes, cron at least
 30 minutes apart, one-off 1 minute to 90 days ahead, 48 deliveries per UTC day.
 
 Use `myco wake list`, `show ID`, `pause ID`, `resume ID`, `run ID`, and `remove ID`.

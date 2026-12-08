@@ -48,16 +48,28 @@ day across the agent's wakes. The daily counter survives restarts and deletion
 of wakes. Dispatch reserves a slot first, so a failed dispatch can conservatively
 consume a slot. When capped the owner receives one notice for the day.
 
-The default busy policy defers only while a task has recent activity. It uses
+What a wake does when it comes due while its agent is busy on a task is its
+busy policy (`--busy`, the App's **While it is busy** choice):
+
+- `queue` (the default from v0.24.20): delivered at once as a task in its
+  inbox, which it takes when it is free, as it would a person's message.
+  Nothing is skipped or put off.
+- `steer`: delivered into the task it is working on as a steer, the way a
+  person corrects a running task from the App (from the agent to itself, with
+  the wake's `automation` id); when it is not busy, a normal task.
+- `skip`: put off while it is busy (below). Wakes made before v0.24.20 with no
+  `--busy` were made with `skip`, then the default, and keep it.
+
+Busy means a task with recent activity. It uses
 `Message.LastActive` (recipient activity or its last state transition) and the
 same live/stale window as the App's unfinished-task indicator: 5 minutes for a
 runner, 30 minutes for an inbox session (10 minutes if overview configuration is
 unavailable). Held tasks and tasks waiting for an answer do not count. A queued
 task counts only if it was created within that window; changing an old queued
 task does not make it busy again. An old, unclosed acked task cannot block wakes
-forever. `--busy queue` bypasses this busy check explicitly.
+forever. A steer goes into the most recently active of these tasks.
 
-A one-off delayed by busy retries once per minute. Starting 30 minutes after its
+With `skip`, a one-off delayed by busy retries once per minute. Starting 30 minutes after its
 original scheduled time it queues normally even if the agent is still working;
 the original deadline survives retries and Hub restarts. This bypass applies
 only to busy: known exhausted quota, owner policy Off, and the daily cap still
