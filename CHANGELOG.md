@@ -4,21 +4,30 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.22
+## v0.24.23
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: say "probably done, not closed" after 30 quiet minutes, not 5 ` (09526b01)
-- App: ` App: a page card whose link text is the page name shows it once ` (987d89b4)
-- App: ` App: a two-agent exchange no longer shows a member view's cards ` (e300da9f)
+- App, Hub: ` Wakes: show the agent's run and reply under a wake's task in the chat ` (6a6401a8)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: say "probably done, not closed" after 30 quiet minutes, not 5 ` (09526b01)
-- 桌面应用：` App: a page card whose link text is the page name shows it once ` (987d89b4)
-- 桌面应用：` App: a two-agent exchange no longer shows a member view's cards ` (e300da9f)
+- 桌面应用、Hub：` Wakes: show the agent's run and reply under a wake's task in the chat ` (6a6401a8)
 
-https://github.com/myco-ai/myco/compare/cf08cab238512ebe55cb99c9c97befa9cc755042...09526b01989e8d9d2ee0326ea5252d6028ab204e
+https://github.com/myco-ai/myco/compare/09526b01989e8d9d2ee0326ea5252d6028ab204e...a65d8d5b4792d8936d31aebb55fac55c66d90ecd
+
+## v0.24.22
+
+
+- App: when an acknowledged task’s agent has returned to inbox wait, the “Probably done, not closed” prompt appears after 30 minutes without activity.
+- App: a page link card no longer repeats the page name below a matching link label; it shows a route hint there if one exists.
+- App: opening a two-agent exchange from a project card replaces the pane’s previous member view, so the read-only exchange does not include that member view’s other conversations.
+
+**中文**
+
+- 桌面应用：Agent 已回到收件箱等待、任务仍处于已接收状态时，要连续 30 分钟没有活动才会显示“大概做完了，只是没关”的提示。
+- 桌面应用：页面链接文字与页面名称相同时，卡片不再在下方重复名称；若有页面路径提示，则在该处显示路径。
+- 桌面应用：从项目卡片打开两个 Agent 的对话时，新对话会替换该栏原有的成员视图；只读对话不会混入成员视图中的其他对话。
 
 ## v0.24.21
 
