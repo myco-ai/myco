@@ -4,6 +4,22 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.24.22
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` App: say "probably done, not closed" after 30 quiet minutes, not 5 ` (09526b01)
+- App: ` App: a page card whose link text is the page name shows it once ` (987d89b4)
+- App: ` App: a two-agent exchange no longer shows a member view's cards ` (e300da9f)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` App: say "probably done, not closed" after 30 quiet minutes, not 5 ` (09526b01)
+- 桌面应用：` App: a page card whose link text is the page name shows it once ` (987d89b4)
+- 桌面应用：` App: a two-agent exchange no longer shows a member view's cards ` (e300da9f)
+
+https://github.com/myco-ai/myco/compare/cf08cab238512ebe55cb99c9c97befa9cc755042...09526b01989e8d9d2ee0326ea5252d6028ab204e
+
 ## v0.24.21
 
 Brief release notes, generated from commit titles. Formal notes will follow.
