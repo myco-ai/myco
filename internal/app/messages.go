@@ -44,8 +44,11 @@ type MessageService struct {
 	presence   *Presence // nil: no session/runner arbitration
 	// memberName resolves a member id to their name (nil: no members).
 	memberName func(ctx context.Context, id string) string
-	projects   domain.ProjectRepository // nil: no projects
-	touched    touches
+	// wakeCreators: which of an agent's wakes a member set without owning
+	// it (nil: none).
+	wakeCreators func(ctx context.Context, agent *domain.Agent, member string) []string
+	projects     domain.ProjectRepository // nil: no projects
+	touched      touches
 	// workflowHook is told when a task a workflow sent ends (nil: none).
 	workflowHook func(runID string)
 }

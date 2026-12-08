@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -753,18 +754,59 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 // Deferred lists agent's one-off wakes put off because it was busy (they
 // retry every minute until it is free, at most MaxWakeBusyDelay). A
 // delivered one is turned off, so it leaves the list.
-func (s *WakeService) Deferred(ctx context.Context, agent domain.AgentName) ([]*domain.Automation, error) {
+// With only non-nil, just those wakes.
+func (s *WakeService) Deferred(ctx context.Context, agent domain.AgentName, only []string) ([]*domain.Automation, error) {
 	due, err := s.autos.repo.Due(ctx, s.autos.clock.Now().Add(2*time.Minute))
 	if err != nil {
 		return nil, err
 	}
 	var out []*domain.Automation
 	for _, w := range due {
+		if only != nil && !slices.Contains(only, w.ID) {
+			continue
+		}
 		if w.Kind == "wake" && w.To == agent && w.Once && w.Enabled && w.LastSkipReason == "busy" {
 			out = append(out, w)
 		}
 	}
 	return out, nil
+}
+
+// SetBy lists the wakes of agent that member (a name) set for it without
+// owning it: through a project coordinator agent of theirs. The wake keeps
+// the coordinator's id, so a coordinator removed and made again under its
+// name, or given to someone else, no longer counts. Wakes the agent set
+// for itself are its owner's alone and are never listed.
+func (s *WakeService) SetBy(ctx context.Context, agent *domain.Agent, member string) []string {
+	if member == "" {
+		return nil
+	}
+	all, err := s.autos.repo.List(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	owners := map[string]string{} // coordinator name -> its owner's name ("" none)
+	for _, w := range all {
+		coord := w.Inputs["wake_coordinator_id"]
+		if w.Kind != "wake" || w.To != agent.Name || coord == "" || w.Inputs["wake_agent_id"] != agent.ID || w.CreatedBy == "" || w.CreatedBy == string(agent.Name) {
+			continue
+		}
+		key := w.CreatedBy + "\x00" + coord
+		name, seen := owners[key]
+		if !seen {
+			if c, err := s.agents.Get(ctx, domain.AgentName(w.CreatedBy)); err == nil && c.ID == coord && c.Owner != "" && c.Owner != agent.Owner {
+				if m, err := s.members.Get(ctx, c.Owner); err == nil {
+					name = m.Name
+				}
+			}
+			owners[key] = name
+		}
+		if name == member {
+			out = append(out, w.ID)
+		}
+	}
+	return out
 }
 
 func (s *WakeService) Name() string { return "wakes" }

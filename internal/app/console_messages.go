@@ -540,37 +540,54 @@ func (s *MessageService) Between(ctx context.Context, sc Scope, a, b domain.Agen
 	return s.between(ctx, a, b, before, limit)
 }
 
-// WakesOf is the agent whose wakes show in the chat between a and b: a
-// wake is a task the agent sends itself, so it is in no conversation with a
-// person. It shows in its owner's: one side is a person's console, the
-// other an agent that person owns ("" otherwise, and for anyone else's
-// chat with it).
-func (s *MessageService) WakesOf(ctx context.Context, a, b domain.AgentName) domain.AgentName {
+// WakesOf is the agent whose wakes show in the chat between a and b, and
+// which of them: a wake is a task the agent sends itself, so it is in no
+// conversation with a person. One side must be a person's console, the
+// other an agent. Its owner's chat shows all its wakes (wakes nil); the
+// chat of a person who set some of them for it without owning it (through
+// a coordinator agent of theirs) shows those (WakeCreators). Anyone else's
+// chat with it shows none (agent "").
+func (s *MessageService) WakesOf(ctx context.Context, a, b domain.AgentName) (agent domain.AgentName, wakes []string) {
 	if IsConsoleSender(b) {
 		a, b = b, a
 	}
 	if !IsConsoleSender(a) || IsConsoleSender(b) || s.memberName == nil {
-		return ""
+		return "", nil
 	}
 	ag, err := s.agents.Get(ctx, b)
-	if err != nil || ag.Owner == "" || ConsoleSender(s.memberName(ctx, ag.Owner)) != a {
-		return ""
+	if err != nil {
+		return "", nil
 	}
-	return b
+	if ag.Owner != "" && ConsoleSender(s.memberName(ctx, ag.Owner)) == a {
+		return b, nil
+	}
+	if s.wakeCreators == nil {
+		return "", nil
+	}
+	if ids := s.wakeCreators(ctx, ag, strings.TrimPrefix(string(a), ConsoleSenderPrefix)); len(ids) > 0 {
+		return b, ids
+	}
+	return "", nil
 }
 
-// between is ListBetween with the agent's wakes merged in where its owner's
-// chat with it shows them (WakesOf).
+// SetWakeCreators tells the chats which of an agent's wakes a person set
+// for it without owning it (ids; none: nil).
+func (s *MessageService) SetWakeCreators(f func(ctx context.Context, agent *domain.Agent, member string) []string) {
+	s.wakeCreators = f
+}
+
+// between is ListBetween with the agent's wakes merged in where the chat
+// shows them (WakesOf).
 func (s *MessageService) between(ctx context.Context, a, b domain.AgentName, before int64, limit int) ([]*domain.Message, error) {
 	ms, err := s.messages.ListBetween(ctx, a, b, before, limit)
 	if err != nil {
 		return nil, err
 	}
-	agent := s.WakesOf(ctx, a, b)
+	agent, only := s.WakesOf(ctx, a, b)
 	if agent == "" {
 		return ms, nil
 	}
-	wakes, err := s.messages.ListWakes(ctx, agent, before, limit)
+	wakes, err := s.messages.ListWakes(ctx, agent, only, before, limit)
 	if err != nil || len(wakes) == 0 {
 		return ms, err
 	}
@@ -602,11 +619,11 @@ func (s *MessageService) BetweenSince(ctx context.Context, sc Scope, a, b domain
 		limit = 500
 	}
 	ms, err := s.messages.ListBetweenSince(ctx, a, b, since, limit)
-	agent := s.WakesOf(ctx, a, b)
+	agent, only := s.WakesOf(ctx, a, b)
 	if err != nil || agent == "" {
 		return ms, err
 	}
-	wakes, err := s.messages.ListWakesSince(ctx, agent, since, limit)
+	wakes, err := s.messages.ListWakesSince(ctx, agent, only, since, limit)
 	if err != nil || len(wakes) == 0 {
 		return ms, err
 	}

@@ -732,9 +732,23 @@ func (r *MessageRepo) ListBetweenSince(ctx context.Context, a, b domain.AgentNam
 // (automation ids "wak_..."), read from idx_messages_from.
 const wakeTasks = `from_agent=? AND to_agent=? AND automation LIKE 'wak!_%' ESCAPE '!'`
 
-func (r *MessageRepo) ListWakes(ctx context.Context, agent domain.AgentName, before int64, limit int) ([]*domain.Message, error) {
-	args := []any{agent, agent}
-	q := `WHERE ` + wakeTasks
+// onlyWakes narrows wakeTasks to the tasks of the given wakes (nil: all).
+func onlyWakes(wakes []string, args []any) (string, []any) {
+	if wakes == nil {
+		return "", args
+	}
+	if len(wakes) == 0 {
+		return ` AND 0`, args
+	}
+	for _, w := range wakes {
+		args = append(args, w)
+	}
+	return ` AND automation IN (?` + strings.Repeat(`,?`, len(wakes)-1) + `)`, args
+}
+
+func (r *MessageRepo) ListWakes(ctx context.Context, agent domain.AgentName, wakes []string, before int64, limit int) ([]*domain.Message, error) {
+	only, args := onlyWakes(wakes, []any{agent, agent})
+	q := `WHERE ` + wakeTasks + only
 	if before > 0 {
 		q += ` AND created_at < ?`
 		args = append(args, before)
@@ -742,10 +756,11 @@ func (r *MessageRepo) ListWakes(ctx context.Context, agent domain.AgentName, bef
 	return r.many(ctx, r.db, q+` ORDER BY created_at DESC, id DESC LIMIT ?`, append(args, limit)...)
 }
 
-func (r *MessageRepo) ListWakesSince(ctx context.Context, agent domain.AgentName, since int64, limit int) ([]*domain.Message, error) {
-	return r.many(ctx, r.db, `WHERE `+wakeTasks+`
+func (r *MessageRepo) ListWakesSince(ctx context.Context, agent domain.AgentName, wakes []string, since int64, limit int) ([]*domain.Message, error) {
+	only, args := onlyWakes(wakes, []any{agent, agent})
+	return r.many(ctx, r.db, `WHERE `+wakeTasks+only+`
 		AND (updated_at > ? OR (status IN ('acked','held') AND active_at > ?))
-		ORDER BY updated_at ASC, id ASC LIMIT ?`, agent, agent, since, since, limit)
+		ORDER BY updated_at ASC, id ASC LIMIT ?`, append(args, since, since, limit)...)
 }
 
 // ListBetween: the newest messages between a and b. Each direction is read
