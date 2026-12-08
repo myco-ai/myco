@@ -663,3 +663,24 @@ func Recipient(p *domain.Page) string {
 	}
 	return p.Publisher
 }
+
+// HandlerOf is the page's handler while it may still handle the page: the
+// agent still exists and still sees the page. It was checked when it was
+// chosen, but since then the agent may have been removed (and its name
+// taken by someone else's agent) or the page moved out of its sight; work
+// then goes to no handler rather than to whoever holds the name now. Nil
+// when there is none.
+func (s *PageService) HandlerOf(ctx context.Context, p *domain.Page) *domain.Agent {
+	if p.Handler == "" || s.agents == nil {
+		return nil
+	}
+	name, err := domain.ParseAgentName(p.Handler)
+	if err != nil {
+		return nil
+	}
+	a, err := s.agents.Get(ctx, name)
+	if err != nil || !s.sees(ctx, Actor{Agent: a}, p) {
+		return nil
+	}
+	return a
+}

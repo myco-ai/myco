@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
@@ -47,9 +48,11 @@ func (s *Server) saveReadLater(w http.ResponseWriter, r *http.Request, c pageCal
 	p := res.Page.Page
 	out := api.ReadLaterSaved{Page: s.pageDTO(r, c.by, res.Page), PageCreated: res.PageCreated, ID: res.Record.ID,
 		Collection: readlater.Collection, Version: res.Record.Version, Result: res.Result}
-	if res.Result != app.ReadLaterAlready && p.Handler != "" && (c.by.Agent == nil || string(c.by.Agent.Name) != p.Handler) {
-		if s.handToHandler(r, c, p, res.Record.ID, req.URL, res.Record.Version) {
-			out.HandedTo = p.Handler
+	if res.Result != app.ReadLaterAlready {
+		if h := s.pages.HandlerOf(r.Context(), p); h != nil && (c.by.Agent == nil || c.by.Agent.Name != h.Name) && s.mayHandOver(r, c, h, req.URL) {
+			if s.handToHandler(r, c, p, string(h.Name), res.Record.ID, strings.TrimSpace(req.URL), res.Record.Version) {
+				out.HandedTo = string(h.Name)
+			}
 		}
 	}
 	s.record(r, "page.read_later", p.ID, res.Record.ID)
@@ -63,11 +66,11 @@ func (s *Server) saveReadLater(w http.ResponseWriter, r *http.Request, c pageCal
 // handToHandler sends the page's handler a task to process a saved link,
 // as whoever saved it. A failure does not undo the save: the record stays
 // queued, and the page hands it over when it is next opened.
-func (s *Server) handToHandler(r *http.Request, c pageCall, p *domain.Page, id, link string, version int) bool {
+func (s *Server) handToHandler(r *http.Request, c pageCall, p *domain.Page, handler, id, link string, version int) bool {
 	if s.messages == nil {
 		return false
 	}
-	in := app.SendInput{To: p.Handler, Type: string(domain.TypeTask), Body: app.HandlerTask(p, id, link), Project: p.Project,
+	in := app.SendInput{To: handler, Type: string(domain.TypeTask), Body: app.HandlerTask(p, id, link), Project: p.Project,
 		IdempotencyKey: "read-later:" + p.ID + ":" + id + ":" + strconv.Itoa(version)}
 	var err error
 	if c.by.Agent != nil {
@@ -81,6 +84,26 @@ func (s *Server) handToHandler(r *http.Request, c pageCall, p *domain.Page, id, 
 		return false
 	}
 	return true
+}
+
+// mayHandOver reports whether a saved link may be handed to the handler on
+// the saver's behalf. A link to this computer or a private network
+// (localhost, 10.x, 169.254.169.254, ...) is handed over only when the saver
+// owns the handler: otherwise anyone who may add to a shared read-later page
+// would have its owner's agent fetch addresses on the owner's network. The
+// record is saved either way.
+func (s *Server) mayHandOver(r *http.Request, c pageCall, h *domain.Agent, link string) bool {
+	if !readlater.PrivateHost(link) {
+		return true
+	}
+	if c.by.Agent != nil {
+		return h.Owner != "" && c.by.Agent.Owner == h.Owner
+	}
+	if c.by.Via != nil {
+		return false
+	}
+	_, member := s.consoleIdentity(r)
+	return member != "" && member == h.Owner
 }
 
 func (s *Server) dryRunReadLater(w http.ResponseWriter, r *http.Request, c pageCall, in app.ReadLaterInput) {
@@ -104,7 +127,9 @@ func (s *Server) dryRunReadLater(w http.ResponseWriter, r *http.Request, c pageC
 		out.PageCreated = true
 	} else {
 		out.Page = s.pageDTO(r, c.by, pv)
-		out.HandedTo = pv.Page.Handler
+		if h := s.pages.HandlerOf(r.Context(), pv.Page); h != nil && s.mayHandOver(r, c, h, in.URL) {
+			out.HandedTo = string(h.Name)
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

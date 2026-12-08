@@ -12,6 +12,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/url"
 	"regexp"
 	"sort"
@@ -256,4 +257,72 @@ func Resave(existing map[string]any) map[string]any {
 	}
 	out["status"] = "inbox"
 	return out
+}
+
+// PrivateHost reports whether a link points at this computer or a private
+// network rather than the public web: localhost, .local/.internal names,
+// loopback, private, link-local (cloud metadata) and shared addresses, and
+// numeric hosts written in the shorthand forms resolvers accept ("127.1",
+// "0x7f.1"). Text that is not a web link counts as private. Such a link is
+// still saved, but it is not handed to an agent on someone else's behalf:
+// the agent would fetch it from its own computer (SSRF). Names are not
+// resolved, so a public name pointing at a private address is not caught.
+func PrivateHost(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if _, err := Normalize(s); err != nil {
+		return true
+	}
+	if !hasScheme(s) {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return true
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "localhost" {
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".internal", ".lan", ".home.arpa", ".intranet", ".corp"} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return !publicIP(ip)
+	}
+	// A numeric last label is never a real top-level domain: an address in
+	// a shorthand form (127.1, 0x7f.0.0.1, 017700000001.1) that resolvers
+	// still reach.
+	labels := strings.Split(host, ".")
+	last := labels[len(labels)-1]
+	return numericLabel(last)
+}
+
+var sharedAddresses = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+func publicIP(ip net.IP) bool {
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+		if v4[0] == 0 || sharedAddresses.Contains(v4) {
+			return false
+		}
+	}
+	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified())
+}
+
+func numericLabel(s string) bool {
+	if s == "" {
+		return false
+	}
+	if strings.HasPrefix(s, "0x") {
+		return true
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
