@@ -223,20 +223,28 @@ func (s *AutomationService) BusySkips(ctx context.Context, from, to domain.Agent
 	if !IsConsoleSender(from) || IsConsoleSender(to) {
 		return nil
 	}
-	all, err := s.repo.List(ctx)
+	all, err := s.repo.SkipIfBusy(ctx, from, to)
+	if err != nil || len(all) == 0 {
+		return nil
+	}
+	var ids []string
+	for _, a := range all {
+		if a.Kind == "wake" || a.StartsWorkflow() || !a.SkipIfBusy || !a.Enabled || a.From != from || a.To != to {
+			continue
+		}
+		ids = append(ids, a.ID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	// (every candidate's latest runs in one read, not one read each)
+	runs, err := s.repo.RunsOf(ctx, ids, 20)
 	if err != nil {
 		return nil
 	}
 	var out []BusySkip
 	for _, a := range all {
-		if a.Kind == "wake" || a.StartsWorkflow() || !a.SkipIfBusy || !a.Enabled || a.From != from || a.To != to {
-			continue
-		}
-		runs, err := s.repo.Runs(ctx, a.ID, 20)
-		if err != nil {
-			continue
-		}
-		for _, r := range runs {
+		for _, r := range runs[a.ID] {
 			if r.Outcome == domain.RunSent {
 				break
 			}

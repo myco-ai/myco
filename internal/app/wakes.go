@@ -756,19 +756,23 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 // delivered one is turned off, so it leaves the list.
 // With only non-nil, just those wakes.
 func (s *WakeService) Deferred(ctx context.Context, agent domain.AgentName, only []string) ([]*domain.Automation, error) {
-	due, err := s.autos.repo.Due(ctx, s.autos.clock.Now().Add(2*time.Minute))
+	// (only agent's wakes, due as Due would list them)
+	ws, err := s.autos.repo.WakesTo(ctx, agent)
 	if err != nil {
 		return nil, err
 	}
+	by := s.autos.clock.Now().Add(2 * time.Minute)
+	due := func(t time.Time) bool { return !t.IsZero() && !t.After(by) }
 	var out []*domain.Automation
-	for _, w := range due {
+	for _, w := range ws {
 		if only != nil && !slices.Contains(only, w.ID) {
 			continue
 		}
-		if w.Kind == "wake" && w.To == agent && w.Once && w.Enabled && w.LastSkipReason == "busy" {
+		if w.Once && w.Enabled && w.LastSkipReason == "busy" && (due(w.NextRunAt) || due(w.EndsAt)) {
 			out = append(out, w)
 		}
 	}
+	slices.SortStableFunc(out, func(x, y *domain.Automation) int { return x.NextRunAt.Compare(y.NextRunAt) })
 	return out, nil
 }
 
@@ -781,7 +785,7 @@ func (s *WakeService) SetBy(ctx context.Context, agent *domain.Agent, member str
 	if member == "" {
 		return nil
 	}
-	all, err := s.autos.repo.List(ctx)
+	all, err := s.autos.repo.WakesTo(ctx, agent.Name)
 	if err != nil {
 		return nil
 	}

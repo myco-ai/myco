@@ -247,3 +247,41 @@ func (t *Timings) StatementsOrNil() *Recorder {
 	}
 	return t.Statements
 }
+
+type statementsKey struct{}
+
+// StatementLog counts the statements run for one context by name: a test
+// counts what one request asks of the database, whatever else the hub runs
+// meanwhile (tickers, other requests).
+type StatementLog struct {
+	mu    sync.Mutex
+	names map[string]int64
+}
+
+// WithStatementLog gives ctx a StatementLog that NoteStatement fills.
+func WithStatementLog(ctx context.Context) (context.Context, *StatementLog) {
+	l := &StatementLog{names: map[string]int64{}}
+	return context.WithValue(ctx, statementsKey{}, l), l
+}
+
+// NoteStatement counts a statement in ctx's StatementLog (no-op without one).
+func NoteStatement(ctx context.Context, name string) {
+	if l, ok := ctx.Value(statementsKey{}).(*StatementLog); ok {
+		l.mu.Lock()
+		l.names[name]++
+		l.mu.Unlock()
+	}
+}
+
+// Counts is the number of statements noted, in all and by name.
+func (l *StatementLog) Counts() (int64, map[string]int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var total int64
+	by := make(map[string]int64, len(l.names))
+	for k, v := range l.names {
+		by[k] = v
+		total += v
+	}
+	return total, by
+}

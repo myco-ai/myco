@@ -2392,15 +2392,18 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	sc, _, err := s.scopeOf(r)
+	sc, agents, err := s.scopeOf(r)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	a, b := domain.AgentName(q.Get("a")), domain.AgentName(q.Get("b"))
+	// Whose wakes this chat shows, resolved once from the agents just read.
+	wakes := s.messages.WakeChats(agents).Of(r.Context(), a, b)
 	if since, _ := strconv.ParseInt(q.Get("updated_since"), 10, 64); since > 0 {
 		// Only what changed: oldest change first; more means ask again.
 		const most = 500
-		ms, err := s.messages.BetweenSince(r.Context(), sc, domain.AgentName(q.Get("a")), domain.AgentName(q.Get("b")), since, most+1)
+		ms, err := s.messages.BetweenSince(r.Context(), sc, a, b, wakes, since, most+1)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -2412,12 +2415,12 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 		for _, m := range ms {
 			out.Messages = append(out.Messages, s.messageDTO(m))
 		}
-		out.DeferredWakes = s.deferredWakes(r, q.Get("a"), q.Get("b"))
+		out.DeferredWakes = s.deferredWakes(r, wakes)
 		out.SkippedAutomations = s.skippedAutomations(r, q.Get("a"), q.Get("b"))
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	ms, err := s.messages.Between(r.Context(), sc, domain.AgentName(q.Get("a")), domain.AgentName(q.Get("b")), before, limit+1)
+	ms, err := s.messages.Between(r.Context(), sc, a, b, wakes, before, limit+1)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -2429,7 +2432,7 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 	for _, m := range ms {
 		out.Messages = append(out.Messages, s.messageDTO(m))
 	}
-	out.DeferredWakes = s.deferredWakes(r, q.Get("a"), q.Get("b"))
+	out.DeferredWakes = s.deferredWakes(r, wakes)
 	out.SkippedAutomations = s.skippedAutomations(r, q.Get("a"), q.Get("b"))
 	writeJSON(w, http.StatusOK, out)
 }
@@ -2456,15 +2459,11 @@ func (s *Server) skippedAutomations(r *http.Request, a, b string) []api.SkippedA
 // waiting for it to be free: only in the chats that show those wakes, its
 // owner's and, for the wakes they set, the setter's (MessageService.WakesOf). The state, not an event: one line per wake
 // while it waits, gone once it is delivered.
-func (s *Server) deferredWakes(r *http.Request, a, b string) []api.DeferredWake {
-	if s.wakes == nil {
+func (s *Server) deferredWakes(r *http.Request, v app.WakeView) []api.DeferredWake {
+	if s.wakes == nil || v.Agent == "" {
 		return nil
 	}
-	agent, only := s.messages.WakesOf(r.Context(), domain.AgentName(a), domain.AgentName(b))
-	if agent == "" {
-		return nil
-	}
-	ws, err := s.wakes.Deferred(r.Context(), agent, only)
+	ws, err := s.wakes.Deferred(r.Context(), v.Agent, v.Only)
 	if err != nil {
 		return nil
 	}

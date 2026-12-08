@@ -115,25 +115,21 @@ func listAgents(t testing.TB, h *Hub, token string) []listedAgent {
 	return out.Agents
 }
 
-func statementsDuring(timings *perf.Timings, f func()) (int64, map[string]int64) {
-	count := func() map[string]int64 {
-		by := map[string]int64{}
-		for _, s := range timings.Statements.Report(5*time.Minute, 0) {
-			by[s.Name] += s.Count
-		}
-		return by
+// requestStatements serves one GET and counts the statements run for that
+// request alone (its context), not what the hub runs meanwhile: a ticker's
+// scan landing inside a slow request (Windows CI) is not the request's.
+func requestStatements(t testing.TB, h *Hub, path, token string) (int64, map[string]int64, []byte) {
+	t.Helper()
+	ctx, log := perf.WithStatementLog(context.Background())
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	h.Handler.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
 	}
-	before := count()
-	f()
-	var total int64
-	diff := map[string]int64{}
-	for k, v := range count() {
-		if d := v - before[k]; d > 0 {
-			diff[k] = d
-			total += d
-		}
-	}
-	return total, diff
+	total, by := log.Counts()
+	return total, by, w.Body.Bytes()
 }
 
 // GET /v1/agents used to read each agent's machine twice and its quota
@@ -144,10 +140,16 @@ func statementsDuring(timings *perf.Timings, f func()) (int64, map[string]int64)
 func TestAgentsListReadsDoNotGrowWithAgents(t *testing.T) {
 	counts := map[int]int64{}
 	for _, n := range []int{10, 120} {
-		h, timings, tok := agentsListFleet(t, n, 6)
+		h, _, tok := agentsListFleet(t, n, 6)
 		for _, token := range []string{tok, listAdmin} {
-			var listed []listedAgent
-			total, by := statementsDuring(timings, func() { listed = listAgents(t, h, token) })
+			total, by, body := requestStatements(t, h, "/v1/agents", token)
+			var out struct {
+				Agents []listedAgent `json:"agents"`
+			}
+			if err := json.Unmarshal(body, &out); err != nil {
+				t.Fatal(err)
+			}
+			listed := out.Agents
 			if len(listed) != n+1 {
 				t.Fatalf("listed %d agents, want %d", len(listed), n+1)
 			}

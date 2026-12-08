@@ -128,9 +128,16 @@ type AutomationRepository interface {
 	Delete(ctx context.Context, id string) error
 	// Due lists enabled automations whose next run is at or before now.
 	Due(ctx context.Context, now time.Time) ([]*Automation, error)
+	// WakesTo lists the wakes (kind "wake") sent to agent.
+	WakesTo(ctx context.Context, agent AgentName) ([]*Automation, error)
+	// SkipIfBusy lists the enabled skip-if-busy automations (not wakes)
+	// sending from from to to.
+	SkipIfBusy(ctx context.Context, from, to AgentName) ([]*Automation, error)
 	AddRun(ctx context.Context, r *AutomationRun, keep int) error
 	// Runs lists an automation's runs, newest first.
 	Runs(ctx context.Context, automationID string, limit int) ([]*AutomationRun, error)
+	// RunsOf is Runs for several automations at once, by automation id.
+	RunsOf(ctx context.Context, ids []string, limit int) (map[string][]*AutomationRun, error)
 	// Run is one of an automation's runs.
 	Run(ctx context.Context, automationID, id string) (*AutomationRun, error)
 	// RunsSince counts runs of one trigger since t (rate limits).

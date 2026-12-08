@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/myco-ai/myco/internal/domain"
@@ -100,6 +101,16 @@ func (r *AutomationRepo) Due(ctx context.Context, now time.Time) ([]*domain.Auto
 	return r.list(ctx, `SELECT `+autCols+` FROM automations WHERE enabled = 1 AND ((next_run_at > 0 AND next_run_at <= ?) OR (ends_at > 0 AND ends_at <= ?)) ORDER BY next_run_at`, ms(now), ms(now))
 }
 
+// WakesTo and SkipIfBusy read idx_automations_to: one chat's automations,
+// not every automation of the hub (the App's chat asks on every poll).
+func (r *AutomationRepo) WakesTo(ctx context.Context, agent domain.AgentName) ([]*domain.Automation, error) {
+	return r.list(ctx, `SELECT `+autCols+` FROM automations WHERE to_agent = ? AND kind = 'wake' ORDER BY created_at, id`, agent)
+}
+
+func (r *AutomationRepo) SkipIfBusy(ctx context.Context, from, to domain.AgentName) ([]*domain.Automation, error) {
+	return r.list(ctx, `SELECT `+autCols+` FROM automations WHERE to_agent = ? AND from_agent = ? AND kind != 'wake' AND skip_if_busy = 1 AND enabled = 1 ORDER BY created_at, id`, to, from)
+}
+
 func (r *AutomationRepo) Count(ctx context.Context) (int, error) {
 	var n int
 	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM automations WHERE kind != 'wake'`).Scan(&n)
@@ -169,6 +180,41 @@ func (r *AutomationRepo) Runs(ctx context.Context, automationID string, limit in
 		out = append(out, run)
 	}
 	return out, internal(rows.Err())
+}
+
+// RunsOf is Runs for several automations in one statement: each one's
+// newest limit, read from idx_automation_runs.
+func (r *AutomationRepo) RunsOf(ctx context.Context, ids []string, limit int) (map[string][]*domain.AutomationRun, error) {
+	out := map[string][]*domain.AutomationRun{}
+	// (SQLite allows at most 500 terms in a compound SELECT)
+	for start := 0; start < len(ids); start += 100 {
+		part := ids[start:min(start+100, len(ids))]
+		sides := make([]string, len(part))
+		var args []any
+		for i, id := range part {
+			sides[i] = `SELECT rowid FROM (SELECT rowid FROM automation_runs WHERE automation_id=? ORDER BY at DESC, rowid DESC LIMIT ?)`
+			args = append(args, id, limit)
+		}
+		rows, err := r.db.QueryContext(ctx, `SELECT `+runColumns+` FROM automation_runs WHERE rowid IN (`+strings.Join(sides, ` UNION ALL `)+`)
+			ORDER BY automation_id, at DESC, rowid DESC`, args...)
+		if err != nil {
+			return nil, internal(err)
+		}
+		for rows.Next() {
+			run, err := scanRun(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[run.AutomationID] = append(out[run.AutomationID], run)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, internal(err)
+		}
+	}
+	return out, nil
 }
 
 func (r *AutomationRepo) Run(ctx context.Context, automationID, id string) (*domain.AutomationRun, error) {

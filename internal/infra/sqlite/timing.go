@@ -156,11 +156,14 @@ func (t *Timing) exec(ctx context.Context, query string, d time.Duration, res dr
 	if err == nil && res != nil {
 		n, _ = res.RowsAffected()
 	}
-	t.done(statementName(query), d, n, requestid.From(ctx))
+	name := statementName(query)
+	perf.NoteStatement(ctx, name)
+	t.done(name, d, n, requestid.From(ctx))
 }
 
 func (t *Timing) rows(ctx context.Context, query string, d time.Duration, rows driver.Rows, err error) (driver.Rows, error) {
 	name := statementName(query)
+	perf.NoteStatement(ctx, name)
 	id := requestid.From(ctx)
 	if err != nil {
 		t.done(name, d, 0, id)

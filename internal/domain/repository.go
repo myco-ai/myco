@@ -111,6 +111,9 @@ type MessageRepository interface {
 	// ListWakesSince is ListWakes' messages that changed after since, oldest
 	// change first (as ListBetweenSince).
 	ListWakesSince(ctx context.Context, agent AgentName, wakes []string, since int64, limit int) ([]*Message, error)
+	// ListWakesOf is ListWakes' first page (limit each, all wakes) for
+	// several agents at once, by agent.
+	ListWakesOf(ctx context.Context, agents []AgentName, limit int) (map[AgentName][]*Message, error)
 	// CreateMany stores several new messages atomically.
 	CreateMany(ctx context.Context, ms []*Message) error
 	// ListDue returns (without claiming) up to limit messages deliverable to
