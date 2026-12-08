@@ -6171,11 +6171,6 @@ button.app-label:hover { filter: brightness(0.95); }
 .au-note { margin-top: 12px; font-size: 11.5px; color: var(--muted); }
 .conv-auto { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 0 5px; border-radius: 4px; background: var(--pill); color: var(--muted); font-size: 11px; line-height: 18px; white-space: nowrap; }
 .conv-auto > svg { flex: none; }
-/* A wake's delivery: "⏰ 定时唤醒 · its name", opening the wakes; the
-   hub's footer for the agent is in its hover text, not the message. */
-.conv-wake-chip { min-width: 0; flex: 0 1 auto; border: 0; font: inherit; font-size: 11px; cursor: pointer; }
-.conv-wake-chip:hover { background: var(--nav-hover); color: var(--fg-2); }
-.conv-wake-name { min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
 /* Adding a computer: one command, run in the folder on that computer. */
 .ws-command { display: flex; flex-direction: column; gap: 10px; }
 .ws-command-os { align-self: flex-start; }
@@ -11442,6 +11437,8 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
    goal in the text's colour, the facts in two columns, the agent's
    instructions folded. A paused goal asks you in amber. */
 .goalm-head { gap: 6px; }
+/* A wakeup's delivery (WakeTaskCard): the goal card's look; its footer for the agent, opened, as written. */
+.waket-rest { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
 .goalm-icon { flex: none; width: 13px; height: 13px; color: var(--accent); }
 .goalm-objective { color: var(--fg); font-weight: 500; overflow-wrap: anywhere; }
 .goalm-outcome { color: var(--fg); overflow-wrap: anywhere; }

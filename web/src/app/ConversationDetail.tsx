@@ -54,7 +54,7 @@ import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
-import { WakeButton, WakeDialog, useWakes, wakeTriggerWords } from "@/app/Wakes";
+import { WakeButton, WakeDialog, WakeTaskCard, useWakes } from "@/app/Wakes";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
 import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
 import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
@@ -2628,10 +2628,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       const wakeTask = m.automation && m.type === "task" && !m.unreadable ? parseWakeTask(m.body) : null;
       const text = wakeTask ? wakeTask.note : m.body;
       // Sent by a workflow or a goal in your name: the workspace's, shown as such.
-      const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub);
+      // (a wake's delivery is the workspace's too, whoever it is from)
+      const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub) || !!wakeTask;
       return (
         <Fragment key={m.id}>
-        <div className={cn("conv-msg", mine ? "is-me" : "is-agent", bySystem && "is-system", (fromOther || toOther || (alsoSet.size > 0 && showName && isMe(m.from, row?.hub))) && "is-other")} data-msg={m.id} data-turn={turnIds.has(m.id) ? m.id : undefined}>
+        <div className={cn("conv-msg", mine || wakeTask ? "is-me" : "is-agent", bySystem && "is-system", (fromOther || toOther || (alsoSet.size > 0 && showName && isMe(m.from, row?.hub))) && "is-other")} data-msg={m.id} data-turn={turnIds.has(m.id) ? m.id : undefined}>
           {/* (what a workflow sent in your name is the workspace's, not yours:
               no "你" over it; its card says which workflow) */}
           {bySystem ? null
@@ -2659,6 +2660,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               : m.unreadable
               ? <span className="conv-unreadable"><Lock />{L("已加密，只有双方的主人能看", "Encrypted: only the owners of both sides can read it")}</span>
               : mine && voiced ? <MessageContent body={voiced.text} />
+              : wakeTask ? <WakeTaskCard task={wakeTask} onOpen={() => setWakeOpen(true)}><TranslatableBody id={m.id} body={text} files={filesOf(m)} /></WakeTaskCard>
               : growsIn(m) ? <Reveal body={text} foldId={m.id} files={filesOf(m)} finish={m.id !== newestId} onDone={() => { revealed.add(m.id); setRevealedTick((n) => n + 1); }} />
               // What an agent wrote can be read in the App's language.
               : !mine && m.type !== "event" ? <TranslatableBody id={m.id} body={text} files={filesOf(m)} />
@@ -2698,10 +2700,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
-            {wakeTask ? <button type="button" className="conv-auto conv-wake-chip" data-testid="self-wake" onClick={() => setWakeOpen(true)}
-                title={[wakeTriggerWords(wakeTask.trigger), wakeTask.coordinator ? L(E`由 ${wakeTask.coordinator} 设置`, E`Set by ${wakeTask.coordinator}`) : "", wakeTask.next ? L(E`下次 ${new Date(wakeTask.next).toLocaleString()}`, E`Next ${new Date(wakeTask.next).toLocaleString()}`) : "", wakeTask.lastCheck ? L(E`上次检查：${wakeTask.lastCheck}`, E`Last check: ${wakeTask.lastCheck}`) : "", L("点击管理定时唤醒", "Click to manage wakeups")].filter(Boolean).join("\n")}>
-                <Clock size={11} /><span>{L("定时唤醒", "Wakeup")}</span>{wakeTask.name && <span className="conv-wake-name">· {wakeTask.name}</span>}</button>
-              : m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
+            {wakeTask ? null : m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
             {m.workflow && !bySystem && <span className="conv-auto" data-testid="via-workflow" title={L("工作流里的一步，由工作区替你发出", "A step of a workflow, sent for you by the workspace")}>{L("工作流", "Workflow")}</span>}
             {receipt && <span className="conv-receipt" title={receipt.title}>{receipt.text}</span>}
             {/* (a workflow's card says a failure itself, in its own words) */}

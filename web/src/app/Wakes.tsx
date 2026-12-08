@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Clock, History, MessageSquare, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, History, MessageSquare, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { appApi, errorMessage } from "@/appapi";
-import type { AutomationRun, Wake, WakeBusy, WakeInput } from "@/api";
+import type { AutomationRun, Wake, WakeBusy, WakeInput, WakeTask } from "@/api";
 import { L, E } from "@/lib/i18n";
 import { ConfirmDialog, Modal } from "@/app/dialogs";
 import type { MenuItem } from "@/app/ContextMenu";
@@ -318,4 +318,26 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
     {error && <div className="app-error-text">{error}</div>}
     <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => wakes.length ? setAdding(false) : onOpenChange(false)} disabled={busy}>{wakes.length ? L("返回", "Back") : L("取消", "Cancel")}</button><button type="button" className="app-btn app-btn-primary" data-testid="wake-submit" disabled={!note.trim() || busy} onClick={() => void add()}>{editing ? L("保存", "Save") : L("添加", "Add")}</button></div>
   </Modal>;
+}
+
+/** A task a wakeup delivered, as the workspace's card (like a workflow's
+ *  step or a goal's round), not as something the agent said: which wakeup
+ *  and why it ran, 管理 to open the wakeups, the note (children), and the
+ *  hub's footer for the agent folded away. */
+export function WakeTaskCard({ task, onOpen, children }: { task: WakeTask; onOpen: () => void; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const words = [L("定时唤醒", "Wakeup"), task.name, wakeTriggerWords(task.trigger), task.coordinator ? L(E`由 ${task.coordinator} 设置`, E`Set by ${task.coordinator}`) : ""].filter(Boolean).join(" · ");
+  return <div className="wfn waket" data-testid="wake-task">
+    <div className="wfn-head goalm-head">
+      <Clock className="goalm-icon" aria-hidden />
+      <span className="wfn-where" title={[words, task.next ? L(E`下次 ${new Date(task.next).toLocaleString()}`, E`Next ${new Date(task.next).toLocaleString()}`) : ""].filter(Boolean).join("\n")}>{words}</span>
+      <button type="button" className="wfn-open" onClick={onOpen} data-testid="wake-task-open">{L("管理", "Manage")}<ChevronRight /></button>
+    </div>
+    <div className="wfn-prompt">{children}</div>
+    {task.lastCheck && <div className="wfn-failed">{L(E`上次检查：${task.lastCheck}`, E`Last check: ${task.lastCheck}`)}</div>}
+    <button type="button" className="wfn-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="wake-task-more">
+      <ChevronDown className="wfn-chev" /><span>{L("给 agent 的说明", "Instructions for the agent")}</span>
+    </button>
+    {open && <div className="wfn-rest waket-rest">{task.footer}</div>}
+  </div>;
 }

@@ -7096,15 +7096,17 @@ async function runMatrix(browser, size, scheme) {
         if ((await row.textContent()).includes('已推迟')) throw Error('Successful delivery kept the current deferral hint');
         await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
         const task = page.locator(`[data-msg="${taskId}"]`);
-        // The note only; the hub's footer for the agent is a chip, on one line.
-        const chip = task.getByTestId('self-wake');
-        await chip.getByText('· 工作日回顾', { exact: true }).waitFor();
-        await task.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
-        for (const t of ['Scheduled by itself', 'myco wake pause', 'Next:']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown as text: ${t}`);
-        const box = await chip.boundingBox();
-        if (!box || box.height > 22) throw Error(`wake chip wrapped: ${JSON.stringify(box)}`);
-        await task.hover(); await settle(page, 200); await shot(page, size, scheme, 'wake-delivered-task');
-        await chip.click(); await page.locator('.wake-manager').waitFor();
+        // The workspace's card, centred like a workflow step: which wakeup
+        // and why, the note, and the hub's footer for the agent folded.
+        const card = task.getByTestId('wake-task');
+        await card.locator('.wfn-where', { hasText: '定时唤醒 · 工作日回顾 · 手动' }).waitFor();
+        await card.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+        if (!(await task.evaluate((el) => el.classList.contains('is-system')))) throw Error('a wake delivery should be a system card');
+        for (const t of ['Scheduled by itself', 'myco wake pause']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown before it is opened: ${t}`);
+        await settle(page, 200); await shot(page, size, scheme, 'wake-delivered-task');
+        await card.getByTestId('wake-task-more').click();
+        await card.getByText(/Pause: myco wake pause/).waitFor();
+        await card.getByTestId('wake-task-open').click(); await page.locator('.wake-manager').waitFor();
         await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
       } finally {
         await page.keyboard.press('Escape').catch(() => {});
