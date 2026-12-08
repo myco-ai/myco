@@ -51,21 +51,26 @@ Sometimes a card appears above the command, such as "Only computers on the same 
 
 ## A computer's page
 
-Click a card on the Computers page. The title is the computer's name, and the line below shows whether it is online, its system and architecture, host name and myco version. Three buttons sit at the top right:
+Click a card on the Computers page. The title is the computer's name, and the line below shows whether it is online, its system and architecture, host name and myco version. Two buttons sit at the top right:
 
-- **Terminal**: open a terminal in one of its folders. See [Terminals](#help/terminals).
 - **Add an agent**: bring in a session it already has, or start a new one. See [Adding agents](#help/agents).
 - **⋯**: Rename and Remove.
 
-To go back to the list, use ‹ at the top left, or click **Computers** in the sidebar again. Four tabs follow, and the page always opens on the first.
+To go back to the list, use ‹ at the top left, or click **Computers** in the sidebar again. Tabs follow, and the page always opens on Agent.
 
-### Agents and terminals
+### Agent
 
-One row per agent on this computer: what it is doing, which folder, which project, and any quota note. Click a row for its profile card. Terminals come next, each with **Open** and **Settings**. When there are none, a card explains what to do, with a button.
+One row per agent on this computer: what it is doing, which folder, which project, and any quota note. Click a row for its profile card.
+
+### Terminal
+
+Type commands on this computer right here; see [Terminals](#help/terminals). When it starts in more than one folder, switch between them at the top; beside it is who can use it (**Who can use it** to change that) and **+** to open another. When it is not open to agents yet, a card explains what to do, with a button.
 
 ### Access
 
-This tab shows **that computer's own rules**. They live on that computer, not in the workspace, so people elsewhere cannot simply change them.
+At the top, **Who can run commands on this computer**: one row per terminal on it (its starting folder and who can use it: only you, a project's agents, or any agent), each with **Open** and **Settings**.
+
+Below are **that computer's own rules**. They live on that computer, not in the workspace, so people elsewhere cannot simply change them.
 
 - **Where agents may start**: new agents can only start in these folders (and the folders inside them). Allowed folders show as small tags. When the App runs on that computer, or reaches it over SSH or WSL, you can type a folder and click **Allow**, or click × on a tag to stop allowing it; the next new agent follows the new list, with no restart. Without a direct connection, the computer’s owner can still add an existing folder through its connection to the workspace. Removing a folder requires the local App or an SSH/WSL connection. When importing a session, click **Allow and add**, confirm its exact working folder, and the session joins automatically. Only that computer’s owner can allow folders; older components offer an upgrade in the App.
 - **Highest access**: the most an agent there can be given: read only, its own folder, or full. This, too, is changed on that computer.

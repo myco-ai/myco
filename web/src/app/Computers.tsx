@@ -58,7 +58,7 @@ function computerQuotaHint(machineId: string, hubId: string, rows: AgentRow[]) {
  * it), and removing it, each a section of its own. Terminals whose
  * computer is not known (older runners) are listed under the cards.
  */
-export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect, onAddAgentOn, onAddTerminal, onChanged, onSettings }: {
+export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect, onAddAgentOn, onAddTerminal, onChanged, onSettings, openTerm, onTermShown }: {
   rows: AgentRow[];
   projects: Projects;
   now: number;
@@ -74,6 +74,11 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
   onChanged: () => void;
   /** who may use a terminal, its projects, removing it (ComputerSettings) */
   onSettings: (r: AgentRow) => void;
+  /** a terminal to show: its computer opens on the 终端 tab (n: each ask) */
+  openTerm?: { hubId: string; name: string; n: number } | null;
+  /** the terminal asked for is shown: not to be shown again (a later visit
+   *  to the page starts at the list) */
+  onTermShown?: () => void;
 }) {
   const [local, setLocal] = useState<LocalState | null>(null);
   const [dropping, setDropping] = useState<Machine | null>(null);
@@ -87,7 +92,14 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
   const [tab, setTab] = useState<PcTab>("work");
   // Which of its terminals the 终端 tab shows (one per starting folder).
   const [termPick, setTermPick] = useState("");
-  useEffect(() => { setTab("work"); setTermPick(""); setRenaming(false); }, [openKey]);
+  // A terminal asked for from elsewhere (its settings): shown once its
+  // computer is open.
+  const wantTerm = useRef("");
+  useEffect(() => {
+    const t = wantTerm.current;
+    wantTerm.current = "";
+    setTab(t ? "term" : "work"); setTermPick(t); setRenaming(false);
+  }, [openKey]);
   const more = useContextMenu();
   useEffect(() => { appApi.local().then(setLocal).catch(() => setLocal(null)); }, []);
   const latest = useLatestRelease();
@@ -110,6 +122,17 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
   const known = new Set(machines.map((x) => x.m.id));
   const loose = rows.filter((r) => isWorkspace(r.st.agent) && !known.has(r.st.agent.machine_id || "")).sort(byState);
   const opened = machines.find((x) => x.key === openKey) || null;
+  useEffect(() => {
+    if (!openTerm) return;
+    onTermShown?.();
+    const r = rows.find((x) => x.hub.id === openTerm.hubId && x.st.agent.name === openTerm.name);
+    const k = r ? `${r.hub.id}/${r.st.agent.machine_id || ""}` : "";
+    if (!r || !machines.some((x) => x.key === k)) return;
+    if (k === openKey) { setTab("term"); setTermPick(r.st.agent.name); return; }
+    wantTerm.current = r.st.agent.name;
+    setOpenKey(k);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTerm?.n]);
   useEffect(() => { if (openKey && !opened && machines.length) openComputer(null); }, [openKey, opened, machines.length]);
 
   const terminalRow = (r: AgentRow) => {
@@ -272,6 +295,8 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
           <div>
             <b>{L("还没有连上的电脑", "No computers yet")}</b>
             <p>{L("连上以后，它上面的 Claude Code、Codex 会话点一下就能加进来，也能在上面新开会话、开终端。", "Once connected, its Claude Code and Codex sessions join with a click, and you can start new ones or open terminals on it.")}</p>
+            {/* Only to run commands on it: one command there does both. */}
+            <button type="button" className="app-btn app-btn-small pcx-none-more" onClick={() => onAddTerminal()}>{L("开放一台电脑", "Open a computer to agents")}</button>
           </div>
         </div>
       ) : (

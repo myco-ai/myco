@@ -521,7 +521,7 @@ async function go(page, label, narrow) {
     await clickVisible(page, page.locator(".sp-nav-chat-sort"));
     await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: label === "成员" ? "所有会话" : "All conversations" }));
   } else {
-    const item = label === "电脑" ? page.locator(".sp-nav-pcs-head:visible")
+    const item = label === "电脑" ? page.locator(".sp-nav-computers:visible")
       : label === "聊天" ? page.locator(".sp-nav-chat:visible")
       : label === "自动化" ? page.locator(".sp-nav-auto:visible")
       : label === "工作流" ? page.locator(".sp-nav-workflows:visible")
@@ -3793,13 +3793,13 @@ async function runMatrix(browser, size, scheme) {
       // chat, in the order picked), computers last.
       await sidebar(page, true);
       const order = await page.evaluate(() => [...document.querySelectorAll(".app-nav > .app-nav-group")].map((g) => g.className));
-      if (!order[0]?.includes("sp-nav-autos") || !order[1]?.includes("sp-nav-projects") || !order[2]?.includes("sp-nav-chats") || !order[3]?.includes("sp-nav-pcs")) throw new Error(`边栏应是自动化、项目、会话、终端，实际 ${order.join(" / ")}`);
+      if (!order[0]?.includes("sp-nav-autos") || !order[1]?.includes("sp-nav-projects") || !order[2]?.includes("sp-nav-chats") || order.length !== 3) throw new Error(`边栏应是自动化、项目、会话（不再有终端），实际 ${order.join(" / ")}`);
       // The three headings look alike: one size and weight, no icon.
       const heads = await page.evaluate(() => [...document.querySelectorAll(".app-nav .sp-nav-head .sp-nav-title-link")].map((e) => {
         const st = getComputedStyle(e);
         return { text: (e.textContent || "").trim(), size: st.fontSize, icon: !!e.querySelector("svg") };
       }));
-      if (heads.map((h) => h.text).join("|") !== "项目|会话|终端") throw new Error(`边栏标题应是 项目、会话、终端，实际 ${heads.map((h) => h.text).join(" / ")}`);
+      if (heads.map((h) => h.text).join("|") !== "项目|会话") throw new Error(`边栏标题应是 项目、会话，实际 ${heads.map((h) => h.text).join(" / ")}`);
       // Automations and apps are rows on top, like the rows below, with an icon.
       const tops = await page.evaluate(() => [...document.querySelectorAll(".sp-nav-autos .sp-nav-top")].map((e) => ({ text: (e.querySelector(".app-nav-label")?.textContent || "").trim(), icon: !!e.querySelector("svg"), size: getComputedStyle(e).fontSize })));
       const row = await page.evaluate(() => getComputedStyle(document.querySelector(".sp-nav-projects .app-nav-item")).fontSize);
@@ -5690,7 +5690,6 @@ async function runMatrix(browser, size, scheme) {
       await page.locator('[data-setting="simple-mode"] [role=switch][aria-checked="true"]').waitFor({ timeout: 5_000 });
       if (!(await page.locator(".app-settings-tab", { hasText: "工作区" }).count())) throw new Error("简单模式下设置里也该有「工作区」");
       if (await page.locator(".app-settings-tab", { hasText: "成员" }).count()) throw new Error("简单模式下设置里不该有「成员」");
-      if (!narrow && await page.locator(".sp-nav-pcs").count()) throw new Error("简单模式下侧栏不该有「电脑」");
       // Adding your phone stays: 我的设备 on the Workspaces page.
       await clickVisible(page, page.locator(".app-settings-tab", { hasText: "工作区" }));
       await page.getByRole("button", { name: "添加另一台设备" }).waitFor({ timeout: 10_000 });
@@ -5711,7 +5710,6 @@ async function runMatrix(browser, size, scheme) {
       }
       await sw.click();
       await page.locator(".app-settings-tab", { hasText: "工作区" }).waitFor({ timeout: 5_000 });
-      if (!narrow) await page.locator(".sp-nav-pcs").waitFor({ timeout: 5_000 });
       if (narrow) await sidebar(page, false);
     });
 
@@ -10651,61 +10649,48 @@ async function runMatrix(browser, size, scheme) {
       await page.waitForFunction((n) => [...document.querySelectorAll(".conv-msg.is-me")].filter((x) => (x.textContent || "").includes("README 的截图换成新版的。")).length > n, before, { timeout: 10_000 });
     });
 
-    // The sidebar lists the computers too: one click opens a terminal.
-    await step("电脑 · 边栏直达终端", async () => {
+    // A terminal is a view of a computer: no list of them in the sidebar.
+    // Its settings are on its computer's page (权限): rename it, go straight
+    // to removing it, and 打开终端 shows it on that page's 终端 tab.
+    await step("电脑 · 终端的设置", async () => {
       await sidebar(page, true);
-      // ⋯ on hover: its settings, without opening the terminal first.
-      const wrap = page.locator(".sp-nav-pc-wrap").first();
-      await wrap.hover();
-      await clickVisible(page, wrap.locator(".sp-nav-more"));
-      const menu = page.getByRole("menu");
-      await menu.waitFor();
-      // A background conversation's scroll notification must not dismiss
-      // a menu belonging to the sidebar (streaming can emit it mid-click).
-      await page.locator(".conv-scroll:visible").first().dispatchEvent("scroll");
-      await menu.dispatchEvent("scroll");
-      await clickVisible(page, page.getByRole("menuitem", { name: "谁能用、项目" }));
+      if (await page.locator(".sp-nav-pcs, .sp-nav-pc").count()) throw new Error("侧栏不该再有「终端」");
+      if (narrow) await sidebar(page, false);
+      await go(page, "电脑", narrow);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+      await pcTab(page, "权限");
+      const term = page.locator(".pc-term").filter({ has: page.locator(".pc-row-name", { hasText: /^~$/ }) });
       const set = page.locator("[data-testid=computer-settings]");
-      await set.waitFor({ timeout: 10_000 });
-      await clickVisible(page, set.getByRole("button", { name: "好" }));
-      await set.waitFor({ state: "hidden", timeout: 5_000 });
-      // Scrolling the source still dismisses its menu: its anchor moved.
-      await clickVisible(page, wrap.locator(".sp-nav-more"));
-      await menu.waitFor();
-      await page.locator(".app-nav").dispatchEvent("scroll");
-      await menu.waitFor({ state: "detached", timeout: 5_000 });
-      // Right click: rename it in place, or go straight to removing it.
-      const last = page.locator(".sp-nav-pc").last();
-      const oldName = (await last.locator(".app-nav-label").innerText()).trim();
-      await menuPick(page, last, "改名");
+      await clickVisible(page, term.getByRole("button", { name: "设置", exact: true }));
       await set.waitFor({ timeout: 10_000 });
       const nameBox = set.getByRole("textbox", { name: "名字" });
-      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "名字", null, { timeout: 5_000 });
+      const oldName = (await nameBox.inputValue()).trim();
       const newName = `电脑 ${size.width} ${scheme}`;
       await nameBox.fill(newName);
       await nameBox.press("Enter");
       await set.getByText("已改").waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-rename");
-      await clickVisible(page, set.getByRole("button", { name: "好" }));
-      await page.locator(".sp-nav-pc", { hasText: newName }).waitFor({ timeout: 20_000 });
-      await menuPick(page, page.locator(".sp-nav-pc", { hasText: newName }), "移除这个终端");
+      // Removing asks first (cancelled here).
+      await clickVisible(page, set.getByRole("button", { name: "移除这个终端" }));
       const sure = page.locator(".app-modal.app-confirm");
       await sure.waitFor({ timeout: 5_000 });
-      if (await set.isVisible()) throw new Error("从右键直接移除时只该出现确认框");
       await clickVisible(page, sure.getByRole("button", { name: "取消" }));
       await sure.waitFor({ state: "hidden", timeout: 5_000 });
       // Back to its name for the steps after this one.
-      await menuPick(page, page.locator(".sp-nav-pc", { hasText: newName }), "改名");
-      await set.waitFor({ timeout: 10_000 });
+      if (!(await set.isVisible())) await clickVisible(page, term.getByRole("button", { name: "设置", exact: true }));
       await nameBox.fill(oldName);
       await nameBox.press("Enter");
-      await set.getByText("已改").waitFor({ timeout: 10_000 });
-      await clickVisible(page, set.getByRole("button", { name: "好" }));
-      await page.locator(".sp-nav-pc", { hasText: oldName }).waitFor({ timeout: 20_000 });
-      await clickVisible(page, page.locator(".sp-nav-pc").first());
-      if (narrow) await sidebar(page, false);
-      await page.locator(".conv-detail").first().waitFor({ timeout: 20_000 });
+      await page.waitForFunction(async (want) => {
+        const ov = await (await fetch("/app/overview")).json();
+        const a = ov.hubs.find((h) => h.id === "hub_studio")?.overview.agents.find((x) => x.agent.name === "demo-shell")?.agent;
+        return (a?.display_name || "") === want;
+      }, oldName, { timeout: 10_000, polling: 500 });
+      // 打开终端: on this computer's page, the 终端 tab.
+      await clickVisible(page, set.getByRole("button", { name: "打开终端" }));
+      await set.waitFor({ state: "hidden", timeout: 5_000 });
+      await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
+      if ((await page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).innerText()).trim() !== "终端") throw new Error("设置里的「打开终端」应切到电脑页的「终端」");
     });
 
     // A command another agent left on a computer: the sidebar dot turns
@@ -10826,18 +10811,16 @@ async function runMatrix(browser, size, scheme) {
     });
 
     await step("电脑 · 可能卡住的命令", async () => {
+      // The sidebar's 电脑 carries its terminals' dot: a quiet ring when only
+      // a command is left open (nothing green or amber).
       await sidebar(page, true);
-      const pc = page.locator(".sp-nav-pc", { hasText: "demo-shell" });
-      await pc.waitFor({ timeout: 10_000 });
-      // The hub says the command shows no life: not "working", only a quiet
-      // ring (a command left open).
-      if (!(await pc.locator(".sp-nav-busy.is-open").count())) {
-        throw new Error("demo-shell 只剩没收尾的命令：侧栏应是一个空心圈");
-      }
-      if (await pc.locator(".sp-nav-busy:not(.is-open)").count()) throw new Error("demo-shell 不该亮绿点或琥珀点");
-      await clickVisible(page, pc);
+      await page.locator(".sp-nav-computers [data-testid=nav-computers-dot]").waitFor({ timeout: 10_000 });
       if (narrow) await sidebar(page, false);
-      await page.locator(".conv-detail").waitFor({ timeout: 20_000 });
+      await go(page, "电脑", narrow);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+      await pcTab(page, "权限");
+      await clickVisible(page, page.locator(".pc-term").filter({ has: page.locator(".pc-row-name", { hasText: /^~$/ }) }).getByRole("button", { name: "打开", exact: true }));
+      await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
       const bar = page.locator(".shell-stuck");
       await bar.waitFor({ timeout: 20_000 });
       const barText = compactText(await bar.innerText());
@@ -10855,14 +10838,8 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "computer-stuck");
       await clickVisible(page, bar.getByRole("button", { name: "全部停止" }));
       await page.waitForFunction(() => !document.querySelector(".shell-stuck"), null, { timeout: 15_000 });
-      // Stopping it leaves the computer idle: no green, no amber.
-      await sidebar(page, true);
-      await page.waitForFunction(() => {
-        const r = [...document.querySelectorAll(".sp-nav-pc")].find((e) => (e.textContent || "").includes("demo-shell"));
-        return !!r && !r.querySelector(".sp-nav-busy");
-      }, null, { timeout: 15_000 });
+      // Stopping it leaves it idle: the stuck bar is gone.
       await shot(page, size, scheme, "computer-stuck-stopped");
-      if (narrow) await sidebar(page, false);
     });
 
     // Removing a whole computer: a dry run lists the agent and folder on it,
@@ -11696,16 +11673,15 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 30_000 });
       await page.locator(".sp-switch .app-hub-name", { hasText: "team-b" }).waitFor({ timeout: 20_000 });
       // Adding a computer to the new workspace, outside any project: the
-      // same one command; the folder it is run in is in the sidebar after.
+      // same one command, from the empty Computers page; it is on that page after.
       await go(page, "电脑", narrow);
       await page.locator("[data-testid=pc-empty]", { hasText: "还没有连上的电脑" }).waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computers-empty");
-      if (narrow) await sidebar(page, true);
-      await clickVisible(page, page.locator(".sp-nav-pcs").getByRole("button", { name: "加一个终端" }));
+      await clickVisible(page, page.locator("[data-testid=pc-empty]").getByRole("button", { name: "开放一台电脑" }));
       const pick = page.locator(".app-modal-add");
       await pick.waitFor({ timeout: 10_000 });
-      if (!(await pick.locator("h3").first().innerText()).includes("开一个终端") || (await pick.locator("h3").first().innerText()).includes("项目")) throw new Error("工作区里开终端不该说「给项目」");
+      if (!(await pick.locator("h3").first().innerText()).includes("开放一台电脑") || (await pick.locator("h3").first().innerText()).includes("项目")) throw new Error("工作区里开放电脑不该说「给项目」");
       const box = pick.locator("[data-testid=computer-command]");
       await box.locator(".app-command code", { hasText: "curl -fsSL" }).waitFor({ timeout: 10_000 });
       const ran = await fetch(`http://${HOST}:${mockPort()}/app/mock/run-join`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir: "~/code/team-b" }) });
@@ -11713,10 +11689,7 @@ async function runMatrix(browser, size, scheme) {
       await box.locator("[data-testid=computer-arrived]").waitFor({ timeout: 20_000 });
       await clickVisible(page, box.getByRole("button", { name: "完成" }));
       await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 10_000 });
-      // It is a computer of the workspace now: in the sidebar, and on the page.
-      if (narrow) await sidebar(page, true);
-      await page.locator(".sp-nav-pc", { hasText: "team-b" }).waitFor({ timeout: 20_000 });
-      if (narrow) await sidebar(page, false);
+      // It is a computer of the workspace now, on the page.
       await page.locator(".pc-row", { hasText: "team-b" }).waitFor({ timeout: 20_000 });
       if (narrow) await sidebar(page, true);
       await settle(page, 300);

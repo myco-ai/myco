@@ -9747,6 +9747,7 @@ body.is-resizing {
 .pc-card-foot { display: flex; align-items: center; gap: 8px; min-height: 20px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line-2); font-size: 11.5px; color: var(--muted); }
 .pc-card-count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pcx-none { margin-top: 4px; }
+.pcx-none-more { margin-top: 8px; }
 
 .pcd-back { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 4px 0 6px -8px; padding: 0 8px; border: 0; border-radius: 8px;
   background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: default; }
