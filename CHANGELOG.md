@@ -4,33 +4,44 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.19
+## v0.24.20
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Show wakes in their owner's chat; say when one waits for a busy agent ` (81c9c709)
-- App: ` Chosen chips keep their colour under the pointer ` (effaee3f)
-- Hub: ` Send automation and workflow tasks as the owner's current name ` (089ece97)
-- App: ` Apps: pin 4fe97aa with the read-later app ` (38eb891b)
-- App, Runner, CLI, Hub, Android: ` Read later: save links from everywhere and hand them to the page's agent ` (0548d72a)
-- Runner, CLI, Hub: ` Tie agent providers to their owner; keep node credentials from started sessions ` (bb78d52a)
-- Hub: ` Hub: list agents with a fixed number of reads, not several per agent ` (1d0353fd)
-- App: ` voice: drop the greeting instruction when the hello is cut off ` (607f1e0f)
-- App, Runner: ` Don't show Claude Code's "No response requested." as something an agent said ` (3a5bf250)
+- Hub: ` Wakes: move stored wakes to queue; keep the busy choice when editing ` (68922a0e)
+- App, CLI, Hub: ` Wakes: queue by default while the agent is busy; add steer ` (c6589a9f)
+- App: ` Chat: a delivered wakeup shows its note and one chip ` (392020a0)
+- App: ` Watch bar: two rows at most when narrow ` (53188286)
+- App, CLI, Hub: ` Wakeups: run history and editing in place ` (a7e8648e)
+- Hub: ` Hub: chat polls read wakes and skipped automations in fixed statements ` (4784306d)
+- App, Hub: ` Show wakes in their setter's chat; say when an automation skips a busy agent ` (f419b5fb)
+- Hub: ` Read later: re-check a page's handler and keep private links from others' agents ` (a061119b)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Show wakes in their owner's chat; say when one waits for a busy agent ` (81c9c709)
-- 桌面应用：` Chosen chips keep their colour under the pointer ` (effaee3f)
-- Hub：` Send automation and workflow tasks as the owner's current name ` (089ece97)
-- 桌面应用：` Apps: pin 4fe97aa with the read-later app ` (38eb891b)
-- 桌面应用、任务执行器、命令行、Hub、安卓客户端：` Read later: save links from everywhere and hand them to the page's agent ` (0548d72a)
-- 任务执行器、命令行、Hub：` Tie agent providers to their owner; keep node credentials from started sessions ` (bb78d52a)
-- Hub：` Hub: list agents with a fixed number of reads, not several per agent ` (1d0353fd)
-- 桌面应用：` voice: drop the greeting instruction when the hello is cut off ` (607f1e0f)
-- 桌面应用、任务执行器：` Don't show Claude Code's "No response requested." as something an agent said ` (3a5bf250)
+- Hub：` Wakes: move stored wakes to queue; keep the busy choice when editing ` (68922a0e)
+- 桌面应用、命令行、Hub：` Wakes: queue by default while the agent is busy; add steer ` (c6589a9f)
+- 桌面应用：` Chat: a delivered wakeup shows its note and one chip ` (392020a0)
+- 桌面应用：` Watch bar: two rows at most when narrow ` (53188286)
+- 桌面应用、命令行、Hub：` Wakeups: run history and editing in place ` (a7e8648e)
+- Hub：` Hub: chat polls read wakes and skipped automations in fixed statements ` (4784306d)
+- 桌面应用、Hub：` Show wakes in their setter's chat; say when an automation skips a busy agent ` (f419b5fb)
+- Hub：` Read later: re-check a page's handler and keep private links from others' agents ` (a061119b)
 
-https://github.com/myco-ai/myco/compare/60e5b9e46f0d7e31243979980576b8c84d56820b...eb197472891ef044d99de3bfb9008d2994f10ef3
+https://github.com/myco-ai/myco/compare/eb197472891ef044d99de3bfb9008d2994f10ef3...cd4fcc56bd568986e071fe76c921ae6dc9f142f5
+
+## v0.24.19
+
+
+- App: an agent’s self-wake tasks appear in its owner’s chat with it. When a one-off wake is deferred because the agent is busy, that chat shows a temporary status line.
+- App: the selected wake delay keeps its selected colour when hovered.
+- Voice calls: if a person interrupts the opening greeting, its greeting instruction is removed before the conversation continues.
+
+**中文**
+
+- 桌面应用：Agent 的自我唤醒任务会显示在主人与它的聊天中。一次性唤醒因 Agent 忙碌而推迟时，该聊天会显示一条临时状态提示。
+- 桌面应用：鼠标悬停时，已选中的唤醒延迟选项仍保留选中颜色。
+- 语音通话：用户打断开场问候后，问候指令会从后续对话中移除。
 
 ## v0.24.18
 
