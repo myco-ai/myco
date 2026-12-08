@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -44,6 +45,12 @@ func TestVoiceHubActionsOnAHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := ac.Register(ctx, api.RegisterRequest{Name: "frontend", DisplayName: "前端", Description: "做页面"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cc.CreateProject(ctx, api.CreateProjectRequest{Name: "shop", Title: "商城", Goal: "上线支付"}); err != nil {
+		t.Fatal(err)
+	}
 	ha := &hubActions{hubID: "h1", agent: "backend", peer: peer, c: cc}
 
 	if cur, err := ha.Current(ctx); err != nil || cur != nil {
@@ -59,6 +66,15 @@ func TestVoiceHubActionsOnAHub(t *testing.T) {
 	s, err := ha.Context(ctx)
 	if err != nil || !strings.Contains(s, "你是：backend（后端），修 bug") || !strings.Contains(s, "修好登录页") || !strings.Contains(s, "你手上正在做对方交的") || strings.Contains(s, "它") {
 		t.Fatalf("context: %v %q", err, s)
+	}
+	// The call knows the person's other agents and projects.
+	for _, want := range []string{"其他 agent", "- frontend（前端）", "做页面", "这个人的项目", "- shop（商城）：上线支付"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("context lacks %q: %q", want, s)
+		}
+	}
+	if strings.Contains(s, ct.Token) || strings.Contains(s, reg.Token) {
+		t.Fatal("context carries a token")
 	}
 	// In English, the agent is "you" too.
 	ha.en = true
@@ -168,5 +184,49 @@ func TestVoiceAsideOnAHubIsPrivateAndEphemeral(t *testing.T) {
 	}
 	if items, e := bot.PullAsides(ctx, "aside-runner", 0); e == nil || len(items) != 0 {
 		t.Fatal("encrypted Hub dispatched an unsealed question")
+	}
+}
+
+// The workspace block is capped and leaves out the agent itself, machine
+// nodes and archived projects.
+func TestVoiceWorkspaceIsCapped(t *testing.T) {
+	ha := &hubActions{agent: "me", en: true}
+	ha.team = append(ha.team, api.AgentStatus{Agent: api.Agent{Name: "me"}}, api.AgentStatus{Agent: api.Agent{Name: "box", Kind: "machine"}})
+	for i := 0; i < 20; i++ {
+		ha.team = append(ha.team, api.AgentStatus{Agent: api.Agent{Name: fmt.Sprintf("a%02d", i), Description: strings.Repeat("x", 300)}, State: "idle"})
+		ha.projects = append(ha.projects, api.Project{Name: fmt.Sprintf("p%02d", i), Goal: "ship\nit"})
+	}
+	ha.projects = append(ha.projects, api.Project{Name: "old", Archived: true})
+	w := ha.workspace()
+	if strings.Contains(w, "- me") || strings.Contains(w, "box") || strings.Contains(w, "- old") {
+		t.Fatalf("listed what it should not: %q", w)
+	}
+	if !strings.Contains(w, "- a11, free: ") || strings.Contains(w, "- a12") || !strings.Contains(w, "- and 8 more") {
+		t.Fatalf("agents not capped at %d: %q", voiceWorkspaceAgents, w)
+	}
+	if !strings.Contains(w, "- p00: ship it") || !strings.Contains(w, "- p11") || strings.Contains(w, "- p12") {
+		t.Fatalf("projects not capped at %d: %q", voiceWorkspaceProjs, w)
+	}
+	if n := len([]rune(w)); n > voiceWorkspaceMax+3 {
+		t.Fatalf("workspace too long: %d", n)
+	}
+	if strings.Contains(w, strings.Repeat("x", voiceWorkspaceClip+1)) {
+		t.Fatal("description not clipped")
+	}
+}
+
+// The prompt says what myco is and makes the loop explicit: look things
+// up (ask_self or the read tools) or do_work, then speak the result.
+func TestVoicePromptExplainsMycoAndTheLoop(t *testing.T) {
+	for lang, wants := range map[string][]string{
+		"en-US": {"myco is the App the person is using right now", "this call happens inside it", "ask_self if it is listed", "project_info", "then do_work", "speak its gist on the call", "Never answer such questions from general knowledge"},
+		"zh-CN": {"myco 就是对方此刻正在用的 App", "这通电话就在 myco 里", "有 ask_self 就用 ask_self", "project_info", "再用 do_work 接下来", "在电话里用一两句说出重点", "绝不凭常识或猜测回答"},
+	} {
+		p := voiceSystemPrompt(lang, "agent", "")
+		for _, w := range wants {
+			if !strings.Contains(p, w) {
+				t.Errorf("%s prompt lacks %q", lang, w)
+			}
+		}
 	}
 }
