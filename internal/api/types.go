@@ -1397,6 +1397,20 @@ type Exchange struct {
 	// one-off wakes put off because it was busy, until they are delivered
 	// (hubs from v0.24.19; current state, in every answer, deltas too).
 	DeferredWakes []DeferredWake `json:"deferred_wakes,omitempty"`
+	// SkippedAutomations: in a person's chat with an agent, their
+	// skip-if-busy automations to it whose latest run was skipped because
+	// the last task it sent was not finished, until a later run is sent
+	// (hubs from v0.24.19; current state, in every answer, deltas too).
+	SkippedAutomations []SkippedAutomation `json:"skipped_automations,omitempty"`
+}
+
+// SkippedAutomation is an automation's latest run skipped as busy: At is
+// when, Reason what the run recorded.
+type SkippedAutomation struct {
+	ID     string    `json:"id"`
+	Name   string    `json:"name"`
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
 }
 
 // DeferredWake is a wake waiting for its agent to be free: due at Since,

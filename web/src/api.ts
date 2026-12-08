@@ -338,6 +338,11 @@ export interface ReadLaterSaved {
   result: "saved" | "restored" | "already"; handed_to?: string;
 }
 export interface AutomationSchedule { cron: string; tz?: string }
+/** An automation of yours whose latest run was skipped because the last
+ *  task it sent is not finished, until a later run is sent (GET exchanges,
+ *  in your chat with its agent; hubs from v0.24.19). */
+export interface SkippedAutomation { id: string; name: string; at: string; reason: string }
+
 export interface AutomationRun {
   id: string; automation_id: string; at: string;
   trigger: "schedule" | "webhook" | "manual"; outcome: "sent" | "skipped" | "failed";

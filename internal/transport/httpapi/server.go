@@ -2413,6 +2413,7 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 			out.Messages = append(out.Messages, s.messageDTO(m))
 		}
 		out.DeferredWakes = s.deferredWakes(r, q.Get("a"), q.Get("b"))
+		out.SkippedAutomations = s.skippedAutomations(r, q.Get("a"), q.Get("b"))
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -2429,22 +2430,41 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 		out.Messages = append(out.Messages, s.messageDTO(m))
 	}
 	out.DeferredWakes = s.deferredWakes(r, q.Get("a"), q.Get("b"))
+	out.SkippedAutomations = s.skippedAutomations(r, q.Get("a"), q.Get("b"))
 	writeJSON(w, http.StatusOK, out)
 }
 
+// skippedAutomations is what the chat between a person's console and an
+// agent says of that person's automations to it skipped as busy: derived
+// from their runs on each read, one line each, gone once one is sent.
+func (s *Server) skippedAutomations(r *http.Request, a, b string) []api.SkippedAutomation {
+	if s.automations == nil {
+		return nil
+	}
+	from, to := domain.AgentName(a), domain.AgentName(b)
+	if app.IsConsoleSender(to) {
+		from, to = to, from
+	}
+	var out []api.SkippedAutomation
+	for _, k := range s.automations.BusySkips(r.Context(), from, to) {
+		out = append(out, api.SkippedAutomation{ID: k.Automation.ID, Name: k.Automation.Name, At: k.Run.At, Reason: k.Run.Error})
+	}
+	return out
+}
+
 // deferredWakes is what the chat between a and b says of the agent's wakes
-// waiting for it to be free: only in its owner's chat, as its wakes are
-// (MessageService.WakesOf). The state, not an event: one line per wake
+// waiting for it to be free: only in the chats that show those wakes, its
+// owner's and, for the wakes they set, the setter's (MessageService.WakesOf). The state, not an event: one line per wake
 // while it waits, gone once it is delivered.
 func (s *Server) deferredWakes(r *http.Request, a, b string) []api.DeferredWake {
 	if s.wakes == nil {
 		return nil
 	}
-	agent := s.messages.WakesOf(r.Context(), domain.AgentName(a), domain.AgentName(b))
+	agent, only := s.messages.WakesOf(r.Context(), domain.AgentName(a), domain.AgentName(b))
 	if agent == "" {
 		return nil
 	}
-	ws, err := s.wakes.Deferred(r.Context(), agent)
+	ws, err := s.wakes.Deferred(r.Context(), agent, only)
 	if err != nil {
 		return nil
 	}

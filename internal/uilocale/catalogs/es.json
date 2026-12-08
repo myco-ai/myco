@@ -3961,5 +3961,6 @@
   "Clipboard": "Portapapeles",
   "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three.": "Guarda enlaces y léelos después con calma: bandeja de entrada, para luego, archivo, favoritos y etiquetas, una vista de lectura limpia que recuerda dónde ibas, subrayados en cinco colores con notas y exportación a Markdown. Guarda desde el menú de compartir del móvil, un navegador o diciéndoselo a un agent; los agents obtienen las páginas con tu navegador con sesión iniciada, escriben resúmenes, sugieren etiquetas y eligen las tres de esta noche.",
   "Wakeup “{0}” put off: it is busy; it goes out once it is free (within {1} minutes)": "Activación «{0}» aplazada: está ocupado; se entrega cuando quede libre (en {1} minutos como máximo)",
-  "Delivered by {0} at the latest": "Se entrega a más tardar a las {0}"
+  "Delivered by {0} at the latest": "Se entrega a más tardar a las {0}",
+  "Automation “{0}” skipped at {1}: the last task it sent is not finished": "Tarea programada «{0}» omitida a las {1}: la última tarea que envió no está terminada"
 }

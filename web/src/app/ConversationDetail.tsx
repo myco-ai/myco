@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
 import { appApi, isTransient } from "@/appapi";
-import type { Agent, DeferredWake, Message } from "@/api";
+import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
 import { SHROOM, useIsSuperagent } from "@/app/superagentMark";
 import type { AgentRow } from "@/app/types";
 import { heldTaskLabel, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
@@ -435,6 +435,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // Its wakes put off because it is busy (in your chat with an agent of
   // yours): one line each until it is delivered.
   const [deferredWakes, setDeferredWakes] = useState<DeferredWake[]>([]);
+  // Your automations to it skipped because the last task they sent is not
+  // finished: one line each (the latest skip) until one is sent again.
+  const [skippedAutos, setSkippedAutos] = useState<SkippedAutomation[]>([]);
   const [sendError, setSendError] = useState<unknown>(null);
   // What it waits for in the background (myco watch): at the top while it
   // watches, a grey line in the chat once that ends.
@@ -629,6 +632,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     setOlder([]);
     setMore(hit?.more ?? false);
     setDeferredWakes([]);
+    setSkippedAutos([]);
 
     focusDone.current = false;
     focusTries.current = 0;
@@ -690,6 +694,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           if (cancelled) return;
           const deferred = r.deferred_wakes || [];
           setDeferredWakes((was) => (was.map((w) => w.id).join() === deferred.map((w) => w.id).join() ? was : deferred));
+          const skipped = r.skipped_automations || [];
+          setSkippedAutos((was) => (was.map((k) => k.id + k.at).join() === skipped.map((k) => k.id + k.at).join() ? was : skipped));
           syncedAt.current = Date.now();
           if (delta && r.since) {
             // Many changes at once: the whole page next time.
@@ -1439,7 +1445,17 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       ),
     };
   });
-  const allInserts = handoverLines.length || watchLines.length || goalLines.length || wakeLines.length ? [...(baseInserts || []), ...handoverLines, ...watchLines, ...goalLines, ...wakeLines] : baseInserts;
+  // An automation of yours skipped because its last task is not finished:
+  // one grey line where it was skipped, gone once a run is sent again.
+  const skipLines = skippedAutos.map((k) => ({
+    id: "ask_" + k.id, at: k.at, node: (
+      <div className="watch-ended" data-testid="automation-skipped" title={k.reason}>
+        <Clock />
+        <span>{L(E`定时任务「${k.name}」${clockTime(k.at)} 已跳过：上一条还没做完`, E`Automation “${k.name}” skipped at ${clockTime(k.at)}: the last task it sent is not finished`)}</span>
+      </div>
+    ),
+  }));
+  const allInserts = handoverLines.length || watchLines.length || goalLines.length || wakeLines.length || skipLines.length ? [...(baseInserts || []), ...handoverLines, ...watchLines, ...goalLines, ...wakeLines, ...skipLines] : baseInserts;
 
   // What each task got, by the task's id. Answers and progress updates
   // point at their task (reply_to). One without it (older runners) answers

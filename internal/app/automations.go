@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -199,6 +200,54 @@ func (s *AutomationService) schedule(a *domain.Automation, now time.Time) {
 			a.NextRunAt = time.Time{}
 		}
 	}
+}
+
+// BusySkip is an automation's latest run skipped because the last task it
+// sent was not finished, with no run sent since.
+type BusySkip struct {
+	Automation *domain.Automation
+	Run        *domain.AutomationRun
+}
+
+// busySkipped reports whether r was skipped because the last task was busy.
+func busySkipped(r *domain.AutomationRun) bool {
+	return r.Outcome == domain.RunSkipped && (r.Error == "the last task it sent is not finished" || r.Error == "the last task or workflow is not finished")
+}
+
+// BusySkips lists, for the chat between from (a person's console) and to,
+// the enabled automations sending from from to to with skip-if-busy whose
+// latest busy skip is newer than their latest sent run: one each, the
+// latest, read from their runs (no message is sent, so nothing wakes the
+// busy agent). Once a later run is sent it is gone.
+func (s *AutomationService) BusySkips(ctx context.Context, from, to domain.AgentName) []BusySkip {
+	if !IsConsoleSender(from) || IsConsoleSender(to) {
+		return nil
+	}
+	all, err := s.repo.List(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []BusySkip
+	for _, a := range all {
+		if a.Kind == "wake" || a.StartsWorkflow() || !a.SkipIfBusy || !a.Enabled || a.From != from || a.To != to {
+			continue
+		}
+		runs, err := s.repo.Runs(ctx, a.ID, 20)
+		if err != nil {
+			continue
+		}
+		for _, r := range runs {
+			if r.Outcome == domain.RunSent {
+				break
+			}
+			if busySkipped(r) {
+				out = append(out, BusySkip{Automation: a, Run: r})
+				break
+			}
+		}
+	}
+	slices.SortFunc(out, func(x, y BusySkip) int { return x.Run.At.Compare(y.Run.At) })
+	return out
 }
 
 // Create makes an automation owned by the caller, sending from their

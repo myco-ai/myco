@@ -9,6 +9,7 @@ export interface Wake {
 export interface WakeInput { cmd?: string; match?: string; every_sec?: number; cooldown_sec?: number; each_match?: boolean; in_sec?: number; name?: string; note: string; project?: string; cron?: string; tz?: string; at?: string; starts?: string; ends?: string; busy?: "skip" | "queue" }
 /** A one-off wake put off because its agent was busy: due at since,
  *  delivered when the agent is free, at until at the latest (GET exchanges,
- *  in the agent's owner's chat; hubs from v0.24.19). */
+ *  in the agent's owner's chat, and in the chat of whoever set it for an
+ *  agent they do not own; hubs from v0.24.19). */
 export interface DeferredWake { id: string; name: string; since: string; until: string }
 export interface WakeResult { wake?: Wake; status: string; approval_id?: string; run?: AutomationRun }
