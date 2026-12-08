@@ -4494,6 +4494,21 @@ html.fp-docked .app-main .sp-side {
   min-height: 0;
   overflow: auto;
 }
+/* A Markdown file's outline (preview.tsx OutlinedDoc): its headings down
+   the left as the guide's pages are (.hp-nav), the one being read marked;
+   the text scrolls on its own beside it. In a narrow panel the outline is a
+   list over the text. */
+.fp-body.has-outline { display: flex; overflow: hidden; position: relative; }
+.fp-outlined { flex: 1; min-width: 0; display: flex; position: relative; }
+.fp-doc-scroll { flex: 1; min-width: 0; overflow: auto; }
+.fp-outline { flex: none; width: 220px; overflow-y: auto; padding: 18px 8px 24px 12px; border-right: 1px solid var(--line-2); }
+.fp-outline.is-peek { position: absolute; z-index: 2; top: 8px; left: 8px; bottom: 8px; width: min(260px, calc(100% - 16px)); border: 0; border-radius: 10px; background: var(--card); box-shadow: var(--pop-shadow); }
+.fp-outline-title { padding: 0 8px 6px; font-size: 11px; font-weight: 500; color: var(--muted); }
+.fp-outline-item { display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 12.5px; line-height: 1.45;
+  text-align: left; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.fp-outline-item:hover { background: var(--nav-hover); color: var(--fg); }
+.fp-outline-item.is-on { background: var(--pill); color: var(--fg); font-weight: 500; }
+.fp-outline-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* A document reads at a line length of its own, also in full screen. */
 .fp-doc {
   max-width: 760px;

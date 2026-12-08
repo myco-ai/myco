@@ -3991,5 +3991,7 @@
   "min": "min",
   "After a wake, it waits at least this long before the next one.": "Tras despertarlo, espera al menos este tiempo antes del siguiente.",
   "Wake on every match": "Despertar en cada coincidencia",
-  "By default it wakes once, when the result starts to match.": "Por defecto lo despierta una vez, cuando el resultado empieza a coincidir."
+  "By default it wakes once, when the result starts to match.": "Por defecto lo despierta una vez, cuando el resultado empieza a coincidir.",
+  "Hide contents": "Ocultar índice",
+  "Contents": "Índice"
 }

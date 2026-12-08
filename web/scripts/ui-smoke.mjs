@@ -5020,6 +5020,33 @@ async function runMatrix(browser, size, scheme) {
       const h1 = await doc.evaluate((el) => el.getBoundingClientRect().height);
       if (Math.abs(h1 - h0) > 1) throw new Error(`文件面板打开后不该变高（${h0} → ${h1}）`);
       await shot(page, size, scheme, "file-preview");
+      // Its outline: the headings, a click goes to one and marks it. Beside
+      // the text when the panel is wide enough, else a list over it that
+      // closes once a heading is picked.
+      {
+        const outline = doc.getByTestId("doc-outline");
+        if (!(await outline.isVisible())) await doc.getByTestId("doc-outline-toggle").click();
+        await outline.waitFor({ timeout: 5_000 });
+        const names = (await outline.locator(".fp-outline-item").allInnerTexts()).map((t) => t.trim());
+        for (const want of ["v0.16.8 发布说明", "App", "Hub", "升级步骤"]) if (!names.includes(want)) throw new Error(`目录里应有「${want}」：${names.join(" / ")}`);
+        const peeking = await outline.evaluate((el) => el.classList.contains("is-peek"));
+        await outline.locator(".fp-outline-item", { hasText: "升级步骤" }).click();
+        await page.waitForFunction(() => {
+          const sc = document.querySelector(".fp-doc-scroll"), h = [...document.querySelectorAll(".fp-doc .md h3")].find((e) => e.textContent.includes("升级步骤"));
+          if (!sc || !h) return false;
+          const off = h.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+          return (off >= -2 && off < 60) || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+        }, null, { timeout: 5_000 });
+        if (peeking) await outline.waitFor({ state: "hidden", timeout: 5_000 });
+        else {
+          await outline.locator(".fp-outline-item.is-on", { hasText: "升级步骤" }).waitFor({ timeout: 5_000 });
+          const [navRight, docLeft] = await page.evaluate(() => [document.querySelector(".fp-outline").getBoundingClientRect().right, document.querySelector(".fp-doc .md").getBoundingClientRect().left]);
+          if (docLeft < navRight) throw new Error(`目录不该盖住正文（${navRight} > ${docLeft}）`);
+          await settle(page, 300);
+          await shot(page, size, scheme, "file-preview-outline");
+        }
+        await doc.locator(".fp-doc-scroll").evaluate((el) => { el.scrollTop = 0; });
+      }
       // Wide enough, it sits beside the chat (the App makes room): you can
       // read it and go on writing; working in the chat does not close it.
       if (!narrow) {
@@ -5047,6 +5074,8 @@ async function runMatrix(browser, size, scheme) {
           return !!el && el.getBoundingClientRect().width > w + 1 && el.getBoundingClientRect().width >= window.innerWidth - 40;
         }, w0, { timeout: 5_000 });
         await settle(page, 250);
+        // Full screen has room: the outline sits beside the text.
+        await doc.locator(".fp-outline:not(.is-peek)").waitFor({ timeout: 5_000 });
         await shot(page, size, scheme, "file-preview-full");
         await doc.getByRole("button", { name: "退出全屏" }).click();
         await page.locator(".fp-panel:not(.is-full)").waitFor({ timeout: 5_000 });

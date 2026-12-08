@@ -3991,5 +3991,7 @@
   "min": "分",
   "After a wake, it waits at least this long before the next one.": "一度起こした後、次に起こすまで少なくともこの時間をあけます。",
   "Wake on every match": "一致するたびに起こす",
-  "By default it wakes once, when the result starts to match.": "既定では、結果が一致し始めたときに一度だけ起こします。"
+  "By default it wakes once, when the result starts to match.": "既定では、結果が一致し始めたときに一度だけ起こします。",
+  "Hide contents": "目次を隠す",
+  "Contents": "目次"
 }

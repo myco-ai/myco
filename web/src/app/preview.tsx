@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, Download, Maximize2, Minimize2, X } from "lucide-react";
+import { Check, Download, ListTree, Maximize2, Minimize2, X } from "lucide-react";
 import { appApi } from "@/appapi";
 import type { Attachment, Message } from "@/api";
 import { Markdown } from "@/app/Markdown";
@@ -313,12 +313,18 @@ export function FilePreview({ hubId, file, version, open, onOpenChange }: {
   const [error, setError] = useState("");
   const [view, setView] = useState<"file" | "source" | "changes">("file");
   const [saved, setSaved] = useState(false);
+  // The outline beside a document: on unless turned off (kept on this
+  // computer); in a narrow panel it is a list over the page, opened by hand.
+  const [outline, setOutline] = useState(keptOutline);
+  const [peek, setPeek] = useState(false);
+  const [heads, setHeads] = useState(0);
+  const [wide, setWide] = useState(true);
   const prev = version?.prev;
 
   useEffect(() => {
     if (!open) return;
     let live = true;
-    setText(null); setPrevText(null); setError(""); setView("file"); setSaved(false);
+    setText(null); setPrevText(null); setError(""); setView("file"); setSaved(false); setPeek(false); setHeads(0);
     readText(hubId, file.file_id).then((t) => live && setText(t), (e) => live && setError((e as Error).message));
     if (prev) readText(hubId, prev.file_id).then((t) => live && setPrevText(t), () => undefined);
     return () => { live = false; };
@@ -341,7 +347,7 @@ export function FilePreview({ hubId, file, version, open, onOpenChange }: {
   const about = [bytes(file.size), version && version.n > 1 ? L(E`第 ${version.n} 版`, E`version ${version.n}`) : ""].filter(Boolean).join(" · ");
   return (
     <DockPanel open={open} onOpenChange={onOpenChange} title={file.name} about={about}
-      bodyClass={cn(md && view === "file" && "is-doc", html && view === "file" && "is-page")}
+      bodyClass={cn(md && view === "file" && "is-doc", md && view === "file" && text !== null && !error && "has-outline", html && view === "file" && "is-page")}
       head={views.length > 1 && text !== null && (
         <div className="seg seg-sm fp-views" role="tablist" aria-label={L("看什么", "Show")}>
           {views.map((v) => (
@@ -351,20 +357,26 @@ export function FilePreview({ hubId, file, version, open, onOpenChange }: {
           ))}
         </div>
       )}
-      tools={(
+      tools={(<>
+        {md && view === "file" && heads > 1 && (() => {
+          const shown = wide ? outline : peek;
+          const label = shown ? L("收起目录", "Hide contents") : L("目录", "Contents");
+          return <button type="button" className="app-btn app-btn-plain" data-testid="doc-outline-toggle" aria-pressed={shown} title={label} aria-label={label}
+            onClick={() => { if (wide) setOutline((o) => { keepOutline(!o); return !o; }); else setPeek((o) => !o); }}><ListTree /></button>;
+        })()}
         <button type="button" className="app-btn app-btn-plain" onClick={() => void save()}
           title={saved ? L("已存到「下载」", "Saved to Downloads") : L("存到「下载」", "Save to Downloads")}
           aria-label={saved ? L("已存到「下载」", "Saved to Downloads") : L("存到「下载」", "Save to Downloads")}>
           {saved ? <Check /> : <Download />}
         </button>
-      )}>
+      </>)}>
       {error ? <p className="fp-note">{error}</p>
         : text === null ? <FileLoading name={file.name} />
         : changes ? (
           <pre className="fp-diff">{changes.map((l, k) => (
             <span key={k} className={cn("fp-line", `is-${l.kind}`)}>{l.kind === "add" ? "+ " : l.kind === "del" ? "− " : "  "}{l.text}{"\n"}</span>
           ))}</pre>
-        ) : md && view === "file" ? <div className="fp-doc"><Markdown text={text} /></div>
+        ) : md && view === "file" ? <OutlinedDoc text={text} side={outline} peek={peek} onPeek={setPeek} onHeads={setHeads} onWide={setWide} />
         // A page as a page, in a frame of its own that runs nothing.
         : html && view === "file" ? <iframe className="fp-frame" title={file.name} sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={pageDoc(text)}
             // (no scripts run in it; same origin only so its links
@@ -372,6 +384,108 @@ export function FilePreview({ hubId, file, version, open, onOpenChange }: {
             onLoad={(e) => e.currentTarget.contentDocument?.addEventListener("click", (ev) => { handleLinkClick(ev); })} />
         : <pre className="fp-code">{text}</pre>}
     </DockPanel>
+  );
+}
+
+const OUTLINE_KEY = "myco-preview-outline";
+const keptOutline = () => { try { return localStorage.getItem(OUTLINE_KEY) !== "0"; } catch { return true; } };
+const keepOutline = (on: boolean) => { try { localStorage.setItem(OUTLINE_KEY, on ? "1" : "0"); } catch { /* not kept */ } };
+/** Below this width the outline does not sit beside the text. */
+const OUTLINE_SIDE_MIN = 640;
+
+type Head = { el: HTMLElement; text: string; level: number };
+
+/** A Markdown document with its outline: the headings (levels 1 to 3) down
+ *  the left, the one being read marked as it scrolls, a click going to it.
+ *  Beside the text when the panel is wide enough (and it is on); in a
+ *  narrow one a list over the text, opened from the head's button, that
+ *  closes once a heading is picked. With fewer than two headings there is
+ *  none. */
+function OutlinedDoc({ text, side, peek, onPeek, onHeads, onWide }: {
+  text: string; side: boolean; peek: boolean;
+  onPeek: (on: boolean) => void; onHeads: (n: number) => void; onWide: (wide: boolean) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const [heads, setHeads] = useState<Head[]>([]);
+  const [active, setActive] = useState(0);
+  const [wide, setWide] = useState(true);
+
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    const found = [...root.querySelectorAll<HTMLElement>(".md h1, .md h2, .md h3")]
+      .map((el) => ({ el, text: (el.textContent || "").trim(), level: Number(el.tagName[1]) }))
+      .filter((h) => h.text);
+    setHeads(found); setActive(0); onHeads(found.length);
+  }, [text, onHeads]);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => { const w = el.clientWidth >= OUTLINE_SIDE_MIN; setWide(w); onWide(w); };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [onWide]);
+
+  // The heading being read: the last one at or above the top of the view
+  // (the last one when the end is reached).
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root || heads.length < 2) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const top = root.getBoundingClientRect().top + 24;
+      let at = 0;
+      heads.forEach((h, k) => { if (h.el.getBoundingClientRect().top <= top) at = k; });
+      if (root.scrollTop + root.clientHeight >= root.scrollHeight - 2) at = heads.length - 1;
+      setActive(at);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
+    root.addEventListener("scroll", onScroll, { passive: true });
+    update();
+    return () => { root.removeEventListener("scroll", onScroll); if (frame) cancelAnimationFrame(frame); };
+  }, [heads]);
+
+  // Keep the marked heading in sight in a long outline.
+  useEffect(() => {
+    const item = nav.current?.querySelector<HTMLElement>(`[data-k="${active}"]`);
+    const list = nav.current;
+    if (!item || !list) return;
+    if (item.offsetTop < list.scrollTop || item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop - list.clientHeight / 3;
+  }, [active]);
+
+  const go = (k: number) => {
+    const root = scroller.current, h = heads[k];
+    if (!root || !h) return;
+    const top = root.scrollTop + h.el.getBoundingClientRect().top - root.getBoundingClientRect().top - 12;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    root.scrollTo({ top, behavior: still ? "auto" : "smooth" });
+    setActive(k);
+    onPeek(false);
+  };
+
+  const shown = heads.length > 1 && (wide ? side : peek);
+  const least = heads.reduce((m, h) => Math.min(m, h.level), 6);
+  return (
+    <div ref={box} className="fp-outlined">
+      {shown && (
+        <nav ref={nav} className={cn("fp-outline", !wide && "is-peek")} aria-label={L("文档目录", "Contents")} data-testid="doc-outline">
+          <div className="fp-outline-title">{L("目录", "Contents")}</div>
+          {heads.map((h, k) => (
+            <button key={k} type="button" data-k={k} className={cn("fp-outline-item", k === active && "is-on")} aria-current={k === active ? "location" : undefined}
+              style={{ paddingLeft: 8 + (h.level - least) * 12 }} title={h.text} onClick={() => go(k)}>{h.text}</button>
+          ))}
+        </nav>
+      )}
+      <div ref={scroller} className="fp-doc-scroll" onClick={() => { if (peek) onPeek(false); }}>
+        <div className="fp-doc"><Markdown text={text} /></div>
+      </div>
+    </div>
   );
 }
 

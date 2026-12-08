@@ -3991,5 +3991,7 @@
   "min": "분",
   "After a wake, it waits at least this long before the next one.": "한 번 깨운 뒤 다음까지 최소 이만큼 기다립니다.",
   "Wake on every match": "일치할 때마다 깨우기",
-  "By default it wakes once, when the result starts to match.": "기본적으로 결과가 처음 일치하게 될 때 한 번만 깨웁니다."
+  "By default it wakes once, when the result starts to match.": "기본적으로 결과가 처음 일치하게 될 때 한 번만 깨웁니다.",
+  "Hide contents": "목차 숨기기",
+  "Contents": "목차"
 }
