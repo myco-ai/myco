@@ -5,15 +5,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContextMenu } from "@/app/ContextMenu";
 import { useNavSub } from "@/app/nav";
 import { IntroCard, introOf } from "@/app/Onboard";
-import { ChevronRight, Info, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SquareTerminal, Trash2 } from "lucide-react";
+import { ChevronRight, Info, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SquareTerminal, Trash2, X } from "lucide-react";
 import { appApi, type LocalState, type MachineAI, type MachineInfo } from "@/appapi";
 import type { Machine, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
-import { agentKind, machineShell, machinesOfHub, nodeName, osInfo, thisComputerId, ver } from "@/app/nodes";
+import { agentKind, cliIconOf, machineShell, machinesOfHub, nodeName, thisComputerId, ver } from "@/app/nodes";
 import { isNobody, shortDir } from "@/app/AddToProject";
 import { ConversationDetail } from "@/app/ConversationDetail";
 import { machineTellsInfo } from "@/app/hubVersion";
-import { cachedMachineInfo, fetchMachineInfo } from "@/app/machineInfoCache";
+import { cachedMachineInfo, fetchMachineInfo, machineSystem, useMachineInfoVersion } from "@/app/machineInfoCache";
+import { OsMark, osLabel } from "@/app/OsMark";
+import { AI_LOGOS } from "@/app/aiLogos";
 import { hasTools, ToolInventory } from "@/app/ToolInventory";
 import { LocalShellAccess } from "@/app/LocalShellAccess";
 import { ConcurrencyLimit, ownsMachine } from "@/app/Concurrency";
@@ -21,7 +23,7 @@ import { MachineDirs } from "@/app/MachineDirs";
 import { awaitsOwnerConfirmation } from "@/lib/machine-dirs";
 import { ComputerCheck } from "@/app/ComputerCheck";
 import { ComputerFiles } from "@/app/ComputerFiles";
-import { MachineUpgrade, UpgradeAll, useLatestRelease } from "@/app/MycoUpgrade";
+import { MachineUpgrade, UpgradeAll, behind, useLatestRelease } from "@/app/MycoUpgrade";
 import { agentQuotaHint, quotaLiveWindows } from "@/app/quota";
 import { Avatar, AvatarStack, isWorkspace, stateWords } from "@/app/persona";
 import { PageHero, SectionHead } from "@/app/PageHero";
@@ -104,6 +106,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
   const more = useContextMenu();
   useEffect(() => { appApi.local().then(setLocal).catch(() => setLocal(null)); }, []);
   const latest = useLatestRelease();
+  useMachineInfoVersion();
   const hubs = [...new Map(rows.map((r) => [r.hub.id, r.hub])).values()];
   const hereIds = new Set(hubs.map((h) => thisComputerId(h, local)).filter(Boolean));
   const isHere = (m: Machine) => hereIds.has(m.id);
@@ -153,24 +156,28 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
       </div>
     );
   };
-  const agentRow = (r: AgentRow) => {
+  // An agent on the computer, as a card in a grid: who it is and how it
+  // is doing, then its folder and projects; opens its profile.
+  const agentCard = (r: AgentRow) => {
     const a = r.st.agent;
     const ps = projectsOf(r, projects);
     const quota = agentQuotaHint(a);
     return (
-      <button key={`${r.hub.id}/${a.name}`} type="button" className={cn("pc-row pcd-agent", r.st.state === "offline" && !runnerUpdating(a) && "is-away")} onClick={() => onProfile(r)}
+      <button key={`${r.hub.id}/${a.name}`} type="button" className={cn("pcd-agent-card pcd-agent", r.st.state === "offline" && !runnerUpdating(a) && "is-away")} onClick={() => onProfile(r)}
         title={a.binding.workdir || undefined}>
-        <Avatar agent={a} size={28} state={r.st.state} />
-        <span className="pc-row-main">
-          <span className="pc-row-name">{nodeName(a, r.hub)}</span>
-          <span className="pc-row-sub">
-            <span>{stateWords(r.st.state, a.status_text, runnerUpdating(a))}</span>
-            {a.binding.workdir && <span className="mono">{shortDir(a.binding.workdir)}</span>}
-            {ps.length > 0 && <span>{L(E`在「${ps.map((p) => p.title || p.name).join("」「")}」里`, E`In ${ps.map((p) => p.title || p.name).join(", ")}`)}</span>}
-            {quota && <span className={cn("pc-quota", quota.level === "spent" && "is-spent")} title={quota.title}>{quota.text}</span>}
+        <span className="pcd-agent-top">
+          <Avatar agent={a} size={34} state={r.st.state} />
+          <span className="pcd-agent-who">
+            <span className="pc-row-name">{nodeName(a, r.hub)}</span>
+            <span className="pcd-agent-state">{stateWords(r.st.state, a.status_text, runnerUpdating(a))}</span>
           </span>
+          <ChevronRight className="pcd-go" />
         </span>
-        <ChevronRight className="pcd-go" />
+        <span className="pcd-agent-meta">
+          {a.binding.workdir && <span className="mono pcd-agent-dir">{shortDir(a.binding.workdir)}</span>}
+          {ps.length > 0 && <span className="pcd-agent-proj">{ps.map((p) => p.title || p.name).join(" · ")}</span>}
+          {quota && <span className={cn("pc-quota", quota.level === "spent" && "is-spent")} title={quota.title}>{quota.text}</span>}
+        </span>
       </button>
     );
   };
@@ -208,7 +215,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
             )}
             <p className="pcd-sub">
               <span className={cn("pc-online", m.online && "is-on")}>{updating(m) ? L("正在更新", "Updating") : m.online ? L("在线", "Online") : L("不在线", "Away")}</span>
-              <span>{osInfo(m.os).label}{m.arch ? ` · ${m.arch}` : ""}</span>
+              <span>{osLabel(m, machineSystem(hub.id, m.id))}{m.arch ? ` · ${m.arch}` : ""}</span>
               {m.hostname && <span className="mono">{m.hostname}</span>}
               {m.myco_version && <span>myco {ver(m.myco_version)}</span>}
               <MachineHealthChip machine={m} onOpen={() => setTab("health")} />
@@ -242,7 +249,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
             </section>
           )}
           <SectionHead title="Agent" count={agents.length} />
-          {agents.length ? <div className="pc-list">{agents.map(agentRow)}</div> : (
+          {agents.length ? <div className="pcd-agent-grid" data-testid="pc-agents">{agents.map(agentCard)}</div> : (
             <div className="pcd-empty">
               <span>{L("这台电脑上还没有 agent。可以把它上面已有的会话加进来，或者新开一个。", "No agents on it yet: add a session it already has, or start a new one.")}</span>
               <button type="button" className="app-btn app-btn-small" onClick={() => onAddAgentOn(m)}><Plus />{L("加 agent", "Add an agent")}</button>
@@ -291,8 +298,8 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
           <div className="au-stat"><span>{L("终端", "Terminals")}</span><b className={cn(!terminalCount && "is-quiet")}>{terminalCount}</b></div>
         </div>
       )}
-      <UpgradeAll items={machines.map((x) => ({ hubId: x.hub.id, m: x.m, here: isHere(x.m) }))} latest={latest} onDone={onChanged} />
       <SectionHead title={L("我的电脑", "Computers")} count={machines.length || undefined} />
+      <UpgradeAll items={machines.map((x) => ({ hubId: x.hub.id, m: x.m, here: isHere(x.m) }))} latest={latest} onDone={onChanged} />
       {machines.length === 0 ? (
         <div className="au-none pcx-none" data-testid="pc-empty">
           <span className="tp-icon"><Monitor /></span>
@@ -307,18 +314,19 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
         <div className="pcx-grid">
           {machines.map(({ m, hub, key }) => {
             const { agents, terminals } = split(hub.id, m);
-            const Icon = osInfo(m.os).icon;
+            const sys = machineSystem(hub.id, m.id);
             const quota = computerQuotaHint(m.id, hub.id, rows);
             return (
               <button key={key} type="button" className={cn("pc-card", healthState(m)==="alert" && "machine-health-alert", !m.online && !updating(m) && "is-away")} data-testid="pc-card" onClick={() => openComputer(key)}>
                 <span className="pc-card-top">
-                  <span className="tp-icon"><Icon /></span>
+                  <OsMark machine={m} system={sys} />
                   <span className="pc-card-text">
                     <span className="pc-card-name"><span>{m.name}</span>{isHere(m) && <span className="pc-machine-tag">{L("这台电脑", "This computer")}</span>}</span>
                     <span className="pc-card-sub">
                       <span className={cn("pc-online", m.online && "is-on")}>{updating(m) ? L("正在更新", "Updating") : m.online ? L("在线", "Online") : L("不在线", "Away")}</span>
-                      <span>{osInfo(m.os).label}</span>
+                      <span>{osLabel(m, sys)}</span>
                       {m.myco_version && <span>myco {ver(m.myco_version)}</span>}
+                      {behind(m.myco_version, latest) && <span className="pc-up-tag" data-testid="pc-upgradable">{L("可升级", "Update")}</span>}
                     </span>
                   </span>
                   <ChevronRight className="pc-card-go" />
@@ -546,33 +554,90 @@ function ComputerAccess({ hubId, hub, machine, onChanged }: { hubId: string; hub
   );
 }
 
-/** AI 和工具: each AI on it, whether it can be used, and its MCP servers,
- *  skills and plugins (opened under its line). */
+/** AI 和工具: the AIs on it as cards, several to a row: those installed
+ *  first (whether each can be used, its version, its MCP servers, skills
+ *  and plugins, opened under the cards), then the ones it has not got,
+ *  smaller, each with how to install it. */
 function ComputerAIs({ hubId, machine }: { hubId: string; machine: Machine }) {
   const { info, error, why } = useMachineInfo(hubId, machine);
+  const [pick, setPick] = useState("");
   const aiText = (a: MachineAI) => a.state === "ready" ? L("可用", "Ready") : a.state === "signed_out" ? L("没登录", "Signed out") : a.state === "missing" ? L("没装", "Not installed") : L("已安装", "Installed");
   if (why || error || !info) {
     return <div className="pcd-empty" data-testid="pc-ais">{why ? <span>{why}</span> : error ? <ErrorText error={error} /> : <span>{L("正在问它…", "Asking it…")}</span>}</div>;
   }
+  const rank: Record<string, number> = { ready: 0, unknown: 1, signed_out: 2 };
+  const have = info.ais.filter((a) => a.state !== "missing").sort((x, y) => (rank[x.state] ?? 3) - (rank[y.state] ?? 3));
+  const lack = info.ais.filter((a) => a.state === "missing");
+  const opened = have.find((a) => a.cli === pick && hasTools(a));
+  const counts = (a: MachineAI) => L(E`MCP ${a.mcp?.length || 0} · 技能 ${a.skills?.length || 0} · 插件 ${a.plugins?.length || 0}`, E`MCP ${a.mcp?.length || 0} · Skills ${a.skills?.length || 0} · Plugins ${a.plugins?.length || 0}`);
   return (
-    <section className="app-setting-card app-setting-lines" data-testid="pc-ais">
-      {info.ais.map((a) => {
-        const state = <span className={cn("pcd-chip pcd-ai", `is-${a.state}`)}>{aiText(a)}</span>;
-        const counts = L(E`MCP ${a.mcp?.length || 0} · 技能 ${a.skills?.length || 0} · 插件 ${a.plugins?.length || 0}`, E`MCP ${a.mcp?.length || 0} · Skills ${a.skills?.length || 0} · Plugins ${a.plugins?.length || 0}`);
-        if (!hasTools(a)) {
-          return <Line key={a.cli || a.name} title={a.name}>{state}</Line>;
-        }
-        return (
-          <details key={a.cli} className="app-setting-line pcd-line pcd-tools" data-testid={`computer-tools-${a.cli}`}>
-            <summary className="pcd-line-top">
-              <div className="app-setting-line-text"><b>{a.name}</b><span>{counts}</span></div>
-              <div className="pcd-line-value">{state}<ChevronRight className="pcd-tools-go" /></div>
-            </summary>
-            <ToolInventory tools={a} showSummary={false} />
-          </details>
-        );
-      })}
-    </section>
+    <div data-testid="pc-ais">
+      <SectionHead title={L("已安装", "Installed")} count={have.length} />
+      {have.length === 0 ? <div className="pcd-empty"><span>{L("这台电脑上还没装 AI：从下面挑一个装上。", "No AI on it yet: pick one below to install.")}</span></div> : (
+        <div className="pcd-ai-grid">
+          {have.map((a) => {
+            const tools = hasTools(a);
+            const on = opened?.cli === a.cli;
+            return (
+              <div key={a.cli || a.name} className={cn("pcd-ai-card pcd-line", on && "is-on")} data-testid={`computer-ai-${a.cli}`}>
+                <div className="pcd-ai-top">
+                  <AiMark cli={a.cli} />
+                  <div className="pcd-ai-name"><b>{a.name}</b>{a.version && <span className="mono" title={a.version}>{shortVersion(a.version)}</span>}</div>
+                  <span className={cn("pcd-chip pcd-ai", `is-${a.state}`)}>{aiText(a)}</span>
+                </div>
+                {a.state === "signed_out" && a.login && (
+                  <div className="pcd-ai-cmd"><span>{L("在那台电脑上登录：", "Sign in on that computer:")}</span><div className="app-command"><code>{a.login}</code><CopyButton value={a.login} /></div></div>
+                )}
+                {tools ? (
+                  <button type="button" className="pcd-ai-tools" aria-expanded={on} data-testid={`computer-tools-open-${a.cli}`} onClick={() => setPick(on ? "" : a.cli)}>
+                    <span>{counts(a)}</span><ChevronRight />
+                  </button>
+                ) : <span className="pcd-ai-tools is-none">{L("没有 MCP、技能或插件", "No MCP servers, skills or plugins")}</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {opened && (
+        <section className="app-setting-card pcd-ai-detail" data-testid={`computer-tools-${opened.cli}`}>
+          <div className="pcd-ai-detail-head"><AiMark cli={opened.cli} small /><b>{opened.name}</b><span className="pcd-ai-detail-counts">{counts(opened)}</span>
+            <button type="button" className="mu-bar-close" aria-label={L("收起", "Hide")} onClick={() => setPick("")}><X /></button></div>
+          <ToolInventory tools={opened} showSummary={false} />
+        </section>
+      )}
+      {lack.length > 0 && (<>
+        <SectionHead title={L("还没装", "Not installed")} count={lack.length} />
+        <div className="pcd-ai-grid is-small">
+          {lack.map((a) => (
+            <div key={a.cli || a.name} className="pcd-ai-card pcd-line is-missing" data-testid={`computer-ai-${a.cli}`}>
+              <div className="pcd-ai-top">
+                <AiMark cli={a.cli} small />
+                <div className="pcd-ai-name"><b>{a.name}</b></div>
+                <span className="pcd-chip pcd-ai is-missing">{aiText(a)}</span>
+              </div>
+              {a.install && <div className="app-command pcd-ai-install" title={a.install}><code>{a.install}</code><CopyButton value={a.install} /></div>}
+            </div>
+          ))}
+        </div>
+      </>)}
+    </div>
+  );
+}
+
+/** "2.1.3 (Claude Code)" → "2.1.3"; "codex-cli 0.52.0" → "0.52.0". */
+function shortVersion(v: string): string {
+  return v.match(/\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?/)?.[0] || v;
+}
+
+/** An AI's logo where it has one, else its usual icon, in a quiet tile. */
+function AiMark({ cli, small }: { cli: string; small?: boolean }) {
+  const logo = AI_LOGOS[cli];
+  const Icon = cliIconOf(cli);
+  const ink = logo && logo.hex !== "000000" && cli !== "codex" ? `#${logo.hex}` : undefined;
+  return (
+    <span className={cn("tp-icon pcd-ai-mark", small && "is-small")} aria-hidden>
+      {logo ? <svg viewBox="0 0 24 24" style={ink ? { color: ink } : undefined}><path fill="currentColor" d={logo.d} /></svg> : <Icon />}
+    </span>
   );
 }
 

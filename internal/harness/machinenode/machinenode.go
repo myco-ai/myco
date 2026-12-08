@@ -516,6 +516,7 @@ func (n *Node) info(ctx context.Context) *api.MachineInfo {
 	if n.Deps.Concurrency != nil {
 		info.Concurrency = n.Deps.Concurrency()
 	}
+	info.System = systemInfo()
 	if n.Deps.Machine != nil {
 		ais, sessions := n.Deps.Machine(ctx)
 		if ais != nil {

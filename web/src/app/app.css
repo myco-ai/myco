@@ -9775,6 +9775,53 @@ body.is-resizing {
 .pcd-agent { width: 100%; border: 0; background: none; font: inherit; text-align: left; color: var(--fg); cursor: default; }
 .pcd-agent .pc-row-main { pointer-events: none; }
 .pcd-go { flex: none; width: 15px; height: 15px; color: var(--faint); }
+/* A computer's system logo (OsMark.tsx): the brand mark in the quiet tile;
+   marks too dark for a dark tile take the text colour there; WSL wears a
+   small Windows badge. 可升级 on a card that can upgrade. */
+.os-mark { position: relative; }
+.os-mark svg { width: 18px; height: 18px; }
+.os-mark.is-small svg { width: 16px; height: 16px; }
+.dark .os-mark.is-dim svg { color: var(--fg-2) !important; }
+.os-mark-wsl { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 5px;
+  background: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent); color: #0078d4; }
+.os-mark .os-mark-wsl svg { width: 9px; height: 9px; }
+.pc-up-tag { padding: 0 5px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+/* 电脑 › Agent and AI 和工具: cards, several to a row, as the computers. */
+.pcd-agent-grid, .pcd-ai-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.pcd-ai-grid.is-small { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.pcd-agent-card, .pcd-ai-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 14px; border: 0; border-radius: 12px;
+  background: var(--card); box-shadow: 0 0 0 0.5px var(--line); color: var(--fg); font: inherit; text-align: left; }
+.pcd-agent-card { cursor: default; transition: box-shadow 0.15s, transform 0.15s; }
+.pcd-agent-card:hover { box-shadow: 0 0 0 0.5px var(--line-2), 0 6px 18px rgba(15, 20, 30, 0.08); transform: translateY(-1px); }
+.pcd-agent-card:hover .pcd-go { color: var(--fg-2); }
+.pcd-agent-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pcd-agent-card.is-away { opacity: 0.72; }
+.pcd-agent-top, .pcd-ai-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pcd-agent-who, .pcd-ai-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pcd-agent-who .pc-row-name, .pcd-ai-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.pcd-agent-state, .pcd-ai-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.pcd-agent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 18px; font-size: 12px; color: var(--muted); }
+.pcd-agent-meta > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcd-agent-dir { padding: 0 6px; border-radius: 5px; background: var(--pill); font-size: 11.5px; line-height: 18px; color: var(--fg-2); }
+.pcd-ai-card.is-on { box-shadow: 0 0 0 1.5px var(--accent); }
+.pcd-ai-card.is-missing { gap: 8px; padding: 10px 12px; background: color-mix(in srgb, var(--fg) 2%, var(--card)); }
+.pcd-ai-card.is-missing .pcd-ai-name b { font-weight: 500; font-size: 13px; }
+.pcd-ai-mark svg { width: 18px; height: 18px; }
+.pcd-ai-mark.is-small svg { width: 16px; height: 16px; }
+.pcd-ai-tools { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; margin-top: auto; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: var(--pill); color: var(--fg-2); font: inherit; font-size: 12px; text-align: left; cursor: default; }
+.pcd-ai-tools svg { flex: none; width: 14px; height: 14px; color: var(--faint); }
+.pcd-ai-tools[aria-expanded="true"] svg { transform: rotate(90deg); color: var(--fg); }
+.pcd-ai-tools:hover:not(.is-none) { color: var(--fg); }
+.pcd-ai-tools.is-none { background: none; padding-left: 0; color: var(--faint); cursor: auto; }
+.pcd-ai-cmd { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.pcd-ai-card .app-command { margin: 0; }
+.pcd-ai-card .app-command code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+.pcd-ai-detail { margin: 0 0 14px; padding: 12px 14px; }
+.pcd-ai-detail-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; }
+.pcd-ai-detail-counts { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; }
+.pcd-ai-detail > .ti { border-radius: 10px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); overflow: hidden; }
 /* 终端, a view of the computer (Computers.tsx ComputerTerminal): a line
    with its starting folder (a choice when it has several), who else may
    use it and a click to change that; then your command line on it, the
@@ -10163,6 +10210,19 @@ body.is-resizing {
   gap: 5px;
   color: var(--muted);
 }
+/* Computers that can upgrade (UpgradeAll): one quiet line, closable
+   until the next release; the list folds out under it. */
+.mu-bar { margin: 4px 0 10px; padding: 6px 6px 6px 12px; border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 3.5%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 7%, transparent); font-size: 12.5px; }
+.mu-bar-line { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.mu-bar-line > svg { flex: none; width: 15px; height: 15px; color: var(--accent); }
+.mu-bar-text { flex: 1; min-width: 0; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mu-bar-link { flex: none; padding: 2px 4px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; border-radius: 6px; }
+.mu-bar-link:hover { color: var(--fg); }
+.mu-bar-close { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
+.mu-bar-close:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
+.mu-bar-close svg { width: 14px; height: 14px; }
+.mu-bar-list { margin: 4px 0 2px 23px; }
 
 /* ---------- 工作流 (Workflows.tsx, WorkflowGraph.tsx) ----------
    The same page as 自动化 (rows, a template gallery, an opened one with

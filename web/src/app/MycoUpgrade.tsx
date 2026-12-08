@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpCircle } from "lucide-react";
+import { ArrowUpCircle, X } from "lucide-react";
 import { ApiError, appApi } from "@/appapi";
 import type { Machine } from "@/api";
 import type { AgentRow } from "@/app/types";
@@ -201,16 +201,29 @@ export function MachineUpgrade({ hubId, machine, here, latest, onDone }: {
 }
 
 /** Every computer behind the latest release, upgraded in turn. */
+// Closing the notice lasts until a newer release is out.
+const DISMISS_KEY = "myco.upgradeAll.dismissed";
+function dismissedFor(): string {
+  try { return localStorage.getItem(DISMISS_KEY) || ""; } catch { return ""; }
+}
+
+/** One quiet line over the computers when some run an older myco: how
+ *  many, upgrade them all, the list on demand, and × to close it until the
+ *  next release. Each computer's card also says 可升级. */
 export function UpgradeAll({ items, latest, onDone }: {
   items: { hubId: string; m: Machine; here: boolean }[]; latest: string; onDone?: () => void;
 }) {
   const [busy, setBusy] = useState<string>("");
   const [results, setResults] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(dismissedFor);
   // Those behind, and those just upgraded (their result stays in view).
   const old = items.filter((x) => behind(x.m.myco_version, latest) || results[x.m.id]);
-  if (!old.length) return null;
+  const working = !!busy || Object.keys(results).length > 0;
+  if (!old.length || (dismissed === latest && !working)) return null;
   const able = old.filter((x) => !results[x.m.id] && upgradeHow(x.m, x.here) !== "none");
   const go = async () => {
+    setOpen(true);
     for (const x of able) {
       setBusy(x.m.id);
       try {
@@ -223,12 +236,27 @@ export function UpgradeAll({ items, latest, onDone }: {
     setBusy("");
     window.setTimeout(() => onDone?.(), 8000);
   };
+  const close = () => {
+    try { localStorage.setItem(DISMISS_KEY, latest); } catch { /* closed for this run only */ }
+    setDismissed(latest);
+  };
   return (
-    <div className="app-notice mu" data-testid="upgrade-all">
-      <ArrowUpCircle />
-      <div>
-        <div className="mu-text">{L(E`${old.length} 台电脑的 myco 不是最新（最新 ${ver(latest)}）`, (old.length > 1 ? E`${old.length} computers not on the latest myco (${ver(latest)})` : E`${old.length} computer not on the latest myco (${ver(latest)})`))}</div>
-        <ul className="mu-list">
+    <div className="mu-bar" data-testid="upgrade-all">
+      <div className="mu-bar-line">
+        <ArrowUpCircle />
+        <span className="mu-bar-text">{L(E`${old.length} 台电脑可升级到 myco ${ver(latest)}`, (old.length > 1 ? E`${old.length} computers can upgrade to myco ${ver(latest)}` : E`${old.length} computer can upgrade to myco ${ver(latest)}`))}</span>
+        <button type="button" className="mu-bar-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? L("收起", "Hide") : L("详情", "Details")}</button>
+        {able.length > 0 && (
+          <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!!busy} onClick={() => void go()}>
+            {busy ? <><span className="app-spinner" />{L("正在升级…", "Upgrading…")}</> : L(E`全部升级（${able.length} 台）`, E`Upgrade all (${able.length})`)}
+          </button>
+        )}
+        {!busy && (
+          <button type="button" className="mu-bar-close" aria-label={L("关闭", "Close")} title={L("关闭：有更新的版本时再提示", "Close: shown again when a newer version is out")} data-testid="upgrade-all-close" onClick={close}><X /></button>
+        )}
+      </div>
+      {open && (
+        <ul className="mu-list mu-bar-list">
           {old.map((x) => (
             <li key={`${x.hubId}/${x.m.id}`}>
               <b>{x.m.name}</b> {ver(x.m.myco_version)}
@@ -240,12 +268,7 @@ export function UpgradeAll({ items, latest, onDone }: {
             </li>
           ))}
         </ul>
-        {able.length > 0 && (
-          <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!!busy} onClick={() => void go()}>
-            {busy ? <><span className="app-spinner" />{L("正在升级…", "Upgrading…")}</> : L(E`全部升级（${able.length} 台）`, E`Upgrade all (${able.length})`)}
-          </button>
-        )}
-      </div>
+      )}
     </div>
   );
 }

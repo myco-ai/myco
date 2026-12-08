@@ -271,6 +271,16 @@ export interface MachineInfo {
   sessions: MachineSession[];
   /** its home directory (what "~" stands for there) */
   home?: string;
+  /** which Linux it is, and whether under WSL (newer machines, Linux only) */
+  system?: MachineSystem;
+}
+/** What a Linux computer says of its distribution (os-release). */
+export interface MachineSystem {
+  id?: string;
+  id_like?: string;
+  name?: string;
+  version?: string;
+  wsl?: boolean;
 }
 /** What a computer shows of its files (owner only, read-only): a folder's
  *  entries or a file's text, inside the folders sessions may start in. */

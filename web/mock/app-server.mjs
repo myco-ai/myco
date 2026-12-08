@@ -627,6 +627,7 @@ function connectView(job) {
 }
 const vpsInfo = {
   dirs: ["~/code/demo-team"], new_dir: "~/code/demo-team", max_access: "workspace", home: "/home/alice",
+  system: { id: "ubuntu", id_like: "debian", name: "Ubuntu 24.04.1 LTS", version: "24.04" },
   ais: [
     { cli: "claude", name: "Claude Code", state: "ready", version: "2.1.3 (Claude Code)", install: "curl -fsSL https://claude.ai/install.sh | bash", login: "claude" },
     { cli: "codex", name: "Codex", state: "missing", install: "npm install -g @openai/codex", login: "codex login" },

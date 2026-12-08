@@ -4069,5 +4069,11 @@
   "Show hidden items": "Mostrar itens ocultos",
   "Size": "Tamanho",
   "Source code": "Código-fonte",
-  "Text": "Texto"
+  "Text": "Texto",
+  "{0} computer can upgrade to myco {1}": "{0} computador pode ser atualizado para o myco {1}",
+  "{0} computers can upgrade to myco {1}": "{0} computadores podem ser atualizados para o myco {1}",
+  "Close: shown again when a newer version is out": "Fechar: aparece de novo quando sair uma versão mais nova",
+  "No AI on it yet: pick one below to install.": "Ainda não tem nenhuma IA: escolha uma abaixo para instalar.",
+  "No MCP servers, skills or plugins": "Sem servidores MCP, skills ou plugins",
+  "Sign in on that computer:": "Entre nesse computador:"
 }

@@ -10,9 +10,11 @@ Click **Computers** at the top of the sidebar. Three numbers sit at the top: how
 - Whether it is online, its system and its myco version. A computer that is away is faded.
 - Along the bottom, small avatars of its agents and a count of agents and terminals. When an agent is close to its quota, an amber "5% left" shows at the bottom right; when its CLI needs signing in again to read the quota, it says "Sign in again". Only you see your own accounts' quota.
 
-When some computers are behind on myco, a note above the list names them, and **Upgrade all** upgrades them together (see "Upgrading myco" below).
+Each card shows its system's logo on the left: macOS, Windows, or the Linux distribution (Ubuntu, Debian, Fedora, Arch…, as the computer reports it; WSL adds a small Windows badge).
 
-![The Computers page: a card per computer, with an upgrade note above](shot:computers)
+When some computers are behind on myco, a thin line under "Computers" says "N computers can upgrade to myco …", and their cards say **Update**. **Upgrade all** upgrades them together, **Details** lists them, and **×** closes the line until a newer version is out (see "Upgrading myco" below).
+
+![The Computers page: a card per computer with its system's logo, an upgrade line above](shot:computers)
 
 If you created your workspace with "Start on this computer", this computer is already connected.
 
@@ -60,7 +62,7 @@ To go back to the list, use ‹ at the top left, or click **Computers** in the s
 
 ### Agent
 
-One row per agent on this computer: what it is doing, which folder, which project, and any quota note. Click a row for its profile card.
+The agents on this computer as cards, several to a row: avatar, name and what it is doing, then its folder, its projects and any quota note. Click a card for its profile card.
 
 ### Terminal
 
@@ -95,7 +97,7 @@ When the computer is away, or its myco is too old to say, the page tells you so.
 
 ### AIs and tools
 
-One row per AI: Claude Code, Codex, Gemini CLI, OpenCode. On the right is its status: **Ready**, **Signed out** or **Not installed**. Below, how many MCP servers, skills and plugins it has; expand a row to see each one by name and where it comes from. Only names are listed, never keys or address parameters.
+The AIs are cards too, several to a row. "Installed" first: each shows its name, version and status (**Ready**, **Signed out**, **Installed**), with the command to sign in on that computer when it is signed out; a strip at its foot counts its MCP servers, skills and plugins, and opens the list of each one by name and where it comes from under the cards. Below, "Not installed": smaller cards, each with its install command to copy and run on that computer. Only names are listed, never keys or address parameters.
 
 To install or sign in to an AI on the computer you are using, go to Settings › Agents. For another computer, choose it under Add an agent › Start a new one, and you get the command to run there.
 

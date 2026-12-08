@@ -4069,5 +4069,11 @@
   "Show hidden items": "숨김 항목 표시",
   "Size": "크기",
   "Source code": "소스 코드",
-  "Text": "텍스트"
+  "Text": "텍스트",
+  "{0} computer can upgrade to myco {1}": "컴퓨터 {0}대를 myco {1}(으)로 업그레이드할 수 있습니다",
+  "{0} computers can upgrade to myco {1}": "컴퓨터 {0}대를 myco {1}(으)로 업그레이드할 수 있습니다",
+  "Close: shown again when a newer version is out": "닫기: 새 버전이 나오면 다시 표시",
+  "No AI on it yet: pick one below to install.": "아직 AI가 없습니다: 아래에서 골라 설치하세요.",
+  "No MCP servers, skills or plugins": "MCP 서버, 스킬, 플러그인 없음",
+  "Sign in on that computer:": "그 컴퓨터에서 로그인:"
 }

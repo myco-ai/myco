@@ -4069,5 +4069,11 @@
   "Show hidden items": "隠し項目を表示",
   "Size": "サイズ",
   "Source code": "ソースコード",
-  "Text": "テキスト"
+  "Text": "テキスト",
+  "{0} computer can upgrade to myco {1}": "{0} 台のコンピューターを myco {1} にアップグレードできます",
+  "{0} computers can upgrade to myco {1}": "{0} 台のコンピューターを myco {1} にアップグレードできます",
+  "Close: shown again when a newer version is out": "閉じる：新しいバージョンが出たら再表示",
+  "No AI on it yet: pick one below to install.": "まだ AI がありません：下から選んでインストールしてください。",
+  "No MCP servers, skills or plugins": "MCP サーバー・スキル・プラグインなし",
+  "Sign in on that computer:": "そのコンピューターでサインイン："
 }

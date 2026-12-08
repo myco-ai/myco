@@ -9254,9 +9254,11 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "电脑", narrow);
       await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
       await pcTab(page, "AI 和工具");
+      // The AIs are cards; one's MCP servers, skills and plugins open under them.
+      await page.locator('[data-testid="computer-ai-codex"]').waitFor({ timeout: 10_000 });
+      await clickVisible(page, page.locator('[data-testid="computer-tools-open-claude"]'));
       const tools = page.locator('[data-testid="computer-tools-claude"]');
       await tools.waitFor({ timeout: 10_000 });
-      await tools.locator("summary").click();
       for (const want of ["filesystem", "figma", "myco 装的", "配置文件没读懂"]) {
         if (!(await tools.innerText()).includes(want)) throw new Error(`电脑工具清单缺少 ${want}`);
       }
@@ -9388,6 +9390,11 @@ async function runMatrix(browser, size, scheme) {
       // An agent on that computer must sign in again to read its quota:
       // its card says so, quietly (before another's nearly used window).
       await page.locator(".pc-card", { hasText: "Studio Mac" }).locator(".pc-quota", { hasText: "需重新登录" }).waitFor({ timeout: 10_000 });
+      // Each card wears its system's logo; a Linux its distribution's (as it said).
+      await page.locator(".pc-card", { hasText: "Studio Mac" }).locator(".os-mark[data-os=apple]").waitFor({ timeout: 5_000 });
+      await page.locator(".pc-card", { hasText: "Office PC" }).locator(".os-mark[data-os=windows]").waitFor({ timeout: 5_000 });
+      await page.locator(".pc-card", { hasText: "VPS 东京" }).locator(".os-mark[data-os=ubuntu]").waitFor({ timeout: 10_000 });
+      await page.locator(".pc-card", { hasText: "VPS 东京" }).getByText("Ubuntu 24.04.1", { exact: true }).waitFor({ timeout: 5_000 });
       await settle(page);
       await shot(page, size, scheme, "computers");
       const back = () => navBackClick(page);
@@ -9395,7 +9402,8 @@ async function runMatrix(browser, size, scheme) {
       // allows and its AIs (asked of it).
       await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
       const detail = page.locator("[data-testid=pc-detail]");
-      await detail.locator(".pc-row").first().waitFor({ timeout: 10_000 });
+      // Its agents as cards, several to a row.
+      await detail.locator("[data-testid=pc-agents] .pcd-agent-card").first().waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-detail");
       // Machine health is secondary: a quiet line in the header, its details
@@ -9436,6 +9444,8 @@ async function runMatrix(browser, size, scheme) {
       // What it allows and its AIs are tabs of its page.
       await pcTab(page, "AI 和工具");
       await detail.locator("[data-testid=pc-ais] .pcd-line", { hasText: "Codex" }).filter({ hasText: "没装" }).waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-ais");
       await pcTab(page, "权限");
       await detail.locator("[data-testid=pc-details] .pcd-line", { hasText: "~/code/demo-team" }).waitFor({ timeout: 10_000 });
       await settle(page, 200);
@@ -10703,6 +10713,10 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "电脑", narrow);
       const all = page.locator("[data-testid=upgrade-all]");
       await all.waitFor({ timeout: 15_000 });
+      // One quiet line; the computers fold out under 详情, and each card says 可升级.
+      await page.locator(".pc-card", { hasText: "Office PC" }).locator("[data-testid=pc-upgradable]").waitFor({ timeout: 5_000 });
+      if (await page.locator(".pc-card", { hasText: "Studio Mac" }).locator("[data-testid=pc-upgradable]").count()) throw new Error("最新的电脑不该标可升级");
+      await clickVisible(page, all.getByRole("button", { name: "详情" }));
       const text = compactText(await all.innerText());
       for (const want of ["Office PC", "Bench Linux", "全部升级（1 台）"]) {
         if (!text.includes(want)) throw new Error(`升级提示应写到「${want}」，实际「${text}」`);
@@ -10718,6 +10732,16 @@ async function runMatrix(browser, size, scheme) {
       await settle(page, 300);
       await shot(page, size, scheme, "computer-upgrade-command");
       await page.evaluate(async () => { await fetch("/app/mock/machine", { method: "POST" }); });
+      // Closed, it stays closed (until a newer release is out).
+      await go(page, "电脑", narrow);
+      await all.waitFor({ timeout: 15_000 });
+      await clickVisible(page, all.locator("[data-testid=upgrade-all-close]"));
+      await all.waitFor({ state: "detached", timeout: 5_000 });
+      await go(page, "成员", narrow);
+      await go(page, "电脑", narrow);
+      await settle(page, 400);
+      if (await all.count()) throw new Error("关掉的升级提示又出现了");
+      await page.evaluate(() => localStorage.removeItem("myco.upgradeAll.dismissed"));
     });
 
     // A workspace behind the latest myco: upgraded from Settings, which

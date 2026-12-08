@@ -1314,6 +1314,20 @@ type MachineInfo struct {
 	AIs         []MachineAI         `json:"ais"`
 	Sessions    []MachineSession    `json:"sessions"`
 	Home        string              `json:"home,omitempty"`
+	// System says which Linux it is (from /etc/os-release) and whether it
+	// runs under WSL; machines older than it, and other systems, leave it out.
+	System *MachineSystem `json:"system,omitempty"`
+}
+
+// MachineSystem is what a Linux machine says about its distribution.
+type MachineSystem struct {
+	// ID and IDLike are os-release's ID and ID_LIKE ("ubuntu", "debian").
+	ID      string `json:"id,omitempty"`
+	IDLike  string `json:"id_like,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version,omitempty"`
+	// WSL: it is Linux under Windows Subsystem for Linux.
+	WSL bool `json:"wsl,omitempty"`
 }
 
 // MachineAI is an agent CLI on the machine.

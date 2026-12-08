@@ -79,6 +79,11 @@ export function cliVersion(a: Agent): string | undefined {
   return a.runtime?.cli_version;
 }
 
+/** A CLI's usual icon, by its name. */
+export function cliIconOf(cli: string) {
+  return CLI_META[cli]?.icon || IconBot;
+}
+
 export function cliIcon(a: Agent) {
   const cli = a.runtime?.cli || a.binding.harness || "";
   return CLI_META[cli]?.icon || IconBot;
