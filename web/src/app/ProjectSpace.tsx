@@ -300,7 +300,12 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     if (there) {
       setLastSide(there.id);
       const same = sameSide(there, next);
-      return { ...g, sides: g.sides.map((x) => (x.id === there.id ? { ...x, ...next, back: same || !remember ? x.back : backOf(x) } : x)), zoom: g.zoom ? there.id : "" };
+      // Another conversation in that pane (the same agent with someone
+      // else): what it is, wholly. Only the same one keeps what it had (its
+      // merged work): a view of two agents' exchange must not keep the
+      // member view's others, or their handoffs show in it.
+      const was = same ? there : { id: there.id, back: there.back };
+      return { ...g, sides: g.sides.map((x) => (x.id === there.id ? { ...was, ...next, back: same || !remember ? x.back : backOf(x) } : x)), zoom: g.zoom ? there.id : "" };
     }
     const id = paneId();
     setLastSide(id);

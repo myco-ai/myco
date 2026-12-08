@@ -567,15 +567,18 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // A member's view in a project (also set): its exchanges with the
   // project's members, and with every other agent it worked with (its
   // peers, read once): all it was asked, not only what this project shows.
-  const alsoKey = (target.also || []).join(",");
-  const [others, setOthers] = useState<string[] | undefined>(target.also);
+  // (Not in two agents' exchange you only read: that is theirs alone, not a
+  // member's whole work.)
+  const also = theirs ? undefined : target.also;
+  const alsoKey = (also || []).join(",");
+  const [others, setOthers] = useState<string[] | undefined>(also);
   useEffect(() => {
-    setOthers(target.also);
-    if (!target.also) return;
+    setOthers(also);
+    if (!also) return;
     let off = false;
     appApi.peers(target.hubId, target.agent).then((r) => {
       if (off) return;
-      const all = new Set(target.also);
+      const all = new Set(also);
       // Other AIs only: a terminal's commands (demo-shell running ls) are the
       // agent's tools at work, not work handed to someone; they stay out
       // (unless the project already lists that terminal).
@@ -584,7 +587,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         const peer = rows.find((x) => x.hub.id === target.hubId && x.st.agent.name === p.agent)?.st.agent;
         if (peer && agentKind(peer) === "agent") all.add(p.agent);
       }
-      if (all.size > (target.also || []).length) setOthers([...all].sort());
+      if (all.size > also.length) setOthers([...all].sort());
     }, () => undefined);
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

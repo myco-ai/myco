@@ -2190,6 +2190,13 @@ async function runMatrix(browser, size, scheme) {
         const h = document.querySelector(".sp-pane-right .conv-head h2");
         return !!h && h.textContent.replace(/\s+/g, "") !== b.replace(/\s+/g, "");
       }, before, { timeout: 10_000 });
+      // Their exchange only, to read: the member view it took the place of
+      // (all its work with the others, as cards) does not come along.
+      await right.locator(".conv-msg", { hasText: "升级注意事项" }).first().waitFor({ timeout: 10_000 });
+      await right.locator(".conv-observe").waitFor({ timeout: 5_000 });
+      await settle(page, 600);
+      const mixed = await right.locator(".handoff").allInnerTexts();
+      if (mixed.length) throw new Error(`两个 agent 之间的对话里混进了别的往来：${mixed.map(compactText).join(" | ")}`);
       const back = right.locator(".conv-head").getByRole("button", { name: /^返回/ });
       await back.waitFor({ timeout: 5_000 });
       await back.click();
