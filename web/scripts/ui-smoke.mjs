@@ -1162,6 +1162,11 @@ async function runMatrix(browser, size, scheme) {
       await second.locator('.pg-card-name').getByText('示例影片 · 第 02 集 & extras',{exact:true}).waitFor();
       await first.locator('.pg-card-source').getByText('应用内路由测试',{exact:true}).waitFor();
       await chat.locator('.conv-msg',{hasText:'直达链接三'}).first().locator('.pg-card-source').getByText('#i12',{exact:true}).waitFor();
+      // Link words that are the page's own name: the title alone, not the
+      // same words again below it.
+      const fourth = chat.locator('.conv-msg',{hasText:'直达链接四'}).first().locator('.pg-card');
+      await fourth.locator('.pg-card-about', {hasText:'发布'}).waitFor();
+      if (await fourth.locator('.pg-card-source').count()) throw new Error(`标题和网页名一样时不该再写一遍：${compactText(await fourth.innerText())}`);
       await shot(page,size,scheme,"page-link-titles");
       // A route card must retain the link, rather than opening only the page ID.
       const navigation = fragment => page.waitForEvent("framenavigated",{predicate:f=>f.url().includes("#watch") && f.url().includes(fragment),timeout:15000});

@@ -189,6 +189,10 @@ export function PageCard({ hubId, id, url, label }: { hubId: string; id: string;
   const name = page?.name || L("网页", "Page");
   const route = pageRouteHint(url);
   const heading = label || name;
+  // Under the link's words, the page's own name, unless it says the same
+  // (then the route it opens at, if any): no line twice.
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const source = label && page && !same(label, name) ? name : route;
   const who = page ? nameOf(hubId, page.publisher) : "";
   const about = !page ? ""
     : page.live ? L(E`${who} 电脑上的 ${page.port} 端口`, E`Port ${page.port} on ${who}'s computer`)
@@ -237,7 +241,7 @@ export function PageCard({ hubId, id, url, label }: { hubId: string; id: string;
           {heading}
           {page?.live && <span className={cn("pg-live", page.online && "is-on")}>{page.online ? L("实时 · 在线", "Live") : L("实时 · 离线", "Live · offline")}</span>}
         </span>
-        {(label || route) && <span className="pg-card-source" title={[name, route].filter(Boolean).join(" · ")}>{label ? name : route}</span>}
+        {source && <span className="pg-card-source" title={[name, route].filter(Boolean).join(" · ")}>{source}</span>}
         <span className="pg-card-about">{page ? about : L("正在读取…", "Loading…")}</span>
       </span>
       {pinned && <PinIcon className="pg-card-pinned" aria-label={L("已置顶", "Pinned")} />}
