@@ -9302,10 +9302,19 @@ body.is-resizing {
   .watch-btn-label { display: none; }
   .watch-btn { padding: 0 6px; }
 }
+/* Narrower still: two rows, never more. The icon, what it watches (cut
+   with …) and the chevron stay on the first; the clock goes under the
+   words. A grid, not wrapping: wrapped, a long name took a row of its own
+   and pushed the chevron onto another. */
 @container (max-width: 520px) {
-  .watch-line .watch-toggle { flex-wrap: wrap; height: auto; min-height: 28px; padding: 4px 6px; row-gap: 0; }
-  .watch-line .watch-chev { order: 2; }
-  .watch-line .watch-time { order: 3; flex-basis: 100%; padding-left: 22px; font-size: 12px; }
+  .watch-line .watch-toggle {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon what chev" ". time .";
+    height: auto; min-height: 28px; padding: 4px 6px; row-gap: 1px;
+  }
+  .watch-line .watch-toggle > svg:first-child { grid-area: icon; }
+  .watch-line .watch-what { grid-area: what; min-width: 0; }
+  .watch-line .watch-chev { grid-area: chev; }
+  .watch-line .watch-time { grid-area: time; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .watch-bar { animation: none; }

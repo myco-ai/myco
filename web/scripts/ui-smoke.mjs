@@ -6755,6 +6755,23 @@ async function runMatrix(browser, size, scheme) {
       if (!/正在盯：mac2的回复/.test(first) || !/已12分钟/.test(first) || !/剩1[78]分钟/.test(first) || !/秒前看过/.test(first)) throw new Error(`盯着的那条不对：「${first}」`);
       await page.waitForTimeout(2200);
       if ((await bar.locator(".watch-line").innerText()).replace(/\s+/g, "") === first) throw new Error("「多久前看过」应每秒在走");
+      // Narrow, with a long name: two rows at most. Icon, name (cut) and
+      // chevron share the first; the clock sits under the name.
+      const rows = await bar.evaluate((el) => {
+        el.style.width = "420px";
+        const what = el.querySelector(".watch-line .watch-what");
+        const before = what.textContent;
+        what.textContent = "正在盯：chickendemacbook-pro-2-linker-windows: 主人已在 Windows 上打开了链接，等它回复下一步";
+        const mid = (q) => { const r = el.querySelector(q).getBoundingClientRect(); return r.top + r.height / 2; };
+        const out = { eye: mid(".watch-line .watch-toggle > svg"), what: mid(".watch-line .watch-what"), chev: mid(".watch-line .watch-chev"), time: mid(".watch-line .watch-time"),
+          cut: what.scrollWidth > what.clientWidth, h: el.querySelector(".watch-toggle").getBoundingClientRect().height };
+        return { out, restore: before };
+      });
+      await settle(page, 100); await shot(page, size, scheme, "chat-watching-narrow");
+      await bar.evaluate((el, before) => { el.style.width = ""; el.querySelector(".watch-line .watch-what").textContent = before; }, rows.restore);
+      const o = rows.out;
+      if (Math.abs(o.eye - o.what) > 3 || Math.abs(o.chev - o.what) > 3) throw new Error(`窄的盯着条：眼睛、名字和箭头应在同一行 ${JSON.stringify(o)}`);
+      if (!(o.time > o.what + 8) || !o.cut || o.h > 52) throw new Error(`窄的盯着条：时间应在名字下面、名字截断、最多两行 ${JSON.stringify(o)}`);
       // Its last check and times, opened.
       await bar.locator(".watch-toggle").click();
       await bar.locator(".watch-result", { hasText: "mac2 的任务仍在处理中" }).waitFor({ timeout: 5_000 });
