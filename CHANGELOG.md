@@ -4,6 +4,34 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.24.19
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App, Hub: ` Show wakes in their owner's chat; say when one waits for a busy agent ` (81c9c709)
+- App: ` Chosen chips keep their colour under the pointer ` (effaee3f)
+- Hub: ` Send automation and workflow tasks as the owner's current name ` (089ece97)
+- App: ` Apps: pin 4fe97aa with the read-later app ` (38eb891b)
+- App, Runner, CLI, Hub, Android: ` Read later: save links from everywhere and hand them to the page's agent ` (0548d72a)
+- Runner, CLI, Hub: ` Tie agent providers to their owner; keep node credentials from started sessions ` (bb78d52a)
+- Hub: ` Hub: list agents with a fixed number of reads, not several per agent ` (1d0353fd)
+- App: ` voice: drop the greeting instruction when the hello is cut off ` (607f1e0f)
+- App, Runner: ` Don't show Claude Code's "No response requested." as something an agent said ` (3a5bf250)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用、Hub：` Show wakes in their owner's chat; say when one waits for a busy agent ` (81c9c709)
+- 桌面应用：` Chosen chips keep their colour under the pointer ` (effaee3f)
+- Hub：` Send automation and workflow tasks as the owner's current name ` (089ece97)
+- 桌面应用：` Apps: pin 4fe97aa with the read-later app ` (38eb891b)
+- 桌面应用、任务执行器、命令行、Hub、安卓客户端：` Read later: save links from everywhere and hand them to the page's agent ` (0548d72a)
+- 任务执行器、命令行、Hub：` Tie agent providers to their owner; keep node credentials from started sessions ` (bb78d52a)
+- Hub：` Hub: list agents with a fixed number of reads, not several per agent ` (1d0353fd)
+- 桌面应用：` voice: drop the greeting instruction when the hello is cut off ` (607f1e0f)
+- 桌面应用、任务执行器：` Don't show Claude Code's "No response requested." as something an agent said ` (3a5bf250)
+
+https://github.com/myco-ai/myco/compare/60e5b9e46f0d7e31243979980576b8c84d56820b...eb197472891ef044d99de3bfb9008d2994f10ef3
+
 ## v0.24.18
 
 Brief release notes, generated from commit titles. Formal notes will follow.
