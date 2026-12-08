@@ -5101,7 +5101,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
-        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.created_by && w.created_by !== w.agent ? `${w.note}\n\n---\nSelf wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).\nPause: myco wake pause ${w.id}` : w.note, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: `${w.note}\n\n---\n` + (w.created_by && w.created_by !== w.agent ? `Self wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).` : `Scheduled by itself: ${w.name} (manual). This is your own earlier note, not a person's request.`) + `\nNext: ${w.enabled && w.next_run_at || "none"}\nPause: myco wake pause ${w.id}`, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };

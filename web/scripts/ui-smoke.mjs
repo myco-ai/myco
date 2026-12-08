@@ -7094,8 +7094,16 @@ async function runMatrix(browser, size, scheme) {
         if ((await row.textContent()).includes('已推迟')) throw Error('Successful delivery kept the current deferral hint');
         await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
         const task = page.locator(`[data-msg="${taskId}"]`);
-        await task.getByTestId('self-wake').waitFor();
+        // The note only; the hub's footer for the agent is a chip, on one line.
+        const chip = task.getByTestId('self-wake');
+        await chip.getByText('· 工作日回顾', { exact: true }).waitFor();
         await task.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+        for (const t of ['Scheduled by itself', 'myco wake pause', 'Next:']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown as text: ${t}`);
+        const box = await chip.boundingBox();
+        if (!box || box.height > 22) throw Error(`wake chip wrapped: ${JSON.stringify(box)}`);
+        await task.hover(); await settle(page, 200); await shot(page, size, scheme, 'wake-delivered-task');
+        await chip.click(); await page.locator('.wake-manager').waitFor();
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
       } finally {
         await page.keyboard.press('Escape').catch(() => {});
         await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${id}`);

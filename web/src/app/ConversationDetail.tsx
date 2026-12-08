@@ -54,10 +54,11 @@ import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
-import { WakeButton, WakeDialog, useWakes } from "@/app/Wakes";
+import { WakeButton, WakeDialog, useWakes, wakeTriggerWords } from "@/app/Wakes";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
 import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
 import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
+import { parseWakeTask } from "@/api";
 import { useContextMenu, type MenuItem } from "@/app/ContextMenu";
 import { isPicture } from "@/app/attachments";
 
@@ -2622,6 +2623,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // note to you): cards in the App's language.
       const goalTurn = !m.workflow && m.type === "task" && !m.unreadable ? parseGoalTurn(m.body) : null;
       const goalNote = !m.workflow && m.type === "note" && !m.unreadable ? parseGoalNote(m.body) : null;
+      // A wake's delivery: its note, and the hub's footer for the agent
+      // (name, why, next, pause) as one chip instead of four lines of text.
+      const wakeTask = m.automation && m.type === "task" && !m.unreadable ? parseWakeTask(m.body) : null;
+      const text = wakeTask ? wakeTask.note : m.body;
       // Sent by a workflow or a goal in your name: the workspace's, shown as such.
       const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub);
       return (
@@ -2654,21 +2659,21 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               : m.unreadable
               ? <span className="conv-unreadable"><Lock />{L("已加密，只有双方的主人能看", "Encrypted: only the owners of both sides can read it")}</span>
               : mine && voiced ? <MessageContent body={voiced.text} />
-              : growsIn(m) ? <Reveal body={m.body} foldId={m.id} files={filesOf(m)} finish={m.id !== newestId} onDone={() => { revealed.add(m.id); setRevealedTick((n) => n + 1); }} />
+              : growsIn(m) ? <Reveal body={text} foldId={m.id} files={filesOf(m)} finish={m.id !== newestId} onDone={() => { revealed.add(m.id); setRevealedTick((n) => n + 1); }} />
               // What an agent wrote can be read in the App's language.
-              : !mine && m.type !== "event" ? <TranslatableBody id={m.id} body={m.body} files={filesOf(m)} />
-              : <MessageContent body={m.body} foldId={m.id} files={filesOf(m)} />}
+              : !mine && m.type !== "event" ? <TranslatableBody id={m.id} body={text} files={filesOf(m)} />
+              : <MessageContent body={text} foldId={m.id} files={filesOf(m)} />}
             {/* (after its text has grown in: pictures first, then the
                 words filling in above them, reads oddly) */}
             {/* (less those its text already shows: attachment:…) */}
             {!growsIn(m) && (() => {
               const f = filesOf(m);
               if (!f) return null;
-              const inText = m.unreadable ? new Set<string>() : inlineAttachmentIds(m.body, f);
+              const inText = m.unreadable ? new Set<string>() : inlineAttachmentIds(text, f);
               const rest = f.items.filter((a) => !inText.has(a.file_id));
               return rest.length > 0 ? <MessageAttachments hubId={target.hubId} items={rest} /> : null;
             })()}
-            {!growsIn(m) && !m.unreadable && !wfNote && !wfStep && <PageCards body={m.body} />}
+            {!growsIn(m) && !m.unreadable && !wfNote && !wfStep && <PageCards body={text} />}
             {(steersOf.get(m.id) || []).map((s) => (
               <div className="conv-supplement" key={s.id} data-supplement={s.id}>
                 <div className="conv-supplement-head">
@@ -2693,13 +2698,16 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
-            {m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
+            {wakeTask ? <button type="button" className="conv-auto conv-wake-chip" data-testid="self-wake" onClick={() => setWakeOpen(true)}
+                title={[wakeTriggerWords(wakeTask.trigger), wakeTask.coordinator ? L(E`由 ${wakeTask.coordinator} 设置`, E`Set by ${wakeTask.coordinator}`) : "", wakeTask.next ? L(E`下次 ${new Date(wakeTask.next).toLocaleString()}`, E`Next ${new Date(wakeTask.next).toLocaleString()}`) : "", wakeTask.lastCheck ? L(E`上次检查：${wakeTask.lastCheck}`, E`Last check: ${wakeTask.lastCheck}`) : "", L("点击管理定时唤醒", "Click to manage wakeups")].filter(Boolean).join("\n")}>
+                <Clock size={11} /><span>{L("定时唤醒", "Wakeup")}</span>{wakeTask.name && <span className="conv-wake-name">· {wakeTask.name}</span>}</button>
+              : m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
             {m.workflow && !bySystem && <span className="conv-auto" data-testid="via-workflow" title={L("工作流里的一步，由工作区替你发出", "A step of a workflow, sent for you by the workspace")}>{L("工作流", "Workflow")}</span>}
             {receipt && <span className="conv-receipt" title={receipt.title}>{receipt.text}</span>}
             {/* (a workflow's card says a failure itself, in its own words) */}
             {(!bySystem && failedNote) || clockTime(m.created_at)}
-            {!m.unreadable && !mine && m.type !== "event" && <TranslateToggle id={m.id} body={m.body} />}
-            {!m.unreadable && <CopyMessage text={m.body} />}
+            {!m.unreadable && !mine && m.type !== "event" && <TranslateToggle id={m.id} body={text} />}
+            {!m.unreadable && <CopyMessage text={text} />}
             {pins && !m.unreadable && (() => {
               const on = !!pinOf(m);
               return (

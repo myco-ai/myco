@@ -3971,5 +3971,7 @@
   "Showing the last 50 runs.": "최근 50회를 표시합니다.",
   "The condition cannot change: for a new command, interval or match, add a new wakeup and remove this one. The name and prompt can change.": "조건은 바꿀 수 없습니다. 명령, 간격, 일치 조건을 바꾸려면 새 깨우기를 추가하고 이것을 제거하세요. 이름과 프롬프트는 바꿀 수 있습니다.",
   "This Hub cannot edit wakeups yet; ask an administrator to upgrade the Hub, or remove this one and add it again.": "이 Hub는 아직 깨우기를 편집할 수 없습니다. 관리자에게 Hub 업그레이드를 요청하거나, 이것을 제거하고 다시 추가하세요.",
-  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "이 Hub는 아직 실행 기록을 보여 줄 수 없습니다. 관리자에게 Hub 업그레이드를 요청하세요."
+  "This Hub cannot show run history yet; ask an administrator to upgrade the Hub.": "이 Hub는 아직 실행 기록을 보여 줄 수 없습니다. 관리자에게 Hub 업그레이드를 요청하세요.",
+  "Click to manage wakeups": "클릭해서 깨우기 관리",
+  "Last check: {0}": "마지막 확인: {0}"
 }

@@ -783,6 +783,7 @@ export interface LocalPreferences { version: number; values: Record<string, stri
 export type { ConnectHost, ConnectRegister, ConnectHosts, ConnectToken, LocalConnectStatus } from "@/lib/connect";
 
 export type { DeferredWake, Wake, WakeInput, WakeResult, WakeRuns } from "@/lib/wake";
+export { parseWakeTask, type WakeTask } from "@/lib/wake";
 
 /** Private voice consultation. Never a chat message or board task. */
 export interface AsideRequest { call_id: string; question: string; thread_id?: string }

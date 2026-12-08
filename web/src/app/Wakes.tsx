@@ -128,7 +128,7 @@ export function WakeBar({ hubId, wakes, onChanged, onJump }: { hubId: string; wa
   </div>;
 }
 
-const triggerWords = (t: AutomationRun["trigger"]) => t === "schedule" ? L("到点", "On schedule") : t === "manual" ? L("手动", "By hand") : t === "condition matched" ? L("条件满足", "Condition met") : t;
+export const wakeTriggerWords = (t: string) => t === "schedule" ? L("到点", "On schedule") : t === "manual" ? L("手动", "By hand") : t === "condition matched" ? L("条件满足", "Condition met") : t;
 const runTone = (r: AutomationRun) => r.outcome === "sent" ? "is-ok" : r.outcome === "failed" ? "is-bad" : "is-skip";
 function runWords(r: AutomationRun) {
   if (r.outcome === "sent") return L("已唤醒", "Delivered");
@@ -156,7 +156,7 @@ function WakeRunsDialog({ hubId, wake, onClose, onJump, onEdit }: { hubId: strin
           : !runs.length ? <p className="app-empty-note">{L("还没有运行过。到时间或点「运行」后，每一次都会记在这里。", "It has not run yet. Each run, on time or by hand, is listed here.")}</p>
             : runs.map((r) => <div key={r.id} className="wake-run" data-testid="wake-run">
               <span className={`au-last wake-run-what ${runTone(r)}`} title={runWords(r)}><i aria-hidden /><span>{runWords(r)}</span></span>
-              <span className="aud-run-trigger">{triggerWords(r.trigger)}</span>
+              <span className="aud-run-trigger">{wakeTriggerWords(r.trigger)}</span>
               <span className="wake-run-when" title={new Date(r.at).toLocaleString()}>{when(r.at)}</span>
               {onJump && r.outcome === "sent" && r.message_id && <button type="button" className="app-btn app-btn-quiet app-btn-small" onClick={() => onJump(r.message_id!)}><MessageSquare />{L("看任务", "Task")}</button>}
             </div>)}

@@ -15,3 +15,19 @@ export interface DeferredWake { id: string; name: string; since: string; until: 
 /** A wake's runs, newest first (GET /app/hubs/{id}/wakes/{wid}/runs; hubs after v0.24.19). */
 export interface WakeRuns { runs: AutomationRun[] }
 export interface WakeResult { wake?: Wake; status: string; approval_id?: string; run?: AutomationRun }
+
+/** A task a wake delivered, read apart: the note it carries, and the
+ *  footer the hub adds for the agent ("Scheduled by itself: <name>
+ *  (<trigger>)…", or "Self wakeup: … Set up for you by coordinator <c>
+ *  (project <p>)", then Next, Pause and for a condition Last check), which
+ *  the App shows as a chip, not as text. null when it has no such footer. */
+export interface WakeTask { note: string; name: string; trigger: string; coordinator?: string; project?: string; next?: string; lastCheck?: string }
+export function parseWakeTask(body: string): WakeTask | null {
+  const m = /\n*-{3,}\n(?:Scheduled by itself|Self wakeup): ([\s\S]*?) \(([^()\n]+)\)\.([^\n]*)((?:\n[^\n]*)*)$/.exec(body);
+  if (!m || !/\nPause: myco wake pause \S+/.test(m[4])) return null;
+  const by = /Set up for you by coordinator (.+?) \(project ([^)]*)\)/.exec(m[3]);
+  const line = (k: string) => new RegExp(`\\n${k}: ([^\\n]*)`).exec(m[4])?.[1]?.trim();
+  const next = line("Next");
+  return { note: body.slice(0, m.index).trimEnd(), name: m[1], trigger: m[2], ...(by ? { coordinator: by[1], project: by[2] } : {}),
+    ...(next && next !== "none" ? { next } : {}), ...(line("Last check") ? { lastCheck: line("Last check") } : {}) };
+}

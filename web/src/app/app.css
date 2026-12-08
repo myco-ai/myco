@@ -6169,7 +6169,13 @@ button.app-label:hover { filter: brightness(0.95); }
 .au-delete { margin-right: auto; color: var(--red); }
 .au-delete ~ .app-modal-hint { margin-right: 0; }
 .au-note { margin-top: 12px; font-size: 11.5px; color: var(--muted); }
-.conv-auto { padding: 0 5px; border-radius: 4px; background: var(--pill); color: var(--muted); font-size: 11px; }
+.conv-auto { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 0 5px; border-radius: 4px; background: var(--pill); color: var(--muted); font-size: 11px; line-height: 18px; white-space: nowrap; }
+.conv-auto > svg { flex: none; }
+/* A wake's delivery: "⏰ 定时唤醒 · its name", opening the wakes; the
+   hub's footer for the agent is in its hover text, not the message. */
+.conv-wake-chip { min-width: 0; flex: 0 1 auto; border: 0; font: inherit; font-size: 11px; cursor: pointer; }
+.conv-wake-chip:hover { background: var(--nav-hover); color: var(--fg-2); }
+.conv-wake-name { min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
 /* Adding a computer: one command, run in the folder on that computer. */
 .ws-command { display: flex; flex-direction: column; gap: 10px; }
 .ws-command-os { align-self: flex-start; }
