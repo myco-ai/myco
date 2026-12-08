@@ -4,31 +4,34 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.20
+## v0.24.21
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Hub: ` Wakes: move stored wakes to queue; keep the busy choice when editing ` (68922a0e)
-- App, CLI, Hub: ` Wakes: queue by default while the agent is busy; add steer ` (c6589a9f)
-- App: ` Chat: a delivered wakeup shows its note and one chip ` (392020a0)
-- App: ` Watch bar: two rows at most when narrow ` (53188286)
-- App, CLI, Hub: ` Wakeups: run history and editing in place ` (a7e8648e)
-- Hub: ` Hub: chat polls read wakes and skipped automations in fixed statements ` (4784306d)
-- App, Hub: ` Show wakes in their setter's chat; say when an automation skips a busy agent ` (f419b5fb)
-- Hub: ` Read later: re-check a page's handler and keep private links from others' agents ` (a061119b)
+- App: ` Chat: a delivered wakeup is the workspace's card ` (e8c34462)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- Hub：` Wakes: move stored wakes to queue; keep the busy choice when editing ` (68922a0e)
-- 桌面应用、命令行、Hub：` Wakes: queue by default while the agent is busy; add steer ` (c6589a9f)
-- 桌面应用：` Chat: a delivered wakeup shows its note and one chip ` (392020a0)
-- 桌面应用：` Watch bar: two rows at most when narrow ` (53188286)
-- 桌面应用、命令行、Hub：` Wakeups: run history and editing in place ` (a7e8648e)
-- Hub：` Hub: chat polls read wakes and skipped automations in fixed statements ` (4784306d)
-- 桌面应用、Hub：` Show wakes in their setter's chat; say when an automation skips a busy agent ` (f419b5fb)
-- Hub：` Read later: re-check a page's handler and keep private links from others' agents ` (a061119b)
+- 桌面应用：` Chat: a delivered wakeup is the workspace's card ` (e8c34462)
 
-https://github.com/myco-ai/myco/compare/eb197472891ef044d99de3bfb9008d2994f10ef3...cd4fcc56bd568986e071fe76c921ae6dc9f142f5
+https://github.com/myco-ai/myco/compare/cd4fcc56bd568986e071fe76c921ae6dc9f142f5...cf08cab238512ebe55cb99c9c97befa9cc755042
+
+## v0.24.20
+
+
+- Hub: on upgrade, existing wakeups without a stored busy choice switch to Queue, including ones that may previously have chosen Put off. Wakeups with a stored choice keep it.
+- Wakeups now queue by default when an agent is busy. You can instead add the wakeup to its current task or choose Put off; policy, quota and daily limits still apply.
+- App: delivered wakeups show their note as chat text and put scheduling details in a clickable chip. Copy and translate use the note alone.
+- Wakeups: people who manage an agent can edit its wakeups in place and view run history in the App. A delivered run can link to its task in chat; editing keeps the wakeup’s ID and past runs.
+- Read Later: before handing a saved link to a page’s handler, the Hub checks that the agent still exists and can see the page. Links whose hosts match the private-address check remain saved but are handed over only when the saver owns the handler.
+
+**中文**
+
+- Hub：升级后，未记录忙碌处理方式的已有唤醒会改为“排队”，其中也可能包括此前主动选择“推迟”的唤醒；已记录选择的唤醒保持原样。
+- Agent 忙碌时，唤醒现在默认排队；也可选择插入当前任务或推迟。策略、额度及每日次数限制仍然生效。
+- 桌面应用：已送达的唤醒在聊天中只显示其正文，排程信息收进可点击的标签；复制和翻译也只处理正文。
+- 定时唤醒：有权管理 Agent 的人可在桌面应用中原处编辑唤醒并查看运行记录。已送达的记录可跳转到聊天中的任务；编辑会保留唤醒 ID 和历史记录。
+- 稍后读：Hub 在交办已保存的链接前，会确认处理 Agent 仍存在且仍可访问该页面。主机命中私有地址检查的链接仍可保存，但只有保存者是处理 Agent 的主人时才会交办。
 
 ## v0.24.19
 
