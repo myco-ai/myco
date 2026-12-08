@@ -101,3 +101,20 @@ func TestRecords(t *testing.T) {
 		t.Fatalf("resave %v", got)
 	}
 }
+
+func TestPrivateHost(t *testing.T) {
+	for _, u := range []string{
+		"http://localhost:8080/x", "http://169.254.169.254/latest", "http://127.0.0.1/", "http://127.1/", "http://0x7f.1/",
+		"http://10.1.2.3/", "http://192.168.0.1", "172.16.0.1/a", "http://100.64.1.1/", "http://0.0.0.0/",
+		"http://[::ffff:127.0.0.1]/", "http://printer.local/", "http://db.internal/", "http://app.localhost/", "javascript:alert(1)", "",
+	} {
+		if !PrivateHost(u) {
+			t.Errorf("PrivateHost(%q) = false", u)
+		}
+	}
+	for _, u := range []string{"https://example.com/a", "example.com/a", "http://93.184.216.34/", "https://sub.example.co.uk/x?y=1"} {
+		if PrivateHost(u) {
+			t.Errorf("PrivateHost(%q) = true", u)
+		}
+	}
+}

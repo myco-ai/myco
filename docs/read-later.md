@@ -37,6 +37,12 @@ From then on:
   from whoever saved it, so it is processed while nobody has the page open;
 - what the page sends (`myco.send`) goes to that agent rather than to the page's publisher.
 
+A link to this computer or a private network (`localhost`, `10.x`, `192.168.x`,
+`169.254.169.254`, `*.local`, ...) is saved but handed to the agent only when the agent's owner
+saved it, so nobody else who may add to the page can make that agent fetch addresses on its
+owner's network. If the agent is removed or no longer sees the page, the page has no handler
+until the person chooses again.
+
 Records wait with `process: "queued"` until the agent fills them in and sets `"done"`, so
 nothing is lost if the agent is offline: the next task (or the page's own `send`) lists the
 queued ones.

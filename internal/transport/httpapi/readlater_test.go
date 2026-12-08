@@ -101,6 +101,36 @@ func TestReadLaterSaveAndHandler(t *testing.T) {
 	}
 	// Someone else's agent does not see dan's page.
 	h.do("POST", "/v1/read-later", other, map[string]any{"url": "https://example.com/d", "page": dp}).wantErr(t, 404, "not_found")
+	// A link to a private address (cloud metadata, localhost, the LAN) is
+	// saved, but handed to dan's agent only when dan saves it: not on
+	// someone else's behalf (SSRF through the agent).
+	for _, u := range []string{"http://169.254.169.254/latest/meta-data", "http://127.1:8080/admin", "http://router.local/", "http://10.0.0.5/"} {
+		if r := h.do("POST", "/v1/read-later", adminToken, map[string]any{"url": u, "page": dp}).want(t, 201); r.body["handed_to"] != nil {
+			t.Fatalf("%s handed to dan's agent for someone else: %s", u, r.raw)
+		}
+	}
+	if r := h.do("POST", "/v1/read-later", adminToken, map[string]any{"url": "https://example.com/public", "page": dp}).want(t, 201); r.body["handed_to"] != "helper" {
+		t.Fatalf("public link from someone else: %s", r.raw)
+	}
+	if r := h.do("POST", "/v1/read-later", dan, map[string]any{"url": "http://192.168.1.2/notes"}).want(t, 201); r.body["handed_to"] != "helper" {
+		t.Fatalf("dan's own private link: %s", r.raw)
+	}
+	_ = messages(t, h.do("POST", "/v1/inbox/pull", helper, nil).want(t, 200))
+
+	// The handler removed and its name taken by someone else's agent: the
+	// page has no handler, and links are not handed to the new one.
+	h.do("DELETE", "/v1/agents/helper", adminToken, nil).want(t, 200)
+	impostor := h.register("helper", nil)
+	if p := h.do("GET", "/v1/pages/"+dp, dan, nil).want(t, 200); p.body["handler"] != nil {
+		t.Fatalf("stale handler shown: %s", p.raw)
+	}
+	if r := h.do("POST", "/v1/read-later", dan, map[string]any{"url": "https://example.com/after"}).want(t, 201); r.body["handed_to"] != nil {
+		t.Fatalf("handed to the new holder of the name: %s", r.raw)
+	}
+	if ms := messages(t, h.do("POST", "/v1/inbox/pull", impostor, nil).want(t, 200)); len(ms) != 0 {
+		t.Fatalf("new holder of the name got dan's links: %v", ms)
+	}
+
 	// Cleared.
 	if p := h.do("PATCH", "/v1/pages/"+dp, dan, map[string]any{"handler": ""}).want(t, 200); p.body["handler"] != nil {
 		t.Fatalf("cleared: %s", p.raw)

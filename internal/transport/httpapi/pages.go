@@ -70,7 +70,10 @@ func (s *Server) pageDTO(r *http.Request, by app.Actor, v *app.PageView) api.Pag
 	out := api.Page{ID: p.ID, Name: p.Name, Project: p.Project, Publisher: p.Publisher, Version: p.Latest,
 		URL: s.publicBase(r) + "/pages/" + p.ID, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 		CanManage: s.pages.Manages(by, p), Versions: []api.PageVersion{}, Live: p.Live, Port: p.Port, Template: s.pageTemplate(r.Context(), p),
-		Editors: p.Editors, ReadOnly: !s.pages.CanEdit(by, p, ""), Handler: p.Handler}
+		Editors: p.Editors, ReadOnly: !s.pages.CanEdit(by, p, "")}
+	if h := s.pages.HandlerOf(r.Context(), p); h != nil {
+		out.Handler = string(h.Name)
+	}
 	if s.pageAttachments != nil && !p.Live {
 		out.AttachmentVersion = 1
 	}
