@@ -4,17 +4,28 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.23
+## v0.24.24
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Wakes: show the agent's run and reply under a wake's task in the chat ` (6a6401a8)
+- App: ` App: a wake card's last check no longer frames it in red ` (c19ccc54)
+- App: ` App: tidy the condition fields in the wakeup form ` (07b3d9a2)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Wakes: show the agent's run and reply under a wake's task in the chat ` (6a6401a8)
+- 桌面应用：` App: a wake card's last check no longer frames it in red ` (c19ccc54)
+- 桌面应用：` App: tidy the condition fields in the wakeup form ` (07b3d9a2)
 
-https://github.com/myco-ai/myco/compare/09526b01989e8d9d2ee0326ea5252d6028ab204e...a65d8d5b4792d8936d31aebb55fac55c66d90ecd
+https://github.com/myco-ai/myco/compare/a65d8d5b4792d8936d31aebb55fac55c66d90ecd...c19ccc542a11b7dfba87d4d3ed8dbddf008ff44d
+
+## v0.24.23
+
+
+- Wakeups: chats that show a wake task now also show the agent’s self-addressed replies and progress linked to it. The App shows the run beneath the task; when a reply quotes the wake, it uses the wake’s name and note instead of the Hub footer.
+
+**中文**
+
+- 定时唤醒：显示唤醒任务的聊天现在也会显示 Agent 与该任务关联、发给自己的回复和进度。桌面应用在任务下展示执行过程；回复引用该唤醒时，显示唤醒名称和正文，而非 Hub 附注。
 
 ## v0.24.22
 
