@@ -134,4 +134,16 @@ func TestWakeWhileBusyQueuesSteersOrSkips(t *testing.T) {
 	if !found {
 		t.Fatalf("idle steer wake as a task: %+v", inbox)
 	}
+
+	// Editing in place changes the busy policy, or keeps it when the edit
+	// does not name one.
+	later := add("later", "skip")
+	edited, err := x.bob.EditWake(c, later.ID, api.WakeInput{Name: "later", Note: "later note", InSec: 120, Busy: "steer"}, false)
+	if err != nil || edited.Wake == nil || edited.Wake.Busy != "steer" {
+		t.Fatalf("edit to steer: %+v %v", edited, err)
+	}
+	edited, err = x.bob.EditWake(c, later.ID, api.WakeInput{Name: "later", Note: "later note, again", InSec: 120}, false)
+	if err != nil || edited.Wake == nil || edited.Wake.Busy != "steer" {
+		t.Fatalf("edit keeps steer: %+v %v", edited, err)
+	}
 }

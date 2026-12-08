@@ -692,6 +692,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 			return nil, fmt.Errorf("migrate: %w", err)
 		}
 	}
+	if err := migrateWakeBusy(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate wakes: %w", err)
+	}
 	if err := migrateMachineConfirmation(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate machines: %w", err)

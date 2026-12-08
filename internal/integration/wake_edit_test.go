@@ -18,7 +18,7 @@ func TestWakeRunsAndEdit(t *testing.T) {
 	admin := h.admin()
 	worker := h.client(h.register(api.RegisterRequest{Name: "worker", Binding: api.Binding{Harness: "inbox", SessionID: "worker"}}))
 	other := h.client(h.register(api.RegisterRequest{Name: "other", Binding: api.Binding{Harness: "inbox", SessionID: "other"}}))
-	added, e := worker.AddWake(c, "", api.WakeInput{Name: "Follow up", Note: "Check the pending review", Cron: "*/30 * * * *"}, false)
+	added, e := worker.AddWake(c, "", api.WakeInput{Name: "Follow up", Note: "Check the pending review", Cron: "*/30 * * * *", Busy: "skip"}, false)
 	if e != nil {
 		t.Fatal(e)
 	}
