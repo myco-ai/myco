@@ -2366,7 +2366,6 @@
   "Running": "달리기",
   "Running · Ctrl+C to stop": "실행 중 · 중지하려면 Ctrl+C",
   "Running a command": "명령 실행",
-  "Running it is that computer's consent: agents can run commands in that folder as you.": "이를 실행하는 것은 해당 컴퓨터의 동의입니다. 에이전트는 사용자와 마찬가지로 해당 폴더에서 명령을 실행할 수 있습니다.",
   "Runs": "실행",
   "Runs across all workflows": "모든 워크플로에서 실행됩니다.",
   "Runs on {0}": "{0}에서 실행됩니다.",
@@ -2754,7 +2753,6 @@
   "The {0} task it has not finished go to the new session to redo.": "완료되지 않은 {0} 작업을 다시 실행하려면 새 세션으로 이동하세요.",
   "The {0} tasks it has not finished go to the earlier session to redo.": "완료되지 않은 {0} 작업은 다시 실행하기 위해 이전 세션으로 이동합니다.",
   "The {0} tasks it has not finished go to the new session to redo.": "완료되지 않은 {0} 작업은 다시 실행하기 위해 새 세션으로 이동합니다.",
-  "The {0} ticked can run commands in this folder as you.": "선택된 {0}는 이 폴더에서 사용자처럼 명령을 실행할 수 있습니다.",
   "The address and secret come after saving.": "주소와 비밀번호는 저장 후 나옵니다.",
   "The address if left empty": "비어 있는 경우 주소",
   "The address starts with http:// or https://": "주소는 http:// 또는 https://로 시작됩니다.",
@@ -3993,5 +3991,7 @@
   "Wake on every match": "일치할 때마다 깨우기",
   "By default it wakes once, when the result starts to match.": "기본적으로 결과가 처음 일치하게 될 때 한 번만 깨웁니다.",
   "Hide contents": "목차 숨기기",
-  "Contents": "목차"
+  "Contents": "목차",
+  "The {0} ticked can run commands as you on this computer, not only in this folder.": "체크한 {0}개 agent는 이 폴더 안만이 아니라 이 컴퓨터에서 당신으로서 명령을 실행할 수 있습니다.",
+  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "실행하는 것 자체가 그 컴퓨터의 동의입니다. agent는 그 컴퓨터에서 당신으로서 명령을 실행할 수 있습니다(그 폴더에서 시작)."
 }

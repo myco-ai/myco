@@ -2366,7 +2366,6 @@
   "Running": "Correndo",
   "Running · Ctrl+C to stop": "Executando · Ctrl+C para parar",
   "Running a command": "Executando um comando",
-  "Running it is that computer's consent: agents can run commands in that folder as you.": "Executá-lo é o consentimento do computador: os agentes podem executar comandos nessa pasta como você.",
   "Runs": "Corre",
   "Runs across all workflows": "Funciona em todos os fluxos de trabalho",
   "Runs on {0}": "Funciona em {0}",
@@ -2754,7 +2753,6 @@
   "The {0} task it has not finished go to the new session to redo.": "A tarefa {0} não foi finalizada vá para a nova sessão para refazer.",
   "The {0} tasks it has not finished go to the earlier session to redo.": "As {0} tarefas que não foram concluídas vão para a sessão anterior para serem refeitas.",
   "The {0} tasks it has not finished go to the new session to redo.": "As {0} tarefas que não foram concluídas vão para a nova sessão para serem refeitas.",
-  "The {0} ticked can run commands in this folder as you.": "O {0} marcado pode executar comandos nesta pasta como você.",
   "The address and secret come after saving.": "O endereço e o segredo vêm depois de salvar.",
   "The address if left empty": "O endereço se deixado em branco",
   "The address starts with http:// or https://": "O endereço começa com http:// ou https://",
@@ -3993,5 +3991,7 @@
   "Wake on every match": "Acordar a cada correspondência",
   "By default it wakes once, when the result starts to match.": "Por padrão, acorda uma vez, quando o resultado passa a corresponder.",
   "Hide contents": "Ocultar sumário",
-  "Contents": "Sumário"
+  "Contents": "Sumário",
+  "The {0} ticked can run commands as you on this computer, not only in this folder.": "Os {0} marcados podem executar comandos como você neste computador, não só nesta pasta.",
+  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "Executá-lo é o consentimento desse computador: os agents podem executar comandos como você nele (começando nessa pasta)."
 }

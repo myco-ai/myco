@@ -2366,7 +2366,6 @@
   "Running": "ランニング",
   "Running · Ctrl+C to stop": "実行中 · Ctrl+C で停止",
   "Running a command": "コマンドの実行",
-  "Running it is that computer's consent: agents can run commands in that folder as you.": "これを実行すると、そのコンピュータの同意が得られます。エージェントは、そのフォルダ内のコマンドをあなたと同じように実行できます。",
   "Runs": "走る",
   "Runs across all workflows": "すべてのワークフローにわたって実行されます",
   "Runs on {0}": "{0} で実行されます",
@@ -2754,7 +2753,6 @@
   "The {0} task it has not finished go to the new session to redo.": "完了していない {0} タスクは、新しいセッションに移動してやり直します。",
   "The {0} tasks it has not finished go to the earlier session to redo.": "完了していない {0} タスクは、前のセッションに戻ってやり直します。",
   "The {0} tasks it has not finished go to the new session to redo.": "完了していない {0} タスクは新しいセッションに移動してやり直します。",
-  "The {0} ticked can run commands in this folder as you.": "{0} にチェックを入れた場合、このフォルダー内のコマンドをあなたとして実行できます。",
   "The address and secret come after saving.": "アドレスとシークレットは保存後に取得されます。",
   "The address if left empty": "空のままにした場合のアドレス",
   "The address starts with http:// or https://": "アドレスは http:// または https:// で始まります",
@@ -3993,5 +3991,7 @@
   "Wake on every match": "一致するたびに起こす",
   "By default it wakes once, when the result starts to match.": "既定では、結果が一致し始めたときに一度だけ起こします。",
   "Hide contents": "目次を隠す",
-  "Contents": "目次"
+  "Contents": "目次",
+  "The {0} ticked can run commands as you on this computer, not only in this folder.": "チェックした {0} 個の agent は、あなたとしてこのコンピューターでコマンドを実行できます。このフォルダの中だけではありません。",
+  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "実行すること自体がそのコンピューターの同意です。agent はあなたとしてそのコンピューターでコマンドを実行できます（そのフォルダから始まります）。"
 }

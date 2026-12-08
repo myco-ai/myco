@@ -1,6 +1,6 @@
 # Terminals
 
-A terminal is a folder on a computer where agents can run commands; open it and you watch, and you can type commands there yourself. Open one when you want agents to run tests, builds or deployments, or when you just want to run a few commands on a server without logging in to it.
+A terminal lets agents run commands on a computer, starting in a folder you choose; open it and you watch, and you can type commands there yourself. Open one when you want agents to run tests, builds or deployments, or when you just want to run a few commands on a server without logging in to it.
 
 ## Where terminals are
 
@@ -30,7 +30,7 @@ It appears under Terminals in the sidebar. If you opened it from a project, ever
 
 Choose **A computer not connected yet…** and the App gives you one command (one version for Mac / Linux / WSL, one for Windows). On that computer, open a terminal, **go into the folder agents should use first**, and run the line. It also connects the computer to the workspace, and this side ticks itself once it has run. The command works once, for 24 hours.
 
-Running that command is the computer's consent: agents may run commands as you in that folder. So a terminal opened this way does not need the "allow" step below.
+Running that command is the computer's consent: agents may run commands as you on that computer (starting in that folder). So a terminal opened this way does not need the "allow" step below.
 
 ### Letting agents run commands
 
@@ -80,7 +80,7 @@ When a command you sent yourself may be stuck, the command says "May be stuck" r
 Open a terminal's settings with the settings button in its top bar, **Settings** on its row on the Computers page, or a right-click on it in the sidebar:
 
 - **Name**: give it a name you will recognise, then click **Rename**.
-- **Who can run commands here**: one tick per agent in the workspace; click **Save** when done. Tick some and only they can use it; save with none ticked and only you can use it, in its terminal. "Any agent can use it now" above the list means it is still open to every agent.
+- **Who can run commands here**: one tick per agent in the workspace; click **Save** when done. Tick some and only they can use it; save with none ticked and only you can use it, in its terminal. Those ticked can run commands as you on that computer, not only in this folder. "Any agent can use it now" above the list means it is still open to every agent.
 - **In which projects**: × on a tag takes it out of that project; **Put it in a project…** adds it to another, whose agents can then use it.
 - **Open the terminal**: go straight to its panel.
 - **Remove this terminal**: removes it after you confirm. Agents can no longer run commands there; nothing in the folder is touched, and conversations are kept.
@@ -90,7 +90,7 @@ Open a terminal's settings with the settings button in its top bar, **Settings**
 ## Safety
 
 - Commands run as the user that runs myco on that computer, so they can do as much as you could at that computer. Only give terminals to agents you trust, and narrow it with "Who can run commands here".
-- To give agents just one folder, open a terminal in that folder only; do not hand over your whole home folder.
+- The folder is only where commands start, not a boundary: a command can `cd` out of it and read or change any file your account can. To really narrow it, run myco as a separate system user, or set a command allowlist in the runner's configuration (`runner.exec.allow`, see INSTALL).
 - To stop all agents from running commands on a computer: for this computer, click **Stop allowing** in the Access tab of its page; on another, run `myco machine shell-access --deny` there.
 
 ## Questions

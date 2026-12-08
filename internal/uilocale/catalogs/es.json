@@ -2366,7 +2366,6 @@
   "Running": "Correr",
   "Running · Ctrl+C to stop": "Ejecutando · Ctrl+C para detener",
   "Running a command": "Ejecutando un comando",
-  "Running it is that computer's consent: agents can run commands in that folder as you.": "Ejecutarlo es el consentimiento de esa computadora: los agentes pueden ejecutar comandos en esa carpeta como usted.",
   "Runs": "Corre",
   "Runs across all workflows": "Se ejecuta en todos los flujos de trabajo",
   "Runs on {0}": "Se ejecuta en {0}",
@@ -2754,7 +2753,6 @@
   "The {0} task it has not finished go to the new session to redo.": "La tarea {0} que no ha terminado va a la nueva sesión para rehacerla.",
   "The {0} tasks it has not finished go to the earlier session to redo.": "Las {0} tareas que no ha terminado van a la sesión anterior para rehacerlas.",
   "The {0} tasks it has not finished go to the new session to redo.": "Las {0} tareas que no ha terminado van a la nueva sesión para rehacerlas.",
-  "The {0} ticked can run commands in this folder as you.": "El {0} marcado puede ejecutar comandos en esta carpeta como tú.",
   "The address and secret come after saving.": "La dirección y el secreto vienen después de guardar.",
   "The address if left empty": "La dirección si se deja vacía",
   "The address starts with http:// or https://": "La dirección comienza con http:// o https://",
@@ -3993,5 +3991,7 @@
   "Wake on every match": "Despertar en cada coincidencia",
   "By default it wakes once, when the result starts to match.": "Por defecto lo despierta una vez, cuando el resultado empieza a coincidir.",
   "Hide contents": "Ocultar índice",
-  "Contents": "Índice"
+  "Contents": "Índice",
+  "The {0} ticked can run commands as you on this computer, not only in this folder.": "Los {0} marcados pueden ejecutar comandos como tú en esta computadora, no solo en esta carpeta.",
+  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "Ejecutarlo es el consentimiento de esa computadora: los agents pueden ejecutar comandos como tú en ella (empezando en esa carpeta)."
 }

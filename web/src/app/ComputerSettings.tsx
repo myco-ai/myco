@@ -150,7 +150,7 @@ export function ComputerSettings({ row, focus, rows, projects, onClose, onChange
             <div className="pcs-save">
               <span className="app-small-note">{allow.length === 0
                 ? L("一个都不勾：只有你自己能在终端里用。", "None ticked: only you can use it, in its terminal.")
-                : L(E`勾上的 ${allow.length} 个 agent 能用你的身份在这个文件夹里跑命令。`, E`The ${allow.length} ticked can run commands in this folder as you.`)}</span>
+                : L(E`勾上的 ${allow.length} 个 agent 能用你的身份在这台电脑上跑命令，不只在这个文件夹里。`, E`The ${allow.length} ticked can run commands as you on this computer, not only in this folder.`)}</span>
               <button type="button" className="app-btn app-btn-small app-btn-primary" onClick={() => void save()} disabled={busy || !changed}>{L("保存", "Save")}</button>
               {saved && !changed && <span className="tr-tried">{L("已保存", "Saved")}</span>}
             </div>
