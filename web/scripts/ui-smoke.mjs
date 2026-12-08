@@ -9337,6 +9337,8 @@ async function runMatrix(browser, size, scheme) {
         await page.locator(".app-shell").waitFor();
         await go(page, "电脑", narrow);
         await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+        // Who may use its terminals is under 权限.
+        await pcTab(page, "权限");
         const terminal = page.locator(".pc-term").filter({ has: page.locator(".pc-row-name", { hasText: /^~$/ }) });
         await clickVisible(page, terminal.getByRole("button", { name: "设置", exact: true }));
         const settings = page.locator("[data-testid=computer-settings]");
@@ -9479,11 +9481,13 @@ async function runMatrix(browser, size, scheme) {
       // (terminals of a known computer are on its page: open one when the
       // list has none of its own)
       const someRow = async () => {
-        if (!(await page.locator(".pc-term:visible").count())) await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+        if (await page.locator(".pc-term:visible").count()) return;
+        if (!(await page.locator("[data-testid=pc-tabs]:visible").count())) await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+        await pcTab(page, "权限");
         await page.locator(".pc-term").first().waitFor({ timeout: 10_000 });
       };
       const isWsl = !narrow && (await page.locator(".pc-term", { hasText: `wsl-${size.width}-${scheme}` }).count()) > 0;
-      if (!isWsl) await someRow();
+      if (!isWsl) { await someRow(); await page.locator("[data-testid=pc-who]").waitFor(); await settle(page, 200); await shot(page, size, scheme, "computer-who"); }
       const pcRow = isWsl ? page.locator(".pc-term", { hasText: `wsl-${size.width}-${scheme}` }) : page.locator(".pc-term").first();
       await clickVisible(page, pcRow.getByRole("button", { name: "设置" }));
       const set = page.locator("[data-testid=computer-settings]");
@@ -9508,12 +9512,17 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, set.getByRole("button", { name: "好" }));
         await set.waitFor({ state: "hidden", timeout: 5_000 });
       }
-      // A folder's terminal opens from here.
+      // Its terminal is a view of the computer: 打开 goes to the 终端 tab,
+      // your command line on it, with who else may use it a click away.
       await someRow();
       await clickVisible(page, page.locator(".pc-term").first().getByRole("button", { name: "打开", exact: true }));
-      await page.locator(".conv-detail").waitFor({ timeout: 20_000 });
-      // And the terminal's header opens its settings too.
-      await clickVisible(page, page.locator("[data-testid=computer-settings-open]").first());
+      await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
+      if ((await page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).innerText()).trim() !== "终端") throw new Error("打开终端应切到电脑页的「终端」");
+      if (await page.locator(".pcd-head").getByRole("button", { name: "开终端" }).count()) throw new Error("电脑页顶上不该再有「开终端」：终端是电脑的一个视图");
+      await page.locator("[data-testid=pc-terminal] .term-input").waitFor({ timeout: 10_000 });
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-terminal");
+      await clickVisible(page, page.locator("[data-testid=pc-term-who]"));
       await set.waitFor({ timeout: 10_000 });
       await clickVisible(page, set.getByRole("button", { name: "好" }));
       await set.waitFor({ state: "hidden", timeout: 5_000 });

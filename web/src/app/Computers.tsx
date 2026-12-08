@@ -1,7 +1,7 @@
 import { MachineHealthChip, MachineHealthPanel, healthState } from "@/app/MachineHealth";
 import { runnerUpdating, machineUpdating } from "@/lib/runner-state";
 import { currentSlots } from "@/app/RunnerQueue";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContextMenu } from "@/app/ContextMenu";
 import { useNavSub } from "@/app/nav";
 import { IntroCard, introOf } from "@/app/Onboard";
@@ -10,7 +10,8 @@ import { appApi, type LocalState, type MachineAI, type MachineInfo } from "@/app
 import type { Machine, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
 import { agentKind, machineShell, machinesOfHub, nodeName, osInfo, thisComputerId, ver } from "@/app/nodes";
-import { shortDir } from "@/app/AddToProject";
+import { isNobody, shortDir } from "@/app/AddToProject";
+import { ConversationDetail } from "@/app/ConversationDetail";
 import { machineTellsInfo } from "@/app/hubVersion";
 import { cachedMachineInfo, fetchMachineInfo } from "@/app/machineInfoCache";
 import { hasTools, ToolInventory } from "@/app/ToolInventory";
@@ -30,7 +31,7 @@ import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 type Projects = { hubId: string; p: Project }[];
-type PcTab = "work" | "health" | "access" | "ais" | "check";
+type PcTab = "work" | "term" | "health" | "access" | "ais" | "check";
 
 /** The tightest quota among the agents on a computer: out of quota first,
  *  then the most used; named in its title. */
@@ -57,11 +58,12 @@ function computerQuotaHint(machineId: string, hubId: string, rows: AgentRow[]) {
  * it), and removing it, each a section of its own. Terminals whose
  * computer is not known (older runners) are listed under the cards.
  */
-export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, onAddAgentOn, onAddTerminal, onChanged, onSettings }: {
+export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect, onAddAgentOn, onAddTerminal, onChanged, onSettings }: {
   rows: AgentRow[];
   projects: Projects;
-  /** opens a terminal */
-  onOpen: (r: AgentRow) => void;
+  now: number;
+  /** who you are on a workspace (your own name in a chat with a node) */
+  meOn: (hubId: string) => string | undefined;
   onProfile: (r: AgentRow) => void;
   /** connects another computer (a VPS, WSL, a second laptop) */
   onConnect: () => void;
@@ -83,7 +85,9 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
   const [renaming, setRenaming] = useState(false);
   // Which tab of the computer open: what runs on it, first, each time one opens.
   const [tab, setTab] = useState<PcTab>("work");
-  useEffect(() => { setTab("work"); setRenaming(false); }, [openKey]);
+  // Which of its terminals the 终端 tab shows (one per starting folder).
+  const [termPick, setTermPick] = useState("");
+  useEffect(() => { setTab("work"); setTermPick(""); setRenaming(false); }, [openKey]);
   const more = useContextMenu();
   useEffect(() => { appApi.local().then(setLocal).catch(() => setLocal(null)); }, []);
   const latest = useLatestRelease();
@@ -110,18 +114,17 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
 
   const terminalRow = (r: AgentRow) => {
     const a = r.st.agent;
-    const ps = projectsOf(r, projects);
     return (
       <div key={`${r.hub.id}/${a.name}`} className={cn("pc-row pc-term", r.st.state === "offline" && !runnerUpdating(a) && "is-away")}>
         <Avatar agent={a} size={28} state={r.st.state} />
         <button type="button" className="pc-row-main" onClick={() => onProfile(r)}>
           <span className="pc-row-name mono">{a.binding.workdir ? shortDir(a.binding.workdir) : nodeName(a, r.hub)}</span>
           <span className="pc-row-sub">
-            {ps.length > 0 ? <span>{L(E`在「${ps.map((p) => p.title || p.name).join("」「")}」里`, E`In ${ps.map((p) => p.title || p.name).join(", ")}`)}</span> : <span>{L("不在项目里", "In no project")}</span>}
+            <span>{whoCanUse(r, projects)}</span>
             {runnerUpdating(a) ? <span>{L("正在更新", "Updating")}</span> : r.st.state === "offline" && <span>{L("不在线", "Away")}</span>}
           </span>
         </button>
-        <button type="button" className="app-btn app-btn-small" onClick={() => onOpen(r)}>{L("打开", "Open")}</button>
+        <button type="button" className="app-btn app-btn-small" onClick={() => { setTermPick(a.name); setTab("term"); }}>{L("打开", "Open")}</button>
         <button type="button" className="app-btn app-btn-small pc-settings" onClick={() => onSettings(r)} title={L("谁能用、项目、移除", "Who can use it, projects, remove")}><Settings2 />{L("设置", "Settings")}</button>
       </div>
     );
@@ -157,7 +160,8 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
     const { agents, terminals } = split(hub.id, m);
     const slots = onIt(hub.id,m).map((r) => currentSlots(r.st.agent)).filter((s) => !!s).sort((a,b) => Date.parse(b.at)-Date.parse(a.at))[0];
     const tabs: { key: PcTab; label: string; n?: number }[] = [
-      { key: "work", label: L("Agent 和终端", "Agents and terminals"), n: agents.length + terminals.length },
+      { key: "work", label: "Agent", n: agents.length },
+      { key: "term", label: L("终端", "Terminal"), n: terminals.length > 1 ? terminals.length : undefined },
       ...(m.machine_health ? [{ key: "health" as const, label: L("机器健康", "Health"), n: healthState(m) === "alert" ? (m.machine_health.processes || []).filter((p) => p.suspicious).length : undefined }] : []),
       { key: "access", label: L("权限", "Access") },
       { key: "ais", label: L("AI 和工具", "AIs and tools") },
@@ -185,8 +189,6 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
             </p>
           </div>
           <div className="ph-actions wf-actions">
-            <button type="button" className="app-btn" onClick={() => onAddTerminal(m)} disabled={!m.can_spawn}
-              title={m.can_spawn ? undefined : L("这台电脑还没允许开终端：见「权限」", "This computer does not allow terminals yet: see Access")}><SquareTerminal />{L("开终端", "Terminal")}</button>
             <button type="button" className="app-btn app-btn-primary" onClick={() => onAddAgentOn(m)}><Plus />{L("加 agent", "Add an agent")}</button>
             <button type="button" className="app-btn wf-more" aria-label={L("更多", "More")} title={L("更多", "More")} data-testid="computer-more"
               onClick={(e) => more.openUnder(e.currentTarget, [
@@ -220,16 +222,21 @@ export function ComputersPage({ rows, projects, onOpen, onProfile, onConnect, on
               <button type="button" className="app-btn app-btn-small" onClick={() => onAddAgentOn(m)}><Plus />{L("加 agent", "Add an agent")}</button>
             </div>
           )}
-          <SectionHead title={L("终端", "Terminals")} count={terminals.length} />
-          {terminals.length ? <div className="pc-list">{terminals.map(terminalRow)}</div> : (
-            <div className="pcd-empty">
-              <span>{L("还没有终端：在它的一个文件夹里开一个，agent 就能在里面跑命令，你也能看着。", "No terminals yet: open one in a folder of it, for agents to run commands in while you watch.")}</span>
-              <button type="button" className="app-btn app-btn-small" onClick={() => onAddTerminal(m)} disabled={!m.can_spawn}><SquareTerminal />{L("开终端", "Terminal")}</button>
-            </div>
-          )}
         </>)}
+        {tab === "term" && (
+          <ComputerTerminal hub={hub} terminals={terminals} pick={termPick} onPick={setTermPick} rows={rows} projects={projects} now={now} me={meOn(hub.id)}
+            canOpen={!!m.can_spawn} onAdd={() => onAddTerminal(m)} onSettings={onSettings} onRefresh={onChanged} onAccess={() => setTab("access")} />
+        )}
         {tab === "health" && <MachineHealthPanel hubId={hub.id} machine={m} onChanged={onChanged} />}
-        {tab === "access" && <ComputerAccess hubId={hub.id} hub={hub} machine={m} onChanged={onChanged} />}
+        {tab === "access" && (<>
+          <section className="app-setting-card app-setting-lines pcd-who" data-testid="pc-who">
+            <Line title={L("谁能在这台电脑上跑命令", "Who can run commands on it")}
+              note={L("开放给 agent 的终端都在这里。用的人能以你的账号身份做你在这台电脑上能做的一切，不只在起始文件夹里。", "Its terminals open to agents are here. Whoever uses one can do anything your account can on this computer, not only in its starting folder.")}
+              below={terminals.length ? <div className="pc-list pcd-who-list">{terminals.map(terminalRow)}</div>
+                : <p className="app-small-note pcd-line-note">{L("还没开终端：没有 agent 能在这里跑命令。", "No terminal yet: no agent can run commands here.")}</p>} />
+          </section>
+          <ComputerAccess hubId={hub.id} hub={hub} machine={m} onChanged={onChanged} />
+        </>)}
         {tab === "ais" && <ComputerAIs hubId={hub.id} machine={m} />}
         {tab === "check" && <ComputerCheck hubId={hub.id} machine={m} />}
 
@@ -343,6 +350,108 @@ function RenameComputer({ hubId, machine, taken, onDone }: { hubId: string; mach
       {clash && <span className="app-field-hint is-bad">{L("已经有一台电脑叫这个名字了。", "Another computer already has this name.")}</span>}
       <ErrorText error={error} />
     </form>
+  );
+}
+
+/** Who may run commands through a terminal: anyone, the agents ticked,
+ *  the agents of the projects it is in, or only you. */
+function whoCanUse(r: AgentRow, projects: Projects): string {
+  const a = r.st.agent;
+  if (a.allow_from.includes("*")) return L("任何 agent 都能用", "Any agent can use it");
+  const named = a.allow_from.filter((n) => n !== "*" && !isNobody(n));
+  const ps = projectsOf(r, projects).map((p) => p.title || p.name);
+  const parts = [
+    ...(named.length ? [L(E`${named.length} 个 agent`, E`${named.length} agents`)] : []),
+    ...(ps.length ? [L(E`「${ps.join("」「")}」里的 agent`, E`agents in ${ps.join(", ")}`)] : []),
+  ];
+  return parts.length ? L(E`${parts.join("、")} 能用`, E`${parts.join(" and ")} can use it`) : L("只有你能用", "Only you can use it");
+}
+
+/** Your chat with a node: the name you have talked to it as (this
+ *  device's or another of yours), else your own name here. */
+function useChatPeer(hubId: string, agent: string, me: string | undefined) {
+  const [peer, setPeer] = useState<{ peer?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setPeer(null);
+    appApi.recent(hubId, { group: "pair", side: "me" }).then((r) => {
+      const it = r.items.find((x) => x.kind === "pair" && ((x.node === agent && (x.other || "").startsWith("@console:")) || (x.other === agent && (x.node || "").startsWith("@console:"))));
+      if (live) setPeer({ peer: it ? (it.node === agent ? it.other : it.node) || me : me });
+    }, () => { if (live) setPeer({ peer: me }); });
+    return () => { live = false; };
+  }, [hubId, agent, me]);
+  return peer;
+}
+
+/** 终端: your own command line on this computer, as a view of it (not a
+ *  thing of its own). One per starting folder, picked above it; who else
+ *  may use it, a click from there. None yet: open one (only you can use it
+ *  until you open it to agents). */
+function ComputerTerminal({ hub, terminals, pick, onPick, rows, projects, now, me, canOpen, onAdd, onSettings, onRefresh, onAccess }: {
+  hub: AgentRow["hub"];
+  terminals: AgentRow[];
+  pick: string;
+  onPick: (name: string) => void;
+  rows: AgentRow[];
+  projects: Projects;
+  now: number;
+  me: string | undefined;
+  canOpen: boolean;
+  onAdd: () => void;
+  onSettings: (r: AgentRow) => void;
+  onRefresh: () => void;
+  onAccess: () => void;
+}) {
+  const r = terminals.find((t) => t.st.agent.name === pick) || terminals[0];
+  const peer = useChatPeer(hub.id, r?.st.agent.name || "", me);
+  // As tall as the window leaves below it (the page scrolls only when the
+  // window is too short for that).
+  const box = useRef<HTMLDivElement>(null);
+  const [tall, setTall] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      const scroller = el.closest(".app-scroll");
+      const bottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
+      const top = el.getBoundingClientRect().top + (scroller ? scroller.scrollTop : 0);
+      setTall(Math.max(360, Math.floor(bottom - top - 20)));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [r?.st.agent.name]);
+  if (!r) return (
+    <div className="pcd-empty" data-testid="pc-term-empty">
+      <span>{canOpen
+        ? L("还没在这台电脑上开终端。开一个，你就能在这里跑命令；默认只有你能用，要给 agent 用，再到「权限」里开放。", "No terminal on it yet. Open one to run commands here; only you can use it until you open it to agents under Access.")
+        : L("这台电脑还没允许在这里跑命令：先在「权限」里允许。", "This computer does not allow commands yet: allow it under Access first.")}</span>
+      {canOpen ? <button type="button" className="app-btn app-btn-small" onClick={onAdd}><SquareTerminal />{L("开终端", "Open a terminal")}</button>
+        : <button type="button" className="app-btn app-btn-small" onClick={onAccess}>{L("去权限", "Go to Access")}</button>}
+    </div>
+  );
+  const a = r.st.agent;
+  return (
+    <div className="pcd-term-wrap">
+      <div className="pcd-term-bar">
+        {terminals.length > 1 ? (
+          <div className="seg seg-sm" role="tablist" aria-label={L("从哪个文件夹开始", "Starting folder")} data-testid="pc-term-folders">
+            {terminals.map((t) => (
+              <button key={t.st.agent.name} type="button" role="tab" aria-selected={t === r} className={cn("seg-btn mono", t === r && "active")} onClick={() => onPick(t.st.agent.name)}
+                title={t.st.agent.binding.workdir || undefined}>{t.st.agent.binding.workdir ? shortDir(t.st.agent.binding.workdir) : nodeName(t.st.agent, t.hub)}</button>
+            ))}
+          </div>
+        ) : <span className="pcd-term-dir mono" title={a.binding.workdir || undefined}>{a.binding.workdir ? shortDir(a.binding.workdir) : nodeName(a, r.hub)}</span>}
+        <span className="pcd-term-who">{whoCanUse(r, projects)}</span>
+        <button type="button" className="app-btn app-btn-small" onClick={() => onSettings(r)} data-testid="pc-term-who"><Settings2 />{L("谁能用", "Who can use it")}</button>
+        {canOpen && <button type="button" className="app-btn app-btn-small app-btn-plain" onClick={onAdd} title={L("从另一个文件夹开一个终端", "Open one in another folder")} aria-label={L("从另一个文件夹开一个终端", "Open one in another folder")}><Plus /></button>}
+      </div>
+      <div ref={box} className="pcd-term" data-testid="pc-terminal" style={tall ? { height: tall } : undefined}>
+        {peer ? <ConversationDetail key={`${hub.id}/${a.name}/${peer.peer || ""}`} target={{ hubId: hub.id, hubName: hub.name || "", threadId: "", agent: a.name, peer: peer.peer }} rows={rows} now={now}
+          bare showBack={false} onBack={() => undefined} onNewConversation={() => undefined} onRefresh={onRefresh} />
+          : <div className="pcd-term-wait"><span className="app-spinner" /></div>}
+      </div>
+    </div>
   );
 }
 

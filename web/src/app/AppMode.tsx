@@ -1712,8 +1712,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
 
         {page === "computers" && (
           <div className="app-scroll">
-            <ComputersPage key={again} rows={rows} projects={hubProjects}
-              onOpen={chatWithMember}
+            <ComputersPage key={again} rows={rows} projects={hubProjects} now={now} meOn={meOn}
               onProfile={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
               onConnect={() => { if (hub) { setAddAgentStart("connect"); setAddAgent({ hubId: hub.id, loose: true }); } }}
               onAddAgentOn={(m) => { if (hub) { setAddAgentStart(`m:${m.id}`); setAddAgent({ hubId: hub.id, loose: true }); } }}

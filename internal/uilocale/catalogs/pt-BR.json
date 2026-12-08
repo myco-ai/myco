@@ -3993,5 +3993,19 @@
   "Hide contents": "Ocultar sumário",
   "Contents": "Sumário",
   "The {0} ticked can run commands as you on this computer, not only in this folder.": "Os {0} marcados podem executar comandos como você neste computador, não só nesta pasta.",
-  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "Executá-lo é o consentimento desse computador: os agents podem executar comandos como você nele (começando nessa pasta)."
+  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "Executá-lo é o consentimento desse computador: os agents podem executar comandos como você nele (começando nessa pasta).",
+  "Any agent can use it": "Qualquer agent pode usar",
+  "Go to Access": "Ir para Acesso",
+  "Its terminals open to agents are here. Whoever uses one can do anything your account can on this computer, not only in its starting folder.": "Aqui estão os terminais abertos a agents. Quem usar um pode fazer tudo o que sua conta pode neste computador, não só na pasta inicial.",
+  "No terminal on it yet. Open one to run commands here; only you can use it until you open it to agents under Access.": "Ainda não há terminal. Abra um para executar comandos aqui; só você pode usar até abri-lo para agents em Acesso.",
+  "No terminal yet: no agent can run commands here.": "Ainda não há terminal: nenhum agent pode executar comandos aqui.",
+  "Only you can use it": "Só você pode usar",
+  "Open a terminal": "Abrir um terminal",
+  "Open one in another folder": "Abrir outro em outra pasta",
+  "Starting folder": "Pasta inicial",
+  "This computer does not allow commands yet: allow it under Access first.": "Este computador ainda não permite comandos: permita primeiro em Acesso.",
+  "Who can run commands on it": "Quem pode executar comandos nele",
+  "Who can use it": "Quem pode usar",
+  "agents in {0}": "os agents de {0}",
+  "{0} can use it": "{0} podem usar"
 }

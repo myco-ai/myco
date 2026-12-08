@@ -9774,6 +9774,19 @@ body.is-resizing {
 .pcd-agent { width: 100%; border: 0; background: none; font: inherit; text-align: left; color: var(--fg); cursor: default; }
 .pcd-agent .pc-row-main { pointer-events: none; }
 .pcd-go { flex: none; width: 15px; height: 15px; color: var(--faint); }
+/* 终端, a view of the computer (Computers.tsx ComputerTerminal): a line
+   with its starting folder (a choice when it has several), who else may
+   use it and a click to change that; then your command line on it, the
+   chat's own terminal, as tall as the window allows. */
+.pcd-term-wrap { display: flex; flex-direction: column; gap: 10px; }
+.pcd-term-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pcd-term-dir { flex: none; font-size: 12.5px; color: var(--fg-2); }
+.pcd-term-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+.pcd-term-bar .seg { flex: none; max-width: 60%; overflow-x: auto; }
+.pcd-term-bar .app-btn svg { width: 14px; height: 14px; }
+.pcd-term { display: flex; flex-direction: column; height: 480px; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 0.5px var(--line); background: var(--bg); }
+.pcd-term-wait { flex: 1; display: grid; place-items: center; }
+.pcd-who-list { margin-top: 10px; }
 .pcd-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 14px;
   box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; line-height: 1.6; color: var(--muted); }
 .pcd .pc-details { margin: 0; padding: 14px 16px; border: 0; border-radius: 14px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); }

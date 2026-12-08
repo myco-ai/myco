@@ -3993,5 +3993,19 @@
   "Hide contents": "Ocultar índice",
   "Contents": "Índice",
   "The {0} ticked can run commands as you on this computer, not only in this folder.": "Los {0} marcados pueden ejecutar comandos como tú en esta computadora, no solo en esta carpeta.",
-  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "Ejecutarlo es el consentimiento de esa computadora: los agents pueden ejecutar comandos como tú en ella (empezando en esa carpeta)."
+  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "Ejecutarlo es el consentimiento de esa computadora: los agents pueden ejecutar comandos como tú en ella (empezando en esa carpeta).",
+  "Any agent can use it": "Cualquier agent puede usarlo",
+  "Go to Access": "Ir a Acceso",
+  "Its terminals open to agents are here. Whoever uses one can do anything your account can on this computer, not only in its starting folder.": "Aquí están sus terminales abiertas a agents. Quien use una puede hacer todo lo que tu cuenta puede en esta computadora, no solo en su carpeta de inicio.",
+  "No terminal on it yet. Open one to run commands here; only you can use it until you open it to agents under Access.": "Aún no tiene terminal. Abre una para ejecutar comandos aquí; solo tú puedes usarla hasta que la abras a agents en Acceso.",
+  "No terminal yet: no agent can run commands here.": "Aún no hay terminal: ningún agent puede ejecutar comandos aquí.",
+  "Only you can use it": "Solo tú puedes usarla",
+  "Open a terminal": "Abrir una terminal",
+  "Open one in another folder": "Abrir otra en otra carpeta",
+  "Starting folder": "Carpeta de inicio",
+  "This computer does not allow commands yet: allow it under Access first.": "Esta computadora aún no permite comandos: permítelos primero en Acceso.",
+  "Who can run commands on it": "Quién puede ejecutar comandos en ella",
+  "Who can use it": "Quién puede usarla",
+  "agents in {0}": "los agents de {0}",
+  "{0} can use it": "{0} pueden usarla"
 }

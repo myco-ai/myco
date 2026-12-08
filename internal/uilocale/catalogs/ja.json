@@ -3993,5 +3993,19 @@
   "Hide contents": "目次を隠す",
   "Contents": "目次",
   "The {0} ticked can run commands as you on this computer, not only in this folder.": "チェックした {0} 個の agent は、あなたとしてこのコンピューターでコマンドを実行できます。このフォルダの中だけではありません。",
-  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "実行すること自体がそのコンピューターの同意です。agent はあなたとしてそのコンピューターでコマンドを実行できます（そのフォルダから始まります）。"
+  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "実行すること自体がそのコンピューターの同意です。agent はあなたとしてそのコンピューターでコマンドを実行できます（そのフォルダから始まります）。",
+  "Any agent can use it": "どの agent でも使えます",
+  "Go to Access": "権限へ",
+  "Its terminals open to agents are here. Whoever uses one can do anything your account can on this computer, not only in its starting folder.": "agent に開いたターミナルはここにあります。使う側は、開始フォルダの中だけでなく、このコンピューターであなたのアカウントにできることを何でもできます。",
+  "No terminal on it yet. Open one to run commands here; only you can use it until you open it to agents under Access.": "まだターミナルがありません。開くとここでコマンドを実行できます。権限で agent に開くまでは、あなただけが使えます。",
+  "No terminal yet: no agent can run commands here.": "まだターミナルがありません。ここでコマンドを実行できる agent はいません。",
+  "Only you can use it": "あなただけが使えます",
+  "Open a terminal": "ターミナルを開く",
+  "Open one in another folder": "別のフォルダで開く",
+  "Starting folder": "開始フォルダ",
+  "This computer does not allow commands yet: allow it under Access first.": "このコンピューターはまだコマンドを許可していません。先に権限で許可してください。",
+  "Who can run commands on it": "このコンピューターでコマンドを実行できる人",
+  "Who can use it": "使える人",
+  "agents in {0}": "{0} の agent",
+  "{0} can use it": "{0}が使えます"
 }

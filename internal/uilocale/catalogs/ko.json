@@ -3993,5 +3993,19 @@
   "Hide contents": "목차 숨기기",
   "Contents": "목차",
   "The {0} ticked can run commands as you on this computer, not only in this folder.": "체크한 {0}개 agent는 이 폴더 안만이 아니라 이 컴퓨터에서 당신으로서 명령을 실행할 수 있습니다.",
-  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "실행하는 것 자체가 그 컴퓨터의 동의입니다. agent는 그 컴퓨터에서 당신으로서 명령을 실행할 수 있습니다(그 폴더에서 시작)."
+  "Running it is that computer's consent: agents can run commands as you on that computer (starting in that folder).": "실행하는 것 자체가 그 컴퓨터의 동의입니다. agent는 그 컴퓨터에서 당신으로서 명령을 실행할 수 있습니다(그 폴더에서 시작).",
+  "Any agent can use it": "어떤 agent든 쓸 수 있습니다",
+  "Go to Access": "권한으로",
+  "Its terminals open to agents are here. Whoever uses one can do anything your account can on this computer, not only in its starting folder.": "agent에게 연 터미널은 여기 있습니다. 쓰는 쪽은 시작 폴더 안만이 아니라 이 컴퓨터에서 당신 계정이 할 수 있는 모든 일을 할 수 있습니다.",
+  "No terminal on it yet. Open one to run commands here; only you can use it until you open it to agents under Access.": "아직 터미널이 없습니다. 열면 여기서 명령을 실행할 수 있습니다. 권한에서 agent에게 열기 전까지는 당신만 쓸 수 있습니다.",
+  "No terminal yet: no agent can run commands here.": "아직 터미널이 없습니다. 여기서 명령을 실행할 수 있는 agent가 없습니다.",
+  "Only you can use it": "당신만 쓸 수 있습니다",
+  "Open a terminal": "터미널 열기",
+  "Open one in another folder": "다른 폴더에서 열기",
+  "Starting folder": "시작 폴더",
+  "This computer does not allow commands yet: allow it under Access first.": "이 컴퓨터는 아직 명령을 허용하지 않습니다. 먼저 권한에서 허용하세요.",
+  "Who can run commands on it": "이 컴퓨터에서 명령을 실행할 수 있는 사람",
+  "Who can use it": "쓸 수 있는 사람",
+  "agents in {0}": "{0}의 agent",
+  "{0} can use it": "{0}이(가) 쓸 수 있습니다"
 }
