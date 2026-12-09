@@ -589,7 +589,7 @@ A route not listed treats it as the ordinary agent it also is. Nothing widens wh
 | Endpoint | Auth | Notes |
 |---|---|---|
 | `GET /v1/console/superagent` | console | `{agent?, pending}`: the caller's superagent and how many of its requests wait |
-| `PUT /v1/console/superagent` | console (the person themselves) | `{agent}`: one of the caller's own agents (kind agent); replaces any before (whose pending requests are withdrawn). `?dry_run=true` |
+| `PUT /v1/console/superagent` | console (the person themselves) | `{agent}`: one of the caller's own agents (kind agent); replaces any before (whose pending requests are withdrawn). A superagent joins no project: an agent still in a project (archived ones too) is refused with `409 invalid_state`, naming those projects (the first 5, then how many more); remove it from them first, or pick another agent. The same holds for the agent that joins through a superagent link. `?dry_run=true` |
 | `DELETE /v1/console/superagent` | console (the person themselves) | `204`: an ordinary agent again |
 | `GET /v1/console/approvals?status=pending` | console | `{approvals: [{id, agent, what, reason, method, path, body?, status, result?, result_body?, decided_by?, created_at, expires_at, decided_at?}]}`; `status` pending done denied expired withdrew |
 | `POST /v1/console/approvals/{id}/approve` | console (its owner, not the superagent) | carries it out once → the approval with `result` (the HTTP status) and the start of `result_body` |

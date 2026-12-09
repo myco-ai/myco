@@ -4081,5 +4081,8 @@
   "Installed; checking it is there…": "インストールしました。使えるか確認しています…",
   "Installing": "インストール中",
   "That computer's myco is too old to install from here: upgrade it, or run this command on it.": "そのコンピューターの myco が古いため、ここからはインストールできません。アップグレードするか、そのコンピューターでこのコマンドを実行してください。",
-  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "ワークスペースが古いため、ここからはインストールできません。アップグレードするか、そのコンピューターでこのコマンドを実行してください。"
+  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "ワークスペースが古いため、ここからはインストールできません。アップグレードするか、そのコンピューターでこのコマンドを実行してください。",
+  "A superagent joins no project. For an agent that is in a project, remove it from the project first, or pick another.": "superagent はどのプロジェクトにも参加しません。プロジェクトに入っている agent は、先にプロジェクトから外すか、別の agent を選んでください。",
+  "Projects: {0}": "プロジェクト: {0}",
+  "in projects: {0}": "プロジェクト数: {0}"
 }

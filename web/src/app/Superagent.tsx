@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { FileDown, Monitor, ShieldQuestion } from "lucide-react";
-import type { ActionGrant, BrowserActionPermission, Agent, Approval, SuperagentState } from "@/api";
+import type { ActionGrant, BrowserActionPermission, Agent, Approval, Project, SuperagentState } from "@/api";
 import { appApi, type JoinLink } from "@/appapi";
 import { CopyButton } from "@/app/copy";
 import { joinSentence } from "@/app/AddToProject";
 import type { AgentRow } from "@/app/types";
 import { ErrorText, Modal } from "@/app/dialogs";
+import { projectsOf } from "@/app/Members";
 import { agentKind, machinesOfHub, nodeName } from "@/app/nodes";
 import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -64,12 +65,14 @@ export function useSuperagent(hubId?: string): Entry | undefined {
 
 /** Names the superagent: a new Shroom on one of your computers, or one of
  *  your agents. Also changes or removes it. */
-export function SuperagentSetup({ open, onOpenChange, hubId, rows, current, onReady }: {
+export function SuperagentSetup({ open, onOpenChange, hubId, rows, projects = [], current, onReady }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   hubId: string;
   /** the workspace's rows (its agents) */
   rows: AgentRow[];
+  /** the workspace's projects: an agent in one cannot be the superagent */
+  projects?: { hubId: string; p: Project }[];
   /** the superagent now, if any */
   current?: Agent;
   /** it is set: open its chat */
@@ -227,13 +230,23 @@ export function SuperagentSetup({ open, onOpenChange, hubId, rows, current, onRe
             <div className="app-field">
               <span className="app-field-label">{L("让哪个 agent 当 superagent", "Which agent")}</span>
               <div className="ws-computers">
-                {mine.map((r) => (
-                  <button key={r.st.agent.name} type="button" className={cn("ws-computer", pick === r.st.agent.name && "active")} onClick={() => setPick(r.st.agent.name)} disabled={busy}>
-                    <span className="ws-computer-name">{nodeName(r.st.agent, r.hub)}</span>
-                    {r.st.agent.name === current?.name && <span className="ws-computer-sub">{L("现在是它", "Current")}</span>}
-                  </button>
-                ))}
+                {mine.map((r) => {
+                  // A superagent joins no project: one still in a project
+                  // cannot be picked (the hub refuses it too).
+                  const inProjects = r.st.agent.name === current?.name ? [] : projectsOf(r, projects).map((p) => p.title || p.name);
+                  return (
+                    <button key={r.st.agent.name} type="button" className={cn("ws-computer", pick === r.st.agent.name && "active", inProjects.length > 0 && "is-away")} onClick={() => setPick(r.st.agent.name)} disabled={busy || inProjects.length > 0}
+                      title={inProjects.length ? L(E`所在项目：${inProjects.join("、")}`, E`Projects: ${inProjects.join(", ")}`) : undefined}>
+                      <span className="ws-computer-name">{nodeName(r.st.agent, r.hub)}</span>
+                      {r.st.agent.name === current?.name && <span className="ws-computer-sub">{L("现在是它", "Current")}</span>}
+                      {inProjects.length > 0 && <span className="ws-computer-sub">{L(E`在 ${inProjects.length} 个项目里`, E`in projects: ${inProjects.length}`)}</span>}
+                    </button>
+                  );
+                })}
               </div>
+              {mine.some((r) => r.st.agent.name !== current?.name && projectsOf(r, projects).length > 0) && (
+                <span className="app-small-note">{L("superagent 不加入任何项目。已在项目里的 agent，先把它移出项目，或者换一个。", "A superagent joins no project. For an agent that is in a project, remove it from the project first, or pick another.")}</span>
+              )}
             </div>
           )
         )}

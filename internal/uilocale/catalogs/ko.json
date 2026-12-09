@@ -4081,5 +4081,8 @@
   "Installed; checking it is there…": "설치했습니다. 쓸 수 있는지 확인하는 중…",
   "Installing": "설치 중",
   "That computer's myco is too old to install from here: upgrade it, or run this command on it.": "그 컴퓨터의 myco가 오래되어 여기서 설치할 수 없습니다: 업그레이드하거나 그 컴퓨터에서 이 명령을 실행하세요.",
-  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "워크스페이스가 오래되어 여기서 설치할 수 없습니다: 업그레이드하거나 그 컴퓨터에서 이 명령을 실행하세요."
+  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "워크스페이스가 오래되어 여기서 설치할 수 없습니다: 업그레이드하거나 그 컴퓨터에서 이 명령을 실행하세요.",
+  "A superagent joins no project. For an agent that is in a project, remove it from the project first, or pick another.": "superagent는 어떤 프로젝트에도 참여하지 않습니다. 프로젝트에 속한 agent는 먼저 프로젝트에서 제거하거나 다른 agent를 고르세요.",
+  "Projects: {0}": "프로젝트: {0}",
+  "in projects: {0}": "프로젝트 수: {0}"
 }

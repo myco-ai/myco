@@ -300,6 +300,7 @@ func Build(o Options) (*Hub, error) {
 		m, err := superagents.OwnerOf(ctx, n)
 		return err == nil && m != nil
 	})
+	superagents.SetProjects(projectSvc.NamesOf)
 	srv.SetProjects(projectSvc)
 	srv.SetMCP(app.NewMCPService(sqlite.NewMCPRepo(db), projectSvc))
 	taskMonitor := app.NewTaskMonitorService(sqlite.NewTaskMonitorRepo(db), projectSvc, messages, bus, ids, clock, agents.OnlineWindow())
