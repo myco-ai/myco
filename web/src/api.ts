@@ -327,7 +327,14 @@ export interface Machine {
    *  confirmed it yet (myco machine owner confirm, run there): until then
    *  owner cannot allow more folders on it or change its limits */
   owner_unconfirmed?: boolean;
+  /** How its runner runs in the background, as the computer said when it
+   *  joined (hubs after v0.24.27; absent when it never said). manager:
+   *  launchd, systemd, systemd-system, windows-logon, detached (started
+   *  without a service: stops at reboot) or none; error: why the service
+   *  could not be installed. */
+  service?: MachineService;
 }
+export interface MachineService { manager?: string; error?: string }
 export interface MachineRemoveResult { machine: Machine; removed: string[]; dry_run: boolean }
 /** Automations (hubs from v0.19.22): a task sent, as its owner, to one
  *  agent on a schedule or when its webhook is called. */
