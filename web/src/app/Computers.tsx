@@ -204,9 +204,9 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
     // (icon and tint: how each looks as an app on the desktop view)
     const tabs: DesktopApp<PcTab>[] = [
       { key: "work", label: "Agent", n: agents.length, icon: Bot, tint: "#3a9a78" },
-      { key: "term", label: L("终端", "Terminal"), n: terminals.length > 1 ? terminals.length : undefined, icon: SquareTerminal, tint: "#3b3b45" },
+      { key: "term", label: L("终端", "Terminal"), n: terminals.length > 1 ? terminals.length : undefined, icon: SquareTerminal, tint: "#3b3b45", bare: true },
       // Its files: only its owner may look (the hub and the computer check too).
-      ...(ownsMachine(hub, m, isHere(m)) ? [{ key: "files" as const, label: L("文件", "Files"), icon: Folder, tint: "#3c7fd8" }] : []),
+      ...(ownsMachine(hub, m, isHere(m)) ? [{ key: "files" as const, label: L("文件", "Files"), icon: Folder, tint: "#3c7fd8", bare: true }] : []),
       ...(m.machine_health ? [{ key: "health" as const, label: L("机器健康", "Health"), n: healthState(m) === "alert" ? (m.machine_health.processes || []).filter((p) => p.suspicious).length : undefined, icon: Activity, tint: "#d64e6a" }] : []),
       { key: "access", label: L("权限", "Access"), icon: ShieldCheck, tint: "#6a5ad0" },
       { key: "ais", label: L("AI 和工具", "AIs and tools"), icon: Sparkles, tint: "#d48a1f" },

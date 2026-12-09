@@ -11082,6 +11082,40 @@ async function runMatrix(browser, size, scheme) {
       // The health line in the header opens its window again.
       await clickVisible(page, detail.locator(".pcd-sub [data-testid=machine-health-chip]"));
       await health.waitFor();
+      // The dock hides itself and comes back at the bottom edge.
+      await page.mouse.move(10, 10);
+      await desk.getByTestId("pc-desktop-dock").and(page.locator(":not(.is-shown)")).waitFor({ timeout: 5_000 });
+      await desk.evaluate((el) => el.scrollIntoView({ block: "end" }));
+      const deskBox = await desk.boundingBox();
+      await page.mouse.move(deskBox.x + deskBox.width / 2, deskBox.y + deskBox.height - 2);
+      await desk.locator("[data-testid=pc-desktop-dock].is-shown").waitFor({ timeout: 5_000 });
+      // Files is an app of its own: edge to edge, its toolbar under the title.
+      await clickVisible(page, desk.getByTestId("pc-dock-files"));
+      const files = desk.getByTestId("pc-window-files");
+      await files.getByTestId("pc-files").waitFor();
+      await files.locator(".pcf-tile, .pcf-row").first().waitFor({ timeout: 10_000 });
+      const fb = await files.getByTestId("pc-files").boundingBox(), wb = await files.boundingBox();
+      if (Math.abs(fb.x - wb.x) > 1 || Math.abs(fb.x + fb.width - wb.x - wb.width) > 1) throw new Error("Files must fill its window edge to edge");
+      await page.mouse.move(10, 10);
+      await desk.locator("[data-testid=pc-desktop-dock]:not(.is-shown)").waitFor({ timeout: 5_000 });
+      await settle(page, 400);
+      await shot(page, size, scheme, "computer-desktop-files");
+      // So is the terminal: its folder line is the title bar.
+      await desk.getByTestId("pc-app-term").dblclick();
+      await desk.getByTestId("pc-window-term").getByTestId("pc-terminal").waitFor();
+      await settle(page, 500);
+      await shot(page, size, scheme, "computer-desktop-term");
+      // Full screen: the whole window; Esc leaves it.
+      await clickVisible(page, desk.getByTestId("pc-desktop-full"));
+      await desk.and(page.locator(".is-full")).waitFor();
+      const vp = page.viewportSize(), full = await desk.boundingBox();
+      if (full.width < vp.width - 2 || full.height < vp.height - 2) throw new Error(`Full screen must cover the window: ${JSON.stringify(full)}`);
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-desktop-full");
+      // (Esc stays with a terminal or a field that has the focus)
+      await page.evaluate(() => (document.activeElement)?.blur?.());
+      await page.keyboard.press("Escape");
+      await desk.and(page.locator(":not(.is-full)")).waitFor();
       // A new wallpaper.
       const wp = await desk.getAttribute("class");
       await clickVisible(page, desk.getByTestId("pc-desktop-wallpaper"));

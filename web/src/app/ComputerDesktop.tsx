@@ -1,10 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Minus, Palette, Square, X, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Maximize2, Minimize2, Minus, Palette, Square, X, type LucideIcon } from "lucide-react";
+import { appApi } from "@/appapi";
 import { cn } from "@/lib/utils";
 import { L } from "@/lib/i18n";
 
 /** One "app" on the desktop: what used to be a tab of the computer's page. */
-export type DesktopApp<K extends string> = { key: K; label: string; n?: number; icon: LucideIcon; tint: string };
+export type DesktopApp<K extends string> = { key: K; label: string; n?: number; icon: LucideIcon; tint: string;
+  /** its panel is a whole app of its own (files, a terminal): edge to edge
+   *  in the window, its toolbar one with the title bar */
+  bare?: boolean };
 
 type Win<K> = { key: K; x: number; y: number; w: number; h: number; max: boolean; min: boolean };
 
@@ -22,6 +26,11 @@ function savedWallpaper(): Wallpaper {
 }
 
 const NARROW = 640; // under this, windows always fill the desktop
+// What in a title bar (or an app's own toolbar standing in for one) is a
+// control, not a place to grab the window by.
+const INTERACTIVE = "button, input, select, textarea, a, label, [role=tab], [role=button], [contenteditable=true]";
+// An app's own toolbar that stands in for the title bar (bare apps).
+const APP_BAR = ".pcf-bar, .pcd-term-bar";
 
 /** A computer's page as a small desktop of its own (app-ui.md 6.x, 电脑 ›
  *  桌面视图): wallpaper, its apps as icons, each opening in a window that
@@ -43,6 +52,47 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
   const [wins, setWins] = useState<Win<K>[]>([]);
   const [picked, setPicked] = useState<K | null>(null);
   const [wallpaper, setWallpaper] = useState<Wallpaper>(savedWallpaper);
+  // The dock (or taskbar) hides itself: it slides up when the pointer
+  // reaches the bottom edge, and shows for a moment at first so it is found.
+  const [dock, setDock] = useState(true);
+  const dockTimer = useRef<ReturnType<typeof setTimeout>>();
+  const showDock = () => { clearTimeout(dockTimer.current); setDock(true); };
+  const hideDock = (ms = 450) => { clearTimeout(dockTimer.current); dockTimer.current = setTimeout(() => setDock(false), ms); };
+  useEffect(() => { hideDock(1800); return () => clearTimeout(dockTimer.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Full screen: the desktop takes the whole screen (the App's own window
+  // full screen, else the browser's); Esc or the button leaves it.
+  const [full, setFull] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!full) return;
+    let winFull = false, gone = false;
+    appApi.info().then((i) => {
+      if (gone) return;
+      if (i?.fullscreen) { winFull = true; void appApi.windowFullscreen(true).catch(() => undefined); }
+      else if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.()?.catch(() => undefined);
+    }).catch(() => { if (!gone && !document.fullscreenElement) void document.documentElement.requestFullscreen?.()?.catch(() => undefined); });
+    // Esc leaves it, unless something inside takes Esc (a terminal, a field, a dialog).
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      if (document.querySelector(".app-modal, .app-menu, .lightbox, [data-radix-popper-content-wrapper]")) return;
+      const at = document.activeElement as HTMLElement | null;
+      if (at?.closest(".pcdk-win-body, input, textarea, [contenteditable=true]")) return;
+      e.preventDefault(); e.stopPropagation(); setFull(false);
+    };
+    let was = !!document.fullscreenElement;
+    const changed = () => { const now = !!document.fullscreenElement; if (was && !now && !winFull) setFull(false); was = now; };
+    window.addEventListener("keydown", key, true);
+    document.addEventListener("fullscreenchange", changed);
+    document.documentElement.classList.add("is-pcdk-full");
+    return () => {
+      gone = true;
+      document.documentElement.classList.remove("is-pcdk-full");
+      window.removeEventListener("keydown", key, true);
+      document.removeEventListener("fullscreenchange", changed);
+      if (winFull) void appApi.windowFullscreen(false).catch(() => undefined);
+      else if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
+    };
+  }, [full]);
   const drag = useRef<{ key: K; mode: "move" | "size"; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; zoom: number } | null>(null);
   useLayoutEffect(() => {
     const el = desk.current; if (!el) return;
@@ -53,7 +103,7 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
   }, []);
   const narrow = size.w < NARROW;
   const top = 0; // the menu bar sits above the desk, not on it
-  const bottom = look === "windows" ? 44 : 72; // taskbar, or the dock and its gap
+  const bottom = 0; // the dock or taskbar hides itself: windows get the whole height
   const areaOf = (w: number, h: number) => ({ w, h: Math.max(200, h - top - bottom) });
   const area = areaOf(size.w, size.h);
   const known = (k: K) => apps.some((a) => a.key === k);
@@ -72,7 +122,7 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
       const w = Math.min(Math.max(520, Math.round(area.w * 0.7)), Math.max(360, room));
       const h = Math.min(Math.max(360, Math.round(area.h * 0.82)), area.h - 16);
       const x = Math.min(icons + Math.max(0, Math.round((room - w) / 2)) + n * 28, area.w - w - 8);
-      const y = top + Math.max(8, Math.round((area.h - h) / 2) - 20 + n * 24);
+      const y = Math.min(top + Math.max(8, Math.round((area.h - h) / 2) - 20 + n * 24), top + area.h - h - 8);
       return [...ws, { key, x, y, w, h, max: false, min: false }];
     });
     setPicked(key);
@@ -91,7 +141,7 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
   };
   const startDrag = (e: ReactPointerEvent, w: Win<K>, mode: "move" | "size") => {
     if (e.button !== 0 || w.max || narrow) return;
-    if (mode === "move" && (e.target as HTMLElement).closest("button")) return;
+    if (mode === "move" && (e.target as HTMLElement).closest(INTERACTIVE)) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     // Pointer moves are in screen pixels; the App's text size zooms the
@@ -125,6 +175,7 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
       {a.n !== undefined && a.n > 0 && <i className="pcdk-badge">{a.n}</i>}
     </span>
   );
+  const fullButton = <button type="button" className="pcdk-bar-btn" onClick={() => setFull((f) => !f)} title={full ? L("退出全屏（Esc）", "Exit full screen (Esc)") : L("全屏", "Full screen")} aria-label={full ? L("退出全屏", "Exit full screen") : L("全屏", "Full screen")} aria-pressed={full} data-testid="pc-desktop-full">{full ? <Minimize2 /> : <Maximize2 />}</button>;
   const wallpaperButton = <button type="button" className="pcdk-bar-btn" onClick={nextWallpaper} title={L("换壁纸", "Change wallpaper")} aria-label={L("换壁纸", "Change wallpaper")} data-testid="pc-desktop-wallpaper"><Palette /></button>;
   const winButtons = (w: Win<K>) => {
     const label = appOf(w.key).label;
@@ -140,7 +191,7 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
     ))}</span>;
   };
   return (
-    <div className={cn("pcdk", `is-${look}`, `wp-${wallpaper}`, narrow && "is-narrow")} data-testid="pc-desktop">
+    <div ref={root} className={cn("pcdk", `is-${look}`, `wp-${wallpaper}`, narrow && "is-narrow", full && "is-full")} data-testid="pc-desktop">
       {look !== "windows" && (
         <div className="pcdk-menubar">
           <b className="pcdk-menubar-name">{name}</b>
@@ -148,6 +199,7 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
           <span className="pcdk-menubar-gap" />
           <span className="pcdk-menubar-status">{status}</span>
           {wallpaperButton}
+          {fullButton}
           <span className="pcdk-clock">{clock}</span>
         </div>
       )}
@@ -169,30 +221,44 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
           const max = w.max || narrow;
           const style: CSSProperties = max ? { left: 0, top, width: size.w, height: area.h, zIndex: 10 + i } : { left: w.x, top: w.y, width: w.w, height: w.h, zIndex: 10 + i };
           return (
-            <section key={w.key} className={cn("pcdk-win", front === w.key && "is-front", max && "is-max", w.min && "is-min")} style={style}
+            <section key={w.key} className={cn("pcdk-win", front === w.key && "is-front", max && "is-max", w.min && "is-min", a.bare && "is-bare")} style={style}
               role="dialog" aria-label={a.label} data-testid={`pc-window-${w.key}`} onPointerDown={() => raise(w.key)}>
-              <header className="pcdk-win-bar" onPointerDown={(e) => startDrag(e, w, "move")} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
-                onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button")) toggleMax(w.key); }}>
-                {look === "mac" && winButtons(w)}
-                <span className="pcdk-win-title">{tile(a, true)}{a.label}</span>
-                {look !== "mac" && winButtons(w)}
-              </header>
-              <div className="pcdk-win-body">{render(w.key)}</div>
+              {a.bare ? (
+                // Its own toolbar is the title bar: the window's buttons sit in
+                // its corner, and it moves the window (as Finder's, Explorer's).
+                <header className="pcdk-win-bar is-overlay" onPointerDown={(e) => startDrag(e, w, "move")} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+                  {winButtons(w)}
+                </header>
+              ) : (
+                <header className="pcdk-win-bar" onPointerDown={(e) => startDrag(e, w, "move")} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
+                  onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest(INTERACTIVE)) toggleMax(w.key); }}>
+                  {look === "mac" && winButtons(w)}
+                  <span className="pcdk-win-title">{tile(a, true)}{a.label}</span>
+                  {look !== "mac" && winButtons(w)}
+                </header>
+              )}
+              <div className="pcdk-win-body"
+                {...(a.bare ? {
+                  onPointerDown: (e: ReactPointerEvent) => { if ((e.target as HTMLElement).closest(APP_BAR)) startDrag(e, w, "move"); },
+                  onPointerMove: moveDrag, onPointerUp: endDrag, onPointerCancel: endDrag,
+                  onDoubleClick: (e: ReactMouseEvent) => { const t = e.target as HTMLElement; if (t.closest(APP_BAR) && !t.closest(INTERACTIVE)) toggleMax(w.key); },
+                } : {})}>{render(w.key)}</div>
               {!max && <span className="pcdk-win-size" onPointerDown={(e) => startDrag(e, w, "size")} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} aria-hidden />}
             </section>
           );
         })}
+        <div className="pcdk-edge" onPointerEnter={showDock} aria-hidden />
         {look === "windows" ? (
-          <div className="pcdk-taskbar">
+          <div className={cn("pcdk-taskbar", dock && "is-shown")} onPointerEnter={showDock} onPointerLeave={() => hideDock()} onFocus={showDock} onBlur={() => hideDock()} data-testid="pc-desktop-dock">
             <span className="pcdk-taskbar-name">{name}</span>
             <span className="pcdk-taskbar-apps">{apps.map((a) => {
               const w = wins.find((x) => x.key === a.key);
               return <button key={a.key} type="button" className={cn("pcdk-dock-app", w && "is-open", w && !w.min && front === a.key && "is-front")} title={a.label} aria-label={a.label} onClick={() => fromDock(a.key)} data-testid={`pc-dock-${a.key}`}>{tile(a, true)}</button>;
             })}</span>
-            <span className="pcdk-taskbar-status">{status}{wallpaperButton}<span className="pcdk-clock">{clock}</span></span>
+            <span className="pcdk-taskbar-status">{status}{wallpaperButton}{fullButton}<span className="pcdk-clock">{clock}</span></span>
           </div>
         ) : (
-          <div className="pcdk-dock">{apps.map((a) => {
+          <div className={cn("pcdk-dock", dock && "is-shown")} onPointerEnter={showDock} onPointerLeave={() => hideDock()} onFocus={showDock} onBlur={() => hideDock()} data-testid="pc-desktop-dock">{apps.map((a) => {
             const w = wins.find((x) => x.key === a.key);
             return <button key={a.key} type="button" className={cn("pcdk-dock-app", w && "is-open", w && !w.min && front === a.key && "is-front")} title={a.label} aria-label={a.label} onClick={() => fromDock(a.key)} data-testid={`pc-dock-${a.key}`}>{tile(a)}</button>;
           })}</div>

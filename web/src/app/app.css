@@ -12073,8 +12073,7 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pcdk-bar-btn svg { width: 14px; height: 14px; }
 
 /* the icons on the desk */
-.pcdk-icons { position: absolute; top: 14px; left: 10px; bottom: 82px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 92px); grid-auto-columns: 84px; gap: 2px 6px; z-index: 1; }
-.is-windows .pcdk-icons { bottom: 54px; }
+.pcdk-icons { position: absolute; top: 14px; left: 10px; bottom: 14px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 92px); grid-auto-columns: 84px; gap: 2px 6px; z-index: 1; }
 .pcdk-icon { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 2px 4px; border: 0; border-radius: 8px; background: none; cursor: default; }
 .pcdk-icon:focus-visible { outline: 2px solid rgba(255, 255, 255, .8); outline-offset: -2px; }
 .pcdk-icon.is-picked { background: rgba(255, 255, 255, .22); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, .4); }
@@ -12126,7 +12125,8 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pcdk-win-size { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; }
 
 /* the dock (mac, linux) and the taskbar (windows) */
-.pcdk-dock { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 100; display: flex; align-items: flex-end; gap: 6px; padding: 6px 8px; border-radius: 18px;
+.pcdk-edge { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; z-index: 99; }
+.pcdk-dock { position: absolute; left: 50%; bottom: 8px; transform: translate(-50%, calc(100% + 14px)); transition: transform .22s cubic-bezier(.2, .8, .2, 1); z-index: 100; display: flex; align-items: flex-end; gap: 6px; padding: 6px 8px; border-radius: 18px;
   background: color-mix(in srgb, var(--card) 45%, transparent); backdrop-filter: saturate(1.6) blur(20px); -webkit-backdrop-filter: saturate(1.6) blur(20px);
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, .35), 0 0 0 0.5px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .18); max-width: calc(100% - 16px); }
 .pcdk-dock-app { position: relative; display: grid; place-items: center; padding: 0 0 6px; border: 0; background: none; cursor: default; transition: transform .14s ease; }
@@ -12134,8 +12134,11 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pcdk-dock .pcdk-tile { width: 42px; height: 42px; border-radius: 11px; }
 .pcdk-dock .pcdk-tile svg { width: 21px; height: 21px; }
 .pcdk-dock-app.is-open::after { content: ""; position: absolute; bottom: 0; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: color-mix(in srgb, var(--fg) 70%, transparent); }
-.pcdk-taskbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 100; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; font-size: 12px; color: var(--fg);
+.pcdk-dock.is-shown { transform: translate(-50%, 0); }
+.pcdk-taskbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 100; transform: translateY(100%); transition: transform .2s ease; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; font-size: 12px; color: var(--fg);
   background: color-mix(in srgb, var(--card) 72%, transparent); backdrop-filter: saturate(1.6) blur(22px); -webkit-backdrop-filter: saturate(1.6) blur(22px); box-shadow: 0 -0.5px 0 var(--line); }
+.pcdk-taskbar.is-shown { transform: none; }
+@media (prefers-reduced-motion: reduce) { .pcdk-dock, .pcdk-taskbar { transition: none; } }
 .pcdk-taskbar-name { flex: 1; min-width: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pcdk-taskbar-apps { display: flex; align-items: center; gap: 2px; }
 .pcdk-taskbar .pcdk-dock-app { width: 40px; height: 36px; padding: 0; border-radius: 6px; }
@@ -12149,3 +12152,29 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pcdk-menubar .pc-online, .pcdk-taskbar .pc-online { margin: 0; }
 .pcdk.is-narrow .pcdk-menubar-app, .pcdk.is-narrow .pcdk-taskbar-name { display: none; }
 .pcdk.is-narrow .pcdk-taskbar-apps { flex: 1; overflow-x: auto; }
+
+/* An app that is a whole app of its own (files, a terminal): edge to edge,
+   its toolbar one with the title bar, no card inside the window. */
+.pcdk-win-bar.is-overlay { position: absolute; top: 0; height: 44px; padding: 0 12px; background: none; box-shadow: none; z-index: 2; }
+.is-mac .pcdk-win-bar.is-overlay { left: 0; }
+.pcdk:not(.is-mac) .pcdk-win-bar.is-overlay { right: 0; padding: 0 8px 0 0; height: 36px; }
+.pcdk-win.is-bare .pcdk-win-bar { box-shadow: none; }
+.is-mac .pcdk-win.is-bare .pcf-bar, .is-mac .pcdk-win.is-bare .pcd-term-bar { padding-left: 82px; }
+.pcdk:not(.is-mac) .pcdk-win.is-bare .pcf-bar, .pcdk:not(.is-mac) .pcdk-win.is-bare .pcd-term-bar { padding-right: 130px; }
+.pcdk-win.is-bare .pcf-bar, .pcdk-win.is-bare .pcd-term-bar { min-height: 44px; cursor: default; }
+.pcdk-win.is-bare .pcdk-win-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; background: var(--card); }
+.pcdk-win.is-bare .pcf, .pcdk-win.is-bare .pcd-term { flex: 1; height: auto !important; min-height: 0; margin: 0; border-radius: 0; box-shadow: none; }
+.pcdk-win.is-bare .pcf-bar { background: var(--card); }
+.pcdk-win.is-bare .pcdk-win-body > .problem, .pcdk-win.is-bare .pcdk-win-body > [data-testid=pc-files-away] { margin: 16px; }
+/* full screen: the desktop takes the whole window (and the screen) */
+.pcdk.is-full { position: fixed; inset: 0; z-index: 900; height: auto; margin: 0; border-radius: 0; box-shadow: none; }
+.pcdk-win.is-bare .pcd-term-wrap { flex: 1; min-height: 0; gap: 0; }
+.pcdk-win.is-bare .pcd-term-bar { padding-top: 6px; padding-bottom: 6px; padding-left: 10px; background: var(--card); box-shadow: 0 0.5px 0 var(--line); }
+.pcdk-win.is-bare .pcd-term { background: var(--bg); }
+.pcdk-win.is-bare .pcdk-win-body > .pcd-empty { margin: 16px; }
+/* (one row, as a native toolbar: the path gives way first) */
+.pcdk-win.is-bare .pcf-bar { flex-wrap: nowrap; padding-top: 7px; padding-bottom: 7px; }
+.pcdk-win.is-bare .pcf-crumbs { flex: 1 1 60px; flex-wrap: nowrap; overflow: hidden; }
+.pcdk-win.is-bare .pcf-find { width: 120px; }
+.pcdk-win.is-bare .pcf-find:focus-within { width: 160px; }
+@container (max-width: 520px) { .pcdk-win.is-bare .pcf-find { display: none; } }

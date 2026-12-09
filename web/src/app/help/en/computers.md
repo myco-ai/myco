@@ -64,10 +64,11 @@ To go back to the list, use ‹ at the top left, or click **Computers** in the s
 
 The two small buttons left of "Add an agent" switch between **List view** (tabs) and **Desktop view**; your choice is remembered. The desktop view draws the computer as a small desktop of its own: a wallpaper, with the tabs below as app icons on it.
 
-- **Open**: double-click an icon, or click it in the dock below (the taskbar on a Windows computer), to open it in a window; a window shows the same as its tab.
-- **Windows**: drag the title bar to move one, its bottom-right corner to resize it, double-click the title bar to maximize it. Several can be open; the one you click comes to the front. Click a minimized one in the dock to bring it back.
+- **Open**: double-click an icon, or click it in the dock below (the taskbar on a Windows computer), to open it in a window; a window shows the same as its tab. The dock and taskbar hide themselves and slide up when the pointer reaches the bottom edge of the desktop.
+- **Windows**: drag the title bar to move one, its bottom-right corner to resize it, double-click the title bar to maximize it. Several can be open; the one you click comes to the front. Click a minimized one in the dock to bring it back. Files and Terminal work like native apps: their own toolbar is the title bar, and dragging it moves the window.
 - **Follows that computer's system**: a Mac has a menu bar on top and a dock, with the window buttons at the top left; Windows has a taskbar at the bottom, with the buttons at the top right; Linux has a top bar and a dock, with the buttons at the top right. The bar shows whether it is online, its CPU load and a clock.
 - **Change the wallpaper**: the palette button in the bar cycles through four.
+- **Full screen**: the full-screen button in the bar makes the desktop fill the whole screen; Esc or the button again leaves it (while a terminal or a field has the focus, Esc stays with it).
 
 ### Agent
 
