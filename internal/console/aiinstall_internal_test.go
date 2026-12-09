@@ -3,9 +3,14 @@ package console
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/myco-ai/myco/internal/api"
+	"github.com/myco-ai/myco/internal/client"
 )
 
 func TestInstallAIRunsOurCommandAndReportsProgress(t *testing.T) {
@@ -73,5 +78,28 @@ func TestTailTextKeepsTheEnd(t *testing.T) {
 	got := tailText([]byte(long + "last"))
 	if len(got) > aiInstallShow || !strings.HasSuffix(got, "line of output\nlast") || strings.HasPrefix(got, "ine") {
 		t.Fatalf("tail %d %q…", len(got), got[:20])
+	}
+}
+
+// A hub older than installs decodes strictly and refuses the AI's name as a
+// field it does not know: the App is told to upgrade the workspace.
+func TestInstallAIOnAnOldHubAsksToUpgradeIt(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_argument","message":"invalid JSON body: json: unknown field \"target\"","retryable":false}`))
+	}))
+	defer hub.Close()
+	c, err := client.New(hub.URL, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/app/hubs/h/machines/m/ais/kiro/install", nil)
+	r.SetPathValue("mid", "m")
+	r.SetPathValue("cli", "kiro")
+	w := httptest.NewRecorder()
+	(&Backend{}).machineAIInstall(w, r, c, api.AIInstallCLI)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"hub_too_old"`) {
+		t.Fatalf("got %d %s, want 409 hub_too_old", w.Code, w.Body.String())
 	}
 }

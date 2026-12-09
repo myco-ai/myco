@@ -220,8 +220,9 @@ func (b *Backend) machineAIInstall(w http.ResponseWriter, r *http.Request, c *cl
 		if e, ok := client.AsError(err); ok && strings.Contains(e.Message, "cannot spawn \""+op+"\"") {
 			tooOld()
 			return
-		} else if ok && strings.Contains(e.Message, machinenode.NoInstallTarget) {
-			// A hub older than installs drops the AI's name.
+		} else if ok && (strings.Contains(e.Message, machinenode.NoInstallTarget) || hubRefusedField(e, "target")) {
+			// A hub older than installs drops the AI's name, or refuses it
+			// as a field it does not know.
 			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "hub_too_old",
 				Message: "the workspace is too old to install AIs on a computer", Suggestion: "upgrade the workspace"})
 			return
@@ -243,4 +244,11 @@ func (b *Backend) machineAIInstall(w http.ResponseWriter, r *http.Request, c *cl
 	default:
 		writeJSON(w, http.StatusOK, res.AIInstall)
 	}
+}
+
+// hubRefusedField reports whether the hub refused a request body because it
+// does not know field: hubs decode strictly, so one older than the field
+// answers 400 "invalid JSON body: json: unknown field".
+func hubRefusedField(e *client.Error, field string) bool {
+	return e.Status == http.StatusBadRequest && strings.Contains(e.Message, "unknown field \""+field+"\"")
 }
