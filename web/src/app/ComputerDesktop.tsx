@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Maximize2, Minimize2, Minus, Palette, Square, X, type LucideIcon } from "lucide-react";
+import { Grip, LayoutGrid, Maximize2, Minimize2, Minus, Palette, Search, Square, X, type LucideIcon } from "lucide-react";
 import { appApi } from "@/appapi";
 import { cn } from "@/lib/utils";
 import { L } from "@/lib/i18n";
@@ -17,17 +17,20 @@ export type DesktopApp<K extends string> = { key: K; label: string; n?: number; 
 
 type Win<K> = { key: K; x: number; y: number; w: number; h: number; max: boolean; min: boolean };
 
-/** The look follows the computer's own system: a menu bar on top and a
- *  dock below (macOS, Linux), or one taskbar at the bottom (Windows); the
- *  window buttons sit where that system puts them. */
+/** The look follows the computer's own system, as close as it can without
+ *  its logos: macOS (a translucent menu bar, icons on the right, a dock that
+ *  magnifies), Windows 11 (a centred taskbar with a Start menu, the clock
+ *  over the date, Fluent caption buttons) or GNOME (a black top bar with the
+ *  clock in the middle, an app grid, round header-bar buttons). */
 export type DesktopLook = "mac" | "linux" | "windows";
 
-const WALLPAPERS = ["dawn", "lagoon", "moss", "dusk"] as const;
+// ("system": the one that system ships with, in spirit)
+const WALLPAPERS = ["system", "dawn", "lagoon", "moss", "dusk"] as const;
 type Wallpaper = typeof WALLPAPERS[number];
 const WALLPAPER_KEY = "myco.pc.wallpaper";
 function savedWallpaper(): Wallpaper {
   try { const v = localStorage.getItem(WALLPAPER_KEY); if (WALLPAPERS.includes(v as Wallpaper)) return v as Wallpaper; } catch { /* private window */ }
-  return "dawn";
+  return "system";
 }
 
 const NARROW = 640; // under this, windows always fill the desktop
@@ -126,15 +129,23 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
       const room = area.w - icons - 16;
       const w = Math.min(Math.max(520, Math.round(area.w * 0.7)), Math.max(360, room));
       const h = Math.min(Math.max(360, Math.round(area.h * 0.82)), area.h - 16);
-      const x = Math.min(icons + Math.max(0, Math.round((room - w) / 2)) + n * 28, area.w - w - 8);
+      // (a Mac keeps its icons on the right)
+      const from = look === "mac" ? 16 : icons;
+      const x = Math.min(from + Math.max(0, Math.round((room - w) / 2)) + n * 28, area.w - w - 8);
       const y = Math.min(top + Math.max(8, Math.round((area.h - h) / 2) - 20 + n * 24), top + area.h - h - 8);
       return [...ws, { key, x, y, w, h, max: false, min: false }];
     });
     setPicked(key);
     onFocus(key);
   };
-  // The app asked for opens (or comes to the front).
-  useEffect(() => { open(focus); }, [focus, ask]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The app asked for opens (or comes to the front): only when asked (the
+  // health line, a terminal's 打开); the desktop itself opens with none.
+  const seenAsk = useRef(ask);
+  useEffect(() => {
+    if (ask === seenAsk.current) return;
+    seenAsk.current = ask;
+    open(focus);
+  }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   const front = [...wins].reverse().find((w) => !w.min)?.key;
   const raise = (key: K) => { if (front !== key) setWins((ws) => { const w = ws.find((x) => x.key === key); return w ? [...ws.filter((x) => x.key !== key), w] : ws; }); onFocus(key); };
   const close = (key: K) => setWins((ws) => ws.filter((w) => w.key !== key));
@@ -173,7 +184,14 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
     try { localStorage.setItem(WALLPAPER_KEY, v); } catch { /* private window */ }
   };
   const appOf = (k: K) => apps.find((a) => a.key === k)!;
-  const clock = new Date(clockNow).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const at = new Date(clockNow);
+  const clock = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const date = look === "windows" ? at.toLocaleDateString([], { year: "numeric", month: "numeric", day: "numeric" })
+    : at.toLocaleDateString([], look === "mac" ? { month: "short", day: "numeric", weekday: "short" } : { month: "short", day: "numeric" });
+  // The Start menu (Windows) or the app grid (GNOME): every app, to find by name.
+  const [launcher, setLauncher] = useState(false);
+  const [find, setFind] = useState("");
+  const launch = (k: K) => { setLauncher(false); setFind(""); open(k); };
   const tile = (a: DesktopApp<K>, small?: boolean) => (
     <span className={cn("pcdk-tile", small && "is-small")} style={{ "--tint": a.tint } as CSSProperties} aria-hidden>
       <a.icon />
@@ -195,20 +213,47 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
         onClick={(e) => { e.stopPropagation(); b.on(); }}><b.icon /></button>
     ))}</span>;
   };
+  const launcherButton = (
+    <button type="button" className={cn("pcdk-start", launcher && "is-on")} onClick={() => setLauncher((v) => !v)} aria-expanded={launcher}
+      title={look === "windows" ? L("开始", "Start") : L("显示应用", "Show apps")} aria-label={look === "windows" ? L("开始", "Start") : L("显示应用", "Show apps")} data-testid="pc-desktop-start">
+      {look === "windows" ? <LayoutGrid /> : <Grip />}
+    </button>
+  );
+  const found = apps.filter((a) => !find.trim() || a.label.toLowerCase().includes(find.trim().toLowerCase()));
+  const dockApps = (small: boolean) => apps.map((a) => {
+    const w = wins.find((x) => x.key === a.key);
+    return <button key={a.key} type="button" className={cn("pcdk-dock-app", w && "is-open", w && !w.min && front === a.key && "is-front")} aria-label={a.label} data-label={a.label}
+      title={small ? a.label : undefined} onClick={() => fromDock(a.key)} data-testid={`pc-dock-${a.key}`}>{tile(a, small)}</button>;
+  });
   return (
-    <div ref={root} className={cn("pcdk", `is-${look}`, `wp-${wallpaper}`, narrow && "is-narrow", full && "is-full")} data-testid="pc-desktop">
-      {look !== "windows" && (
+    <div ref={root} className={cn("pcdk", `is-${look}`, `wp-${wallpaper}`, narrow && "is-narrow", full && "is-full")} data-testid="pc-desktop"
+      onKeyDown={(e) => { if (e.key === "Escape" && launcher) { e.stopPropagation(); setLauncher(false); } }}>
+      {look === "mac" && (
+        // A Mac's menu bar: the front app in bold, the status items, the date and time.
         <div className="pcdk-menubar">
-          <b className="pcdk-menubar-name">{name}</b>
-          {front && <span className="pcdk-menubar-app">{appOf(front).label}</span>}
+          <b className="pcdk-menubar-name">{front ? appOf(front).label : name}</b>
+          {front && <span className="pcdk-menubar-app">{name}</span>}
           <span className="pcdk-menubar-gap" />
           <span className="pcdk-menubar-status">{status}</span>
           {wallpaperButton}
           {fullButton}
-          <span className="pcdk-clock">{clock}</span>
+          <span className="pcdk-clock"><span className="pcdk-date">{date}</span> {clock}</span>
         </div>
       )}
-      <div className="pcdk-desk" ref={desk} onPointerDown={(e) => { if (e.target === e.currentTarget) setPicked(null); }}>
+      {look === "linux" && (
+        // GNOME's top bar: the app grid on the left, the clock in the middle, the status on the right.
+        <div className="pcdk-menubar">
+          {launcherButton}
+          <b className="pcdk-menubar-name">{front ? appOf(front).label : name}</b>
+          <span className="pcdk-menubar-gap" />
+          <span className="pcdk-clock pcdk-clock-mid"><span className="pcdk-date">{date}</span> {clock}</span>
+          <span className="pcdk-menubar-gap" />
+          <span className="pcdk-menubar-status">{status}</span>
+          {wallpaperButton}
+          {fullButton}
+        </div>
+      )}
+      <div className="pcdk-desk" ref={desk} onPointerDown={(e) => { if (e.target === e.currentTarget) { setPicked(null); setLauncher(false); } }}>
         <div className="pcdk-icons" role="list" aria-label={L("应用", "Apps")} >
           {apps.map((a) => (
             <button key={a.key} type="button" role="listitem" className={cn("pcdk-icon", picked === a.key && "is-picked")} data-testid={`pc-app-${a.key}`}
@@ -238,7 +283,7 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
                 <header className="pcdk-win-bar" onPointerDown={(e) => startDrag(e, w, "move")} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
                   onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest(INTERACTIVE)) toggleMax(w.key); }}>
                   {look === "mac" && winButtons(w)}
-                  <span className="pcdk-win-title">{tile(a, true)}{a.label}</span>
+                  <span className="pcdk-win-title">{look === "windows" && tile(a, true)}{a.label}</span>
                   {look !== "mac" && winButtons(w)}
                 </header>
               )}
@@ -252,21 +297,41 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
             </section>
           );
         })}
+        {launcher && look !== "mac" && (
+          // Windows' Start menu, or GNOME's app grid over the desk.
+          <div className="pcdk-launcher" role="dialog" aria-label={look === "windows" ? L("开始", "Start") : L("应用", "Apps")} data-testid="pc-desktop-launcher">
+            <label className="pcdk-launcher-find">
+              <Search />
+              <input autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder={L("搜索应用", "Search apps")} aria-label={L("搜索应用", "Search apps")}
+                onKeyDown={(e) => { if (e.key === "Enter" && found[0]) launch(found[0].key); }} />
+            </label>
+            {look === "windows" && <div className="pcdk-launcher-head">{L("已固定", "Pinned")}</div>}
+            <div className="pcdk-launcher-grid">
+              {found.map((a) => (
+                <button key={a.key} type="button" className="pcdk-launcher-app" onClick={() => launch(a.key)} data-testid={`pc-launch-${a.key}`}>
+                  {tile(a)}<span>{a.label}</span>
+                </button>
+              ))}
+              {!found.length && <p className="pcdk-launcher-none">{L("没有这个应用。", "No app by that name.")}</p>}
+            </div>
+            {look === "windows" && (
+              <div className="pcdk-launcher-foot">
+                <span className="pcdk-launcher-me"><i aria-hidden>{name.slice(0, 1).toUpperCase()}</i>{name}</span>
+                <span className="pcdk-launcher-status">{status}</span>
+              </div>
+            )}
+          </div>
+        )}
         <div className="pcdk-edge" onPointerEnter={showDock} aria-hidden />
         {look === "windows" ? (
-          <div className={cn("pcdk-taskbar", dock && "is-shown")} onPointerEnter={showDock} onPointerLeave={() => hideDock()} onFocus={showDock} onBlur={() => hideDock()} data-testid="pc-desktop-dock">
-            <span className="pcdk-taskbar-name">{name}</span>
-            <span className="pcdk-taskbar-apps">{apps.map((a) => {
-              const w = wins.find((x) => x.key === a.key);
-              return <button key={a.key} type="button" className={cn("pcdk-dock-app", w && "is-open", w && !w.min && front === a.key && "is-front")} title={a.label} aria-label={a.label} onClick={() => fromDock(a.key)} data-testid={`pc-dock-${a.key}`}>{tile(a, true)}</button>;
-            })}</span>
-            <span className="pcdk-taskbar-status">{status}{wallpaperButton}{fullButton}<span className="pcdk-clock">{clock}</span></span>
+          // A Windows 11 taskbar: Start and the apps in the middle, the tray and the clock over the date on the right.
+          <div className={cn("pcdk-taskbar", (dock || launcher) && "is-shown")} onPointerEnter={showDock} onPointerLeave={() => hideDock()} onFocus={showDock} onBlur={() => hideDock()} data-testid="pc-desktop-dock">
+            <span className="pcdk-taskbar-side" />
+            <span className="pcdk-taskbar-apps">{launcherButton}{dockApps(true)}</span>
+            <span className="pcdk-taskbar-side pcdk-taskbar-status">{status}{wallpaperButton}{fullButton}<span className="pcdk-clock pcdk-clock-two"><span>{clock}</span><span className="pcdk-date">{date}</span></span></span>
           </div>
         ) : (
-          <div className={cn("pcdk-dock", dock && "is-shown")} onPointerEnter={showDock} onPointerLeave={() => hideDock()} onFocus={showDock} onBlur={() => hideDock()} data-testid="pc-desktop-dock">{apps.map((a) => {
-            const w = wins.find((x) => x.key === a.key);
-            return <button key={a.key} type="button" className={cn("pcdk-dock-app", w && "is-open", w && !w.min && front === a.key && "is-front")} title={a.label} aria-label={a.label} onClick={() => fromDock(a.key)} data-testid={`pc-dock-${a.key}`}>{tile(a)}</button>;
-          })}</div>
+          <div className={cn("pcdk-dock", dock && "is-shown")} onPointerEnter={showDock} onPointerLeave={() => hideDock()} onFocus={showDock} onBlur={() => hideDock()} data-testid="pc-desktop-dock">{dockApps(false)}</div>
         )}
       </div>
     </div>

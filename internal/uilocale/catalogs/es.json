@@ -4195,5 +4195,8 @@
   "For you": "Para ti",
   "Nothing is waiting on you.": "Nada te está esperando.",
   "Nothing has happened on this computer lately.": "No ha pasado nada en este equipo últimamente.",
-  "Activity": "Actividad"
+  "Activity": "Actividad",
+  "Show apps": "Mostrar aplicaciones",
+  "Search apps": "Buscar aplicaciones",
+  "No app by that name.": "No hay ninguna aplicación con ese nombre."
 }

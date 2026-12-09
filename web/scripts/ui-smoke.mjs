@@ -11051,10 +11051,14 @@ async function runMatrix(browser, size, scheme) {
       // A Mac looks like one: a menu bar, a dock, its buttons on the left.
       await desk.locator(".pcdk-menubar", { hasText: "Studio Mac" }).waitFor();
       await desk.locator(".pcdk-dock").waitFor();
+      // It opens on an empty desk: no app opens by itself.
+      await settle(page, 250);
+      if (await desk.locator(".pcdk-win").count()) throw new Error("The desktop opens with no window");
+      await shot(page, size, scheme, "computer-desktop");
+      await desk.getByTestId("pc-app-work").dblclick();
       const work = desk.getByTestId("pc-window-work");
       await work.locator("[data-testid=pc-agents] .pcd-agent-card").first().waitFor({ timeout: 10_000 });
-      await settle(page, 250);
-      await shot(page, size, scheme, "computer-desktop");
+      await desk.locator(".pcdk-menubar-name", { hasText: "Agent" }).waitFor();
       // Only what asks to be dealt with has a badge: not the agents' count.
       if (await desk.locator("[data-testid=pc-app-work] .pcdk-badge").count()) throw new Error("A plain count must not be a red badge");
       await desk.locator("[data-testid=pc-app-health] .pcdk-badge").waitFor();
@@ -11164,13 +11168,39 @@ async function runMatrix(browser, size, scheme) {
       const wp = await desk.getAttribute("class");
       await clickVisible(page, desk.getByTestId("pc-desktop-wallpaper"));
       if ((await desk.getAttribute("class")) === wp) throw new Error("The wallpaper button changes the wallpaper");
-      // A Windows computer has a taskbar, and stays on the desktop view.
+      // (round to each system's own again, for the shots below)
+      for (let i = 0; i < 4; i++) await clickVisible(page, desk.getByTestId("pc-desktop-wallpaper"));
+      await desk.and(page.locator(".wp-system")).waitFor();
+      // A Windows computer has a centred taskbar and a Start menu with
+      // every app, found by name; it stays on the desktop view.
       await navBackClick(page);
       await clickVisible(page, page.locator(".pc-card", { hasText: "Office PC" }));
-      await desk.locator(".pcdk-taskbar", { hasText: "Office PC" }).waitFor();
-      await desk.getByTestId("pc-window-work").waitFor();
+      await desk.locator(".pcdk-taskbar").waitFor();
+      if (await desk.locator(".pcdk-menubar").count()) throw new Error("Windows has no menu bar");
+      await desk.evaluate((el) => el.scrollIntoView({ block: "end" }));
+      const winBox = await desk.boundingBox();
+      await page.mouse.move(winBox.x + winBox.width / 2, winBox.y + winBox.height - 2);
+      await clickVisible(page, desk.getByTestId("pc-desktop-start"));
+      const start = desk.getByTestId("pc-desktop-launcher");
+      await start.locator(".pcdk-launcher-me", { hasText: "Office PC" }).waitFor();
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-desktop-win-start");
+      await start.locator("input").fill("检查");
+      if ((await start.locator(".pcdk-launcher-app").count()) !== 1) throw new Error("Start's search keeps the apps by that name");
+      await start.locator("input").press("Enter");
+      await start.waitFor({ state: "detached" });
+      await desk.getByTestId("pc-window-check").waitFor();
       await settle(page, 250);
       await shot(page, size, scheme, "computer-desktop-win");
+      // A Linux computer: GNOME's black top bar, the clock in the middle, an app grid.
+      await navBackClick(page);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Bench Linux" }));
+      await desk.locator(".pcdk-menubar .pcdk-clock-mid").waitFor();
+      await clickVisible(page, desk.getByTestId("pc-desktop-start"));
+      await clickVisible(page, desk.getByTestId("pc-launch-about"));
+      await desk.getByTestId("pc-window-about").waitFor();
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-desktop-linux");
       // Back to tabs (and so for the steps after this one).
       await clickVisible(page, detail.getByTestId("pc-view-list"));
       await detail.getByTestId("pc-tabs").waitFor();

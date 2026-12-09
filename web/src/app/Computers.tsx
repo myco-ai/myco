@@ -116,6 +116,8 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
     const t = wantTerm.current;
     wantTerm.current = "";
     setTab(t ? "term" : "work"); setTermPick(t); setRenaming(false);
+    // (the desktop opens a window only when asked: a terminal asked for is)
+    if (t) setTabAsk((n) => n + 1);
   }, [openKey]);
   const more = useContextMenu();
   useEffect(() => { appApi.local().then(setLocal).catch(() => setLocal(null)); }, []);

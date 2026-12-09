@@ -4195,5 +4195,8 @@
   "For you": "あなた宛て",
   "Nothing is waiting on you.": "あなたを待っているものはありません。",
   "Nothing has happened on this computer lately.": "最近このコンピューターでは何も起きていません。",
-  "Activity": "アクティビティ"
+  "Activity": "アクティビティ",
+  "Show apps": "アプリを表示",
+  "Search apps": "アプリを検索",
+  "No app by that name.": "その名前のアプリはありません。"
 }
