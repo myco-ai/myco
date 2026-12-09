@@ -209,14 +209,19 @@ struct VoicePartsTests {
     /// within the budget (the desktop app's TestVoiceContextBudgetPrefersLatest).
     @Test func theContextKeepsTheNewestMessagesWithinItsBudget() {
         let long = String(repeating: "长", count: 2000)
-        let messages = (0..<80).map { index in
-            Message(id: "m\(index)", from: index % 2 == 0 ? "person" : "studio", to: index % 2 == 0 ? "studio" : "person",
-                    type: "note", body: long, status: "done", createdAt: Date(timeIntervalSince1970: Double(index)))
+        var messages: [Message] = []
+        for index in 0..<80 {
+            let mine = index % 2 == 0
+            let from = mine ? "person" : "studio"
+            let to = mine ? "studio" : "person"
+            let at = Date(timeIntervalSince1970: Double(index))
+            messages.append(Message(id: "m\(index)", from: from, to: to, type: "note", body: long, status: "done", createdAt: at))
         }
         let shown = VoiceContext.shown(messages)
         #expect(!shown.isEmpty && shown.count <= VoiceContext.contextCount)
         #expect(shown.last?.id == "m79")
-        let size = shown.reduce(0) { $0 + VoiceContext.clip($1.body, VoiceContext.contextClip).count + 30 }
+        var size = 0
+        for message in shown { size += VoiceContext.clip(message.body, VoiceContext.contextClip).count + 30 }
         #expect(size <= VoiceContext.contextBudget)
         let text = VoiceContext.text(agent: "studio", status: nil, me: "person", messages: messages)
         #expect(text.count <= VoiceContext.contextMax + 1)
