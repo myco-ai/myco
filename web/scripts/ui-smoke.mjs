@@ -9420,10 +9420,16 @@ async function runMatrix(browser, size, scheme) {
       await health.waitFor();
       await settle(page, 150);
       await shot(page, size, scheme, "computer-health");
-      await health.getByText("来源未知", { exact: false }).first().waitFor();
-      const unknownProcess = health.locator(".app-row", { hasText: "legacy-worker" });
+      await health.getByText("来源未知", { exact: false }).locator("visible=true").first().waitFor();
+      // Like a system monitor: the state in words, two meters, the busiest
+      // processes as a table, a suspect flagged in words, not colour alone.
+      await health.getByTestId("machine-health-state").filter({ hasText: "需要关注" }).waitFor();
+      await health.getByTestId("machine-health-load").filter({ hasText: "86%" }).filter({ hasText: "偏高" }).waitFor();
+      await health.getByTestId("machine-health-memory").filter({ hasText: "88%" }).waitFor();
+      await health.locator(".mh-proc.is-suspect", { hasText: "疑似孤儿进程" }).waitFor();
+      const unknownProcess = health.locator(".mh-proc", { hasText: "legacy-worker" });
       if (await unknownProcess.getByRole("button").count()) throw new Error("Unknown process must not have an End button");
-      const suspect = health.locator(".app-row", { hasText: "demo-worker" });
+      const suspect = health.locator(".mh-proc", { hasText: "demo-worker" });
       // Use real pointer clicks so an unexpectedly disabled control cannot hide a regression.
       const endBox = await suspect.getByRole("button", { name: "结束", exact: true }).boundingBox();
       if (!endBox) throw new Error("Verified suspect lacks an End button");

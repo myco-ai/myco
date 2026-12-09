@@ -2247,6 +2247,8 @@ function overviewFor(h) {
         processes: [
           { pid: 4101, name: "demo-worker", created: "demo-birth-1", cpu: 99, memory: 8388608, agent: "demo-coder", suspicious: true, ref: "demo-suspect" },
           { pid: 4102, name: "legacy-worker", created: "demo-birth-2", cpu: 95, memory: 8388608, suspicious: false },
+          { pid: 3877, name: "node", created: "demo-birth-3", cpu: 41, memory: 1.6 * 1024 ** 3, agent: "pm-codex", suspicious: false },
+          { pid: 3920, name: "claude", created: "demo-birth-4", cpu: 12, memory: 612 * 1024 ** 2, agent: "release-claude", suspicious: false },
         ],
       } } : {}),
       agents: h.agents.filter((a) => a.kind !== "machine" && a.machine_id === m.id).map((a) => a.name),

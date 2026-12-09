@@ -11662,10 +11662,64 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pc-list.au-cards > .au-row.is-off { opacity: .8; }
 
 /* Machine health uses the same status colours and controls as other details. */
-.machine-health { margin: 12px 0; padding: 12px; }
-.machine-health .app-row { display: flex; gap: 12px; justify-content: space-between; align-items: center; }
-.machine-health-process { min-width: 0; overflow-wrap: anywhere; }
-.machine-health-process div { color: var(--muted); font-size: 11.5px; }
+/* Machine health (MachineHealth.tsx), like a system monitor: a state line,
+   two meters, the busiest processes as a table. Status colour only with an
+   icon and a word beside it. */
+.mh { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; container-type: inline-size; }
+.mh-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); }
+.mh-head-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--green); background: color-mix(in srgb, var(--green) 13%, transparent); }
+.mh-head-icon svg { width: 19px; height: 19px; }
+.mh.is-alert .mh-head { background: color-mix(in srgb, var(--amber) 7%, var(--card)); box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--amber) 28%, transparent); }
+.mh.is-alert .mh-head-icon { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.mh.is-unknown .mh-head-icon { color: var(--muted); background: var(--pill); }
+.mh-head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mh-head-title { font-size: 15px; font-weight: 600; color: var(--fg); }
+.mh-head-sub { font-size: 12.5px; line-height: 1.5; color: var(--fg-2); }
+.mh-head-at { flex: none; align-self: flex-start; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mh-gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mh-gauge { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 16px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); }
+.mh-gauge-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; }
+.mh-gauge-label { font-size: 12px; font-weight: 500; color: var(--muted); }
+.mh-gauge-flag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px 1px 5px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--amber); background: color-mix(in srgb, var(--amber) 13%, transparent); }
+.mh-gauge-flag svg { width: 11px; height: 11px; }
+.mh-gauge-value { font-size: 26px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; color: var(--fg); font-variant-numeric: tabular-nums; }
+.mh-gauge.is-unknown .mh-gauge-value { color: var(--muted); }
+.mh-bar { position: relative; height: 6px; margin: 4px 0 2px; border-radius: 3px; background: var(--pill); }
+.mh-bar-fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: color-mix(in srgb, var(--fg) 55%, transparent); transition: width .4s ease; }
+.mh-gauge.is-high .mh-bar-fill { background: var(--amber); }
+.mh-bar-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); }
+.mh-gauge-detail { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mh-procs { border-radius: 12px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); overflow: hidden; }
+.mh-procs-title { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px 8px; font-size: 13px; font-weight: 600; color: var(--fg); }
+.mh-procs-title span { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.mh-proc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 0.6fr) 64px 76px 64px; align-items: center; gap: 12px; padding: 9px 16px; border-top: 0.5px solid var(--line); font-size: 12.5px; }
+.mh-proc-head { padding-top: 6px; padding-bottom: 6px; font-size: 11px; font-weight: 500; color: var(--muted); background: color-mix(in srgb, var(--fg) 2%, var(--card)); }
+.mh-proc:not(.mh-proc-head):hover { background: color-mix(in srgb, var(--fg) 3%, var(--card)); }
+.mh-proc.is-suspect { box-shadow: inset 3px 0 0 var(--red); }
+.mh-proc.is-ended { opacity: .55; }
+.mh-c-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.mh-c-name b { font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.mh-proc-sub { flex-basis: 100%; font-size: 11px; color: var(--muted); }
+.mh-proc-source-inline { display: none; }
+.mh-c-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+.mh-c-source.is-unknown { color: var(--muted); font-style: italic; }
+.mh-c-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--fg); }
+.mh-proc-head .mh-c-num { color: var(--muted); }
+.mh-c-act { display: flex; justify-content: flex-end; }
+.mh-flag { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px 0 4px; border-radius: 999px; font-size: 10.5px; font-weight: 500; line-height: 17px; color: var(--red); background: var(--red-soft); }
+.mh-flag svg { width: 10px; height: 10px; }
+.mh-flag.is-done { padding: 0 6px; color: var(--muted); background: var(--pill); }
+.mh-procs-empty { padding: 14px 16px 16px; font-size: 12.5px; color: var(--muted); }
+.mh-note { display: flex; align-items: flex-start; gap: 6px; margin: 0 4px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.mh-note svg { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+@container (max-width: 560px) {
+  .mh-gauges { grid-template-columns: 1fr; }
+  .mh-proc { grid-template-columns: minmax(0, 1fr) 48px 64px 56px; gap: 8px; padding-left: 12px; padding-right: 12px; }
+  .mh-c-source { display: none; }
+  .mh-proc-source-inline { display: inline; }
+  .mh-head { align-items: flex-start; flex-wrap: wrap; }
+  .mh-head-at { order: 3; flex-basis: 100%; padding-left: 48px; }
+}
 .machine-health-alert .pc-online { color: var(--amber); }
 
 /* Seven native language names use a compact picker at both window widths. */
