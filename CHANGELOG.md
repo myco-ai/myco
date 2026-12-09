@@ -4,31 +4,42 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.26
+## v0.24.27
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: desktop view: badges only for what needs you, an About app ` (5657dea7)
-- App: ` App: desktop view: auto-hiding dock, native Files and Terminal, full screen ` (96bfcac9)
-- App: ` App: a desktop view for a computer's page ` (434f6087)
-- App: ` App: redesign the machine health tab like a system monitor ` (2d23dfa7)
-- App: ` Computers: problems as cards with the way out, not red text ` (9a045991)
-- App: ` Computers: explain and fix "not confirmed as its owner" ` (047591df)
-- App: ` Computers: say "upgrade the workspace" when an old hub refuses an install ` (d0fd5dbc)
-- App, Hub: ` superagent: refuse an agent that is still in a project ` (f0b72906)
+- App: ` App: desktop view: Linux app icons are rounded squares, as GNOME's ` (a2fb0935)
+- App: ` App: desktop view looks like each real system, opens empty ` (0d6cce88)
+- App, Runner, CLI, Hub: ` App: desktop view gets Console (runner log) and Activity apps ` (5011f261)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: desktop view: badges only for what needs you, an About app ` (5657dea7)
-- 桌面应用：` App: desktop view: auto-hiding dock, native Files and Terminal, full screen ` (96bfcac9)
-- 桌面应用：` App: a desktop view for a computer's page ` (434f6087)
-- 桌面应用：` App: redesign the machine health tab like a system monitor ` (2d23dfa7)
-- 桌面应用：` Computers: problems as cards with the way out, not red text ` (9a045991)
-- 桌面应用：` Computers: explain and fix "not confirmed as its owner" ` (047591df)
-- 桌面应用：` Computers: say "upgrade the workspace" when an old hub refuses an install ` (d0fd5dbc)
-- 桌面应用、Hub：` superagent: refuse an agent that is still in a project ` (f0b72906)
+- 桌面应用：` App: desktop view: Linux app icons are rounded squares, as GNOME's ` (a2fb0935)
+- 桌面应用：` App: desktop view looks like each real system, opens empty ` (0d6cce88)
+- 桌面应用、任务执行器、命令行、Hub：` App: desktop view gets Console (runner log) and Activity apps ` (5011f261)
 
-https://github.com/myco-ai/myco/compare/a145c67a547b3e59fb67f8d4aea0d8f8bde52058...5657dea794e737c423c403202419362d5a3f82d6
+https://github.com/myco-ai/myco/compare/5657dea794e737c423c403202419362d5a3f82d6...a2fb0935789840a605da9a1c61feda2603994dcd
+
+## v0.24.26
+
+
+- App: on a computer's desktop, a red count badge marks suspected processes during a health alert. The new About window shows reported system details, owner, version and agent and terminal counts, with a copy button.
+- App: in desktop view, the dock or taskbar hides until needed. Files and Terminal fill their windows with their own toolbars, and a full-screen control expands the desktop.
+- App: when health data is available, the computer's Health tab shows its status, CPU and memory meters, and processes sorted by CPU use. Suspected orphan processes and failed End actions are labeled.
+- App: relevant Files, AI and Access errors now appear in explanatory cards with actions such as Retry, returning to an allowed folder or upgrading. Details keeps the original error available.
+- App: if a computer refuses an owner-only request because it has not confirmed its owner, a card explains the issue. With a configured WSL or SSH route, it offers confirmation there; otherwise it shows a command to copy and a Retry button.
+- App: when an older Hub rejects the AI install request's target field, the install card now explains that the workspace needs an upgrade.
+- Superagent: the Hub refuses to name an agent that still belongs to a project as superagent. The App picker disables agents shown as project members and explains that they must leave the project first.
+
+**中文**
+
+- 桌面应用：电脑桌面的红色数字角标用于标示健康告警中的疑似进程。“关于本机”窗口汇总已上报的系统信息、主人、版本及 Agent 和终端数量，并提供复制按钮。
+- 桌面应用：桌面视图中的程序坞或任务栏会自动隐藏；文件和终端用各自的工具栏填满窗口，还可通过全屏按钮展开桌面。
+- 桌面应用：有健康数据时，电脑的“健康”页显示状态、CPU 和内存仪表，以及按 CPU 使用量排序的进程；疑似孤儿进程和结束进程失败都有文字提示。
+- 桌面应用：文件、AI 和权限中的相关错误现在以说明卡片呈现，并按情况提供重试、返回允许的文件夹或升级等操作；原始错误可在“详细信息”中查看。
+- 桌面应用：电脑因尚未确认主人而拒绝仅限主人操作时，卡片会说明原因。若已配置 WSL 或 SSH 连接，可从卡片发起确认；否则会显示可复制的命令和“重试”按钮。
+- 桌面应用：旧版 Hub 因不认识 AI 安装请求中的 target 字段而拒绝时，安装卡片现在会提示升级工作区。
+- Superagent：Hub 会拒绝将仍属于项目的 Agent 设为 superagent。桌面应用的选择器会禁用显示为项目成员的 Agent，并说明须先将其移出项目。
 
 ## v0.24.25
 
