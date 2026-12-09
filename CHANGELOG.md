@@ -4,6 +4,32 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.24.26
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` App: desktop view: badges only for what needs you, an About app ` (5657dea7)
+- App: ` App: desktop view: auto-hiding dock, native Files and Terminal, full screen ` (96bfcac9)
+- App: ` App: a desktop view for a computer's page ` (434f6087)
+- App: ` App: redesign the machine health tab like a system monitor ` (2d23dfa7)
+- App: ` Computers: problems as cards with the way out, not red text ` (9a045991)
+- App: ` Computers: explain and fix "not confirmed as its owner" ` (047591df)
+- App: ` Computers: say "upgrade the workspace" when an old hub refuses an install ` (d0fd5dbc)
+- App, Hub: ` superagent: refuse an agent that is still in a project ` (f0b72906)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` App: desktop view: badges only for what needs you, an About app ` (5657dea7)
+- 桌面应用：` App: desktop view: auto-hiding dock, native Files and Terminal, full screen ` (96bfcac9)
+- 桌面应用：` App: a desktop view for a computer's page ` (434f6087)
+- 桌面应用：` App: redesign the machine health tab like a system monitor ` (2d23dfa7)
+- 桌面应用：` Computers: problems as cards with the way out, not red text ` (9a045991)
+- 桌面应用：` Computers: explain and fix "not confirmed as its owner" ` (047591df)
+- 桌面应用：` Computers: say "upgrade the workspace" when an old hub refuses an install ` (d0fd5dbc)
+- 桌面应用、Hub：` superagent: refuse an agent that is still in a project ` (f0b72906)
+
+https://github.com/myco-ai/myco/compare/a145c67a547b3e59fb67f8d4aea0d8f8bde52058...5657dea794e737c423c403202419362d5a3f82d6
+
 ## v0.24.25
 
 Brief release notes, generated from commit titles. Formal notes will follow.
