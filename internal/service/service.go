@@ -125,7 +125,7 @@ func DetectID(home string, r Runner, id ID) (Manager, error) {
 		if _, err := exec.LookPath("systemctl"); err != nil {
 			return nil, fmt.Errorf("%w: systemctl not found", ErrUnsupported)
 		}
-		return &Systemd{Home: home, R: r, ID: id}, nil
+		return &Systemd{Home: home, R: r, ID: id, UID: os.Getuid()}, nil
 	case "windows":
 		if id.orDefault() == RunnerID {
 			return &WindowsLogon{Home: home, R: r, ID: id}, nil
@@ -210,15 +210,8 @@ var ErrNoUserManager = errors.New("the user's service manager is not reachable")
 // have no such check.
 func Reachable(m Manager) error {
 	s, ok := m.(*Systemd)
-	if !ok {
+	if !ok || s.System() {
 		return nil
 	}
-	if out, err := s.R.Run("systemctl", "--user", "show-environment"); err != nil {
-		detail := strings.TrimSpace(out)
-		if detail == "" {
-			detail = err.Error()
-		}
-		return fmt.Errorf("%w: systemctl --user: %s", ErrNoUserManager, detail)
-	}
-	return nil
+	return s.probeUser()
 }

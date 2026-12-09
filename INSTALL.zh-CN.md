@@ -66,6 +66,8 @@ curl -fsSL <入网链接> | bash
 ```
 它会：安装或升级 myco（校验 SHA256）→ 登记这台机器（凭据存在 `~/.myco/machine.yaml`，只有你能读）→ 安装后台 runner 服务。可以重复执行；同一台机器再执行不会消耗链接的次数。这台机器上的 agent 会自动带上 `machine=<机器名>` 标签。
 
+加入后这台电脑马上出现在 App 的「电脑」页，不用等 runner 启动。输出的最后一行说明 runner 有没有在跑，没在跑时给出要执行的命令。Linux 服务器上登录会话没有用户 D-Bus 时（root 通过某些 SSH 或网页终端登录：`Failed to get D-Bus connection`），安装会打开 linger 启动该用户的 systemd，并通过 `/run/user/<uid>/bus` 连上它；还是不行的话，root 改装系统级服务（`/etc/systemd/system/myco-runner.service`，`User=root`，开机启动）。完全没有 systemd 的地方（容器、没开 systemd 的 WSL），会不经服务管理器直接在后台启动 `myco runner start --all`：现在就能用，但重启后会停，那时再启动一次（比如放在 tmux 里）。这样的电脑离线后，「电脑」页会显示要在它上面执行的命令。
+
 **原生 Windows**：在 PowerShell 里执行 `irm https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.ps1 | iex` 安装（装到 `%LOCALAPPDATA%\Programs\myco`，并加进用户 PATH）；Git Bash 里也可以用上面那行 `curl … | bash`（Windows 上的 Claude Code 就是在 Git Bash 里执行命令）。入网链接两种都支持：Git Bash 用 `curl -fsSL <链接> | bash`，PowerShell 用 `irm '<链接>?format=ps1' | iex`。后台 runner 用当前用户的登录启动项（`HKCU\…\Run`，不需要管理员权限）：安装后立即在后台启动，之后每次登录自动启动；`myco runner service status/restart/uninstall` 照常可用，日志在 `%USERPROFILE%\.myco\runner.log`。exec 节点和 shell 节点在 Windows 上默认用 PowerShell 执行命令（命令要写 PowerShell 语法）。
 
 **每个 AI 会话**：在 Claude Code 或 Codex 会话里说一句"接入 myco：<入网链接>"，或者在已登记的机器上直接执行：
@@ -505,7 +507,7 @@ myco runner start --all --max-concurrent 2    # 同时最多跑 2 个 CLI
 
 同时最多几个：默认 10 个。可以在 App 里改（电脑 › 那台电脑的「同时干活」；或者排队的任务旁边的「调高上限」），也可以用 `myco machine concurrency --set <n>`（1 到 64；`--dry-run` 先看一眼）。两者都写进 `~/.myco/machine.yaml` 的 `runner.max_concurrent`，runner 几秒内读到，不用重启：调高后排队的任务马上开始，调低只是不再开新的（正在跑的跑完）。以哪个为准：runner 的 `--max-concurrent` 参数和这个设置，**以后改的那个为准**（`myco runner service install --max-concurrent <n>` 也会把 `<n>` 写进去）；都没有就是 10。之前装好的服务保留原来的值（3），调高一次就好。在别的电脑上用 App 改，只有那台电脑的主人能改（通过它的 machine 节点）；那台电脑的 myco 太旧会提示先升级。超出的 agent 收到任务会排队等空位，等的时候仍显示在线。只因为名额满了在等的任务，App 会显示「在排队：这台电脑同时最多跑 3 个，现在都在忙。它排第 2，轮到就开始。」，电脑的主人旁边有「调高上限」；电脑详情显示上限、在跑和排队的数量。电脑资源够用时可以调高。不同工作区（包括同一个 Hub 下不同的 `/w/` 地址）公平共享空位：优先给还没占到名额、正在等待的工作区，之后在等待的工作区之间轮流分配，工作区内按先来后到。不会中断已经运行的任务；名额少于活跃工作区时，随空位释放轮流开工。没有其他工作区等待时，一个工作区仍可用满所有空位。排队位置是当前预计顺序，新工作区加入或任务结束后可能变化。名额统计只覆盖这个 runner 进程，不包括另行启动的 runner。排队展示需要新版 runner、Hub 和 App；旧 Hub 会继续接收去掉可选名额字段的运行信息。命令节点和这台电脑自己的节点（升级、启动 agent）不占这个名额，不用等。
 
-**放到后台长期运行（推荐）**：一条命令装成系统服务，开机或登录后自动启动，崩溃了会自动重启。macOS 用 launchd，Linux 用 systemd 的用户服务：
+**放到后台长期运行（推荐）**：一条命令装成系统服务，开机或登录后自动启动，崩溃了会自动重启。macOS 用 launchd，Linux 用 systemd 的用户服务（root 连不上用户服务时改用以 root 运行的系统级服务；`status`、`restart`、`uninstall` 会自己找到装的是哪一种）：
 ```bash
 myco runner service install            # 安装并立即启动（先用 --dry-run 看会写什么）
 myco runner service status             # 是否在运行，pid 是多少

@@ -38,6 +38,12 @@ type Machine struct {
 	// become its spawn node. A node re-created under the same name is
 	// another agent; once the node is gone, a matching node claims it anew.
 	NodeID string
+	// ServiceManager is how its runner was set up to run in the background
+	// (launchd, systemd, systemd-system, windows-logon, detached, none),
+	// and ServiceError why that failed, as the computer last said (at join,
+	// or a later install). Both "" when it never said (older myco).
+	ServiceManager string
+	ServiceError   string
 }
 
 // OwnerUnconfirmed reports an owner the computer has not agreed to.
@@ -57,6 +63,15 @@ type MachineReport struct {
 	OS          string
 	Arch        string
 	MycoVersion string
+	// Service, when set, replaces the machine's background-service state;
+	// nil leaves it as it was (a runner's report, older myco).
+	Service *MachineService
+}
+
+// MachineService is the background runner's setup on a computer.
+type MachineService struct {
+	Manager string
+	Error   string
 }
 
 // Validate checks a report's sizes and the fingerprint's shape.
@@ -67,6 +82,11 @@ func (r MachineReport) Validate() error {
 	for _, s := range []string{r.Name, r.Hostname, r.OS, r.Arch, r.MycoVersion} {
 		if len(s) > 200 || strings.ContainsAny(s, "\x00\n\r") {
 			return Errf(CodeInvalidArgument, "machine fields must be single lines under 200 characters")
+		}
+	}
+	if r.Service != nil {
+		if len(r.Service.Manager) > 40 || strings.ContainsAny(r.Service.Manager, "\x00\n\r") || len(r.Service.Error) > 1000 || strings.ContainsRune(r.Service.Error, 0) {
+			return Errf(CodeInvalidArgument, "machine service fields are too long")
 		}
 	}
 	return nil

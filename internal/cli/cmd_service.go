@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/myco-ai/myco/internal/api"
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/config"
 	"github.com/myco-ai/myco/internal/runcontext"
@@ -80,8 +81,11 @@ func serviceCommands() *Command {
 		Summary:  "Run `myco runner start --all` in the background, at login and after crashes",
 		Mutating: true,
 		Long: `macOS: a LaunchAgent (~/Library/LaunchAgents/ai.myco.runner.plist). Linux: a systemd user unit
-(~/.config/systemd/user/myco-runner.service). Your current PATH is recorded so the service finds
-claude/codex (e.g. under nvm); re-run install after changing it. Re-running is safe.`,
+(~/.config/systemd/user/myco-runner.service); when the login has no user bus (root over some SSH or
+web terminals), linger is turned on to start the user's manager, and if that still cannot be
+reached, root gets a system unit instead (/etc/systemd/system/myco-runner.service, User=root).
+Your current PATH is recorded so the service finds claude/codex (e.g. under nvm); re-run install
+after changing it. Re-running is safe.`,
 		Examples: []string{
 			"myco runner service install --dry-run   # show the file and commands",
 			"myco runner service install --max-concurrent 2",
@@ -112,6 +116,9 @@ claude/codex (e.g. under nvm); re-run install after changing it. Re-running is s
 			if e.in.Bool("dry-run") {
 				return e.dryRun(map[string]any{"action": "install_service", "plan": res.Plan})
 			}
+			// The hub shows how this computer's runner runs (it may have
+			// said the install failed when the machine joined).
+			e.reportServiceEverywhere(&api.MachineService{Manager: res.Plan.Manager})
 			return e.p.Print(map[string]any{"installed": true, "plan": res.Plan, "status": res.Status}, func(w io.Writer) {
 				fmt.Fprintf(w, "runner service installed (%s)\nfile: %s\nlogs: %s\n", res.Plan.Manager, res.Plan.File, res.LogPath)
 				printStatus(w, res.Status)
@@ -278,6 +285,14 @@ func (e *env) installService(maxConcurrent int, logLevel string, dry bool) (*ser
 	}
 	var envNotes []string
 	spec.Env, envNotes = serviceEnv(e.in.Getenv)
+	if sd, ok := m.(*service.Systemd); ok && !dry {
+		// Reach a manager before writing anything: the user's (through its
+		// bus under /run/user, turning linger on when the login did not
+		// start it), else, for root on a server, the system manager.
+		if err := sd.Prepare(); err != nil {
+			return nil, errorf("service_unavailable", ExitError, "run `"+runnerStartCmd+"` under your own process manager (e.g. tmux)", "%v", err)
+		}
+	}
 	plan, err := m.PlanInstall(spec)
 	if err != nil {
 		return nil, err
@@ -307,7 +322,7 @@ func (e *env) installService(maxConcurrent int, logLevel string, dry bool) (*ser
 	if !res.Status.Running && strings.HasPrefix(res.Status.Detail, "deactivating") {
 		res.Plan.Notes = append(res.Plan.Notes, "the runner is restarting; interrupted agent tasks are recovered after it starts (service stop is bounded to 30 seconds)")
 	}
-	if sd, ok := m.(*service.Systemd); ok && !sd.Linger() {
+	if sd, ok := m.(*service.Systemd); ok && !sd.System() && !sd.Linger() {
 		res.Plan.Notes = append(res.Plan.Notes, sd.LingerNote())
 	}
 	return res, nil

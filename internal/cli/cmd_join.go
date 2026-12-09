@@ -322,17 +322,42 @@ func (e *env) joinMachine(hub, tok string, extra func(out map[string]any) []stri
 			notes = append(notes, fmt.Sprintf("machine node %s ready: %s can start new sessions here with `myco agent spawn --on %s --dir <dir>`", a.Name, who, m.Machine))
 		}
 	}
+	var runner *runnerOutcome
 	switch {
 	case cloud:
 		notes = append(notes, "claude.ai cloud: no background service here. Run `myco join` in this session, then run `myco inbox wait` in the background. When it exits, handle the inbox and run it again. If the sandbox is temporary, save the resume command from join outside it.")
 	case e.in.Bool("no-service"):
-		notes = append(notes, "service not installed (--no-service): run `myco runner start --all` to serve this machine's agents")
+		runner = &runnerOutcome{Manager: managerNone, Command: runnerStartCmd}
+		if runnerAlreadyRunning(config.Dir(e.defaultPath), os.Getpid()) {
+			runner.Manager, runner.Running = managerDetached, true
+		}
+		notes = append(notes, "service not installed (--no-service)")
 	default:
-		if sr, err := e.installService(0, "info", false); err != nil {
-			notes = append(notes, "could not install the background service ("+toError(err, "").Message+"); keep `myco runner start --all` running instead, e.g. in tmux")
-		} else {
-			out["service"] = sr.Plan.Manager
-			notes = append(notes, "background runner installed ("+sr.Plan.Manager+"); it wakes this machine's agents when messages arrive")
+		o := e.setUpRunner()
+		runner = &o
+		switch {
+		case o.Error != "":
+			notes = append(notes, "could not install the background service ("+o.Error+")")
+		default:
+			out["service"] = o.Manager
+			notes = append(notes, "background runner installed ("+o.Manager+"); it wakes this machine's agents when messages arrive")
+		}
+	}
+	if runner != nil {
+		out["runner"] = runner
+		// The hub learns about this computer now, not only once a runner
+		// reports: it shows on the Computers page (offline, with what to
+		// run) even when no runner ever starts here.
+		reporter, _ := out["machine_node"].(string)
+		if a, ok := out["exec_node"].(*api.Agent); ok && reporter == "" {
+			reporter = a.Name
+		}
+		if reporter == "" {
+			notes = append(notes, "the hub learns about this computer once its runner starts (no machine node here)")
+		} else if err := e.reportMachineAs(hub, reporter, m.Machine, runner.service()); err != nil {
+			if ae, ok := client.AsError(err); ok && ae.Code == "permission_denied" {
+				notes = append(notes, "the hub refused this computer's report: "+ae.Message)
+			}
 		}
 	}
 	out["clis"] = detectCLIs()
@@ -352,6 +377,10 @@ func (e *env) joinMachine(hub, tok string, extra func(out map[string]any) []stri
 			if found := detectCLIs(); len(found) > 0 {
 				fmt.Fprintf(w, "(found here: %s)\n", strings.Join(found, ", "))
 			}
+		}
+		if runner != nil {
+			fmt.Fprintln(w)
+			fmt.Fprintln(w, "==> "+runner.line())
 		}
 	})
 }
