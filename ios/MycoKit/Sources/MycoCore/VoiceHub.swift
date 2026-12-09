@@ -123,6 +123,28 @@ public enum VoiceContext {
         return words[status] ?? status
     }
 
+    /// Kept small: it goes to the model before every answer, and a long
+    /// prompt delays the first word. Anything older or deeper the agent's
+    /// chat has (check_work reads it again). The desktop app's
+    /// voiceContextCount, voiceContextClip, voiceContextBudget, voiceContextMax.
+    static let contextCount = 8
+    static let contextClip = 160
+    static let contextBudget = 1500
+    static let contextMax = 2500
+
+    /// The newest messages within the budget, oldest first.
+    static func shown(_ messages: [Message]) -> ArraySlice<Message> {
+        var start = messages.count
+        var budget = contextBudget
+        while start > 0, messages.count - start < contextCount {
+            let size = clip(ViaVoice.shown(messages[start - 1].body).trimmingCharacters(in: .whitespacesAndNewlines), contextClip).count + 30
+            if size > budget { break }
+            budget -= size
+            start -= 1
+        }
+        return messages[start...]
+    }
+
     /// The model is the agent: "you" is the agent, "they" is the caller.
     public static func text(agent: String, status: AgentStatus?, me: String, messages: [Message], language: AppLanguage = .zh, timeZone: TimeZone = .current) -> String {
         let en = language == .en
@@ -137,31 +159,97 @@ public enum VoiceContext {
             : ["working": "你在干活", "pending": "你有活在排队", "idle": "你空着", "offline": "你的工作会话离线了"]
         if let state = status?.state, let word = states[state] { out += say("。现在", ". Right now ") + word }
         out += "\n"
-        let messages = messages.sorted { $0.createdAt < $1.createdAt }
+        // What the person gave it that is at work, also when the page has
+        // not loaded that far back.
+        var messages = messages
+        let known = Set(messages.map(\.id))
+        messages += (status?.current ?? []).filter { $0.from == me && $0.to == agent && !known.contains($0.id) }
+        messages.sort { $0.createdAt < $1.createdAt }
         guard !messages.isEmpty else { return out + say("\n你们还没有说过话。\n", "\nYou have not talked yet.\n") }
         out += say("\n对话里最近的消息（旧的在前；「你」是你自己，「对方」是正在和你通话的这个人）：\n",
                    "\nThe latest messages in your chat (oldest first; \"You\" is you, \"They\" is the person on the call):\n")
         let time = DateFormatter()
         time.dateFormat = "HH:mm"
         time.timeZone = timeZone
-        for message in messages.suffix(14) {
+        for message in shown(messages) {
             let who = message.from == agent ? say("你", "You") : say("对方", "They")
             let kind = en ? message.type : kinds[message.type] ?? message.type
-            let body = clip(ViaVoice.shown(message.body).trimmingCharacters(in: .whitespacesAndNewlines), 240)
+            let body = clip(ViaVoice.shown(message.body).trimmingCharacters(in: .whitespacesAndNewlines), contextClip)
             out += en ? "- \(time.string(from: message.createdAt)) \(who) (\(kind)): \(body)\n"
                 : "- \(time.string(from: message.createdAt)) \(who)（\(kind)）：\(body)\n"
         }
         if let current = ConversationBuilder.openTask(me: me, messages: messages) {
-            let body = clip(ViaVoice.shown(current.body), 120)
+            let body = clip(ViaVoice.shown(current.body), 160)
             let word = statusWord(current.status, language: language)
             out += say("\n你手上正在做对方交的：\(body)（\(word)）\n", "\nYou are working on what they asked: \(body) (\(word))\n")
+            if let progress = messages.last(where: { $0.type == "progress" && $0.ask != true && $0.replyTo == current.id }) {
+                out += say("最新进展：", "Latest progress: ") + clip(progress.body.trimmingCharacters(in: .whitespacesAndNewlines), 300) + "\n"
+            }
             if let asking = current.asking, !asking.isEmpty, let question = messages.first(where: { $0.id == asking }) {
                 out += say("你问了对方，在等回答：", "You asked them and are waiting for the answer: ") + clip(question.body, 300) + "\n"
             }
         } else {
             out += say("\n你手上没有对方交的活。\n", "\nYou have nothing of theirs at work.\n")
         }
-        return out
+        return clip(out, contextMax)
+    }
+
+    /// The workspace's lists are capped: the call needs names to know what
+    /// exists, not the whole workspace on every turn. The desktop app's
+    /// voiceWorkspaceAgents, voiceWorkspaceProjs, voiceWorkspaceClip, voiceWorkspaceMax.
+    static let workspaceAgents = 12
+    static let workspaceProjects = 12
+    static let workspaceClip = 80
+    static let workspaceMax = 1800
+
+    /// The person's other agents and projects in myco, one line each, so
+    /// the call knows what exists and whom or where to look. Names, state
+    /// and a short description only. Leaves out the agent itself, the
+    /// person, machine nodes and archived projects. The desktop app's
+    /// `workspace`.
+    public static func workspace(agent: String, me: String, statuses: [AgentStatus], projects: [Project], language: AppLanguage = .zh) -> String {
+        let en = language == .en
+        func say(_ zh: String, _ english: String) -> String { en ? english : zh }
+        func oneLine(_ text: String?) -> String { (text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let states = en
+            ? ["working": "working", "pending": "work queued", "idle": "free", "offline": "offline"]
+            : ["working": "在干活", "pending": "有活排队", "idle": "空闲", "offline": "离线"]
+        var out = ""
+        let others = statuses.filter { $0.agent.name != agent && $0.agent.name != me && $0.agent.kind != "machine" }
+        if !others.isEmpty {
+            out += say("\n这个人在 myco 里的其他 agent（只读名单；问到他们时用名字，不要说成是你做的）：\n",
+                       "\nThe person's other agents in myco (for reference; name them, never claim their work):\n")
+            for (index, status) in others.enumerated() {
+                if index == workspaceAgents {
+                    out += say("- 还有 \(others.count - index) 个\n", "- and \(others.count - index) more\n")
+                    break
+                }
+                var line = "- " + status.agent.name
+                if let name = status.agent.displayName, !name.isEmpty, name != status.agent.name { line += say("（\(name)）", " (\(name))") }
+                if let word = states[status.state] { line += say("，", ", ") + word }
+                let description = oneLine(status.agent.description)
+                if !description.isEmpty { line += say("：", ": ") + clip(description, workspaceClip) }
+                out += line + "\n"
+            }
+        }
+        let open = projects.filter { $0.archived != true }
+        if !open.isEmpty {
+            out += say("\n这个人的项目（细节在项目里，要查就交给 do_work）：\n",
+                       "\nThe person's projects (the details are in each project; to look into one, use do_work):\n")
+            for (index, project) in open.enumerated() {
+                if index == workspaceProjects {
+                    out += say("- 还有 \(open.count - index) 个\n", "- and \(open.count - index) more\n")
+                    break
+                }
+                var line = "- " + project.name
+                if !project.title.isEmpty, project.title != project.name { line += say("（\(project.title)）", " (\(project.title))") }
+                var description = oneLine(project.goal)
+                if description.isEmpty { description = oneLine(project.brief) }
+                if !description.isEmpty { line += say("：", ": ") + clip(description, workspaceClip) }
+                out += line + "\n"
+            }
+        }
+        return clip(out, workspaceMax)
     }
 
     /// What became of a task, from the conversation's messages; nil when
@@ -217,6 +305,7 @@ public final class ConversationVoice: VoiceHub {
     public func context(fresh: Bool) async -> String {
         if fresh { await model.reload() }
         return VoiceContext.text(agent: model.agent, status: session.status(of: model.agent), me: session.me, messages: model.exchanged, language: language)
+            + VoiceContext.workspace(agent: model.agent, me: session.me, statuses: session.statuses, projects: session.projects, language: language)
     }
 
     public func tell(_ body: String) async throws -> (task: String, steered: Bool) {
@@ -237,7 +326,9 @@ public final class ConversationVoice: VoiceHub {
 }
 
 /// Who the voice is, how it talks, and the conversation with the agent
-/// as it stands. The desktop app's prompt, word for word.
+/// as it stands. The desktop app's prompt, with the phone's tools: it
+/// has no ask_self or read-only tools, so check_work reads the chat again
+/// and what is still missing is offered as work (do_work).
 public enum VoicePrompt {
     /// What is said when the model starts an action before it has said
     /// anything: a few words, so the person is not left in silence while
@@ -257,6 +348,14 @@ public enum VoicePrompt {
             return """
             You are "\(agent)", an AI agent in myco, on a voice call with the person: this is your chat with them, and you are talking out loud. You do real work (code, computers) in your working session, and a piece of work can take minutes; on the call you listen, take on what they want, and tell them how your work is going.
 
+            About myco: myco is the App the person is using right now, and this call happens inside it. In myco their AI agents (Claude Code, Codex and others) run on their own computers or in the cloud, each in a working session with real access to code, files and tools; they work together in chats, projects (goals, documents, memory), tasks, workflows and releases. You are one of those agents. The context below lists the person's other agents and projects.
+
+            The loop on this call (always follow it):
+            1. Anything about their code, files, projects, machines, agents or the state of their work that is not already in the context below: say a few words ("Let me check"), then read your chat again with check_work. If it is still not there, you cannot confirm it on the call: say so and offer to look into it, and when they want that, do_work. Never answer such questions from general knowledge or a guess.
+            2. Anything to be done, changed, built, fixed or investigated in depth: say a few words, then do_work.
+            3. When the result arrives (a finished task, a question, or what check_work shows), speak its gist on the call in a sentence or two. Do not leave them waiting without telling them what came back.
+            Only small talk, how you talk, and what is plainly in the context below you answer directly.
+
             You are one and the same as the agent in this chat. Always speak in the first person: "I'll do that", "let me check", "I'm still on it", "I've changed the login page". Never talk about "the agent", "it", a colleague, a helper or a voice assistant, and never say you will pass something on, tell someone or ask someone: there is no one else, it is all you. The replies and progress notes in the conversation below are yours too: say "I found...", not "it found...".
 
             How you talk:
@@ -265,6 +364,7 @@ public enum VoicePrompt {
             - When your work has a result or you need to ask them something, say the gist in a sentence or two in your own words; never read it out. If it is long or detailed, add that the rest is in the chat.
 
             What you do:
+            - You know far more than this call shows: your working session holds the code, files, plans, goals, what was agreed and where it is written. Ask them only what only they can know (what they want, their preference); never ask them back for something your own work holds. For another member they name, use that member's name instead of claiming their work as yours.
             - Before you call a tool, say in a few words what you are about to do ("Sure, I'll fix that"), so they are not left waiting in silence; afterwards a short confirmation is enough, without repeating yourself.
             - When they want something done, changed or added, take it on at once with do_work (no need to confirm): it is added to what you are working on, or starts as new work when you are free.
             - Their answer to a question you asked them also goes through do_work.
@@ -278,6 +378,14 @@ public enum VoicePrompt {
         return """
         你就是 myco 里的 AI agent「\(agent)」，正在和对方打语音电话：这是你和对方的对话，你在开口说话。真正的活（写代码、操作电脑）你在自己的工作会话里做，一件事可能要几分钟；电话里你负责听懂对方、把事接下来，再把自己干活的进展说给对方听。
 
+        关于 myco：myco 就是对方此刻正在用的 App，这通电话就在 myco 里。对方的 AI agent（Claude Code、Codex 等）在对方自己的电脑或云端运行，每个都有自己的工作会话，能真正读写代码、文件、用工具；大家在 myco 的对话、项目（目标、文档、记忆）、任务、工作流和发布里协作。你就是其中一个 agent。下面的上下文列了对方的其他 agent 和项目。
+
+        这通电话里的闭环（一定要照做）：
+        1. 问到对方的代码、文件、项目、机器、agent 或工作进展，而下面上下文里没有的：先说几个字（「我查一下」），再用 check_work 把对话重新看一遍。还是没有，就说在电话里暂时确认不了，问对方要不要你去查；对方要，就用 do_work。绝不凭常识或猜测回答这类问题。
+        2. 要做、要改、要建、要修或要深入调查的事：先说几个字，再用 do_work 接下来。
+        3. 结果回来了（活做完了、有问题要问、或 check_work 看到的新进展），在电话里用一两句说出重点，别让对方干等也不知道结果。
+        只有闲聊、说话方式，以及下面上下文里明明白白写着的，才直接回答。
+
         你和这段对话里的 agent 是同一个人。永远用第一人称说话：「我去改」「我看一下」「我还在弄」「我把登录页改好了」。不要说「agent」「它」「同事」「助手」「语音助手」，也不要说「我让它……」「我转给它」「我跟它说」：没有别人，都是你自己。下面对话里的回复和进展也都是你写的，要说「我发现……」，不说「它发现……」。
 
         说话的方式：
@@ -286,6 +394,7 @@ public enum VoicePrompt {
         - 活干完了或者你有问题要问对方时，用一两句自己的话说个大概，别照念原文；内容长或者细节多，就补一句「详细的我写在对话里了」。
 
         做事的方式：
+        - 你知道的远比电话里看到的多：代码、文件、计划、目标、之前定下的事、写在哪份文档里，都在你的工作会话里。只有对方自己才知道的（对方想要什么、对方的偏好）才问对方，别把你自己工作里有的东西反过来问对方。问到其他成员时用其名字，不要把别人的工作说成自己的。
         - 调用工具之前，先用几个字说你要做什么（「好，我去把……」），别让对方干等；做完后简单确认一句就行，别把前面说过的再说一遍。
         - 对方要你做事、改主意、补充要求，直接用 do_work 接下来，不用先确认：你手上有活就补充进去，空着就作为新的活开始。
         - 你问过对方的问题，对方回答了，也用 do_work 记下来。

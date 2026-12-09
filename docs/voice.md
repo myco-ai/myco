@@ -99,6 +99,13 @@ vocabulary are sent as hotwords. Cloud mode needs microphone permission, while
 System also needs Apple's Speech Recognition permission. Unsupported audio
 engines, a missing key or a cloud startup rejection use System with a notice.
 
+The iOS app speaks the same protocol from the phone, with one difference: its
+choice is **Doubao (with a key) / The iPhone's own**, defaulting to Doubao, so a
+call there hears with Doubao as soon as a recognition key or a Doubao synthesis
+key is on the phone (the recognition key arrives from the workspaces as
+`asr_key`). Choosing the iPhone's own keeps audio on the phone where the
+language allows. Failures fall back to Apple's recognition with a notice.
+
 Muting closes the recognition connection and discards queued audio and late
 results. Unmuting creates a fresh recognition generation. Definite utterances
 are removed from cumulative results, preventing earlier words from interrupting

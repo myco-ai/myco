@@ -63,11 +63,15 @@ public struct VoiceDocument: Codable, Sendable, Hashable {
     public var ttsRate: Int?
     /// The speech services' keys, by service.
     public var ttsKeys: [String: String]?
+    /// The key for Doubao speech recognition, when it is not the Doubao
+    /// speech key. Nil leaves what a workspace holds as it is (as older
+    /// devices do); empty takes it away.
+    public var asrKey: String?
     public var updatedAt: Date
 
     public init(
         llmBaseUrl: String? = nil, llmModel: String? = nil, llmKey: String? = nil, ttsProvider: String? = nil,
-        ttsSpeaker: String? = nil, ttsRate: Int? = nil, ttsKeys: [String: String]? = nil, updatedAt: Date
+        ttsSpeaker: String? = nil, ttsRate: Int? = nil, ttsKeys: [String: String]? = nil, asrKey: String? = nil, updatedAt: Date
     ) {
         self.llmBaseUrl = llmBaseUrl
         self.llmModel = llmModel
@@ -76,6 +80,7 @@ public struct VoiceDocument: Codable, Sendable, Hashable {
         self.ttsSpeaker = ttsSpeaker
         self.ttsRate = ttsRate
         self.ttsKeys = ttsKeys
+        self.asrKey = asrKey
         self.updatedAt = updatedAt
     }
 

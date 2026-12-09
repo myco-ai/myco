@@ -120,9 +120,10 @@ public struct VoiceCallLook {
     }
 }
 
-/// A voice call docked above the input: its picture and how it stands,
-/// the whole talk in a short list that scrolls, and the buttons a call
-/// needs (full screen, mute, hang up). The desktop app's voice bar.
+/// A voice call docked above the input: how it stands (its readout), the
+/// whole talk in a short list that scrolls, and the buttons a call needs
+/// (full screen, mute, hang up). The dot matrix is only in full screen.
+/// The desktop app's voice bar.
 public struct VoiceBarView: View {
     let look: VoiceCallLook
     let onExpand: () -> Void
@@ -139,7 +140,8 @@ public struct VoiceBarView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: 10) {
-                VoiceMatrix(mode: look.matrix, cols: 17, rows: 13, pitch: 3.5, levels: look.levels)
+                // (No dot matrix here: folded, the room goes to the talk;
+                // the readout's light says the state. The desktop app's bar.)
                 VStack(alignment: .leading, spacing: 3) {
                     VoiceReadout(look: look, meters: false)
                     Text(look.title).font(.caption).foregroundStyle(MycoColor.muted).lineLimit(1)
@@ -175,7 +177,7 @@ public struct VoiceBarView: View {
                 }
             }
         }
-        .padding(.leading, 10)
+        .padding(.leading, 12)
         .padding(.trailing, 4)
         .padding(.top, 6)
         .padding(.bottom, 10)

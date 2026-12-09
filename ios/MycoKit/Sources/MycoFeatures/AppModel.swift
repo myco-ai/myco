@@ -151,6 +151,10 @@ public final class AppModel {
     /// this device.
     public private(set) var voiceHasModelKey = false
     public private(set) var voiceHasSpeechKey = false
+    /// Doubao recognition's own key is here; and the Doubao speech key
+    /// (which recognition uses when it has none of its own).
+    public private(set) var voiceHasRecognitionKey = false
+    public private(set) var voiceHasDoubaoSpeechKey = false
     /// How each workspace stood with the settings kept on it, at the last
     /// look: its name, and whether it has them.
     public private(set) var voiceSync: [VoiceSyncLine] = []
@@ -243,6 +247,8 @@ public final class AppModel {
     private func readVoiceKeys() async {
         voiceHasModelKey = !(await secret(VoiceSettings.modelKey)).isEmpty
         voiceHasSpeechKey = !(await secret(VoiceSettings.speechKey(of: voice.provider))).isEmpty
+        voiceHasRecognitionKey = !(await secret(VoiceSettings.recognitionKey)).isEmpty
+        voiceHasDoubaoSpeechKey = !(await secret(VoiceSettings.speechKey(of: SpeechService.doubao.id))).isEmpty
     }
 
     /// What this device has for voice: the choices and every key.
@@ -251,7 +257,8 @@ public final class AppModel {
         for service in SpeechService.all {
             keys[service.id] = await secret(VoiceSettings.speechKey(of: service.id))
         }
-        return VoiceSharing.Local(settings: voice, modelKey: await secret(VoiceSettings.modelKey), speechKeys: keys)
+        return VoiceSharing.Local(
+            settings: voice, modelKey: await secret(VoiceSettings.modelKey), speechKeys: keys, recognitionKey: await secret(VoiceSettings.recognitionKey))
     }
 
     /// Makes what is given this device's: the choices are kept, the keys
@@ -264,21 +271,30 @@ public final class AppModel {
             let key = local.speechKeys[service.id] ?? ""
             try? await doors.secrets.setSecret(key.isEmpty ? nil : key, for: VoiceSettings.speechKey(of: service.id))
         }
+        try? await doors.secrets.setSecret(local.recognitionKey.isEmpty ? nil : local.recognitionKey, for: VoiceSettings.recognitionKey)
         await readVoiceKeys()
     }
 
     /// Keeps what was set for voice, as changed now. A key left empty
     /// stays as it was; `forget` takes saved keys away. Then the person's
     /// other devices get it from the workspaces.
-    public func saveVoice(_ settings: VoiceSettings, modelKey: String = "", speechKey: String = "", forgetModelKey: Bool = false, forgetSpeechKey: Bool = false) async {
+    public func saveVoice(
+        _ settings: VoiceSettings, modelKey: String = "", speechKey: String = "", recognitionKey: String = "",
+        forgetModelKey: Bool = false, forgetSpeechKey: Bool = false, forgetRecognitionKey: Bool = false
+    ) async {
         // In turn with a look at the workspaces: one that began before
         // this save cannot put back what it replaces.
         await voiceTurns.take { [self] in
-            await saveVoiceNow(settings, modelKey: modelKey, speechKey: speechKey, forgetModelKey: forgetModelKey, forgetSpeechKey: forgetSpeechKey)
+            await saveVoiceNow(
+                settings, modelKey: modelKey, speechKey: speechKey, recognitionKey: recognitionKey,
+                forgetModelKey: forgetModelKey, forgetSpeechKey: forgetSpeechKey, forgetRecognitionKey: forgetRecognitionKey)
         }
     }
 
-    private func saveVoiceNow(_ settings: VoiceSettings, modelKey: String, speechKey: String, forgetModelKey: Bool, forgetSpeechKey: Bool) async {
+    private func saveVoiceNow(
+        _ settings: VoiceSettings, modelKey: String, speechKey: String, recognitionKey: String,
+        forgetModelKey: Bool, forgetSpeechKey: Bool, forgetRecognitionKey: Bool
+    ) async {
         var local = await localVoice()
         var settings = settings
         settings.baseURL = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -291,10 +307,13 @@ public final class AppModel {
         let service = settings.service.id
         if forgetModelKey { local.modelKey = "" } else if !modelKey.isEmpty { local.modelKey = modelKey }
         if forgetSpeechKey { local.speechKeys[service] = nil } else if !speechKey.isEmpty { local.speechKeys[service] = speechKey }
+        let recognitionKey = recognitionKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if forgetRecognitionKey { local.recognitionKey = "" } else if !recognitionKey.isEmpty { local.recognitionKey = recognitionKey }
         // Only a real change is a change: looking at the page is not.
         var before = local.settings
         before.updatedAt = settings.updatedAt
-        let changed = before != settings || !modelKey.isEmpty || !speechKey.isEmpty || forgetModelKey || forgetSpeechKey
+        let changed = before != settings || !modelKey.isEmpty || !speechKey.isEmpty || !recognitionKey.isEmpty
+            || forgetModelKey || forgetSpeechKey || forgetRecognitionKey
         if changed { settings.updatedAt = VoiceSharing.stamp(after: local.settings.updatedAt) }
         local.settings = settings
         await keepVoice(local)
@@ -382,8 +401,12 @@ public final class AppModel {
         let memos = FileMemoStore.standard
         let memoKey = VoiceMemo.key(workspace: session.id, agent: conversation.agent)
         let language = AppLanguage.current
+        // Doubao hears the person when there is a key for it (its own, or
+        // the Doubao speech key), unless the iPhone's own was chosen.
+        let hearing = voice.recognitionKey(
+            own: await secret(VoiceSettings.recognitionKey), doubaoSpeech: await secret(VoiceSettings.speechKey(of: SpeechService.doubao.id)))
         return VoiceCall(.init(
-            audio: AppleVoiceAudio(), model: chat, speech: speech, hub: hub, language: language,
+            audio: AppleVoiceAudio(recognitionKey: hearing), model: chat, speech: speech, hub: hub, language: language,
             memo: VoiceMemos.memo(for: memoKey, in: memos)?.prompt(language: language) ?? "",
             ended: { history in VoiceMemos.keep(history, for: memoKey, in: memos) }))
     }

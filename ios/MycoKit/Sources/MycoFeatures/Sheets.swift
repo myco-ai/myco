@@ -591,6 +591,8 @@ struct VoiceSettingsScreen: View {
     @State private var speechKey = ""
     @State private var forgetModelKey = false
     @State private var forgetSpeechKey = false
+    @State private var recognitionKey = ""
+    @State private var forgetRecognitionKey = false
     @State private var read = false
     /// Trying the voice: while it is being made, and why it could not be.
     @State private var trying = false
@@ -612,6 +614,24 @@ struct VoiceSettingsScreen: View {
     }
 
     private var service: SpeechService { settings.service }
+
+    private var hasRecognitionKey: Bool { app.voiceHasRecognitionKey && !forgetRecognitionKey }
+
+    /// What will hear the person on a call, in words.
+    private var hearing: String {
+        if settings.recognition == VoiceSettings.systemRecognition {
+            return L("通话时用 iPhone 自带的识别（能在手机上识别时声音不出手机）。",
+                     "Calls use the iPhone's own recognition (on the phone when the language allows).")
+        }
+        let doubao = hasRecognitionKey || !recognitionKey.trimmingCharacters(in: .whitespaces).isEmpty
+            || (app.voiceHasDoubaoSpeechKey && !(forgetSpeechKey && service.id == SpeechService.doubao.id))
+            || (service.id == SpeechService.doubao.id && !speechKey.trimmingCharacters(in: .whitespaces).isEmpty)
+        return doubao
+            ? L("通话时用豆包流式识别：说的话实时发给豆包（火山引擎），要给密钥开通「豆包流式语音识别」。连不上或没开通时自动改用 iPhone 自带的识别。",
+                "Calls use Doubao streaming recognition: what you say is sent to Doubao (Volcengine) as you speak; turn on 豆包流式语音识别 for the key. If it cannot be used, the iPhone's own recognition takes over.")
+            : L("还没有豆包的密钥：通话时用 iPhone 自带的识别。填上豆包识别密钥（或语音合成里豆包的密钥）就改用豆包。",
+                "No Doubao key yet: calls use the iPhone's own recognition. Add a Doubao recognition key (or a Doubao speech key above) to use Doubao.")
+    }
 
     /// Where the settings are kept, in words.
     private var kept: String {
@@ -706,6 +726,23 @@ struct VoiceSettingsScreen: View {
                      + L(" 没有密钥时用 iPhone 自带的声音。", " Without a key, the iPhone's own voice is used."))
             }
             Section {
+                Picker(L("识别", "Recognition"), selection: $settings.recognition) {
+                    Text(L("豆包（有密钥时）", "Doubao (with a key)")).tag("")
+                    Text(L("iPhone 自带", "The iPhone's own")).tag(VoiceSettings.systemRecognition)
+                }
+                .accessibilityIdentifier("voice.recognition")
+                if settings.recognition != VoiceSettings.systemRecognition {
+                    key($recognitionKey, saved: hasRecognitionKey, forget: $forgetRecognitionKey, id: "voice.recognitionKey")
+                }
+            } header: {
+                Text(L("通话语音识别", "Hearing you on a call"))
+            } footer: {
+                Text(hearing + (settings.recognition == VoiceSettings.systemRecognition ? "" : L(
+                    " 识别密钥可以不填，留空就用语音合成里豆包的密钥。",
+                    " The recognition key is optional: without one, the Doubao speech key is used.")))
+                    .accessibilityIdentifier("voice.hearing")
+            }
+            Section {
                 // Kept on this iPhone as it is typed (as on the desktop, not
                 // on the workspaces).
                 TextField(L("Kettu\n前端小王\nClaude = 克劳德, cloud", "Kettu\nFrontend Wang\nClaude = clod, cloud"), text: $speechWords, axis: .vertical)
@@ -739,8 +776,8 @@ struct VoiceSettingsScreen: View {
             }
             Section {
             } footer: {
-                Text(L("密钥在这台 iPhone 上存在钥匙串里。你说的话由苹果的语音识别转成文字（这门语言能在手机上识别时不出手机），文字发给上面的模型；它回答的文字发给上面选的语音合成服务。",
-                       "On this iPhone the keys are in the keychain. Apple's speech recognition turns what you say into text (on the phone when the language allows); the text goes to the model above, and its answers go to the speech service chosen above."))
+                Text(L("密钥在这台 iPhone 上存在钥匙串里。你说的话由上面选的识别转成文字，文字发给上面的模型；它回答的文字发给上面选的语音合成服务。",
+                       "On this iPhone the keys are in the keychain. The recognition chosen above turns what you say into text; the text goes to the model above, and its answers go to the speech service chosen above."))
             }
         }
         .navigationTitle(L("语音聊天", "Voice chat"))
@@ -771,11 +808,14 @@ struct VoiceSettingsScreen: View {
         // Leaving the page keeps what was typed.
         .onDisappear {
             let chosen = settings
-            let keys = (model: modelKey, speech: speechKey)
-            let forget = (model: forgetModelKey && modelKey.isEmpty, speech: forgetSpeechKey && speechKey.isEmpty)
+            let keys = (model: modelKey, speech: speechKey, recognition: recognitionKey)
+            let forget = (
+                model: forgetModelKey && modelKey.isEmpty, speech: forgetSpeechKey && speechKey.isEmpty,
+                recognition: forgetRecognitionKey && recognitionKey.isEmpty)
             Task {
                 await app.saveVoice(
-                    chosen, modelKey: keys.model, speechKey: keys.speech, forgetModelKey: forget.model, forgetSpeechKey: forget.speech)
+                    chosen, modelKey: keys.model, speechKey: keys.speech, recognitionKey: keys.recognition,
+                    forgetModelKey: forget.model, forgetSpeechKey: forget.speech, forgetRecognitionKey: forget.recognition)
             }
         }
     }
