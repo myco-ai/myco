@@ -11039,6 +11039,66 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".pc-card", { hasText: "临时 Mac" }).waitFor({ timeout: 10_000 });
     });
 
+    await step("电脑 · 桌面视图", async () => {
+      await go(page, "电脑", narrow);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+      const detail = page.locator("[data-testid=pc-detail]");
+      // The same tabs as apps on a desktop of its own: the choice is kept.
+      await clickVisible(page, detail.getByTestId("pc-view-desktop"));
+      const desk = detail.getByTestId("pc-desktop");
+      await desk.waitFor();
+      if (await detail.getByTestId("pc-tabs").count()) throw new Error("The desktop view replaces the tabs");
+      // A Mac looks like one: a menu bar, a dock, its buttons on the left.
+      await desk.locator(".pcdk-menubar", { hasText: "Studio Mac" }).waitFor();
+      await desk.locator(".pcdk-dock").waitFor();
+      const work = desk.getByTestId("pc-window-work");
+      await work.locator("[data-testid=pc-agents] .pcd-agent-card").first().waitFor({ timeout: 10_000 });
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-desktop");
+      // An app opens on a double-click, in a window that moves.
+      await desk.getByTestId("pc-app-health").dblclick();
+      const health = desk.getByTestId("pc-window-health");
+      await health.getByTestId("machine-health").waitFor();
+      const bar = health.locator(".pcdk-win-bar");
+      await settle(page, 300); // (it opens with a short zoom)
+      const before = await health.boundingBox();
+      const grip = await bar.boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + 18);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2 + 40, grip.y + 18 + 24, { steps: 4 });
+      await page.mouse.up();
+      const after = await health.boundingBox();
+      // (on screen: the App's text size zooms the page, the pointer is not)
+      if (Math.abs(after.x - before.x - 40) > 2 || Math.abs(after.y - before.y - 24) > 2) throw new Error(`A window moves with its title bar: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-desktop-windows");
+      // Minimized to the dock, back from it, then closed.
+      await clickVisible(page, health.getByTestId("pc-window-min"));
+      await health.waitFor({ state: "hidden" });
+      await clickVisible(page, desk.getByTestId("pc-dock-health"));
+      await health.waitFor();
+      await clickVisible(page, health.getByTestId("pc-window-close"));
+      await health.waitFor({ state: "detached" });
+      // The health line in the header opens its window again.
+      await clickVisible(page, detail.locator(".pcd-sub [data-testid=machine-health-chip]"));
+      await health.waitFor();
+      // A new wallpaper.
+      const wp = await desk.getAttribute("class");
+      await clickVisible(page, desk.getByTestId("pc-desktop-wallpaper"));
+      if ((await desk.getAttribute("class")) === wp) throw new Error("The wallpaper button changes the wallpaper");
+      // A Windows computer has a taskbar, and stays on the desktop view.
+      await navBackClick(page);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Office PC" }));
+      await desk.locator(".pcdk-taskbar", { hasText: "Office PC" }).waitFor();
+      await desk.getByTestId("pc-window-work").waitFor();
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-desktop-win");
+      // Back to tabs (and so for the steps after this one).
+      await clickVisible(page, detail.getByTestId("pc-view-list"));
+      await detail.getByTestId("pc-tabs").waitFor();
+      await navBackClick(page);
+    });
+
     await step("电脑 · 移除", async () => {
       await go(page, "电脑", narrow);
       await clickVisible(page, page.locator(".pc-card", { hasText: "临时 Mac" }));

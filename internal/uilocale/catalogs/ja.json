@@ -4147,5 +4147,12 @@
   "No process stands out.": "目立つプロセスはありません。",
   "The list just changed": "リストが更新されました",
   "Couldn't end this process": "このプロセスを終了できませんでした",
-  "Above {0}% counts as high": "{0}% を超えると高め"
+  "Above {0}% counts as high": "{0}% を超えると高め",
+  "Change wallpaper": "壁紙を変更",
+  "Desktop view": "デスクトップ表示",
+  "List view": "リスト表示",
+  "Double-click to open": "ダブルクリックで開く",
+  "Maximize": "最大化",
+  "Restore": "元に戻す",
+  "View as": "表示方法"
 }

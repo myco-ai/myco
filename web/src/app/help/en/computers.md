@@ -60,6 +60,15 @@ Click a card on the Computers page. The title is the computer's name, and the li
 
 To go back to the list, use ‹ at the top left, or click **Computers** in the sidebar again. Tabs follow, and the page always opens on Agent.
 
+### Desktop view
+
+The two small buttons left of "Add an agent" switch between **List view** (tabs) and **Desktop view**; your choice is remembered. The desktop view draws the computer as a small desktop of its own: a wallpaper, with the tabs below as app icons on it.
+
+- **Open**: double-click an icon, or click it in the dock below (the taskbar on a Windows computer), to open it in a window; a window shows the same as its tab.
+- **Windows**: drag the title bar to move one, its bottom-right corner to resize it, double-click the title bar to maximize it. Several can be open; the one you click comes to the front. Click a minimized one in the dock to bring it back.
+- **Follows that computer's system**: a Mac has a menu bar on top and a dock, with the window buttons at the top left; Windows has a taskbar at the bottom, with the buttons at the top right; Linux has a top bar and a dock, with the buttons at the top right. The bar shows whether it is online, its CPU load and a clock.
+- **Change the wallpaper**: the palette button in the bar cycles through four.
+
 ### Agent
 
 The agents on this computer as cards, several to a row: avatar, name and what it is doing, then its folder, its projects and any quota note. Click a card for its profile card.

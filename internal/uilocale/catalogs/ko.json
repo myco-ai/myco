@@ -4147,5 +4147,12 @@
   "No process stands out.": "눈에 띄는 프로세스가 없습니다.",
   "The list just changed": "목록이 방금 바뀌었습니다",
   "Couldn't end this process": "이 프로세스를 종료하지 못했습니다",
-  "Above {0}% counts as high": "{0}%를 넘으면 높음"
+  "Above {0}% counts as high": "{0}%를 넘으면 높음",
+  "Change wallpaper": "배경화면 바꾸기",
+  "Desktop view": "데스크톱 보기",
+  "List view": "목록 보기",
+  "Double-click to open": "두 번 클릭하여 열기",
+  "Maximize": "최대화",
+  "Restore": "복원",
+  "View as": "보기 방식"
 }

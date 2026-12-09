@@ -4147,5 +4147,12 @@
   "No process stands out.": "Nenhum processo se destaca.",
   "The list just changed": "A lista acabou de mudar",
   "Couldn't end this process": "Não foi possível encerrar este processo",
-  "Above {0}% counts as high": "Acima de {0}% é considerado alta"
+  "Above {0}% counts as high": "Acima de {0}% é considerado alta",
+  "Change wallpaper": "Trocar papel de parede",
+  "Desktop view": "Visualização de área de trabalho",
+  "List view": "Visualização em lista",
+  "Double-click to open": "Clique duas vezes para abrir",
+  "Maximize": "Maximizar",
+  "Restore": "Restaurar",
+  "View as": "Ver como"
 }

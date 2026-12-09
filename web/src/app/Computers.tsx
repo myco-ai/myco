@@ -5,7 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContextMenu } from "@/app/ContextMenu";
 import { useNavSub } from "@/app/nav";
 import { IntroCard, introOf } from "@/app/Onboard";
-import { AlertTriangle, ChevronRight, Download, Info, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SquareTerminal, Trash2, X } from "lucide-react";
+import { Activity, AlertTriangle, Bot, ChevronRight, Download, Folder, Info, LayoutList, Monitor, MoreHorizontal, Pencil, Plus, Settings2, ShieldCheck, Sparkles, SquareTerminal, Stethoscope, Trash2, X } from "lucide-react";
+import { ComputerDesktop, type DesktopApp } from "@/app/ComputerDesktop";
 import { ApiError, appApi, type LocalState, type MachineAI, type MachineInfo } from "@/appapi";
 import type { Machine, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
@@ -96,6 +97,13 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
   const [renaming, setRenaming] = useState(false);
   // Which tab of the computer open: what runs on it, first, each time one opens.
   const [tab, setTab] = useState<PcTab>("work");
+  // Asked for again (the desktop reopens a window closed since).
+  const [tabAsk, setTabAsk] = useState(0);
+  const goTab = (t: PcTab) => { setTab(t); setTabAsk((n) => n + 1); };
+  // Tabs, or a small desktop of the computer's own with its tabs as apps
+  // (each viewer's choice, kept in this browser).
+  const [view, setViewState] = useState<"list" | "desktop">(() => { try { return localStorage.getItem("myco.pc.view") === "desktop" ? "desktop" : "list"; } catch { return "list"; } });
+  const setView = (v: "list" | "desktop") => { setViewState(v); try { localStorage.setItem("myco.pc.view", v); } catch { /* private window */ } };
   // Which of its terminals the 终端 tab shows (one per starting folder).
   const [termPick, setTermPick] = useState("");
   // A terminal asked for from elsewhere (its settings): shown once its
@@ -135,7 +143,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
     const r = rows.find((x) => x.hub.id === openTerm.hubId && x.st.agent.name === openTerm.name);
     const k = r ? `${r.hub.id}/${r.st.agent.machine_id || ""}` : "";
     if (!r || !machines.some((x) => x.key === k)) return;
-    if (k === openKey) { setTab("term"); setTermPick(r.st.agent.name); return; }
+    if (k === openKey) { goTab("term"); setTermPick(r.st.agent.name); return; }
     wantTerm.current = r.st.agent.name;
     setOpenKey(k);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,7 +162,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
             {runnerUpdating(a) ? <span>{L("正在更新", "Updating")}</span> : r.st.state === "offline" && <span>{L("不在线", "Away")}</span>}
           </span>
         </button>
-        <button type="button" className="app-btn app-btn-small" onClick={() => { setTermPick(a.name); setTab("term"); }}>{L("打开", "Open")}</button>
+        <button type="button" className="app-btn app-btn-small" onClick={() => { setTermPick(a.name); goTab("term"); }}>{L("打开", "Open")}</button>
         <button type="button" className="app-btn app-btn-small pc-settings" onClick={() => onSettings(r)} title={L("谁能用、项目、移除", "Who can use it, projects, remove")}><Settings2 />{L("设置", "Settings")}</button>
       </div>
     );
@@ -193,18 +201,53 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
     const { m, hub } = opened;
     const { agents, terminals } = split(hub.id, m);
     const slots = onIt(hub.id,m).map((r) => currentSlots(r.st.agent)).filter((s) => !!s).sort((a,b) => Date.parse(b.at)-Date.parse(a.at))[0];
-    const tabs: { key: PcTab; label: string; n?: number }[] = [
-      { key: "work", label: "Agent", n: agents.length },
-      { key: "term", label: L("终端", "Terminal"), n: terminals.length > 1 ? terminals.length : undefined },
+    // (icon and tint: how each looks as an app on the desktop view)
+    const tabs: DesktopApp<PcTab>[] = [
+      { key: "work", label: "Agent", n: agents.length, icon: Bot, tint: "#3a9a78" },
+      { key: "term", label: L("终端", "Terminal"), n: terminals.length > 1 ? terminals.length : undefined, icon: SquareTerminal, tint: "#3b3b45" },
       // Its files: only its owner may look (the hub and the computer check too).
-      ...(ownsMachine(hub, m, isHere(m)) ? [{ key: "files" as const, label: L("文件", "Files") }] : []),
-      ...(m.machine_health ? [{ key: "health" as const, label: L("机器健康", "Health"), n: healthState(m) === "alert" ? (m.machine_health.processes || []).filter((p) => p.suspicious).length : undefined }] : []),
-      { key: "access", label: L("权限", "Access") },
-      { key: "ais", label: L("AI 和工具", "AIs and tools") },
-      { key: "check", label: L("检查和修复", "Check and fix") },
+      ...(ownsMachine(hub, m, isHere(m)) ? [{ key: "files" as const, label: L("文件", "Files"), icon: Folder, tint: "#3c7fd8" }] : []),
+      ...(m.machine_health ? [{ key: "health" as const, label: L("机器健康", "Health"), n: healthState(m) === "alert" ? (m.machine_health.processes || []).filter((p) => p.suspicious).length : undefined, icon: Activity, tint: "#d64e6a" }] : []),
+      { key: "access", label: L("权限", "Access"), icon: ShieldCheck, tint: "#6a5ad0" },
+      { key: "ais", label: L("AI 和工具", "AIs and tools"), icon: Sparkles, tint: "#d48a1f" },
+      { key: "check", label: L("检查和修复", "Check and fix"), icon: Stethoscope, tint: "#2b97a8" },
     ];
+    // What each tab (or the desktop's window of it) shows.
+    const body = (k: PcTab) => (<>
+        {k === "work" && (<>
+          {m.online && (
+            <section className="app-setting-card pcd-cc" data-testid="computer-runner-slots">
+              <ConcurrencyLimit hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m, isHere(m))} awaitsConfirmation={!isHere(m) && awaitsOwnerConfirmation(hub.me, m)} slots={slots} onChanged={onChanged} />
+            </section>
+          )}
+          <SectionHead title="Agent" count={agents.length} />
+          {agents.length ? <div className="pcd-agent-grid" data-testid="pc-agents">{agents.map(agentCard)}</div> : (
+            <div className="pcd-empty">
+              <span>{L("这台电脑上还没有 agent。可以把它上面已有的会话加进来，或者新开一个。", "No agents on it yet: add a session it already has, or start a new one.")}</span>
+              <button type="button" className="app-btn app-btn-small" onClick={() => onAddAgentOn(m)}><Plus />{L("加 agent", "Add an agent")}</button>
+            </div>
+          )}
+        </>)}
+        {k === "term" && (
+          <ComputerTerminal hub={hub} terminals={terminals} pick={termPick} onPick={setTermPick} rows={rows} projects={projects} now={now} me={meOn(hub.id)}
+            canOpen={!!m.can_spawn} onAdd={() => onAddTerminal(m)} onSettings={onSettings} onRefresh={onChanged} onAccess={() => goTab("access")} />
+        )}
+        {k === "files" && <ComputerFiles hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m, isHere(m))} managesHub={!!hub.me?.can_manage} />}
+        {k === "health" && <MachineHealthPanel hubId={hub.id} machine={m} onChanged={onChanged} />}
+        {k === "access" && (<>
+          <section className="app-setting-card app-setting-lines pcd-who" data-testid="pc-who">
+            <Line title={L("谁能在这台电脑上跑命令", "Who can run commands on it")}
+              note={L("开放给 agent 的终端都在这里。用的人能以你的账号身份做你在这台电脑上能做的一切，不只在起始文件夹里。", "Its terminals open to agents are here. Whoever uses one can do anything your account can on this computer, not only in its starting folder.")}
+              below={terminals.length ? <div className="pc-list pcd-who-list">{terminals.map(terminalRow)}</div>
+                : <p className="app-small-note pcd-line-note">{L("还没开终端：没有 agent 能在这里跑命令。", "No terminal yet: no agent can run commands here.")}</p>} />
+          </section>
+          <ComputerAccess hubId={hub.id} hub={hub} machine={m} here={isHere(m)} onChanged={onChanged} />
+        </>)}
+        {k === "ais" && <ComputerAIs hubId={hub.id} machine={m} owns={ownsMachine(hub, m, isHere(m))} here={isHere(m)} managesHub={!!hub.me?.can_manage} />}
+        {k === "check" && <ComputerCheck hubId={hub.id} machine={m} />}
+    </>);
     return (
-      <div className="pc pcd aud" data-testid="pc-detail">
+      <div className={cn("pc pcd aud", view === "desktop" && "is-desktop")} data-testid="pc-detail">
         <header className={cn("pcd-head", !m.online && !updating(m) && "is-away")}>
           <div className="pcd-titles">
             {renaming ? (
@@ -221,10 +264,14 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
               <span>{osLabel(m, machineSystem(hub.id, m.id))}{m.arch ? ` · ${m.arch}` : ""}</span>
               {m.hostname && <span className="mono">{m.hostname}</span>}
               {m.myco_version && <span>myco {ver(m.myco_version)}</span>}
-              <MachineHealthChip machine={m} onOpen={() => setTab("health")} />
+              <MachineHealthChip machine={m} onOpen={() => goTab("health")} />
             </p>
           </div>
           <div className="ph-actions wf-actions">
+            <div className="pcd-view" role="radiogroup" aria-label={L("怎么看", "View as")}>
+              <button type="button" role="radio" aria-checked={view === "list"} className={cn(view === "list" && "is-on")} onClick={() => setView("list")} title={L("列表视图", "List view")} aria-label={L("列表视图", "List view")} data-testid="pc-view-list"><LayoutList /></button>
+              <button type="button" role="radio" aria-checked={view === "desktop"} className={cn(view === "desktop" && "is-on")} onClick={() => setView("desktop")} title={L("桌面视图", "Desktop view")} aria-label={L("桌面视图", "Desktop view")} data-testid="pc-view-desktop"><Monitor /></button>
+            </div>
             <button type="button" className="app-btn app-btn-primary" onClick={() => onAddAgentOn(m)}><Plus />{L("加 agent", "Add an agent")}</button>
             <button type="button" className="app-btn wf-more" aria-label={L("更多", "More")} title={L("更多", "More")} data-testid="computer-more"
               onClick={(e) => more.openUnder(e.currentTarget, [
@@ -237,45 +284,24 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
 
         <MachineUpgrade hubId={hub.id} machine={m} here={isHere(m)} latest={latest} onDone={onChanged} />
 
-        <div className="wf-tabs" role="tablist" aria-label={L("看什么", "View")} data-testid="pc-tabs">
-          {tabs.map((t) => (
-            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={cn("wf-tab", tab === t.key && "is-on")} onClick={() => setTab(t.key)}>
-              {t.label}{t.n !== undefined && t.n > 0 && <small>{t.n}</small>}
-            </button>
-          ))}
-        </div>
+        {view === "desktop" ? (
+          <ComputerDesktop key={opened.key} apps={tabs} render={body} focus={tab} ask={tabAsk} onFocus={setTab} name={m.name} clockNow={now}
+            look={m.os === "darwin" ? "mac" : m.os === "windows" ? "windows" : "linux"}
+            status={<>
+              <span className={cn("pc-online", m.online && "is-on")}>{updating(m) ? L("正在更新", "Updating") : m.online ? L("在线", "Online") : L("不在线", "Away")}</span>
+              {m.machine_health && healthState(m) !== "unknown" && <span>CPU {Math.round(m.machine_health.load_ratio * 100)}%</span>}
+            </>} />
+        ) : (<>
+          <div className="wf-tabs" role="tablist" aria-label={L("看什么", "View")} data-testid="pc-tabs">
+            {tabs.map((t) => (
+              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={cn("wf-tab", tab === t.key && "is-on")} onClick={() => setTab(t.key)}>
+                {t.label}{t.n !== undefined && t.n > 0 && <small>{t.n}</small>}
+              </button>
+            ))}
+          </div>
 
-        {tab === "work" && (<>
-          {m.online && (
-            <section className="app-setting-card pcd-cc" data-testid="computer-runner-slots">
-              <ConcurrencyLimit hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m, isHere(m))} awaitsConfirmation={!isHere(m) && awaitsOwnerConfirmation(hub.me, m)} slots={slots} onChanged={onChanged} />
-            </section>
-          )}
-          <SectionHead title="Agent" count={agents.length} />
-          {agents.length ? <div className="pcd-agent-grid" data-testid="pc-agents">{agents.map(agentCard)}</div> : (
-            <div className="pcd-empty">
-              <span>{L("这台电脑上还没有 agent。可以把它上面已有的会话加进来，或者新开一个。", "No agents on it yet: add a session it already has, or start a new one.")}</span>
-              <button type="button" className="app-btn app-btn-small" onClick={() => onAddAgentOn(m)}><Plus />{L("加 agent", "Add an agent")}</button>
-            </div>
-          )}
+          {body(tab)}
         </>)}
-        {tab === "term" && (
-          <ComputerTerminal hub={hub} terminals={terminals} pick={termPick} onPick={setTermPick} rows={rows} projects={projects} now={now} me={meOn(hub.id)}
-            canOpen={!!m.can_spawn} onAdd={() => onAddTerminal(m)} onSettings={onSettings} onRefresh={onChanged} onAccess={() => setTab("access")} />
-        )}
-        {tab === "files" && <ComputerFiles hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m, isHere(m))} managesHub={!!hub.me?.can_manage} />}
-        {tab === "health" && <MachineHealthPanel hubId={hub.id} machine={m} onChanged={onChanged} />}
-        {tab === "access" && (<>
-          <section className="app-setting-card app-setting-lines pcd-who" data-testid="pc-who">
-            <Line title={L("谁能在这台电脑上跑命令", "Who can run commands on it")}
-              note={L("开放给 agent 的终端都在这里。用的人能以你的账号身份做你在这台电脑上能做的一切，不只在起始文件夹里。", "Its terminals open to agents are here. Whoever uses one can do anything your account can on this computer, not only in its starting folder.")}
-              below={terminals.length ? <div className="pc-list pcd-who-list">{terminals.map(terminalRow)}</div>
-                : <p className="app-small-note pcd-line-note">{L("还没开终端：没有 agent 能在这里跑命令。", "No terminal yet: no agent can run commands here.")}</p>} />
-          </section>
-          <ComputerAccess hubId={hub.id} hub={hub} machine={m} here={isHere(m)} onChanged={onChanged} />
-        </>)}
-        {tab === "ais" && <ComputerAIs hubId={hub.id} machine={m} owns={ownsMachine(hub, m, isHere(m))} here={isHere(m)} managesHub={!!hub.me?.can_manage} />}
-        {tab === "check" && <ComputerCheck hubId={hub.id} machine={m} />}
 
         {more.element}
         <RemoveComputer machine={dropping} rows={rows} onClose={() => setDropping(null)} onRemoved={() => { setDropping(null); openComputer(null); onChanged(); }} />

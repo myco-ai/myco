@@ -12039,3 +12039,113 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pcf-look .problem { margin: 16px; }
 .pcd-line-problem { margin-top: 10px; }
 .pcd-ai-actions > .pcd-ai-copy:only-child { margin-left: auto; }
+
+/* A computer as a desktop of its own (ComputerDesktop.tsx): its tabs as
+   apps on a wallpaper, each opening in a window. The look follows its
+   system: a menu bar and a dock (macOS, Linux), or a taskbar (Windows). */
+.pc.pcd.is-desktop { max-width: 1240px; }
+.pcd-view { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--pill); }
+.pcd-view button { display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: default; }
+.pcd-view button svg { width: 15px; height: 15px; }
+.pcd-view button:hover { color: var(--fg); }
+.pcd-view button.is-on { background: var(--card); color: var(--fg); box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, .18); }
+.pcdk { --wp-dim: 0; display: flex; flex-direction: column; height: clamp(520px, calc(100vh - 210px), 1100px); margin: 10px 0 16px; border-radius: 14px; overflow: hidden;
+  box-shadow: 0 0 0 0.5px var(--line), 0 8px 28px rgba(0, 0, 0, .10); user-select: none; -webkit-user-select: none; }
+.dark .pcdk { --wp-dim: .38; box-shadow: 0 0 0 0.5px var(--line), 0 8px 28px rgba(0, 0, 0, .4); }
+.pcdk-desk { position: relative; flex: 1; min-height: 0; overflow: hidden; background-color: #c9b8d6;
+  background-image: linear-gradient(rgba(10, 10, 20, var(--wp-dim)), rgba(10, 10, 20, var(--wp-dim))), var(--wp); background-size: cover; }
+.pcdk.wp-dawn { --wp: radial-gradient(120% 90% at 10% 0%, #ffd3a8 0%, transparent 55%), radial-gradient(90% 80% at 100% 20%, #f5a3c0 0%, transparent 60%), radial-gradient(120% 120% at 60% 110%, #9d8cf0 0%, transparent 60%), linear-gradient(160deg, #fbe3cf, #d9c2ec); }
+.pcdk.wp-lagoon { --wp: radial-gradient(100% 80% at 0% 100%, #2bb7a8 0%, transparent 60%), radial-gradient(90% 90% at 100% 0%, #5aa8f2 0%, transparent 60%), radial-gradient(70% 60% at 50% 50%, #a8e6e0 0%, transparent 70%), linear-gradient(200deg, #bfe3f5, #77c9c0); }
+.pcdk.wp-moss { --wp: radial-gradient(110% 80% at 100% 100%, #2f8a68 0%, transparent 60%), radial-gradient(90% 70% at 0% 0%, #e8e2b0 0%, transparent 60%), radial-gradient(80% 80% at 30% 80%, #8cc58f 0%, transparent 65%), linear-gradient(150deg, #dfe8c8, #9fcaa6); }
+.pcdk.wp-dusk { --wp: radial-gradient(100% 70% at 50% 120%, #f29a5c 0%, transparent 60%), radial-gradient(90% 90% at 0% 0%, #3b3f8f 0%, transparent 65%), radial-gradient(80% 80% at 100% 30%, #9a4fa8 0%, transparent 60%), linear-gradient(180deg, #2b2f6b, #c46a7a); }
+
+/* the menu bar (mac, linux) */
+.pcdk-menubar { flex: none; display: flex; align-items: center; gap: 14px; height: 30px; padding: 0 10px 0 14px; font-size: 12.5px; color: var(--fg);
+  background: color-mix(in srgb, var(--card) 78%, transparent); backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px);
+  box-shadow: 0 0.5px 0 var(--line); position: relative; z-index: 2; }
+.pcdk-menubar-name { font-weight: 650; }
+.pcdk-menubar-app { color: var(--fg-2); }
+.pcdk-menubar-gap { flex: 1; }
+.pcdk-menubar-status, .pcdk-taskbar-status { display: inline-flex; align-items: center; gap: 12px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.pcdk-clock { font-variant-numeric: tabular-nums; color: var(--fg); }
+.pcdk-bar-btn { display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--fg-2); cursor: default; }
+.pcdk-bar-btn:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
+.pcdk-bar-btn svg { width: 14px; height: 14px; }
+
+/* the icons on the desk */
+.pcdk-icons { position: absolute; top: 14px; left: 10px; bottom: 82px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 92px); grid-auto-columns: 84px; gap: 2px 6px; z-index: 1; }
+.is-windows .pcdk-icons { bottom: 54px; }
+.pcdk-icon { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 2px 4px; border: 0; border-radius: 8px; background: none; cursor: default; }
+.pcdk-icon:focus-visible { outline: 2px solid rgba(255, 255, 255, .8); outline-offset: -2px; }
+.pcdk-icon.is-picked { background: rgba(255, 255, 255, .22); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, .4); }
+.pcdk-icon-label { max-width: 80px; padding: 1px 5px; border-radius: 4px; font-size: 11.5px; font-weight: 500; line-height: 1.3; text-align: center; color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .55), 0 0 6px rgba(0, 0, 0, .25); overflow-wrap: anywhere; }
+.pcdk-icon.is-picked .pcdk-icon-label { background: color-mix(in srgb, var(--accent) 85%, #000); text-shadow: none; }
+.pcdk-tile { position: relative; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 13px; color: #fff;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tint) 72%, #fff), var(--tint) 55%, color-mix(in srgb, var(--tint) 82%, #000));
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, .45), 0 0 0 0.5px rgba(0, 0, 0, .12), 0 3px 8px rgba(0, 0, 0, .22); }
+.pcdk-tile svg { width: 25px; height: 25px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .2)); }
+.pcdk-tile.is-small { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, .4); }
+.pcdk-tile.is-small svg { width: 11px; height: 11px; filter: none; }
+.pcdk-badge { position: absolute; top: -5px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 600; font-style: normal;
+  line-height: 18px; text-align: center; color: #fff; background: #e5484d; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9); }
+.pcdk-tile.is-small .pcdk-badge { display: none; }
+
+/* windows */
+.pcdk-win { position: absolute; display: flex; flex-direction: column; min-width: 0; border-radius: 11px; overflow: hidden; background: var(--bg);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, .22), 0 10px 30px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .1); animation: pcdk-open .16s ease-out; }
+.dark .pcdk-win { box-shadow: 0 0 0 0.5px rgba(255, 255, 255, .14), 0 12px 34px rgba(0, 0, 0, .55); }
+.pcdk-win.is-front { box-shadow: 0 0 0 0.5px rgba(0, 0, 0, .26), 0 18px 48px rgba(0, 0, 0, .28), 0 3px 10px rgba(0, 0, 0, .12); }
+.dark .pcdk-win.is-front { box-shadow: 0 0 0 0.5px rgba(255, 255, 255, .18), 0 20px 50px rgba(0, 0, 0, .7); }
+.pcdk-win.is-max { border-radius: 0; }
+.pcdk-win.is-min { display: none; }
+@keyframes pcdk-open { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pcdk-win { animation: none; } }
+.pcdk-win-bar { flex: none; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px 0 12px; background: var(--card); box-shadow: 0 0.5px 0 var(--line); touch-action: none; }
+.is-mac .pcdk-win-bar { padding: 0 12px; }
+.pcdk-win:not(.is-front) .pcdk-win-bar { color: var(--muted); }
+.pcdk-win-title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.is-mac .pcdk-win-title { justify-content: center; margin-right: 52px; }
+.pcdk-win-btns { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.pcdk-win-btn { display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--fg-2); cursor: default; }
+.pcdk-win-btn svg { width: 13px; height: 13px; }
+.is-mac .pcdk-win-btn { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, .18); color: transparent; }
+.is-mac .pcdk-win-btn svg { width: 8px; height: 8px; stroke-width: 3; }
+.is-mac .pcdk-win-btn.is-close { background: #f25f58; }
+.is-mac .pcdk-win-btn.is-min { background: #f5bd3a; }
+.is-mac .pcdk-win-btn.is-max { background: #3cc24a; }
+.is-mac .pcdk-win:not(.is-front) .pcdk-win-btn { background: color-mix(in srgb, var(--fg) 16%, transparent); }
+.is-mac .pcdk-win-btns:hover .pcdk-win-btn { color: rgba(0, 0, 0, .55); }
+.pcdk:not(.is-mac) .pcdk-win-btns { gap: 0; margin-right: -8px; align-self: stretch; }
+.pcdk:not(.is-mac) .pcdk-win-btn { width: 40px; height: 100%; }
+.pcdk:not(.is-mac) .pcdk-win-btn:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+.pcdk:not(.is-mac) .pcdk-win-btn.is-close:hover { background: #d93a3f; color: #fff; }
+.pcdk:not(.is-mac) .pcdk-win-btn.is-max svg { width: 11px; height: 11px; }
+.is-windows .pcdk-win { border-radius: 8px; }
+.pcdk-win-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; user-select: text; -webkit-user-select: text; container-type: inline-size; }
+.pcdk-win-size { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; }
+
+/* the dock (mac, linux) and the taskbar (windows) */
+.pcdk-dock { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 100; display: flex; align-items: flex-end; gap: 6px; padding: 6px 8px; border-radius: 18px;
+  background: color-mix(in srgb, var(--card) 45%, transparent); backdrop-filter: saturate(1.6) blur(20px); -webkit-backdrop-filter: saturate(1.6) blur(20px);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, .35), 0 0 0 0.5px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .18); max-width: calc(100% - 16px); }
+.pcdk-dock-app { position: relative; display: grid; place-items: center; padding: 0 0 6px; border: 0; background: none; cursor: default; transition: transform .14s ease; }
+.pcdk-dock .pcdk-dock-app:hover { transform: translateY(-4px) scale(1.06); }
+.pcdk-dock .pcdk-tile { width: 42px; height: 42px; border-radius: 11px; }
+.pcdk-dock .pcdk-tile svg { width: 21px; height: 21px; }
+.pcdk-dock-app.is-open::after { content: ""; position: absolute; bottom: 0; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: color-mix(in srgb, var(--fg) 70%, transparent); }
+.pcdk-taskbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 100; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; font-size: 12px; color: var(--fg);
+  background: color-mix(in srgb, var(--card) 72%, transparent); backdrop-filter: saturate(1.6) blur(22px); -webkit-backdrop-filter: saturate(1.6) blur(22px); box-shadow: 0 -0.5px 0 var(--line); }
+.pcdk-taskbar-name { flex: 1; min-width: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcdk-taskbar-apps { display: flex; align-items: center; gap: 2px; }
+.pcdk-taskbar .pcdk-dock-app { width: 40px; height: 36px; padding: 0; border-radius: 6px; }
+.pcdk-taskbar .pcdk-dock-app:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.pcdk-taskbar .pcdk-dock-app.is-front { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.pcdk-taskbar .pcdk-tile { width: 24px; height: 24px; border-radius: 6px; }
+.pcdk-taskbar .pcdk-tile svg { width: 14px; height: 14px; }
+.pcdk-taskbar .pcdk-dock-app.is-open::after { bottom: 2px; width: 6px; height: 3px; margin-left: -3px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 45%, transparent); }
+.pcdk-taskbar .pcdk-dock-app.is-front::after { width: 16px; margin-left: -8px; background: var(--accent); }
+.pcdk-taskbar-status { flex: 1; justify-content: flex-end; gap: 10px; }
+.pcdk-menubar .pc-online, .pcdk-taskbar .pc-online { margin: 0; }
+.pcdk.is-narrow .pcdk-menubar-app, .pcdk.is-narrow .pcdk-taskbar-name { display: none; }
+.pcdk.is-narrow .pcdk-taskbar-apps { flex: 1; overflow-x: auto; }
