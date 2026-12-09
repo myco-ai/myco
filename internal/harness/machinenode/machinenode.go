@@ -87,6 +87,9 @@ type Deps struct {
 	// provider the hub keeps for the new agent (i119), as SealedProvider.
 	HubProvider func(ctx context.Context, cli, sender, grant string) (vars map[string]string, ps *harness.ProviderSettings, owner string, err error)
 	StopProcess func(context.Context, string) (*api.MachineProcess, error)
+	// RunnerLog is where this machine's background runner writes its log
+	// (runner.log in its myco directory). Empty or nil: not offered.
+	RunnerLog func() string
 	// ProviderFor is how a session of cli started here signs in (the
 	// machine node's pinned provider or env-file API settings); nil: none.
 	ProviderFor func(cli string) *harness.ProviderSettings
@@ -252,6 +255,9 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 	}
 	if c := strings.TrimSpace(sr.CLI); c == api.FilesCLI || c == api.FileReadCLI || c == api.FileThumbsCLI {
 		return n.files(ctx, req, sr)
+	}
+	if strings.TrimSpace(sr.CLI) == api.LogCLI {
+		return n.runnerLog(ctx, req)
 	}
 	if c := strings.TrimSpace(sr.CLI); c == api.AIInstallCLI || c == api.AIInstallStatusCLI {
 		return n.installAI(ctx, req, c, strings.TrimSpace(sr.Target))

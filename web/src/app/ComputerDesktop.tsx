@@ -35,7 +35,7 @@ const NARROW = 640; // under this, windows always fill the desktop
 // control, not a place to grab the window by.
 const INTERACTIVE = "button, input, select, textarea, a, label, [role=tab], [role=button], [contenteditable=true]";
 // An app's own toolbar that stands in for the title bar (bare apps).
-const APP_BAR = ".pcf-bar, .pcd-term-bar";
+const APP_BAR = ".pcf-bar, .pcd-term-bar, .pccon-bar";
 
 /** A computer's page as a small desktop of its own (app-ui.md 6.x, 电脑 ›
  *  桌面视图): wallpaper, its apps as icons, each opening in a window that

@@ -423,6 +423,8 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 			},
 			// The console asks this machine to bring myco up to date.
 			Upgrade: e.upgradeThisMachine,
+			// Its owner reads the background runner's log (the App's console).
+			RunnerLog: func() string { return filepath.Join(config.Dir(e.defaultPath), "runner.log") },
 			// How many agent CLIs run at once here (runner start --all).
 			Concurrency:    sh.limit.viewFunc(),
 			SetConcurrency: sh.limit.setFunc(),

@@ -767,7 +767,7 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if e, _ := client.AsError(err); !strings.Contains(e.Message, "admin token required") {
 		t.Fatalf("agent was not rejected by console authentication: %v", err)
 	}
-	for _, operation := range []string{api.DirsCLI, " dirs ", api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, api.FilesCLI, api.FileReadCLI, api.FileThumbsCLI, api.AIInstallCLI, api.AIInstallStatusCLI, app.ForkOperationCLI, app.RetireOperationCLI} {
+	for _, operation := range []string{api.DirsCLI, " dirs ", api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, api.FilesCLI, api.FileReadCLI, api.FileThumbsCLI, api.AIInstallCLI, api.AIInstallStatusCLI, api.LogCLI, app.ForkOperationCLI, app.RetireOperationCLI} {
 		_, err = h.client(opsPair.Token).HandOver(c, "box-rev", api.HandoverRequest{Machine: "box", CLI: operation, Dir: extra}, 20*time.Second, false)
 		wantDirsError("handover forwards "+operation, err, 400, "invalid_argument")
 	}
@@ -817,6 +817,13 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	}
 	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FileThumbsCLI, Dir: extra}, 20*time.Second)
 	wantDirsError("non-owner admin gets thumbnails", err, 403, "permission_denied")
+	// Its runner log: the owner reads it (none yet here: said so, not
+	// refused); another administrator cannot.
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.LogCLI}, 20*time.Second); (err == nil && res.Log == nil) || (err != nil && !strings.Contains(err.Error(), "no runner log yet")) {
+		t.Fatalf("owner reads the runner log: %v %+v", err, res)
+	}
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.LogCLI}, 20*time.Second)
+	wantDirsError("non-owner admin reads the runner log", err, 403, "permission_denied")
 	// Installing an AI there: the owner asks how one goes, or names one
 	// myco knows (an unknown name runs nothing); another admin cannot.
 	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.AIInstallStatusCLI, Target: "codex"}, 20*time.Second); err != nil || res.AIInstall == nil || res.AIInstall.State != "none" {

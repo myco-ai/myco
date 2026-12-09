@@ -17,7 +17,7 @@ export type ProblemPlace = {
   /** the viewer owns it (may upgrade it); manages the workspace (may upgrade that) */
   owns?: boolean; managesHub?: boolean;
   /** what was asked: says what an upgrade brings back */
-  what: "files" | "ais" | "install" | "settings";
+  what: "files" | "ais" | "install" | "settings" | "log";
   retry: () => void;
   /** back to a folder the computer shows (Files) */
   home?: { label: string; go: () => void };
@@ -29,6 +29,7 @@ const BRINGS: Record<ProblemPlace["what"], () => string> = {
   ais: () => L("升级以后就能看到它装了哪些 AI，也能一键安装。", "Once it is upgraded, its AIs show here and can be installed in one click."),
   install: () => L("升级以后就能从这里一键安装。", "Once it is upgraded, you can install from here in one click."),
   settings: () => L("升级以后就能在这里看到和修改。", "Once it is upgraded, you can see and change this here."),
+  log: () => L("升级以后就能在这里看它的运行日志。", "Once it is upgraded, its runner log shows here."),
 };
 
 /** The upgrade that gets past "too old": the App's own, done in place; when

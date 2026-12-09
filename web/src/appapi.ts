@@ -282,6 +282,20 @@ export interface MachineSystem {
   version?: string;
   wsl?: boolean;
 }
+/** The end of a computer's background runner log (owner only, secrets
+ *  masked there): its 控制台. */
+export interface MachineLog {
+  /** where it is there, "~" for its home */
+  path: string;
+  /** its last lines, oldest first (at most 400) */
+  lines: string[];
+  /** the whole file's size in bytes */
+  size: number;
+  /** it has more before these lines */
+  truncated?: boolean;
+  /** when it was read there */
+  at: string;
+}
 /** What a computer shows of its files (owner only, read-only): a folder's
  *  entries or a file's text, inside the folders sessions may start in. */
 export interface MachineFiles {
@@ -1162,6 +1176,9 @@ export const appApi = {
     request<MachineInfo>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/info`),
   /** A folder of a computer (path "": its first allowed folder), or a
    *  file's text with read; only its owner may look. */
+  /** its runner log's last lines (too_old / hub_too_old: upgrade) */
+  machineLog: (hubId: string, machineId: string) =>
+    request<MachineLog>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/log`),
   machineFiles: (hubId: string, machineId: string, path: string, read = false) =>
     request<MachineFiles>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/files?path=${enc(path)}${read ? "&read=1" : ""}`, undefined, undefined, 50_000),
   /** Installs an AI on a computer (its owner), with the computer's own

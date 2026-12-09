@@ -1967,6 +1967,13 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if strings.TrimSpace(in.CLI) == api.LogCLI {
+		// Reading its runner log: nothing else; its owner's call only.
+		in = api.SpawnRequest{CLI: api.LogCLI}
+		if !s.isMachineOwner(w, r, r.PathValue("id"), "read its runner log") {
+			return
+		}
+	}
 	if strings.TrimSpace(in.CLI) == api.StopProcessCLI {
 		if in.ProcessRef == "" || len(in.ProcessRef) > 128 {
 			writeError(w, domain.Errf(domain.CodeInvalidArgument, "a current process reference is required"))
@@ -2072,6 +2079,11 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, res)
 	case in.CLI == api.AIInstallStatusCLI:
 		// Only looking: nothing to record.
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.LogCLI:
+		if res.Log != nil {
+			s.record(r, "machine.log.read", r.PathValue("id"), res.Log.Path)
+		}
 		writeJSON(w, http.StatusOK, res)
 	case in.CLI == api.FileReadCLI:
 		if res.Files != nil {

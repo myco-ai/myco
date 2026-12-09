@@ -11065,6 +11065,40 @@ async function runMatrix(browser, size, scheme) {
       await settle(page, 300);
       await shot(page, size, scheme, "computer-desktop-about");
       await clickVisible(page, about.getByTestId("pc-window-close"));
+      // 活动: what came and went for its agents; 需要你 keeps the question
+      // and the failure, and its icon has a badge for them.
+      await desk.locator("[data-testid=pc-app-activity] .pcdk-badge", { hasText: "2" }).waitFor();
+      await desk.getByTestId("pc-app-activity").dblclick();
+      const activity = desk.getByTestId("pc-window-activity");
+      await activity.getByTestId("pc-activity-note").filter({ hasText: "旧截图" }).waitFor();
+      await clickVisible(page, activity.getByTestId("pc-activity-you"));
+      const asks = await activity.getByTestId("pc-activity-note").count();
+      if (asks !== 2) throw new Error(`需要你 should keep the question and the failure, got ${asks}`);
+      await activity.locator(".pcact-note", { hasText: "INSTALL.md" }).locator(".pcact-tag.is-bad").waitFor();
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-desktop-activity");
+      await clickVisible(page, activity.getByTestId("pc-window-close"));
+      // 控制台: the computer's runner log, live; levels filter it, words find in it.
+      await desk.getByTestId("pc-app-console").dblclick();
+      const con = desk.getByTestId("pc-window-console");
+      const lines = con.getByTestId("pc-console-lines");
+      await lines.locator(".pccon-line", { hasText: "runner starting" }).waitFor({ timeout: 10_000 });
+      const total = await lines.locator(".pccon-line").count();
+      await clickVisible(page, con.getByTestId("pc-console-level-warn"));
+      const warns = await lines.locator(".pccon-line").count();
+      if (!warns || warns >= total) throw new Error(`Warnings should keep some lines, not all: ${warns} of ${total}`);
+      if (await lines.locator(".pccon-line.is-info").count()) throw new Error("Warnings keeps no info lines");
+      await clickVisible(page, con.getByTestId("pc-console-level-all"));
+      await con.getByTestId("pc-console-search").fill("heartbeat");
+      await lines.locator(".pccon-line", { hasText: "heartbeat" }).first().waitFor();
+      if (await lines.locator(".pccon-line", { hasNotText: "heartbeat" }).count()) throw new Error("Search keeps only the lines with its words");
+      await con.getByTestId("pc-console-search").fill("");
+      // Secrets never reach it: the computer masks them.
+      if (await lines.locator(".pccon-line", { hasText: "myco_live" }).count()) throw new Error("A token showed in the log");
+      await con.locator(".pccon-foot", { hasText: "runner.log" }).waitFor();
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-desktop-console");
+      await clickVisible(page, con.getByTestId("pc-window-close"));
       // An app opens on a double-click, in a window that moves.
       await desk.getByTestId("pc-app-health").dblclick();
       const health = desk.getByTestId("pc-window-health");

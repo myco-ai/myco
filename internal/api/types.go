@@ -1208,7 +1208,33 @@ type SpawnResult struct {
 	// AIInstall answers AIInstallCLI and AIInstallStatusCLI (as Files for
 	// older hubs).
 	AIInstall *MachineAIInstall `json:"ai_install,omitempty"`
+	// Log answers a request with CLI LogCLI (as Files for older hubs).
+	Log *MachineLog `json:"log,omitempty"`
 }
+
+// LogCLI, as a spawn request's CLI, reads the last lines of the machine's
+// background runner log (runner.log in its myco directory), secrets
+// masked. Read-only, for the machine's owner (the hub checks, the machine
+// checks the owner it accepted). Machines older than it refuse it as an
+// unknown CLI.
+const LogCLI = "runner-log"
+
+// MachineLog is the end of a machine's runner log (LogCLI).
+type MachineLog struct {
+	// Path is where the log is there, "~" for its home.
+	Path string `json:"path"`
+	// Lines are its last lines, oldest first (at most MaxLogLines).
+	Lines []string `json:"lines"`
+	// Size is the whole file's size in bytes.
+	Size int64 `json:"size"`
+	// Truncated: the file has more before the lines sent.
+	Truncated bool `json:"truncated,omitempty"`
+	// At is when it was read there (RFC 3339).
+	At string `json:"at"`
+}
+
+// MaxLogLines is how many of a runner log's last lines LogCLI sends.
+const MaxLogLines = 400
 
 // MachineDirsRequest only adds existing folders. Removing or replacing the
 // scope over a machine node is deliberately unsupported.

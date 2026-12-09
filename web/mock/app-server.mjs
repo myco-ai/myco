@@ -668,6 +668,33 @@ const machineInfoOf = (m) => m.id === "m_vps" ? vpsInfo : {
   ],
   sessions: [],
 };
+// A computer's runner log, as …/machines/{mid}/log shows it: a fixed start,
+// then a line every 4 seconds since the mock started (so 跟随 has something
+// to follow).
+const logStart = Date.now();
+function mockRunnerLog(machine) {
+  const t0 = logStart - 3600_000;
+  const at = (ms) => new Date(t0 + ms).toISOString().replace(/\.\d+Z$/, "Z");
+  const base = [
+    [0, "INFO", '"runner starting" version=v0.20.14 agents=4 max_concurrent=3'],
+    [1200, "INFO", '"connected to hub" url=https://***@hub.example.com workspace=demo'],
+    [1500, "INFO", '"machine node ready" node=studio-mac-machine dirs="~/code ~/Documents"'],
+    [62000, "INFO", '"task accepted" agent=pm-codex msg=msg_x1 cli=codex dir=~/code/myco'],
+    [64000, "DEBUG", '"session resumed" agent=pm-codex session=01a1-pm-session'],
+    [610000, "WARN", '"sign-in needed" agent=mcp-claude status=auth_required'],
+    [915000, "INFO", '"task done" agent=pm-codex msg=msg_x1 took=14m13s'],
+    [1203000, "ERROR", '"model call failed" agent=release-claude error="HTTP 529: overloaded" retry_in=30s'],
+    [1233000, "INFO", '"retry ok" agent=release-claude'],
+    [1800000, "INFO", '"suspected orphan" pid=4101 name=demo-worker agent=demo-coder load=0.86'],
+    [1801000, "WARN", '"alert raised" reason="high load for 10m"'],
+    [2400000, "INFO", '"credential refreshed" hub=demo token=***'],
+  ];
+  const lines = base.map(([ms, lvl, text]) => `time=${at(ms)} level=${lvl} msg=${text}`);
+  const ticks = Math.min(60, 3 + Math.floor((Date.now() - logStart) / 4000));
+  for (let i = 0; i < ticks; i++) lines.push(`time=${at(3600_000 + i * 4000)} level=DEBUG msg=heartbeat machine="${machine.name}" free_slots=${3 + (i % 2)}`);
+  return { path: "~/.myco/runner.log", lines, size: 48213 + ticks * 64, truncated: true, at: new Date().toISOString() };
+}
+
 // A computer's files, as …/machines/{mid}/files shows them (every computer
 // shows the same small tree).
 // Pictures for the Files view: small drawn PNGs (a window with a bar,
@@ -1146,6 +1173,9 @@ const state = {
         makeMessage({ thread_id: "th_release", from: "pm-codex", to: "alice", type: "reply", body: "release/v0.16.8 分支检查全部通过，等你确认后打 tag。", created_at: iso(600), updated_at: iso(600) }),
         makeMessage({ thread_id: "th_ios", from: "alice", to: "ios-shell", type: "task", body: "请跑一遍 iOS 测试套件，附上日志。", created_at: iso(240), updated_at: iso(240) }),
         makeMessage({ thread_id: "th_console_release", from: "pm-codex", to: CONSOLE, type: "reply", status: "done", body: "v0.16.8 发布说明已整理好。", created_at: iso(6800), updated_at: iso(6800) }),
+        // For the desktop view's Activity: a question between agents, a failure yesterday.
+        makeMessage({ thread_id: "th_docs_shots", from: "mcp-claude", to: "alice", type: "progress", ask: true, status: "delivered", body: "docs/ 里有 12 张旧截图，要删掉吗？\n1. 删掉\n2. 先留着", created_at: iso(900), updated_at: iso(900) }),
+        makeMessage({ thread_id: "th_docs_sync", from: "alice", to: "docs-claude", type: "task", status: "failed", error: "runner stopped", body: "把 INSTALL.md 的 Windows 部分和代码对一遍。", created_at: iso(93_600), updated_at: iso(93_600) }),
       ],
     },
     {
@@ -5535,6 +5565,17 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, parts[4] === "m_studio" ? { ...studioConcurrency(), limit: n, source: "setting" } : { limit: n, in_use: 0, waiting: 0, source: "setting", ceiling: 64 });
       }
       return send(res, 200, parts[4] === "m_studio" ? studioConcurrency() : { limit: 10, in_use: 0, waiting: 0, source: "default", ceiling: 64 });
+    }
+    // /app/hubs/{id}/machines/{mid}/log — its runner log's last lines (owner
+    // only, masked there); a new line every few seconds. Bench Linux's myco is
+    // too old for it.
+    if (parts.length === 6 && parts[3] === "machines" && parts[5] === "log" && method === "GET") {
+      const machine = (hub.machines || []).find((m) => m.id === parts[4]);
+      if (!machine) return fail(res, 404, "not_found", "没有这台机器");
+      if (!machine.online) return fail(res, 409, "invalid_state", "the machine did not answer in time");
+      if (machine.id === "m_bench" || versionBelow(machine.myco_version, "0.20.14")) return fail(res, 409, "too_old", "that computer's myco is too old to show its runner log", "run myco upgrade on it");
+      await sleep(150);
+      return send(res, 200, mockRunnerLog(machine));
     }
     // /app/hubs/{id}/machines/{mid}/files?path=&read=1 — a computer's files
     // (owner only, read-only, inside its allowed folders); Bench Linux's myco

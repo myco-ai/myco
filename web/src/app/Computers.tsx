@@ -5,9 +5,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContextMenu } from "@/app/ContextMenu";
 import { useNavSub } from "@/app/nav";
 import { IntroCard, introOf } from "@/app/Onboard";
-import { Activity, AlertTriangle, Bot, ChevronRight, Download, Folder, Info, LayoutList, Monitor, MoreHorizontal, Pencil, Plus, Settings2, ShieldCheck, Sparkles, SquareTerminal, Stethoscope, Trash2, X } from "lucide-react";
+import { Activity, AlertTriangle, Bell, Bot, ChevronRight, Download, Folder, Info, LayoutList, Monitor, ScrollText, MoreHorizontal, Pencil, Plus, Settings2, ShieldCheck, Sparkles, SquareTerminal, Stethoscope, Trash2, X } from "lucide-react";
 import { ComputerDesktop, type DesktopApp } from "@/app/ComputerDesktop";
 import { ComputerAbout } from "@/app/ComputerAbout";
+import { ComputerConsole } from "@/app/ComputerConsole";
+import { ComputerActivity } from "@/app/ComputerActivity";
 import { ApiError, appApi, type LocalState, type MachineAI, type MachineInfo } from "@/appapi";
 import type { Machine, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
@@ -39,7 +41,7 @@ import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 type Projects = { hubId: string; p: Project }[];
-type PcTab = "work" | "term" | "files" | "health" | "access" | "ais" | "check" | "about";
+type PcTab = "work" | "term" | "files" | "health" | "access" | "ais" | "check" | "about" | "console" | "activity";
 
 /** The tightest quota among the agents on a computer: out of quota first,
  *  then the most used; named in its title. */
@@ -215,7 +217,16 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
       { key: "check", label: L("检查和修复", "Check and fix"), icon: Stethoscope, tint: "#2b97a8" },
     ];
     // The desktop has a few apps of its own, beyond the tabs.
-    const apps: DesktopApp<PcTab>[] = [...tabs, { key: "about", label: L("关于本机", "About"), icon: Info, tint: "#7b8794", desktopOnly: true }];
+    // (Console: the runner log, only its owner reads; Activity: what came
+    // and went for its agents.)
+    const wanting = onIt(hub.id, m).length ? (hub.overview?.recent || []).filter((x) => (x.ask || x.asking || x.status === "failed")
+      && onIt(hub.id, m).some((r) => r.st.agent.name === x.to || r.st.agent.name === x.from)).length : 0;
+    const apps: DesktopApp<PcTab>[] = [
+      ...tabs,
+      { key: "activity", label: L("活动", "Activity"), icon: Bell, tint: "#e0643a", desktopOnly: true, badge: wanting || undefined },
+      ...(ownsMachine(hub, m, isHere(m)) ? [{ key: "console" as const, label: L("控制台", "Console"), icon: ScrollText, tint: "#4a4f5c", desktopOnly: true, bare: true }] : []),
+      { key: "about", label: L("关于本机", "About"), icon: Info, tint: "#7b8794", desktopOnly: true },
+    ];
     // (a desktop-only app chosen there shows the first tab in the list view)
     const shown: PcTab = tabs.some((t) => t.key === tab) ? tab : "work";
     // What each tab (or the desktop's window of it) shows.
@@ -251,6 +262,8 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
         </>)}
         {k === "ais" && <ComputerAIs hubId={hub.id} machine={m} owns={ownsMachine(hub, m, isHere(m))} here={isHere(m)} managesHub={!!hub.me?.can_manage} />}
         {k === "check" && <ComputerCheck hubId={hub.id} machine={m} />}
+        {k === "console" && <ComputerConsole hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m, isHere(m))} now={now} />}
+        {k === "activity" && <ComputerActivity rows={onIt(hub.id, m)} now={now} onOpen={onProfile} />}
         {k === "about" && <ComputerAbout machine={m} system={machineSystem(hub.id, m.id)} here={isHere(m)} mine={ownsMachine(hub, m, isHere(m))} agents={agents.length} terminals={terminals.length} now={now} />}
     </>);
     return (
