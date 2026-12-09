@@ -492,6 +492,9 @@ type Machine struct {
 	// there). Until then Owner cannot allow more folders on it or use its
 	// other owner-only controls.
 	OwnerUnconfirmed bool `json:"owner_unconfirmed,omitempty"`
+	// Service is the background runner's setup as the computer last said
+	// (absent when it never did, or from older hubs).
+	Service *MachineService `json:"service,omitempty"`
 }
 
 // MachineOwnerConfirm is the body of POST /v1/me/machine/owner/confirm: the
@@ -520,6 +523,20 @@ type MachineReport struct {
 	OS          string `json:"os,omitempty"`
 	Arch        string `json:"arch,omitempty"`
 	MycoVersion string `json:"myco_version,omitempty"`
+	// Service is the background runner's setup, sent by myco machine join
+	// (after v0.24.27); runners leave it out, which keeps what the hub has. Hubs
+	// before it refuse the field: the client then reports without it.
+	Service *MachineService `json:"service,omitempty"`
+}
+
+// MachineService is how a computer's runner runs in the background.
+type MachineService struct {
+	// Manager: launchd, systemd (a user unit), systemd-system (a system
+	// unit, for root on a server), windows-logon, detached (started
+	// without a service manager: it stops at reboot) or none (not set up).
+	Manager string `json:"manager,omitempty"`
+	// Error is why the background service could not be installed.
+	Error string `json:"error,omitempty"`
 }
 
 // RenameMachineRequest is the body of PATCH /v1/machines/{id}.

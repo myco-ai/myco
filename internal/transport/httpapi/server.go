@@ -2131,8 +2131,12 @@ func (s *Server) reportMachine(w http.ResponseWriter, r *http.Request, a *domain
 	if !decode(w, r, &in) {
 		return
 	}
-	m, err := s.machines.Report(r.Context(), a, domain.MachineReport{Fingerprint: in.Fingerprint, Name: in.Name,
-		Hostname: in.Hostname, OS: in.OS, Arch: in.Arch, MycoVersion: in.MycoVersion})
+	rep := domain.MachineReport{Fingerprint: in.Fingerprint, Name: in.Name,
+		Hostname: in.Hostname, OS: in.OS, Arch: in.Arch, MycoVersion: in.MycoVersion}
+	if in.Service != nil {
+		rep.Service = &domain.MachineService{Manager: in.Service.Manager, Error: in.Service.Error}
+	}
+	m, err := s.machines.Report(r.Context(), a, rep)
 	if err != nil {
 		writeError(w, err)
 		return

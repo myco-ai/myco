@@ -13,6 +13,7 @@ import (
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/machineid"
 	"github.com/myco-ai/myco/internal/testutil"
 )
 
@@ -128,7 +129,7 @@ func TestInviteOnTheCommandLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownedClient, _ := client.New(hub, ownedProfile.Token)
-	if err := ownedClient.ReportMachine(context.Background(), api.MachineReport{Fingerprint: strings.Repeat("a", 32), Name: "bob-mbp", Hostname: "bob-mbp"}); err != nil {
+	if err := ownedClient.ReportMachine(context.Background(), api.MachineReport{Fingerprint: machineid.Fingerprint(), Name: "bob-mbp", Hostname: "bob-mbp"}); err != nil {
 		t.Fatal(err)
 	}
 	adminClient, _ := client.New(hub, "admin-token-123456")

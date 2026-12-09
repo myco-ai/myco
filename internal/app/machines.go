@@ -217,6 +217,9 @@ func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.M
 	case domain.IsCode(err, domain.CodeNotFound):
 		m = &domain.Machine{ID: s.ids.New("mch"), FingerprintHash: r.Fingerprint, Name: s.uniqueName(ctx, defaultMachineName(r)),
 			Hostname: r.Hostname, OS: r.OS, Arch: r.Arch, MycoVersion: r.MycoVersion, CreatedAt: now, LastSeenAt: now, Owner: a.Owner}
+		if r.Service != nil {
+			m.ServiceManager, m.ServiceError = r.Service.Manager, r.Service.Error
+		}
 		if isNode {
 			// Nobody owns it yet: the node's join owner does, confirmed.
 			m.NodeID = a.ID
@@ -259,6 +262,9 @@ func (s *MachineService) reportExisting(ctx context.Context, m *domain.Machine, 
 		}
 	}
 	m.Hostname, m.OS, m.Arch, m.MycoVersion, m.LastSeenAt = r.Hostname, r.OS, r.Arch, r.MycoVersion, now
+	if r.Service != nil {
+		m.ServiceManager, m.ServiceError = r.Service.Manager, r.Service.Error
+	}
 	if m.Name == "" {
 		m.Name = s.uniqueName(ctx, defaultMachineName(r))
 	}

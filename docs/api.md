@@ -2047,6 +2047,16 @@ continuous minutes, is a suspected orphan. Sampling gaps break continuity.
 Unknown-source processes contribute to aggregate pressure but never receive a
 termination reference. Alerts never automatically terminate a process.
 
+`PUT /v1/me/machine` (a runner's or `myco machine join`'s report of its computer)
+takes an optional `service: {manager, error}`: how the computer's runner runs in the
+background (`launchd`, `systemd`, `systemd-system`, `windows-logon`, `detached`:
+started without a service manager and stopped at reboot, or `none`) and why the
+service could not be installed. `myco machine join` sends it right after joining, so
+the machine exists on the hub even if no runner ever starts; runners leave it out,
+which keeps the stored value. `GET /v1/machines` returns it as `service` when the
+computer said. Hubs up to v0.24.27 refuse the unknown field with `invalid_argument`;
+the client then reports again without it.
+
 `GET /v1/machines` and overview machine entries include optional `machine_health`
 and `can_stop_process`. Reports from a former owner are refused after an ownership transfer. Only the machine owner and workspace administrators
 receive process details or process controls. Per-agent runtime projections expose

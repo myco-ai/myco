@@ -113,6 +113,9 @@ func (s *Server) machineDTO(v *app.MachineView) api.Machine {
 	for _, a := range v.Agents {
 		out.Agents = append(out.Agents, string(a))
 	}
+	if v.ServiceManager != "" || v.ServiceError != "" {
+		out.Service = &api.MachineService{Manager: v.ServiceManager, Error: v.ServiceError}
+	}
 	return out
 }
 

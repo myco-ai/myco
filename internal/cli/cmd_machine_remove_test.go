@@ -11,6 +11,7 @@ import (
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/machineid"
 	"github.com/myco-ai/myco/internal/testutil"
 )
 
@@ -49,7 +50,7 @@ func TestMachineRemoveRevokesEnrollmentAndCleansNodes(t *testing.T) {
 	}
 	agentClient, _ := client.New(hub, profile.Token)
 	ctx := context.Background()
-	if err := agentClient.ReportMachine(ctx, api.MachineReport{Fingerprint: strings.Repeat("f", 32), Name: "test-box", Hostname: "test-box"}); err != nil {
+	if err := agentClient.ReportMachine(ctx, api.MachineReport{Fingerprint: machineid.Fingerprint(), Name: "test-box", Hostname: "test-box"}); err != nil {
 		t.Fatal(err)
 	}
 	adminClient, _ := client.New(hub, "admin-token-123456")
