@@ -4155,5 +4155,14 @@
   "Maximize": "最大化",
   "Restore": "元に戻す",
   "View as": "表示方法",
-  "Exit full screen (Esc)": "フルスクリーンを終了（Esc）"
+  "Exit full screen (Esc)": "フルスクリーンを終了（Esc）",
+  "Architecture": "アーキテクチャ",
+  "Away · last seen {0}": "オフライン · 最終オンライン {0}",
+  "Host name": "ホスト名",
+  "Processor": "プロセッサ",
+  "Running on it": "実行中",
+  "myco version": "myco バージョン",
+  "{0} agents · {1} terminals": "agent {0} 個 · ターミナル {1} 個",
+  "{0} cores": "{0} コア",
+  "You ({0})": "あなた（{0}）"
 }

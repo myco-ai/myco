@@ -11055,6 +11055,16 @@ async function runMatrix(browser, size, scheme) {
       await work.locator("[data-testid=pc-agents] .pcd-agent-card").first().waitFor({ timeout: 10_000 });
       await settle(page, 250);
       await shot(page, size, scheme, "computer-desktop");
+      // Only what asks to be dealt with has a badge: not the agents' count.
+      if (await desk.locator("[data-testid=pc-app-work] .pcdk-badge").count()) throw new Error("A plain count must not be a red badge");
+      await desk.locator("[data-testid=pc-app-health] .pcdk-badge").waitFor();
+      // 关于本机: an app of the desktop's own.
+      await desk.getByTestId("pc-app-about").dblclick();
+      const about = desk.getByTestId("pc-window-about");
+      await about.getByTestId("pc-about").filter({ hasText: "studio.local" }).filter({ hasText: "8 核" }).filter({ hasText: "16.0 GB" }).waitFor();
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-desktop-about");
+      await clickVisible(page, about.getByTestId("pc-window-close"));
       // An app opens on a double-click, in a window that moves.
       await desk.getByTestId("pc-app-health").dblclick();
       const health = desk.getByTestId("pc-window-health");

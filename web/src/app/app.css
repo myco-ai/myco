@@ -12178,3 +12178,16 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pcdk-win.is-bare .pcf-find { width: 120px; }
 .pcdk-win.is-bare .pcf-find:focus-within { width: 160px; }
 @container (max-width: 520px) { .pcdk-win.is-bare .pcf-find { display: none; } }
+/* 关于本机 (ComputerAbout.tsx): a system's own About window */
+.pcab { display: flex; flex-direction: column; align-items: center; max-width: 420px; margin: 0 auto; padding: 14px 4px 8px; text-align: center; }
+.pcab-mark .tp-icon { width: 76px; height: 76px; border-radius: 20px; }
+.pcab-mark .tp-icon svg { width: 40px; height: 40px; }
+.pcab-mark .os-mark-wsl { width: 26px; height: 26px; border-radius: 8px; right: -6px; bottom: -6px; }
+.pcab-mark .os-mark .os-mark-wsl svg { width: 15px; height: 15px; }
+.pcab-name { margin: 14px 0 2px; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; color: var(--fg); }
+.pcab-sub { margin: 0 0 16px; font-size: 12.5px; color: var(--muted); }
+.pcab-lines { width: 100%; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.pcab-lines > div { display: grid; grid-template-columns: 1fr 1.3fr; gap: 12px; align-items: baseline; }
+.pcab-lines dt { text-align: right; color: var(--muted); }
+.pcab-lines dd { margin: 0; text-align: left; color: var(--fg); overflow-wrap: anywhere; }
+.pcab-copy { margin-top: 18px; }

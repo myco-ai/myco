@@ -62,7 +62,7 @@ To go back to the list, use ‹ at the top left, or click **Computers** in the s
 
 ### Desktop view
 
-The two small buttons left of "Add an agent" switch between **List view** (tabs) and **Desktop view**; your choice is remembered. The desktop view draws the computer as a small desktop of its own: a wallpaper, with the tabs below as app icons on it.
+The two small buttons left of "Add an agent" switch between **List view** (tabs) and **Desktop view**; your choice is remembered. The desktop view draws the computer as a small desktop of its own: a wallpaper, with the tabs below as app icons on it, plus an **About** app: its system, architecture, host name, processor, memory, myco version, owner and what runs on it. A red badge on an icon means something needs you (a health alert), never a plain count.
 
 - **Open**: double-click an icon, or click it in the dock below (the taskbar on a Windows computer), to open it in a window; a window shows the same as its tab. The dock and taskbar hide themselves and slide up when the pointer reaches the bottom edge of the desktop.
 - **Windows**: drag the title bar to move one, its bottom-right corner to resize it, double-click the title bar to maximize it. Several can be open; the one you click comes to the front. Click a minimized one in the dock to bring it back. Files and Terminal work like native apps: their own toolbar is the title bar, and dragging it moves the window.

@@ -4155,5 +4155,14 @@
   "Maximize": "Maximizar",
   "Restore": "Restaurar",
   "View as": "Ver como",
-  "Exit full screen (Esc)": "Salir de pantalla completa (Esc)"
+  "Exit full screen (Esc)": "Salir de pantalla completa (Esc)",
+  "Architecture": "Arquitectura",
+  "Away · last seen {0}": "Desconectado · visto por última vez {0}",
+  "Host name": "Nombre de host",
+  "Processor": "Procesador",
+  "Running on it": "Ejecutándose en él",
+  "myco version": "Versión de myco",
+  "{0} agents · {1} terminals": "{0} agents · {1} terminales",
+  "{0} cores": "{0} núcleos",
+  "You ({0})": "Tú ({0})"
 }

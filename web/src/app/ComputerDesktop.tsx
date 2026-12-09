@@ -6,6 +6,11 @@ import { L } from "@/lib/i18n";
 
 /** One "app" on the desktop: what used to be a tab of the computer's page. */
 export type DesktopApp<K extends string> = { key: K; label: string; n?: number; icon: LucideIcon; tint: string;
+  /** a red badge on its icon: only for what asks to be dealt with (not a
+   *  plain count, which would only nag) */
+  badge?: number;
+  /** on the desktop only (no tab of its own) */
+  desktopOnly?: boolean;
   /** its panel is a whole app of its own (files, a terminal): edge to edge
    *  in the window, its toolbar one with the title bar */
   bare?: boolean };
@@ -172,7 +177,7 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
   const tile = (a: DesktopApp<K>, small?: boolean) => (
     <span className={cn("pcdk-tile", small && "is-small")} style={{ "--tint": a.tint } as CSSProperties} aria-hidden>
       <a.icon />
-      {a.n !== undefined && a.n > 0 && <i className="pcdk-badge">{a.n}</i>}
+      {a.badge !== undefined && a.badge > 0 && <i className="pcdk-badge">{a.badge}</i>}
     </span>
   );
   const fullButton = <button type="button" className="pcdk-bar-btn" onClick={() => setFull((f) => !f)} title={full ? L("退出全屏（Esc）", "Exit full screen (Esc)") : L("全屏", "Full screen")} aria-label={full ? L("退出全屏", "Exit full screen") : L("全屏", "Full screen")} aria-pressed={full} data-testid="pc-desktop-full">{full ? <Minimize2 /> : <Maximize2 />}</button>;

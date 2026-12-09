@@ -7,6 +7,7 @@ import { useNavSub } from "@/app/nav";
 import { IntroCard, introOf } from "@/app/Onboard";
 import { Activity, AlertTriangle, Bot, ChevronRight, Download, Folder, Info, LayoutList, Monitor, MoreHorizontal, Pencil, Plus, Settings2, ShieldCheck, Sparkles, SquareTerminal, Stethoscope, Trash2, X } from "lucide-react";
 import { ComputerDesktop, type DesktopApp } from "@/app/ComputerDesktop";
+import { ComputerAbout } from "@/app/ComputerAbout";
 import { ApiError, appApi, type LocalState, type MachineAI, type MachineInfo } from "@/appapi";
 import type { Machine, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
@@ -38,7 +39,7 @@ import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 type Projects = { hubId: string; p: Project }[];
-type PcTab = "work" | "term" | "files" | "health" | "access" | "ais" | "check";
+type PcTab = "work" | "term" | "files" | "health" | "access" | "ais" | "check" | "about";
 
 /** The tightest quota among the agents on a computer: out of quota first,
  *  then the most used; named in its title. */
@@ -201,17 +202,22 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
     const { m, hub } = opened;
     const { agents, terminals } = split(hub.id, m);
     const slots = onIt(hub.id,m).map((r) => currentSlots(r.st.agent)).filter((s) => !!s).sort((a,b) => Date.parse(b.at)-Date.parse(a.at))[0];
+    const suspects = m.machine_health && healthState(m) === "alert" ? (m.machine_health.processes || []).filter((p) => p.suspicious).length : undefined;
     // (icon and tint: how each looks as an app on the desktop view)
     const tabs: DesktopApp<PcTab>[] = [
       { key: "work", label: "Agent", n: agents.length, icon: Bot, tint: "#3a9a78" },
       { key: "term", label: L("终端", "Terminal"), n: terminals.length > 1 ? terminals.length : undefined, icon: SquareTerminal, tint: "#3b3b45", bare: true },
       // Its files: only its owner may look (the hub and the computer check too).
       ...(ownsMachine(hub, m, isHere(m)) ? [{ key: "files" as const, label: L("文件", "Files"), icon: Folder, tint: "#3c7fd8", bare: true }] : []),
-      ...(m.machine_health ? [{ key: "health" as const, label: L("机器健康", "Health"), n: healthState(m) === "alert" ? (m.machine_health.processes || []).filter((p) => p.suspicious).length : undefined, icon: Activity, tint: "#d64e6a" }] : []),
+      ...(m.machine_health ? [{ key: "health" as const, label: L("机器健康", "Health"), n: suspects, badge: suspects, icon: Activity, tint: "#d64e6a" }] : []),
       { key: "access", label: L("权限", "Access"), icon: ShieldCheck, tint: "#6a5ad0" },
       { key: "ais", label: L("AI 和工具", "AIs and tools"), icon: Sparkles, tint: "#d48a1f" },
       { key: "check", label: L("检查和修复", "Check and fix"), icon: Stethoscope, tint: "#2b97a8" },
     ];
+    // The desktop has a few apps of its own, beyond the tabs.
+    const apps: DesktopApp<PcTab>[] = [...tabs, { key: "about", label: L("关于本机", "About"), icon: Info, tint: "#7b8794", desktopOnly: true }];
+    // (a desktop-only app chosen there shows the first tab in the list view)
+    const shown: PcTab = tabs.some((t) => t.key === tab) ? tab : "work";
     // What each tab (or the desktop's window of it) shows.
     const body = (k: PcTab) => (<>
         {k === "work" && (<>
@@ -245,6 +251,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
         </>)}
         {k === "ais" && <ComputerAIs hubId={hub.id} machine={m} owns={ownsMachine(hub, m, isHere(m))} here={isHere(m)} managesHub={!!hub.me?.can_manage} />}
         {k === "check" && <ComputerCheck hubId={hub.id} machine={m} />}
+        {k === "about" && <ComputerAbout machine={m} system={machineSystem(hub.id, m.id)} here={isHere(m)} mine={ownsMachine(hub, m, isHere(m))} agents={agents.length} terminals={terminals.length} now={now} />}
     </>);
     return (
       <div className={cn("pc pcd aud", view === "desktop" && "is-desktop")} data-testid="pc-detail">
@@ -285,7 +292,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
         <MachineUpgrade hubId={hub.id} machine={m} here={isHere(m)} latest={latest} onDone={onChanged} />
 
         {view === "desktop" ? (
-          <ComputerDesktop key={opened.key} apps={tabs} render={body} focus={tab} ask={tabAsk} onFocus={setTab} name={m.name} clockNow={now}
+          <ComputerDesktop key={opened.key} apps={apps} render={body} focus={tab} ask={tabAsk} onFocus={setTab} name={m.name} clockNow={now}
             look={m.os === "darwin" ? "mac" : m.os === "windows" ? "windows" : "linux"}
             status={<>
               <span className={cn("pc-online", m.online && "is-on")}>{updating(m) ? L("正在更新", "Updating") : m.online ? L("在线", "Online") : L("不在线", "Away")}</span>
@@ -294,13 +301,13 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
         ) : (<>
           <div className="wf-tabs" role="tablist" aria-label={L("看什么", "View")} data-testid="pc-tabs">
             {tabs.map((t) => (
-              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={cn("wf-tab", tab === t.key && "is-on")} onClick={() => setTab(t.key)}>
+              <button key={t.key} type="button" role="tab" aria-selected={shown === t.key} className={cn("wf-tab", shown === t.key && "is-on")} onClick={() => setTab(t.key)}>
                 {t.label}{t.n !== undefined && t.n > 0 && <small>{t.n}</small>}
               </button>
             ))}
           </div>
 
-          {body(tab)}
+          {body(shown)}
         </>)}
 
         {more.element}

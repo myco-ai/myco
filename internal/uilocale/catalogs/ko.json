@@ -4155,5 +4155,14 @@
   "Maximize": "최대화",
   "Restore": "복원",
   "View as": "보기 방식",
-  "Exit full screen (Esc)": "전체 화면 종료(Esc)"
+  "Exit full screen (Esc)": "전체 화면 종료(Esc)",
+  "Architecture": "아키텍처",
+  "Away · last seen {0}": "오프라인 · 마지막 접속 {0}",
+  "Host name": "호스트 이름",
+  "Processor": "프로세서",
+  "Running on it": "실행 중",
+  "myco version": "myco 버전",
+  "{0} agents · {1} terminals": "agent {0}개 · 터미널 {1}개",
+  "{0} cores": "{0}코어",
+  "You ({0})": "나({0})"
 }
