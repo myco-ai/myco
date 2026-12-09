@@ -942,7 +942,8 @@ struct VoiceCallTests {
         call.start()
         await until { hub.told.count == 1 && call.state == .listening && call.lines.last?.kind == .assistant }
         #expect(hub.told.first?.hasPrefix("顺便把标题也改短一点\n\n——\n（经语音转述") == true)
-        #expect(call.lines.contains { $0.kind == .assistant && $0.text.contains("还在做") })
+        #expect(call.lines.contains { $0.kind == .assistant && $0.text.contains("还在做") },
+                "lines: \(call.lines.map { "\($0.kind):\($0.text)" }), told: \(hub.told.count), state: \(call.state)")
         call.hangUp()
     }
 }
