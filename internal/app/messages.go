@@ -44,8 +44,11 @@ type MessageService struct {
 	presence   *Presence // nil: no session/runner arbitration
 	// memberName resolves a member id to their name (nil: no members).
 	memberName func(ctx context.Context, id string) string
-	projects   domain.ProjectRepository // nil: no projects
-	touched    touches
+	// wakeCreators: which of an agent's wakes a member set without owning
+	// it (nil: none).
+	wakeCreators func(ctx context.Context, agent *domain.Agent, member string) []string
+	projects     domain.ProjectRepository // nil: no projects
+	touched      touches
 	// workflowHook is told when a task a workflow sent ends (nil: none).
 	workflowHook func(runID string)
 }
@@ -738,6 +741,26 @@ func (s *MessageService) SteerWith(ctx context.Context, agent *domain.Agent, id,
 		}
 		s.queued(out.To)
 	}
+	return out, nil
+}
+
+// selfSteer delivers a wake of agent's into open task id it is working on,
+// as a steer from itself (automation: the wake).
+func (s *MessageService) selfSteer(ctx context.Context, agent domain.AgentName, id, body, automation string) (*domain.Message, error) {
+	var out *domain.Message
+	_, err := s.messages.Mutate(ctx, id, func(m *domain.Message) ([]*domain.Message, error) {
+		st, err := m.SelfSteer(agent, s.ids.New("msg"), body, s.clock.Now())
+		if err != nil {
+			return nil, err
+		}
+		st.Automation = automation
+		out = st
+		return []*domain.Message{st}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.queued(out.To)
 	return out, nil
 }
 

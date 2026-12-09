@@ -728,6 +728,92 @@ func (r *MessageRepo) ListBetweenSince(ctx context.Context, a, b domain.AgentNam
 		ORDER BY updated_at ASC, id ASC LIMIT ?`, a, b, b, a, since, since, limit)
 }
 
+// wakeTasks are the messages an agent sent itself from one of its wakes
+// (automation ids "wak_..."), read from idx_messages_from.
+const wakeTasks = `from_agent=? AND to_agent=? AND automation LIKE 'wak!_%' ESCAPE '!'`
+
+// isWake is a wake's own task ("wak_..."), on the messages row or the
+// alias w.
+const isWake = `automation LIKE 'wak!_%' ESCAPE '!'`
+
+// wakeOrAnswer keeps, among what an agent sent itself, a wake's task and
+// what it said to that task (its reply, its progress: they answer its own
+// task, so they are self-addressed too, with no automation of their own),
+// the task found by its id for each such row only.
+func wakeOrAnswer(wakes []string, args []any) (string, []any) {
+	only, args := onlyWakes(wakes, args)
+	onlyW, args := onlyWakesOn("w.", wakes, args)
+	return `(` + isWake + only + ` OR (reply_to != '' AND EXISTS (SELECT 1 FROM messages w WHERE w.id = messages.reply_to AND w.` + isWake + onlyW + `)))`, args
+}
+
+// onlyWakes narrows wakeTasks to the tasks of the given wakes (nil: all).
+func onlyWakes(wakes []string, args []any) (string, []any) {
+	return onlyWakesOn("", wakes, args)
+}
+
+func onlyWakesOn(on string, wakes []string, args []any) (string, []any) {
+	if wakes == nil {
+		return "", args
+	}
+	if len(wakes) == 0 {
+		return ` AND 0`, args
+	}
+	for _, w := range wakes {
+		args = append(args, w)
+	}
+	return ` AND ` + on + `automation IN (?` + strings.Repeat(`,?`, len(wakes)-1) + `)`, args
+}
+
+func (r *MessageRepo) ListWakes(ctx context.Context, agent domain.AgentName, wakes []string, before int64, limit int) ([]*domain.Message, error) {
+	which, args := wakeOrAnswer(wakes, []any{agent, agent})
+	q := `WHERE from_agent=? AND to_agent=? AND ` + which
+	if before > 0 {
+		q += ` AND created_at < ?`
+		args = append(args, before)
+	}
+	return r.many(ctx, r.db, q+` ORDER BY created_at DESC, id DESC LIMIT ?`, append(args, limit)...)
+}
+
+// ListWakesSince reads what agent sent since (idx_messages_from_updated)
+// and its open tasks, not every message to agent nor every wake it ever
+// had: an agent with a long history would be read whole on every poll of
+// its chat. (The unary + keeps the planner off idx_messages_from, which
+// would read every message the agent sent itself.)
+func (r *MessageRepo) ListWakesSince(ctx context.Context, agent domain.AgentName, wakes []string, since int64, limit int) ([]*domain.Message, error) {
+	const wake = ` AND automation LIKE 'wak!_%' ESCAPE '!'`
+	sent, args := wakeOrAnswer(wakes, []any{agent, since, agent})
+	open, args := onlyWakes(wakes, append(args, agent, since, agent))
+	return r.many(ctx, r.db, `WHERE rowid IN (
+			SELECT rowid FROM messages WHERE from_agent=? AND updated_at > ? AND +to_agent=? AND `+sent+`
+			UNION SELECT rowid FROM messages WHERE to_agent=? AND status IN ('acked','held') AND active_at > ? AND +from_agent=?`+wake+open+`)
+		ORDER BY updated_at ASC, id ASC LIMIT ?`, append(args, limit)...)
+}
+
+// ListWakesOf: ListWakes for each agent (newest limit each, from
+// idx_messages_from), in one statement.
+func (r *MessageRepo) ListWakesOf(ctx context.Context, agents []domain.AgentName, limit int) (map[domain.AgentName][]*domain.Message, error) {
+	out := map[domain.AgentName][]*domain.Message{}
+	// (SQLite allows at most 500 terms in a compound SELECT)
+	for start := 0; start < len(agents); start += 100 {
+		part := agents[start:min(start+100, len(agents))]
+		sides := make([]string, len(part))
+		var args []any
+		for i, a := range part {
+			which, _ := wakeOrAnswer(nil, nil)
+			sides[i] = `SELECT rowid FROM (SELECT rowid FROM messages WHERE from_agent=? AND to_agent=? AND ` + which + ` ORDER BY created_at DESC, id DESC LIMIT ?)`
+			args = append(args, a, a, limit)
+		}
+		ms, err := r.many(ctx, r.db, `WHERE rowid IN (`+strings.Join(sides, ` UNION ALL `)+`) ORDER BY created_at DESC, id DESC`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range ms {
+			out[m.From] = append(out[m.From], m)
+		}
+	}
+	return out, nil
+}
+
 // ListBetween: the newest messages between a and b. Each direction is read
 // newest first from idx_messages_from, at most limit each, then merged: an
 // OR of the two would read and sort every message the pair ever sent.

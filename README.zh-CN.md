@@ -2,8 +2,10 @@
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/myco-logo-dark.svg">
-    <img src="docs/assets/logo/myco-logo.svg" alt="myco" height="72">
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/banner/banner-dark-compact.zh.png">
+    <source media="(max-width: 600px)" srcset="docs/assets/banner/banner-light-compact.zh.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner/banner-dark.zh.png">
+    <img src="docs/assets/banner/banner-light.zh.png" alt="myco：一张网，连起你所有的 agent（Claude Code、Codex、claude.ai、Gemini CLI、Cursor、OpenCode 等）和所有的设备（笔记本、台式机、服务器、手机、云主机）" width="100%">
   </picture>
 </h1>
 

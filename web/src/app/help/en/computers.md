@@ -10,9 +10,11 @@ Click **Computers** at the top of the sidebar. Three numbers sit at the top: how
 - Whether it is online, its system and its myco version. A computer that is away is faded.
 - Along the bottom, small avatars of its agents and a count of agents and terminals. When an agent is close to its quota, an amber "5% left" shows at the bottom right; when its CLI needs signing in again to read the quota, it says "Sign in again". Only you see your own accounts' quota.
 
-When some computers are behind on myco, a note above the list names them, and **Upgrade all** upgrades them together (see "Upgrading myco" below).
+Each card shows its system's logo on the left: macOS, Windows, or the Linux distribution (Ubuntu, Debian, Fedora, Arch…, as the computer reports it; WSL adds a small Windows badge).
 
-![The Computers page: a card per computer, with an upgrade note above](shot:computers)
+When some computers are behind on myco, a thin line under "Computers" says "N computers can upgrade to myco …", and their cards say **Update**. **Upgrade all** upgrades them together, **Details** lists them, and **×** closes the line until a newer version is out (see "Upgrading myco" below).
+
+![The Computers page: a card per computer with its system's logo, an upgrade line above](shot:computers)
 
 If you created your workspace with "Start on this computer", this computer is already connected.
 
@@ -51,21 +53,58 @@ Sometimes a card appears above the command, such as "Only computers on the same 
 
 ## A computer's page
 
-Click a card on the Computers page. The title is the computer's name, and the line below shows whether it is online, its system and architecture, host name and myco version. Three buttons sit at the top right:
+Click a card on the Computers page. The title is the computer's name, and the line below shows whether it is online, its system and architecture, host name and myco version. Two buttons sit at the top right:
 
-- **Terminal**: open a terminal in one of its folders. See [Terminals](#help/terminals).
 - **Add an agent**: bring in a session it already has, or start a new one. See [Adding agents](#help/agents).
 - **⋯**: Rename and Remove.
 
-To go back to the list, use ‹ at the top left, or click **Computers** in the sidebar again. Four tabs follow, and the page always opens on the first.
+To go back to the list, use ‹ at the top left, or click **Computers** in the sidebar again. Tabs follow, and the page always opens on Agent.
 
-### Agents and terminals
+### Desktop view
 
-One row per agent on this computer: what it is doing, which folder, which project, and any quota note. Click a row for its profile card. Terminals come next, each with **Open** and **Settings**. When there are none, a card explains what to do, with a button.
+The two small buttons left of "Add an agent" switch between **List view** (tabs) and **Desktop view**; your choice is remembered. The desktop view draws the computer as a small desktop of its own: a wallpaper, with the tabs below as app icons on it, plus three apps only the desktop has:
+
+- **Activity**: the computer's notification centre. On top, what its agents are doing now; below, the tasks, replies, questions and failures that came and went for them lately, by today, yesterday and earlier. "For you" keeps only the questions and the failures. Click one to open its agent.
+- **Console**: the runner's log on that computer (`~/.myco/runner.log`), as a system's console shows it: each line with its time, level and message; show only warnings or errors, or search for words. It follows the newest lines; scrolling up pauses it, and "Jump to newest" follows again. Tokens and passwords are masked on that computer and never sent. Only the computer's owner can read it; a runner not installed as a background service (`myco runner service install`) has no log yet.
+- **About**: its system, architecture, host name, processor, memory, myco version, owner and what runs on it.
+
+A red badge on an icon means something needs you (a health alert, a question in Activity), never a plain count.
+
+- **Open**: the desktop opens empty; no window opens by itself. Double-click an icon, or click it in the dock below (the taskbar on a Windows computer), to open it in a window; a window shows the same as its tab. The dock hides itself and slides up when the pointer reaches the bottom edge of the desktop; a Windows taskbar stays, as on Windows.
+- **Windows**: drag the title bar to move one, its bottom-right corner to resize it, double-click the title bar to maximize it. Several can be open; the one you click comes to the front. Click a minimized one in the dock to bring it back. Files and Terminal work like native apps: their own toolbar is the title bar, and dragging it moves the window.
+- **Follows that computer's system**: a Mac has a translucent menu bar (the front app on the left, the date and time on the right), its icons at the top right, a dock that magnifies and the three round window buttons at the top left; Windows has a centred taskbar with a Start menu (search apps by name), the time and date at the bottom right and the window buttons at the top right; Linux looks like GNOME, with a black top bar (the clock in the middle, the dotted button on the left opens the app grid) and round window buttons. Each has its own default wallpaper. The bar shows whether it is online and its CPU load.
+- **Change the wallpaper**: the palette button in the bar cycles through the system's own and four more.
+- **Full screen**: the full-screen button in the bar makes the desktop fill the whole screen; Esc or the button again leaves it (while a terminal or a field has the focus, Esc stays with it).
+
+### Agent
+
+The agents on this computer as cards, several to a row: avatar, name and what it is doing, then its folder, its projects and any quota note. Click a card for its profile card.
+
+### Terminal
+
+Type commands on this computer right here; see [Terminals](#help/terminals). When it starts in more than one folder, switch between them at the top; beside it is who can use it (**Who can use it** to change that) and **+** to open another. When it is not open to agents yet, a card explains what to do, with a button.
+
+### Files
+
+Browse the computer's files the way Finder does, read-only; only its owner sees this tab. It starts in the folders it allows sessions in (its home when none are set).
+
+- **Three views**: switch between **Icons**, **List** and **Columns** at the top right; it remembers the last one. In List, click a column heading to sort by name, date modified, size or kind; in Columns, each folder is a column and a selected file previews on the right.
+- **Back and forward**: ‹ › at the top left; each part of the path goes back there.
+- **Click to select, double-click to open**: a folder opens in place; a file opens in Quick Look. Markdown is laid out, a large file shows its first 100 KB, a picture is shown with its size in pixels (a large one is scaled down on that computer before it travels), and any other file that is not text shows only its size.
+- **Picture thumbnails**: in Icons and Columns, pictures show as thumbnails, so you can tell them apart without opening them.
+- **Keyboard**: arrows move, Return or ⌘↓ opens, ⌘↑ goes up a folder, Space is Quick Look (again to close), ⌘[ ⌘] go back and forward, and typing a name's start selects it.
+- **Filter**: narrows this folder by name; the eye shows or hides items whose names start with `.`. Credentials directories (`~/.ssh`, `~/.aws` and the like) are never shown.
+- A folder you have been to shows at once while the computer is asked again behind it; the line at the bottom says how many items there are and what is selected.
+
+What you see travels through the workspace, as terminal output does, and the workspace records which files you read. When something is wrong (the computer is away, its myco or the workspace's is too old, a place is outside the allowed folders…), a card says what happened and why, with the button that fixes it: an upgrade done here that tries again when it is done; for a myco too old to be upgraded from here, the command to run there once; for a place outside the allowed folders, a way back. The raw error is under Details, to copy. AIs and tools and Access work the same way.
+
+**"Hasn't confirmed you as its owner"**: the workspace names you as the owner, but the computer itself hasn't confirmed it (it joined before computers kept that record, say, or was joined from elsewhere). Until it does, it turns down what only its owner may do: looking at its files, installing AIs, changing its settings. When the App reaches it over WSL or SSH, click **Confirm on that computer** and it tries again; otherwise run `myco machine owner confirm --owner <your member id>` on that computer, as shown, then click **Retry**.
 
 ### Access
 
-This tab shows **that computer's own rules**. They live on that computer, not in the workspace, so people elsewhere cannot simply change them.
+At the top, **Who can run commands on this computer**: one row per terminal on it (its starting folder and who can use it: only you, a project's agents, or any agent), each with **Open** and **Settings**.
+
+Below are **that computer's own rules**. They live on that computer, not in the workspace, so people elsewhere cannot simply change them.
 
 - **Where agents may start**: new agents can only start in these folders (and the folders inside them). Allowed folders show as small tags. When the App runs on that computer, or reaches it over SSH or WSL, you can type a folder and click **Allow**, or click × on a tag to stop allowing it; the next new agent follows the new list, with no restart. Without a direct connection, the computer’s owner can still add an existing folder through its connection to the workspace. Removing a folder requires the local App or an SSH/WSL connection. When importing a session, click **Allow and add**, confirm its exact working folder, and the session joins automatically. Only that computer’s owner can allow folders; older components offer an upgrade in the App.
 - **Highest access**: the most an agent there can be given: read only, its own folder, or full. This, too, is changed on that computer.
@@ -77,9 +116,11 @@ When the computer is away, or its myco is too old to say, the page tells you so.
 
 ### AIs and tools
 
-One row per AI: Claude Code, Codex, Gemini CLI, OpenCode. On the right is its status: **Ready**, **Signed out** or **Not installed**. Below, how many MCP servers, skills and plugins it has; expand a row to see each one by name and where it comes from. Only names are listed, never keys or address parameters.
+The AIs are cards too, several to a row. "Installed" first: each shows its name, version and status (**Ready**, **Signed out**, **Installed**), with the command to sign in on that computer when it is signed out; a strip at its foot counts its MCP servers, skills and plugins, and opens the list of each one by name and where it comes from under the cards. Below, "Not installed": smaller cards. Only names are listed, never keys or address parameters.
 
-To install or sign in to an AI on the computer you are using, go to Settings › Agents. For another computer, choose it under Add an agent › Start a new one, and you get the command to run there.
+**One-click install**: the computer's owner clicks **Install** on a card under "Not installed", and that computer runs the official install command itself (the same one **Copy command** copies). The card shows progress and the last lines of output, then refreshes when it is done and moves to "Installed"; if the AI needs signing in, run the sign-in command its card gives. When it fails, the card says why with the output, and **Retry** runs it again. An install runs for at most 10 minutes, and the workspace records who installed what on which computer. Anyone else sees only the install command, to copy and run on that computer. When the computer's myco or the workspace's is too old, the card says which to upgrade first.
+
+To sign in to an AI on the computer you are using, go to Settings › Agents. For another computer, run the sign-in command on its card there, or choose it under Add an agent › Start a new one.
 
 ### Check and fix
 

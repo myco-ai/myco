@@ -191,7 +191,7 @@ func runGUI(h http.Handler, onLink func(string), setRelaunch func(func())) error
 
 	// Clicking the menu-bar icon opens its menu (the Mac way): the agents'
 	// status at a glance, then open / restart the runner / quit.
-	menu := newTrayMenu(app, h, show, app.Quit)
+	menu := newTrayMenu(app, h, show, menuSend, app.Quit)
 	trayLang := uiLangHook
 	uiLangHook = func(l string) {
 		screenPickerChinese.Store(l == "zh" || l == "zh-Hant")

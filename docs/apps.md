@@ -103,6 +103,8 @@ Agent access currently uses shared page records. The [agent actions SDK](app-act
 
 ## Life
 
+**Read later** keeps the links you want to read: share them from your phone, save the page your browser shows from the desktop App (⌘⇧S), or tell an agent "read later"; the agent you choose fetches the text and writes a summary, and a daily "3 to read tonight" is one click away. [Details](read-later.md).
+
 <table>
 <tr>
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/apps/reader-dark.webp"><img src="assets/apps/reader.webp" alt="Reader"></picture><br><b>Reader</b><br>A local PDF and TXT bookshelf with page transitions, paper themes, typography controls, contents, search, bookmarks and remembered progress. Original files stay on this device. <a href="reader.md">Details</a>.</td>

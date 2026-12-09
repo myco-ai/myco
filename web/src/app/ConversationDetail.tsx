@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
 import { appApi, isTransient } from "@/appapi";
-import type { Agent, Message } from "@/api";
+import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
 import { SHROOM, useIsSuperagent } from "@/app/superagentMark";
 import type { AgentRow } from "@/app/types";
 import { heldTaskLabel, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
@@ -54,10 +54,11 @@ import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
-import { WakeButton, WakeDialog, useWakes } from "@/app/Wakes";
+import { WakeButton, WakeDialog, WakeTaskCard, useWakes } from "@/app/Wakes";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
 import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
 import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
+import { parseWakeTask } from "@/api";
 import { useContextMenu, type MenuItem } from "@/app/ContextMenu";
 import { isPicture } from "@/app/attachments";
 
@@ -432,6 +433,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // (a reply done growing in shows its attachments: one more render)
   const [, setRevealedTick] = useState(0);
   const [loadError, setLoadError] = useState<unknown>(null);
+  // Its wakes put off because it is busy (in your chat with an agent of
+  // yours): one line each until it is delivered.
+  const [deferredWakes, setDeferredWakes] = useState<DeferredWake[]>([]);
+  // Your automations to it skipped because the last task they sent is not
+  // finished: one line each (the latest skip) until one is sent again.
+  const [skippedAutos, setSkippedAutos] = useState<SkippedAutomation[]>([]);
   const [sendError, setSendError] = useState<unknown>(null);
   // What it waits for in the background (myco watch): at the top while it
   // watches, a grey line in the chat once that ends.
@@ -560,15 +567,18 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // A member's view in a project (also set): its exchanges with the
   // project's members, and with every other agent it worked with (its
   // peers, read once): all it was asked, not only what this project shows.
-  const alsoKey = (target.also || []).join(",");
-  const [others, setOthers] = useState<string[] | undefined>(target.also);
+  // (Not in two agents' exchange you only read: that is theirs alone, not a
+  // member's whole work.)
+  const also = theirs ? undefined : target.also;
+  const alsoKey = (also || []).join(",");
+  const [others, setOthers] = useState<string[] | undefined>(also);
   useEffect(() => {
-    setOthers(target.also);
-    if (!target.also) return;
+    setOthers(also);
+    if (!also) return;
     let off = false;
     appApi.peers(target.hubId, target.agent).then((r) => {
       if (off) return;
-      const all = new Set(target.also);
+      const all = new Set(also);
       // Other AIs only: a terminal's commands (demo-shell running ls) are the
       // agent's tools at work, not work handed to someone; they stay out
       // (unless the project already lists that terminal).
@@ -577,7 +587,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         const peer = rows.find((x) => x.hub.id === target.hubId && x.st.agent.name === p.agent)?.st.agent;
         if (peer && agentKind(peer) === "agent") all.add(p.agent);
       }
-      if (all.size > (target.also || []).length) setOthers([...all].sort());
+      if (all.size > also.length) setOthers([...all].sort());
     }, () => undefined);
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -625,6 +635,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     setWithdrawn(new Set());
     setOlder([]);
     setMore(hit?.more ?? false);
+    setDeferredWakes([]);
+    setSkippedAutos([]);
 
     focusDone.current = false;
     focusTries.current = 0;
@@ -684,6 +696,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           });
           const r = await appApi.exchanges(target.hubId, target.agent, target.peer, undefined, delta ? since : undefined);
           if (cancelled) return;
+          const deferred = r.deferred_wakes || [];
+          setDeferredWakes((was) => (was.map((w) => w.id).join() === deferred.map((w) => w.id).join() ? was : deferred));
+          const skipped = r.skipped_automations || [];
+          setSkippedAutos((was) => (was.map((k) => k.id + k.at).join() === skipped.map((k) => k.id + k.at).join() ? was : skipped));
           syncedAt.current = Date.now();
           if (delta && r.since) {
             // Many changes at once: the whole page next time.
@@ -1276,6 +1292,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const observed = exchange
     ? !isMe(target.agent, row?.hub) && !isMe(target.peer || "", row?.hub)
     : !!messages && messages.length > 0 && !messages.some((m) => isMe(m.from, row?.hub) || isMe(m.to, row?.hub));
+  // A task it sent itself from one of its wakes: its run and answer go on
+  // here as for work someone gave it (the hub sends both along).
+  const ownWake = (m: Message) => !observed && m.type === "task" && !!m.automation && m.from === m.to && m.to === target.agent;
   // Your chat with it, opened: one of the recent ones (⌘K).
   useEffect(() => {
     if (exchange && !observed && target.agent && !target.agent.startsWith("@")) noteChat(target.hubId, target.agent);
@@ -1389,7 +1408,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     // With others' work merged in, a task one of them gave it starts a
     // turn too (a member's pane is mostly the coordinator's tasks).
     const fromOther = !observed && alsoSet.has(m.from) && m.type === "task" && m.to === target.agent;
-    const starts = observed ? m.type === "task" : isMe(m.from, row?.hub) || fromOther;
+    const starts = observed ? m.type === "task" : isMe(m.from, row?.hub) || fromOther || ownWake(m);
     if (starts) turns.push({ id: m.id, who: observed || fromOther ? nameOf(m.from) : undefined, question: summarize(m), answer: "" });
     else if (turns.length && !turns[turns.length - 1].answer) turns[turns.length - 1].answer = summarize(m);
   }
@@ -1419,7 +1438,31 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const goalLines = goals.ended.map((g) => ({
     id: "gol_" + g.id, at: g.ended_at!, node: <GoalEnded g={g} nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))} />,
   }));
-  const allInserts = handoverLines.length || watchLines.length || goalLines.length ? [...(baseInserts || []), ...handoverLines, ...watchLines, ...goalLines] : baseInserts;
+  // A wake waiting for it to be free: at the foot of the chat while it
+  // waits (the wake itself takes its place once it goes out).
+  const wakeLines = deferredWakes.map((w) => {
+    const most = Math.max(1, Math.round((Date.parse(w.until) - Date.parse(w.since)) / 60_000));
+    return {
+      id: "dwk_" + w.id, at: new Date(Math.max(now, Date.parse(w.since))).toISOString(), node: (
+        <div className="watch-ended" data-testid="wake-deferred" title={L(E`最晚 ${clockTime(w.until)} 送达`, E`Delivered by ${clockTime(w.until)} at the latest`)}>
+          <Clock />
+          <span>{L(E`唤醒「${w.name}」已推迟：对方正忙，空闲后送达（最晚 ${most} 分钟）`, E`Wakeup “${w.name}” put off: it is busy; it goes out once it is free (within ${most} minutes)`)}</span>
+          <span className="watch-ended-time">{clockTime(w.since)}</span>
+        </div>
+      ),
+    };
+  });
+  // An automation of yours skipped because its last task is not finished:
+  // one grey line where it was skipped, gone once a run is sent again.
+  const skipLines = skippedAutos.map((k) => ({
+    id: "ask_" + k.id, at: k.at, node: (
+      <div className="watch-ended" data-testid="automation-skipped" title={k.reason}>
+        <Clock />
+        <span>{L(E`定时任务「${k.name}」${clockTime(k.at)} 已跳过：上一条还没做完`, E`Automation “${k.name}” skipped at ${clockTime(k.at)}: the last task it sent is not finished`)}</span>
+      </div>
+    ),
+  }));
+  const allInserts = handoverLines.length || watchLines.length || goalLines.length || wakeLines.length || skipLines.length ? [...(baseInserts || []), ...handoverLines, ...watchLines, ...goalLines, ...wakeLines, ...skipLines] : baseInserts;
 
   // What each task got, by the task's id. Answers and progress updates
   // point at their task (reply_to). One without it (older runners) answers
@@ -1470,6 +1513,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // A task someone else gave the member shown here has its own line of
       // work under it (with the mushroom): not a second one at the bottom.
       if (!observed && alsoSet.has(m.from) && m.to === target.agent) return false;
+      if (ownWake(m)) return false;
       const w = rowOf(m.to);
       return Date.now() - new Date(m.created_at).getTime() < OPEN_FOR_MS && w?.st.state !== "offline"
         && !possiblyStuck(m, { agent: w?.st.agent, receiving: w?.st.receiving, offline: false, seenAt: w?.hub.seen_at }, now);
@@ -1543,7 +1587,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       const status = traceStatuses.get(m.id) || m.status;
       if (status !== "acked" && status !== "held" && !progressOf.get(m.id)?.length) continue;
       const ours = isMe(m.from, row?.hub) && !isStuck(m);
-      const theirs = !observed && alsoSet.has(m.from) && m.to === target.agent;
+      const theirs = !observed && alsoSet.has(m.from) && m.to === target.agent || ownWake(m);
       if (!ours && !theirs) continue;
       if (!newest || new Date(m.created_at).getTime() >= new Date(newest.created_at).getTime()) newest = m;
     }
@@ -2567,6 +2611,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // you did not write: it read as if you had replied to that message)
       const quoted = answers;
       const asked = quoted ? shown?.find((x) => x.id === quoted) : undefined;
+      const askedWake = asked?.automation && asked.type === "task" && !asked.unreadable ? parseWakeTask(asked.body) : null;
       // (an answer naming a message not loaded here quotes "an earlier one")
       const quote = !!quoted && prevShown.get(m.id) !== quoted && (!!asked || !!m.reply_to);
       const steps = observed && answers ? progressOf.get(answers) : undefined;
@@ -2586,11 +2631,16 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // note to you): cards in the App's language.
       const goalTurn = !m.workflow && m.type === "task" && !m.unreadable ? parseGoalTurn(m.body) : null;
       const goalNote = !m.workflow && m.type === "note" && !m.unreadable ? parseGoalNote(m.body) : null;
+      // A wake's delivery: its note, and the hub's footer for the agent
+      // (name, why, next, pause) as one chip instead of four lines of text.
+      const wakeTask = m.automation && m.type === "task" && !m.unreadable ? parseWakeTask(m.body) : null;
+      const text = wakeTask ? wakeTask.note : m.body;
       // Sent by a workflow or a goal in your name: the workspace's, shown as such.
-      const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub);
+      // (a wake's delivery is the workspace's too, whoever it is from)
+      const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub) || !!wakeTask;
       return (
         <Fragment key={m.id}>
-        <div className={cn("conv-msg", mine ? "is-me" : "is-agent", bySystem && "is-system", (fromOther || toOther || (alsoSet.size > 0 && showName && isMe(m.from, row?.hub))) && "is-other")} data-msg={m.id} data-turn={turnIds.has(m.id) ? m.id : undefined}>
+        <div className={cn("conv-msg", mine || wakeTask ? "is-me" : "is-agent", bySystem && "is-system", (fromOther || toOther || (alsoSet.size > 0 && showName && isMe(m.from, row?.hub))) && "is-other")} data-msg={m.id} data-turn={turnIds.has(m.id) ? m.id : undefined}>
           {/* (what a workflow sent in your name is the workspace's, not yours:
               no "你" over it; its card says which workflow) */}
           {bySystem ? null
@@ -2602,8 +2652,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           <div className="conv-bubble">
             {quote && (asked ? (
               <button type="button" className="conv-quote" onClick={() => jumpTo(asked.id)} title={L("跳到这条消息", "Go to this message")}>
-                <span className="conv-quote-name">{nameOf(asked.from)}</span>
-                <span className="conv-quote-text">{asked.unreadable ? L("已加密的消息", "An encrypted message") : asked.body.replace(/\s+/g, " ").trim()}</span>
+                {/* (a wake's task: which wakeup, and its note, not the
+                    hub's footer for the agent) */}
+                <span className="conv-quote-name">{askedWake ? [L("定时唤醒", "Wakeup"), askedWake.name].filter(Boolean).join(" · ") : nameOf(asked.from)}</span>
+                <span className="conv-quote-text">{asked.unreadable ? L("已加密的消息", "An encrypted message") : (askedWake ? askedWake.note : asked.body).replace(/\s+/g, " ").trim()}</span>
               </button>
             ) : (
               <span className="conv-quote is-gone">{L("回复更早的一条消息", "Replying to an earlier message")}</span>
@@ -2618,21 +2670,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               : m.unreadable
               ? <span className="conv-unreadable"><Lock />{L("已加密，只有双方的主人能看", "Encrypted: only the owners of both sides can read it")}</span>
               : mine && voiced ? <MessageContent body={voiced.text} />
-              : growsIn(m) ? <Reveal body={m.body} foldId={m.id} files={filesOf(m)} finish={m.id !== newestId} onDone={() => { revealed.add(m.id); setRevealedTick((n) => n + 1); }} />
+              : wakeTask ? <WakeTaskCard task={wakeTask} onOpen={() => setWakeOpen(true)}><TranslatableBody id={m.id} body={text} files={filesOf(m)} /></WakeTaskCard>
+              : growsIn(m) ? <Reveal body={text} foldId={m.id} files={filesOf(m)} finish={m.id !== newestId} onDone={() => { revealed.add(m.id); setRevealedTick((n) => n + 1); }} />
               // What an agent wrote can be read in the App's language.
-              : !mine && m.type !== "event" ? <TranslatableBody id={m.id} body={m.body} files={filesOf(m)} />
-              : <MessageContent body={m.body} foldId={m.id} files={filesOf(m)} />}
+              : !mine && m.type !== "event" ? <TranslatableBody id={m.id} body={text} files={filesOf(m)} />
+              : <MessageContent body={text} foldId={m.id} files={filesOf(m)} />}
             {/* (after its text has grown in: pictures first, then the
                 words filling in above them, reads oddly) */}
             {/* (less those its text already shows: attachment:…) */}
             {!growsIn(m) && (() => {
               const f = filesOf(m);
               if (!f) return null;
-              const inText = m.unreadable ? new Set<string>() : inlineAttachmentIds(m.body, f);
+              const inText = m.unreadable ? new Set<string>() : inlineAttachmentIds(text, f);
               const rest = f.items.filter((a) => !inText.has(a.file_id));
               return rest.length > 0 ? <MessageAttachments hubId={target.hubId} items={rest} /> : null;
             })()}
-            {!growsIn(m) && !m.unreadable && !wfNote && !wfStep && <PageCards body={m.body} />}
+            {!growsIn(m) && !m.unreadable && !wfNote && !wfStep && <PageCards body={text} />}
             {(steersOf.get(m.id) || []).map((s) => (
               <div className="conv-supplement" key={s.id} data-supplement={s.id}>
                 <div className="conv-supplement-head">
@@ -2657,13 +2710,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
-            {m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
+            {wakeTask ? null : m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
             {m.workflow && !bySystem && <span className="conv-auto" data-testid="via-workflow" title={L("工作流里的一步，由工作区替你发出", "A step of a workflow, sent for you by the workspace")}>{L("工作流", "Workflow")}</span>}
             {receipt && <span className="conv-receipt" title={receipt.title}>{receipt.text}</span>}
             {/* (a workflow's card says a failure itself, in its own words) */}
             {(!bySystem && failedNote) || clockTime(m.created_at)}
-            {!m.unreadable && !mine && m.type !== "event" && <TranslateToggle id={m.id} body={m.body} />}
-            {!m.unreadable && <CopyMessage text={m.body} />}
+            {!m.unreadable && !mine && m.type !== "event" && <TranslateToggle id={m.id} body={text} />}
+            {!m.unreadable && <CopyMessage text={text} />}
             {pins && !m.unreadable && (() => {
               const on = !!pinOf(m);
               return (
@@ -2766,7 +2819,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           </>
         )}
         {/* What it did for a task someone else gave it, the same way. */}
-        {m.type === "task" && !m.e2e && fromOther && m.to === target.agent && (
+        {m.type === "task" && !m.e2e && (fromOther && m.to === target.agent || ownWake(m)) && (
           <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} />
         )}
         </Fragment>
@@ -2938,7 +2991,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       </div>
       {pinMenu.element}
       {headMenu.element}
-      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} />
+      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} onJump={(id) => setSeek({ id, tries: 0 })} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} hubId={target.hubId} agent={target.agent} name={agentName}
         project={target.project} onStarted={goals.put} />
       {!termMode && <ChatBgDialog open={bgOpen} onClose={() => setBgOpen(false)} chat={chatKey(target.hubId, target.agent)} name={agentName} />}

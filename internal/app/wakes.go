@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,6 +64,31 @@ func NewWakeService(a *AutomationService, agents domain.AgentRepository, setting
 
 // SetOverview shares the App's live/stale window (runner versus session).
 func (s *WakeService) SetOverview(o *OverviewService) { s.overview = o }
+
+// What a wake does when it comes due while its agent is busy on a task.
+const (
+	// WakeBusyQueue (the default): delivered at once as a task in its
+	// inbox, taken when the agent is free, as a person's message is.
+	WakeBusyQueue = "queue"
+	// WakeBusySteer: delivered into the task it is busy on, as a steer
+	// (a normal task when it is not busy).
+	WakeBusySteer = "steer"
+	// WakeBusySkip: put off while it is busy (one-offs retry every minute,
+	// MaxWakeBusyDelay at most; a recurring one skips this time).
+	WakeBusySkip = "skip"
+)
+
+// WakeBusy is w's busy policy. Wakes made before it was kept (hubs before
+// v0.24.20) have only SkipIfBusy, which was then the default.
+func WakeBusy(w *domain.Automation) string {
+	if b := w.Inputs["wake_busy"]; b != "" {
+		return b
+	}
+	if w.SkipIfBusy {
+		return WakeBusySkip
+	}
+	return WakeBusyQueue
+}
 
 func (s *WakeService) busyTask(m *domain.Message, a *domain.Agent, now time.Time) bool {
 	if m.Type != domain.TypeTask || m.Status.Terminal() || m.Status == domain.StatusHeld || m.Asking != "" {
@@ -243,6 +269,12 @@ func wakeDate(text string) (time.Time, error) {
 	return t.UTC(), nil
 }
 func (s *WakeService) prepare(ctx context.Context, a *domain.Agent, in WakeInput) (*domain.Automation, error) {
+	return s.prepareExcept(ctx, a, in, "")
+}
+
+// prepareExcept is prepare for a wake that replaces wake `except` (an edit):
+// that one does not count against the agent's limit.
+func (s *WakeService) prepareExcept(ctx context.Context, a *domain.Agent, in WakeInput, except string) (*domain.Automation, error) {
 	now := s.autos.clock.Now()
 	if strings.TrimSpace(in.Note) == "" || len(in.Note) > domain.MaxAutomationBody || domain.IsSealed(in.Note) {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "a wake needs a self-contained plain-text note, at most 8192 bytes")
@@ -265,8 +297,11 @@ func (s *WakeService) prepare(ctx context.Context, a *domain.Agent, in WakeInput
 	if in.Command == "" && (in.EverySec != 0 || in.Match != "" || in.CooldownSec != nil || in.EachMatch) {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "every, match, cooldown and each_match require cmd")
 	}
-	if in.Busy != "" && in.Busy != "skip" && in.Busy != "queue" {
-		return nil, domain.Errf(domain.CodeInvalidArgument, "busy must be skip or queue")
+	if in.Busy == "" {
+		in.Busy = WakeBusyQueue
+	}
+	if in.Busy != WakeBusySkip && in.Busy != WakeBusyQueue && in.Busy != WakeBusySteer {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "busy must be queue, steer or skip")
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -275,8 +310,8 @@ func (s *WakeService) prepare(ctx context.Context, a *domain.Agent, in WakeInput
 	if len([]rune(name)) > domain.MaxAutomationName {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "wake name is too long")
 	}
-	w := &domain.Automation{Kind: "wake", Name: name, Body: in.Note, To: a.Name, From: a.Name, OwnerID: a.Owner, CreatedBy: string(a.Name), Project: in.Project, Cron: in.Cron, TZ: in.TZ, SkipIfBusy: in.Busy != "queue", Enabled: true, CreatedAt: now, UpdatedAt: now}
-	w.Inputs = map[string]string{"wake_agent_id": a.ID}
+	w := &domain.Automation{Kind: "wake", Name: name, Body: in.Note, To: a.Name, From: a.Name, OwnerID: a.Owner, CreatedBy: string(a.Name), Project: in.Project, Cron: in.Cron, TZ: in.TZ, SkipIfBusy: in.Busy == WakeBusySkip, Enabled: true, CreatedAt: now, UpdatedAt: now}
+	w.Inputs = map[string]string{"wake_agent_id": a.ID, "wake_busy": in.Busy}
 	if a.Owner != "" {
 		m, e := s.members.Get(ctx, a.Owner)
 		if e != nil {
@@ -326,7 +361,7 @@ func (s *WakeService) prepare(ctx context.Context, a *domain.Agent, in WakeInput
 			return nil, e
 		}
 	}
-	if e = s.limit(ctx, a.Name, ""); e != nil {
+	if e = s.limit(ctx, a.Name, except); e != nil {
 		return nil, e
 	}
 	s.autos.schedule(w, now)
@@ -386,6 +421,9 @@ func (s *WakeService) Create(ctx context.Context, by Actor, target string, in Wa
 // The approval card includes the note and the immutable schedule, rather than
 // asking a person to approve an unexplained recurring instruction.
 func wakeApprovalDescription(in WakeInput) string {
+	if in.Busy == "" {
+		in.Busy = WakeBusyQueue
+	}
 	schedule := in.At
 	if in.Command != "" {
 		cooldown := 1800
@@ -599,6 +637,93 @@ func (s *WakeService) Change(ctx context.Context, by Actor, id, action string, d
 	return out, e
 }
 
+// Runs is what a wake did, newest first: each time it sent its note, or
+// skipped or failed to (at most limit, up to domain.MaxAutomationRuns).
+func (s *WakeService) Runs(ctx context.Context, by Actor, id string, limit int) ([]*domain.AutomationRun, error) {
+	if _, e := s.Get(ctx, by, id); e != nil {
+		return nil, e
+	}
+	if limit <= 0 || limit > domain.MaxAutomationRuns {
+		limit = domain.MaxAutomationRuns
+	}
+	return s.autos.repo.Runs(ctx, id, limit)
+}
+
+// Edit replaces a wake's name, note, busy rule and schedule, keeping its id,
+// creator and runs. Only a person who manages its agent edits a wake (an
+// agent removes its own and adds a new one, which its owner's policy may
+// ask to approve). A paused wake stays paused; one that finished or expired
+// is on again with its new schedule. A conditional wake keeps its condition
+// and dates: its command watch was set up for them, so changing them means
+// a new wake.
+func (s *WakeService) Edit(ctx context.Context, by Actor, id string, in WakeInput, dry bool) (*WakeChange, error) {
+	s.autos.mu.Lock()
+	defer s.autos.mu.Unlock()
+	o, e := s.Get(ctx, by, id)
+	if e != nil {
+		return nil, e
+	}
+	if by.Agent != nil || by.Via != nil {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only a person who manages its agent can edit a wakeup").
+			WithSuggestion("remove the wakeup and add a new one; its owner may need to approve it")
+	}
+	w := o.Automation
+	a, e := s.agents.Get(ctx, w.To)
+	if e != nil {
+		return nil, e
+	}
+	if w.Inputs["wake_agent_id"] != a.ID {
+		return nil, domain.Errf(domain.CodeInvalidState, "this wakeup belongs to a removed agent")
+	}
+	if p, e := s.policy(ctx, a); e != nil {
+		return nil, e
+	} else if p == "off" {
+		return nil, domain.Errf(domain.CodePermissionDenied, "wakeups are disabled by this agent's owner")
+	}
+	in.Project = w.Project // (where it reports stays as it was)
+	if in.Busy == "" {
+		in.Busy = WakeBusy(w) // (an edit without busy keeps it)
+	}
+	nw, e := s.prepareExcept(ctx, a, in, w.ID)
+	if e != nil {
+		return nil, e
+	}
+	if w.CondCmd != "" || nw.CondCmd != "" {
+		if nw.CondCmd != w.CondCmd || nw.CondMatch != w.CondMatch || nw.CondEverySec != w.CondEverySec || nw.CooldownSec != w.CooldownSec ||
+			nw.CondMode != w.CondMode || !nw.StartsAt.Equal(w.StartsAt) || !nw.EndsAt.Equal(w.EndsAt) {
+			return nil, domain.Errf(domain.CodeInvalidArgument, "a conditional wakeup's condition and dates cannot be changed in place").
+				WithSuggestion("remove this wakeup and add a new one with the new condition")
+		}
+	}
+	paused := !w.Enabled && w.DisabledReason == "paused"
+	w.Name, w.Body, w.SkipIfBusy = nw.Name, nw.Body, nw.SkipIfBusy
+	if w.Inputs == nil {
+		w.Inputs = map[string]string{}
+	}
+	w.Inputs["wake_busy"] = nw.Inputs["wake_busy"]
+	w.Cron, w.TZ, w.Once, w.StartsAt, w.EndsAt = nw.Cron, nw.TZ, nw.Once, nw.StartsAt, nw.EndsAt
+	if paused {
+		w.NextRunAt = time.Time{}
+	} else {
+		w.Enabled, w.DisabledReason = true, ""
+		w.NextRunAt = nw.NextRunAt
+	}
+	w.ApprovedBy = by.Name()
+	w.UpdatedAt = s.autos.clock.Now()
+	out := &WakeChange{Status: "applied", Automation: o}
+	if dry {
+		out.Status = "dry_run"
+		return out, nil
+	}
+	if e = s.autos.repo.Save(ctx, w); e != nil {
+		return nil, e
+	}
+	if e = s.syncConditionLocked(ctx, w); e != nil {
+		return nil, e
+	}
+	return out, nil
+}
+
 // fireLocked uses the automation scheduler's single dispatch lock, including
 // manual fires and different wakes of the same agent. Counters survive restarts.
 func (s *WakeService) fireLocked(ctx context.Context, w *domain.Automation, trigger string) (*domain.AutomationRun, error) {
@@ -656,16 +781,22 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 		skip = "active period has not started"
 	}
 	// Only busy has a bounded one-off deferral. Quota/policy/cap remain gates.
-	if skip == "" && w.SkipIfBusy && !(w.Once && !w.StartsAt.IsZero() && !now.Before(w.StartsAt.Add(MaxWakeBusyDelay))) {
+	// busyOn: the task it is working on (the most recently active), for a
+	// wake that steers into it.
+	var busyOn *domain.Message
+	busy := WakeBusy(w)
+	if skip == "" && (busy == WakeBusySteer || busy == WakeBusySkip && !(w.Once && !w.StartsAt.IsZero() && !now.Before(w.StartsAt.Add(MaxWakeBusyDelay)))) {
 		open, e := s.autos.msgRepo.ListOpen(ctx, a.Name, -1)
 		if e != nil {
 			return nil, e
 		}
 		for _, m := range open {
-			if s.busyTask(m, a, now) {
-				skip = "busy"
-				break
+			if s.busyTask(m, a, now) && (busyOn == nil || m.LastActive().After(busyOn.LastActive())) {
+				busyOn = m
 			}
+		}
+		if busyOn != nil && busy == WakeBusySkip {
+			skip = "busy"
 		}
 	}
 	if skip == "" && s.machines != nil && domain.QuotaAvailability(s.machines.AccountQuota(ctx, a), now) == "blocked" {
@@ -735,7 +866,18 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if result != "" {
 		body += "\nLast check: " + domain.SanitizeWatchResult(result)
 	}
-	sent, e := s.autos.messages.send(ctx, a, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, true)
+	var sent *SendOutput
+	if busyOn != nil {
+		// Into the task it is at, as a steer; should that task have just
+		// ended, as a task after all.
+		var st *domain.Message
+		if st, e = s.autos.messages.selfSteer(ctx, a.Name, busyOn.ID, body, w.ID); e == nil {
+			sent = &SendOutput{Message: st}
+		}
+	}
+	if sent == nil {
+		sent, e = s.autos.messages.send(ctx, a, SendInput{To: string(a.Name), Type: "task", Body: body, Project: w.Project, Automation: w.ID}, true)
+	}
 	if e != nil {
 		r.Outcome = domain.RunFailed
 		r.Error = errText(e)
@@ -748,6 +890,68 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 		}
 	}
 	return r, s.autos.repo.AddRun(ctx, r, domain.MaxAutomationRuns)
+}
+
+// Deferred lists agent's one-off wakes put off because it was busy (they
+// retry every minute until it is free, at most MaxWakeBusyDelay). A
+// delivered one is turned off, so it leaves the list.
+// With only non-nil, just those wakes.
+func (s *WakeService) Deferred(ctx context.Context, agent domain.AgentName, only []string) ([]*domain.Automation, error) {
+	// (only agent's wakes, due as Due would list them)
+	ws, err := s.autos.repo.WakesTo(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	by := s.autos.clock.Now().Add(2 * time.Minute)
+	due := func(t time.Time) bool { return !t.IsZero() && !t.After(by) }
+	var out []*domain.Automation
+	for _, w := range ws {
+		if only != nil && !slices.Contains(only, w.ID) {
+			continue
+		}
+		if w.Once && w.Enabled && w.LastSkipReason == "busy" && (due(w.NextRunAt) || due(w.EndsAt)) {
+			out = append(out, w)
+		}
+	}
+	slices.SortStableFunc(out, func(x, y *domain.Automation) int { return x.NextRunAt.Compare(y.NextRunAt) })
+	return out, nil
+}
+
+// SetBy lists the wakes of agent that member (a name) set for it without
+// owning it: through a project coordinator agent of theirs. The wake keeps
+// the coordinator's id, so a coordinator removed and made again under its
+// name, or given to someone else, no longer counts. Wakes the agent set
+// for itself are its owner's alone and are never listed.
+func (s *WakeService) SetBy(ctx context.Context, agent *domain.Agent, member string) []string {
+	if member == "" {
+		return nil
+	}
+	all, err := s.autos.repo.WakesTo(ctx, agent.Name)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	owners := map[string]string{} // coordinator name -> its owner's name ("" none)
+	for _, w := range all {
+		coord := w.Inputs["wake_coordinator_id"]
+		if w.Kind != "wake" || w.To != agent.Name || coord == "" || w.Inputs["wake_agent_id"] != agent.ID || w.CreatedBy == "" || w.CreatedBy == string(agent.Name) {
+			continue
+		}
+		key := w.CreatedBy + "\x00" + coord
+		name, seen := owners[key]
+		if !seen {
+			if c, err := s.agents.Get(ctx, domain.AgentName(w.CreatedBy)); err == nil && c.ID == coord && c.Owner != "" && c.Owner != agent.Owner {
+				if m, err := s.members.Get(ctx, c.Owner); err == nil {
+					name = m.Name
+				}
+			}
+			owners[key] = name
+		}
+		if name == member {
+			out = append(out, w.ID)
+		}
+	}
+	return out
 }
 
 func (s *WakeService) Name() string { return "wakes" }

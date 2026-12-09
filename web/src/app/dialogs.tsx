@@ -77,7 +77,7 @@ export function requestIdOf(error: unknown): string {
   return typeof id === "string" ? id : "";
 }
 
-function errorDetail(error: unknown): string {
+export function errorDetail(error: unknown): string {
   const id = requestIdOf(error);
   const ms = (error as { elapsedMs?: unknown } | null)?.elapsedMs;
   const tail = (id ? `\n${L("请求编号", "Request id")} ${id}` : "")

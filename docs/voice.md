@@ -10,6 +10,13 @@ read or the context does not answer, the voice asks `ask_self` before it says it
 does not know or asks the person back (each read result reminds it of this
 while `ask_self` is available).
 
+The voice is told what myco is (the App the call happens in, where the person's
+agents work in chats, projects, tasks, workflows and releases) and follows one
+loop: a question about their code, files, projects, machines or work that the
+context does not answer is looked up (`ask_self`, else the read tools), never
+answered from general knowledge; anything to be done goes to `do_work`; and
+when the result comes back, the voice speaks its gist on the call.
+
 The tool appears only when both the Hub and the online runner support `aside`.
 The current in-memory transport is disabled on end-to-end encrypted Hubs; it
 never downgrades sealed conversation privacy to an unsealed consultation.
@@ -61,12 +68,22 @@ voice/model and speech providers still process the content needed for the call.
 Before each response, voice context is kept short so the first word comes
 quickly: who the agent is and whether it is busy, up to 8 recent chat messages
 (160 characters each, 1,500 in all), and the current task with its latest
-progress, capped at 2,500 characters. Project notes, code, files and older
+progress, capped at 2,500 characters. After that comes a short list of the
+person's other agents and projects (name, state or goal, one line each; at most
+12 of each and 1,800 characters; projects are read once per call), so the voice
+knows what exists in myco and where to look. Project notes, code, files and older
 history are not carried on every turn; the call asks the agent itself for them
 when a question needs them. These texts are reference data, not tool permissions.
 
 Upgrade the Hub, runner and calling App to enable consultations. Older components
 retain the existing voice tools; there is no hidden compatibility task dispatch.
+
+## Greeting
+
+A call starts with the agent saying a short hello. If the person starts asking
+something before that hello is spoken, their words cut it off, and the
+instruction to greet is dropped with it: the first answer responds to what
+they said instead of greeting them again.
 
 ## Recognition during Mac calls
 

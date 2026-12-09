@@ -14,6 +14,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/myco-ai/myco/internal/release"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
@@ -765,7 +767,7 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if e, _ := client.AsError(err); !strings.Contains(e.Message, "admin token required") {
 		t.Fatalf("agent was not rejected by console authentication: %v", err)
 	}
-	for _, operation := range []string{api.DirsCLI, " dirs ", api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, app.ForkOperationCLI, app.RetireOperationCLI} {
+	for _, operation := range []string{api.DirsCLI, " dirs ", api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, api.FilesCLI, api.FileReadCLI, api.FileThumbsCLI, api.AIInstallCLI, api.AIInstallStatusCLI, api.LogCLI, app.ForkOperationCLI, app.RetireOperationCLI} {
 		_, err = h.client(opsPair.Token).HandOver(c, "box-rev", api.HandoverRequest{Machine: "box", CLI: operation, Dir: extra}, 20*time.Second, false)
 		wantDirsError("handover forwards "+operation, err, 400, "invalid_argument")
 	}
@@ -785,6 +787,55 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: "pi", Dir: extra, Name: "allowed-folder"}, 20*time.Second); err != nil || res.Workdir != extra {
 		t.Fatalf("new policy not live: %v %+v", err, res)
 	}
+	// Its files: the owner looks, inside the folders it allows; another
+	// administrator cannot.
+	if err := os.WriteFile(filepath.Join(extra, "notes.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FilesCLI, Dir: extra}, 20*time.Second); err != nil || res.Files == nil || len(res.Files.Entries) == 0 {
+		t.Fatalf("owner lists files: %v %+v", err, res)
+	}
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FileReadCLI, Dir: filepath.Join(extra, "notes.txt")}, 20*time.Second); err != nil || res.Files == nil || res.Files.File == nil || res.Files.File.Text != "hello" {
+		t.Fatalf("owner reads a file: %v %+v", err, res)
+	}
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FileReadCLI, Dir: filepath.Join(extra, "notes.txt")}, 20*time.Second)
+	wantDirsError("non-owner admin reads a file", err, 403, "permission_denied")
+	// Its pictures: thumbnails of a folder's, a preview of one.
+	pic := image.NewRGBA(image.Rect(0, 0, 300, 200))
+	var picPNG bytes.Buffer
+	if err := png.Encode(&picPNG, pic); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(extra, "shot.png"), picPNG.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FileThumbsCLI, Dir: extra}, 20*time.Second); err != nil || res.Files == nil || res.Files.Thumbs["shot.png"].Width != 300 || len(res.Files.Thumbs["shot.png"].Data) == 0 {
+		t.Fatalf("owner gets thumbnails: %v %+v", err, res)
+	}
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FileReadCLI, Dir: filepath.Join(extra, "shot.png")}, 20*time.Second); err != nil || res.Files == nil || res.Files.File.Image == nil || res.Files.File.Image.Height != 200 {
+		t.Fatalf("owner previews a picture: %v %+v", err, res)
+	}
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.FileThumbsCLI, Dir: extra}, 20*time.Second)
+	wantDirsError("non-owner admin gets thumbnails", err, 403, "permission_denied")
+	// Its runner log: the owner reads it (none yet here: said so, not
+	// refused); another administrator cannot.
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.LogCLI}, 20*time.Second); (err == nil && res.Log == nil) || (err != nil && !strings.Contains(err.Error(), "no runner log yet")) {
+		t.Fatalf("owner reads the runner log: %v %+v", err, res)
+	}
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.LogCLI}, 20*time.Second)
+	wantDirsError("non-owner admin reads the runner log", err, 403, "permission_denied")
+	// Installing an AI there: the owner asks how one goes, or names one
+	// myco knows (an unknown name runs nothing); another admin cannot.
+	if res, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.AIInstallStatusCLI, Target: "codex"}, 20*time.Second); err != nil || res.AIInstall == nil || res.AIInstall.State != "none" {
+		t.Fatalf("owner asks an install's progress: %v %+v", err, res)
+	}
+	if _, err := h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.AIInstallCLI, Target: "nosuch-ai"}, 20*time.Second); err == nil || !strings.Contains(err.Error(), "does not know") {
+		t.Fatalf("unknown AI: %v", err)
+	}
+	_, err = h.admin().SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.AIInstallCLI, Target: "codex; rm -rf ~"}, 20*time.Second)
+	wantDirsError("install target is a name", err, 400, "invalid_argument")
+	_, err = h.client(opsPair.Token).SpawnOnMachine(c, boxID, api.SpawnRequest{CLI: api.AIInstallCLI, Target: "codex"}, 20*time.Second)
+	wantDirsError("non-owner admin installs an AI", err, 403, "permission_denied")
 	// Once the computer is ops's, ops changes it from the App (its console
 	// asks the machine node through the hub), and the hub's owner no longer.
 	if opsPair.Member == nil {
@@ -852,6 +903,10 @@ func TestAgentSpawnEndToEnd(t *testing.T) {
 	// Confirmed: ops widens the computer for real now.
 	if d, err := h.client(opsPair.Token).AllowMachineDirs(c, boxID, api.MachineDirsRequest{Add: []string{other}}, 20*time.Second); err != nil || d.Dirs == nil || !d.Dirs.Changed {
 		t.Fatalf("confirmed owner allows a folder: %v %+v", err, d)
+	}
+	// …and asks, from the App, how installing an AI there goes.
+	if code, m, raw := opsApp.do("GET", "/app/hubs/"+opsApp.hub+"/machines/"+boxID+"/ais/codex/install", nil); code != 200 || m["state"] != "none" {
+		t.Fatalf("app asks an install's progress: %d %s", code, raw)
 	}
 	// The computer holds its own record: while it accepts someone else
 	// than the hub names (here, written by hand), it refuses even though the

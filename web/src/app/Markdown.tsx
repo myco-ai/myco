@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { knownSize, noteSize } from "@/app/imageSizes";
 import createDOMPurify from "dompurify";
 import { Marked } from "marked";
-import { ChevronDown } from "lucide-react";
+import { BookmarkPlus, ChevronDown, Copy, ExternalLink } from "lucide-react";
+import { useContextMenu } from "@/app/ContextMenu";
+import { openOutside } from "@/app/links";
+import { askReadLater } from "@/app/read-later-event";
 import { copyText } from "@/app/copy";
 import { cn } from "@/lib/utils";
 import { L, E } from "@/lib/i18n";
@@ -248,6 +251,18 @@ export function Markdown({ text, files, growing, zoom = true }: { text: string; 
   }, [html, growing]);
   // A picture or a diagram, clicked: large, with the message's others.
   const [big, setBig] = useState<{ items: Picture[]; index: number } | null>(null);
+  // Right-click a web link: open it, copy it, or save it to read later.
+  const linkMenu = useContextMenu();
+  const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
+    if (!a || a.classList.contains("md-agent") || !/^https?:\/\//i.test(a.href)) return;
+    const href = a.href, label = (a.textContent || "").trim();
+    linkMenu.open(e, [
+      { label: L("打开链接", "Open link"), icon: ExternalLink, onSelect: () => openOutside(href) },
+      { label: L("复制链接", "Copy link"), icon: Copy, onSelect: () => void copyText(href) },
+      { label: L("稍后读", "Read later"), icon: BookmarkPlus, onSelect: () => askReadLater({ url: href, title: label && label !== href ? label : "" }) },
+    ]);
+  };
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const agent = (e.target as HTMLElement).closest<HTMLElement>("a.md-agent");
     if (agent) { e.preventDefault(); openAgentLink(agent); return; }
@@ -318,12 +333,13 @@ export function Markdown({ text, files, growing, zoom = true }: { text: string; 
   }, [html]);
   return (
     <>
-      <div ref={ref} className="md" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }}
+      <div ref={ref} className="md" onClick={onClick} onContextMenu={onContextMenu} dangerouslySetInnerHTML={{ __html: html }}
         onKeyDown={(e) => {
           const agent = e.key === "Enter" ? (e.target as HTMLElement).closest<HTMLElement>("a.md-agent") : null;
           if (agent) { e.preventDefault(); openAgentLink(agent); }
         }} />
       {big && <Lightbox items={big.items} index={big.index} onIndex={(i) => setBig({ ...big, index: i })} onClose={() => setBig(null)} />}
+      {linkMenu.element}
     </>
   );
 }

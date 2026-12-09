@@ -4,43 +4,180 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.17
+## v0.24.27
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Voice bar: no dot matrix when folded, the room goes to the talk ` (80418fb7)
-- App: ` Mac voice: define the fade-out helper before its first use ` (42dbf674)
-- App: ` Voice: a sound alone no longer cuts off the reply mid-word ` (83b62b08)
-- App: ` Voice: ask the agent before saying "I don't know" ` (7c325c55)
-- App: ` Voice: keep the per-turn context short; ask the agent for the rest ` (238cb693)
-- App: ` Voice: no filler of its own in pauses or while a reply is coming ` (a7183a83)
-- Hub: ` Hub CPU follow-ups: exact plan checks, activity index hint, memo on writes ` (059bdd45)
-- CLI, Hub: ` Confirm the owner on a matching claim; trust the accepted owner for providers ` (41f06dd5)
-- CLI, Hub: ` Claim a machine only with its owner's link; bind its node by agent id ` (dd3c6032)
-- App, Runner, CLI, Hub: ` Hold machine nodes to their computer; pin the accepted owner only locally ` (b4f2f5ee)
-- App, Runner, CLI, Hub: ` Require the computer's confirmation before a transferred owner can widen it ` (a640d158)
-- App, Hub: ` Cut idle Hub CPU from polling Apps and long waits ` (4de130d9)
-
-9 additional production commits are listed in the comparison below.
+- App: ` App: desktop view: Linux app icons are rounded squares, as GNOME's ` (a2fb0935)
+- App: ` App: desktop view looks like each real system, opens empty ` (0d6cce88)
+- App, Runner, CLI, Hub: ` App: desktop view gets Console (runner log) and Activity apps ` (5011f261)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Voice bar: no dot matrix when folded, the room goes to the talk ` (80418fb7)
-- 桌面应用：` Mac voice: define the fade-out helper before its first use ` (42dbf674)
-- 桌面应用：` Voice: a sound alone no longer cuts off the reply mid-word ` (83b62b08)
-- 桌面应用：` Voice: ask the agent before saying "I don't know" ` (7c325c55)
-- 桌面应用：` Voice: keep the per-turn context short; ask the agent for the rest ` (238cb693)
-- 桌面应用：` Voice: no filler of its own in pauses or while a reply is coming ` (a7183a83)
-- Hub：` Hub CPU follow-ups: exact plan checks, activity index hint, memo on writes ` (059bdd45)
-- 命令行、Hub：` Confirm the owner on a matching claim; trust the accepted owner for providers ` (41f06dd5)
-- 命令行、Hub：` Claim a machine only with its owner's link; bind its node by agent id ` (dd3c6032)
-- 桌面应用、任务执行器、命令行、Hub：` Hold machine nodes to their computer; pin the accepted owner only locally ` (b4f2f5ee)
-- 桌面应用、任务执行器、命令行、Hub：` Require the computer's confirmation before a transferred owner can widen it ` (a640d158)
-- 桌面应用、Hub：` Cut idle Hub CPU from polling Apps and long waits ` (4de130d9)
+- 桌面应用：` App: desktop view: Linux app icons are rounded squares, as GNOME's ` (a2fb0935)
+- 桌面应用：` App: desktop view looks like each real system, opens empty ` (0d6cce88)
+- 桌面应用、任务执行器、命令行、Hub：` App: desktop view gets Console (runner log) and Activity apps ` (5011f261)
 
-另有 9 条生产提交，见下方完整比较。
+https://github.com/myco-ai/myco/compare/5657dea794e737c423c403202419362d5a3f82d6...a2fb0935789840a605da9a1c61feda2603994dcd
 
-https://github.com/myco-ai/myco/compare/31e88d8997f16f41645aa7c1f73438cc663cf70e...80418fb73e1c639bbbf9ba8835e2f96ed76b00d4
+## v0.24.26
+
+
+- App: on a computer's desktop, a red count badge marks suspected processes during a health alert. The new About window shows reported system details, owner, version and agent and terminal counts, with a copy button.
+- App: in desktop view, the dock or taskbar hides until needed. Files and Terminal fill their windows with their own toolbars, and a full-screen control expands the desktop.
+- App: when health data is available, the computer's Health tab shows its status, CPU and memory meters, and processes sorted by CPU use. Suspected orphan processes and failed End actions are labeled.
+- App: relevant Files, AI and Access errors now appear in explanatory cards with actions such as Retry, returning to an allowed folder or upgrading. Details keeps the original error available.
+- App: if a computer refuses an owner-only request because it has not confirmed its owner, a card explains the issue. With a configured WSL or SSH route, it offers confirmation there; otherwise it shows a command to copy and a Retry button.
+- App: when an older Hub rejects the AI install request's target field, the install card now explains that the workspace needs an upgrade.
+- Superagent: the Hub refuses to name an agent that still belongs to a project as superagent. The App picker disables agents shown as project members and explains that they must leave the project first.
+
+**中文**
+
+- 桌面应用：电脑桌面的红色数字角标用于标示健康告警中的疑似进程。“关于本机”窗口汇总已上报的系统信息、主人、版本及 Agent 和终端数量，并提供复制按钮。
+- 桌面应用：桌面视图中的程序坞或任务栏会自动隐藏；文件和终端用各自的工具栏填满窗口，还可通过全屏按钮展开桌面。
+- 桌面应用：有健康数据时，电脑的“健康”页显示状态、CPU 和内存仪表，以及按 CPU 使用量排序的进程；疑似孤儿进程和结束进程失败都有文字提示。
+- 桌面应用：文件、AI 和权限中的相关错误现在以说明卡片呈现，并按情况提供重试、返回允许的文件夹或升级等操作；原始错误可在“详细信息”中查看。
+- 桌面应用：电脑因尚未确认主人而拒绝仅限主人操作时，卡片会说明原因。若已配置 WSL 或 SSH 连接，可从卡片发起确认；否则会显示可复制的命令和“重试”按钮。
+- 桌面应用：旧版 Hub 因不认识 AI 安装请求中的 target 字段而拒绝时，安装卡片现在会提示升级工作区。
+- Superagent：Hub 会拒绝将仍属于项目的 Agent 设为 superagent。桌面应用的选择器会禁用显示为项目成员的 Agent，并说明须先将其移出项目。
+
+## v0.24.25
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App, Runner, CLI, Hub: ` Computers: picture thumbnails and preview, one-click AI install ` (a145c67a)
+- App, Runner, Hub: ` Computers: system logos, closable upgrade line, agent and AI cards ` (c14b9271)
+- App: ` Files tab: browse a computer's files the way Finder does ` (ab592d8e)
+- App: ` voice: tell the call what myco is, list agents and projects, close the loop ` (811ba6a7)
+- App, Runner, Hub: ` Computers: a read-only Files tab for the computer's owner ` (5a9b9214)
+- App: ` App: no terminals list in the sidebar ` (5a876ef3)
+- App: ` App: a project uses computers, not folders ` (9c6f335f)
+- App: ` App: a computer's terminal is a tab of its page ` (fda1b6e8)
+- App: ` App: say a terminal's folder is where commands start, not a boundary ` (0a8792cb)
+- App: ` App: an outline beside Markdown files ` (7af247f3)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用、任务执行器、命令行、Hub：` Computers: picture thumbnails and preview, one-click AI install ` (a145c67a)
+- 桌面应用、任务执行器、Hub：` Computers: system logos, closable upgrade line, agent and AI cards ` (c14b9271)
+- 桌面应用：` Files tab: browse a computer's files the way Finder does ` (ab592d8e)
+- 桌面应用：` voice: tell the call what myco is, list agents and projects, close the loop ` (811ba6a7)
+- 桌面应用、任务执行器、Hub：` Computers: a read-only Files tab for the computer's owner ` (5a9b9214)
+- 桌面应用：` App: no terminals list in the sidebar ` (5a876ef3)
+- 桌面应用：` App: a project uses computers, not folders ` (9c6f335f)
+- 桌面应用：` App: a computer's terminal is a tab of its page ` (fda1b6e8)
+- 桌面应用：` App: say a terminal's folder is where commands start, not a boundary ` (0a8792cb)
+- 桌面应用：` App: an outline beside Markdown files ` (7af247f3)
+
+https://github.com/myco-ai/myco/compare/c19ccc542a11b7dfba87d4d3ed8dbddf008ff44d...a145c67a547b3e59fb67f8d4aea0d8f8bde52058
+
+## v0.24.24
+
+
+- App: a condition wakeup’s last-check result now appears in grey without making its chat card look like a failed run.
+- App: the condition wakeup form groups the check interval and cooldown with minute units, and gives the command, match rule and repeat-on-match setting clearer labels and guidance. Existing conditions keep the same layout when viewed for editing, with their condition fields locked.
+
+**中文**
+
+- 桌面应用：条件唤醒的上次检查结果现在以灰色显示，不会仅因显示该结果就让聊天卡片看起来像运行失败。
+- 桌面应用：条件唤醒表单将检查间隔与冷却时间并列显示并标明分钟单位，同时更清楚地说明命令、匹配规则和每次匹配时唤醒的选项。编辑已有条件唤醒时也使用相同布局，但条件字段不可修改。
+
+## v0.24.23
+
+
+- Wakeups: chats that show a wake task now also show the agent’s self-addressed replies and progress linked to it. The App shows the run beneath the task; when a reply quotes the wake, it uses the wake’s name and note instead of the Hub footer.
+
+**中文**
+
+- 定时唤醒：显示唤醒任务的聊天现在也会显示 Agent 与该任务关联、发给自己的回复和进度。桌面应用在任务下展示执行过程；回复引用该唤醒时，显示唤醒名称和正文，而非 Hub 附注。
+
+## v0.24.22
+
+
+- App: when an acknowledged task’s agent has returned to inbox wait, the “Probably done, not closed” prompt appears after 30 minutes without activity.
+- App: a page link card no longer repeats the page name below a matching link label; it shows a route hint there if one exists.
+- App: opening a two-agent exchange from a project card replaces the pane’s previous member view, so the read-only exchange does not include that member view’s other conversations.
+
+**中文**
+
+- 桌面应用：Agent 已回到收件箱等待、任务仍处于已接收状态时，要连续 30 分钟没有活动才会显示“大概做完了，只是没关”的提示。
+- 桌面应用：页面链接文字与页面名称相同时，卡片不再在下方重复名称；若有页面路径提示，则在该处显示路径。
+- 桌面应用：从项目卡片打开两个 Agent 的对话时，新对话会替换该栏原有的成员视图；只读对话不会混入成员视图中的其他对话。
+
+## v0.24.21
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Chat: a delivered wakeup is the workspace's card ` (e8c34462)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Chat: a delivered wakeup is the workspace's card ` (e8c34462)
+
+https://github.com/myco-ai/myco/compare/cd4fcc56bd568986e071fe76c921ae6dc9f142f5...cf08cab238512ebe55cb99c9c97befa9cc755042
+
+## v0.24.20
+
+
+- Hub: on upgrade, existing wakeups without a stored busy choice switch to Queue, including ones that may previously have chosen Put off. Wakeups with a stored choice keep it.
+- Wakeups now queue by default when an agent is busy. You can instead add the wakeup to its current task or choose Put off; policy, quota and daily limits still apply.
+- App: delivered wakeups show their note as chat text and put scheduling details in a clickable chip. Copy and translate use the note alone.
+- Wakeups: people who manage an agent can edit its wakeups in place and view run history in the App. A delivered run can link to its task in chat; editing keeps the wakeup’s ID and past runs.
+- Read Later: before handing a saved link to a page’s handler, the Hub checks that the agent still exists and can see the page. Links whose hosts match the private-address check remain saved but are handed over only when the saver owns the handler.
+
+**中文**
+
+- Hub：升级后，未记录忙碌处理方式的已有唤醒会改为“排队”，其中也可能包括此前主动选择“推迟”的唤醒；已记录选择的唤醒保持原样。
+- Agent 忙碌时，唤醒现在默认排队；也可选择插入当前任务或推迟。策略、额度及每日次数限制仍然生效。
+- 桌面应用：已送达的唤醒在聊天中只显示其正文，排程信息收进可点击的标签；复制和翻译也只处理正文。
+- 定时唤醒：有权管理 Agent 的人可在桌面应用中原处编辑唤醒并查看运行记录。已送达的记录可跳转到聊天中的任务；编辑会保留唤醒 ID 和历史记录。
+- 稍后读：Hub 在交办已保存的链接前，会确认处理 Agent 仍存在且仍可访问该页面。主机命中私有地址检查的链接仍可保存，但只有保存者是处理 Agent 的主人时才会交办。
+
+## v0.24.19
+
+
+- App: an agent’s self-wake tasks appear in its owner’s chat with it. When a one-off wake is deferred because the agent is busy, that chat shows a temporary status line.
+- App: the selected wake delay keeps its selected colour when hovered.
+- Voice calls: if a person interrupts the opening greeting, its greeting instruction is removed before the conversation continues.
+
+**中文**
+
+- 桌面应用：Agent 的自我唤醒任务会显示在主人与它的聊天中。一次性唤醒因 Agent 忙碌而推迟时，该聊天会显示一条临时状态提示。
+- 桌面应用：鼠标悬停时，已选中的唤醒延迟选项仍保留选中颜色。
+- 语音通话：用户打断开场问候后，问候指令会从后续对话中移除。
+
+## v0.24.18
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Progress screenshots: × keeps them away, also after leaving the chat or a reload ` (60e5b9e4)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Progress screenshots: × keeps them away, also after leaving the chat or a reload ` (60e5b9e4)
+
+https://github.com/myco-ai/myco/compare/80418fb73e1c639bbbf9ba8835e2f96ed76b00d4...60e5b9e46f0d7e31243979980576b8c84d56820b
+
+## v0.24.17
+
+
+- App: a voice call folded into the chat bar gives more room to the conversation. The larger dot matrix remains in full screen, and the bar’s status light still shows the call state.
+- Mac App: microphone sound alone no longer cuts off a reply that is already playing; recognized words can still interrupt it. Interrupted playback fades out briefly.
+- Voice calls send a shorter context to the model, including up to eight recent messages. When that context or a document read cannot answer a question, the call is instructed to consult the agent’s working session if that option is available.
+- CLI: commands use Codex’s exported thread ID to identify its session. For older Claude Code sessions without an exported ID, join and resume may use a recent transcript only when there is exactly one suitable candidate; ambiguous Claude and Codex identities require an explicit harness.
+- CLI: `myco join --dry-run --format text` now prints a readable join preview, including the target, detected session and any requested project, and says that nothing changed.
+- CLI: when no agent has joined yet, the configuration error explains whether to join the computer with a link first or run `myco join` in an agent session.
+- CLI: `myco doctor` explains that a newly joined session copy gets its transcript on its first task, instead of warning that the transcript is missing.
+
+**中文**
+
+- 桌面应用：语音通话缩进聊天栏后，更多空间留给对话；较大的点阵仍显示在全屏视图中，聊天栏的状态灯继续提示通话状态。
+- Mac 桌面应用：回复开始播放后，单凭麦克风声音不会再将它打断；识别出的插话仍可打断回复。中断时播放会短暂淡出。
+- 语音通话发给模型的上下文更精简，包含至多八条近期消息。若上下文或文档读取无法回答问题，且咨询功能可用，通话会按指引询问 Agent 的工作会话。
+- 命令行：命令可用 Codex 导出的线程 ID 识别当前会话。旧版 Claude Code 未导出 ID 时，加入和恢复操作仅在找到唯一合适的近期记录时才推断会话；Claude 与 Codex 身份同时出现而无法判定时，需明确指定执行器。
+- 命令行：`myco join --dry-run --format text` 现在以文字预览加入目标、识别出的会话及指定的项目，并说明没有修改任何内容。
+- 命令行：尚无 Agent 加入时，配置错误会提示先用链接加入电脑，或在 Agent 会话中运行 `myco join`。
+- 命令行：对于刚加入的会话副本，`myco doctor` 会说明其记录将在首个任务时生成，不再将尚未生成的记录报为缺失。
 
 ## v0.24.16
 

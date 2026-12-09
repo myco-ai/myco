@@ -53,6 +53,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.me
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 // (the hub's goal messages read as the App's cards: their parser, on its own)
 execFileSync(process.execPath,[fileURLToPath(new URL("./goal-text.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./read-later.test.mjs",import.meta.url))],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 const pageRouteScript = ts.transpileModule(await readFile(appsPath("templates", "src", "_lib", "page-route.ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^export /gm,"") + "\nwindow.__routeModule={subscribeAppRoute};";
@@ -304,6 +305,9 @@ function watchPage(page, size, scheme) {
     // On purpose: Bench Linux's myco is too old to say how many agents it
     // runs at once (单聊 · 等待电脑名额: the App says to upgrade it).
     if (msg.text().includes("409") && where.includes("/machines/m_bench/concurrency")) return;
+    if (msg.text().includes("409") && (where.includes("/machines/m_bench/files") || where.includes("/machines/m_office/files"))) return;
+    // VPS 东京 turns its files down until its owner is confirmed there.
+    if (msg.text().includes("403") && where.includes("/machines/m_vps/files")) return;
     // On purpose: 这台电脑 · 一键修复 turns off starting sessions here; a
     // draft opened before the App hears of it asks what this computer has
     // and is told it cannot say (409), and the dialog says how to fix it.
@@ -520,7 +524,7 @@ async function go(page, label, narrow) {
     await clickVisible(page, page.locator(".sp-nav-chat-sort"));
     await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: label === "成员" ? "所有会话" : "All conversations" }));
   } else {
-    const item = label === "电脑" ? page.locator(".sp-nav-pcs-head:visible")
+    const item = label === "电脑" ? page.locator(".sp-nav-computers:visible")
       : label === "聊天" ? page.locator(".sp-nav-chat:visible")
       : label === "自动化" ? page.locator(".sp-nav-auto:visible")
       : label === "工作流" ? page.locator(".sp-nav-workflows:visible")
@@ -1161,6 +1165,11 @@ async function runMatrix(browser, size, scheme) {
       await second.locator('.pg-card-name').getByText('示例影片 · 第 02 集 & extras',{exact:true}).waitFor();
       await first.locator('.pg-card-source').getByText('应用内路由测试',{exact:true}).waitFor();
       await chat.locator('.conv-msg',{hasText:'直达链接三'}).first().locator('.pg-card-source').getByText('#i12',{exact:true}).waitFor();
+      // Link words that are the page's own name: the title alone, not the
+      // same words again below it.
+      const fourth = chat.locator('.conv-msg',{hasText:'直达链接四'}).first().locator('.pg-card');
+      await fourth.locator('.pg-card-about', {hasText:'发布'}).waitFor();
+      if (await fourth.locator('.pg-card-source').count()) throw new Error(`标题和网页名一样时不该再写一遍：${compactText(await fourth.innerText())}`);
       await shot(page,size,scheme,"page-link-titles");
       // A route card must retain the link, rather than opening only the page ID.
       const navigation = fragment => page.waitForEvent("framenavigated",{predicate:f=>f.url().includes("#watch") && f.url().includes(fragment),timeout:15000});
@@ -2189,6 +2198,13 @@ async function runMatrix(browser, size, scheme) {
         const h = document.querySelector(".sp-pane-right .conv-head h2");
         return !!h && h.textContent.replace(/\s+/g, "") !== b.replace(/\s+/g, "");
       }, before, { timeout: 10_000 });
+      // Their exchange only, to read: the member view it took the place of
+      // (all its work with the others, as cards) does not come along.
+      await right.locator(".conv-msg", { hasText: "升级注意事项" }).first().waitFor({ timeout: 10_000 });
+      await right.locator(".conv-observe").waitFor({ timeout: 5_000 });
+      await settle(page, 600);
+      const mixed = await right.locator(".handoff").allInnerTexts();
+      if (mixed.length) throw new Error(`两个 agent 之间的对话里混进了别的往来：${mixed.map(compactText).join(" | ")}`);
       const back = right.locator(".conv-head").getByRole("button", { name: /^返回/ });
       await back.waitFor({ timeout: 5_000 });
       await back.click();
@@ -3342,7 +3358,9 @@ async function runMatrix(browser, size, scheme) {
         // Adding a computer is one command, as adding an agent is: run it in
         // the folder on that computer, and the dialog ticks itself; from a
         // project, the folder is in the project at once.
-        await clickVisible(page, page.locator(".sp-side").getByRole("button", { name: "加一个终端" }));
+        // The column lists computers (not terminals, not folders).
+        await page.locator(".sp-side [data-testid=project-computers] .sp-side-title", { hasText: /^电脑 \d+/ }).waitFor({ timeout: 10_000 });
+        await clickVisible(page, page.locator(".sp-side").getByRole("button", { name: "让项目用一台电脑" }));
         const dialog = page.locator(".app-modal-add");
         await dialog.waitFor();
         // With computers connected it starts at picking one; a computer not
@@ -3372,30 +3390,36 @@ async function runMatrix(browser, size, scheme) {
         await shot(page, size, scheme, "add-workspace-done");
         await clickVisible(page, box.getByRole("button", { name: "完成" }));
         await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 10_000 });
-        await page.locator(".sp-side .sp-member", { hasText: `wsl-${size.width}-${scheme}` }).waitFor({ timeout: 20_000 });
+        await page.locator(".sp-side [data-testid=project-computers] .sp-member", { hasText: `wsl-${size.width}-${scheme}` }).waitFor({ timeout: 20_000 });
 
-        // A folder on a computer already connected can still be picked; a
+        // A computer already connected is picked; the folder it starts in is
+        // optional (folded away, the home folder when empty). A
         // computer that has not allowed terminals says so there, with the
         // command to run on it, and cannot be added yet.
-        await clickVisible(page, page.locator(".sp-side").getByRole("button", { name: "加一个终端" }));
+        await clickVisible(page, page.locator(".sp-side").getByRole("button", { name: "让项目用一台电脑" }));
         await dialog.waitFor();
         await dialog.locator(".ws-computer.active").waitFor({ timeout: 10_000 });
+        const startDir = dialog.locator("details[data-testid=ws-start-dir]");
+        if (await startDir.evaluate((d) => d.open)) throw new Error("起始文件夹应收在「可选」里，默认不展开");
+        if (await dialog.getByText("哪个文件夹").count()) throw new Error("加电脑不该再问「哪个文件夹」");
         const office = dialog.locator(".ws-computer", { hasText: "Office PC" });
         await office.locator(".ws-computer-sub", { hasText: "还没允许" }).waitFor({ timeout: 10_000 });
         await clickVisible(page, office);
         await dialog.locator("[data-testid=shell-ask] code", { hasText: "myco machine shell-access --allow" }).waitFor({ timeout: 5_000 });
-        await dialog.locator("input.app-input").fill("~/code/office");
         if (await dialog.locator("button[type=submit]").isEnabled()) throw new Error("没允许开终端的电脑不该能点添加");
         await settle(page, 200);
         await shot(page, size, scheme, "add-workspace-not-allowed");
-        await dialog.locator("input.app-input").fill("");
         await clickVisible(page, dialog.locator(".ws-computer").first());
+        await clickVisible(page, startDir.locator("summary"));
         const folder = `~/code/smoke-${size.width}-${scheme}`;
-        await dialog.locator("input.app-input").fill(folder);
+        await startDir.locator("input.app-input").fill(folder);
         await dialog.locator("button[type=submit]").click();
         await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 20_000 });
+        // One row per computer (a second folder on it would join that row).
         const shell = `smoke-${size.width}-${scheme}-shell`;
-        await page.locator(".sp-side .sp-member", { hasText: shell }).waitFor({ timeout: 20_000 });
+        await page.locator(`.sp-side [data-testid=project-computers] .sp-member[data-agents~="${shell}"]`).waitFor({ timeout: 20_000 });
+        await settle(page, 200);
+        await shot(page, size, scheme, "project-computers");
       });
     }
 
@@ -3772,13 +3796,13 @@ async function runMatrix(browser, size, scheme) {
       // chat, in the order picked), computers last.
       await sidebar(page, true);
       const order = await page.evaluate(() => [...document.querySelectorAll(".app-nav > .app-nav-group")].map((g) => g.className));
-      if (!order[0]?.includes("sp-nav-autos") || !order[1]?.includes("sp-nav-projects") || !order[2]?.includes("sp-nav-chats") || !order[3]?.includes("sp-nav-pcs")) throw new Error(`边栏应是自动化、项目、会话、终端，实际 ${order.join(" / ")}`);
+      if (!order[0]?.includes("sp-nav-autos") || !order[1]?.includes("sp-nav-projects") || !order[2]?.includes("sp-nav-chats") || order.length !== 3) throw new Error(`边栏应是自动化、项目、会话（不再有终端），实际 ${order.join(" / ")}`);
       // The three headings look alike: one size and weight, no icon.
       const heads = await page.evaluate(() => [...document.querySelectorAll(".app-nav .sp-nav-head .sp-nav-title-link")].map((e) => {
         const st = getComputedStyle(e);
         return { text: (e.textContent || "").trim(), size: st.fontSize, icon: !!e.querySelector("svg") };
       }));
-      if (heads.map((h) => h.text).join("|") !== "项目|会话|终端") throw new Error(`边栏标题应是 项目、会话、终端，实际 ${heads.map((h) => h.text).join(" / ")}`);
+      if (heads.map((h) => h.text).join("|") !== "项目|会话") throw new Error(`边栏标题应是 项目、会话，实际 ${heads.map((h) => h.text).join(" / ")}`);
       // Automations and apps are rows on top, like the rows below, with an icon.
       const tops = await page.evaluate(() => [...document.querySelectorAll(".sp-nav-autos .sp-nav-top")].map((e) => ({ text: (e.querySelector(".app-nav-label")?.textContent || "").trim(), icon: !!e.querySelector("svg"), size: getComputedStyle(e).fontSize })));
       const row = await page.evaluate(() => getComputedStyle(document.querySelector(".sp-nav-projects .app-nav-item")).fontSize);
@@ -4262,6 +4286,9 @@ async function runMatrix(browser, size, scheme) {
       await page.waitForFunction(() => (document.querySelector(".conv-detail .work-line")?.textContent || "").includes("回到收件箱"), null, { timeout: 15_000 })
         .catch(async () => { throw new Error(`会话回到收件箱后，底部应说它在等新消息、这条可能没关，实际「${compactText(await line.innerText().catch(() => ""))}」`); });
       if (!(await line.locator(".work-sprite.is-idle").count())) throw new Error("回到收件箱等消息时，小蘑菇应站着不动");
+      // Only minutes quiet: no "probably done, not closed" line with its
+      // buttons yet (that waits for half an hour without a word).
+      if (await page.locator(".conv-detail [data-testid=task-left-open]").count()) throw new Error("刚回到收件箱几分钟，不该就提示「这条大概做完了，只是没关」");
       await settle(page, 200);
       await shot(page, size, scheme, "conversation-session-back-in-inbox");
       await page.locator(".conv-detail .conv-send.is-stop").click().catch(() => undefined);
@@ -5004,6 +5031,33 @@ async function runMatrix(browser, size, scheme) {
       const h1 = await doc.evaluate((el) => el.getBoundingClientRect().height);
       if (Math.abs(h1 - h0) > 1) throw new Error(`文件面板打开后不该变高（${h0} → ${h1}）`);
       await shot(page, size, scheme, "file-preview");
+      // Its outline: the headings, a click goes to one and marks it. Beside
+      // the text when the panel is wide enough, else a list over it that
+      // closes once a heading is picked.
+      {
+        const outline = doc.getByTestId("doc-outline");
+        if (!(await outline.isVisible())) await doc.getByTestId("doc-outline-toggle").click();
+        await outline.waitFor({ timeout: 5_000 });
+        const names = (await outline.locator(".fp-outline-item").allInnerTexts()).map((t) => t.trim());
+        for (const want of ["v0.16.8 发布说明", "App", "Hub", "升级步骤"]) if (!names.includes(want)) throw new Error(`目录里应有「${want}」：${names.join(" / ")}`);
+        const peeking = await outline.evaluate((el) => el.classList.contains("is-peek"));
+        await outline.locator(".fp-outline-item", { hasText: "升级步骤" }).click();
+        await page.waitForFunction(() => {
+          const sc = document.querySelector(".fp-doc-scroll"), h = [...document.querySelectorAll(".fp-doc .md h3")].find((e) => e.textContent.includes("升级步骤"));
+          if (!sc || !h) return false;
+          const off = h.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+          return (off >= -2 && off < 60) || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+        }, null, { timeout: 5_000 });
+        if (peeking) await outline.waitFor({ state: "hidden", timeout: 5_000 });
+        else {
+          await outline.locator(".fp-outline-item.is-on", { hasText: "升级步骤" }).waitFor({ timeout: 5_000 });
+          const [navRight, docLeft] = await page.evaluate(() => [document.querySelector(".fp-outline").getBoundingClientRect().right, document.querySelector(".fp-doc .md").getBoundingClientRect().left]);
+          if (docLeft < navRight) throw new Error(`目录不该盖住正文（${navRight} > ${docLeft}）`);
+          await settle(page, 300);
+          await shot(page, size, scheme, "file-preview-outline");
+        }
+        await doc.locator(".fp-doc-scroll").evaluate((el) => { el.scrollTop = 0; });
+      }
       // Wide enough, it sits beside the chat (the App makes room): you can
       // read it and go on writing; working in the chat does not close it.
       if (!narrow) {
@@ -5031,6 +5085,8 @@ async function runMatrix(browser, size, scheme) {
           return !!el && el.getBoundingClientRect().width > w + 1 && el.getBoundingClientRect().width >= window.innerWidth - 40;
         }, w0, { timeout: 5_000 });
         await settle(page, 250);
+        // Full screen has room: the outline sits beside the text.
+        await doc.locator(".fp-outline:not(.is-peek)").waitFor({ timeout: 5_000 });
         await shot(page, size, scheme, "file-preview-full");
         await doc.getByRole("button", { name: "退出全屏" }).click();
         await page.locator(".fp-panel:not(.is-full)").waitFor({ timeout: 5_000 });
@@ -5637,7 +5693,6 @@ async function runMatrix(browser, size, scheme) {
       await page.locator('[data-setting="simple-mode"] [role=switch][aria-checked="true"]').waitFor({ timeout: 5_000 });
       if (!(await page.locator(".app-settings-tab", { hasText: "工作区" }).count())) throw new Error("简单模式下设置里也该有「工作区」");
       if (await page.locator(".app-settings-tab", { hasText: "成员" }).count()) throw new Error("简单模式下设置里不该有「成员」");
-      if (!narrow && await page.locator(".sp-nav-pcs").count()) throw new Error("简单模式下侧栏不该有「电脑」");
       // Adding your phone stays: 我的设备 on the Workspaces page.
       await clickVisible(page, page.locator(".app-settings-tab", { hasText: "工作区" }));
       await page.getByRole("button", { name: "添加另一台设备" }).waitFor({ timeout: 10_000 });
@@ -5658,7 +5713,6 @@ async function runMatrix(browser, size, scheme) {
       }
       await sw.click();
       await page.locator(".app-settings-tab", { hasText: "工作区" }).waitFor({ timeout: 5_000 });
-      if (!narrow) await page.locator(".sp-nav-pcs").waitFor({ timeout: 5_000 });
       if (narrow) await sidebar(page, false);
     });
 
@@ -6144,6 +6198,66 @@ async function runMatrix(browser, size, scheme) {
       await row.waitFor({ state: "detached", timeout: 5_000 });
     });
 
+    // 稍后读: a page made from an app has no agent of its own; the person
+    // picks who handles it, confirms the automation it proposes in one
+    // click, and the page's send goes to that agent. ⌘⇧S saves a browser's
+    // tab (or the clipboard's link) to read later.
+    await step("稍后读 · 处理者、自动化和保存", async () => {
+      await go(page, "官网改版", narrow);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("myco-open-page", { detail: { kind: "page", hubId: "hub_studio", id: "pg_readlater" } })));
+      const frame = page.frameLocator('iframe.pg-frame[aria-label="稍后读"]');
+      await frame.locator("#who").waitFor({ timeout: 15_000 });
+      await page.locator("[data-testid=page-loading]").waitFor({ state: "detached", timeout: 10_000 });
+      await settle(page, 300);
+      // who handles it: only the person's own conversations
+      await frame.locator("#who").dispatchEvent("click");
+      const pick = page.locator(".pg-ask", { hasText: "哪个会话来处理" });
+      await pick.waitFor({ timeout: 10_000 });
+      const rows = pick.locator(".pg-handler-list .app-row");
+      if (!(await rows.count())) throw new Error("应列出你的会话");
+      await settle(page, 200);
+      await shot(page, size, scheme, "read-later-handler");
+      await rows.first().click();
+      await frame.locator("#who-out", { hasText: "agent" }).waitFor({ timeout: 10_000 });
+      // the automation it proposes: said in words, made in one click
+      await frame.locator("#digest").dispatchEvent("click");
+      const prop = page.locator(".pg-ask", { hasText: "自动化" });
+      await prop.waitFor({ timeout: 10_000 });
+      const propText = await prop.innerText();
+      if (!propText.includes("每天 18:30") || !propText.includes("今晚 3 篇")) throw new Error(`应写明时间和名称：${propText}`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "read-later-automation");
+      await prop.getByRole("button", { name: "创建" }).click();
+      await frame.locator("#digest-out", { hasText: "id" }).waitFor({ timeout: 10_000 });
+      // a link the page saves: the person confirms it in the Read later dialog
+      await frame.locator("#save").dispatchEvent("click");
+      const save = page.locator(".rl-dialog");
+      await save.waitFor({ timeout: 10_000 });
+      if ((await save.locator("input").first().inputValue()) !== "https://example.com/long-read") throw new Error("应填好页面给的链接");
+      await save.getByRole("button", { name: "存下" }).click();
+      await save.locator(".rl-done", { hasText: "存到了稍后读" }).waitFor({ timeout: 10_000 });
+      await save.getByRole("button", { name: "完成" }).click();
+      await frame.locator("#save-out", { hasText: "saved" }).waitFor({ timeout: 10_000 });
+      const panel = page.locator(".pg-panel:visible");
+      if (await panel.count()) {
+        await clickVisible(page, panel.getByRole("button", { name: "收起" }).first());
+        await panel.waitFor({ state: "hidden", timeout: 5_000 });
+      }
+      // ⌘⇧S: the browsers' front tabs and the clipboard's link
+      await page.keyboard.press("ControlOrMeta+Shift+KeyS");
+      await save.waitFor({ timeout: 10_000 });
+      await save.locator(".rl-tabs .app-row", { hasText: "The case for slow reading" }).waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "read-later-save");
+      await save.locator(".rl-tabs .app-row", { hasText: "Agents and attention" }).click();
+      await save.getByRole("button", { name: "存下" }).click();
+      await save.locator(".rl-done").waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "read-later-saved");
+      await save.getByRole("button", { name: "完成" }).click();
+      await save.waitFor({ state: "detached", timeout: 5_000 });
+    });
+
     // 侧栏显示: every entry shows until hidden, from Settings or by
     // right-clicking it in the sidebar; shown again from Settings.
     await step("设置 · 侧栏显示", async () => {
@@ -6267,25 +6381,49 @@ async function runMatrix(browser, size, scheme) {
       await openMember(page, narrow, "聊天", "MCP Claude");
       const float = page.locator(".conv-detail [data-testid=progress-shots]");
       await float.waitFor({ timeout: 15_000 });
-      if ((await float.locator(".conv-floatshots-pic").count()) !== 1) throw new Error("进度截图应浮出一张");
+      await page.evaluate(() => localStorage.removeItem("myco-progress-shots-dismissed"));
+      if ((await float.locator(".conv-floatshots-pic").count()) !== 2) throw new Error("两张进度截图都应浮出来");
       const fb = await float.boundingBox();
       const cb = await page.locator(".conv-detail .conv-compose-box").boundingBox();
       if (!fb || !cb || fb.y + fb.height > cb.y + 1) throw new Error("浮出的截图应在输入框上方，不压住输入框");
       await settle(page, 200);
       await shot(page, size, scheme, "chat-progress-shots");
-      // Scrolled back to it (as a person scrolls): no copy over it.
+      // Scrolled back to the newer one (as a person scrolls): no copy of it
+      // over the chat, only the older one still floats.
       const sb = await page.locator(".conv-detail .conv-scroll").boundingBox();
-      await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
-      for (let i = 0; i < 40 && await float.count(); i++) { await page.mouse.wheel(0, -250); await page.waitForTimeout(120); }
-      await float.waitFor({ state: "detached", timeout: 5_000 });
+      const floatCount = () => float.locator(".conv-floatshots-pic").count();
+      await page.mouse.move(sb.x + sb.width / 2, sb.y + 40);
+      for (let i = 0; i < 60 && (await floatCount()) === 2; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(120); }
+      if ((await floatCount()) !== 1) throw new Error("滚到较新的截图时，浮窗应只剩较早的那张");
+      if (!(await float.locator('img[alt="登录页改前.png"]').count())) throw new Error("看得见的那张不该再浮在上面");
       await page.locator(".conv-detail .conv-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
-      await float.waitFor({ timeout: 5_000 });
+      await page.waitForFunction(() => document.querySelectorAll(".conv-detail [data-testid=progress-shots] .conv-floatshots-pic").length === 2, null, { timeout: 5_000 });
       await clickVisible(page, float.locator(".conv-floatshots-pic").first());
       await page.locator(".lightbox").waitFor({ timeout: 5_000 });
       await page.keyboard.press("Escape");
       await page.locator(".lightbox").waitFor({ state: "detached", timeout: 5_000 });
+      // Put away while one of them is in view (only the other floats): both
+      // stay away, also once scrolled past, after leaving the chat, and
+      // after a reload.
+      await page.mouse.move(sb.x + sb.width / 2, sb.y + 40);
+      for (let i = 0; i < 60 && (await floatCount()) !== 1; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(120); }
+      if ((await floatCount()) !== 1) throw new Error("滚到一张截图在视野里时，浮窗应只剩另一张");
       await clickVisible(page, float.getByRole("button", { name: "收起进度截图" }));
       await float.waitFor({ state: "detached", timeout: 5_000 });
+      await page.locator(".conv-detail .conv-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await settle(page, 400);
+      if (await float.count()) throw new Error("收起后滚回底部，截图浮窗不该又出来");
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      await page.locator(".conv-detail .conv-head", { hasText: "MCP Claude" }).waitFor({ timeout: 10_000 });
+      await settle(page, 600);
+      if (await float.count()) throw new Error("收起后离开再进来，截图浮窗不该又出来");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      await page.locator(".conv-detail .conv-head", { hasText: "MCP Claude" }).waitFor({ timeout: 10_000 });
+      await settle(page, 600);
+      if (await float.count()) throw new Error("收起后重新加载，截图浮窗不该又出来");
     });
 
     // A question that comes after a later task was answered: in the chat
@@ -6670,6 +6808,23 @@ async function runMatrix(browser, size, scheme) {
       if (!/正在盯：mac2的回复/.test(first) || !/已12分钟/.test(first) || !/剩1[78]分钟/.test(first) || !/秒前看过/.test(first)) throw new Error(`盯着的那条不对：「${first}」`);
       await page.waitForTimeout(2200);
       if ((await bar.locator(".watch-line").innerText()).replace(/\s+/g, "") === first) throw new Error("「多久前看过」应每秒在走");
+      // Narrow, with a long name: two rows at most. Icon, name (cut) and
+      // chevron share the first; the clock sits under the name.
+      const rows = await bar.evaluate((el) => {
+        el.style.width = "420px";
+        const what = el.querySelector(".watch-line .watch-what");
+        const before = what.textContent;
+        what.textContent = "正在盯：chickendemacbook-pro-2-linker-windows: 主人已在 Windows 上打开了链接，等它回复下一步";
+        const mid = (q) => { const r = el.querySelector(q).getBoundingClientRect(); return r.top + r.height / 2; };
+        const out = { eye: mid(".watch-line .watch-toggle > svg"), what: mid(".watch-line .watch-what"), chev: mid(".watch-line .watch-chev"), time: mid(".watch-line .watch-time"),
+          cut: what.scrollWidth > what.clientWidth, h: el.querySelector(".watch-toggle").getBoundingClientRect().height };
+        return { out, restore: before };
+      });
+      await settle(page, 100); await shot(page, size, scheme, "chat-watching-narrow");
+      await bar.evaluate((el, before) => { el.style.width = ""; el.querySelector(".watch-line .watch-what").textContent = before; }, rows.restore);
+      const o = rows.out;
+      if (Math.abs(o.eye - o.what) > 3 || Math.abs(o.chev - o.what) > 3) throw new Error(`窄的盯着条：眼睛、名字和箭头应在同一行 ${JSON.stringify(o)}`);
+      if (!(o.time > o.what + 8) || !o.cut || o.h > 52) throw new Error(`窄的盯着条：时间应在名字下面、名字截断、最多两行 ${JSON.stringify(o)}`);
       // Its last check and times, opened.
       await bar.locator(".watch-toggle").click();
       await bar.locator(".watch-result", { hasText: "mac2 的任务仍在处理中" }).waitFor({ timeout: 5_000 });
@@ -6712,17 +6867,34 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".conv-head").getByRole("button", { name: "更多" }).click();
       await page.getByRole("menuitem", { name: "定时唤醒", exact: true }).click();
       const dlg = page.locator(".wake-dialog"); await dlg.waitFor();
+      // The chosen delay keeps its colour under the pointer.
+      await dlg.getByRole("button", { name: "一会儿后", exact: true }).click();
+      const chosen = dlg.locator(".au-chip.is-on").first();
+      await chosen.waitFor();
+      const bgOf = () => chosen.evaluate((el) => getComputedStyle(el).backgroundColor);
+      await page.mouse.move(0, 0);
+      const calm = await bgOf();
+      await chosen.hover(); await page.waitForTimeout(250);
+      if ((await bgOf()) !== calm) throw new Error(`选中的时间悬停时不该变回未选中的颜色：${calm} → ${await bgOf()}`);
       await dlg.getByLabel("名称", { exact: true }).fill("Build condition");
       await dlg.locator("textarea").fill("Review the build when it fails.");
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
-      await dlg.getByText("条件满足时把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("条件满足时把下面的内容发给它；它正忙时先排队，忙完就处理。", { exact: true }).waitFor();
+      // While it is busy: queue unless chosen otherwise (steer, or put off).
+      if (await dlg.getByTestId("wake-busy-queue").getAttribute("aria-checked") !== "true") throw Error("A new wake must queue while busy by default");
       await dlg.getByRole("button", { name: "重复", exact: true }).click();
-      await dlg.getByText("到时间把下面的内容发给它；它正忙时默认跳过。", { exact: true }).waitFor();
+      await dlg.getByText("到时间把下面的内容发给它；它正忙时先排队，忙完就处理。", { exact: true }).waitFor();
       await dlg.getByRole("button", { name: "条件", exact: true }).click();
       await dlg.getByLabel("检查命令", { exact: true }).fill("printf pending");
-      await dlg.getByLabel("检查间隔（分钟）", { exact: true }).fill("5");
-      await dlg.getByLabel("匹配表达式（留空使用退出码 0）", { exact: true }).fill("^failure$");
-      await dlg.getByLabel("冷却时间（分钟）", { exact: true }).fill("30");
+      await dlg.getByLabel("检查间隔", { exact: true }).fill("5");
+      await dlg.getByLabel("匹配输出（可选）", { exact: true }).fill("^failure$");
+      await dlg.getByLabel("冷却时间", { exact: true }).fill("30");
+      // Interval and cooldown share a row; the command is monospace; the option is a styled checkbox line.
+      const boxOf = (label) => dlg.getByLabel(label, { exact: true }).boundingBox();
+      const [every, cool] = [await boxOf("检查间隔"), await boxOf("冷却时间")];
+      if (Math.abs(every.y - cool.y) > 1 || cool.x <= every.x + every.width) throw Error(`检查间隔和冷却时间应并排一行：${JSON.stringify({ every, cool })}`);
+      if (!(await dlg.getByLabel("检查命令", { exact: true }).evaluate((el) => getComputedStyle(el).fontFamily)).includes("monospace")) throw Error("检查命令应是等宽字体");
+      await dlg.locator(".app-check-line", { hasText: "每次符合都唤醒" }).waitFor();
       await shot(page, size, scheme, "wake-condition-dialog");
       await dlg.getByRole("button", { name: "添加", exact: true }).click(); await dlg.waitFor({ state: "detached" });
       await page.getByTestId("wake-warning").waitFor();
@@ -6750,12 +6922,22 @@ async function runMatrix(browser, size, scheme) {
         await ep.locator(".wake-manager").getByRole("button", { name: "Add", exact: true }).click();
         const ed = ep.locator(".wake-dialog");
         await ed.getByRole("button", { name: "Condition", exact: true }).click();
-        await ed.getByText("When the condition is met, send it the prompt below; skipped by default while it is busy.", { exact: true }).waitFor();
+        await ed.getByText("When the condition is met, send it the prompt below; if it is busy, it waits in line and is taken up once it is free.", { exact: true }).waitFor();
       } finally { await english.close(); await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${hourlyID}`); }
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.locator(".wake-condition").filter({ hasText: "pending" }).waitFor();
       await page.waitForFunction(() => document.querySelector('.wake-manager .wake-condition')?.textContent?.includes('上次检查'));
       await shot(page, size, scheme, "wake-condition-bar");
+      // Editing a condition wake: its condition is shown, locked; the name changes.
+      await bar.getByRole("button", { name: "唤醒操作" }).click();
+      await page.getByRole("menuitem", { name: "编辑", exact: true }).click();
+      const ced = page.locator(".wake-dialog", { hasText: "编辑定时唤醒" }); await ced.waitFor();
+      await ced.getByTestId("wake-condition-locked").waitFor();
+      if (!(await ced.getByLabel("检查命令", { exact: true }).isDisabled())) throw Error("a condition wake's command must be locked when editing");
+      if (!(await ced.getByRole("button", { name: "重复", exact: true }).isDisabled())) throw Error("a condition wake cannot become a timed one in place");
+      await ced.getByLabel("名称", { exact: true }).fill("Build condition (CI)");
+      await ced.getByTestId("wake-submit").click(); await ced.waitFor({ state: "detached" });
+      await bar.locator("b", { hasText: "Build condition (CI)" }).waitFor();
       await bar.getByRole("button", { name: "唤醒操作" }).click();
       const pause = page.getByRole("menuitem", { name: "暂停", exact: true });
       await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
@@ -6810,6 +6992,31 @@ async function runMatrix(browser, size, scheme) {
       await bar.getByRole("button", { name: "运行", exact: true }).click();
       await bar.getByText(/已唤醒/).waitFor();
       await shot(page, size, scheme, "chat-wake-bar");
+      // Its run history: the run by hand (delivered, with its task) over the deferred one.
+      await bar.getByTestId("wake-history-open").click();
+      const runs = page.locator(".wake-runs-dialog"); await runs.waitFor();
+      await runs.getByTestId("wake-run").nth(1).waitFor();
+      const first = runs.getByTestId("wake-run").first();
+      await first.getByText("已唤醒", { exact: true }).waitFor(); await first.getByText("手动", { exact: true }).waitFor();
+      await runs.getByTestId("wake-run").nth(1).getByText("到点", { exact: true }).waitFor();
+      await settle(page, 200); await shot(page, size, scheme, "chat-wake-runs");
+      // Edit from the history: the form starts as the wake is; save a new time.
+      await runs.getByRole("button", { name: "编辑", exact: true }).click(); await runs.waitFor({ state: "detached" });
+      const ed = page.locator(".wake-dialog", { hasText: "编辑定时唤醒" }); await ed.waitFor();
+      if (await ed.getByLabel("名称", { exact: true }).inputValue() !== "Review follow-up") throw Error("edit should start with the wake's name");
+      await ed.locator(".au-summary", { hasText: "工作日 09:00" }).waitFor();
+      await ed.getByRole("combobox", { name: "几点", exact: true }).selectOption("10");
+      await ed.getByLabel("名称", { exact: true }).fill("Review follow-up, later");
+      await settle(page, 200); await shot(page, size, scheme, "chat-wake-edit");
+      await ed.getByTestId("wake-submit").click(); await ed.waitFor({ state: "detached" });
+      await bar.getByText("Review follow-up, later", { exact: true }).waitFor();
+      await bar.getByText(/工作日 10:00/).waitFor();
+      // A delivered run opens its task in the chat.
+      await bar.getByTestId("wake-history-open").click(); await runs.waitFor();
+      await runs.getByTestId("wake-run").first().getByRole("button", { name: "看任务", exact: true }).click();
+      await page.locator(".wake-manager").waitFor({ state: "detached" });
+      await page.locator("[data-msg].is-flash").waitFor({ timeout: 5000 });
+      await page.getByTestId("wake-open").click();
       await bar.getByRole("button", { name: "唤醒操作" }).click();
       const pause = page.getByRole("menuitem", { name: "暂停", exact: true });
       await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
@@ -6948,8 +7155,39 @@ async function runMatrix(browser, size, scheme) {
         if ((await row.textContent()).includes('已推迟')) throw Error('Successful delivery kept the current deferral hint');
         await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
         const task = page.locator(`[data-msg="${taskId}"]`);
-        await task.getByTestId('self-wake').waitFor();
-        await task.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+        // The workspace's card, centred like a workflow step: which wakeup
+        // and why, the note, and the hub's footer for the agent folded.
+        const card = task.getByTestId('wake-task');
+        await card.locator('.wfn-where', { hasText: '定时唤醒 · 工作日回顾 · 手动' }).waitFor();
+        await card.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+        if (!(await task.evaluate((el) => el.classList.contains('is-system')))) throw Error('a wake delivery should be a system card');
+        for (const t of ['Scheduled by itself', 'myco wake pause']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown before it is opened: ${t}`);
+        // Its last check is plain information: grey, and the card is not framed in red like a failure.
+        await card.getByTestId('wake-task-check').filter({ hasText: '上次检查：exit 0' }).waitFor();
+        const frame = await task.locator('.conv-bubble').first().evaluate((el) => getComputedStyle(el).boxShadow);
+        const calm = await page.locator('.conv-detail .conv-msg.is-me.is-system .conv-bubble').evaluateAll((els) => els.filter((el) => !el.querySelector('.wfn-failed, .wfn.is-failed')).map((el) => getComputedStyle(el).boxShadow));
+        if (calm.length && frame !== calm[0]) throw Error(`a wake card with a last check must not be framed like a failure: ${frame} vs ${calm[0]}`);
+        // What the agent did with it and answered shows under it, as for
+        // any task (not the card alone).
+        await page.locator('.conv-detail').getByText('在看「工作日回顾」要做的事。').waitFor({ timeout: 15_000 });
+        const answer = page.locator('.conv-detail .conv-msg.is-agent', { hasText: '「工作日回顾」做完了' });
+        await answer.waitFor({ timeout: 15_000 });
+        // Its quote names the wakeup and its note, not the hub's footer.
+        const quote = compactText(await answer.locator('.conv-quote').innerText());
+        if (!quote.includes('定时唤醒 · 工作日回顾') || !quote.includes('检查昨天的构建') || /Scheduled by itself|myco wake pause/.test(quote)) throw Error(`a reply to a wake should quote its name and note: ${quote}`);
+        // Above it, after the card (the run is its own, not an older one's).
+        const order = await page.evaluate((id) => {
+          const els = [...document.querySelectorAll('.conv-detail [data-msg]')];
+          const card = els.findIndex((e) => e.getAttribute('data-msg') === id);
+          const ans = els.findIndex((e) => (e.textContent || '').includes('「工作日回顾」做完了'));
+          return [card, ans];
+        }, taskId);
+        if (order[0] < 0 || order[1] <= order[0]) throw Error(`the answer should come after its wake card: ${order}`);
+        await settle(page, 200); await shot(page, size, scheme, 'wake-delivered-task');
+        await card.getByTestId('wake-task-more').click();
+        await card.getByText(/Pause: myco wake pause/).waitFor();
+        await card.getByTestId('wake-task-open').click(); await page.locator('.wake-manager').waitFor();
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
       } finally {
         await page.keyboard.press('Escape').catch(() => {});
         await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${id}`);
@@ -9018,9 +9256,11 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "电脑", narrow);
       await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
       await pcTab(page, "AI 和工具");
+      // The AIs are cards; one's MCP servers, skills and plugins open under them.
+      await page.locator('[data-testid="computer-ai-codex"]').waitFor({ timeout: 10_000 });
+      await clickVisible(page, page.locator('[data-testid="computer-tools-open-claude"]'));
       const tools = page.locator('[data-testid="computer-tools-claude"]');
       await tools.waitFor({ timeout: 10_000 });
-      await tools.locator("summary").click();
       for (const want of ["filesystem", "figma", "myco 装的", "配置文件没读懂"]) {
         if (!(await tools.innerText()).includes(want)) throw new Error(`电脑工具清单缺少 ${want}`);
       }
@@ -9108,6 +9348,8 @@ async function runMatrix(browser, size, scheme) {
         await page.locator(".app-shell").waitFor();
         await go(page, "电脑", narrow);
         await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+        // Who may use its terminals is under 权限.
+        await pcTab(page, "权限");
         const terminal = page.locator(".pc-term").filter({ has: page.locator(".pc-row-name", { hasText: /^~$/ }) });
         await clickVisible(page, terminal.getByRole("button", { name: "设置", exact: true }));
         const settings = page.locator("[data-testid=computer-settings]");
@@ -9150,6 +9392,11 @@ async function runMatrix(browser, size, scheme) {
       // An agent on that computer must sign in again to read its quota:
       // its card says so, quietly (before another's nearly used window).
       await page.locator(".pc-card", { hasText: "Studio Mac" }).locator(".pc-quota", { hasText: "需重新登录" }).waitFor({ timeout: 10_000 });
+      // Each card wears its system's logo; a Linux its distribution's (as it said).
+      await page.locator(".pc-card", { hasText: "Studio Mac" }).locator(".os-mark[data-os=apple]").waitFor({ timeout: 5_000 });
+      await page.locator(".pc-card", { hasText: "Office PC" }).locator(".os-mark[data-os=windows]").waitFor({ timeout: 5_000 });
+      await page.locator(".pc-card", { hasText: "VPS 东京" }).locator(".os-mark[data-os=ubuntu]").waitFor({ timeout: 10_000 });
+      await page.locator(".pc-card", { hasText: "VPS 东京" }).getByText("Ubuntu 24.04.1", { exact: true }).waitFor({ timeout: 5_000 });
       await settle(page);
       await shot(page, size, scheme, "computers");
       const back = () => navBackClick(page);
@@ -9157,7 +9404,8 @@ async function runMatrix(browser, size, scheme) {
       // allows and its AIs (asked of it).
       await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
       const detail = page.locator("[data-testid=pc-detail]");
-      await detail.locator(".pc-row").first().waitFor({ timeout: 10_000 });
+      // Its agents as cards, several to a row.
+      await detail.locator("[data-testid=pc-agents] .pcd-agent-card").first().waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-detail");
       // Machine health is secondary: a quiet line in the header, its details
@@ -9172,10 +9420,16 @@ async function runMatrix(browser, size, scheme) {
       await health.waitFor();
       await settle(page, 150);
       await shot(page, size, scheme, "computer-health");
-      await health.getByText("来源未知", { exact: false }).first().waitFor();
-      const unknownProcess = health.locator(".app-row", { hasText: "legacy-worker" });
+      await health.getByText("来源未知", { exact: false }).locator("visible=true").first().waitFor();
+      // Like a system monitor: the state in words, two meters, the busiest
+      // processes as a table, a suspect flagged in words, not colour alone.
+      await health.getByTestId("machine-health-state").filter({ hasText: "需要关注" }).waitFor();
+      await health.getByTestId("machine-health-load").filter({ hasText: "86%" }).filter({ hasText: "偏高" }).waitFor();
+      await health.getByTestId("machine-health-memory").filter({ hasText: "88%" }).waitFor();
+      await health.locator(".mh-proc.is-suspect", { hasText: "疑似孤儿进程" }).waitFor();
+      const unknownProcess = health.locator(".mh-proc", { hasText: "legacy-worker" });
       if (await unknownProcess.getByRole("button").count()) throw new Error("Unknown process must not have an End button");
-      const suspect = health.locator(".app-row", { hasText: "demo-worker" });
+      const suspect = health.locator(".mh-proc", { hasText: "demo-worker" });
       // Use real pointer clicks so an unexpectedly disabled control cannot hide a regression.
       const endBox = await suspect.getByRole("button", { name: "结束", exact: true }).boundingBox();
       if (!endBox) throw new Error("Verified suspect lacks an End button");
@@ -9197,7 +9451,26 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".pc-card", { hasText: "VPS 东京" }));
       // What it allows and its AIs are tabs of its page.
       await pcTab(page, "AI 和工具");
-      await detail.locator("[data-testid=pc-ais] .pcd-line", { hasText: "Codex" }).filter({ hasText: "没装" }).waitFor({ timeout: 10_000 });
+      await detail.locator("[data-testid=pc-ais] .pcd-ai-card", { hasText: "Codex" }).filter({ hasText: "没装" }).waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-ais");
+      // One click installs an AI there: progress and its last lines in the
+      // card, then it joins the installed ones; a failure says why.
+      await clickVisible(page, detail.locator("[data-testid=computer-ai-install-gemini]"));
+      await detail.locator("[data-testid=computer-ai-progress-gemini]").waitFor({ timeout: 10_000 });
+      await detail.locator("[data-testid=computer-ai-progress-gemini]", { hasText: "npm install" }).waitFor({ timeout: 10_000 });
+      await settle(page, 150);
+      await shot(page, size, scheme, "computer-ai-installing");
+      await detail.locator("[data-testid=computer-ai-gemini]", { hasText: "没登录" }).waitFor({ timeout: 15_000 });
+      if (await detail.locator("[data-testid=computer-ai-install-gemini]").count()) throw new Error("装好的 AI 不该还有安装按钮");
+      await clickVisible(page, detail.locator("[data-testid=computer-ai-install-opencode]"));
+      await detail.locator("[data-testid=computer-ai-opencode]", { hasText: "没装上" }).waitFor({ timeout: 15_000 });
+      await detail.locator("[data-testid=computer-ai-opencode]", { hasText: "Could not resolve host" }).waitFor({ timeout: 5_000 });
+      // Why, in words, and what to do: here it could not reach the download.
+      await detail.locator("[data-testid=computer-ai-failed-opencode]", { hasText: "连不上下载地址" }).waitFor({ timeout: 5_000 });
+      await detail.locator("[data-testid=computer-ai-install-opencode]", { hasText: "重试" }).waitFor({ timeout: 5_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-ai-installed");
       await pcTab(page, "权限");
       await detail.locator("[data-testid=pc-details] .pcd-line", { hasText: "~/code/demo-team" }).waitFor({ timeout: 10_000 });
       await settle(page, 200);
@@ -9250,11 +9523,13 @@ async function runMatrix(browser, size, scheme) {
       // (terminals of a known computer are on its page: open one when the
       // list has none of its own)
       const someRow = async () => {
-        if (!(await page.locator(".pc-term:visible").count())) await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+        if (await page.locator(".pc-term:visible").count()) return;
+        if (!(await page.locator("[data-testid=pc-tabs]:visible").count())) await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+        await pcTab(page, "权限");
         await page.locator(".pc-term").first().waitFor({ timeout: 10_000 });
       };
       const isWsl = !narrow && (await page.locator(".pc-term", { hasText: `wsl-${size.width}-${scheme}` }).count()) > 0;
-      if (!isWsl) await someRow();
+      if (!isWsl) { await someRow(); await page.locator("[data-testid=pc-who]").waitFor(); await settle(page, 200); await shot(page, size, scheme, "computer-who"); }
       const pcRow = isWsl ? page.locator(".pc-term", { hasText: `wsl-${size.width}-${scheme}` }) : page.locator(".pc-term").first();
       await clickVisible(page, pcRow.getByRole("button", { name: "设置" }));
       const set = page.locator("[data-testid=computer-settings]");
@@ -9279,12 +9554,17 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, set.getByRole("button", { name: "好" }));
         await set.waitFor({ state: "hidden", timeout: 5_000 });
       }
-      // A folder's terminal opens from here.
+      // Its terminal is a view of the computer: 打开 goes to the 终端 tab,
+      // your command line on it, with who else may use it a click away.
       await someRow();
       await clickVisible(page, page.locator(".pc-term").first().getByRole("button", { name: "打开", exact: true }));
-      await page.locator(".conv-detail").waitFor({ timeout: 20_000 });
-      // And the terminal's header opens its settings too.
-      await clickVisible(page, page.locator("[data-testid=computer-settings-open]").first());
+      await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
+      if ((await page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).innerText()).trim() !== "终端") throw new Error("打开终端应切到电脑页的「终端」");
+      if (await page.locator(".pcd-head").getByRole("button", { name: "开终端" }).count()) throw new Error("电脑页顶上不该再有「开终端」：终端是电脑的一个视图");
+      await page.locator("[data-testid=pc-terminal] .term-input").waitFor({ timeout: 10_000 });
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-terminal");
+      await clickVisible(page, page.locator("[data-testid=pc-term-who]"));
       await set.waitFor({ timeout: 10_000 });
       await clickVisible(page, set.getByRole("button", { name: "好" }));
       await set.waitFor({ state: "hidden", timeout: 5_000 });
@@ -10405,61 +10685,48 @@ async function runMatrix(browser, size, scheme) {
       await page.waitForFunction((n) => [...document.querySelectorAll(".conv-msg.is-me")].filter((x) => (x.textContent || "").includes("README 的截图换成新版的。")).length > n, before, { timeout: 10_000 });
     });
 
-    // The sidebar lists the computers too: one click opens a terminal.
-    await step("电脑 · 边栏直达终端", async () => {
+    // A terminal is a view of a computer: no list of them in the sidebar.
+    // Its settings are on its computer's page (权限): rename it, go straight
+    // to removing it, and 打开终端 shows it on that page's 终端 tab.
+    await step("电脑 · 终端的设置", async () => {
       await sidebar(page, true);
-      // ⋯ on hover: its settings, without opening the terminal first.
-      const wrap = page.locator(".sp-nav-pc-wrap").first();
-      await wrap.hover();
-      await clickVisible(page, wrap.locator(".sp-nav-more"));
-      const menu = page.getByRole("menu");
-      await menu.waitFor();
-      // A background conversation's scroll notification must not dismiss
-      // a menu belonging to the sidebar (streaming can emit it mid-click).
-      await page.locator(".conv-scroll:visible").first().dispatchEvent("scroll");
-      await menu.dispatchEvent("scroll");
-      await clickVisible(page, page.getByRole("menuitem", { name: "谁能用、项目" }));
+      if (await page.locator(".sp-nav-pcs, .sp-nav-pc").count()) throw new Error("侧栏不该再有「终端」");
+      if (narrow) await sidebar(page, false);
+      await go(page, "电脑", narrow);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+      await pcTab(page, "权限");
+      const term = page.locator(".pc-term").filter({ has: page.locator(".pc-row-name", { hasText: /^~$/ }) });
       const set = page.locator("[data-testid=computer-settings]");
-      await set.waitFor({ timeout: 10_000 });
-      await clickVisible(page, set.getByRole("button", { name: "好" }));
-      await set.waitFor({ state: "hidden", timeout: 5_000 });
-      // Scrolling the source still dismisses its menu: its anchor moved.
-      await clickVisible(page, wrap.locator(".sp-nav-more"));
-      await menu.waitFor();
-      await page.locator(".app-nav").dispatchEvent("scroll");
-      await menu.waitFor({ state: "detached", timeout: 5_000 });
-      // Right click: rename it in place, or go straight to removing it.
-      const last = page.locator(".sp-nav-pc").last();
-      const oldName = (await last.locator(".app-nav-label").innerText()).trim();
-      await menuPick(page, last, "改名");
+      await clickVisible(page, term.getByRole("button", { name: "设置", exact: true }));
       await set.waitFor({ timeout: 10_000 });
       const nameBox = set.getByRole("textbox", { name: "名字" });
-      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "名字", null, { timeout: 5_000 });
+      const oldName = (await nameBox.inputValue()).trim();
       const newName = `电脑 ${size.width} ${scheme}`;
       await nameBox.fill(newName);
       await nameBox.press("Enter");
       await set.getByText("已改").waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-rename");
-      await clickVisible(page, set.getByRole("button", { name: "好" }));
-      await page.locator(".sp-nav-pc", { hasText: newName }).waitFor({ timeout: 20_000 });
-      await menuPick(page, page.locator(".sp-nav-pc", { hasText: newName }), "移除这个终端");
+      // Removing asks first (cancelled here).
+      await clickVisible(page, set.getByRole("button", { name: "移除这个终端" }));
       const sure = page.locator(".app-modal.app-confirm");
       await sure.waitFor({ timeout: 5_000 });
-      if (await set.isVisible()) throw new Error("从右键直接移除时只该出现确认框");
       await clickVisible(page, sure.getByRole("button", { name: "取消" }));
       await sure.waitFor({ state: "hidden", timeout: 5_000 });
       // Back to its name for the steps after this one.
-      await menuPick(page, page.locator(".sp-nav-pc", { hasText: newName }), "改名");
-      await set.waitFor({ timeout: 10_000 });
+      if (!(await set.isVisible())) await clickVisible(page, term.getByRole("button", { name: "设置", exact: true }));
       await nameBox.fill(oldName);
       await nameBox.press("Enter");
-      await set.getByText("已改").waitFor({ timeout: 10_000 });
-      await clickVisible(page, set.getByRole("button", { name: "好" }));
-      await page.locator(".sp-nav-pc", { hasText: oldName }).waitFor({ timeout: 20_000 });
-      await clickVisible(page, page.locator(".sp-nav-pc").first());
-      if (narrow) await sidebar(page, false);
-      await page.locator(".conv-detail").first().waitFor({ timeout: 20_000 });
+      await page.waitForFunction(async (want) => {
+        const ov = await (await fetch("/app/overview")).json();
+        const a = ov.hubs.find((h) => h.id === "hub_studio")?.overview.agents.find((x) => x.agent.name === "demo-shell")?.agent;
+        return (a?.display_name || "") === want;
+      }, oldName, { timeout: 10_000, polling: 500 });
+      // 打开终端: on this computer's page, the 终端 tab.
+      await clickVisible(page, set.getByRole("button", { name: "打开终端" }));
+      await set.waitFor({ state: "hidden", timeout: 5_000 });
+      await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
+      if ((await page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).innerText()).trim() !== "终端") throw new Error("设置里的「打开终端」应切到电脑页的「终端」");
     });
 
     // A command another agent left on a computer: the sidebar dot turns
@@ -10471,6 +10738,10 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "电脑", narrow);
       const all = page.locator("[data-testid=upgrade-all]");
       await all.waitFor({ timeout: 15_000 });
+      // One quiet line; the computers fold out under 详情, and each card says 可升级.
+      await page.locator(".pc-card", { hasText: "Office PC" }).locator("[data-testid=pc-upgradable]").waitFor({ timeout: 5_000 });
+      if (await page.locator(".pc-card", { hasText: "Studio Mac" }).locator("[data-testid=pc-upgradable]").count()) throw new Error("最新的电脑不该标可升级");
+      await clickVisible(page, all.getByRole("button", { name: "详情" }));
       const text = compactText(await all.innerText());
       for (const want of ["Office PC", "Bench Linux", "全部升级（1 台）"]) {
         if (!text.includes(want)) throw new Error(`升级提示应写到「${want}」，实际「${text}」`);
@@ -10486,6 +10757,16 @@ async function runMatrix(browser, size, scheme) {
       await settle(page, 300);
       await shot(page, size, scheme, "computer-upgrade-command");
       await page.evaluate(async () => { await fetch("/app/mock/machine", { method: "POST" }); });
+      // Closed, it stays closed (until a newer release is out).
+      await go(page, "电脑", narrow);
+      await all.waitFor({ timeout: 15_000 });
+      await clickVisible(page, all.locator("[data-testid=upgrade-all-close]"));
+      await all.waitFor({ state: "detached", timeout: 5_000 });
+      await go(page, "成员", narrow);
+      await go(page, "电脑", narrow);
+      await settle(page, 400);
+      if (await all.count()) throw new Error("关掉的升级提示又出现了");
+      await page.evaluate(() => localStorage.removeItem("myco.upgradeAll.dismissed"));
     });
 
     // A workspace behind the latest myco: upgraded from Settings, which
@@ -10580,18 +10861,16 @@ async function runMatrix(browser, size, scheme) {
     });
 
     await step("电脑 · 可能卡住的命令", async () => {
+      // The sidebar's 电脑 carries its terminals' dot: a quiet ring when only
+      // a command is left open (nothing green or amber).
       await sidebar(page, true);
-      const pc = page.locator(".sp-nav-pc", { hasText: "demo-shell" });
-      await pc.waitFor({ timeout: 10_000 });
-      // The hub says the command shows no life: not "working", only a quiet
-      // ring (a command left open).
-      if (!(await pc.locator(".sp-nav-busy.is-open").count())) {
-        throw new Error("demo-shell 只剩没收尾的命令：侧栏应是一个空心圈");
-      }
-      if (await pc.locator(".sp-nav-busy:not(.is-open)").count()) throw new Error("demo-shell 不该亮绿点或琥珀点");
-      await clickVisible(page, pc);
+      await page.locator(".sp-nav-computers [data-testid=nav-computers-dot]").waitFor({ timeout: 10_000 });
       if (narrow) await sidebar(page, false);
-      await page.locator(".conv-detail").waitFor({ timeout: 20_000 });
+      await go(page, "电脑", narrow);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+      await pcTab(page, "权限");
+      await clickVisible(page, page.locator(".pc-term").filter({ has: page.locator(".pc-row-name", { hasText: /^~$/ }) }).getByRole("button", { name: "打开", exact: true }));
+      await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
       const bar = page.locator(".shell-stuck");
       await bar.waitFor({ timeout: 20_000 });
       const barText = compactText(await bar.innerText());
@@ -10609,14 +10888,8 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "computer-stuck");
       await clickVisible(page, bar.getByRole("button", { name: "全部停止" }));
       await page.waitForFunction(() => !document.querySelector(".shell-stuck"), null, { timeout: 15_000 });
-      // Stopping it leaves the computer idle: no green, no amber.
-      await sidebar(page, true);
-      await page.waitForFunction(() => {
-        const r = [...document.querySelectorAll(".sp-nav-pc")].find((e) => (e.textContent || "").includes("demo-shell"));
-        return !!r && !r.querySelector(".sp-nav-busy");
-      }, null, { timeout: 15_000 });
+      // Stopping it leaves it idle: the stuck bar is gone.
       await shot(page, size, scheme, "computer-stuck-stopped");
-      if (narrow) await sidebar(page, false);
     });
 
     // Removing a whole computer: a dry run lists the agent and folder on it,
@@ -10624,6 +10897,119 @@ async function runMatrix(browser, size, scheme) {
     // A computer's check-up over SSH: VPS 东京's runner goes through a proxy
     // that no longer gets through; restarting says so; a computer the App
     // did not connect asks which SSH host it is.
+    // 文件: a computer's files, read-only, for its owner: folders open,
+    // text shows (Markdown rendered), a non-text file says so, dotfiles
+    // wait behind a link; a computer with an old myco says to upgrade it.
+    await step("电脑 · 文件", async () => {
+      await go(page, "电脑", narrow);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+      await pcTab(page, "文件");
+      const files = page.locator("[data-testid=pc-files]");
+      const pane = files.locator("[data-testid=pc-files-list]");
+      const views = files.locator("[data-testid=pc-files-views]");
+      // Icons: a folder opens on a double click; dotfiles wait behind the eye.
+      await clickVisible(page, views.getByRole("radio", { name: "图标" }));
+      await pane.locator(".pcf-tile", { hasText: "Documents" }).waitFor({ timeout: 10_000 });
+      if (await pane.locator(".pcf-tile", { hasText: ".zshrc" }).count()) throw new Error("隐藏文件默认不该列出来");
+      await clickVisible(page, files.getByRole("button", { name: "显示隐藏项" }));
+      await pane.locator(".pcf-tile", { hasText: ".zshrc" }).waitFor({ timeout: 5_000 });
+      await clickVisible(page, files.getByRole("button", { name: "不显示隐藏项" }));
+      await pane.locator(".pcf-tile", { hasText: /^code$/ }).dblclick();
+      await pane.locator(".pcf-tile", { hasText: "demo-team" }).dblclick();
+      await pane.locator(".pcf-tile", { hasText: "README.md" }).waitFor({ timeout: 10_000 });
+      const crumbs = compactText(await files.locator("[data-testid=pc-files-crumbs]").innerText());
+      if (!crumbs.includes("code") || !crumbs.includes("demo-team")) throw new Error(`位置应是 ~ › code › demo-team，实际是「${crumbs}」`);
+      // Typing a name's start selects it; Space is Quick Look.
+      await pane.locator(".pcf-tile", { hasText: "api" }).click();
+      await page.keyboard.type("rea");
+      await pane.locator(".pcf-tile.is-sel", { hasText: "README.md" }).waitFor({ timeout: 5_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-files");
+      await page.keyboard.press("Space");
+      const look = files.locator(".pcf-look");
+      await look.locator(".pcf-md h1", { hasText: "demo-team" }).waitFor({ timeout: 10_000 });
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-file");
+      await page.keyboard.press("Space");
+      await look.waitFor({ state: "hidden", timeout: 5_000 });
+      // List: sortable columns; a file that is not text says so.
+      await clickVisible(page, views.getByRole("radio", { name: "列表" }));
+      await pane.locator(".pcf-thead").waitFor({ timeout: 5_000 });
+      await clickVisible(page, pane.getByRole("button", { name: "大小" }));
+      const firstFile = compactText(await pane.locator(".pcf-row:not(.is-dir) .pcf-name").first().innerText());
+      if (firstFile !== "release-1.2.zip") throw new Error(`按大小排，最大的文件该在前面，实际是「${firstFile}」`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-files-list");
+      await pane.locator(".pcf-row", { hasText: "design.pdf" }).dblclick();
+      await look.getByText("这不是文本文件").waitFor({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
+      // Filter in this folder.
+      await files.getByRole("textbox", { name: "在这个文件夹里筛选" }).fill("make");
+      if ((await pane.locator(".pcf-row").count()) !== 1) throw new Error("筛选「make」应只剩 Makefile");
+      await files.getByRole("textbox", { name: "在这个文件夹里筛选" }).fill("");
+      // Columns: the folders above as columns; a file previews on the right.
+      await clickVisible(page, views.getByRole("radio", { name: "分栏" }));
+      await pane.locator(".pcf-col").nth(2).waitFor({ timeout: 10_000 });
+      await clickVisible(page, pane.locator(".pcf-col.is-last .pcf-crow", { hasText: "README.md" }));
+      await files.locator(".pcf-col-preview .pcf-md h1", { hasText: "demo-team" }).waitFor({ timeout: 10_000 });
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-files-columns");
+      // ⌘↑ / ‹: where you were.
+      await clickVisible(page, files.getByRole("button", { name: "后退" }));
+      await page.waitForFunction(() => !document.querySelector("[data-testid=pc-files-crumbs]")?.textContent?.includes("demo-team"), null, { timeout: 5_000 });
+      await clickVisible(page, views.getByRole("radio", { name: "图标" }));
+      // Pictures: thumbnails in place of icons; Space shows the picture.
+      await pane.locator(".pcf-tile", { hasText: "demo-team" }).dblclick();
+      await pane.locator(".pcf-tile", { hasText: "screenshots" }).dblclick();
+      await page.waitForFunction(() => document.querySelectorAll("[data-testid=pc-files-list] img.pcf-thumb").length === 5, null, { timeout: 10_000 });
+      await clickVisible(page, pane.locator(".pcf-tile", { hasText: "home.png" }).first());
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-files-thumbs");
+      await page.keyboard.press("Space");
+      await look.locator("[data-testid=pc-file-image] img").waitFor({ timeout: 10_000 });
+      await look.getByText("2880 × 1920").waitFor({ timeout: 5_000 });
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-file-image");
+      await page.keyboard.press("Space");
+      await look.waitFor({ state: "hidden", timeout: 5_000 });
+      // An older myco there: upgrade it first.
+      await navBackClick(page);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Bench Linux" }));
+      await pcTab(page, "文件");
+      // Said as a problem with its way out: upgrade it here, then it asks again.
+      const old = page.locator("[data-testid=problem-too-old]");
+      await old.getByText("上的 myco 太旧了").waitFor({ timeout: 10_000 });
+      await old.getByText("升级以后就能在这里看它的文件").waitFor({ timeout: 5_000 });
+      // Too old to be upgraded from here: the one command to run there.
+      await old.locator(".app-command code", { hasText: "myco upgrade" }).waitFor({ timeout: 5_000 });
+      if (await page.locator(".app-error-text").count()) throw new Error("太旧时不该再显示红字报错");
+      await pcTab(page, "AI 和工具");
+      await page.locator("[data-testid=pc-ais] [data-testid=problem-too-old]").getByText("一键安装").waitFor({ timeout: 10_000 });
+      await navBackClick(page);
+      // Old, but upgradable from here: the upgrade is the card's button.
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Office PC" }));
+      await pcTab(page, "文件");
+      const office = page.locator("[data-testid=problem-too-old]");
+      await office.locator("[data-testid=allow-folder-upgrade].app-btn-primary", { hasText: "升级这台电脑" }).waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-problem-too-old");
+      await navBackClick(page);
+      // A computer that has not confirmed its owner says so, and the App
+      // confirms it over the SSH route it has, then shows the files.
+      await clickVisible(page, page.locator(".pc-card", { hasText: "VPS 东京" }));
+      await pcTab(page, "文件");
+      const confirm = files.locator("[data-testid=owner-confirm]");
+      await confirm.getByText("还没确认你是它的主人").waitFor({ timeout: 10_000 });
+      if (await files.getByText("只有这台电脑的主人能看它的文件").count()) throw new Error("没确认主人时不该只说「只有主人能看」");
+      await confirm.getByText("通过 SSH「tokyo-vps」运行确认命令").waitFor({ timeout: 5_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-owner-confirm");
+      await clickVisible(page, confirm.locator("[data-testid=owner-confirm-run]"));
+      await confirm.waitFor({ state: "hidden", timeout: 10_000 });
+      await pane.locator(".pcf-tile", { hasText: "README.md" }).waitFor({ timeout: 10_000 });
+      await navBackClick(page);
+    });
+
     await step("电脑 · 检查", async () => {
       await go(page, "电脑", narrow);
       await clickVisible(page, page.locator(".pc-card", { hasText: "VPS 东京" }));
@@ -10651,6 +11037,178 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "computer-check-pick");
       await navBackClick(page);
       await page.locator(".pc-card", { hasText: "临时 Mac" }).waitFor({ timeout: 10_000 });
+    });
+
+    await step("电脑 · 桌面视图", async () => {
+      await go(page, "电脑", narrow);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
+      const detail = page.locator("[data-testid=pc-detail]");
+      // The same tabs as apps on a desktop of its own: the choice is kept.
+      await clickVisible(page, detail.getByTestId("pc-view-desktop"));
+      const desk = detail.getByTestId("pc-desktop");
+      await desk.waitFor();
+      if (await detail.getByTestId("pc-tabs").count()) throw new Error("The desktop view replaces the tabs");
+      // A Mac looks like one: a menu bar, a dock, its buttons on the left.
+      await desk.locator(".pcdk-menubar", { hasText: "Studio Mac" }).waitFor();
+      await desk.locator(".pcdk-dock").waitFor();
+      // It opens on an empty desk: no app opens by itself.
+      await settle(page, 250);
+      if (await desk.locator(".pcdk-win").count()) throw new Error("The desktop opens with no window");
+      await shot(page, size, scheme, "computer-desktop");
+      await desk.getByTestId("pc-app-work").dblclick();
+      const work = desk.getByTestId("pc-window-work");
+      await work.locator("[data-testid=pc-agents] .pcd-agent-card").first().waitFor({ timeout: 10_000 });
+      await desk.locator(".pcdk-menubar-name", { hasText: "Agent" }).waitFor();
+      // Only what asks to be dealt with has a badge: not the agents' count.
+      if (await desk.locator("[data-testid=pc-app-work] .pcdk-badge").count()) throw new Error("A plain count must not be a red badge");
+      await desk.locator("[data-testid=pc-app-health] .pcdk-badge").waitFor();
+      // 关于本机: an app of the desktop's own.
+      await desk.getByTestId("pc-app-about").dblclick();
+      const about = desk.getByTestId("pc-window-about");
+      await about.getByTestId("pc-about").filter({ hasText: "studio.local" }).filter({ hasText: "8 核" }).filter({ hasText: "16.0 GB" }).waitFor();
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-desktop-about");
+      await clickVisible(page, about.getByTestId("pc-window-close"));
+      // 活动: what came and went for its agents; 需要你 keeps the question
+      // and the failure, and its icon has a badge for them.
+      await desk.locator("[data-testid=pc-app-activity] .pcdk-badge", { hasText: "2" }).waitFor();
+      await desk.getByTestId("pc-app-activity").dblclick();
+      const activity = desk.getByTestId("pc-window-activity");
+      await activity.getByTestId("pc-activity-note").filter({ hasText: "旧截图" }).waitFor();
+      await clickVisible(page, activity.getByTestId("pc-activity-you"));
+      const asks = await activity.getByTestId("pc-activity-note").count();
+      if (asks !== 2) throw new Error(`需要你 should keep the question and the failure, got ${asks}`);
+      await activity.locator(".pcact-note", { hasText: "INSTALL.md" }).locator(".pcact-tag.is-bad").waitFor();
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-desktop-activity");
+      await clickVisible(page, activity.getByTestId("pc-window-close"));
+      // 控制台: the computer's runner log, live; levels filter it, words find in it.
+      await desk.getByTestId("pc-app-console").dblclick();
+      const con = desk.getByTestId("pc-window-console");
+      const lines = con.getByTestId("pc-console-lines");
+      await lines.locator(".pccon-line", { hasText: "runner starting" }).waitFor({ timeout: 10_000 });
+      const total = await lines.locator(".pccon-line").count();
+      await clickVisible(page, con.getByTestId("pc-console-level-warn"));
+      const warns = await lines.locator(".pccon-line").count();
+      if (!warns || warns >= total) throw new Error(`Warnings should keep some lines, not all: ${warns} of ${total}`);
+      if (await lines.locator(".pccon-line.is-info").count()) throw new Error("Warnings keeps no info lines");
+      await clickVisible(page, con.getByTestId("pc-console-level-all"));
+      await con.getByTestId("pc-console-search").fill("heartbeat");
+      await lines.locator(".pccon-line", { hasText: "heartbeat" }).first().waitFor();
+      if (await lines.locator(".pccon-line", { hasNotText: "heartbeat" }).count()) throw new Error("Search keeps only the lines with its words");
+      await con.getByTestId("pc-console-search").fill("");
+      // Secrets never reach it: the computer masks them.
+      if (await lines.locator(".pccon-line", { hasText: "myco_live" }).count()) throw new Error("A token showed in the log");
+      await con.locator(".pccon-foot", { hasText: "runner.log" }).waitFor();
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-desktop-console");
+      await clickVisible(page, con.getByTestId("pc-window-close"));
+      // An app opens on a double-click, in a window that moves.
+      await desk.getByTestId("pc-app-health").dblclick();
+      const health = desk.getByTestId("pc-window-health");
+      await health.getByTestId("machine-health").waitFor();
+      const bar = health.locator(".pcdk-win-bar");
+      await settle(page, 300); // (it opens with a short zoom)
+      const before = await health.boundingBox();
+      const grip = await bar.boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + 18);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2 + 40, grip.y + 18 + 24, { steps: 4 });
+      await page.mouse.up();
+      const after = await health.boundingBox();
+      // (on screen: the App's text size zooms the page, the pointer is not)
+      if (Math.abs(after.x - before.x - 40) > 2 || Math.abs(after.y - before.y - 24) > 2) throw new Error(`A window moves with its title bar: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-desktop-windows");
+      // Minimized to the dock, back from it, then closed.
+      await clickVisible(page, health.getByTestId("pc-window-min"));
+      await health.waitFor({ state: "hidden" });
+      await clickVisible(page, desk.getByTestId("pc-dock-health"));
+      await health.waitFor();
+      await clickVisible(page, health.getByTestId("pc-window-close"));
+      await health.waitFor({ state: "detached" });
+      // The health line in the header opens its window again.
+      await clickVisible(page, detail.locator(".pcd-sub [data-testid=machine-health-chip]"));
+      await health.waitFor();
+      // The dock hides itself and comes back at the bottom edge.
+      await page.mouse.move(10, 10);
+      await desk.getByTestId("pc-desktop-dock").and(page.locator(":not(.is-shown)")).waitFor({ timeout: 5_000 });
+      await desk.evaluate((el) => el.scrollIntoView({ block: "end" }));
+      const deskBox = await desk.boundingBox();
+      await page.mouse.move(deskBox.x + deskBox.width / 2, deskBox.y + deskBox.height - 2);
+      await desk.locator("[data-testid=pc-desktop-dock].is-shown").waitFor({ timeout: 5_000 });
+      // Files is an app of its own: edge to edge, its toolbar under the title.
+      await clickVisible(page, desk.getByTestId("pc-dock-files"));
+      const files = desk.getByTestId("pc-window-files");
+      await files.getByTestId("pc-files").waitFor();
+      await files.locator(".pcf-tile, .pcf-row").first().waitFor({ timeout: 10_000 });
+      const fb = await files.getByTestId("pc-files").boundingBox(), wb = await files.boundingBox();
+      if (Math.abs(fb.x - wb.x) > 1 || Math.abs(fb.x + fb.width - wb.x - wb.width) > 1) throw new Error("Files must fill its window edge to edge");
+      await page.mouse.move(10, 10);
+      await desk.locator("[data-testid=pc-desktop-dock]:not(.is-shown)").waitFor({ timeout: 5_000 });
+      await settle(page, 400);
+      await shot(page, size, scheme, "computer-desktop-files");
+      // So is the terminal: its folder line is the title bar.
+      await desk.getByTestId("pc-app-term").dblclick();
+      await desk.getByTestId("pc-window-term").getByTestId("pc-terminal").waitFor();
+      await settle(page, 500);
+      await shot(page, size, scheme, "computer-desktop-term");
+      // Full screen: the whole window; Esc leaves it.
+      await clickVisible(page, desk.getByTestId("pc-desktop-full"));
+      await desk.and(page.locator(".is-full")).waitFor();
+      const vp = page.viewportSize(), full = await desk.boundingBox();
+      if (full.width < vp.width - 2 || full.height < vp.height - 2) throw new Error(`Full screen must cover the window: ${JSON.stringify(full)}`);
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-desktop-full");
+      // (Esc stays with a terminal or a field that has the focus)
+      await page.evaluate(() => (document.activeElement)?.blur?.());
+      await page.keyboard.press("Escape");
+      await desk.and(page.locator(":not(.is-full)")).waitFor();
+      // A new wallpaper.
+      const wp = await desk.getAttribute("class");
+      await clickVisible(page, desk.getByTestId("pc-desktop-wallpaper"));
+      if ((await desk.getAttribute("class")) === wp) throw new Error("The wallpaper button changes the wallpaper");
+      // (round to each system's own again, for the shots below)
+      for (let i = 0; i < 4; i++) await clickVisible(page, desk.getByTestId("pc-desktop-wallpaper"));
+      await desk.and(page.locator(".wp-system")).waitFor();
+      // A Windows computer has a centred taskbar and a Start menu with
+      // every app, found by name; it stays on the desktop view.
+      await navBackClick(page);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Office PC" }));
+      await desk.locator(".pcdk-taskbar").waitFor();
+      if (await desk.locator(".pcdk-menubar").count()) throw new Error("Windows has no menu bar");
+      // Its taskbar stays, as on Windows: it does not hide itself.
+      await page.mouse.move(10, 10);
+      await settle(page, 2400);
+      if (!(await desk.locator(".pcdk-taskbar.is-shown").count())) throw new Error("A Windows taskbar does not hide itself");
+      await desk.evaluate((el) => el.scrollIntoView({ block: "end" }));
+      const winBox = await desk.boundingBox();
+      await page.mouse.move(winBox.x + winBox.width / 2, winBox.y + winBox.height - 2);
+      await clickVisible(page, desk.getByTestId("pc-desktop-start"));
+      const start = desk.getByTestId("pc-desktop-launcher");
+      await start.locator(".pcdk-launcher-me", { hasText: "Office PC" }).waitFor();
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-desktop-win-start");
+      await start.locator("input").fill("检查");
+      if ((await start.locator(".pcdk-launcher-app").count()) !== 1) throw new Error("Start's search keeps the apps by that name");
+      await start.locator("input").press("Enter");
+      await start.waitFor({ state: "detached" });
+      await desk.getByTestId("pc-window-check").waitFor();
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-desktop-win");
+      // A Linux computer: GNOME's black top bar, the clock in the middle, an app grid.
+      await navBackClick(page);
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Bench Linux" }));
+      await desk.locator(".pcdk-menubar .pcdk-clock-mid").waitFor();
+      await clickVisible(page, desk.getByTestId("pc-desktop-start"));
+      await clickVisible(page, desk.getByTestId("pc-launch-about"));
+      await desk.getByTestId("pc-window-about").waitFor();
+      await settle(page, 300);
+      await shot(page, size, scheme, "computer-desktop-linux");
+      // Back to tabs (and so for the steps after this one).
+      await clickVisible(page, detail.getByTestId("pc-view-list"));
+      await detail.getByTestId("pc-tabs").waitFor();
+      await navBackClick(page);
     });
 
     await step("电脑 · 移除", async () => {
@@ -11450,16 +12008,15 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 30_000 });
       await page.locator(".sp-switch .app-hub-name", { hasText: "team-b" }).waitFor({ timeout: 20_000 });
       // Adding a computer to the new workspace, outside any project: the
-      // same one command; the folder it is run in is in the sidebar after.
+      // same one command, from the empty Computers page; it is on that page after.
       await go(page, "电脑", narrow);
       await page.locator("[data-testid=pc-empty]", { hasText: "还没有连上的电脑" }).waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computers-empty");
-      if (narrow) await sidebar(page, true);
-      await clickVisible(page, page.locator(".sp-nav-pcs").getByRole("button", { name: "加一个终端" }));
+      await clickVisible(page, page.locator("[data-testid=pc-empty]").getByRole("button", { name: "开放一台电脑" }));
       const pick = page.locator(".app-modal-add");
       await pick.waitFor({ timeout: 10_000 });
-      if (!(await pick.locator("h3").first().innerText()).includes("开一个终端") || (await pick.locator("h3").first().innerText()).includes("项目")) throw new Error("工作区里开终端不该说「给项目」");
+      if (!(await pick.locator("h3").first().innerText()).includes("开放一台电脑") || (await pick.locator("h3").first().innerText()).includes("项目")) throw new Error("工作区里开放电脑不该说「给项目」");
       const box = pick.locator("[data-testid=computer-command]");
       await box.locator(".app-command code", { hasText: "curl -fsSL" }).waitFor({ timeout: 10_000 });
       const ran = await fetch(`http://${HOST}:${mockPort()}/app/mock/run-join`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir: "~/code/team-b" }) });
@@ -11467,10 +12024,7 @@ async function runMatrix(browser, size, scheme) {
       await box.locator("[data-testid=computer-arrived]").waitFor({ timeout: 20_000 });
       await clickVisible(page, box.getByRole("button", { name: "完成" }));
       await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 10_000 });
-      // It is a computer of the workspace now: in the sidebar, and on the page.
-      if (narrow) await sidebar(page, true);
-      await page.locator(".sp-nav-pc", { hasText: "team-b" }).waitFor({ timeout: 20_000 });
-      if (narrow) await sidebar(page, false);
+      // It is a computer of the workspace now, on the page.
       await page.locator(".pc-row", { hasText: "team-b" }).waitFor({ timeout: 20_000 });
       if (narrow) await sidebar(page, true);
       await settle(page, 300);

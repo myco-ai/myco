@@ -492,6 +492,9 @@ type Machine struct {
 	// there). Until then Owner cannot allow more folders on it or use its
 	// other owner-only controls.
 	OwnerUnconfirmed bool `json:"owner_unconfirmed,omitempty"`
+	// Service is the background runner's setup as the computer last said
+	// (absent when it never did, or from older hubs).
+	Service *MachineService `json:"service,omitempty"`
 }
 
 // MachineOwnerConfirm is the body of POST /v1/me/machine/owner/confirm: the
@@ -520,6 +523,20 @@ type MachineReport struct {
 	OS          string `json:"os,omitempty"`
 	Arch        string `json:"arch,omitempty"`
 	MycoVersion string `json:"myco_version,omitempty"`
+	// Service is the background runner's setup, sent by myco machine join
+	// (after v0.24.27); runners leave it out, which keeps what the hub has. Hubs
+	// before it refuse the field: the client then reports without it.
+	Service *MachineService `json:"service,omitempty"`
+}
+
+// MachineService is how a computer's runner runs in the background.
+type MachineService struct {
+	// Manager: launchd, systemd (a user unit), systemd-system (a system
+	// unit, for root on a server), windows-logon, detached (started
+	// without a service manager: it stops at reboot) or none (not set up).
+	Manager string `json:"manager,omitempty"`
+	// Error is why the background service could not be installed.
+	Error string `json:"error,omitempty"`
 }
 
 // RenameMachineRequest is the body of PATCH /v1/machines/{id}.
@@ -1059,6 +1076,8 @@ type SpawnRequest struct {
 	MCPDefinition *MCPDefinition     `json:"mcp_definition,omitempty"`
 	MCP           *MCPMachineRequest `json:"mcp,omitempty"`
 	ProcessRef    string             `json:"process_ref,omitempty"`
+	// Target names the agent CLI an AIInstallCLI request installs.
+	Target string `json:"target,omitempty"`
 	// CLI is the agent CLI to start: claude, codex, or a preset (pi, kiro, ...).
 	CLI string `json:"cli"`
 	// Dir is the working directory on the node's machine ("~/..." allowed).
@@ -1200,7 +1219,39 @@ type SpawnResult struct {
 	// in Reply, which hubs older than it pass on).
 	Concurrency *MachineConcurrency `json:"concurrency,omitempty"`
 	Dirs        *MachineDirsChange  `json:"dirs,omitempty"`
+	// Files answers a request with CLI FilesCLI or FileReadCLI. Hubs older
+	// than it drop the field: the App then says to upgrade the workspace.
+	Files *MachineFiles `json:"files,omitempty"`
+	// AIInstall answers AIInstallCLI and AIInstallStatusCLI (as Files for
+	// older hubs).
+	AIInstall *MachineAIInstall `json:"ai_install,omitempty"`
+	// Log answers a request with CLI LogCLI (as Files for older hubs).
+	Log *MachineLog `json:"log,omitempty"`
 }
+
+// LogCLI, as a spawn request's CLI, reads the last lines of the machine's
+// background runner log (runner.log in its myco directory), secrets
+// masked. Read-only, for the machine's owner (the hub checks, the machine
+// checks the owner it accepted). Machines older than it refuse it as an
+// unknown CLI.
+const LogCLI = "runner-log"
+
+// MachineLog is the end of a machine's runner log (LogCLI).
+type MachineLog struct {
+	// Path is where the log is there, "~" for its home.
+	Path string `json:"path"`
+	// Lines are its last lines, oldest first (at most MaxLogLines).
+	Lines []string `json:"lines"`
+	// Size is the whole file's size in bytes.
+	Size int64 `json:"size"`
+	// Truncated: the file has more before the lines sent.
+	Truncated bool `json:"truncated,omitempty"`
+	// At is when it was read there (RFC 3339).
+	At string `json:"at"`
+}
+
+// MaxLogLines is how many of a runner log's last lines LogCLI sends.
+const MaxLogLines = 400
 
 // MachineDirsRequest only adds existing folders. Removing or replacing the
 // scope over a machine node is deliberately unsupported.
@@ -1218,6 +1269,102 @@ type MachineDirsChange struct {
 }
 
 const DirsCLI = "dirs"
+
+// FilesCLI, as a spawn request's CLI, lists the folder in Dir on the
+// machine; FileReadCLI reads the file in Dir. Read-only, for the machine's
+// owner (the hub checks, the machine checks the owner it accepted), and
+// only inside the folders the machine lets sessions start in (spawn.dirs,
+// else its home), never in a credentials directory: whatever the hub may
+// start a session in, it may look at, and nothing more. Machines older
+// than it refuse it as an unknown CLI.
+const (
+	FilesCLI    = "files"
+	FileReadCLI = "file-read"
+	// FileThumbsCLI answers small thumbnails of the pictures in the folder
+	// in Dir (MachineFiles.Thumbs), on the same terms as FilesCLI.
+	FileThumbsCLI = "file-thumbs"
+)
+
+// AIInstallCLI, as a spawn request's CLI, installs the agent CLI named in
+// Target on the machine with its official install command (the machine
+// picks the command; the request only names the AI) and answers at once
+// with its progress; AIInstallStatusCLI answers the progress of the last
+// one. For the machine's owner only (the hub checks, the machine checks
+// the owner it accepted).
+const (
+	AIInstallCLI       = "ai-install"
+	AIInstallStatusCLI = "ai-install-status"
+)
+
+// MachineAIInstall is an install's progress: State is running, done,
+// failed or none (never started); Output the last lines it printed.
+type MachineAIInstall struct {
+	CLI        string     `json:"cli"`
+	State      string     `json:"state"`
+	Command    string     `json:"command,omitempty"`
+	Output     string     `json:"output,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// MaxFileEntries and MaxFileRead bound one answer: it travels in a message.
+const (
+	MaxFileEntries = 500
+	MaxFileRead    = 100 << 10
+	// MaxFileImage bounds a picture's preview (MachineFileContent.Image);
+	// MaxThumbs and MaxThumbBytes bound one folder's thumbnails.
+	MaxFileImage  = 160 << 10
+	MaxThumbs     = 60
+	MaxThumbBytes = 140 << 10
+)
+
+// MachineImage is a picture as the machine sends it: scaled down to fit
+// (JPEG), or as it is when it is small enough. Width and Height are the
+// original's.
+type MachineImage struct {
+	Type   string `json:"type"`
+	Data   []byte `json:"data"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
+}
+
+// MachineFiles is a folder's entries (FilesCLI) or a file (FileReadCLI).
+// Path is where, as the machine resolved it, with ~ for its home; Roots
+// are the folders it may be looked in (the same form).
+type MachineFiles struct {
+	Path    string              `json:"path"`
+	Roots   []string            `json:"roots"`
+	Entries []MachineFileEntry  `json:"entries,omitempty"`
+	More    bool                `json:"more,omitempty"`
+	File    *MachineFileContent `json:"file,omitempty"`
+	// Thumbs (FileThumbsCLI) are the folder's pictures by name, the first
+	// MaxThumbs of them within MaxThumbBytes.
+	Thumbs map[string]MachineImage `json:"thumbs,omitempty"`
+}
+
+// MachineFileEntry is one entry of a folder. Dir follows a symbolic link
+// (Link) to what it points to.
+type MachineFileEntry struct {
+	Name     string    `json:"name"`
+	Dir      bool      `json:"dir,omitempty"`
+	Link     bool      `json:"link,omitempty"`
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+}
+
+// MachineFileContent is a file read: its text up to MaxFileRead bytes
+// (Truncated beyond), or Binary with no text.
+type MachineFileContent struct {
+	Size      int64     `json:"size"`
+	Modified  time.Time `json:"modified"`
+	Text      string    `json:"text,omitempty"`
+	Truncated bool      `json:"truncated,omitempty"`
+	Binary    bool      `json:"binary,omitempty"`
+	// Image is a picture's preview (PNG, JPEG, GIF, WebP, BMP), with
+	// Binary set as well for readers older than it.
+	Image *MachineImage `json:"image,omitempty"`
+}
 
 // ConcurrencyCLI, as a spawn request's CLI, asks the machine node how many
 // agent CLIs its runner runs at once, or sets it (MaxConcurrent). Only the
@@ -1262,6 +1409,20 @@ type MachineInfo struct {
 	AIs         []MachineAI         `json:"ais"`
 	Sessions    []MachineSession    `json:"sessions"`
 	Home        string              `json:"home,omitempty"`
+	// System says which Linux it is (from /etc/os-release) and whether it
+	// runs under WSL; machines older than it, and other systems, leave it out.
+	System *MachineSystem `json:"system,omitempty"`
+}
+
+// MachineSystem is what a Linux machine says about its distribution.
+type MachineSystem struct {
+	// ID and IDLike are os-release's ID and ID_LIKE ("ubuntu", "debian").
+	ID      string `json:"id,omitempty"`
+	IDLike  string `json:"id_like,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version,omitempty"`
+	// WSL: it is Linux under Windows Subsystem for Linux.
+	WSL bool `json:"wsl,omitempty"`
 }
 
 // MachineAI is an agent CLI on the machine.
@@ -1393,6 +1554,33 @@ type Exchange struct {
 	// Since: as in MessageList. With it, Messages are the changes after it,
 	// oldest change first, and More means there are more changes.
 	Since int64 `json:"since,omitempty"`
+	// DeferredWakes: in a person's chat with an agent of theirs, its
+	// one-off wakes put off because it was busy, until they are delivered
+	// (hubs from v0.24.19; current state, in every answer, deltas too).
+	DeferredWakes []DeferredWake `json:"deferred_wakes,omitempty"`
+	// SkippedAutomations: in a person's chat with an agent, their
+	// skip-if-busy automations to it whose latest run was skipped because
+	// the last task it sent was not finished, until a later run is sent
+	// (hubs from v0.24.19; current state, in every answer, deltas too).
+	SkippedAutomations []SkippedAutomation `json:"skipped_automations,omitempty"`
+}
+
+// SkippedAutomation is an automation's latest run skipped as busy: At is
+// when, Reason what the run recorded.
+type SkippedAutomation struct {
+	ID     string    `json:"id"`
+	Name   string    `json:"name"`
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+// DeferredWake is a wake waiting for its agent to be free: due at Since,
+// delivered when the agent is free and at Until at the latest.
+type DeferredWake struct {
+	ID    string    `json:"id"`
+	Name  string    `json:"name"`
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
 }
 
 // RecentItem is one row of GET /v1/console/recent: a thread, or the
@@ -1994,6 +2182,9 @@ type Page struct {
 	Online bool `json:"online,omitempty"`
 	// Template: the template it was made from (hubs from v0.20.5).
 	Template *PageTemplate `json:"template,omitempty"`
+	// Handler is the agent its owner chose to handle its work (hubs from
+	// v0.24.19): the page's myco.send goes there rather than to Publisher.
+	Handler string `json:"handler,omitempty"`
 }
 
 // PageOpen is the desktop console's response for an opened static page.
@@ -2261,6 +2452,39 @@ type TemplateCollection struct {
 // v0.22.2): who may change its records, "everyone" or "managers".
 type PageUpdate struct {
 	Editors *string `json:"editors,omitempty"`
+	// Handler chooses the agent that handles the page's work ("" clears
+	// it; hubs from v0.24.19). Only a person who manages the page may, and
+	// only one of their own agents.
+	Handler *string `json:"handler,omitempty"`
+}
+
+// ReadLaterSave saves a link to a read-later page (POST /v1/read-later,
+// hubs from v0.24.19): Page "" for the caller's own, made when they have
+// none. Source says where it came from (share, browser, desktop, chat,
+// cli, app, agent).
+type ReadLaterSave struct {
+	URL    string   `json:"url"`
+	Title  string   `json:"title,omitempty"`
+	Note   string   `json:"note,omitempty"`
+	Tags   []string `json:"tags,omitempty"`
+	Source string   `json:"source,omitempty"`
+	Page   string   `json:"page,omitempty"`
+	DryRun bool     `json:"dry_run,omitempty"`
+}
+
+// ReadLaterSaved says where the link went. Result: "saved" (new),
+// "restored" (it was archived, now back in the inbox) or "already"
+// (already waiting). HandedTo is the agent asked to process it ("" when
+// the page has no handler, or the caller is that agent).
+type ReadLaterSaved struct {
+	Page        Page   `json:"page"`
+	PageCreated bool   `json:"page_created,omitempty"`
+	ID          string `json:"id"`
+	Collection  string `json:"collection"`
+	Version     int    `json:"version,omitempty"`
+	Result      string `json:"result"`
+	HandedTo    string `json:"handed_to,omitempty"`
+	DryRun      bool   `json:"dry_run,omitempty"`
 }
 
 // TemplateVersion is one publish of a template.

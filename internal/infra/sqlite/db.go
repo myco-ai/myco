@@ -220,6 +220,7 @@ CREATE TABLE IF NOT EXISTS automations (
   last_skip_reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_automations_due ON automations(next_run_at) WHERE enabled = 1 AND next_run_at > 0;
+CREATE INDEX IF NOT EXISTS idx_automations_to ON automations(to_agent, from_agent);
 CREATE TABLE IF NOT EXISTS automation_runs (
   id            TEXT PRIMARY KEY,
   automation_id TEXT NOT NULL,
@@ -368,7 +369,9 @@ CREATE TABLE IF NOT EXISTS machines (
   last_seen_at     INTEGER NOT NULL DEFAULT 0,
   owner TEXT NOT NULL DEFAULT '',
   confirmed_owner TEXT NOT NULL DEFAULT '',
-  node_id TEXT NOT NULL DEFAULT ''
+  node_id TEXT NOT NULL DEFAULT '',
+  service_manager TEXT NOT NULL DEFAULT '',
+  service_error TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS console_tokens (
   id           TEXT PRIMARY KEY,
@@ -483,7 +486,8 @@ CREATE TABLE IF NOT EXISTS pages (
   template TEXT NOT NULL DEFAULT '',
   template_version TEXT NOT NULL DEFAULT '',
   manifest TEXT NOT NULL DEFAULT '',
-  editors TEXT NOT NULL DEFAULT ''
+  editors TEXT NOT NULL DEFAULT '',
+  handler TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS page_versions (
   page    TEXT NOT NULL,
@@ -632,7 +636,9 @@ func open(path string, t *Timing) (*sql.DB, error) {
 	if err := addColumns(db, "pages", [][2]string{{"live", "INTEGER NOT NULL DEFAULT 0"}, {"port", "INTEGER NOT NULL DEFAULT 0"},
 		{"template", "TEXT NOT NULL DEFAULT ''"}, {"template_version", "TEXT NOT NULL DEFAULT ''"}, {"manifest", "TEXT NOT NULL DEFAULT ''"},
 		// Who may change its records ('' everyone who sees it, managers; v0.22.2).
-		{"editors", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
+		{"editors", "TEXT NOT NULL DEFAULT ''"},
+		// The agent its owner chose to handle its work (v0.24.19).
+		{"handler", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -659,7 +665,9 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	for table, cols := range map[string][][2]string{
-		"machines": {{"owner", "TEXT NOT NULL DEFAULT ''"}},
+		"machines": {{"owner", "TEXT NOT NULL DEFAULT ''"},
+			// The background runner's setup, as the computer said (after v0.24.27).
+			{"service_manager", "TEXT NOT NULL DEFAULT ''"}, {"service_error", "TEXT NOT NULL DEFAULT ''"}},
 		// The computers a project's coordinators may start agents on (v0.21.2).
 		// Member groups (JSON list, in display order; v0.21.34).
 		"projects": {{"files_max", "INTEGER NOT NULL DEFAULT 0"}, {"bytes_max", "INTEGER NOT NULL DEFAULT 0"}, {"coordinator_automations", "INTEGER NOT NULL DEFAULT 0"}, {"coordinator_invites", "INTEGER NOT NULL DEFAULT 0"}, {"machines", "TEXT NOT NULL DEFAULT '[]'"}, {"member_groups", "TEXT NOT NULL DEFAULT '[]'"}},
@@ -687,6 +695,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 			db.Close()
 			return nil, fmt.Errorf("migrate: %w", err)
 		}
+	}
+	if err := migrateWakeBusy(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate wakes: %w", err)
 	}
 	if err := migrateMachineConfirmation(db); err != nil {
 		db.Close()

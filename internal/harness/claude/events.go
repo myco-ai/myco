@@ -110,6 +110,13 @@ func (p *liveParser) events(line []byte) []harness.Event {
 	return nil
 }
 
+// quietLine reports Claude Code's own stand-in for a turn the model ended
+// with nothing to say ("No response requested.", model "<synthetic>", id
+// "msg_quiet_..."): not something the agent said, so it is not shown.
+func quietLine(model, id, text string) bool {
+	return model == "<synthetic>" && (strings.HasPrefix(id, "msg_quiet_") || strings.TrimSpace(text) == "No response requested.")
+}
+
 // lineEvents turns one stream-json line into steps.
 func lineEvents(line []byte) []harness.Event {
 	var l streamLine
@@ -122,7 +129,7 @@ func lineEvents(line []byte) []harness.Event {
 		for _, c := range l.Message.Content {
 			switch c.Type {
 			case "text":
-				if strings.TrimSpace(c.Text) != "" {
+				if strings.TrimSpace(c.Text) != "" && !quietLine(l.Message.Model, l.Message.ID, c.Text) {
 					out = append(out, harness.Event{Kind: "text", Text: c.Text})
 				}
 			case "thinking":

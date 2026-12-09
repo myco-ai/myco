@@ -300,7 +300,12 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     if (there) {
       setLastSide(there.id);
       const same = sameSide(there, next);
-      return { ...g, sides: g.sides.map((x) => (x.id === there.id ? { ...x, ...next, back: same || !remember ? x.back : backOf(x) } : x)), zoom: g.zoom ? there.id : "" };
+      // Another conversation in that pane (the same agent with someone
+      // else): what it is, wholly. Only the same one keeps what it had (its
+      // merged work): a view of two agents' exchange must not keep the
+      // member view's others, or their handoffs show in it.
+      const was = same ? there : { id: there.id, back: there.back };
+      return { ...g, sides: g.sides.map((x) => (x.id === there.id ? { ...was, ...next, back: same || !remember ? x.back : backOf(x) } : x)), zoom: g.zoom ? there.id : "" };
     }
     const id = paneId();
     setLastSide(id);
@@ -1133,7 +1138,7 @@ function EmptyProject({ loose, onAddAgent, onAddWorkspace, onNewProject }: { loo
         : L("用这台电脑上的会话，或者发一句话给任何 AI，它就会自己加入。也可以先把一台电脑交给它们用，顺序随你。", "Use a session on this computer, or send one sentence to any AI and it joins by itself. You can also hand them a computer first; any order works.")}</p>
       <div className="sp-empty-actions">
         <button type="button" className="app-btn app-btn-primary" onClick={onAddAgent}><Plus />{L("新建会话", "New conversation")}</button>
-        {!loose && onAddWorkspace && <button type="button" className="app-btn" onClick={onAddWorkspace}><Plus />{L("加一个终端", "Add a terminal")}</button>}
+        {!loose && onAddWorkspace && <button type="button" className="app-btn" onClick={onAddWorkspace}><Plus />{L("让项目用一台电脑", "Let the project use a computer")}</button>}
       </div>
       {loose && onNewProject && (
         <button type="button" className="sp-empty-alt" onClick={onNewProject}>
@@ -1640,6 +1645,45 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
       </button>
     );
   };
+  // The project's computers: its terminals, one row per computer they are
+  // on (the folder each starts in hardly matters, so it is not the row).
+  const computers = computersOf(workspaces);
+  const computerMenu = (g: ComputerGroup) => [
+    ...g.rows.map((r) => ({
+      label: g.rows.length > 1 ? L(E`打开终端 · ${tildeDir(r)}`, E`Open terminal · ${tildeDir(r)}`) : L("打开终端", "Open terminal"),
+      onSelect: () => onChat(r),
+    })),
+    { label: L("在新的一栏打开", "Open in a new pane"), icon: Columns2, onSelect: () => onNewPane(g.rows[0]) },
+    { label: L("谁能用", "Who can use it"), onSelect: () => onProfile(g.rows[0]) },
+  ];
+  const computerState = (g: ComputerGroup) => g.rows.find((r) => r.st.state !== "offline")?.st.state || "offline";
+  const computerFace = (g: ComputerGroup) => (
+    <button key={g.key} type="button"
+      className={cn("sp-face", g.rows.some((r) => r.st.agent.name === selected) && "active", computerState(g) === "offline" && "is-away")}
+      onClick={() => onChat(g.rows[0])} onContextMenu={(e) => menu.open(e, computerMenu(g))}
+      title={g.name} aria-label={g.name}>
+      <Avatar agent={g.rows[0].st.agent} size={32} state={computerState(g)} />
+    </button>
+  );
+  const computerRow = (g: ComputerGroup) => {
+    const state = computerState(g);
+    return (
+      <button key={g.key} type="button" data-agents={g.rows.map((r) => r.st.agent.name).join(" ")}
+        className={cn("sp-member sp-computer", g.rows.some((r) => r.st.agent.name === selected) && "active", state === "offline" && "is-away")}
+        onClick={() => onChat(g.rows[0])} onContextMenu={(e) => menu.open(e, computerMenu(g))}
+        title={g.name}>
+        <Avatar agent={g.rows[0].st.agent} size={32} state={state} />
+        <span className="sp-member-text">
+          <span className="sp-member-name"><span className="sp-member-name-text">{g.name}</span></span>
+          <span className="sp-member-sub">
+            {state === "offline" ? L("不在线", "Away")
+              : g.rows.length > 1 ? L(E`能跑命令 · ${g.rows.length} 个起始文件夹`, E`Runs commands · ${g.rows.length} starting folders`)
+                : L("能跑命令", "Runs commands")}
+          </span>
+        </span>
+      </button>
+    );
+  };
   if (folded) {
     return (
       <aside className="sp-side is-folded" aria-label={L("会话", "Conversations")}>
@@ -1660,8 +1704,8 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
         ))}
         <button type="button" className="sp-face is-add" onClick={onAddAgent} title={L("新建会话", "New conversation")} aria-label={L("新建会话", "New conversation")}><Plus /></button>
         <span className="sp-face-gap" aria-hidden />
-        {workspaces.map(face)}
-        <button type="button" className="sp-face is-add" onClick={onAddWorkspace} title={L("加一个终端", "Add a terminal")} aria-label={L("加一个终端", "Add a terminal")}><Plus /></button>
+        {computers.map(computerFace)}
+        <button type="button" className="sp-face is-add" onClick={onAddWorkspace} title={L("让项目用一台电脑", "Let the project use a computer")} aria-label={L("让项目用一台电脑", "Let the project use a computer")}><Plus /></button>
         {groups && (
           <GroupNameDialog open={!!naming} onClose={() => setNaming(null)} initial={naming?.old || ""}
             taken={groups.list} title={naming?.old ? L("给分组改名", "Rename the group") : L("新建分组", "New group")} onDone={nameGroup} />
@@ -1753,17 +1797,17 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
           </button>
         )}
       </div>
-      <div className="sp-side-group">
+      <div className="sp-side-group" data-testid="project-computers">
         <div className="sp-side-title">
-          <span>{L(E`终端 ${workspaces.length}`, E`Terminals ${workspaces.length}`)}</span>
-          <button type="button" className="sp-side-add" onClick={onAddWorkspace} title={L("加一个终端", "Add a terminal")} aria-label={L("加一个终端", "Add a terminal")}><Plus /></button>
+          <span>{L(E`电脑 ${computers.length}`, E`Computers ${computers.length}`)}</span>
+          <button type="button" className="sp-side-add" onClick={onAddWorkspace} title={L("让项目用一台电脑", "Let the project use a computer")} aria-label={L("让项目用一台电脑", "Let the project use a computer")}><Plus /></button>
         </div>
-        {workspaces.map(row)}
-        {workspaces.length === 0 && (
+        {computers.map(computerRow)}
+        {computers.length === 0 && (
           <p className="sp-side-note">
             {loose
-              ? L("把你的电脑交给 agent 用：它们能在其中一个文件夹里跑命令。", "Let agents use one of your computers: they run commands in a folder on it.")
-              : L("把你的一台电脑交给 agent 用：它们能在其中一个文件夹里跑命令。", "Let the agents use one of your computers: they run commands in a folder on it.")}
+              ? L("让 agent 用你的一台电脑跑命令。", "Let agents run commands on one of your computers.")
+              : L("让项目里的 agent 用你的一台电脑跑命令。", "Let the project's agents run commands on one of your computers.")}
           </p>
         )}
       </div>
@@ -1776,5 +1820,27 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
   );
 }
 
+type ComputerGroup = { key: string; name: string; rows: AgentRow[] };
+
+/** Terminals grouped by the computer they are on, in their order. A
+ *  terminal on no computer the workspace lists is one of its own. */
+function computersOf(ws: AgentRow[]): ComputerGroup[] {
+  const out = new Map<string, ComputerGroup>();
+  for (const r of ws) {
+    const a = r.st.agent;
+    const m = (r.hub.overview?.machines || []).find((x) => x.id === a.machine_id);
+    const key = m ? `m:${m.id}` : `a:${a.name}`;
+    const g = out.get(key) || { key, name: m?.name || nodeName(a, r.hub), rows: [] };
+    g.rows.push(r);
+    out.set(key, g);
+  }
+  return [...out.values()];
+}
+
+/** A terminal's starting folder, short (~ for the home folder). */
+function tildeDir(r: AgentRow): string {
+  const d = r.st.agent.binding.workdir || "~";
+  return d.split(/[\\/]/).filter(Boolean).pop() || d;
+}
 
 export type { Message };

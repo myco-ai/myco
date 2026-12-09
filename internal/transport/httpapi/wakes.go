@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
@@ -10,7 +11,7 @@ import (
 
 func (s *Server) SetWakes(w *app.WakeService) { s.wakes = w }
 func (s *Server) wakeRoutes(m *http.ServeMux) {
-	for _, p := range []string{"GET /v1/wakes", "POST /v1/wakes", "GET /v1/wakes/{id}", "PATCH /v1/wakes/{id}", "DELETE /v1/wakes/{id}", "POST /v1/wakes/{id}/run", "GET /v1/wakes/policy", "PATCH /v1/wakes/policy"} {
+	for _, p := range []string{"GET /v1/wakes", "POST /v1/wakes", "GET /v1/wakes/{id}", "PATCH /v1/wakes/{id}", "PUT /v1/wakes/{id}", "DELETE /v1/wakes/{id}", "GET /v1/wakes/{id}/runs", "POST /v1/wakes/{id}/run", "GET /v1/wakes/policy", "PATCH /v1/wakes/policy"} {
 		m.HandleFunc(p, s.wakeCaller)
 	}
 }
@@ -32,10 +33,7 @@ func (s *Server) wakeDTO(r *http.Request, o *app.AutomationOut) *api.Wake {
 		return nil
 	}
 	a := o.Automation
-	out := &api.Wake{CreatedBy: a.CreatedBy, SkippedCount: a.SkippedCount, LastSkipReason: a.LastSkipReason, ID: a.ID, Agent: string(a.To), Name: a.Name, Note: a.Body, Project: a.Project, Cron: a.Cron, TZ: a.TZ, Enabled: a.Enabled, Busy: "queue", DisabledReason: a.DisabledReason, LastRun: automationRunDTO(o.LastRun)}
-	if a.SkipIfBusy {
-		out.Busy = "skip"
-	}
+	out := &api.Wake{CreatedBy: a.CreatedBy, SkippedCount: a.SkippedCount, LastSkipReason: a.LastSkipReason, ID: a.ID, Agent: string(a.To), Name: a.Name, Note: a.Body, Project: a.Project, Cron: a.Cron, TZ: a.TZ, Enabled: a.Enabled, Busy: app.WakeBusy(a), DisabledReason: a.DisabledReason, LastRun: automationRunDTO(o.LastRun)}
 	if !a.NextRunAt.IsZero() {
 		v := a.NextRunAt
 		out.NextRunAt = &v
@@ -88,6 +86,20 @@ func (s *Server) wakeRequest(w http.ResponseWriter, r *http.Request, by app.Acto
 		writeJSON(w, 200, api.WakePolicy{Policy: p})
 		return
 	}
+	if r.Method == http.MethodGet && r.URL.Path == "/v1/wakes/"+id+"/runs" {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		runs, e := s.wakes.Runs(ctx, by, id, limit)
+		if e != nil {
+			writeError(w, e)
+			return
+		}
+		out := api.WakeRuns{Runs: []api.AutomationRun{}}
+		for _, run := range runs {
+			out.Runs = append(out.Runs, *automationRunDTO(run))
+		}
+		writeJSON(w, 200, out)
+		return
+	}
 	if r.Method == http.MethodGet {
 		if id != "" {
 			o, e := s.wakes.Get(ctx, by, id)
@@ -121,6 +133,12 @@ func (s *Server) wakeRequest(w http.ResponseWriter, r *http.Request, by app.Acto
 		out, e = s.wakes.Create(ctx, by, agent, app.WakeInput(in), dry)
 	case r.Method == http.MethodDelete:
 		out, e = s.wakes.Change(ctx, by, id, "remove", dry)
+	case r.Method == http.MethodPut:
+		var in api.WakeInput
+		if !decode(w, r, &in) {
+			return
+		}
+		out, e = s.wakes.Edit(ctx, by, id, app.WakeInput(in), dry)
 	case r.Method == http.MethodPatch:
 		var in api.WakePatch
 		if !decode(w, r, &in) {

@@ -32,6 +32,7 @@ type PageService struct {
 	// encrypted reports whether the hub keeps end-to-end encrypted content
 	// (pages would be in plain text: refused).
 	encrypted func(context.Context) bool
+	agents    domain.AgentRepository
 }
 
 // NewPageService wires the page use cases.
@@ -601,4 +602,85 @@ func (s *PageService) Serves(ctx context.Context, by Actor, id string) (*domain.
 		return nil, domain.Errf(domain.CodePermissionDenied, "page %s is forwarded by %s", id, pv.Page.Publisher)
 	}
 	return pv.Page, nil
+}
+
+// SetAgents lets a page's owner choose the agent that handles its work.
+func (s *PageService) SetAgents(agents domain.AgentRepository) { s.agents = agents }
+
+// SetHandler records the agent that handles a page's work: its myco.send,
+// and work saved to it from elsewhere, go to that agent. Only a person may
+// choose, for a page they manage, and only one of their own agents (or, for
+// those who manage the hub, any agent): an agent cannot make a page message
+// another agent, nor can a page choose by itself. "" clears it.
+func (s *PageService) SetHandler(ctx context.Context, by Actor, id, agent string) (*PageView, error) {
+	if by.Agent != nil || by.Via != nil {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only a person chooses the agent that handles a page").
+			WithSuggestion("ask the person to choose it in the App (the page's menu, or when the page asks)")
+	}
+	pv, err := s.Get(ctx, by, id)
+	if err != nil {
+		return nil, err
+	}
+	if !s.manages(by, pv.Page) {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only those who manage page %s choose who handles it", id)
+	}
+	agent = strings.TrimSpace(agent)
+	if agent != "" {
+		if s.agents == nil {
+			return nil, domain.Errf(domain.CodeInvalidArgument, "this hub cannot look up agents")
+		}
+		name, err := domain.ParseAgentName(agent)
+		if err != nil {
+			return nil, err
+		}
+		a, err := s.agents.Get(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if !by.Manages() && (by.Member == nil || a.Owner != by.Member.ID) {
+			return nil, domain.Errf(domain.CodePermissionDenied, "%s is not one of your agents", agent).
+				WithSuggestion("choose one of your own agents")
+		}
+		if !s.sees(ctx, Actor{Agent: a}, pv.Page) {
+			return nil, domain.Errf(domain.CodePermissionDenied, "%s cannot see page %s", agent, id).
+				WithSuggestion("choose an agent of the page's owner, or put the page in a project the agent is in")
+		}
+		agent = string(a.Name)
+	}
+	pv.Page.Handler = agent
+	pv.Page.UpdatedAt = s.clock.Now()
+	if err := s.pages.Save(ctx, pv.Page); err != nil {
+		return nil, err
+	}
+	return pv, nil
+}
+
+// Recipient is who a page's work goes to: the agent its owner chose, else
+// whoever published it.
+func Recipient(p *domain.Page) string {
+	if p.Handler != "" {
+		return p.Handler
+	}
+	return p.Publisher
+}
+
+// HandlerOf is the page's handler while it may still handle the page: the
+// agent still exists and still sees the page. It was checked when it was
+// chosen, but since then the agent may have been removed (and its name
+// taken by someone else's agent) or the page moved out of its sight; work
+// then goes to no handler rather than to whoever holds the name now. Nil
+// when there is none.
+func (s *PageService) HandlerOf(ctx context.Context, p *domain.Page) *domain.Agent {
+	if p.Handler == "" || s.agents == nil {
+		return nil
+	}
+	name, err := domain.ParseAgentName(p.Handler)
+	if err != nil {
+		return nil
+	}
+	a, err := s.agents.Get(ctx, name)
+	if err != nil || !s.sees(ctx, Actor{Agent: a}, p) {
+		return nil
+	}
+	return a
 }

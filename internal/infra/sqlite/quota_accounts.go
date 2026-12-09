@@ -141,6 +141,21 @@ type quotaQuerier interface {
 }
 
 func accountLookupKey(ctx context.Context, q quotaQuerier, secret []byte, owner string, a *domain.Agent) (provider, plan, key string, err error) {
+	return quotaLookupKey(secret, owner, a, func(provider, plan, emailKey string) (string, bool, bool, error) {
+		var stable string
+		var ambiguous int
+		err := q.QueryRowContext(ctx, `SELECT stable_key,ambiguous FROM quota_account_aliases WHERE owner=? AND provider=? AND plan=? AND email_key=?`, owner, provider, plan, emailKey).Scan(&stable, &ambiguous)
+		if err == sql.ErrNoRows {
+			return "", false, false, nil
+		}
+		return stable, ambiguous != 0, err == nil, err
+	})
+}
+
+// quotaAlias finds the stable key an email key was linked to.
+type quotaAlias func(provider, plan, emailKey string) (stable string, ambiguous, found bool, err error)
+
+func quotaLookupKey(secret []byte, owner string, a *domain.Agent, alias quotaAlias) (provider, plan, key string, err error) {
 	provider, plan = domain.SubscriptionQuotaContext(a)
 	if provider == "" || owner == "" {
 		return "", "", "", nil
@@ -153,16 +168,14 @@ func accountLookupKey(ctx context.Context, q quotaQuerier, secret []byte, owner 
 		return "", "", "", nil
 	}
 	key = quotaIdentityKey(secret, owner, provider, plan, "email", email)
-	var stable string
-	var ambiguous int
-	err = q.QueryRowContext(ctx, `SELECT stable_key,ambiguous FROM quota_account_aliases WHERE owner=? AND provider=? AND plan=? AND email_key=?`, owner, provider, plan, key).Scan(&stable, &ambiguous)
-	if err == sql.ErrNoRows {
-		return provider, plan, key, nil
-	}
+	stable, ambiguous, found, err := alias(provider, plan, key)
 	if err != nil {
 		return "", "", "", err
 	}
-	if ambiguous != 0 {
+	if !found {
+		return provider, plan, key, nil
+	}
+	if ambiguous {
 		return "", "", "", nil
 	}
 	return provider, plan, stable, nil
@@ -205,11 +218,17 @@ func publishAccountQuota(ctx context.Context, tx *sql.Tx, secret []byte, owner s
 	return err
 }
 
-func (r *AgentRepo) GetAccountQuota(ctx context.Context, owner string, a *domain.Agent) (*domain.Quota, error) {
+// accountQuotaWanted is whether a may have a shared account snapshot of owner's.
+func accountQuotaWanted(owner string, a *domain.Agent) bool {
 	if owner == "" || owner != a.Owner {
-		return nil, domain.Errf(domain.CodeNotFound, "quota not found")
+		return false
 	}
-	if provider, _ := domain.SubscriptionQuotaContext(a); provider == "" || a.Runtime.AccountIDHash == "" && domain.NormalizeQuotaAccount(a.Runtime.Account) == "" {
+	provider, _ := domain.SubscriptionQuotaContext(a)
+	return provider != "" && (a.Runtime.AccountIDHash != "" || domain.NormalizeQuotaAccount(a.Runtime.Account) != "")
+}
+
+func (r *AgentRepo) GetAccountQuota(ctx context.Context, owner string, a *domain.Agent) (*domain.Quota, error) {
+	if !accountQuotaWanted(owner, a) {
 		return nil, domain.Errf(domain.CodeNotFound, "quota not found")
 	}
 	secret, err := quotaSecret(ctx, r.db)

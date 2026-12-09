@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "myco-ai/apps",
-  "commit": "75de78fbe57d553ca47d1884b3fe5a2163c22080",
-  "tag": "apps-75de78fbe57d553ca47d1884b3fe5a2163c22080",
+  "commit": "4fe97aa91ae21f73a185e0e638f3481493cca2ad",
+  "tag": "apps-4fe97aa91ae21f73a185e0e638f3481493cca2ad",
   "builtin": [
     "table",
     "base",
@@ -18,13 +18,13 @@
   ],
   "artifacts": {
     "apps.zip": {
-      "sha256": "02bbdea7f711f64d3ed46dc054d52ea2486f9d0d12fc1dcda598d8f9ddbbf697"
+      "sha256": "ae834623a3eeb938e8a7e6d61cd95d503b9877e9edfd787b7b10617c303bf198"
     },
     "builtin.zip": {
-      "sha256": "b61c252f1910a318c89fa47576c1629a95a77426928c537191b18450891b2cfb"
+      "sha256": "6a7e51ffe607320f531e61cead5bd71000cdb0395fec55572a3be1ff95872bac"
     },
     "app-locales.json": {
-      "sha256": "5186dd56f1af178e703b843de0f08b8da64ee09c45be760db6d4a9d857f0918f"
+      "sha256": "90804b6f187f1a131b3f816a09c30c515211a4fa9413423ed7c52e84484c8417"
     },
     "builtin.json": {
       "sha256": "2020e7b056137ded84c7283be35218348aeaee0e8e0276f76289500e85df0932"

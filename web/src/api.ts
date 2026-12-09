@@ -327,14 +327,32 @@ export interface Machine {
    *  confirmed it yet (myco machine owner confirm, run there): until then
    *  owner cannot allow more folders on it or change its limits */
   owner_unconfirmed?: boolean;
+  /** How its runner runs in the background, as the computer said when it
+   *  joined (hubs after v0.24.27; absent when it never said). manager:
+   *  launchd, systemd, systemd-system, windows-logon, detached (started
+   *  without a service: stops at reboot) or none; error: why the service
+   *  could not be installed. */
+  service?: MachineService;
 }
+export interface MachineService { manager?: string; error?: string }
 export interface MachineRemoveResult { machine: Machine; removed: string[]; dry_run: boolean }
 /** Automations (hubs from v0.19.22): a task sent, as its owner, to one
  *  agent on a schedule or when its webhook is called. */
+/** A link saved for later (POST /v1/read-later, hubs from v0.24.19). */
+export interface ReadLaterSave { url: string; title?: string; note?: string; tags?: string[]; source?: string; page?: string }
+export interface ReadLaterSaved {
+  page: Page; page_created?: boolean; id: string; collection: string; version?: number;
+  result: "saved" | "restored" | "already"; handed_to?: string;
+}
 export interface AutomationSchedule { cron: string; tz?: string }
+/** An automation of yours whose latest run was skipped because the last
+ *  task it sent is not finished, until a later run is sent (GET exchanges,
+ *  in your chat with its agent; hubs from v0.24.19). */
+export interface SkippedAutomation { id: string; name: string; at: string; reason: string }
+
 export interface AutomationRun {
   id: string; automation_id: string; at: string;
-  trigger: "schedule" | "webhook" | "manual"; outcome: "sent" | "skipped" | "failed";
+  trigger: "schedule" | "webhook" | "manual" | "condition matched"; outcome: "sent" | "skipped" | "failed";
   message_id?: string; error?: string;
   /** what a webhook call carried (hubs from v0.20.18); in a list of runs
    *  without its body: appApi.automationRun has it */
@@ -352,6 +370,8 @@ export interface Page {
   versions: PageVersion[]; created_at: string; updated_at: string; can_manage: boolean;
   /** who may change its records (hubs from v0.22.2): "managers", or everyone who sees it (absent); read_only: not you */
   editors?: "managers"; read_only?: boolean;
+  /** the agent its owner chose to handle its work (hubs from v0.24.19): myco.send goes there */
+  handler?: string;
   /** a server on its publisher's computer (port there), forwarded while
    *  `myco page serve` runs; online: forwarded now */
   live?: boolean; port?: number; online?: boolean;
@@ -769,7 +789,8 @@ export interface LocalPreferences { version: number; values: Record<string, stri
 
 export type { ConnectHost, ConnectRegister, ConnectHosts, ConnectToken, LocalConnectStatus } from "@/lib/connect";
 
-export type { Wake, WakeInput, WakeResult } from "@/lib/wake";
+export type { DeferredWake, Wake, WakeBusy, WakeInput, WakeResult, WakeRuns } from "@/lib/wake";
+export { parseWakeTask, type WakeTask } from "@/lib/wake";
 
 /** Private voice consultation. Never a chat message or board task. */
 export interface AsideRequest { call_id: string; question: string; thread_id?: string }

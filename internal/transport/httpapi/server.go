@@ -92,6 +92,7 @@ type Server struct {
 	notices         *app.NoticeService
 	noticeMessage   func(ctx context.Context, id string) (*domain.Message, error)
 	pageData        *app.PageDataService
+	readLater       *app.ReadLaterService
 	templates       *app.TemplateService
 	appSync         func(context.Context) api.AppSync
 	appFreshen      func(context.Context)
@@ -661,6 +662,7 @@ func optTime(t time.Time) *time.Time {
 }
 
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
+	r = s.withQuotaReader(r)
 	q := r.URL.Query()
 	list, err := s.agents.List(r.Context(), app.AgentFilter{Capability: q.Get("capability"), OnlineOnly: q.Get("online") == "true", Selector: q.Get("selector")})
 	if err != nil {
@@ -1278,6 +1280,7 @@ func (s *Server) broadcastStatus(w http.ResponseWriter, r *http.Request, a *doma
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	r = s.withQuotaReader(r)
 	if s.overview == nil {
 		writeError(w, domain.Errf(domain.CodeNotFound, "overview not enabled on this hub"))
 		return
@@ -1941,6 +1944,36 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if c := strings.TrimSpace(in.CLI); c == api.AIInstallCLI || c == api.AIInstallStatusCLI {
+		// Installing an AI there: which one, nothing else (the computer
+		// picks the command); its owner's call only.
+		in = api.SpawnRequest{CLI: c, Target: strings.TrimSpace(in.Target)}
+		if !validInstallTarget(in.Target) {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "name the AI to install (its CLI, such as codex)"))
+			return
+		}
+		if !s.isMachineOwner(w, r, r.PathValue("id"), "install AIs on it") {
+			return
+		}
+	}
+	if c := strings.TrimSpace(in.CLI); c == api.FilesCLI || c == api.FileReadCLI || c == api.FileThumbsCLI {
+		// Looking at its files: where, nothing else; its owner's call only.
+		in = api.SpawnRequest{CLI: c, Dir: strings.TrimSpace(in.Dir)}
+		if len(in.Dir) > 4096 {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "the path is too long"))
+			return
+		}
+		if !s.isMachineOwner(w, r, r.PathValue("id"), "look at its files") {
+			return
+		}
+	}
+	if strings.TrimSpace(in.CLI) == api.LogCLI {
+		// Reading its runner log: nothing else; its owner's call only.
+		in = api.SpawnRequest{CLI: api.LogCLI}
+		if !s.isMachineOwner(w, r, r.PathValue("id"), "read its runner log") {
+			return
+		}
+	}
 	if strings.TrimSpace(in.CLI) == api.StopProcessCLI {
 		if in.ProcessRef == "" || len(in.ProcessRef) > 128 {
 			writeError(w, domain.Errf(domain.CodeInvalidArgument, "a current process reference is required"))
@@ -2036,6 +2069,27 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 	case in.CLI == api.InfoCLI:
 		// Only looking: nothing to record.
 		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.FilesCLI || in.CLI == api.FileThumbsCLI:
+		// Only looking at a folder (or its pictures' thumbnails): nothing to record.
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.AIInstallCLI:
+		if res.AIInstall != nil {
+			s.record(r, "machine.ai.install", r.PathValue("id"), in.Target)
+		}
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.AIInstallStatusCLI:
+		// Only looking: nothing to record.
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.LogCLI:
+		if res.Log != nil {
+			s.record(r, "machine.log.read", r.PathValue("id"), res.Log.Path)
+		}
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.FileReadCLI:
+		if res.Files != nil {
+			s.record(r, "machine.file.read", r.PathValue("id"), res.Files.Path)
+		}
+		writeJSON(w, http.StatusOK, res)
 	case in.CLI == api.ConcurrencyCLI:
 		if in.MaxConcurrent != 0 && res.Concurrency != nil {
 			s.record(r, "machine.concurrency", r.PathValue("id"), strconv.Itoa(res.Concurrency.Limit)+" at once")
@@ -2077,8 +2131,12 @@ func (s *Server) reportMachine(w http.ResponseWriter, r *http.Request, a *domain
 	if !decode(w, r, &in) {
 		return
 	}
-	m, err := s.machines.Report(r.Context(), a, domain.MachineReport{Fingerprint: in.Fingerprint, Name: in.Name,
-		Hostname: in.Hostname, OS: in.OS, Arch: in.Arch, MycoVersion: in.MycoVersion})
+	rep := domain.MachineReport{Fingerprint: in.Fingerprint, Name: in.Name,
+		Hostname: in.Hostname, OS: in.OS, Arch: in.Arch, MycoVersion: in.MycoVersion}
+	if in.Service != nil {
+		rep.Service = &domain.MachineService{Manager: in.Service.Manager, Error: in.Service.Error}
+	}
+	m, err := s.machines.Report(r.Context(), a, rep)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -2389,15 +2447,18 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	sc, _, err := s.scopeOf(r)
+	sc, agents, err := s.scopeOf(r)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	a, b := domain.AgentName(q.Get("a")), domain.AgentName(q.Get("b"))
+	// Whose wakes this chat shows, resolved once from the agents just read.
+	wakes := s.messages.WakeChats(agents).Of(r.Context(), a, b)
 	if since, _ := strconv.ParseInt(q.Get("updated_since"), 10, 64); since > 0 {
 		// Only what changed: oldest change first; more means ask again.
 		const most = 500
-		ms, err := s.messages.BetweenSince(r.Context(), sc, domain.AgentName(q.Get("a")), domain.AgentName(q.Get("b")), since, most+1)
+		ms, err := s.messages.BetweenSince(r.Context(), sc, a, b, wakes, since, most+1)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -2409,10 +2470,12 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 		for _, m := range ms {
 			out.Messages = append(out.Messages, s.messageDTO(m))
 		}
+		out.DeferredWakes = s.deferredWakes(r, wakes)
+		out.SkippedAutomations = s.skippedAutomations(r, q.Get("a"), q.Get("b"))
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	ms, err := s.messages.Between(r.Context(), sc, domain.AgentName(q.Get("a")), domain.AgentName(q.Get("b")), before, limit+1)
+	ms, err := s.messages.Between(r.Context(), sc, a, b, wakes, before, limit+1)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -2424,7 +2487,46 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 	for _, m := range ms {
 		out.Messages = append(out.Messages, s.messageDTO(m))
 	}
+	out.DeferredWakes = s.deferredWakes(r, wakes)
+	out.SkippedAutomations = s.skippedAutomations(r, q.Get("a"), q.Get("b"))
 	writeJSON(w, http.StatusOK, out)
+}
+
+// skippedAutomations is what the chat between a person's console and an
+// agent says of that person's automations to it skipped as busy: derived
+// from their runs on each read, one line each, gone once one is sent.
+func (s *Server) skippedAutomations(r *http.Request, a, b string) []api.SkippedAutomation {
+	if s.automations == nil {
+		return nil
+	}
+	from, to := domain.AgentName(a), domain.AgentName(b)
+	if app.IsConsoleSender(to) {
+		from, to = to, from
+	}
+	var out []api.SkippedAutomation
+	for _, k := range s.automations.BusySkips(r.Context(), from, to) {
+		out = append(out, api.SkippedAutomation{ID: k.Automation.ID, Name: k.Automation.Name, At: k.Run.At, Reason: k.Run.Error})
+	}
+	return out
+}
+
+// deferredWakes is what the chat between a and b says of the agent's wakes
+// waiting for it to be free: only in the chats that show those wakes, its
+// owner's and, for the wakes they set, the setter's (MessageService.WakesOf). The state, not an event: one line per wake
+// while it waits, gone once it is delivered.
+func (s *Server) deferredWakes(r *http.Request, v app.WakeView) []api.DeferredWake {
+	if s.wakes == nil || v.Agent == "" {
+		return nil
+	}
+	ws, err := s.wakes.Deferred(r.Context(), v.Agent, v.Only)
+	if err != nil {
+		return nil
+	}
+	var out []api.DeferredWake
+	for _, w := range ws {
+		out = append(out, api.DeferredWake{ID: w.ID, Name: w.Name, Since: w.StartsAt, Until: w.StartsAt.Add(app.MaxWakeBusyDelay)})
+	}
+	return out
 }
 
 // scopeOf is what the request may read from the console: the whole hub for
@@ -2613,4 +2715,17 @@ func (s *Server) consoleHide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, api.HiddenList{IDs: ids})
+}
+
+// validInstallTarget: an agent CLI's name, as myco knows them ("codex").
+func validInstallTarget(t string) bool {
+	if t == "" || len(t) > 32 {
+		return false
+	}
+	for _, c := range t {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
 }

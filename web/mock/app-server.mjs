@@ -349,6 +349,22 @@ const mockTemplates = officialOrder.filter((name) => existsSync(new URL(`${name}
 const madeFiles = new Map();
 // 这台电脑: a page trying myco.os (only with MOCK_OS_URL).
 if (OS_URL) madeFiles.set("pg_os", { "index.html": readFileSync(new URL("./os-page.html", import.meta.url), "utf8") });
+// 稍后读: a page made from the read-later app (no publishing agent): it asks
+// who handles it, proposes its daily digest and saves a link (page-handler,
+// automation-propose, read-later).
+madeFiles.set("pg_readlater", { "index.html": `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>稍后读</title></head>
+<body style="font:14px -apple-system,sans-serif;padding:48px 64px">
+<p><button id="who" type="button">谁来处理</button> <span id="who-out"></span></p>
+<p><button id="digest" type="button">每晚 3 篇</button> <span id="digest-out"></span></p>
+<p><button id="save" type="button">存一个链接</button> <span id="save-out"></span></p>
+<p><button id="send" type="button">处理排队的</button> <span id="send-out"></span></p>
+<script>
+const say = (id, p) => p.then((v) => { document.getElementById(id).textContent = JSON.stringify(v); }, (e) => { document.getElementById(id).textContent = "×" + (e.code || e.message); });
+document.getElementById("who").onclick = () => say("who-out", window.myco.handler.choose());
+document.getElementById("digest").onclick = () => say("digest-out", window.myco.automation.propose({ name: "稍后读 · 今晚 3 篇", cron: "30 18 * * *", task: "Read later: pick tonight's 3 for page pg_readlater (see the app guide, section Digest)" }));
+document.getElementById("save").onclick = () => say("save-out", window.myco.readLater.save({ url: "https://example.com/long-read", title: "A long read" }));
+document.getElementById("send").onclick = () => say("send-out", window.myco.send("Process the queued links: rl-0caaf24ab1"));
+</script></body></html>` });
 // 提醒我: a page that wants a system notification (myco.os.notify): the App
 // asks the person first (consent_required, below, until they allow it).
 madeFiles.set("pg_consent", { "index.html": `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>提醒我</title></head>
@@ -401,6 +417,13 @@ if (OS_URL) pages.set("pg_os", {
   id: "pg_os", name: "这台电脑", project: "website", publisher: "release-cloud", version: 1, entry: "index.html",
   url: "http://192.168.1.20:7780/pages/pg_os", created_at: iso(100), updated_at: iso(100), can_manage: true,
   versions: [{ n: 1, entry: "index.html", files: 1, size: 4000, sha256: "o1", by: "release-cloud", at: iso(100) }],
+});
+pages.set("pg_readlater", {
+  id: "pg_readlater", name: "稍后读", publisher: "alice", version: 1, entry: "index.html",
+  url: "http://192.168.1.20:7780/pages/pg_readlater", created_at: iso(80), updated_at: iso(80), can_manage: true,
+  versions: [{ n: 1, entry: "index.html", files: 1, size: 900, sha256: "rl1", by: "alice", at: iso(80) }],
+  template: { id: "tp_myco_read-later", slug: "myco/read-later", name: "稍后读", version: "1.0.0", permissions: ["send"], official: true, declares: true,
+    data: { articles: { fields: { url: "url", title: "text", status: "text", process: "text" } } } },
 });
 pages.set("pg_consent", {
   id: "pg_consent", name: "提醒我", project: "website", publisher: "release-cloud", version: 1, entry: "index.html",
@@ -570,6 +593,9 @@ function hubJobView(job) {
 
 // How the App reaches each computer ("<hub>/<machine>") and what a check-up finds.
 const machineReach = new Map([["hub_studio/m_vps", { via: "ssh", target: "tokyo-vps" }]]);
+// VPS 东京 joined before computers recorded the owner they accept: it turns
+// down its files until its owner is confirmed there (OwnerConfirm.tsx).
+const ownerConfirmed = new Set();
 const machineHealth = new Map();
 // What a job shows at this moment: log in (0.8 s), install (2 s), show up
 // (1 s); old-pi fails to log in. Once done, the computer is on the workspace.
@@ -604,6 +630,7 @@ function connectView(job) {
 }
 const vpsInfo = {
   dirs: ["~/code/demo-team"], new_dir: "~/code/demo-team", max_access: "workspace", home: "/home/alice",
+  system: { id: "ubuntu", id_like: "debian", name: "Ubuntu 24.04.1 LTS", version: "24.04" },
   ais: [
     { cli: "claude", name: "Claude Code", state: "ready", version: "2.1.3 (Claude Code)", install: "curl -fsSL https://claude.ai/install.sh | bash", login: "claude" },
     { cli: "codex", name: "Codex", state: "missing", install: "npm install -g @openai/codex", login: "codex login" },
@@ -641,6 +668,115 @@ const machineInfoOf = (m) => m.id === "m_vps" ? vpsInfo : {
   ],
   sessions: [],
 };
+// A computer's runner log, as …/machines/{mid}/log shows it: a fixed start,
+// then a line every 4 seconds since the mock started (so 跟随 has something
+// to follow).
+const logStart = Date.now();
+function mockRunnerLog(machine) {
+  const t0 = logStart - 3600_000;
+  const at = (ms) => new Date(t0 + ms).toISOString().replace(/\.\d+Z$/, "Z");
+  const base = [
+    [0, "INFO", '"runner starting" version=v0.20.14 agents=4 max_concurrent=3'],
+    [1200, "INFO", '"connected to hub" url=https://***@hub.example.com workspace=demo'],
+    [1500, "INFO", '"machine node ready" node=studio-mac-machine dirs="~/code ~/Documents"'],
+    [62000, "INFO", '"task accepted" agent=pm-codex msg=msg_x1 cli=codex dir=~/code/myco'],
+    [64000, "DEBUG", '"session resumed" agent=pm-codex session=01a1-pm-session'],
+    [610000, "WARN", '"sign-in needed" agent=mcp-claude status=auth_required'],
+    [915000, "INFO", '"task done" agent=pm-codex msg=msg_x1 took=14m13s'],
+    [1203000, "ERROR", '"model call failed" agent=release-claude error="HTTP 529: overloaded" retry_in=30s'],
+    [1233000, "INFO", '"retry ok" agent=release-claude'],
+    [1800000, "INFO", '"suspected orphan" pid=4101 name=demo-worker agent=demo-coder load=0.86'],
+    [1801000, "WARN", '"alert raised" reason="high load for 10m"'],
+    [2400000, "INFO", '"credential refreshed" hub=demo token=***'],
+  ];
+  const lines = base.map(([ms, lvl, text]) => `time=${at(ms)} level=${lvl} msg=${text}`);
+  const ticks = Math.min(60, 3 + Math.floor((Date.now() - logStart) / 4000));
+  for (let i = 0; i < ticks; i++) lines.push(`time=${at(3600_000 + i * 4000)} level=DEBUG msg=heartbeat machine="${machine.name}" free_slots=${3 + (i % 2)}`);
+  return { path: "~/.myco/runner.log", lines, size: 48213 + ticks * 64, truncated: true, at: new Date().toISOString() };
+}
+
+// A computer's files, as …/machines/{mid}/files shows them (every computer
+// shows the same small tree).
+// Pictures for the Files view: small drawn PNGs (a window with a bar,
+// panels and a chart, in each picture's colours), made once.
+function mockPNG(w, h, paint) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = paint(x, y);
+      const i = y * (w * 3 + 1) + 1 + x * 3;
+      raw[i] = r; raw[i + 1] = g; raw[i + 2] = b;
+    }
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4); c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]).toString("base64");
+}
+const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+function mockShot(bg, accent, dark = false) {
+  const [B, A] = [hexRGB(bg), hexRGB(accent)];
+  const panel = dark ? [44, 48, 56] : [255, 255, 255];
+  const line = dark ? [70, 75, 86] : [222, 226, 232];
+  return mockPNG(360, 240, (x, y) => {
+    if (y < 22) return y === 21 ? line : (x > 12 && x < 20 && y > 8 && y < 14 ? A : panel);
+    if (x < 70) return x === 69 ? line : (y > 40 && y < 48 && x > 10 && x < 58 ? A : (y > 60 && y % 18 < 6 && x > 10 && x < 50 ? line : B));
+    if (x > 84 && x < 344 && y > 36 && y < 120) {
+      const t = (x - 84) / 260;
+      const curve = 100 - 50 * Math.sin(t * 5.5 + 0.6) * (0.5 + t / 2);
+      return Math.abs(y - curve) < 2.2 ? A : y > curve ? A.map((v, i) => Math.round(v * 0.18 + panel[i] * 0.82)) : panel;
+    }
+    if (y > 132 && y < 226 && ((x > 84 && x < 208) || (x > 220 && x < 344))) return (y - 132) % 22 < 3 && y > 150 ? line : panel;
+    return B;
+  });
+}
+const pic = (data, size, ago, w = 360, h = 240) => ({ image: { type: "image/png", data, width: w, height: h }, size, ago });
+const logoPNG = mockPNG(96, 96, (x, y) => {
+  const d = Math.hypot(x - 48, y - 48);
+  return d < 34 ? (d < 14 ? [255, 255, 255] : [58, 154, 120]) : [236, 246, 241];
+});
+
+const mockFiles = {
+  "~": { dir: true },
+  "~/.ssh": { dir: true, ago: 90 * 86400 },
+  "~/.zshrc": { text: "export PATH=\"$HOME/.local/bin:$PATH\"\nalias gs='git status'\n", ago: 20 * 86400 },
+  "~/code": { dir: true, ago: 600 },
+  "~/code/demo-team": { dir: true, ago: 600 },
+  "~/code/demo-team/README.md": { text: "# demo-team\n\n订单服务和它的网页。\n\n- `api/`：Go 写的接口\n- `web/`：React 页面\n\n```bash\nmake test\n```\n", ago: 3 * 3600 },
+  "~/code/demo-team/api": { dir: true, ago: 1200 },
+  "~/code/demo-team/api/main.go": { text: "package main\n\nimport \"log\"\n\nfunc main() {\n\tlog.Println(\"orders api listening on :8080\")\n}\n", ago: 1200 },
+  "~/code/demo-team/web": { dir: true, ago: 5 * 3600 },
+  "~/code/demo-team/logo.png": pic(logoPNG, 48213, 30 * 86400, 512, 512),
+  "~/code/demo-team/screenshots": { dir: true, ago: 3 * 3600 },
+  "~/code/demo-team/screenshots/home.png": pic(mockShot("#f3f5f8", "#3a9a78"), 412310, 3 * 3600, 2880, 1920),
+  "~/code/demo-team/screenshots/home-dark.png": pic(mockShot("#1b1e24", "#52a685", true), 398004, 3 * 3600, 2880, 1920),
+  "~/code/demo-team/screenshots/orders.png": pic(mockShot("#f5f3ef", "#d9822b"), 356118, 5 * 3600, 2880, 1920),
+  "~/code/demo-team/screenshots/settings.png": pic(mockShot("#eef2fb", "#5b6ee1"), 290551, 26 * 3600, 2880, 1920),
+  "~/code/demo-team/screenshots/report.png": pic(mockShot("#fbf1f1", "#d0453f"), 330872, 3 * 86400, 2880, 1920),
+  "~/code/demo-team/screenshots/notes.txt": { text: "截图都是 2880×1920。\n", ago: 3 * 86400 },
+  "~/code/demo-team/current": { dir: true, link: true, ago: 86400 },
+  "~/code/demo-team/docs": { dir: true, ago: 2 * 86400 },
+  "~/code/demo-team/scripts": { dir: true, ago: 6 * 86400 },
+  "~/code/demo-team/Makefile": { text: "test:\n\tgo test ./...\n\nweb:\n\tcd web && npm run build\n", ago: 6 * 86400 },
+  "~/code/demo-team/go.mod": { text: "module example.com/demo-team\n\ngo 1.24\n", ago: 9 * 86400 },
+  "~/code/demo-team/package.json": { text: "{\n  \"name\": \"demo-team-web\",\n  \"private\": true\n}\n", ago: 4 * 86400 },
+  "~/code/demo-team/design.pdf": { binary: true, size: 1832440, ago: 12 * 86400 },
+  "~/code/demo-team/release-1.2.zip": { binary: true, size: 9437184, ago: 20 * 86400 },
+  "~/code/demo-team/notes.txt": { text: "- 周五发布\n- 文档站换新首页\n", ago: 7200 },
+  "~/code/demo-team/.env.example": { text: "PORT=8080\n", ago: 40 * 86400 },
+  "~/Documents": { dir: true, ago: 2 * 86400 },
+  "~/Documents/notes.txt": { text: "周五前把发布说明发出去。\n", ago: 2 * 86400 },
+  "~/myco": { dir: true, ago: 4 * 86400 },
+};
+// AI installs started from the App, by machine/cli.
+const aiInstalls = new Map();
 // Folders allowed from the App (POST …/machines/{mid}/dirs), by machine.
 const machineDirs = new Map();
 
@@ -745,6 +881,7 @@ const consoleThreads = {
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接一：[示例影片 · 第 01 集](http://192.168.1.20:7780/pages/pg_routes#watch?source=fixture&movie=1&line=HD&episode=%E7%AC%AC01%E9%9B%86)", created_at: iso(19500), updated_at: iso(19500) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接二：[示例影片 · 第 **02** 集 &amp; extras](http://192.168.1.20:7780/pages/pg_routes#watch?source=fixture&amp;movie=1&amp;line=HD&amp;episode=%E7%AC%AC02%E9%9B%86)", created_at: iso(19400), updated_at: iso(19400) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接三：http://192.168.1.20:7780/pages/pg_routes#i12", created_at: iso(19300), updated_at: iso(19300) }),
+    makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接四：[应用内路由测试](http://192.168.1.20:7780/pages/pg_routes)", created_at: iso(19250), updated_at: iso(19250) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: CONSOLE, to: "release-cloud", type: "task", status: "done", body: "把 v0.16.8 的发布说明做成一页网页，带上每类改动的数量。", created_at: iso(20000), updated_at: iso(20000) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "下载页的改动在我电脑上跑着，实时预览（改了会自己刷新）：http://192.168.1.20:7780/pages/pg_live", created_at: iso(18200), updated_at: iso(18200) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "上线前的检查也做成了一页清单，大家可以在上面勾：http://192.168.1.20:7780/pages/pg_checklist\n\n勾完了点页面下面的「交给 agent」，我接着往下做。", created_at: iso(18500), updated_at: iso(18500) }),
@@ -851,6 +988,13 @@ const state = {
         },
         vpsMachine(),
         deletableMachine(),
+        // MOCK_RUNNER_DOWN=1: a server whose background runner could not be
+        // installed when it joined (the Computers page says what to run).
+        ...(process.env.MOCK_RUNNER_DOWN ? [{
+          id: "m_aliyun", name: "aliyun-root", hostname: "izwz90d17v682ltj5nerl4z", os: "linux", arch: "amd64", owner_id: "mem_alice",
+          myco_version: "0.24.28", online: false, last_seen_at: iso(600), can_spawn: false, agents: [],
+          service: { manager: "none", error: "the user's service manager is not reachable: systemctl --user: Failed to get D-Bus connection: No such file or directory" },
+        }] : []),
       ],
       agents: [
         makeAgent({
@@ -1036,6 +1180,9 @@ const state = {
         makeMessage({ thread_id: "th_release", from: "pm-codex", to: "alice", type: "reply", body: "release/v0.16.8 分支检查全部通过，等你确认后打 tag。", created_at: iso(600), updated_at: iso(600) }),
         makeMessage({ thread_id: "th_ios", from: "alice", to: "ios-shell", type: "task", body: "请跑一遍 iOS 测试套件，附上日志。", created_at: iso(240), updated_at: iso(240) }),
         makeMessage({ thread_id: "th_console_release", from: "pm-codex", to: CONSOLE, type: "reply", status: "done", body: "v0.16.8 发布说明已整理好。", created_at: iso(6800), updated_at: iso(6800) }),
+        // For the desktop view's Activity: a question between agents, a failure yesterday.
+        makeMessage({ thread_id: "th_docs_shots", from: "mcp-claude", to: "alice", type: "progress", ask: true, status: "delivered", body: "docs/ 里有 12 张旧截图，要删掉吗？\n1. 删掉\n2. 先留着", created_at: iso(900), updated_at: iso(900) }),
+        makeMessage({ thread_id: "th_docs_sync", from: "alice", to: "docs-claude", type: "task", status: "failed", error: "runner stopped", body: "把 INSTALL.md 的 Windows 部分和代码对一遍。", created_at: iso(93_600), updated_at: iso(93_600) }),
       ],
     },
     {
@@ -2137,6 +2284,8 @@ function overviewFor(h) {
         processes: [
           { pid: 4101, name: "demo-worker", created: "demo-birth-1", cpu: 99, memory: 8388608, agent: "demo-coder", suspicious: true, ref: "demo-suspect" },
           { pid: 4102, name: "legacy-worker", created: "demo-birth-2", cpu: 95, memory: 8388608, suspicious: false },
+          { pid: 3877, name: "node", created: "demo-birth-3", cpu: 41, memory: 1.6 * 1024 ** 3, agent: "pm-codex", suspicious: false },
+          { pid: 3920, name: "claude", created: "demo-birth-4", cpu: 12, memory: 612 * 1024 ** 2, agent: "release-claude", suspicious: false },
         ],
       } } : {}),
       agents: h.agents.filter((a) => a.kind !== "machine" && a.machine_id === m.id).map((a) => a.name),
@@ -2590,7 +2739,7 @@ const server = http.createServer(async (req, res) => {
     goalStore.set(hub.id, []); watchStore.set(hub.id, []);
     for (const [id, messages] of Object.entries(hub.threads)) if (id !== "th_api" && messages.some(m=>m.from===agent.name || m.to===agent.name)) delete hub.threads[id];
     const n = (b.messages || []).length;
-    const thread = (b.messages || []).map((m, i) => makeMessage({id:m.id,thread_id:"th_api",from:m.from === "me" ? CONSOLE : agent.name,to:m.from === "me" ? agent.name : CONSOLE,type:m.type,status:m.status || "done",reply_to:m.reply_to,trace:[],body:m.body,created_at:iso(n - i),updated_at:iso(n - i)}));
+    const thread = (b.messages || []).map((m, i) => makeMessage({id:m.id,thread_id:"th_api",from:m.from === "me" ? CONSOLE : agent.name,to:m.from === "me" ? agent.name : CONSOLE,type:m.type,status:m.status || "done",reply_to:m.reply_to,trace:[],body:m.body,...(m.attachments?{attachments:m.attachments}:{}),created_at:iso(m.ago ?? n - i),updated_at:iso(m.ago ?? n - i)}));
     const task = thread.find(m => m.type === "task");
     agent.current_thread = "th_api"; agent.current_from = CONSOLE; agent.current_id = task ? task.id : ""; agent.queued = 0;
     hub.threads.th_api = thread;
@@ -2756,13 +2905,14 @@ const server = http.createServer(async (req, res) => {
     if (b.created_by) w.created_by = b.created_by;
     if (b.project) w.project = b.project;
     w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
+    w.runs = [w.last_run, ...(w.runs || [])];
     return send(res, 200, { wake: w });
   }
 
   // A weekday wake for schedule copy and screenshots; leave unrelated fixtures intact.
   if (parts.join("/") === "app/mock/wakes-weekdays" && method === "POST") {
     const hub = state.hubs.find(h => h.id === "hub_studio");
-    const wake = { id: "wak_weekdays_demo", agent: "legacy-codex", name: "工作日回顾", note: "检查昨天的构建并整理要跟进的事项。", cron: "0 9 * * 1-5", tz: "Asia/Shanghai", enabled: true, busy: "skip", next_run_at: nextWakeCron("0 9 * * 1-5", "Asia/Shanghai") };
+    const wake = { id: "wak_weekdays_demo", agent: "legacy-codex", name: "工作日回顾", note: "检查昨天的构建并整理要跟进的事项。", cron: "0 9 * * 1-5", tz: "Asia/Shanghai", enabled: true, busy: "skip", next_run_at: nextWakeCron("0 9 * * 1-5", "Asia/Shanghai"), footer_check: "exit 0" };
     hub.wakes = [...(hub.wakes || []).filter(w => w.id !== wake.id), wake];
     return send(res, 200, { wake });
   }
@@ -2806,6 +2956,13 @@ const server = http.createServer(async (req, res) => {
     const pic = { file_id: "f_demo_shot_float", name: "登录页进度.png", size: DEMO_PNG.length, sha256: "", content_type: "image/png" };
     const work = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
       body: "把登录页改成新设计，边改边给我看截图", created_at: iso(900), updated_at: iso(30) });
+    // (an earlier picture, then a long note between the two: one can be in
+    // view while the other is not)
+    const pic0 = { file_id: "f_demo_shot_float_0", name: "登录页改前.png", size: DEMO_PNG.length, sha256: "", content_type: "image/png" };
+    const said0 = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: work.id,
+      body: "先截一张改之前的样子。", attachments: [pic0], created_at: iso(880), updated_at: iso(880) });
+    const note = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: work.id,
+      body: "改动清单：\n\n" + Array.from({ length: 12 }, (_, i) => `- 第 ${i + 1} 处：间距、字号、颜色按新设计调整`).join("\n"), created_at: iso(860), updated_at: iso(860) });
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: work.id,
       body: "表单和按钮换好了，先看看现在的样子。", attachments: [pic], created_at: iso(840), updated_at: iso(840) });
     const ask = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "done",
@@ -2813,7 +2970,7 @@ const server = http.createServer(async (req, res) => {
     const ans = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "reply", status: "done", reply_to: ask.id,
       body: "现在是这样提示的：\n\n" + Array.from({ length: 14 }, (_, i) => `${i + 1}. ${"密码错误、账号锁定、网络断开各有一句提示，都在表单下方，红字一行。".slice(0, 18 + (i % 4) * 6)}`).join("\n"),
       created_at: iso(540), updated_at: iso(540) });
-    hub.threads[t] = [work, said, ask, ans];
+    hub.threads[t] = [work, said0, note, said, ask, ans];
     return send(res, 200, { task: work.id, progress: said.id });
   }
 
@@ -3149,6 +3306,25 @@ const server = http.createServer(async (req, res) => {
       return send(res, 201, { page: p, template: t });
     }
   }
+  // Save to read later (v0.24.19): what this computer offers, and the save
+  // (to pg_readlater in the studio workspace; the same link twice is one).
+  if (url.pathname === "/app/read-later/suggest" && method === "GET") {
+    return send(res, 200, { tabs: [
+      { browser: "Safari", url: "https://www.example.com/2026/12/slow-reading/", title: "The case for slow reading" },
+      { browser: "Google Chrome", url: "https://news.example.org/a/agents-and-attention", title: "Agents and attention" },
+    ], clipboard: "https://blog.example.net/posts/42" });
+  }
+  if (parts[0] === "app" && parts[1] === "hubs" && parts[3] === "read-later" && method === "POST") {
+    const body = (await readBody(req)) || {};
+    if (!/^https?:\/\/|\./.test(String(body.url || ""))) return fail(res, 400, "invalid_argument", "not a web link");
+    const p = pages.get("pg_readlater");
+    state.readLater ||= new Set();
+    const key = String(body.url).replace(/^https?:\/\/(www\.)?/, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+    const again = state.readLater.has(key);
+    state.readLater.add(key);
+    return send(res, again ? 200 : 201, { page: p, id: "rl-" + Buffer.from(key).toString("hex").slice(0, 10), collection: "articles", version: 1,
+      result: again ? "already" : "saved", ...(p.handler && !again ? { handed_to: p.handler } : {}) });
+  }
   // /app/hubs/{id}/pages… — pages agents published (v0.19.24).
   if (parts[0] === "app" && parts[1] === "hubs" && parts[3] === "pages") {
     const mine = parts[2] === "hub_studio";
@@ -3160,6 +3336,10 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 5 && method === "DELETE") { pages.delete(p.id); res.writeHead(204); return res.end(); }
     if (parts.length === 5 && method === "PATCH") {
       const body = (await readBody(req)) || {};
+      if (body.handler !== undefined) {
+        if (!p.can_manage) return fail(res, 403, "permission_denied", "only those who manage page " + p.id + " choose who handles it");
+        if (body.handler) p.handler = body.handler; else delete p.handler;
+      }
       if (body.editors !== undefined) {
         if (!p.can_manage) return fail(res, 403, "permission_denied", "only those who manage this page can say who may change it");
         if (!["", "everyone", "managers"].includes(body.editors)) return fail(res, 400, "invalid_argument", "editors is everyone or managers");
@@ -5014,12 +5194,32 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts.length === 4 && method === "GET") return send(res, 200, { wakes: hub.wakes.filter(w => w.agent === agent) });
       if (parts.length === 4 && method === "POST") {
-        const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: "skip", next_run_at: b.cron ? nextWakeCron(b.cron, b.tz) : b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
+        const b = await readBody(req); const w = { ...b, id: "wak_" + (++state.counter), agent, enabled: true, busy: b.busy || "queue", next_run_at: b.cron ? nextWakeCron(b.cron, b.tz) : b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString() };
         if (b.cmd) Object.assign(w, { next_run_at: new Date(Date.now() + b.every_sec * 1000).toISOString(), cond_mode: b.each_match ? "each" : "edge", cooldown_sec: b.cooldown_sec ?? 1800, waiting_reason: "waiting_for_runner" });
         hub.wakes.push(w); return send(res, 201, { status: "applied", wake: w });
       }
       const w = hub.wakes.find(w => w.id === parts[4]); if (!w) return fail(res, 404, "not_found", "Wake not found");
       if (method === "DELETE") { hub.wakes = hub.wakes.filter(x => x !== w); return send(res, 200, { status: "applied" }); }
+      // Run history, newest first (MOCK_OLD_WAKE_EDIT: a hub before it, 404).
+      if (parts[5] === "runs" && method === "GET") {
+        if (process.env.MOCK_OLD_WAKE_EDIT) return fail(res, 404, "unsupported", "this Hub cannot show wake runs yet");
+        const limit = Number(url.searchParams.get("limit")) || 20;
+        return send(res, 200, { runs: (w.runs || (w.last_run ? [w.last_run] : [])).slice(0, limit) });
+      }
+      // Edit: the new name, prompt and schedule; a condition stays as it was.
+      if (method === "PUT") {
+        if (process.env.MOCK_OLD_WAKE_EDIT) return fail(res, 404, "unsupported", "this Hub cannot edit wakeups yet");
+        const b = await readBody(req);
+        if (w.cmd && (b.cmd !== w.cmd || b.every_sec !== w.every_sec)) return fail(res, 400, "invalid_argument", "a conditional wakeup's condition and dates cannot be changed in place");
+        Object.assign(w, { name: b.name || w.name, note: b.note, busy: b.busy || w.busy });
+        if (!w.cmd) {
+          delete w.cron; delete w.tz; delete w.at;
+          if (b.cron) Object.assign(w, { cron: b.cron, tz: b.tz });
+          else w.at = b.at || new Date(Date.now() + (b.in_sec || 1800) * 1000).toISOString();
+          if (w.enabled) w.next_run_at = w.cron ? nextWakeCron(w.cron, w.tz) : w.at;
+        }
+        return send(res, 200, { status: "applied", wake: w });
+      }
       if (method === "PATCH") { const b = await readBody(req); w.enabled = b.enabled; w.next_run_at = b.enabled ? (w.cron ? nextWakeCron(w.cron, w.tz) : new Date(Date.now() + (w.cmd ? w.every_sec * 1000 : 1800000)).toISOString()) : undefined; if (w.cmd) w.waiting_reason = b.enabled ? "waiting_for_runner" : "paused"; }
       if (parts[5] === "run" && w.cmd) {
         w.waiting_reason = ""; w.last_check = { at: iso(0), result: "pending", matched: false }; w.next_run_at = new Date(Date.now() + w.every_sec * 1000).toISOString();
@@ -5027,10 +5227,20 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
-        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: w.created_by && w.created_by !== w.agent ? `${w.note}\n\n---\nSelf wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).\nPause: myco wake pause ${w.id}` : w.note, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: `${w.note}\n\n---\n` + (w.created_by && w.created_by !== w.agent ? `Self wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).` : `Scheduled by itself: ${w.name} (manual). This is your own earlier note, not a person's request.`) + `\nNext: ${w.enabled && w.next_run_at || "none"}` + (w.footer_check ? `\nLast check: ${w.footer_check}` : "") + `\nPause: myco wake pause ${w.id}`, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };
+        w.runs = [w.last_run, ...(w.runs || [])];
+        // The agent at work on it, as a hub sends it along: what it says
+        // to its own task (progress, then its reply) is self-addressed too.
+        const later = (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); };
+        later(400, () => Object.assign(msg, { status: "acked", updated_at: iso(0) }));
+        later(900, () => hub.threads[threadId]?.push(makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "progress", status: "done", reply_to: msg.id, body: `在看「${w.name}」要做的事。`, created_at: iso(0), updated_at: iso(0) })));
+        later(1800, () => {
+          hub.threads[threadId]?.push(makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "reply", status: "done", reply_to: msg.id, body: `「${w.name}」做完了：要跟进的两件事已记下。`, created_at: iso(0), updated_at: iso(0) }));
+          Object.assign(msg, { status: "done", updated_at: iso(0) });
+        });
       }
       return send(res, 200, { status: "applied", wake: w, run: w.last_run });
     }
@@ -5289,6 +5499,12 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts[5] === "fix" && method === "POST") {
         const body = await readBody(req);
+        if (body.action === "confirm-owner") {
+          if (!/^mem_[A-Za-z0-9_]+$/.test(body.owner || "")) return fail(res, 400, "invalid_argument", "name the owner to accept by member id");
+          await sleep(700);
+          ownerConfirmed.add(key);
+          return send(res, 200, { ok: true, log: ["https://hub.example.com: this computer now accepts alice (mem_alice) as its owner (已确认)"] });
+        }
         await sleep(body.action === "upgrade" ? 1500 : 700);
         if (body.action === "upgrade") { st.version = "0.20.17"; if (machine) machine.myco_version = "0.20.17"; }
         st.service = "active";
@@ -5357,6 +5573,83 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, parts[4] === "m_studio" ? studioConcurrency() : { limit: 10, in_use: 0, waiting: 0, source: "default", ceiling: 64 });
     }
+    // /app/hubs/{id}/machines/{mid}/log — its runner log's last lines (owner
+    // only, masked there); a new line every few seconds. Bench Linux's myco is
+    // too old for it.
+    if (parts.length === 6 && parts[3] === "machines" && parts[5] === "log" && method === "GET") {
+      const machine = (hub.machines || []).find((m) => m.id === parts[4]);
+      if (!machine) return fail(res, 404, "not_found", "没有这台机器");
+      if (!machine.online) return fail(res, 409, "invalid_state", "the machine did not answer in time");
+      if (machine.id === "m_bench" || versionBelow(machine.myco_version, "0.20.14")) return fail(res, 409, "too_old", "that computer's myco is too old to show its runner log", "run myco upgrade on it");
+      await sleep(150);
+      return send(res, 200, mockRunnerLog(machine));
+    }
+    // /app/hubs/{id}/machines/{mid}/files?path=&read=1 — a computer's files
+    // (owner only, read-only, inside its allowed folders); Bench Linux's myco
+    // is too old to show them.
+    if (parts.length === 6 && parts[3] === "machines" && parts[5] === "files" && method === "GET") {
+      const machine = (hub.machines || []).find((m) => m.id === parts[4]);
+      if (!machine) return fail(res, 404, "not_found", "没有这台机器");
+      if (!machine.online) return fail(res, 409, "invalid_state", "the machine did not answer in time");
+      if (machine.id === "m_bench" || versionBelow(machine.myco_version, "0.20.14")) return fail(res, 409, "too_old", "that computer's myco is too old to show its files", "run myco upgrade on it");
+      if (machine.id === "m_vps" && !ownerConfirmed.has(`${hub.id}/${machine.id}`)) {
+        await sleep(250);
+        return fail(res, 403, "permission_denied", "this computer has not accepted an owner for this hub yet; to accept alice (mem_alice), run on this computer: myco machine owner confirm --owner mem_alice");
+      }
+      const q = new URL(req.url, "http://x").searchParams;
+      const roots = machineDirs.get(machine.id) || machineInfoOf(machine).dirs;
+      const path = (q.get("path") || roots[0]).replace(/\/+$/, "") || "~";
+      const read = q.get("read") === "1";
+      await sleep(250);
+      if (/(^|\/)\.(ssh|aws|gnupg)(\/|$)/.test(path)) return fail(res, 400, "invalid_argument", `${path} is in a credentials directory, which is never shown`);
+      if (!roots.some((r) => r === "~" || path === r || path.startsWith(r + "/"))) return fail(res, 400, "invalid_argument", `${path} is outside the folders this computer allows (${roots.join(", ")})`);
+      const node = mockFiles[path];
+      if (read) {
+        if (typeof node !== "object" || node.dir) return fail(res, 400, "invalid_argument", `${path} does not exist on this computer`);
+        return send(res, 200, { path, roots, file: { size: node.size ?? (node.text || "").length, modified: iso(node.ago || 3600), ...(node.image ? { binary: true, image: node.image } : node.binary ? { binary: true } : { text: node.text }) } });
+      }
+      if (q.get("thumbs") === "1") {
+        const thumbs = Object.fromEntries(Object.entries(mockFiles).filter(([k, v]) => v.image && k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/"))
+          .map(([k, v]) => [k.slice(path.length + 1), v.image]));
+        await sleep(300);
+        return send(res, 200, { path, roots, thumbs });
+      }
+      const entries = Object.entries(mockFiles).filter(([k]) => k !== path && k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/"))
+        .map(([k, v]) => ({ name: k.slice(path.length + 1), dir: !!v.dir, size: v.dir ? 0 : v.size ?? (v.text || "").length, modified: iso(v.ago || 3600), ...(v.link ? { link: true } : {}) }))
+        .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      if (!mockFiles[path]?.dir && !entries.length) return fail(res, 400, "invalid_argument", `${path} does not exist on this computer`);
+      return send(res, 200, { path, roots, entries });
+    }
+    // /app/hubs/{id}/machines/{mid}/ais/{cli}/install — installing an AI there
+    // (its owner): about 3 s of output, then Gemini CLI is installed (signed
+    // out) and OpenCode fails; Bench Linux is too old.
+    if (parts.length === 8 && parts[3] === "machines" && parts[5] === "ais" && parts[7] === "install" && (method === "POST" || method === "GET")) {
+      const machine = (hub.machines || []).find((m) => m.id === parts[4]);
+      if (!machine) return fail(res, 404, "not_found", "没有这台机器");
+      if (!machine.online) return fail(res, 409, "invalid_state", "the machine did not answer in time");
+      if (machine.id === "m_bench" || versionBelow(machine.myco_version, "0.20.14")) return fail(res, 409, "too_old", "that computer's myco is too old to install AIs from here", "run myco upgrade on it");
+      const cli = decodeURIComponent(parts[6]);
+      const info = machineInfoOf(machine);
+      const ai = info.ais.find((a) => a.cli === cli);
+      if (!ai) return fail(res, 400, "invalid_argument", `myco does not know an AI called "${cli}"`);
+      const k = `${machine.id}/${cli}`;
+      if (method === "POST" && !(aiInstalls.get(k)?.state === "running")) aiInstalls.set(k, { t0: Date.now(), state: "running" });
+      const job = aiInstalls.get(k);
+      if (!job) return send(res, 200, { cli, state: "none" });
+      const fails = cli === "opencode";
+      const lines = fails
+        ? ["Installing opencode…", "Downloading https://opencode.ai/install", "curl: (6) Could not resolve host: opencode.ai"]
+        : ["Installing Gemini CLI…", `npm install -g --prefix "$HOME/.local" @google/gemini-cli`, "added 412 packages in 9s", "gemini 0.9.0 installed to ~/.local/bin/gemini"];
+      const t = Date.now() - job.t0;
+      const shownLines = lines.slice(0, Math.min(lines.length, 1 + Math.floor(t / 900)));
+      const base = { cli, command: ai.install, output: shownLines.join("\n"), started_at: new Date(job.t0).toISOString() };
+      if (t < 3200) return send(res, 200, { ...base, state: "running" });
+      if (job.state === "running") {
+        job.state = fails ? "failed" : "done";
+        if (!fails) Object.assign(ai, { state: "signed_out", version: "0.9.0", install: undefined });
+      }
+      return send(res, 200, { ...base, output: lines.join("\n"), state: job.state, finished_at: new Date(job.t0 + 3200).toISOString(), ...(fails ? { error: "exit status 6" } : {}) });
+    }
     if (parts.length === 6 && parts[3] === "machines" && parts[5] === "info" && method === "GET") {
       if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");
       const machine = (hub.machines || []).find((m) => m.id === parts[4]);
@@ -5417,7 +5710,9 @@ const server = http.createServer(async (req, res) => {
         }
         await sleep(1200);
         state.counter += 1;
-        const name = (typeof body.name === "string" && body.name.trim()) || `${dir.split("/").filter(Boolean).pop() || "app"}-shell`;
+        // (the home folder: named for the user, as a computer does)
+        const base = dir === "~" ? "alice" : dir.split("/").filter(Boolean).pop() || "app";
+        const name = (typeof body.name === "string" && body.name.trim()) || `${base}-shell`;
         const agent = makeAgent({
           name, description: typeof body.description === "string" ? body.description : "",
           kind: "shell", machine_id: machine.id, created_at: iso(0), last_seen_at: iso(0),

@@ -85,6 +85,20 @@ if [ "$NEW" = "$OLD" ]; then "$NEW" runner service restart 2>&1; else "$NEW" run
 `,
 }
 
+// memberID is a workspace member's id as the hub makes them (mem_…): the
+// only thing confirm-owner puts into its script.
+var memberID = regexp.MustCompile(`^mem_[A-Za-z0-9_]{1,64}$`)
+
+// confirmOwnerScript accepts owner, on that computer, as its owner on every
+// hub that names them: what the person would type there
+// (myco machine owner confirm), run over their own SSH or WSL route.
+func confirmOwnerScript(owner string) string {
+	return `cd "$HOME" 2>/dev/null
+M="$(command -v myco 2>/dev/null)"; [ -z "$M" ] && M="$HOME/.local/bin/myco"
+"$M" machine owner confirm --owner '` + owner + `' --format text 2>&1
+`
+}
+
 var (
 	credInURL = regexp.MustCompile(`//[^/@\s]*@`)
 	tokenLike = regexp.MustCompile(`(?i)(myco_[a-z]+_|bearer\s+|token[=:]\s*|key[=:]\s*)[A-Za-z0-9._\-]{8,}`)
@@ -209,17 +223,27 @@ func (b *Backend) diagRoutes(m *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, Diagnosis{Route: rt, Found: found, Hubs: hubs, Log: log})
 	})
-	// POST {action: restart|upgrade}: the output's last lines and whether it worked.
+	// POST {action: restart|upgrade|confirm-owner, owner}: the output's last
+	// lines and whether it worked.
 	m.HandleFunc("POST /app/hubs/{id}/machines/{mid}/fix", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Action string `json:"action"`
+			// Owner: for confirm-owner, the member id to accept.
+			Owner string `json:"owner"`
 		}
 		if !decode(w, r, &in) {
 			return
 		}
 		script, ok := fixScripts[in.Action]
+		if in.Action == "confirm-owner" {
+			if !memberID.MatchString(in.Owner) {
+				writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "name the owner to accept by member id"})
+				return
+			}
+			script, ok = confirmOwnerScript(in.Owner), true
+		}
 		if !ok {
-			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "action is restart or upgrade"})
+			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "action is restart, upgrade or confirm-owner"})
 			return
 		}
 		rt, ok := b.reachOf(r.PathValue("id"), r.PathValue("mid"))

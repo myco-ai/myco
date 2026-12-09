@@ -382,3 +382,115 @@ func TestARunnerTakesOnlyItsOwnersSealedProvider(t *testing.T) {
 		t.Fatal("its owner's provider was not written")
 	}
 }
+
+// A provider is its owner's key: when the agent is given to someone else,
+// its runner removes it before the next run, and the hub forgets which
+// provider it was. The new owner sends their own.
+func TestAnAgentGivenToAnotherOwnerLosesThePreviousOwnersProvider(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	ctx := context.Background()
+	hub, err := hubserver.Build(hubserver.Options{DBPath: filepath.Join(home, "hub.db"), AdminToken: "admin-test-token", Policy: app.DefaultMessagePolicy(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(hub.Handler)
+	defer func() { srv.Close(); hub.Close() }()
+	mk := func(token string) *client.Client { c, _ := client.New(srv.URL, token); return c }
+	admin := mk("admin-test-token")
+	if _, err := admin.SetHubSettings(ctx, api.HubSettings{E2E: true}); err != nil {
+		t.Fatal(err)
+	}
+	device := func(name string) *client.Client {
+		inv, _ := admin.InviteMember(ctx, api.InviteRequest{Name: name})
+		pair, err := mk("").Pair(ctx, strings.Split(inv.Link, "/c/")[1], name+"-device")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := mk(pair.Token)
+		id, _ := e2e.NewIdentity()
+		c.Sealer = &client.Sealer{Me: "@console:" + name, ID: id, Device: true}
+		if err := c.RegisterKeys(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	alice, _ := device("alice"), device("eve")
+	reg, _ := admin.Register(ctx, api.RegisterRequest{Name: "target", Binding: api.Binding{Harness: "claude", SessionID: "target-session"}}, false)
+	if _, err := admin.SetAgentOwner(ctx, "target", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	agent := mk(reg.Token)
+	id, _ := e2e.NewIdentity()
+	agent.Sealer = &client.Sealer{Me: "target", ID: id}
+	if err := agent.RegisterKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.ReportRuntime(ctx, api.Runtime{CLI: "claude", Features: []string{"remote_provider"}}); err != nil {
+		t.Fatal(err)
+	}
+	path := config.ProfilePath(filepath.Join(home, "config.yaml"), "target")
+	// Like a session started on a computer: it reads the machine node's
+	// env file, which the computer's other sessions share.
+	shared := filepath.Join(home, "env", "machine.env")
+	_ = os.MkdirAll(filepath.Dir(shared), 0o700)
+	if err := os.WriteFile(shared, []byte("HTTPS_PROXY=http://proxy.test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(path, &config.Config{Hub: srv.URL, Agent: "target", Token: reg.Token, Harness: "claude", Runner: config.Runner{EnvFile: shared}}); err != nil {
+		t.Fatal(err)
+	}
+	apply := remoteProviderApplier(path, agent)
+	const key = "alices-provider-key"
+	raw, _ := json.Marshal(provider.Manual{BaseURL: "https://alice.test", APIKey: key})
+	good, err := alice.SealProvider(ctx, "target", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := "custom"
+	if _, err := alice.PatchRunSettings(ctx, "target", api.RunSettingsPatch{Provider: &custom, ProviderEncrypted: good}); err != nil {
+		t.Fatal(err)
+	}
+	me, _ := agent.Me(ctx)
+	if err := apply(ctx, *me.RunSettings); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := config.Load(path)
+	if b, _ := os.ReadFile(shared); strings.Contains(string(b), key) {
+		t.Fatal("the agent's provider was written to the env file other sessions share")
+	}
+	vals, _ := config.ReadEnvFile(cfg.Runner.EnvFile)
+	if !strings.Contains(strings.Join(vals, "\n"), key) || !strings.Contains(strings.Join(vals, "\n"), "HTTPS_PROXY") {
+		t.Fatalf("alice's provider not written to the agent's own env file: %v", cfg.Runner.EnvFile)
+	}
+	if cfg.Runner.ProviderOwner == "" || cfg.Runner.ProviderOwner != me.OwnerID {
+		t.Fatalf("provider owner = %q, want %q", cfg.Runner.ProviderOwner, me.OwnerID)
+	}
+
+	if _, err := admin.SetAgentOwner(ctx, "target", "eve"); err != nil {
+		t.Fatal(err)
+	}
+	me, _ = agent.Me(ctx)
+	if rs := me.RunSettings; rs != nil && rs.Provider != nil && *rs.Provider == "custom" {
+		t.Fatalf("the hub still names alice's provider for eve's agent: %+v", rs)
+	}
+	rs := api.RunSettings{}
+	if me.RunSettings != nil {
+		rs = *me.RunSettings
+	}
+	if err := apply(ctx, rs); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = config.Load(path)
+	vals, _ = config.ReadEnvFile(cfg.Runner.EnvFile)
+	if strings.Contains(strings.Join(vals, "\n"), key) || strings.Contains(strings.Join(vals, "\n"), "alice.test") {
+		t.Fatal("eve's agent still runs with alice's provider key")
+	}
+	if !strings.Contains(strings.Join(vals, "\n"), "HTTPS_PROXY") {
+		t.Fatal("removing the provider removed the computer's own settings")
+	}
+	if cfg.Runner.ProviderApplied != "" || cfg.Runner.ProviderOwner != "" {
+		t.Fatalf("provider still recorded: %+v", cfg.Runner)
+	}
+}

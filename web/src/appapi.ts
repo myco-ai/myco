@@ -1,10 +1,10 @@
 import { conversationRequest } from "@/lib/conversation-timing";
 import { READ_TIMEOUT_MS } from "./lib/read-timeout";
-import type { Wake, WakeInput, WakeResult } from "@/api";
+import type { DeferredWake, SkippedAutomation, Wake, WakeInput, WakeResult, WakeRuns } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
-import type { PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
+import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
 import { latencySend } from "@/lib/latency";
 
@@ -271,6 +271,81 @@ export interface MachineInfo {
   sessions: MachineSession[];
   /** its home directory (what "~" stands for there) */
   home?: string;
+  /** which Linux it is, and whether under WSL (newer machines, Linux only) */
+  system?: MachineSystem;
+}
+/** What a Linux computer says of its distribution (os-release). */
+export interface MachineSystem {
+  id?: string;
+  id_like?: string;
+  name?: string;
+  version?: string;
+  wsl?: boolean;
+}
+/** The end of a computer's background runner log (owner only, secrets
+ *  masked there): its 控制台. */
+export interface MachineLog {
+  /** where it is there, "~" for its home */
+  path: string;
+  /** its last lines, oldest first (at most 400) */
+  lines: string[];
+  /** the whole file's size in bytes */
+  size: number;
+  /** it has more before these lines */
+  truncated?: boolean;
+  /** when it was read there */
+  at: string;
+}
+/** What a computer shows of its files (owner only, read-only): a folder's
+ *  entries or a file's text, inside the folders sessions may start in. */
+export interface MachineFiles {
+  /** as resolved there, "~" for its home */
+  path: string;
+  /** the folders it shows, as written there */
+  roots: string[];
+  entries?: MachineFileEntry[];
+  /** more than 500 entries: the rest left out */
+  more?: boolean;
+  file?: MachineFileContent;
+  /** with thumbs: its pictures' thumbnails, by name */
+  thumbs?: Record<string, MachineImage>;
+}
+export interface MachineFileEntry {
+  name: string;
+  dir?: boolean;
+  link?: boolean;
+  size: number;
+  modified: string;
+}
+export interface MachineFileContent {
+  size: number;
+  modified: string;
+  /** up to 100 KB of it */
+  text?: string;
+  truncated?: boolean;
+  /** not text: no contents */
+  binary?: boolean;
+  /** a picture's preview (newer computers), scaled down to travel */
+  image?: MachineImage;
+}
+/** Installing an AI on a computer: running, done, failed, or none (never
+ *  started); output is the last lines it printed. */
+export interface MachineAIInstall {
+  cli: string;
+  state: "running" | "done" | "failed" | "none";
+  command?: string;
+  output?: string;
+  error?: string;
+  started_at?: string;
+  finished_at?: string;
+}
+/** A picture as a computer sends it: base64 data; width and height are
+ *  the original's. */
+export interface MachineImage {
+  type: string;
+  data: string;
+  width?: number;
+  height?: number;
 }
 export interface MachineAI {
   cli: string;
@@ -886,7 +961,7 @@ export const appApi = {
    *  (unix ms), only what changed after it, oldest change first, when the
    *  answer's since says so (hubs from v0.18.35). */
   exchanges: (hubId: string, a: string, b: string, before?: number, since?: number) =>
-    request<{ messages: Message[]; more: boolean; since?: number }>("GET", `app/hubs/${enc(hubId)}/exchanges?a=${enc(a)}&b=${enc(b)}${before ? `&before=${before}` : ""}${since ? `&updated_since=${since}` : ""}`),
+    request<{ messages: Message[]; more: boolean; since?: number; deferred_wakes?: DeferredWake[]; skipped_automations?: SkippedAutomation[] }>("GET", `app/hubs/${enc(hubId)}/exchanges?a=${enc(a)}&b=${enc(b)}${before ? `&before=${before}` : ""}${since ? `&updated_since=${since}` : ""}`),
   /** Removes (or, with dry_run, lists) nodes offline for offline_days or more that you may manage. */
   cleanup: (hubId: string, offlineDays: number, dryRun: boolean) =>
     request<{ agents: Agent[]; removed: boolean; dry_run?: boolean }>("POST", `app/hubs/${enc(hubId)}/agents/cleanup`, { offline_days: offlineDays, dry_run: dryRun }),
@@ -942,7 +1017,10 @@ export const appApi = {
     request<{ path: string }>("POST", `app/hubs/${enc(hubId)}/files/${enc(fileId)}/save`),
   /** The steps of a task's run after seq (what the agent says, thinks and does). */
   trace: (hubId: string, messageId: string, after = 0) =>
-    request<Trace>("GET", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/trace${after ? `?after=${after}` : ""}`),
+    request<Trace>("GET", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/trace${after ? `?after=${after}` : ""}`)
+      // (Claude Code's own stand-in for a turn ended with nothing to say,
+      // recorded by older runners and consoles: not something it said)
+      .then((t) => ({ ...t, events: (t.events || []).filter((e) => !(e.data?.kind === "text" && e.data.text?.trim() === "No response requested.")) })),
   /** Stops a running task the console sent (hubs from v0.18.32). */
   stop: (hubId: string, messageId: string) =>
     request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/stop`),
@@ -1096,6 +1174,22 @@ export const appApi = {
     request<SpawnResult>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/spawn`, input),
   machineInfo: (hubId: string, machineId: string) =>
     request<MachineInfo>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/info`),
+  /** A folder of a computer (path "": its first allowed folder), or a
+   *  file's text with read; only its owner may look. */
+  /** its runner log's last lines (too_old / hub_too_old: upgrade) */
+  machineLog: (hubId: string, machineId: string) =>
+    request<MachineLog>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/log`),
+  machineFiles: (hubId: string, machineId: string, path: string, read = false) =>
+    request<MachineFiles>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/files?path=${enc(path)}${read ? "&read=1" : ""}`, undefined, undefined, 50_000),
+  /** Installs an AI on a computer (its owner), with the computer's own
+   *  command for it; answers at once with its progress. */
+  installMachineAI: (hubId: string, machineId: string, cli: string) =>
+    request<MachineAIInstall>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/ais/${enc(cli)}/install`, {}),
+  machineAIInstall: (hubId: string, machineId: string, cli: string) =>
+    request<MachineAIInstall>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/ais/${enc(cli)}/install`),
+  /** Thumbnails of the pictures in a computer's folder (newer computers). */
+  machineThumbs: (hubId: string, machineId: string, path: string) =>
+    request<MachineFiles>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/files?path=${enc(path)}&thumbs=1`, undefined, undefined, 50_000),
   renameMachine: (hubId: string, machineId: string, name: string) =>
     request<Machine>("PATCH", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}`, { name }),
   /** Removes a machine and every node on it. dryRun lists them first. */
@@ -1122,8 +1216,9 @@ export const appApi = {
   /** Looks at a computer over SSH or WSL: its myco, runner, linger, proxies, hubs, log. */
   diagnoseMachine: (hubId: string, machineId: string) =>
     request<Diagnosis>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/diagnose`),
-  fixMachine: (hubId: string, machineId: string, action: "restart" | "upgrade") =>
-    request<{ ok: boolean; log: string[] }>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/fix`, { action }),
+  /** confirm-owner: accept `owner` (a member id) as the computer's owner there, as `myco machine owner confirm` would. */
+  fixMachine: (hubId: string, machineId: string, action: "restart" | "upgrade" | "confirm-owner", owner?: string) =>
+    request<{ ok: boolean; log: string[] }>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/fix`, owner ? { action, owner } : { action }),
   /** Creates a one-off enrollment link for adding another machine to this hub. */
   createJoinLink: (hubId: string, input: JoinLinkInput = {}) =>
     request<JoinLink>("POST", `app/hubs/${enc(hubId)}/links`, input),
@@ -1302,6 +1397,9 @@ export const appApi = {
   wakes: (hubId: string, agent: string) => request<{ wakes: Wake[] }>("GET", `app/hubs/${enc(hubId)}/wakes?agent=${enc(agent)}`),
   addWake: (hubId: string, agent: string, input: WakeInput) => request<WakeResult>("POST", `app/hubs/${enc(hubId)}/wakes?agent=${enc(agent)}`, input),
   wakeAction: (hubId: string, id: string, action: "pause" | "resume" | "remove" | "run") => request<WakeResult>(action === "remove" ? "DELETE" : action === "run" ? "POST" : "PATCH", `app/hubs/${enc(hubId)}/wakes/${enc(id)}${action === "run" ? "/run" : ""}`, action === "pause" || action === "resume" ? { enabled: action === "resume" } : undefined),
+  /** Change a wake's name, prompt, busy rule and schedule (a person; hubs after v0.24.19). */
+  editWake: (hubId: string, id: string, input: WakeInput) => request<WakeResult>("PUT", `app/hubs/${enc(hubId)}/wakes/${enc(id)}`, input),
+  wakeRuns: (hubId: string, id: string, limit = 50) => request<WakeRuns>("GET", `app/hubs/${enc(hubId)}/wakes/${enc(id)}/runs?limit=${limit}`),
   wakePolicy: (hubId: string, agent: string) => request<{ policy: "allow" | "ask" | "off" }>("GET", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`),
   setWakePolicy: (hubId: string, agent: string, policy: "allow" | "ask" | "off") => request<{ policy: "allow" | "ask" | "off" }>("PATCH", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`, { policy }),
   // Goals (myco goal; older hubs answer 404): a goal set on a chat, the
@@ -1350,6 +1448,12 @@ export const appApi = {
   deletePage: (hubId: string, id: string) => request<void>("DELETE", `app/hubs/${enc(hubId)}/pages/${enc(id)}`),
   /** who may change a page's records: everyone who sees it, or those who manage it (hubs from v0.22.2) */
   setPageEditors: (hubId: string, id: string, editors: "everyone" | "managers") => request<Page>("PATCH", `app/hubs/${enc(hubId)}/pages/${enc(id)}`, { editors }),
+  /** the agent that handles a page's work ("" for none; hubs from v0.24.19) */
+  setPageHandler: (hubId: string, id: string, handler: string) => request<Page>("PATCH", `app/hubs/${enc(hubId)}/pages/${enc(id)}`, { handler }),
+  /** save a link to the person's read-later page, made if they have none (hubs from v0.24.19) */
+  /** links this computer offers to save for later: each browser's front tab (macOS) and one on the clipboard */
+  readLaterSuggest: () => request<{ tabs: { browser: string; url: string; title?: string }[]; clipboard?: string }>("GET", "app/read-later/suggest"),
+  saveReadLater: (hubId: string, input: ReadLaterSave) => request<ReadLaterSaved>("POST", `app/hubs/${enc(hubId)}/read-later`, input),
   pageState: (hubId: string, id: string) => request<PageState>("GET", `app/hubs/${enc(hubId)}/pages/${enc(id)}/state`),
   // Pages rendered for agents (page.export): the next export the backend
   // wants this window to make (null: none came in time), and its file.

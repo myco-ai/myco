@@ -28,8 +28,35 @@ myco wake add --at 2030-01-02T09:00:00+08:00 --note "Revisit the release checkli
 myco wake list
 myco wake show wak_example
 myco wake pause wak_example --dry-run
+myco wake runs wak_example
+myco wake edit wak_example --cron "30 9 * * 1-5" --note "Summarize overnight CI and flaky tests"
 myco wake remove wak_example
 ```
+
+## In the chat
+
+A delivered wakeup shows in its owner's chat with the agent (and in the chat of
+the person who set it through a coordinator) as a card: which wakeup, why it
+ran, and the note. Below it goes what the agent did with it, as for any task:
+its steps and progress while it works, then its reply, which quotes the
+wakeup's name and note. Hubs before v0.24.22 send only the card.
+
+## Run history and editing
+
+Every run is recorded: when, why it ran (on schedule, by hand, or a matched
+condition), and whether it was delivered (with the task it sent), deferred (and
+why: busy, quota, policy off, daily limit) or failed. In the App, the last run
+in a wakeup's row, or **Run history** in its menu, opens the list; **Task** on a
+delivered run jumps to that task in the chat. `myco wake runs ID [--limit N]`
+prints the same. The Hub keeps the last 200 runs of each wakeup.
+
+**Edit** (the App's row menu, or `myco wake edit ID` with any of `--name`,
+`--note`, `--cron`, `--tz`, `--at`, `--in`, `--starts`, `--ends`, `--busy`)
+changes a wakeup in place: its id and run history stay, and a paused one stays
+paused. Only a person who manages the agent can edit; an agent removes the
+wakeup and adds a new one instead. A condition wakeup keeps its command,
+interval, match and dates: for a new condition add a new wakeup. Editing and
+run history need a Hub after v0.24.19; an older Hub says it must be upgraded.
 
 Use cron or an absolute time with a zone, or a relative delay. An optional
 `--project` makes the wake visible to that project's coordinators, who may pause
@@ -48,16 +75,33 @@ day across the agent's wakes. The daily counter survives restarts and deletion
 of wakes. Dispatch reserves a slot first, so a failed dispatch can conservatively
 consume a slot. When capped the owner receives one notice for the day.
 
-The default busy policy defers only while a task has recent activity. It uses
+What a wake does when it comes due while its agent is busy on a task is its
+busy policy (`--busy`, the App's **While it is busy** choice):
+
+- `queue` (the default from v0.24.20): delivered at once as a task in its
+  inbox, which it takes when it is free, as it would a person's message.
+  Nothing is skipped or put off.
+- `steer`: delivered into the task it is working on as a steer, the way a
+  person corrects a running task from the App (from the agent to itself, with
+  the wake's `automation` id); when it is not busy, a normal task.
+- `skip`: put off while it is busy (below).
+
+Upgrading to v0.24.20 moves every existing wake to `queue`, once. Wakes kept
+before then cannot tell a `skip` someone chose from the old default, so those
+flip too; set `--busy skip` again (or choose **Put off** when editing it in the
+App) for one that should wait. Editing a wake keeps its busy policy unless the
+edit names another.
+
+Busy means a task with recent activity. It uses
 `Message.LastActive` (recipient activity or its last state transition) and the
 same live/stale window as the App's unfinished-task indicator: 5 minutes for a
 runner, 30 minutes for an inbox session (10 minutes if overview configuration is
 unavailable). Held tasks and tasks waiting for an answer do not count. A queued
 task counts only if it was created within that window; changing an old queued
 task does not make it busy again. An old, unclosed acked task cannot block wakes
-forever. `--busy queue` bypasses this busy check explicitly.
+forever. A steer goes into the most recently active of these tasks.
 
-A one-off delayed by busy retries once per minute. Starting 30 minutes after its
+With `skip`, a one-off delayed by busy retries once per minute. Starting 30 minutes after its
 original scheduled time it queues normally even if the agent is still working;
 the original deadline survives retries and Hub restarts. This bypass applies
 only to busy: known exhausted quota, owner policy Off, and the daily cap still

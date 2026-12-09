@@ -1,7 +1,7 @@
 import { refreshLane } from "./refresh-lane";
 import { localPreferences, PREFERENCES_CHANGED, PREFERENCES_ERROR, preferencesProblem, flushPreferences } from "@/lib/localPreferences";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { MessageSquare, AlertCircle, ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, MoreHorizontal, Pin, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
+import { MessageSquare, AlertCircle, ArrowUpDown, Bell, ChevronLeft, ChevronRight, LayoutGrid, Minimize2, Monitor, Pin, Plus, Search, WifiOff, Workflow, X, Zap } from "lucide-react";
 import { ComputerSettings } from "@/app/ComputerSettings";
 import { UsagePage } from "@/app/Usage";
 import { AutomationsPage } from "@/app/Automations";
@@ -41,7 +41,7 @@ import { useSimpleMode } from "@/app/simpleMode";
 import { isLocalUrl, localWorkspaces } from "@/app/localHubs";
 import { NewWorkspaceDialog } from "@/app/NewWorkspaceDialog";
 import { ComputersPage } from "@/app/Computers";
-import { Avatar, isWorkspace, rememberAgentHubs, rememberWorkspaceFaces, rememberMachines, whereOf } from "@/app/persona";
+import { Avatar, isWorkspace, rememberAgentHubs, rememberWorkspaceFaces, rememberMachines } from "@/app/persona";
 import { agentKind, asksYou, machinesOfHub, nodeName, stuckCounts } from "@/app/nodes";
 import { setAgentNames } from "@/lib/agentNames";
 import { prefetchMachineInfos } from "@/app/machineInfoCache";
@@ -62,6 +62,9 @@ import { setSystemPicker } from "@/app/AvatarPicker";
 import { handleLinkClick, setOpenLinksViaApp } from "@/app/links";
 import { CommandPalette } from "@/app/CommandPalette";
 import { PageHost, PageToggle, setPageHubs, setPageMe, setPageNames, setPageWindows } from "@/app/pages";
+import { setPageAgents } from "@/app/page-handler";
+import { ReadLaterDialog } from "@/app/ReadLater";
+import type { ReadLaterAsk } from "@/app/read-later-event";
 import { setInstallSupport } from "@/app/install";
 import { PageRenderer } from "@/app/PageRenderer";
 import { VoiceChip } from "@/app/VoiceBar";
@@ -280,6 +283,13 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // this App may add one there.
   const [serverWs, setServerWs] = useState<WorkspaceState | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [readLaterOpen, setReadLaterOpen] = useState(false);
+  const [readLaterAsk, setReadLaterAsk] = useState<ReadLaterAsk | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => { setReadLaterAsk((e as CustomEvent<ReadLaterAsk>).detail); setReadLaterOpen(true); };
+    window.addEventListener("myco-read-later", on);
+    return () => window.removeEventListener("myco-read-later", on);
+  }, []);
   const [addAgent, setAddAgent] = useState<SpaceRef | null>(null);
   // Where a new conversation opens and the computer requested for it.
   const [draft, setDraft] = useState<{ space: SpaceRef; machine?: string; n: number } | null>(null);
@@ -506,6 +516,14 @@ export default function AppMode({ initialHubs, initialInfo }: {
     return out;
   }, [namedOv]);
   setPageMe((hid) => namedOv?.hubs.find((h) => h.id === hid)?.me?.member?.name || "");
+  // The agents a page may be handed to: your own conversations here.
+  setPageAgents((hid) => {
+    const h = namedOv?.hubs.find((x) => x.id === hid);
+    const mine = h?.me?.effective_member_id || h?.me?.member?.id || "";
+    return allRows.filter((r) => r.hub.id === hid && agentKind(r.st.agent) === "agent" && (!mine || !r.st.agent.owner_id || r.st.agent.owner_id === mine))
+      .map((r) => ({ name: r.st.agent.name, label: nodeName(r.st.agent, r.hub) }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  });
   setPageNames((hid, name) => {
     const r = allRows.find((x) => x.hub.id === hid && x.st.agent.name === name);
     return r ? nodeName(r.st.agent, r.hub) : name;
@@ -585,8 +603,6 @@ export default function AppMode({ initialHubs, initialInfo }: {
   // (kept per workspace); new ones first.
   const projectSort = useSortable(`${hubId}\u0000projects`, liveProjects.map((x) => x.p.name));
   const navProjects = projectSort.order.map((n) => liveProjects.find((x) => x.p.name === n)!).filter(Boolean);
-  const computerSort = useSortable(`${hubId}\u0000computers`, computers.map((r) => r.st.agent.name));
-  const navComputers = computerSort.order.map((n) => computers.find((r) => r.st.agent.name === n)!).filter(Boolean);
   const people = rows.filter((r) => agentKind(r.st.agent) === "agent")
     .sort((a, b) => Number(a.st.state === "offline") - Number(b.st.state === "offline"));
   // The sidebar's chat list: everyone you can talk to, one click into a
@@ -663,8 +679,10 @@ export default function AppMode({ initialHubs, initialInfo }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, chatSort, hubId, navChat, pinned.join(","), saName, newConversations]);
   useEffect(() => { if (page !== "space") setNavChat(null); }, [page]);
+  // A terminal to show on the Computers page (from its settings).
+  const [pcTerm, setPcTerm] = useState<{ hubId: string; name: string; n: number } | null>(null);
+  useEffect(() => { if (page !== "computers") setPcTerm(null); }, [page]);
   // The sidebar's lists fold (kept on this computer).
-  const [pcFolded, foldPcs] = useFold(PC_FOLD_KEY);
   const [projFolded, foldProjects] = useFold("myco-nav-projects-folded");
   const [chatFolded, foldChats] = useFold("myco-nav-chats-folded");
 
@@ -964,6 +982,12 @@ export default function AppMode({ initialHubs, initialInfo }: {
           e.preventDefault();
           setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
         }
+        // ⌘⇧S: save a link to read later (稍后读).
+        if (e.code === "KeyS" && !overlay() && keysRef.current.hasHub) {
+          e.preventDefault();
+          setReadLaterAsk(null);
+          setReadLaterOpen(true);
+        }
         // ⌘⇧F: 专注模式, the chat you are in alone (or back).
         if (e.code === "KeyF" && !overlay() && (focusRef.current || pageRef.current === "space")) {
           e.preventDefault();
@@ -1179,6 +1203,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
       case "text-smaller": setTextSize((s) => (s === "large" ? "standard" : "small")); break;
       case "text-standard": setTextSize("standard"); break;
       case "theme": setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark"); break;
+      case "read-later": if (hub) { setReadLaterAsk(null); setReadLaterOpen(true); } break;
     }
   };
   useEffect(() => {
@@ -1355,6 +1380,14 @@ export default function AppMode({ initialHubs, initialInfo }: {
               {shows("computers") && <button type="button" className={cn("app-nav-item sp-nav-top sp-nav-computers", page === "computers" && "active")} aria-current={page === "computers" ? "page" : undefined}
                 onClick={() => { setNavChat(null); toPage("computers"); }} onContextMenu={(e) => navEntryMenu(e, "computers")}>
                 <Monitor /><span className="app-nav-label">{L("电脑", "Computers")}</span>
+                {/* (its terminals at work: the dot their sidebar rows had) */}
+                {(() => {
+                  const dot = workDot(computers);
+                  return dot && (
+                    <span className={cn("sp-nav-busy", dot === "stuck" && "is-stuck", dot === "asking" && "is-asking", dot === "open" && "is-open")} data-testid="nav-computers-dot"
+                      title={dot === "asking" ? L("有 agent 在等你决定", "Someone needs your decision") : dot === "stuck" ? L("可能卡住", "May be stuck") : dot === "open" ? L("有命令没收尾", "Commands left open") : L("正在跑命令", "Running a command")} />
+                  );
+                })()}
               </button>}
             </div>
             {shows("projects") && <div className="app-nav-group sp-nav-projects" onContextMenu={(e) => { if ((e.target as HTMLElement).closest(".sp-nav-head")) navEntryMenu(e, "projects"); }}>
@@ -1483,54 +1516,6 @@ export default function AppMode({ initialHubs, initialInfo }: {
                   </button>
                 )}
               </div>}
-            </div>}
-            {!simple && shows("terminals") && <div className="app-nav-group sp-nav-pcs" onContextMenu={(e) => { if ((e.target as HTMLElement).closest(".sp-nav-head")) navEntryMenu(e, "terminals"); }}>
-              <NavHead label={L("终端", "Terminals")} className="sp-nav-pcs-head" active={page === "computers"} title={L("电脑和终端", "Computers and terminals")}
-                onOpen={() => { setNavChat(null); toPage("computers"); }} folded={pcFolded} onFold={() => foldPcs(!pcFolded)} count={computers.length}>
-                <button type="button" className="app-nav-add" aria-label={L("加一个终端", "Add a terminal")} title={L("加一个终端", "Add a terminal")}
-                  onClick={() => (shownProject && shown ? setAddWorkspace(shown) : hub && setAddWorkspace({ hubId: hub.id, loose: true }))}><Plus /></button>
-              </NavHead>
-              {!pcFolded && (<>
-              {navComputers.slice(0, NAV_COMPUTERS).map((r) => {
-                  const dot = workDot([r]);
-                  const pc = { hubId: r.hub.id, name: r.st.agent.name };
-                  const menu = [
-                    { label: L("打开终端", "Open the terminal"), onSelect: () => chatWithMember(r) },
-                    { label: L("改名", "Rename"), onSelect: () => setPcSettings({ ...pc, focus: "name" as const }) },
-                    { label: L("谁能用、项目", "Who can use it, projects"), onSelect: () => setPcSettings(pc) },
-                    { label: L("移除这个终端", "Remove this terminal"), onSelect: () => setPcSettings({ ...pc, focus: "remove" as const }) },
-                  ];
-                  return (
-                    <div key={r.st.agent.name} className="sp-nav-pc-wrap">
-                      <button type="button" {...computerSort.bind(r.st.agent.name)}
-                        className={cn("app-nav-item sp-nav sp-nav-pc", r.st.state === "offline" && "is-away", computerSort.dragging === r.st.agent.name && "is-dragging")}
-                        onClick={() => chatWithMember(r)} onContextMenu={(e) => navMenu.open(e, menu)}
-                        title={L(E`打开终端 · ${whereOf(r)}`, E`Open the terminal · ${whereOf(r)}`)}>
-                        <Avatar agent={r.st.agent} size={20} badge={false} />
-                        <span className="app-nav-label">{nodeName(r.st.agent, r.hub)}</span>
-                        {dot && (
-                          <span className={cn("sp-nav-busy", dot === "stuck" && "is-stuck", dot === "asking" && "is-asking", dot === "open" && "is-open")}
-                            title={dot === "asking" ? L("有 agent 在等你决定", "Someone needs your decision") : dot === "stuck" ? L("可能卡住", "May be stuck") : dot === "open" ? L("有命令没收尾", "Commands left open") : L("正在跑命令", "Running a command")} />
-                        )}
-                      </button>
-                      <button type="button" className="sp-nav-more" aria-label={L(E`${nodeName(r.st.agent, r.hub)}：设置`, E`${nodeName(r.st.agent, r.hub)}: settings`)}
-                        title={L("谁能用、项目、移除", "Who can use it, projects, remove")} onClick={(e) => navMenu.openUnder(e.currentTarget, menu)}>
-                        <MoreHorizontal />
-                      </button>
-                    </div>
-                  );
-                })}
-                {computers.length > NAV_COMPUTERS && (
-                  <button type="button" className="app-nav-item sp-nav muted" onClick={() => setPage("computers")}>
-                    <span className="app-nav-label">{L(E`全部 ${computers.length} 台`, E`All ${computers.length}`)}</span>
-                  </button>
-                )}
-                {computers.length === 0 && (
-                  <button type="button" className="app-nav-item sp-nav muted" onClick={() => setPage("computers")}>
-                    <span className="app-nav-label">{L("还没有", "None yet")}</span>
-                  </button>
-                )}
-              </>)}
             </div>}
           </nav>
 
@@ -1687,13 +1672,13 @@ export default function AppMode({ initialHubs, initialInfo }: {
 
         {page === "computers" && (
           <div className="app-scroll">
-            <ComputersPage key={again} rows={rows} projects={hubProjects}
-              onOpen={chatWithMember}
+            <ComputersPage key={again} rows={rows} projects={hubProjects} now={now} meOn={meOn}
               onProfile={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
               onConnect={() => { if (hub) { setAddAgentStart("connect"); setAddAgent({ hubId: hub.id, loose: true }); } }}
               onAddAgentOn={(m) => { if (hub) { setAddAgentStart(`m:${m.id}`); setAddAgent({ hubId: hub.id, loose: true }); } }}
               onAddTerminal={(m) => { if (hub) { setAddWorkspacePick(m?.id); setAddWorkspace({ hubId: hub.id, loose: true }); } }}
               onSettings={(r) => setPcSettings({ hubId: r.hub.id, name: r.st.agent.name })}
+              openTerm={pcTerm} onTermShown={() => setPcTerm(null)}
               onChanged={() => void refresh()} />
           </div>
         )}
@@ -1749,7 +1734,14 @@ export default function AppMode({ initialHubs, initialInfo }: {
         onGo={goNotice} onChanged={() => readNoticeCount.current()} />
       <ComputerSettings focus={pcSettings?.focus} row={pcSettings ? rows.find((r) => r.hub.id === pcSettings.hubId && r.st.agent.name === pcSettings.name) || null : null}
         rows={rows} projects={hubProjects} onClose={() => setPcSettings(null)} onChanged={() => { setProjectReload((n) => n + 1); void refresh(); void loadProjects(hubs.map((h) => h.id)); }}
-        onOpenTerminal={(r) => chatWithMember(r)} />
+        onOpenTerminal={(r) => {
+          // On its computer's page (the 终端 tab), where it belongs; one on
+          // no known computer opens as a chat.
+          if ((r.hub.overview?.machines || []).some((m) => m.id === r.st.agent.machine_id)) {
+            setPcTerm({ hubId: r.hub.id, name: r.st.agent.name, n: Date.now() });
+            setNavChat(null); toPage("computers");
+          } else chatWithMember(r);
+        }} />
       <ForkDialog target={fork} rows={rows} onClose={() => setFork(null)} onDone={(hubId, agent, project) => {
         setFork(null);
         // Its chat opens (in the project it was put in); the overview catches up.
@@ -1766,6 +1758,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
       <NamePrompt hubsOv={namedOv?.hubs} onRefresh={refresh} />
       <ConnectHubDialog open={connectOpen} onOpenChange={closeConnect} prefill={connectPrefill} onAdded={() => void hubAdded()} />
 
+      <ReadLaterDialog open={readLaterOpen} hubId={hub?.id || ""} ask={readLaterAsk} onOpenChange={(o) => { setReadLaterOpen(o); if (!o) setReadLaterAsk(null); }} />
       <NewProjectDialog open={newProjectOpen} hubs={hub ? [hub] : []} onClose={() => setNewProjectOpen(false)} onCreated={projectCreated} />
       <AddAgentDialog open={!!addAgent} hub={namedHubs.find((h) => h.id === addAgent?.hubId)} project={addAgentProject} projects={hubProjects.map((x) => x.p)} rows={rows}
         start={addAgentStart}
@@ -1788,7 +1781,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
       <AddWorkspaceDialog open={!!addWorkspace} hub={namedHubs.find((h) => h.id === addWorkspace?.hubId)} project={addWsProject} rows={rows}
         workspace={namedOv?.hubs.find((h) => h.id === addWorkspace?.hubId)} pick={addWorkspacePick}
         onClose={() => { setAddWorkspace(null); setAddWorkspacePick(undefined); }} onAdded={() => void refresh()} />
-      {hubId && <SuperagentSetup open={saSetup} onOpenChange={setSaSetup} hubId={hubId} rows={allRows} current={sa?.state?.agent} onReady={openSuperagent} />}
+      {hubId && <SuperagentSetup open={saSetup} onOpenChange={setSaSetup} hubId={hubId} rows={allRows} projects={hubProjects} current={sa?.state?.agent} onReady={openSuperagent} />}
       <NewWorkspaceDialog open={newLocalOpen} onOpenChange={setNewLocalOpen}
         taken={localWorkspaces(local).map((w) => w.name)} onStart={startAnotherLocal} />
       <NewWorkspaceDialog open={newServerOpen} onOpenChange={setNewServerOpen} server={serverWs ? hostName(serverWs.server) : undefined}
@@ -1824,11 +1817,9 @@ const SPACE_KEY = "myco-app-space";
 /** 待处理 in the sidebar (NoticesPanel): off for now. */
 const NOTICES_LIST = false;
 // Computers listed in the sidebar before "All N".
-const NAV_COMPUTERS = 6;
 type ChatSort = "recent" | "busy" | "name";
 const CHAT_SORT_KEY = "myco-nav-chat-sort";
 const CHAT_GROUP_KEY = "myco-nav-chat-group";
-const PC_FOLD_KEY = "myco-nav-pcs-folded";
 const HUB_KEY = "myco-app-hub";
 const PLACES_KEY = "myco-app-places";
 /** A hub that answered 401: it no longer takes this app's token. The hub says

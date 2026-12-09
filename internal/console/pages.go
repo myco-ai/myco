@@ -56,7 +56,7 @@ var pageHelperJS string
 
 func (b *Backend) pageRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /app/hubs/{id}/pages", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
-		ps, err := c.Pages(r.Context(), r.URL.Query().Get("project"))
+		ps, err := c.PagesWhere(r.Context(), client.PageFilter{Project: r.URL.Query().Get("project"), Template: r.URL.Query().Get("template")})
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -74,20 +74,47 @@ func (b *Backend) pageRoutes(m *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, p)
 	}))
-	// who may change its records: {editors: everyone | managers} (hubs from v0.22.2)
+	// who may change its records: {editors: everyone | managers} (hubs from
+	// v0.22.2); the agent that handles its work: {handler} (v0.24.19)
 	m.HandleFunc("PATCH /app/hubs/{id}/pages/{pid}", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
-		var in struct {
-			Editors string `json:"editors"`
-		}
+		var in api.PageUpdate
 		if !decode(w, r, &in) {
 			return
 		}
-		p, err := c.SetPageEditors(r.Context(), r.PathValue("pid"), in.Editors)
+		var (
+			p   *api.Page
+			err error
+		)
+		if in.Editors == nil && in.Handler == nil {
+			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "nothing to change"})
+			return
+		}
+		if in.Editors != nil {
+			if p, err = c.SetPageEditors(r.Context(), r.PathValue("pid"), *in.Editors); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
+		if in.Handler != nil {
+			if p, err = c.SetPageHandler(r.Context(), r.PathValue("pid"), *in.Handler); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, p)
+	}))
+	// Save a link to the person's read-later page (hubs from v0.24.19).
+	m.HandleFunc("POST /app/hubs/{id}/read-later", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		var in api.ReadLaterSave
+		if !decode(w, r, &in) {
+			return
+		}
+		out, err := c.SaveReadLater(r.Context(), in)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, p)
+		writeJSON(w, http.StatusOK, out)
 	}))
 	m.HandleFunc("DELETE /app/hubs/{id}/pages/{pid}", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		if err := c.DeletePage(r.Context(), r.PathValue("pid")); err != nil {

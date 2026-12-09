@@ -155,6 +155,9 @@ func TestAdminPerfReportsPoolWaitWithoutAcquiringConnection(t *testing.T) {
 	if code != 200 || d == nil || d.MaxOpenConnections != 1 || d.InUse != 1 || d.Idle != 0 || d.WaitCount != 1 {
 		t.Fatalf("pool snapshot while saturated: code=%d database=%+v", code, d)
 	}
+	// Windows' monotonic clock advances in ~15.6ms ticks: a wait canceled
+	// within one tick measures as zero.
+	time.Sleep(20 * time.Millisecond)
 	cancel()
 	if e := <-done; !errors.Is(e, context.Canceled) {
 		t.Fatalf("wait error: %v", e)

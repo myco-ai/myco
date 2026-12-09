@@ -10,11 +10,14 @@ const args = process.argv.slice(2),
 const out = path.resolve(value("--out", "../media-kit-output"));
 const page = value("--page");
 if (!page || page.startsWith("--")) {
-  console.error("Usage: upload.mjs --page <page-id> [--out <directory>] [--upload] [--metadata-only]");
+  console.error("Usage: upload.mjs --page <page-id> [--out <directory>] [--copy <file.json>] [--upload] [--metadata-only]");
   process.exit(2);
 }
 const live = args.includes("--upload");
 const metadataOnly = args.includes("--metadata-only");
+// Optional reviewed copy, keyed by entry id: {"feature-x": {"copy_zh": "...", "copy_en": "..."}}.
+const copyFile = value("--copy");
+const copies = copyFile ? JSON.parse(await readFile(path.resolve(copyFile), "utf8")) : {};
 const descriptions = {
   teamwork: "项目主页，协调者对话、成员状态和跨电脑团队",
   progress: "任务对话，进展、工具调用和执行步骤",
@@ -147,17 +150,21 @@ for (const [id, shots] of groups) {
   const entry = "feature-" + id,
     s = shots[0],
     old = existing.find((r) => r.id === entry);
+  // An existing draft keeps the title, pitches, tags, date and copy people
+  // wrote for it; reviewed copy from --copy wins over both.
+  const prev = old?.data || {}, copy = copies[entry] || {};
   const data = {
-    ...(old?.data || {}),
-    title: s.title,
-    date: new Date().toISOString().slice(0, 10),
-    pitch_zh: s.pitch_zh,
-    pitch_en: s.pitch_en,
-    tags: s.tags,
-    status: "draft",
+    ...prev,
+    title: prev.title || s.title,
+    date: prev.date || new Date().toISOString().slice(0, 10),
+    pitch_zh: copy.pitch_zh || prev.pitch_zh || s.pitch_zh,
+    pitch_en: copy.pitch_en || prev.pitch_en || s.pitch_en,
+    tags: prev.tags?.length ? prev.tags : s.tags,
+    // A new entry is a draft; one people already published stays published.
+    status: prev.status || "draft",
     version: manifest.source.slice(0, 8),
-    copy_zh: "使用隔离模拟数据展示界面，不代表真实远程执行。",
-    copy_en: s.boundary,
+    copy_zh: copy.copy_zh || prev.copy_zh || "使用隔离模拟数据展示界面，不代表真实远程执行。",
+    copy_en: copy.copy_en || prev.copy_en || s.boundary,
   };
   const file = path.join(out, "records", entry + ".json");
   await writeFile(file, JSON.stringify(data));

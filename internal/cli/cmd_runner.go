@@ -343,7 +343,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 		}
 	}
 	cfgAbs, _ := filepath.Abs(cfgPath)
-	env := []string{config.EnvConfig + "=" + cfgAbs, config.EnvHub + "=" + cfg.Hub, config.EnvToken + "=" + cfg.Token}
+	env := agentRunEnv(cfgAbs, cfg.Hub, cfg.Token)
 	// The agent must call the same myco as the runner (not an older copy
 	// elsewhere on PATH): put our directory first and expose MYCO_BIN.
 	if self, err := runcontext.Executable(e.in.Getenv); err == nil {
@@ -772,4 +772,14 @@ func (e *env) machineMaxAccess() harness.Access {
 		}
 	}
 	return harness.AccessWorkspace
+}
+
+// agentRunEnv is the myco part of an agent CLI's environment: its own
+// profile, hub and token, and no other myco credential. A runner started
+// from a shell, a service or a cloud session may have an enrollment,
+// join or administrator token in its own environment; the CLIs it runs
+// get those variables empty, so they cannot act as anything but the agent.
+func agentRunEnv(cfgAbs, hub, token string) []string {
+	env := []string{config.EnvConfig + "=" + cfgAbs, config.EnvHub + "=" + hub, config.EnvToken + "=" + token}
+	return append(env, harness.CredentialBlanks(harness.InheritedCredentialEnv)...)
 }

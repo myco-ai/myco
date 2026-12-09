@@ -30,14 +30,14 @@ func TestAHubProviderGrantIsUsedOnlyForARequestTheHubSent(t *testing.T) {
 	}
 	ctx := context.Background()
 	for _, sender := range []string{"@console:mallory", "planter", ""} {
-		if _, _, err := hubProvider(ctx, c, "claude", sender, "pgr_x", ""); err == nil {
+		if _, _, _, err := hubProvider(ctx, c, "claude", sender, "pgr_x", ""); err == nil {
 			t.Fatalf("a request from %q was taken", sender)
 		}
 	}
 	if n := asked.Load(); n != 0 {
 		t.Fatalf("the grant was used %d times for requests the hub did not send", n)
 	}
-	if _, _, err := hubProvider(ctx, c, "claude", machinenode.AdminSender, "pgr_x", ""); err == nil {
+	if _, _, _, err := hubProvider(ctx, c, "claude", machinenode.AdminSender, "pgr_x", ""); err == nil {
 		t.Fatal("a refused grant was taken")
 	}
 	if asked.Load() != 1 {
@@ -61,21 +61,21 @@ func TestProviderSenderFollowsTheAcceptedOwner(t *testing.T) {
 	}
 	ctx := context.Background()
 	admin := machinenode.AdminSender
-	if err := providerSenderOK(ctx, c, admin, "@console:mallory", "mem_a"); err == nil {
+	if _, err := providerSenderOK(ctx, c, admin, "@console:mallory", "mem_a"); err == nil {
 		t.Fatal("the machine node's (transferred) owner was trusted over the accepted one")
 	}
-	if err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_a"); err != nil {
-		t.Fatalf("the accepted owner: %v", err)
+	if owner, err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_a"); err != nil || owner != "mem_a" {
+		t.Fatalf("the accepted owner: %q, %v", owner, err)
 	}
-	if err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_other"); err == nil {
+	if _, err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_other"); err == nil {
 		t.Fatal("taken while the hub names someone else than the accepted owner")
 	}
 	me = `{"id":"a1","name":"box-machine","owner":"mallory","owner_id":"mem_m","machine_owner_id":"mem_a","machine_owner":"alice","machine_owner_unconfirmed":true}`
-	if err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_a"); err == nil {
+	if _, err := providerSenderOK(ctx, c, admin, "@console:alice", "mem_a"); err == nil {
 		t.Fatal("taken while the hub's owner is unconfirmed")
 	}
 	// Nothing accepted here yet: as before, the node's owner.
-	if err := providerSenderOK(ctx, c, admin, "@console:mallory", ""); err != nil {
-		t.Fatalf("without an accepted owner: %v", err)
+	if owner, err := providerSenderOK(ctx, c, admin, "@console:mallory", ""); err != nil || owner != "mem_m" {
+		t.Fatalf("without an accepted owner: %q, %v", owner, err)
 	}
 }

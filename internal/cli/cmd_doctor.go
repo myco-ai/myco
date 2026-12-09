@@ -18,6 +18,7 @@ import (
 	"github.com/myco-ai/myco/internal/harness/machinenode"
 	"github.com/myco-ai/myco/internal/osutil"
 	"github.com/myco-ai/myco/internal/release"
+	"github.com/myco-ai/myco/internal/service"
 )
 
 func harnessCommands() *Command {
@@ -129,6 +130,7 @@ func doctorCommand() *Command {
 			for _, t := range targets {
 				doctorProfile(e.in.Ctx, t, add)
 			}
+			e.doctorRunnerService(add)
 			failed := 0
 			for _, r := range results {
 				if r.Status == "fail" {
@@ -155,6 +157,37 @@ func doctorCommand() *Command {
 			}
 			return nil
 		}),
+	}
+}
+
+// doctorRunnerService checks, on a machine that joined, that something
+// serves its agents: the background service, or a runner started by hand.
+func (e *env) doctorRunnerService(add func(scope, check, status, detail, suggestion string)) {
+	if e.in.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID") != "" {
+		return
+	}
+	if m, err := config.LoadMachine(e.defaultPath); err != nil || m == nil {
+		return
+	}
+	running := runnerAlreadyRunning(config.Dir(e.defaultPath), os.Getpid())
+	var st service.Status
+	home, err := os.UserHomeDir()
+	if err == nil {
+		var m service.Manager
+		if m, err = service.Detect(home, service.ExecRunner{}); err == nil {
+			st, err = m.Status()
+		}
+	}
+	const check = "runner service"
+	switch {
+	case err == nil && st.Running:
+		add("machine", check, "ok", fmt.Sprintf("running (%s, pid %d)", st.Manager, st.PID), "")
+	case err == nil && st.Installed:
+		add("machine", check, "warn", fmt.Sprintf("installed (%s) but not running: %s", st.Manager, dash(st.Detail)), "myco runner service restart; myco runner service logs")
+	case running:
+		add("machine", check, "warn", "a runner is running, but not as a service: it stops at reboot", "myco runner service install (or start `"+runnerStartCmd+"` again after a reboot)")
+	default:
+		add("machine", check, "warn", "no runner serves this machine's agents", "myco runner service install, or keep `"+runnerStartCmd+"` running (e.g. in tmux)")
 	}
 }
 

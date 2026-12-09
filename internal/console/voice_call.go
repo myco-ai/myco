@@ -111,6 +111,10 @@ type voiceTurn struct {
 	playing atomic.Bool
 	waiting atomic.Bool
 	done    chan struct{}
+	// greeting: the instruction to say hello, for the hello turn. Cut off,
+	// the hello takes it along: left in, it outlives the hello and the
+	// next answer greets again instead of answering.
+	greeting string
 }
 
 type watchedTask struct {
@@ -403,6 +407,14 @@ func (c *voiceCall) interrupt() {
 	c.speaking = false
 	if t := c.turn; t != nil {
 		c.turn = nil
+		if t.greeting != "" {
+			for i := len(c.history) - 1; i >= 0; i-- {
+				if c.history[i].Role == "system" && c.history[i].Content == t.greeting {
+					c.history = append(c.history[:i], c.history[i+1:]...)
+					break
+				}
+			}
+		}
 		said := strings.TrimSpace(t.said.String())
 		c.v.mu.Lock()
 		c.v.update(t.id, said, true)
@@ -479,6 +491,7 @@ func (c *voiceCall) greetTurn() {
 	}
 	c.history = append(c.history, chatMsg{Role: "system", Content: lead})
 	c.startTurn()
+	c.turn.greeting = lead
 }
 
 // polishLine corrects names in a line the person said, in the background:

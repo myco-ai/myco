@@ -342,11 +342,15 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 				if len(p.ProviderVars) > 0 {
 					// A provider sent sealed for this machine (i115): the new
 					// agent's own env file, with what the machine's has besides.
+					// The key is its sealer's: only an agent of theirs takes it.
+					if p.ProviderOwner != "" && res.Agent.OwnerID != p.ProviderOwner {
+						return "", errors.New("the new agent does not belong to whoever sent its provider, so the provider is not given to it; join this computer again with its owner's link")
+					}
 					file, err := spawnedEnvFile(e.defaultPath, res.Agent.Name, rc.EnvFile, p.ProviderVars)
 					if err != nil {
 						return "", err
 					}
-					rc.EnvFile, rc.Provider, rc.ProviderApplied = file, "", p.ProviderID
+					rc.EnvFile, rc.Provider, rc.ProviderApplied, rc.ProviderOwner = file, "", p.ProviderID, providerOwnerKey(res.Agent.OwnerID)
 				}
 				forkID, _ := ctx.Value(managedForkKey{}).(string)
 				if err := saveManagedProfile(e.defaultPath, m.Hub, res.Agent.Name, res.Token, b, rc, forkID); err != nil {
@@ -373,23 +377,24 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 				markSpawnedRun(e.defaultPath, res.Agent.Name, sessionID, p.CLI)
 				return res.Agent.Name, nil
 			},
-			SealedProvider: func(ctx context.Context, cli, sender string, p api.EncryptedProvider) (map[string]string, *harness.ProviderSettings, error) {
-				if err := providerSenderOK(ctx, c, sender, p.From, e.acceptedOwnerID(m.Hub)); err != nil {
-					return nil, nil, err
+			SealedProvider: func(ctx context.Context, cli, sender string, p api.EncryptedProvider) (map[string]string, *harness.ProviderSettings, string, error) {
+				owner, err := providerSenderOK(ctx, c, sender, p.From, e.acceptedOwnerID(m.Hub))
+				if err != nil {
+					return nil, nil, "", err
 				}
 				raw, err := c.OpenProvider(ctx, p)
 				if err != nil {
-					return nil, nil, errors.New("cannot decrypt it")
+					return nil, nil, "", errors.New("cannot decrypt it")
 				}
 				var man provider.Manual
 				if json.Unmarshal(raw, &man) != nil || man.Validate(cli) != nil {
-					return nil, nil, errors.New("its settings are not valid for " + cli)
+					return nil, nil, "", errors.New("its settings are not valid for " + cli)
 				}
 				vars := man.Variables(cli)
 				ps, _, _ := providerFromVars(cli, vars)
-				return vars, ps, nil
+				return vars, ps, owner, nil
 			},
-			HubProvider: func(ctx context.Context, cli, sender, grant string) (map[string]string, *harness.ProviderSettings, error) {
+			HubProvider: func(ctx context.Context, cli, sender, grant string) (map[string]string, *harness.ProviderSettings, string, error) {
 				return hubProvider(ctx, c, cli, sender, grant, e.acceptedOwnerID(m.Hub))
 			},
 			ProviderFor: func(cli string) *harness.ProviderSettings {
@@ -418,11 +423,21 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 			},
 			// The console asks this machine to bring myco up to date.
 			Upgrade: e.upgradeThisMachine,
+			// Its owner reads the background runner's log (the App's console).
+			RunnerLog: func() string { return filepath.Join(config.Dir(e.defaultPath), "runner.log") },
 			// How many agent CLIs run at once here (runner start --all).
 			Concurrency:    sh.limit.viewFunc(),
 			SetConcurrency: sh.limit.setFunc(),
 			OwnerCheck: func(ctx context.Context) error {
 				return e.ownerAccepted(ctx, c, m.Hub)
+			},
+			// Installing an AI here for its owner, with our own command.
+			InstallAI: func(ctx context.Context, cli string, start bool) (*api.MachineAIInstall, error) {
+				l := &console.Local{Home: home, ShellPath: console.LoginShellPath}
+				if !start {
+					return l.AIInstallStatus(cli), nil
+				}
+				return l.InstallAI(cli)
 			},
 			SetDirs: func(add []string) (api.MachineDirsChange, error) {
 				ch, err := config.SetSpawnDirs(e.defaultPath, home, add, nil)
@@ -532,24 +547,25 @@ func spawnedEnvFile(defaultPath, agent, machineFile string, vars map[string]stri
 // from anyone else is refused before the grant is used (it would be spent,
 // and the request denied, for nothing). The settings are then taken only
 // when this computer's owner set them, as a sealed one.
-func hubProvider(ctx context.Context, c *client.Client, cli, sender, grant, accepted string) (map[string]string, *harness.ProviderSettings, error) {
+func hubProvider(ctx context.Context, c *client.Client, cli, sender, grant, accepted string) (map[string]string, *harness.ProviderSettings, string, error) {
 	if sender != machinenode.AdminSender {
-		return nil, nil, errors.New("a provider the hub keeps comes only with a request the hub sent")
+		return nil, nil, "", errors.New("a provider the hub keeps comes only with a request the hub sent")
 	}
 	got, err := c.ProviderMaterial(ctx, "", grant)
 	if err != nil {
-		return nil, nil, errors.New("it could not be fetched from the hub")
+		return nil, nil, "", errors.New("it could not be fetched from the hub")
 	}
-	if err := providerSenderOK(ctx, c, sender, got.From, accepted); err != nil {
-		return nil, nil, err
+	owner, err := providerSenderOK(ctx, c, sender, got.From, accepted)
+	if err != nil {
+		return nil, nil, "", err
 	}
 	man := provider.Manual{BaseURL: got.BaseURL, APIKey: got.APIKey, Model: got.Model, WireAPI: got.WireAPI, SmallModel: got.SmallModel}
 	if man.Validate(cli) != nil {
-		return nil, nil, errors.New("its settings are not valid for " + cli)
+		return nil, nil, "", errors.New("its settings are not valid for " + cli)
 	}
 	vars := man.Variables(cli)
 	ps, _, _ := providerFromVars(cli, vars)
-	return vars, ps, nil
+	return vars, ps, owner, nil
 }
 
 // providerSenderOK: a provider sealed for this computer is taken only from
@@ -557,42 +573,44 @@ func hubProvider(ctx context.Context, c *client.Client, cli, sender, grant, acce
 // hub for them ("@admin": the hub checked it was the computer's owner at
 // one of their devices). An agent, or anyone sealing for another, is
 // refused: it could point the new agent, and all it is given, elsewhere.
-func providerSenderOK(ctx context.Context, c *client.Client, sender, sealedBy, accepted string) error {
+// It returns the member id of whoever sealed it ("" when the computer has
+// no owner on record).
+func providerSenderOK(ctx context.Context, c *client.Client, sender, sealedBy, accepted string) (string, error) {
 	owner, ok := strings.CutPrefix(sealedBy, "@console:")
 	if !ok || owner == "" {
-		return errors.New("it was not sealed by a person")
+		return "", errors.New("it was not sealed by a person")
 	}
 	if sender != machinenode.AdminSender && sender != sealedBy {
-		return errors.New("it was not sent by whoever sealed it")
+		return "", errors.New("it was not sent by whoever sealed it")
 	}
 	me, err := c.Me(ctx)
 	if err != nil {
-		return errors.New("this computer's owner could not be checked")
+		return "", errors.New("this computer's owner could not be checked")
 	}
 	if accepted != "" {
 		// The owner this computer accepted (by member id), as the hub names
 		// it now: not the machine node's owner, which an administrator can
 		// change on the hub.
 		if me.MachineOwnerID == nil || *me.MachineOwnerID != accepted || me.MachineOwnerUnconfirmed || me.MachineOwner == "" {
-			return errors.New("the hub does not name the owner this computer accepted as its owner; whoever uses it runs myco machine owner show there")
+			return "", errors.New("the hub does not name the owner this computer accepted as its owner; whoever uses it runs myco machine owner show there")
 		}
 		if owner != me.MachineOwner {
-			return errors.New("it was not sealed by the owner this computer accepted")
+			return "", errors.New("it was not sealed by the owner this computer accepted")
 		}
-		return nil
+		return accepted, nil
 	}
 	if me.Owner == "" {
 		// No owner on record: only through the hub, which checked that the
 		// sender owns the hub.
 		if sender != machinenode.AdminSender {
-			return errors.New("this computer has no owner on record to check it against")
+			return "", errors.New("this computer has no owner on record to check it against")
 		}
-		return nil
+		return "", nil
 	}
 	if owner != me.Owner {
-		return errors.New("it was not sealed by this computer's owner")
+		return "", errors.New("it was not sealed by this computer's owner")
 	}
-	return nil
+	return me.OwnerID, nil
 }
 
 // acceptedOwnerID is the member id this computer accepted as its owner on

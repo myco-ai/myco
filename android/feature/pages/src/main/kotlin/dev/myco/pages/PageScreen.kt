@@ -267,9 +267,11 @@ private fun PageContent(
                 requireDeclared(page, "send")
                 val text = arg("text").trim()
                 require(text.isNotEmpty()) { "The message is empty" }
-                val to = page.field("publisher")
+                // The agent its owner chose to handle it (hubs from v0.24.19),
+                // else whoever published it.
+                val to = page.field("handler").ifBlank { page.field("publisher") }
                 require(to.isNotBlank() && !to.startsWith("@console:")) {
-                    "This page has no agent to send to"
+                    "This page has no agent to send to: choose one in the desktop App"
                 }
                 val now = System.currentTimeMillis()
                 sent.removeAll { now - it > 60_000 }

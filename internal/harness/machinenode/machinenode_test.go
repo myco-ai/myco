@@ -640,3 +640,58 @@ func TestOwnerAllowsOnlyExistingFolders(t *testing.T) {
 		t.Fatalf("policy not applied immediately: %+v", info)
 	}
 }
+
+// The machine node's runner environment carries its own credentials
+// (MYCO_TOKEN, MYCO_CONFIG naming its profile). A session it starts, a
+// handover's first turn or a fork check, gets none of them: the new agent
+// gets only its own, from its own runner.
+func TestStartedSessionsDoNotGetTheMachineNodesCredentials(t *testing.T) {
+	nodeEnv := []string{"MYCO_TOKEN=node-secret-token", "MYCO_CONFIG=/home/u/.myco/agents/wsl-machine.yaml",
+		"MYCO_ENROLL_TOKEN=node-enroll-secret", "MYCO_ADMIN_TOKEN=admin-secret", "MYCO_HUB=https://hub.test",
+		"ANTHROPIC_BASE_URL=https://proxy.test", "PATH=/usr/bin"}
+	check := func(what string, env []string) {
+		t.Helper()
+		got := map[string]string{}
+		for _, kv := range env {
+			k, v, _ := strings.Cut(kv, "=")
+			got[k] = v // the last one wins, as in the process environment
+		}
+		for _, k := range []string{"MYCO_TOKEN", "MYCO_CONFIG", "MYCO_ENROLL_TOKEN", "MYCO_ADMIN_TOKEN"} {
+			if v, ok := got[k]; !ok || v != "" {
+				t.Errorf("%s: %s is %q, want it set empty (so an inherited one is not passed either)", what, k, v)
+			}
+		}
+		if got["ANTHROPIC_BASE_URL"] != "https://proxy.test" || got["PATH"] != "/usr/bin" || got["MYCO_HUB"] != "https://hub.test" {
+			t.Errorf("%s: the machine's other settings were dropped: %v", what, env)
+		}
+	}
+	run := func(r *rig, req api.SpawnRequest) api.SpawnResult {
+		t.Helper()
+		b, _ := json.Marshal(req)
+		out, err := r.node.Run(context.Background(), harness.Request{From: "lead", Body: string(b), Type: "task", Env: nodeEnv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var res api.SpawnResult
+		_ = json.Unmarshal([]byte(out.Output), &res)
+		return res
+	}
+
+	r := newRig(t)
+	r.node.Deps.TakeOver = func(context.Context, Plan, api.SpawnRequest, string) (string, error) { return "docs", nil }
+	if res := run(r, api.SpawnRequest{CLI: "codex", Dir: "~/code/app", Name: "docs", TakeOver: "myco_takeover_x", Brief: "handover"}); res.Error != "" {
+		t.Fatalf("take-over: %+v", res)
+	}
+	check("a handover's first turn", r.cli.got.Env)
+
+	r = newRig(t)
+	var forkEnv []string
+	r.node.Deps.NewHarness = func(string, harness.Options) (harness.Harness, error) {
+		return checkedForkCLI{forkCLI{r.cli}, func(_ context.Context, req harness.Request) error {
+			forkEnv = req.Env
+			return harness.ErrForkUnsupported
+		}}, nil
+	}
+	run(r, api.SpawnRequest{CLI: "kimi", Dir: "~/code/app", Name: "copy", ForkFrom: "session-source"})
+	check("a fork check", forkEnv)
+}

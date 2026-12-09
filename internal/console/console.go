@@ -337,6 +337,7 @@ func (b *Backend) Handler() http.Handler {
 	b.superagentRoutes(m)
 	b.usageRoutes(m)
 	b.pageRoutes(m)
+	b.readLaterRoutes(m)
 	b.pageAttachmentRoutes(m)
 	b.handoverRoutes(m)
 	m.HandleFunc("POST /app/hubs", b.addHub)
@@ -1049,6 +1050,78 @@ func (b *Backend) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, res.Info)
+	}))
+	// A computer's files, read-only (its owner; the hub and the computer
+	// check): ?path= a folder to list, with thumbs=1 its pictures'
+	// thumbnails, or with read=1 a file to read (a picture's preview too).
+	m.HandleFunc("GET /app/hubs/{id}/machines/{mid}/files", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		cli := api.FilesCLI
+		if r.URL.Query().Get("read") == "1" {
+			cli = api.FileReadCLI
+		} else if r.URL.Query().Get("thumbs") == "1" {
+			cli = api.FileThumbsCLI
+		}
+		res, err := c.SpawnOnMachine(r.Context(), r.PathValue("mid"), api.SpawnRequest{CLI: cli, Dir: r.URL.Query().Get("path")}, 40*time.Second)
+		if err != nil {
+			if e, ok := client.AsError(err); ok && strings.Contains(e.Message, "cannot spawn \""+cli+"\"") {
+				writeErr(w, &client.Error{Status: http.StatusConflict, Code: "too_old",
+					Message: "that computer's myco is too old to show its files", Suggestion: "run myco upgrade on it"})
+				return
+			}
+			writeErr(w, err)
+			return
+		}
+		switch {
+		case res.Denied && strings.Contains(res.Error, "cannot spawn \""+cli+"\""):
+			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "too_old",
+				Message: "that computer's myco is too old to show its files", Suggestion: "run myco upgrade on it"})
+		case res.Denied:
+			writeErr(w, &client.Error{Status: http.StatusForbidden, Code: "permission_denied", Message: res.Error})
+		case res.Error != "":
+			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: res.Error})
+		case res.Files == nil:
+			// A hub older than it drops the answer.
+			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "hub_too_old",
+				Message: "the workspace is too old to show a computer's files", Suggestion: "upgrade the workspace"})
+		default:
+			writeJSON(w, http.StatusOK, res.Files)
+		}
+	}))
+	// A computer's background runner log, its last lines masked (its owner;
+	// the hub and the computer check): the App's 控制台.
+	m.HandleFunc("GET /app/hubs/{id}/machines/{mid}/log", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		tooOld := &client.Error{Status: http.StatusConflict, Code: "too_old", Message: "that computer's myco is too old to show its runner log", Suggestion: "run myco upgrade on it"}
+		res, err := c.SpawnOnMachine(r.Context(), r.PathValue("mid"), api.SpawnRequest{CLI: api.LogCLI}, 40*time.Second)
+		if err != nil {
+			if e, ok := client.AsError(err); ok && strings.Contains(e.Message, "cannot spawn \""+api.LogCLI+"\"") {
+				writeErr(w, tooOld)
+				return
+			}
+			writeErr(w, err)
+			return
+		}
+		switch {
+		case res.Denied && strings.Contains(res.Error, "cannot spawn \""+api.LogCLI+"\""):
+			writeErr(w, tooOld)
+		case res.Denied:
+			writeErr(w, &client.Error{Status: http.StatusForbidden, Code: "permission_denied", Message: res.Error})
+		case res.Error != "":
+			writeErr(w, &client.Error{Status: http.StatusNotFound, Code: "not_found", Message: res.Error})
+		case res.Log == nil:
+			// A hub older than it drops the answer.
+			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "hub_too_old",
+				Message: "the workspace is too old to show a computer's runner log", Suggestion: "upgrade the workspace"})
+		default:
+			writeJSON(w, http.StatusOK, res.Log)
+		}
+	}))
+	// Installing an AI on a computer (its owner; the hub and the computer
+	// check): POST starts it, GET tells how it is going.
+	m.HandleFunc("POST /app/hubs/{id}/machines/{mid}/ais/{cli}/install", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		b.machineAIInstall(w, r, c, api.AIInstallCLI)
+	}))
+	m.HandleFunc("GET /app/hubs/{id}/machines/{mid}/ais/{cli}/install", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		b.machineAIInstall(w, r, c, api.AIInstallStatusCLI)
 	}))
 	// How many agent CLIs a computer runs at once: asked of its machine
 	// node; changing it is its owner's call (the hub checks).

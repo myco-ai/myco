@@ -968,7 +968,16 @@ func (c *Client) RevokeConsoleToken(ctx context.Context, id string) (*api.Consol
 
 // ReportMachine tells the hub which machine the caller runs on.
 func (c *Client) ReportMachine(ctx context.Context, r api.MachineReport) error {
-	return c.do(ctx, http.MethodPut, "/v1/me/machine", nil, r, nil)
+	err := c.do(ctx, http.MethodPut, "/v1/me/machine", nil, r, nil)
+	if r.Service != nil {
+		// Hubs up to v0.24.27 refuse fields they do not know: report the
+		// machine without its service state.
+		if ae, ok := AsError(err); ok && ae.Code == "invalid_argument" && strings.Contains(ae.Message, "unknown field") {
+			r.Service = nil
+			err = c.do(ctx, http.MethodPut, "/v1/me/machine", nil, r, nil)
+		}
+	}
+	return err
 }
 
 // ConfirmMachineOwner accepts, as the computer itself (its machine node's

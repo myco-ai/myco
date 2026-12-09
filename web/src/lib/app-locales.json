@@ -319,6 +319,16 @@
       "description": "管理本机 Mihomo 与 sing-box：实时流量、策略组切换、节点测速、连接查看与断开、运行配置摘要。控制密钥留在本机，不与工作区共享。需启用内核 Clash API，并使用支持 proxy.profile 的桌面 App。"
     }
   },
+  "myco/read-later": {
+    "en": {
+      "name": "Read later",
+      "description": "Save links and read them later in peace: inbox, later, archive, favourites and tags, a clean reading view that remembers your place, highlights in five colours with notes and Markdown export. Save from a phone's share sheet, a browser, or by telling an agent; agents fetch pages with your signed-in browser, write summaries, suggest tags and pick tonight's three."
+    },
+    "zh": {
+      "name": "稍后读",
+      "description": "把想读的链接存下来，晚点安静地读：收件箱、稍后读、归档、收藏和标签，干净的阅读视图记住读到哪，五色划线和笔记可导出 Markdown。手机分享、浏览器或对 agent 说「稍后读」都能存进来；agent 用你登录过的浏览器取正文、写摘要、推荐标签，每天替你挑今晚读的 3 篇。"
+    }
+  },
   "myco/reader": {
     "en": {
       "name": "Reader",

@@ -38,7 +38,12 @@ type Page struct {
 	Manifest string
 	// Editors is who may change its records and shared state (v0.22.2):
 	// "" everyone who sees it, PageEditorsManagers only those who manage it.
-	Editors   string
+	Editors string
+	// Handler is the agent that handles the page's work (v0.24.19): the
+	// person who owns the page chose it, so the page's myco.send and work
+	// saved to it from elsewhere (a link shared from the phone) go to that
+	// agent. "" for none: myco.send goes to the publisher.
+	Handler   string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

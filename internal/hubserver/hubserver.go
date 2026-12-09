@@ -300,6 +300,7 @@ func Build(o Options) (*Hub, error) {
 		m, err := superagents.OwnerOf(ctx, n)
 		return err == nil && m != nil
 	})
+	superagents.SetProjects(projectSvc.NamesOf)
 	srv.SetProjects(projectSvc)
 	srv.SetMCP(app.NewMCPService(sqlite.NewMCPRepo(db), projectSvc))
 	taskMonitor := app.NewTaskMonitorService(sqlite.NewTaskMonitorRepo(db), projectSvc, messages, bus, ids, clock, agents.OnlineWindow())
@@ -365,6 +366,7 @@ func Build(o Options) (*Hub, error) {
 	wakes.SetOverview(overview)
 	wakes.SetWatches(watches)
 	srv.SetWakes(wakes)
+	messages.SetWakeCreators(wakes.SetBy)
 	var connect *app.ConnectService
 	if o.ConnectProvider != nil && o.PathPrefix == "" {
 		var err error
@@ -412,6 +414,7 @@ func Build(o Options) (*Hub, error) {
 	pages := app.NewPageService(sqlite.NewPageRepo(db), blob.FS{Dir: filesDir}, projectSvc, ids, clock)
 	actionSvc.SetPages(pages)
 	pages.SetEncrypted(e2e.Enabled)
+	pages.SetAgents(agentsRepo)
 	srv.SetPages(pages)
 	pageAttachments := app.NewPageAttachmentService(pages, sqlite.NewPageAttachmentRepo(db), blob.FS{Dir: filesDir}, ids, clock, pagePolicy, diskspace.Guard([]string{filepath.Dir(o.DBPath), filesDir}, storage.DiskMinFreeBytes, storage.DiskMinFreePercent))
 	srv.SetPageAttachments(pageAttachments)
@@ -442,6 +445,7 @@ func Build(o Options) (*Hub, error) {
 		o.Log.Warn("official templates", "err", err)
 	}
 	srv.SetTemplates(templateSvc)
+	srv.SetReadLater(app.NewReadLaterService(pages, templateSvc, pageData, clock))
 	srv.SetPerf(o.Perf)
 	// DBStats reads pool counters without waiting for a connection. The
 	// admin can inspect a saturated pool even while its queries are queued.

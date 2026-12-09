@@ -9,9 +9,11 @@ import { L } from "@/lib/i18n";
  * A hidden page is still reachable (search, links, Settings): only its
  * entry in the sidebar goes.
  */
-export type NavEntry = "automations" | "workflows" | "templates" | "computers" | "projects" | "chats" | "terminals";
+export type NavEntry = "automations" | "workflows" | "templates" | "computers" | "projects" | "chats";
 
-export const NAV_ENTRIES: NavEntry[] = ["automations", "workflows", "templates", "computers", "projects", "chats", "terminals"];
+// (The sidebar's own list of terminals is gone: a terminal is a view of a
+// computer. A "terminals" kept from before is dropped as unknown.)
+export const NAV_ENTRIES: NavEntry[] = ["automations", "workflows", "templates", "computers", "projects", "chats"];
 
 export function navEntryLabel(e: NavEntry): string {
   switch (e) {
@@ -21,7 +23,6 @@ export function navEntryLabel(e: NavEntry): string {
     case "computers": return L("电脑", "Computers");
     case "projects": return L("项目", "Projects");
     case "chats": return L("会话", "Conversations");
-    case "terminals": return L("终端", "Terminals");
   }
 }
 

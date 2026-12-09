@@ -54,12 +54,61 @@ func (c *Client) PublishPage(ctx context.Context, in PageInput, zip io.Reader, s
 
 // Pages lists the pages the caller may see (of one project, if given).
 func (c *Client) Pages(ctx context.Context, project string) ([]api.Page, error) {
+	return c.PagesWhere(ctx, PageFilter{Project: project})
+}
+
+// PageFilter narrows a page list: one project's, and/or those made from a
+// template (its id tp_… or its app id, such as myco/read-later).
+type PageFilter struct {
+	Project  string
+	Template string
+}
+
+// PagesWhere lists the pages the caller may see that match f. Hubs before
+// v0.24.19 ignore the template filter, so it is applied here as well.
+func (c *Client) PagesWhere(ctx context.Context, f PageFilter) ([]api.Page, error) {
 	q := url.Values{}
-	if project != "" {
-		q.Set("project", project)
+	if f.Project != "" {
+		q.Set("project", f.Project)
+	}
+	if f.Template != "" {
+		q.Set("template", f.Template)
 	}
 	var out api.PageList
-	return out.Pages, c.do(ctx, http.MethodGet, "/v1/pages", q, nil, &out)
+	if err := c.do(ctx, http.MethodGet, "/v1/pages", q, nil, &out); err != nil {
+		return nil, err
+	}
+	if f.Template == "" {
+		return out.Pages, nil
+	}
+	kept := []api.Page{}
+	for _, p := range out.Pages {
+		if PageMadeFrom(p, f.Template) {
+			kept = append(kept, p)
+		}
+	}
+	return kept, nil
+}
+
+// PageMadeFrom reports whether a page was made from a template, by its id
+// or its app id, ignoring case.
+func PageMadeFrom(p api.Page, template string) bool {
+	t := p.Template
+	return t != nil && template != "" && (strings.EqualFold(t.ID, template) || strings.EqualFold(t.Slug, template))
+}
+
+// SetPageHandler chooses the agent that handles a page's work ("" for
+// none; hubs from v0.24.19). Only a person who manages the page may.
+func (c *Client) SetPageHandler(ctx context.Context, id, agent string) (*api.Page, error) {
+	var out api.Page
+	return &out, c.do(ctx, http.MethodPatch, "/v1/pages/"+esc(id), nil, api.PageUpdate{Handler: &agent}, &out)
+}
+
+// SaveReadLater saves a link to the caller's read-later page (hubs from
+// v0.24.19).
+func (c *Client) SaveReadLater(ctx context.Context, in api.ReadLaterSave) (*api.ReadLaterSaved, error) {
+	var out api.ReadLaterSaved
+	return &out, c.do(ctx, http.MethodPost, "/v1/read-later", nil, in, &out)
 }
 
 // Page returns a page and its versions.

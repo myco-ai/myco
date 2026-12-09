@@ -217,6 +217,9 @@ func (s *MachineService) Report(ctx context.Context, a *domain.Agent, r domain.M
 	case domain.IsCode(err, domain.CodeNotFound):
 		m = &domain.Machine{ID: s.ids.New("mch"), FingerprintHash: r.Fingerprint, Name: s.uniqueName(ctx, defaultMachineName(r)),
 			Hostname: r.Hostname, OS: r.OS, Arch: r.Arch, MycoVersion: r.MycoVersion, CreatedAt: now, LastSeenAt: now, Owner: a.Owner}
+		if r.Service != nil {
+			m.ServiceManager, m.ServiceError = r.Service.Manager, r.Service.Error
+		}
 		if isNode {
 			// Nobody owns it yet: the node's join owner does, confirmed.
 			m.NodeID = a.ID
@@ -259,6 +262,9 @@ func (s *MachineService) reportExisting(ctx context.Context, m *domain.Machine, 
 		}
 	}
 	m.Hostname, m.OS, m.Arch, m.MycoVersion, m.LastSeenAt = r.Hostname, r.OS, r.Arch, r.MycoVersion, now
+	if r.Service != nil {
+		m.ServiceManager, m.ServiceError = r.Service.Manager, r.Service.Error
+	}
 	if m.Name == "" {
 		m.Name = s.uniqueName(ctx, defaultMachineName(r))
 	}
@@ -733,12 +739,28 @@ func (s *MachineService) ConfirmOwner(ctx context.Context, node *domain.Agent, e
 
 // AccountQuota is the shared resolver used by display, pick and fork checks.
 func (s *MachineService) AccountQuota(ctx context.Context, a *domain.Agent) *domain.Quota {
-	owner := s.QuotaOwner(ctx, a)
+	return s.accountQuota(ctx, directQuotas{s}, a)
+}
+
+// QuotaOwner follows the computer's owner for machine-local paid accounts.
+// Transferring an agent must not transfer the former owner's login statistics.
+func (s *MachineService) QuotaOwner(ctx context.Context, a *domain.Agent) string {
+	return directQuotas{s}.owner(ctx, a)
+}
+
+// quotaSource is where accountQuota reads machines and stored snapshots:
+// one read each (directQuotas), or a request's QuotaReader.
+type quotaSource interface {
+	owner(ctx context.Context, a *domain.Agent) string
+	profile(ctx context.Context, owner, machine, provider, ref string) *domain.Quota
+	shared(ctx context.Context, owner string, a *domain.Agent) *domain.Quota
+}
+
+func (s *MachineService) accountQuota(ctx context.Context, src quotaSource, a *domain.Agent) *domain.Quota {
+	owner := src.owner(ctx, a)
 	var profile, shared *domain.Quota
 	if q := a.Runtime.Quota; q != nil && q.ProfileRef != "" {
-		if repo, ok := s.agents.(domain.QuotaRepository); ok {
-			profile, _ = repo.GetQuota(ctx, owner, a.MachineID, q.Provider, q.ProfileRef)
-		}
+		profile = src.profile(ctx, owner, a.MachineID, q.Provider, q.ProfileRef)
 	}
 	target := a
 	if profile != nil && a.Runtime.Quota != nil && a.Runtime.Quota.Plan == "" {
@@ -750,18 +772,16 @@ func (s *MachineService) AccountQuota(ctx context.Context, a *domain.Agent) *dom
 		target = &copyAgent
 	}
 	if owner != "" && a.Owner == owner {
-		if repo, ok := s.agents.(domain.AccountQuotaRepository); ok {
-			shared, _ = repo.GetAccountQuota(ctx, owner, target)
-		}
+		shared = src.shared(ctx, owner, target)
 	}
 	return domain.ResolveQuotaNumbers(a, profile, shared, s.clock.Now())
 }
 
-// QuotaOwner follows the computer's owner for machine-local paid accounts.
-// Transferring an agent must not transfer the former owner's login statistics.
-func (s *MachineService) QuotaOwner(ctx context.Context, a *domain.Agent) string {
+type directQuotas struct{ s *MachineService }
+
+func (d directQuotas) owner(ctx context.Context, a *domain.Agent) string {
 	if a.MachineID != "" {
-		m, err := s.machines.Get(ctx, a.MachineID)
+		m, err := d.s.machines.Get(ctx, a.MachineID)
 		if err != nil {
 			return ""
 		}
@@ -770,4 +790,108 @@ func (s *MachineService) QuotaOwner(ctx context.Context, a *domain.Agent) string
 		}
 	}
 	return a.Owner
+}
+
+func (d directQuotas) profile(ctx context.Context, owner, machine, provider, ref string) *domain.Quota {
+	if repo, ok := d.s.agents.(domain.QuotaRepository); ok {
+		q, _ := repo.GetQuota(ctx, owner, machine, provider, ref)
+		return q
+	}
+	return nil
+}
+
+func (d directQuotas) shared(ctx context.Context, owner string, a *domain.Agent) *domain.Quota {
+	if repo, ok := d.s.agents.(domain.AccountQuotaRepository); ok {
+		q, _ := repo.GetAccountQuota(ctx, owner, a)
+		return q
+	}
+	return nil
+}
+
+// QuotaReader resolves the quotas of many agents within one request (a
+// listing): machines are read once, and each owner's stored snapshots once,
+// instead of up to six reads per agent, each waiting its turn for the
+// hub's one database connection. It is a snapshot of that moment: make
+// one per request, never keep it. Safe for concurrent use.
+type QuotaReader struct {
+	s  *MachineService
+	mu sync.Mutex
+	// machines is nil until read; machinesErr falls back to direct reads.
+	machines    map[string]*domain.Machine
+	machinesErr bool
+	books       map[string]domain.QuotaBook // nil entry: fall back
+}
+
+// QuotaReader starts a request's reader.
+func (s *MachineService) QuotaReader() *QuotaReader {
+	return &QuotaReader{s: s, books: map[string]domain.QuotaBook{}}
+}
+
+// Owner is QuotaOwner.
+func (r *QuotaReader) Owner(ctx context.Context, a *domain.Agent) string { return r.owner(ctx, a) }
+
+// AccountQuota is MachineService.AccountQuota.
+func (r *QuotaReader) AccountQuota(ctx context.Context, a *domain.Agent) *domain.Quota {
+	return r.s.accountQuota(ctx, r, a)
+}
+
+func (r *QuotaReader) owner(ctx context.Context, a *domain.Agent) string {
+	if a.MachineID == "" {
+		return a.Owner
+	}
+	r.mu.Lock()
+	if r.machines == nil && !r.machinesErr {
+		if list, err := r.s.machines.List(ctx); err == nil {
+			r.machines = make(map[string]*domain.Machine, len(list))
+			for _, m := range list {
+				r.machines[m.ID] = m
+			}
+		} else {
+			r.machinesErr = true
+		}
+	}
+	m, listed := r.machines[a.MachineID], r.machines != nil
+	r.mu.Unlock()
+	if !listed {
+		return directQuotas{r.s}.owner(ctx, a)
+	}
+	if m == nil {
+		return ""
+	}
+	if m.Owner != "" {
+		return m.Owner
+	}
+	return a.Owner
+}
+
+func (r *QuotaReader) book(ctx context.Context, owner string) domain.QuotaBook {
+	repo, ok := r.s.agents.(domain.QuotaBookRepository)
+	if !ok {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	b, done := r.books[owner]
+	if !done {
+		var err error
+		if b, err = repo.QuotaBook(ctx, owner); err != nil {
+			b = nil
+		}
+		r.books[owner] = b
+	}
+	return b
+}
+
+func (r *QuotaReader) profile(ctx context.Context, owner, machine, provider, ref string) *domain.Quota {
+	if b := r.book(ctx, owner); b != nil {
+		return b.Quota(machine, provider, ref)
+	}
+	return directQuotas{r.s}.profile(ctx, owner, machine, provider, ref)
+}
+
+func (r *QuotaReader) shared(ctx context.Context, owner string, a *domain.Agent) *domain.Quota {
+	if b := r.book(ctx, owner); b != nil {
+		return b.AccountQuota(a)
+	}
+	return directQuotas{r.s}.shared(ctx, owner, a)
 }

@@ -120,7 +120,11 @@ func runGUI(h http.Handler, _ func(string), setRelaunch func(func())) error {
 
 	// Clicking the tray icon opens the window, right-clicking shows the menu
 	// (the Windows way): the agents' status, open / restart the runner / quit.
-	menu := newTrayMenu(app, h, show, app.Quit)
+	command := func(cmd string) {
+		show()
+		window.ExecJS(fmt.Sprintf(`window.dispatchEvent(new CustomEvent("myco-menu",{detail:%q}))`, cmd))
+	}
+	menu := newTrayMenu(app, h, show, command, app.Quit)
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
 	tray.SetTooltip("myco")

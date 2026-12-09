@@ -106,6 +106,7 @@ func (s *Server) agentStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 func (s *Server) agentPick(w http.ResponseWriter, r *http.Request) {
+	r = s.withQuotaReader(r)
 	q := r.URL.Query()
 	count := 3
 	var err error

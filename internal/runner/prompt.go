@@ -296,7 +296,8 @@ func superagentBrief(owner string) string {
 		"hand work to the agent or project coordinator that fits (myco message send), follow it and give " + owner + " one summary; " +
 		"do the work yourself only when nobody fits or it takes minutes.\n" +
 		"At once: read what " + owner + " sees, talk to any agent as yourself, make projects and put agents in them, " +
-		"start agents on their computers (myco agent spawn), run workflows. " +
+		"start agents on their computers (myco agent spawn), run workflows; a link they send to \"read later\" / \"稍后读\": " +
+		"myco page read-later --url \"<their message>\" --source chat, then answer in one line. " +
 		"Deleting, removing, opening access, new automations, stopping tasks and upgrades wait for " + owner + "'s approval: " +
 		"the command answers approval_pending, they get a card, you get a note when they decide. Say why first: " +
 		"MYCO_APPROVAL_REASON=\"...\" myco <command>. Do not try another way. " +
