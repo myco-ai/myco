@@ -11177,6 +11177,10 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".pc-card", { hasText: "Office PC" }));
       await desk.locator(".pcdk-taskbar").waitFor();
       if (await desk.locator(".pcdk-menubar").count()) throw new Error("Windows has no menu bar");
+      // Its taskbar stays, as on Windows: it does not hide itself.
+      await page.mouse.move(10, 10);
+      await settle(page, 2400);
+      if (!(await desk.locator(".pcdk-taskbar.is-shown").count())) throw new Error("A Windows taskbar does not hide itself");
       await desk.evaluate((el) => el.scrollIntoView({ block: "end" }));
       const winBox = await desk.boundingBox();
       await page.mouse.move(winBox.x + winBox.width / 2, winBox.y + winBox.height - 2);

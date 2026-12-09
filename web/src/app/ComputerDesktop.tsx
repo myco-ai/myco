@@ -34,6 +34,7 @@ function savedWallpaper(): Wallpaper {
 }
 
 const NARROW = 640; // under this, windows always fill the desktop
+const TASKBAR = 46; // a Windows taskbar's height (app.css .pcdk-taskbar)
 // What in a title bar (or an app's own toolbar standing in for one) is a
 // control, not a place to grab the window by.
 const INTERACTIVE = "button, input, select, textarea, a, label, [role=tab], [role=button], [contenteditable=true]";
@@ -111,7 +112,9 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
   }, []);
   const narrow = size.w < NARROW;
   const top = 0; // the menu bar sits above the desk, not on it
-  const bottom = 0; // the dock or taskbar hides itself: windows get the whole height
+  // The dock hides itself (windows get the whole height); a Windows taskbar
+  // stays, as on Windows, and windows keep clear of it.
+  const bottom = look === "windows" ? TASKBAR : 0;
   const areaOf = (w: number, h: number) => ({ w, h: Math.max(200, h - top - bottom) });
   const area = areaOf(size.w, size.h);
   const known = (k: K) => apps.some((a) => a.key === k);
@@ -322,10 +325,10 @@ export function ComputerDesktop<K extends string>({ apps, render, focus, ask, on
             )}
           </div>
         )}
-        <div className="pcdk-edge" onPointerEnter={showDock} aria-hidden />
+        {look !== "windows" && <div className="pcdk-edge" onPointerEnter={showDock} aria-hidden />}
         {look === "windows" ? (
           // A Windows 11 taskbar: Start and the apps in the middle, the tray and the clock over the date on the right.
-          <div className={cn("pcdk-taskbar", (dock || launcher) && "is-shown")} onPointerEnter={showDock} onPointerLeave={() => hideDock()} onFocus={showDock} onBlur={() => hideDock()} data-testid="pc-desktop-dock">
+          <div className="pcdk-taskbar is-shown" data-testid="pc-desktop-dock">
             <span className="pcdk-taskbar-side" />
             <span className="pcdk-taskbar-apps">{launcherButton}{dockApps(true)}</span>
             <span className="pcdk-taskbar-side pcdk-taskbar-status">{status}{wallpaperButton}{fullButton}<span className="pcdk-clock pcdk-clock-two"><span>{clock}</span><span className="pcdk-date">{date}</span></span></span>
