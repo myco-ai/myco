@@ -4,19 +4,46 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.24
+## v0.24.25
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: a wake card's last check no longer frames it in red ` (c19ccc54)
-- App: ` App: tidy the condition fields in the wakeup form ` (07b3d9a2)
+- App, Runner, CLI, Hub: ` Computers: picture thumbnails and preview, one-click AI install ` (a145c67a)
+- App, Runner, Hub: ` Computers: system logos, closable upgrade line, agent and AI cards ` (c14b9271)
+- App: ` Files tab: browse a computer's files the way Finder does ` (ab592d8e)
+- App: ` voice: tell the call what myco is, list agents and projects, close the loop ` (811ba6a7)
+- App, Runner, Hub: ` Computers: a read-only Files tab for the computer's owner ` (5a9b9214)
+- App: ` App: no terminals list in the sidebar ` (5a876ef3)
+- App: ` App: a project uses computers, not folders ` (9c6f335f)
+- App: ` App: a computer's terminal is a tab of its page ` (fda1b6e8)
+- App: ` App: say a terminal's folder is where commands start, not a boundary ` (0a8792cb)
+- App: ` App: an outline beside Markdown files ` (7af247f3)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: a wake card's last check no longer frames it in red ` (c19ccc54)
-- 桌面应用：` App: tidy the condition fields in the wakeup form ` (07b3d9a2)
+- 桌面应用、任务执行器、命令行、Hub：` Computers: picture thumbnails and preview, one-click AI install ` (a145c67a)
+- 桌面应用、任务执行器、Hub：` Computers: system logos, closable upgrade line, agent and AI cards ` (c14b9271)
+- 桌面应用：` Files tab: browse a computer's files the way Finder does ` (ab592d8e)
+- 桌面应用：` voice: tell the call what myco is, list agents and projects, close the loop ` (811ba6a7)
+- 桌面应用、任务执行器、Hub：` Computers: a read-only Files tab for the computer's owner ` (5a9b9214)
+- 桌面应用：` App: no terminals list in the sidebar ` (5a876ef3)
+- 桌面应用：` App: a project uses computers, not folders ` (9c6f335f)
+- 桌面应用：` App: a computer's terminal is a tab of its page ` (fda1b6e8)
+- 桌面应用：` App: say a terminal's folder is where commands start, not a boundary ` (0a8792cb)
+- 桌面应用：` App: an outline beside Markdown files ` (7af247f3)
 
-https://github.com/myco-ai/myco/compare/a65d8d5b4792d8936d31aebb55fac55c66d90ecd...c19ccc542a11b7dfba87d4d3ed8dbddf008ff44d
+https://github.com/myco-ai/myco/compare/c19ccc542a11b7dfba87d4d3ed8dbddf008ff44d...a145c67a547b3e59fb67f8d4aea0d8f8bde52058
+
+## v0.24.24
+
+
+- App: a condition wakeup’s last-check result now appears in grey without making its chat card look like a failed run.
+- App: the condition wakeup form groups the check interval and cooldown with minute units, and gives the command, match rule and repeat-on-match setting clearer labels and guidance. Existing conditions keep the same layout when viewed for editing, with their condition fields locked.
+
+**中文**
+
+- 桌面应用：条件唤醒的上次检查结果现在以灰色显示，不会仅因显示该结果就让聊天卡片看起来像运行失败。
+- 桌面应用：条件唤醒表单将检查间隔与冷却时间并列显示并标明分钟单位，同时更清楚地说明命令、匹配规则和每次匹配时唤醒的选项。编辑已有条件唤醒时也使用相同布局，但条件字段不可修改。
 
 ## v0.24.23
 
