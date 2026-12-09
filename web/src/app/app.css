@@ -11948,3 +11948,14 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
   font-size: 13px;
   font-weight: 600;
 }
+
+/* A computer that has not confirmed its owner (OwnerConfirm.tsx): what it
+   means, then one click over WSL/SSH, or the command to run there. */
+.owner-confirm { margin: 0 0 12px; font-size: 12px; }
+.owner-confirm b { display: block; font-weight: 600; }
+.owner-confirm p { margin: 4px 0 0; color: var(--fg-2); }
+.owner-confirm .app-command { margin-top: 6px; }
+.owner-confirm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); }
+.owner-confirm-log { margin: 8px 0 0; padding: 6px 8px; border-radius: 7px; background: var(--pill); font-size: 11px; color: var(--fg-2); white-space: pre-wrap; word-break: break-all; }
+.pcf > .owner-confirm { margin: 12px 12px 0; }
+.pcd-ai-card .owner-confirm { margin: 0; }

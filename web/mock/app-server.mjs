@@ -593,6 +593,9 @@ function hubJobView(job) {
 
 // How the App reaches each computer ("<hub>/<machine>") and what a check-up finds.
 const machineReach = new Map([["hub_studio/m_vps", { via: "ssh", target: "tokyo-vps" }]]);
+// VPS 东京 joined before computers recorded the owner they accept: it turns
+// down its files until its owner is confirmed there (OwnerConfirm.tsx).
+const ownerConfirmed = new Set();
 const machineHealth = new Map();
 // What a job shows at this moment: log in (0.8 s), install (2 s), show up
 // (1 s); old-pi fails to log in. Once done, the computer is on the workspace.
@@ -5457,6 +5460,12 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts[5] === "fix" && method === "POST") {
         const body = await readBody(req);
+        if (body.action === "confirm-owner") {
+          if (!/^mem_[A-Za-z0-9_]+$/.test(body.owner || "")) return fail(res, 400, "invalid_argument", "name the owner to accept by member id");
+          await sleep(700);
+          ownerConfirmed.add(key);
+          return send(res, 200, { ok: true, log: ["https://hub.example.com: this computer now accepts alice (mem_alice) as its owner (已确认)"] });
+        }
         await sleep(body.action === "upgrade" ? 1500 : 700);
         if (body.action === "upgrade") { st.version = "0.20.17"; if (machine) machine.myco_version = "0.20.17"; }
         st.service = "active";
@@ -5533,6 +5542,10 @@ const server = http.createServer(async (req, res) => {
       if (!machine) return fail(res, 404, "not_found", "没有这台机器");
       if (!machine.online) return fail(res, 409, "invalid_state", "the machine did not answer in time");
       if (machine.id === "m_bench" || versionBelow(machine.myco_version, "0.20.14")) return fail(res, 409, "too_old", "that computer's myco is too old to show its files", "run myco upgrade on it");
+      if (machine.id === "m_vps" && !ownerConfirmed.has(`${hub.id}/${machine.id}`)) {
+        await sleep(250);
+        return fail(res, 403, "permission_denied", "this computer has not accepted an owner for this hub yet; to accept alice (mem_alice), run on this computer: myco machine owner confirm --owner mem_alice");
+      }
       const q = new URL(req.url, "http://x").searchParams;
       const roots = machineDirs.get(machine.id) || machineInfoOf(machine).dirs;
       const path = (q.get("path") || roots[0]).replace(/\/+$/, "") || "~";

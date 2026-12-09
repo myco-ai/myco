@@ -82,6 +82,8 @@ Browse the computer's files the way Finder does, read-only; only its owner sees 
 
 What you see travels through the workspace, as terminal output does, and the workspace records which files you read. When the computer is away, or its myco or the workspace's is too old, the tab says so and which one to upgrade.
 
+**"Hasn't confirmed you as its owner"**: the workspace names you as the owner, but the computer itself hasn't confirmed it (it joined before computers kept that record, say, or was joined from elsewhere). Until it does, it turns down what only its owner may do: looking at its files, installing AIs, changing its settings. When the App reaches it over WSL or SSH, click **Confirm on that computer** and it tries again; otherwise run `myco machine owner confirm --owner <your member id>` on that computer, as shown, then click **Retry**.
+
 ### Access
 
 At the top, **Who can run commands on this computer**: one row per terminal on it (its starting folder and who can use it: only you, a project's agents, or any agent), each with **Open** and **Settings**.

@@ -306,6 +306,8 @@ function watchPage(page, size, scheme) {
     // runs at once (单聊 · 等待电脑名额: the App says to upgrade it).
     if (msg.text().includes("409") && where.includes("/machines/m_bench/concurrency")) return;
     if (msg.text().includes("409") && where.includes("/machines/m_bench/files")) return;
+    // VPS 东京 turns its files down until its owner is confirmed there.
+    if (msg.text().includes("403") && where.includes("/machines/m_vps/files")) return;
     // On purpose: 这台电脑 · 一键修复 turns off starting sessions here; a
     // draft opened before the App hears of it asks what this computer has
     // and is told it cannot say (409), and the dialog says how to fix it.
@@ -10967,6 +10969,20 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".pc-card", { hasText: "Bench Linux" }));
       await pcTab(page, "文件");
       await files.getByText("这台电脑上的 myco 还看不了文件").waitFor({ timeout: 10_000 });
+      await navBackClick(page);
+      // A computer that has not confirmed its owner says so, and the App
+      // confirms it over the SSH route it has, then shows the files.
+      await clickVisible(page, page.locator(".pc-card", { hasText: "VPS 东京" }));
+      await pcTab(page, "文件");
+      const confirm = files.locator("[data-testid=owner-confirm]");
+      await confirm.getByText("还没确认你是它的主人").waitFor({ timeout: 10_000 });
+      if (await files.getByText("只有这台电脑的主人能看它的文件").count()) throw new Error("没确认主人时不该只说「只有主人能看」");
+      await confirm.getByText("通过 SSH「tokyo-vps」运行确认命令").waitFor({ timeout: 5_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-owner-confirm");
+      await clickVisible(page, confirm.locator("[data-testid=owner-confirm-run]"));
+      await confirm.waitFor({ state: "hidden", timeout: 10_000 });
+      await pane.locator(".pcf-tile", { hasText: "README.md" }).waitFor({ timeout: 10_000 });
       await navBackClick(page);
     });
 

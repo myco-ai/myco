@@ -1199,8 +1199,9 @@ export const appApi = {
   /** Looks at a computer over SSH or WSL: its myco, runner, linger, proxies, hubs, log. */
   diagnoseMachine: (hubId: string, machineId: string) =>
     request<Diagnosis>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/diagnose`),
-  fixMachine: (hubId: string, machineId: string, action: "restart" | "upgrade") =>
-    request<{ ok: boolean; log: string[] }>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/fix`, { action }),
+  /** confirm-owner: accept `owner` (a member id) as the computer's owner there, as `myco machine owner confirm` would. */
+  fixMachine: (hubId: string, machineId: string, action: "restart" | "upgrade" | "confirm-owner", owner?: string) =>
+    request<{ ok: boolean; log: string[] }>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/fix`, owner ? { action, owner } : { action }),
   /** Creates a one-off enrollment link for adding another machine to this hub. */
   createJoinLink: (hubId: string, input: JoinLinkInput = {}) =>
     request<JoinLink>("POST", `app/hubs/${enc(hubId)}/links`, input),

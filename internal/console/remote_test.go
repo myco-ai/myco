@@ -40,6 +40,9 @@ func TestConnectOverSSH(t *testing.T) {
 		case strings.Contains(stdin, "runner service restart"):
 			line("restarted")
 			return "", 0, nil
+		case strings.Contains(stdin, "machine owner confirm"):
+			line("this computer now accepts glenn as its owner")
+			return "", 0, nil
 		case strings.Contains(stdin, "myco-probe"):
 			for _, l := range []string{"myco-probe os Linux", "myco-probe arch x86_64", "myco-probe host vps1", "myco-probe bash yes", "myco-probe curl yes", "myco-probe end ok"} {
 				line(l)
@@ -138,6 +141,23 @@ func TestConnectOverSSH(t *testing.T) {
 	}
 	if code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/"+mid+"/fix", map[string]string{"action": "restart"}); code != 200 || m["ok"] != true {
 		t.Fatalf("restart: %d %v", code, m)
+	}
+	// Confirming its owner there: only a member id goes into the script.
+	for _, bad := range []string{"", "mem_x'; rm -rf ~; '", "root"} {
+		if code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/"+mid+"/fix", map[string]string{"action": "confirm-owner", "owner": bad}); code != 400 {
+			t.Fatalf("owner %q must be refused: %d %v", bad, code, m)
+		}
+	}
+	if code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/"+mid+"/fix", map[string]string{"action": "confirm-owner", "owner": "mem_abc123"}); code != 200 || m["ok"] != true {
+		t.Fatalf("confirm-owner: %d %v", code, m)
+	}
+	mu.Lock()
+	if last := scripts[len(scripts)-1]; !strings.Contains(last, "machine owner confirm --owner 'mem_abc123'") {
+		t.Fatalf("confirm script: %s", last)
+	}
+	mu.Unlock()
+	if code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/"+mid+"/fix", map[string]string{"action": "restart"}); code != 200 || m["ok"] != true {
+		t.Fatalf("restart again: %d %v", code, m)
 	}
 	if code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/nope/diagnose", nil); code != 409 {
 		t.Fatalf("unknown route: %d %v", code, m)

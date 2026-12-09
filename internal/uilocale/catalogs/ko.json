@@ -4084,5 +4084,12 @@
   "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "워크스페이스가 오래되어 여기서 설치할 수 없습니다: 업그레이드하거나 그 컴퓨터에서 이 명령을 실행하세요.",
   "A superagent joins no project. For an agent that is in a project, remove it from the project first, or pick another.": "superagent는 어떤 프로젝트에도 참여하지 않습니다. 프로젝트에 속한 agent는 먼저 프로젝트에서 제거하거나 다른 agent를 고르세요.",
   "Projects: {0}": "프로젝트: {0}",
-  "in projects: {0}": "프로젝트 수: {0}"
+  "in projects: {0}": "프로젝트 수: {0}",
+  "“{0}” hasn't confirmed you as its owner": "“{0}”이(가) 아직 당신을 소유자로 확인하지 않았습니다",
+  "Confirm on that computer": "그 컴퓨터에서 확인",
+  "Confirming…": "확인하는 중…",
+  "Run this on that computer, then come back and press Retry:": "그 컴퓨터에서 이것을 실행한 뒤 돌아와 '다시 시도'를 누르세요:",
+  "Runs the confirm command over SSH “{0}”": "SSH “{0}”로 확인 명령을 실행합니다",
+  "Runs the confirm command through WSL “{0}”": "WSL “{0}”로 확인 명령을 실행합니다",
+  "The workspace names you as its owner, but the computer itself hasn't confirmed it. Until it does, it turns down what only its owner may do: looking at its files, installing AIs, changing its settings.": "워크스페이스는 당신을 소유자로 기록하지만 컴퓨터 자체는 아직 확인하지 않았습니다. 확인하기 전에는 파일 보기, AI 설치, 설정 변경처럼 소유자만 할 수 있는 일을 받아들이지 않습니다."
 }

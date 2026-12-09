@@ -4084,5 +4084,12 @@
   "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "ワークスペースが古いため、ここからはインストールできません。アップグレードするか、そのコンピューターでこのコマンドを実行してください。",
   "A superagent joins no project. For an agent that is in a project, remove it from the project first, or pick another.": "superagent はどのプロジェクトにも参加しません。プロジェクトに入っている agent は、先にプロジェクトから外すか、別の agent を選んでください。",
   "Projects: {0}": "プロジェクト: {0}",
-  "in projects: {0}": "プロジェクト数: {0}"
+  "in projects: {0}": "プロジェクト数: {0}",
+  "“{0}” hasn't confirmed you as its owner": "「{0}」はまだあなたを所有者として確認していません",
+  "Confirm on that computer": "そのコンピューターで確認",
+  "Confirming…": "確認しています…",
+  "Run this on that computer, then come back and press Retry:": "そのコンピューターでこれを実行してから、戻って「再試行」を押してください：",
+  "Runs the confirm command over SSH “{0}”": "SSH「{0}」経由で確認コマンドを実行します",
+  "Runs the confirm command through WSL “{0}”": "WSL「{0}」経由で確認コマンドを実行します",
+  "The workspace names you as its owner, but the computer itself hasn't confirmed it. Until it does, it turns down what only its owner may do: looking at its files, installing AIs, changing its settings.": "ワークスペースではあなたが所有者ですが、コンピューター自身はまだ確認していません。確認するまで、ファイルを見る、AI をインストールする、設定を変えるといった所有者だけができる操作を受け付けません。"
 }

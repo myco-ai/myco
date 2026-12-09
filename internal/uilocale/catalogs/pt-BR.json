@@ -4084,5 +4084,12 @@
   "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "O workspace é antigo demais para instalar daqui: atualize-o ou rode este comando nesse computador.",
   "A superagent joins no project. For an agent that is in a project, remove it from the project first, or pick another.": "Um superagent não entra em nenhum projeto. Se um agent estiver em um projeto, remova-o do projeto primeiro ou escolha outro.",
   "Projects: {0}": "Projetos: {0}",
-  "in projects: {0}": "em projetos: {0}"
+  "in projects: {0}": "em projetos: {0}",
+  "“{0}” hasn't confirmed you as its owner": "“{0}” ainda não confirmou você como dono",
+  "Confirm on that computer": "Confirmar nesse computador",
+  "Confirming…": "Confirmando…",
+  "Run this on that computer, then come back and press Retry:": "Rode isto nesse computador e depois volte e toque em Tentar novamente:",
+  "Runs the confirm command over SSH “{0}”": "Roda o comando de confirmação por SSH “{0}”",
+  "Runs the confirm command through WSL “{0}”": "Roda o comando de confirmação pelo WSL “{0}”",
+  "The workspace names you as its owner, but the computer itself hasn't confirmed it. Until it does, it turns down what only its owner may do: looking at its files, installing AIs, changing its settings.": "O workspace registra você como dono, mas o computador ainda não confirmou. Até confirmar, ele recusa o que só o dono pode fazer: ver os arquivos, instalar IAs, mudar as configurações."
 }

@@ -21,6 +21,7 @@ import { hasTools, ToolInventory } from "@/app/ToolInventory";
 import { LocalShellAccess } from "@/app/LocalShellAccess";
 import { ConcurrencyLimit, ownsMachine } from "@/app/Concurrency";
 import { MachineDirs } from "@/app/MachineDirs";
+import { OwnerConfirm, ownerToConfirm } from "@/app/OwnerConfirm";
 import { awaitsOwnerConfirmation } from "@/lib/machine-dirs";
 import { ComputerCheck } from "@/app/ComputerCheck";
 import { ComputerFiles } from "@/app/ComputerFiles";
@@ -662,7 +663,9 @@ function MissingAI({ hubId, machine, ai, owns, onInstalled }: { hubId: string; m
             {st?.output && <pre className="pcd-ai-out mono" title={st.output}>{tail(st.output, 4)}</pre>}
           </div>
         )}
-        {why ? <p className="pcd-ai-note">{why}</p> : job.error ? <ErrorText error={job.error} /> : null}
+        {why ? <p className="pcd-ai-note">{why}</p>
+          : ownerToConfirm(job.error) ? <OwnerConfirm hubId={hubId} machine={machine} owner={ownerToConfirm(job.error)!} onDone={start} />
+          : job.error ? <ErrorText error={job.error} /> : null}
         {owns && ai.install && !why ? (
           <div className="pcd-ai-actions">
             <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!machine.online} onClick={start} data-testid={`computer-ai-install-${ai.cli}`}>

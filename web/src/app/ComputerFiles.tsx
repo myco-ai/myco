@@ -8,6 +8,7 @@ import type { Machine } from "@/api";
 import { ErrorText, type ErrorSummary } from "@/app/dialogs";
 import { Markdown } from "@/app/Markdown";
 import { CopyButton } from "@/app/copy";
+import { OwnerConfirm, ownerToConfirm } from "@/app/OwnerConfirm";
 import { bytes, cn, timeAgo } from "@/lib/utils";
 import { L, E } from "@/lib/i18n";
 
@@ -447,7 +448,9 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
         </div>
       )}
 
-      <ErrorText error={error} summary={summaryOf(error)} onRetry={() => void go(dir)} />
+      {ownerToConfirm(error)
+        ? <OwnerConfirm hubId={hubId} machine={machine} owner={ownerToConfirm(error)!} onDone={() => void go(dir)} />
+        : <ErrorText error={error} summary={summaryOf(error)} onRetry={() => void go(dir)} />}
 
       <div className="pcf-body" onKeyDown={onKey}>
       <div ref={pane} className={cn("pcf-pane", `is-${view}`)} tabIndex={0} role="listbox" aria-label={dir || L("文件", "Files")}
