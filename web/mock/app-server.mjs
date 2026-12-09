@@ -988,6 +988,13 @@ const state = {
         },
         vpsMachine(),
         deletableMachine(),
+        // MOCK_RUNNER_DOWN=1: a server whose background runner could not be
+        // installed when it joined (the Computers page says what to run).
+        ...(process.env.MOCK_RUNNER_DOWN ? [{
+          id: "m_aliyun", name: "aliyun-root", hostname: "izwz90d17v682ltj5nerl4z", os: "linux", arch: "amd64", owner_id: "mem_alice",
+          myco_version: "0.24.28", online: false, last_seen_at: iso(600), can_spawn: false, agents: [],
+          service: { manager: "none", error: "the user's service manager is not reachable: systemctl --user: Failed to get D-Bus connection: No such file or directory" },
+        }] : []),
       ],
       agents: [
         makeAgent({

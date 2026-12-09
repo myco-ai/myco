@@ -234,6 +234,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
     // What each tab (or the desktop's window of it) shows.
     const body = (k: PcTab) => (<>
         {k === "work" && (<>
+          {!m.online && !updating(m) && <RunnerHint machine={m} />}
           {m.online && (
             <section className="app-setting-card pcd-cc" data-testid="computer-runner-slots">
               <ConcurrencyLimit hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m, isHere(m))} awaitsConfirmation={!isHere(m) && awaitsOwnerConfirmation(hub.me, m)} slots={slots} onChanged={onChanged} />
@@ -378,6 +379,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
                       <span>{osLabel(m, sys)}</span>
                       {m.myco_version && <span>myco {ver(m.myco_version)}</span>}
                       {behind(m.myco_version, latest) && <span className="pc-up-tag" data-testid="pc-upgradable">{L("可升级", "Update")}</span>}
+                      {!m.online && !updating(m) && runnerProblem(m) && <span className="app-pill amber" data-testid="pc-runner-problem">{L("后台没在跑", "Runner not running")}</span>}
                     </span>
                   </span>
                   <ChevronRight className="pc-card-go" />
@@ -839,5 +841,41 @@ function RemoveComputer({ machine, rows, onClose, onRemoved }: {
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** What is wrong with an offline computer's runner, as it said when it
+ *  joined: its background service could not be installed, it was not set
+ *  up, or it was started without one (and stopped at a restart). */
+function runnerProblem(m: Machine): "failed" | "none" | "detached" | null {
+  const s = m.service;
+  if (!s) return null;
+  if (s.error) return "failed";
+  if (s.manager === "none") return "none";
+  if (s.manager === "detached") return "detached";
+  return null;
+}
+
+/** An offline computer whose runner never ran in the background: why, and
+ *  the command to run on it. */
+function RunnerHint({ machine }: { machine: Machine }) {
+  const problem = runnerProblem(machine);
+  if (!problem) return null;
+  const command = "myco runner start --all";
+  const text = problem === "failed"
+    ? L(E`「${machine.name}」上的 myco 后台没装上，所以它不在线。`, E`myco's background runner could not be installed on “${machine.name}”, so it is offline.`)
+    : problem === "detached"
+      ? L(E`「${machine.name}」上的 myco 后台不是以系统服务运行的，电脑重启后就停了。`, E`myco's runner on “${machine.name}” was not started as a service, so it stops when the computer restarts.`)
+      : L(E`「${machine.name}」上没有装 myco 后台，所以它不在线。`, E`myco's background runner was not set up on “${machine.name}”, so it is offline.`);
+  return (
+    <div className="app-notice" data-testid="pc-runner-hint">
+      <Info />
+      <div>
+        <div>{text}</div>
+        {machine.service?.error && <div className="app-small-note">{machine.service.error}</div>}
+        <div style={{ marginTop: 6 }}>{L("在那台电脑上运行这行，并让它一直开着（比如放在 tmux 里）：", "Run this on that computer and keep it running (in tmux, for example):")}</div>
+        <div className="app-command"><code>{command}</code><CopyButton value={command} /></div>
+      </div>
+    </div>
   );
 }
