@@ -4081,5 +4081,8 @@
   "Installed; checking it is there…": "Instalado; comprobando que está ahí…",
   "Installing": "Instalando",
   "That computer's myco is too old to install from here: upgrade it, or run this command on it.": "El myco de ese equipo es demasiado antiguo para instalar desde aquí: actualízalo o ejecuta este comando en él.",
-  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "El espacio de trabajo es demasiado antiguo para instalar desde aquí: actualízalo o ejecuta este comando en ese equipo."
+  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "El espacio de trabajo es demasiado antiguo para instalar desde aquí: actualízalo o ejecuta este comando en ese equipo.",
+  "A superagent joins no project. For an agent that is in a project, remove it from the project first, or pick another.": "Un superagent no se une a ningún proyecto. Si un agent está en un proyecto, quítalo primero del proyecto o elige otro.",
+  "Projects: {0}": "Proyectos: {0}",
+  "in projects: {0}": "en proyectos: {0}"
 }

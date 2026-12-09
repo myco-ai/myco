@@ -694,6 +694,28 @@ func (s *ProjectService) Of(ctx context.Context, agent domain.AgentName) ([]*dom
 	return ms, byID, nil
 }
 
+// NamesOf lists the projects an agent is in by title (or name), archived
+// ones too.
+func (s *ProjectService) NamesOf(ctx context.Context, agent domain.AgentName) ([]string, error) {
+	ms, byID, err := s.Of(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(ms))
+	for _, m := range ms {
+		p := byID[m.Project]
+		if p == nil {
+			continue
+		}
+		if p.Title != "" && p.Title != p.Name {
+			out = append(out, p.Title+" ("+p.Name+")")
+		} else {
+			out = append(out, p.Name)
+		}
+	}
+	return out, nil
+}
+
 // ForgetAgent takes a removed agent out of every project.
 func (s *ProjectService) ForgetAgent(ctx context.Context, agent domain.AgentName) error {
 	return s.projects.DeleteAgent(ctx, agent)

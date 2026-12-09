@@ -22,6 +22,42 @@ type SuperagentService struct {
 	ids       IDGenerator
 	clock     Clock
 	typed     map[string]TypedApproval
+	projects  func(ctx context.Context, agent domain.AgentName) ([]string, error)
+}
+
+// SetProjects tells superagents how to list the projects an agent belongs
+// to (their titles or names): a superagent joins no project, so an agent
+// still in one cannot be named.
+func (s *SuperagentService) SetProjects(f func(ctx context.Context, agent domain.AgentName) ([]string, error)) {
+	s.projects = f
+}
+
+// maxListedProjects caps how many projects a refusal names.
+const maxListedProjects = 5
+
+// inNoProject refuses an agent that still belongs to a project: a
+// superagent works for its owner across the workspace and joins no project.
+func (s *SuperagentService) inNoProject(ctx context.Context, name domain.AgentName) error {
+	if s.projects == nil {
+		return nil
+	}
+	list, err := s.projects(ctx, name)
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	shown := list
+	if len(shown) > maxListedProjects {
+		shown = shown[:maxListedProjects]
+	}
+	names := strings.Join(shown, ", ")
+	if n := len(list) - len(shown); n > 0 {
+		names += fmt.Sprintf(" and %d more", n)
+	}
+	return domain.Errf(domain.CodeInvalidState, "%s is still in project(s) %s; a superagent joins no project", name, names).
+		WithSuggestion("remove it from those projects first, or pick another agent")
 }
 
 // TypedApproval carries out a typed approval (one any agent may ask for,
@@ -127,6 +163,9 @@ func (s *SuperagentService) Set(ctx context.Context, by Actor, name domain.Agent
 	if other, err := s.repo.OwnerOf(ctx, name); err == nil && other != "" && other != m.ID {
 		return nil, domain.Errf(domain.CodeConflict, "%s is someone else's superagent", name)
 	}
+	if err := s.inNoProject(ctx, name); err != nil {
+		return nil, err
+	}
 	before, _ := s.repo.Of(ctx, m.ID)
 	if err := s.repo.Set(ctx, m.ID, name, s.clock.Now()); err != nil {
 		return nil, err
@@ -152,6 +191,9 @@ func (s *SuperagentService) SetFor(ctx context.Context, memberID string, name do
 	}
 	if a.Owner != m.ID || a.Kind() != domain.KindAgent {
 		return domain.Errf(domain.CodeInvalidArgument, "%s cannot be %s's superagent", name, m.Name)
+	}
+	if err := s.inNoProject(ctx, name); err != nil {
+		return err
 	}
 	before, _ := s.repo.Of(ctx, m.ID)
 	if err := s.repo.Set(ctx, m.ID, name, s.clock.Now()); err != nil {
