@@ -11949,13 +11949,39 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
   font-weight: 600;
 }
 
-/* A computer that has not confirmed its owner (OwnerConfirm.tsx): what it
-   means, then one click over WSL/SSH, or the command to run there. */
-.owner-confirm { margin: 0 0 12px; font-size: 12px; }
-.owner-confirm b { display: block; font-weight: 600; }
-.owner-confirm p { margin: 4px 0 0; color: var(--fg-2); }
-.owner-confirm .app-command { margin-top: 6px; }
-.owner-confirm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); }
-.owner-confirm-log { margin: 8px 0 0; padding: 6px 8px; border-radius: 7px; background: var(--pill); font-size: 11px; color: var(--fg-2); white-space: pre-wrap; word-break: break-all; }
-.pcf > .owner-confirm { margin: 12px 12px 0; }
-.pcd-ai-card .owner-confirm { margin: 0; }
+/* A problem on a computer's page (ProblemCard.tsx, ComputerProblem in
+   Problem.tsx): an icon in a soft square, what happened in bold, one
+   sentence on why, the action that gets past it, the raw error folded
+   under 详细信息. Amber when something needs doing, grey when it is just
+   so, red when it failed. */
+.problem { display: flex; gap: 12px; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, var(--amber) 7%, var(--card));
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--amber) 28%, transparent); color: var(--fg); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.problem.is-info { background: color-mix(in srgb, var(--fg) 3%, var(--card)); box-shadow: 0 0 0 0.5px var(--line); }
+.problem.is-bad { background: color-mix(in srgb, var(--red) 6%, var(--card)); box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--red) 26%, transparent); }
+.problem-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.problem.is-info .problem-icon { color: var(--fg-2); background: var(--pill); }
+.problem.is-bad .problem-icon { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.problem-icon svg { width: 16px; height: 16px; }
+.problem-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.problem-title { font-size: 13.5px; font-weight: 600; color: var(--fg); }
+.problem-text { margin: 0; color: var(--fg-2); }
+.problem .app-command { margin: 4px 0 0; }
+.problem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+.problem-hint { font-size: 12px; color: var(--muted); }
+.problem-more { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: default; }
+.problem-more:hover { color: var(--fg); }
+.problem-actions .problem-more:only-child { margin-left: 0; }
+.problem-detail { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.problem-detail pre, .problem-log { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--pill);
+  font-size: 11px; line-height: 1.5; color: var(--fg-2); white-space: pre-wrap; word-break: break-all; }
+.problem-log { margin-top: 6px; }
+.problem .mdirs-upgrade { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.problem.is-compact { gap: 10px; padding: 10px 12px; border-radius: 10px; font-size: 12px; }
+.problem.is-compact .problem-icon { width: 24px; height: 24px; border-radius: 7px; }
+.problem.is-compact .problem-icon svg { width: 14px; height: 14px; }
+.problem.is-compact .problem-title { font-size: 12.5px; }
+.pcf > .problem { margin: 12px 12px 0; }
+.pcf-look .problem { margin: 16px; }
+.pcd-line-problem { margin-top: 10px; }
+.pcd-ai-actions > .pcd-ai-copy:only-child { margin-left: auto; }

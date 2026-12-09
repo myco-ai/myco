@@ -80,7 +80,7 @@ Browse the computer's files the way Finder does, read-only; only its owner sees 
 - **Filter**: narrows this folder by name; the eye shows or hides items whose names start with `.`. Credentials directories (`~/.ssh`, `~/.aws` and the like) are never shown.
 - A folder you have been to shows at once while the computer is asked again behind it; the line at the bottom says how many items there are and what is selected.
 
-What you see travels through the workspace, as terminal output does, and the workspace records which files you read. When the computer is away, or its myco or the workspace's is too old, the tab says so and which one to upgrade.
+What you see travels through the workspace, as terminal output does, and the workspace records which files you read. When something is wrong (the computer is away, its myco or the workspace's is too old, a place is outside the allowed folders…), a card says what happened and why, with the button that fixes it: an upgrade done here that tries again when it is done; for a myco too old to be upgraded from here, the command to run there once; for a place outside the allowed folders, a way back. The raw error is under Details, to copy. AIs and tools and Access work the same way.
 
 **"Hasn't confirmed you as its owner"**: the workspace names you as the owner, but the computer itself hasn't confirmed it (it joined before computers kept that record, say, or was joined from elsewhere). Until it does, it turns down what only its owner may do: looking at its files, installing AIs, changing its settings. When the App reaches it over WSL or SSH, click **Confirm on that computer** and it tries again; otherwise run `myco machine owner confirm --owner <your member id>` on that computer, as shown, then click **Retry**.
 

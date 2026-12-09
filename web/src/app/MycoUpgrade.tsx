@@ -37,9 +37,11 @@ export function behind(version: string | undefined, latest: string): boolean {
 /** Recover a folder permission action in place. A request being accepted
  * is not completion: observe the restarted workspace/runner's version
  * before resuming the original action, and never resume after leaving it. */
-export function FolderUpgrade({ kind, hubId, version, manages, machine, here, signal, onReady }: {
+export function FolderUpgrade({ kind, hubId, version, manages, machine, here, signal, onReady, primary }: {
   kind: "hub" | "machine"; hubId: string; version?: string; manages: boolean;
   machine: Machine; here: boolean; signal: AbortSignal;
+  /** the upgrade is the one thing to do here (a problem card): a primary button */
+  primary?: boolean;
   onReady: (version: string) => Promise<void>;
 }) {
   const release = useLatestRelease();
@@ -117,7 +119,7 @@ export function FolderUpgrade({ kind, hubId, version, manages, machine, here, si
   return <span className="mdirs-upgrade" data-testid="folder-upgrade" role="status">
     <span>{busy && <span className="app-spinner" />}{text}</span>
     {allowed && !unsupported && (!current || target) && !busy && (latest
-      ? <button type="button" className="app-btn app-btn-small" data-testid="allow-folder-upgrade" onClick={() => target ? void go() : setConfirm(true)}>{target ? L("继续检查", "Check again") : kind === "hub" ? L("升级工作区", "Upgrade the workspace") : L("升级这台电脑", "Upgrade this computer")}</button>
+      ? <button type="button" className={primary ? "app-btn app-btn-small app-btn-primary" : "app-btn app-btn-small"} data-testid="allow-folder-upgrade" onClick={() => target ? void go() : setConfirm(true)}>{target ? L("继续检查", "Check again") : kind === "hub" ? L("升级工作区", "Upgrade the workspace") : L("升级这台电脑", "Upgrade this computer")}</button>
       : <button type="button" className="app-btn app-btn-small" onClick={() => void check()}>{L("检查更新", "Check for updates")}</button>)}
     <Modal open={confirm} onOpenChange={setConfirm} title={kind === "hub" ? L("升级工作区？", "Upgrade the workspace?") : L("升级这台电脑？", "Upgrade this computer?")} className="app-confirm">
       <p>{kind === "hub" ? L("升级时工作区会短暂重启，完成后自动继续。", "The workspace briefly restarts during the upgrade, then continues automatically.") : L("升级会重启这台电脑上的 myco，正在跑的任务会中断，完成后自动继续。", "Upgrading restarts myco on this computer and interrupts running tasks, then continues automatically.")}</p>

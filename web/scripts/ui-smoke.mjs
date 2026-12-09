@@ -305,7 +305,7 @@ function watchPage(page, size, scheme) {
     // On purpose: Bench Linux's myco is too old to say how many agents it
     // runs at once (单聊 · 等待电脑名额: the App says to upgrade it).
     if (msg.text().includes("409") && where.includes("/machines/m_bench/concurrency")) return;
-    if (msg.text().includes("409") && where.includes("/machines/m_bench/files")) return;
+    if (msg.text().includes("409") && (where.includes("/machines/m_bench/files") || where.includes("/machines/m_office/files"))) return;
     // VPS 东京 turns its files down until its owner is confirmed there.
     if (msg.text().includes("403") && where.includes("/machines/m_vps/files")) return;
     // On purpose: 这台电脑 · 一键修复 turns off starting sessions here; a
@@ -9460,6 +9460,8 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, detail.locator("[data-testid=computer-ai-install-opencode]"));
       await detail.locator("[data-testid=computer-ai-opencode]", { hasText: "没装上" }).waitFor({ timeout: 15_000 });
       await detail.locator("[data-testid=computer-ai-opencode]", { hasText: "Could not resolve host" }).waitFor({ timeout: 5_000 });
+      // Why, in words, and what to do: here it could not reach the download.
+      await detail.locator("[data-testid=computer-ai-failed-opencode]", { hasText: "连不上下载地址" }).waitFor({ timeout: 5_000 });
       await detail.locator("[data-testid=computer-ai-install-opencode]", { hasText: "重试" }).waitFor({ timeout: 5_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-ai-installed");
@@ -10968,7 +10970,23 @@ async function runMatrix(browser, size, scheme) {
       await navBackClick(page);
       await clickVisible(page, page.locator(".pc-card", { hasText: "Bench Linux" }));
       await pcTab(page, "文件");
-      await files.getByText("这台电脑上的 myco 还看不了文件").waitFor({ timeout: 10_000 });
+      // Said as a problem with its way out: upgrade it here, then it asks again.
+      const old = page.locator("[data-testid=problem-too-old]");
+      await old.getByText("上的 myco 太旧了").waitFor({ timeout: 10_000 });
+      await old.getByText("升级以后就能在这里看它的文件").waitFor({ timeout: 5_000 });
+      // Too old to be upgraded from here: the one command to run there.
+      await old.locator(".app-command code", { hasText: "myco upgrade" }).waitFor({ timeout: 5_000 });
+      if (await page.locator(".app-error-text").count()) throw new Error("太旧时不该再显示红字报错");
+      await pcTab(page, "AI 和工具");
+      await page.locator("[data-testid=pc-ais] [data-testid=problem-too-old]").getByText("一键安装").waitFor({ timeout: 10_000 });
+      await navBackClick(page);
+      // Old, but upgradable from here: the upgrade is the card's button.
+      await clickVisible(page, page.locator(".pc-card", { hasText: "Office PC" }));
+      await pcTab(page, "文件");
+      const office = page.locator("[data-testid=problem-too-old]");
+      await office.locator("[data-testid=allow-folder-upgrade].app-btn-primary", { hasText: "升级这台电脑" }).waitFor({ timeout: 10_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-problem-too-old");
       await navBackClick(page);
       // A computer that has not confirmed its owner says so, and the App
       // confirms it over the SSH route it has, then shows the files.

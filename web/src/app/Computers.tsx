@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContextMenu } from "@/app/ContextMenu";
 import { useNavSub } from "@/app/nav";
 import { IntroCard, introOf } from "@/app/Onboard";
-import { ChevronRight, Download, Info, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SquareTerminal, Trash2, X } from "lucide-react";
+import { AlertTriangle, ChevronRight, Download, Info, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SquareTerminal, Trash2, X } from "lucide-react";
 import { ApiError, appApi, type LocalState, type MachineAI, type MachineInfo } from "@/appapi";
 import type { Machine, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
@@ -21,7 +21,8 @@ import { hasTools, ToolInventory } from "@/app/ToolInventory";
 import { LocalShellAccess } from "@/app/LocalShellAccess";
 import { ConcurrencyLimit, ownsMachine } from "@/app/Concurrency";
 import { MachineDirs } from "@/app/MachineDirs";
-import { OwnerConfirm, ownerToConfirm } from "@/app/OwnerConfirm";
+import { ComputerProblem } from "@/app/Problem";
+import { ProblemCard } from "@/app/ProblemCard";
 import { awaitsOwnerConfirmation } from "@/lib/machine-dirs";
 import { ComputerCheck } from "@/app/ComputerCheck";
 import { ComputerFiles } from "@/app/ComputerFiles";
@@ -262,7 +263,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
           <ComputerTerminal hub={hub} terminals={terminals} pick={termPick} onPick={setTermPick} rows={rows} projects={projects} now={now} me={meOn(hub.id)}
             canOpen={!!m.can_spawn} onAdd={() => onAddTerminal(m)} onSettings={onSettings} onRefresh={onChanged} onAccess={() => setTab("access")} />
         )}
-        {tab === "files" && <ComputerFiles hubId={hub.id} machine={m} />}
+        {tab === "files" && <ComputerFiles hubId={hub.id} machine={m} here={isHere(m)} owns={ownsMachine(hub, m, isHere(m))} managesHub={!!hub.me?.can_manage} />}
         {tab === "health" && <MachineHealthPanel hubId={hub.id} machine={m} onChanged={onChanged} />}
         {tab === "access" && (<>
           <section className="app-setting-card app-setting-lines pcd-who" data-testid="pc-who">
@@ -271,9 +272,9 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
               below={terminals.length ? <div className="pc-list pcd-who-list">{terminals.map(terminalRow)}</div>
                 : <p className="app-small-note pcd-line-note">{L("还没开终端：没有 agent 能在这里跑命令。", "No terminal yet: no agent can run commands here.")}</p>} />
           </section>
-          <ComputerAccess hubId={hub.id} hub={hub} machine={m} onChanged={onChanged} />
+          <ComputerAccess hubId={hub.id} hub={hub} machine={m} here={isHere(m)} onChanged={onChanged} />
         </>)}
-        {tab === "ais" && <ComputerAIs hubId={hub.id} machine={m} owns={ownsMachine(hub, m, isHere(m))} />}
+        {tab === "ais" && <ComputerAIs hubId={hub.id} machine={m} owns={ownsMachine(hub, m, isHere(m))} here={isHere(m)} managesHub={!!hub.me?.can_manage} />}
         {tab === "check" && <ComputerCheck hubId={hub.id} machine={m} />}
 
         {more.element}
@@ -515,11 +516,17 @@ function useMachineInfo(hubId: string, machine: Machine) {
     fetchMachineInfo(hubId, machine.id).then((i) => { if (!off) setInfo(i); }, (e) => { if (!off) setError(e); });
     return () => { off = true; };
   }, [asks, hubId, machine.id]);
-  const why = !machine.online
-    ? L("它现在不在线：开机、myco 在运行时才看得到。", "It is away: this shows once it is on and myco runs there.")
-    : !asks ? L("它上面的 myco 版本太旧，说不出这些。在那台电脑上运行 myco upgrade。", "Its myco is too old to say. Run myco upgrade on it.")
-      : null;
-  return { info, setInfo, error, why };
+  // Away, or a myco too old to say: a problem as an error would be, so
+  // ComputerProblem says it and offers the way out (the upgrade).
+  const why = !machine.online || (!asks && !info);
+  const problem = error ?? (!machine.online ? null : !asks && !info ? new ApiError("that computer's myco is too old to say what it has", 409, "too_old") : null);
+  const [, setAgain] = useState(0);
+  const retry = () => {
+    setError(null);
+    forgetMachineInfo(hubId, machine.id);
+    fetchMachineInfo(hubId, machine.id, 0).then(setInfo, setError).finally(() => setAgain((n) => n + 1));
+  };
+  return { info, setInfo, error, why, problem, retry };
 }
 
 /** One line of a card: what it is (and a word on it) on the left, its value
@@ -538,13 +545,14 @@ function Line({ title, note, children, below, testid }: { title: string; note?: 
 
 /** 权限: where agents may start, how much they may do, and whether they
  *  may run commands there (terminals). */
-function ComputerAccess({ hubId, hub, machine, onChanged }: { hubId: string; hub: AgentRow["hub"]; machine: Machine; onChanged: () => void }) {
-  const { info, setInfo, error, why } = useMachineInfo(hubId, machine);
+function ComputerAccess({ hubId, hub, machine, here, onChanged }: { hubId: string; hub: AgentRow["hub"]; machine: Machine; here: boolean; onChanged: () => void }) {
+  const { info, setInfo, error, why, problem, retry } = useMachineInfo(hubId, machine);
   return (
     <div data-testid="pc-details">
       <section className="app-setting-card app-setting-lines">
         <Line title={L("agent 能在哪里开工", "Where agents may start")} note={L("新开的 agent 只能开在这些文件夹（和里面的文件夹）里。", "New agents start only in these folders (and those inside them).")}
-          below={why ? <p className="app-small-note pcd-line-note">{why}</p> : error ? <ErrorText error={error} /> : !info ? <p className="app-small-note pcd-line-note">{L("正在问它…", "Asking it…")}</p>
+          below={why || error ? <div className="pcd-line-problem"><ComputerProblem error={problem} place={{ hubId, machine, here, owns: ownsMachine(hub, machine, here), managesHub: !!hub.me?.can_manage, what: "settings", compact: true, retry }} /></div>
+            : !info ? <p className="app-small-note pcd-line-note">{L("正在问它…", "Asking it…")}</p>
             : <MachineDirs hubId={hubId} hub={hub} machine={machine} info={info} onChanged={(dirs) => setInfo({ ...info, dirs })} />} />
         <Line title={L("最高权限", "Highest access")} note={L("也是那台电脑自己定的（~/.myco/machine.yaml 的 spawn.max_access）。", "That computer decides it (spawn.max_access in ~/.myco/machine.yaml).")}>
           {info ? <span className="pcd-value">{(ACCESS_LABEL[info.max_access] || (() => info.max_access))()}</span> : <span className="pcd-value is-quiet">—</span>}
@@ -560,8 +568,8 @@ function ComputerAccess({ hubId, hub, machine, onChanged }: { hubId: string; hub
  *  first (whether each can be used, its version, its MCP servers, skills
  *  and plugins, opened under the cards), then the ones it has not got,
  *  smaller, each with how to install it. */
-function ComputerAIs({ hubId, machine, owns }: { hubId: string; machine: Machine; owns: boolean }) {
-  const { info, setInfo, error, why } = useMachineInfo(hubId, machine);
+function ComputerAIs({ hubId, machine, owns, here, managesHub }: { hubId: string; machine: Machine; owns: boolean; here: boolean; managesHub: boolean }) {
+  const { info, setInfo, error, why, problem, retry } = useMachineInfo(hubId, machine);
   // After an install: ask the computer again what it has.
   const refresh = () => {
     forgetMachineInfo(hubId, machine.id);
@@ -570,7 +578,9 @@ function ComputerAIs({ hubId, machine, owns }: { hubId: string; machine: Machine
   const [pick, setPick] = useState("");
   const aiText = (a: MachineAI) => a.state === "ready" ? L("可用", "Ready") : a.state === "signed_out" ? L("没登录", "Signed out") : a.state === "missing" ? L("没装", "Not installed") : L("已安装", "Installed");
   if (why || error || !info) {
-    return <div className="pcd-empty" data-testid="pc-ais">{why ? <span>{why}</span> : error ? <ErrorText error={error} /> : <span>{L("正在问它…", "Asking it…")}</span>}</div>;
+    return why || error
+      ? <div data-testid="pc-ais"><ComputerProblem error={problem} place={{ hubId, machine, here, owns, managesHub, what: "ais", retry }} /></div>
+      : <div className="pcd-empty" data-testid="pc-ais"><span>{L("正在问它…", "Asking it…")}</span></div>;
   }
   const rank: Record<string, number> = { ready: 0, unknown: 1, signed_out: 2 };
   const have = info.ais.filter((a) => a.state !== "missing").sort((x, y) => (rank[x.state] ?? 3) - (rank[y.state] ?? 3));
@@ -615,7 +625,7 @@ function ComputerAIs({ hubId, machine, owns }: { hubId: string; machine: Machine
       {lack.length > 0 && (<>
         <SectionHead title={L("还没装", "Not installed")} count={lack.length} />
         <div className="pcd-ai-grid is-small">
-          {lack.map((a) => <MissingAI key={a.cli || a.name} hubId={hubId} machine={machine} ai={a} owns={owns} onInstalled={refresh} />)}
+          {lack.map((a) => <MissingAI key={a.cli || a.name} hubId={hubId} machine={machine} ai={a} owns={owns} here={here} managesHub={managesHub} onInstalled={refresh} />)}
         </div>
       </>)}
     </div>
@@ -625,7 +635,7 @@ function ComputerAIs({ hubId, machine, owns }: { hubId: string; machine: Machine
 /** An AI the computer has not got: for its owner, 安装 runs its official
  *  install command there (the computer picks it), with its progress and
  *  last lines in the card; anyone can copy the command. */
-function MissingAI({ hubId, machine, ai, owns, onInstalled }: { hubId: string; machine: Machine; ai: MachineAI; owns: boolean; onInstalled: () => Promise<unknown> }) {
+function MissingAI({ hubId, machine, ai, owns, here, managesHub, onInstalled }: { hubId: string; machine: Machine; ai: MachineAI; owns: boolean; here?: boolean; managesHub?: boolean; onInstalled: () => Promise<unknown> }) {
   const job = useAIInstall(hubId, machine.id, ai.cli);
   const { copied, copy } = useCopy(ai.install || "");
   const st = job.st;
@@ -636,11 +646,12 @@ function MissingAI({ hubId, machine, ai, owns, onInstalled }: { hubId: string; m
     if (end.state === "done") void onInstalled().then(() => clearAIInstall(hubId, machine.id, ai.cli));
   });
   const tail = (t?: string, n = 3) => (t || "").split("\n").filter((x) => x.trim()).slice(-n).join("\n");
-  const why = job.error instanceof ApiError
-    ? job.error.code === "too_old" ? L("那台电脑的 myco 太旧，还不能从这里安装：先升级它，或在它上面运行这条命令。", "That computer's myco is too old to install from here: upgrade it, or run this command on it.")
-      : job.error.code === "hub_too_old" ? L("工作区的 myco 太旧，还不能从这里安装：先升级工作区，或在那台电脑上运行这条命令。", "The workspace is too old to install from here: upgrade it, or run this command on that computer.")
-      : null
-    : null;
+  // Why it did not install, in words, and what to do next.
+  const failedWhy = (out: string) => /could not resolve host|network is unreachable|timed? ?out|ECONNRESET|ETIMEDOUT|ENOTFOUND/i.test(out)
+    ? L("那台电脑连不上下载地址。检查它的网络或代理，再点「重试」。", "That computer could not reach the download. Check its network or proxy, then press Retry.")
+    : /EACCES|permission denied/i.test(out) ? L("没有权限写入安装目录。可以复制命令，在那台电脑上用有权限的账号运行。", "It could not write where it installs. Copy the command and run it there with an account that may.")
+      : /npm: (command )?not found|command not found: npm|needs npm/i.test(out) ? L("它要用 npm 安装，但那台电脑上没有 npm。先装 Node.js，再点「重试」。", "It installs with npm, which that computer does not have. Install Node.js first, then press Retry.")
+        : L("安装命令出错退出了，下面是最后几行输出。可以再试一次，或复制命令到那台电脑上自己运行看看。", "The install command stopped with an error; its last lines are below. Try again, or copy the command and run it there to see more.");
   const chip = running ? L("安装中", "Installing") : done ? L("装好了", "Installed") : failed ? L("没装上", "Failed") : L("没装", "Not installed");
   return (
     <div className={cn("pcd-ai-card is-missing", running && "is-busy")} data-testid={`computer-ai-${ai.cli}`}>
@@ -657,20 +668,19 @@ function MissingAI({ hubId, machine, ai, owns, onInstalled }: { hubId: string; m
       ) : done ? (
         <p className="pcd-ai-note">{L("装好了，正在看它能不能用…", "Installed; checking it is there…")}</p>
       ) : (<>
-        {failed && (
-          <div className="pcd-ai-failed">
-            <p>{L("没装上：", "Did not install: ")}{st?.error}</p>
+        {failed && !job.error && (
+          <ProblemCard compact tone="bad" icon={<AlertTriangle />} testid={`computer-ai-failed-${ai.cli}`}
+            title={st?.error ? L(E`没装上（${st.error}）`, E`Did not install (${st.error})`) : L("没装上", "Did not install")}
+            text={failedWhy(`${st?.output || ""}\n${st?.error || ""}`)}>
             {st?.output && <pre className="pcd-ai-out mono" title={st.output}>{tail(st.output, 4)}</pre>}
-          </div>
+          </ProblemCard>
         )}
-        {why ? <p className="pcd-ai-note">{why}</p>
-          : ownerToConfirm(job.error) ? <OwnerConfirm hubId={hubId} machine={machine} owner={ownerToConfirm(job.error)!} onDone={start} />
-          : job.error ? <ErrorText error={job.error} /> : null}
-        {owns && ai.install && !why ? (
+        {!!job.error && <ComputerProblem error={job.error} place={{ hubId, machine, here, owns, managesHub, what: "install", compact: true, retry: start }} />}
+        {owns && ai.install ? (
           <div className="pcd-ai-actions">
-            <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!machine.online} onClick={start} data-testid={`computer-ai-install-${ai.cli}`}>
+            {!job.error && <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!machine.online} onClick={start} data-testid={`computer-ai-install-${ai.cli}`}>
               <Download />{failed ? L("重试", "Retry") : L("安装", "Install")}
-            </button>
+            </button>}
             <button type="button" className="pcd-ai-copy" onClick={() => void copy()} title={ai.install}>{copied ? L("已复制", "Copied") : L("复制命令", "Copy command")}</button>
           </div>
         ) : ai.install ? (

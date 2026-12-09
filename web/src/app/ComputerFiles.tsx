@@ -5,10 +5,9 @@ import {
 } from "lucide-react";
 import { ApiError, appApi, type MachineFileEntry, type MachineFiles, type MachineImage } from "@/appapi";
 import type { Machine } from "@/api";
-import { ErrorText, type ErrorSummary } from "@/app/dialogs";
 import { Markdown } from "@/app/Markdown";
 import { CopyButton } from "@/app/copy";
-import { OwnerConfirm, ownerToConfirm } from "@/app/OwnerConfirm";
+import { ComputerProblem, type ProblemPlace } from "@/app/Problem";
 import { bytes, cn, timeAgo } from "@/lib/utils";
 import { L, E } from "@/lib/i18n";
 
@@ -117,18 +116,9 @@ function sorted(entries: MachineFileEntry[], s: Sort): MachineFileEntry[] {
   return [...entries].sort((a, b) => (Number(!!b.dir) - Number(!!a.dir)) || (s.desc ? -cmp(a, b) : cmp(a, b)));
 }
 
-/** What a refusal means, for people. */
-function summaryOf(e: unknown): ErrorSummary | null {
-  if (!(e instanceof ApiError)) return null;
-  if (e.code === "too_old") return { message: L("这台电脑上的 myco 还看不了文件。", "The myco on this computer can't show its files yet."), suggestion: L("先升级它的 myco（电脑页顶上一键升级）。", "Upgrade its myco first (the upgrade at the top of this page).") };
-  if (e.code === "hub_too_old") return { message: L("工作区的 myco 还不支持看电脑的文件。", "This workspace can't show a computer's files yet."), suggestion: L("先升级工作区，再试。", "Upgrade the workspace, then try again.") };
-  if (e.code === "permission_denied") return { message: L("只有这台电脑的主人能看它的文件。", "Only this computer's owner can look at its files.") };
-  return null;
-}
-
 type Cached = { v: MachineFiles; at: number };
 
-export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Machine }) {
+export function ComputerFiles({ hubId, machine, here, owns, managesHub }: { hubId: string; machine: Machine; here?: boolean; owns?: boolean; managesHub?: boolean }) {
   // What the computer has answered, by path: "d:" folders, "f:" files.
   const cache = useRef(new Map<string, Cached>());
   const [, setTick] = useState(0);
@@ -223,6 +213,10 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
   const preview = selItem && !selItem.dir && (look || view === "columns") ? selPath : "";
   const previewed = preview ? got("f:" + preview) : undefined;
   const [previewError, setPreviewError] = useState<unknown>(null);
+  // What a problem card on this tab can do (ComputerProblem), and the
+  // first folder it shows, to go back to.
+  const place: Omit<ProblemPlace, "retry"> = { hubId, machine, here, owns, managesHub, what: "files" };
+  const homeRoot = roots[0] || [...cache.current.values()].find((c) => c.v.roots?.length)?.v.roots?.[0] || "";
 
   // Pictures' thumbnails, asked of the computer once a folder with any is
   // shown (a computer too old to make them is not asked again).
@@ -348,9 +342,7 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
   };
 
   if (!machine.online) return (
-    <div className="pcd-empty" data-testid="pc-files-away">
-      <span>{L("这台电脑现在不在线，看不了它的文件。", "This computer is away: its files can't be shown now.")}</span>
-    </div>
+    <div data-testid="pc-files-away"><ComputerProblem error={null} place={{ ...place, retry: () => void go("") }} /></div>
   );
 
   const { root, parts } = crumbsOf(dir, roots);
@@ -379,7 +371,7 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
     </button>
   );
   const fileBody = (v: MachineFiles | undefined, err: unknown, compact: boolean) => {
-    if (err) return <ErrorText error={err} summary={summaryOf(err)} />;
+    if (err) return <ComputerProblem error={err} place={{ ...place, compact, retry: () => { setPreviewError(null); cache.current.delete("f:" + preview); fetchOne(preview, true).catch((e) => setPreviewError(e)); } }} />;
     if (!v?.file) return <div className="pcf-wait"><span className="app-spinner" /></div>;
     const f = v.file;
     if (f.image) return (
@@ -448,9 +440,7 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
         </div>
       )}
 
-      {ownerToConfirm(error)
-        ? <OwnerConfirm hubId={hubId} machine={machine} owner={ownerToConfirm(error)!} onDone={() => void go(dir)} />
-        : <ErrorText error={error} summary={summaryOf(error)} onRetry={() => void go(dir)} />}
+      {!!error && <ComputerProblem error={error} place={{ ...place, retry: () => void go(dir), home: homeRoot && homeRoot !== dir ? { label: homeRoot, go: () => void go(homeRoot) } : undefined }} />}
 
       <div className="pcf-body" onKeyDown={onKey}>
       <div ref={pane} className={cn("pcf-pane", `is-${view}`)} tabIndex={0} role="listbox" aria-label={dir || L("文件", "Files")}
