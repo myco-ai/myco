@@ -12104,7 +12104,8 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
   background: linear-gradient(160deg, color-mix(in srgb, var(--tint) 72%, #fff), var(--tint) 55%, color-mix(in srgb, var(--tint) 82%, #000));
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, .45), 0 0 0 0.5px rgba(0, 0, 0, .12), 0 3px 8px rgba(0, 0, 0, .22); transition: transform .16s cubic-bezier(.2, .8, .2, 1); transform-origin: 50% 100%; }
 .is-windows .pcdk-tile { border-radius: 9px; width: 46px; height: 46px; }
-.is-linux .pcdk-tile { border-radius: 50%; }
+/* (GNOME's app icons: a rounded square standing on a darker bottom edge) */
+.is-linux .pcdk-tile:not(.is-small) { border-radius: 12px; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .2), inset 0 0.5px 0 rgba(255, 255, 255, .45), 0 0 0 0.5px rgba(0, 0, 0, .12), 0 3px 8px rgba(0, 0, 0, .22); }
 .pcdk-tile svg { width: 25px; height: 25px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .2)); }
 .pcdk-tile.is-small { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, .4); }
 .pcdk-tile.is-small svg { width: 11px; height: 11px; filter: none; }
@@ -12177,7 +12178,7 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pcdk-dock-app { position: relative; display: grid; place-items: center; padding: 0 1px 7px; border: 0; background: none; cursor: default; }
 .pcdk-dock .pcdk-tile { width: 46px; height: 46px; border-radius: 11px; }
 .pcdk-dock .pcdk-tile svg { width: 23px; height: 23px; }
-.is-linux .pcdk-dock .pcdk-tile { width: 42px; height: 42px; border-radius: 50%; }
+.is-linux .pcdk-dock .pcdk-tile { width: 42px; height: 42px; border-radius: 10px; }
 .is-linux .pcdk-dock-app { padding: 0 2px 6px; border-radius: 12px; }
 .is-linux .pcdk-dock-app:hover { background: rgba(255, 255, 255, .12); }
 /* a Mac's dock magnifies under the pointer, the neighbours a little */
