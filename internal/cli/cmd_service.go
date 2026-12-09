@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -317,6 +318,11 @@ func (e *env) installService(maxConcurrent int, logLevel string, dry bool) (*ser
 	}
 	if err := service.Apply(plan, service.ExecRunner{}); err != nil {
 		return nil, errorf("service_failed", ExitError, "inspect with `myco runner service install --dry-run` and the system logs", "%v", err)
+	}
+	// A runner a join started detached (no service manager could be
+	// reached then) would serve the same agents as the service.
+	if runtime.GOOS == "linux" && stopDetachedRunner(config.Dir(e.defaultPath), "/proc") {
+		res.Plan.Notes = append(res.Plan.Notes, "stopped the runner that was started without a service")
 	}
 	res.Status = waitRunning(m)
 	if !res.Status.Running && strings.HasPrefix(res.Status.Detail, "deactivating") {

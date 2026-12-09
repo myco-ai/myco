@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -115,6 +116,9 @@ func (e *env) startDetachedRunner() (pid int, already bool, err error) {
 	if err := cmd.Start(); err != nil {
 		return 0, false, err
 	}
+	// Remembered so that a later `myco runner service install` stops it:
+	// two runners would serve the same agents.
+	_ = os.WriteFile(filepath.Join(base, detachedPIDFile), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	// A runner that cannot start (a broken profile, no network) exits
@@ -125,6 +129,34 @@ func (e *env) startDetachedRunner() (pid int, already bool, err error) {
 	case <-time.After(detachSettle):
 	}
 	return cmd.Process.Pid, false, nil
+}
+
+// detachedPIDFile names the runner a join started without a service manager.
+const detachedPIDFile = "runner-detached.pid"
+
+// stopDetachedRunner stops the runner a join started detached, once a
+// service runs this machine's runner instead. Only that process, and only
+// while it still is a `myco runner start --all` (Linux; pids are reused).
+func stopDetachedRunner(base, proc string) bool {
+	file := filepath.Join(base, detachedPIDFile)
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	defer os.Remove(file)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 0 || pid == os.Getpid() {
+		return false
+	}
+	cmdline, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "cmdline"))
+	if err != nil || !isRunnerAll(strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")) {
+		return false
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	return p.Signal(syscall.SIGTERM) == nil
 }
 
 // How long a detached runner must stay up to count as started (tests
