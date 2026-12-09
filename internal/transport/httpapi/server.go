@@ -1944,7 +1944,19 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if c := strings.TrimSpace(in.CLI); c == api.FilesCLI || c == api.FileReadCLI {
+	if c := strings.TrimSpace(in.CLI); c == api.AIInstallCLI || c == api.AIInstallStatusCLI {
+		// Installing an AI there: which one, nothing else (the computer
+		// picks the command); its owner's call only.
+		in = api.SpawnRequest{CLI: c, Target: strings.TrimSpace(in.Target)}
+		if !validInstallTarget(in.Target) {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "name the AI to install (its CLI, such as codex)"))
+			return
+		}
+		if !s.isMachineOwner(w, r, r.PathValue("id"), "install AIs on it") {
+			return
+		}
+	}
+	if c := strings.TrimSpace(in.CLI); c == api.FilesCLI || c == api.FileReadCLI || c == api.FileThumbsCLI {
 		// Looking at its files: where, nothing else; its owner's call only.
 		in = api.SpawnRequest{CLI: c, Dir: strings.TrimSpace(in.Dir)}
 		if len(in.Dir) > 4096 {
@@ -2050,8 +2062,16 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 	case in.CLI == api.InfoCLI:
 		// Only looking: nothing to record.
 		writeJSON(w, http.StatusOK, res)
-	case in.CLI == api.FilesCLI:
-		// Only looking at a folder: nothing to record.
+	case in.CLI == api.FilesCLI || in.CLI == api.FileThumbsCLI:
+		// Only looking at a folder (or its pictures' thumbnails): nothing to record.
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.AIInstallCLI:
+		if res.AIInstall != nil {
+			s.record(r, "machine.ai.install", r.PathValue("id"), in.Target)
+		}
+		writeJSON(w, http.StatusOK, res)
+	case in.CLI == api.AIInstallStatusCLI:
+		// Only looking: nothing to record.
 		writeJSON(w, http.StatusOK, res)
 	case in.CLI == api.FileReadCLI:
 		if res.Files != nil {
@@ -2679,4 +2699,17 @@ func (s *Server) consoleHide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, api.HiddenList{IDs: ids})
+}
+
+// validInstallTarget: an agent CLI's name, as myco knows them ("codex").
+func validInstallTarget(t string) bool {
+	if t == "" || len(t) > 32 {
+		return false
+	}
+	for _, c := range t {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
 }

@@ -1052,11 +1052,14 @@ func (b *Backend) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, res.Info)
 	}))
 	// A computer's files, read-only (its owner; the hub and the computer
-	// check): ?path= a folder to list, or with read=1 a file to read.
+	// check): ?path= a folder to list, with thumbs=1 its pictures'
+	// thumbnails, or with read=1 a file to read (a picture's preview too).
 	m.HandleFunc("GET /app/hubs/{id}/machines/{mid}/files", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		cli := api.FilesCLI
 		if r.URL.Query().Get("read") == "1" {
 			cli = api.FileReadCLI
+		} else if r.URL.Query().Get("thumbs") == "1" {
+			cli = api.FileThumbsCLI
 		}
 		res, err := c.SpawnOnMachine(r.Context(), r.PathValue("mid"), api.SpawnRequest{CLI: cli, Dir: r.URL.Query().Get("path")}, 40*time.Second)
 		if err != nil {
@@ -1083,6 +1086,14 @@ func (b *Backend) Handler() http.Handler {
 		default:
 			writeJSON(w, http.StatusOK, res.Files)
 		}
+	}))
+	// Installing an AI on a computer (its owner; the hub and the computer
+	// check): POST starts it, GET tells how it is going.
+	m.HandleFunc("POST /app/hubs/{id}/machines/{mid}/ais/{cli}/install", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		b.machineAIInstall(w, r, c, api.AIInstallCLI)
+	}))
+	m.HandleFunc("GET /app/hubs/{id}/machines/{mid}/ais/{cli}/install", b.withHubTimeout(45*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		b.machineAIInstall(w, r, c, api.AIInstallStatusCLI)
 	}))
 	// How many agent CLIs a computer runs at once: asked of its machine
 	// node; changing it is its owner's call (the hub checks).

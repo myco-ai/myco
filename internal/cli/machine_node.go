@@ -429,6 +429,14 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 			OwnerCheck: func(ctx context.Context) error {
 				return e.ownerAccepted(ctx, c, m.Hub)
 			},
+			// Installing an AI here for its owner, with our own command.
+			InstallAI: func(ctx context.Context, cli string, start bool) (*api.MachineAIInstall, error) {
+				l := &console.Local{Home: home, ShellPath: console.LoginShellPath}
+				if !start {
+					return l.AIInstallStatus(cli), nil
+				}
+				return l.InstallAI(cli)
+			},
 			SetDirs: func(add []string) (api.MachineDirsChange, error) {
 				ch, err := config.SetSpawnDirs(e.defaultPath, home, add, nil)
 				return api.MachineDirsChange{Dirs: ch.Dirs, Changed: ch.Changed, AlreadyAllowed: ch.Covered}, err

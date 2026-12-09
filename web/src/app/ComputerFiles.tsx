@@ -3,7 +3,7 @@ import {
   ChevronLeft, ChevronRight, Columns3, Eye, EyeOff, File, FileArchive, FileCode, FileImage, FileText, FileType, Folder,
   LayoutGrid, Link2, List, RefreshCw, Search, X,
 } from "lucide-react";
-import { ApiError, appApi, type MachineFileEntry, type MachineFiles } from "@/appapi";
+import { ApiError, appApi, type MachineFileEntry, type MachineFiles, type MachineImage } from "@/appapi";
 import type { Machine } from "@/api";
 import { ErrorText, type ErrorSummary } from "@/app/dialogs";
 import { Markdown } from "@/app/Markdown";
@@ -29,6 +29,13 @@ const VIEW_KEY = "myco.files.view";
 const SORT_KEY = "myco.files.sort";
 /** A folder seen this recently is not asked again when shown. */
 const FRESH_MS = 15_000;
+// Thumbnails are asked again after this long.
+const THUMBS_MS = 60_000;
+
+/** A picture the computer sent, as an image source. */
+function imageSrc(i: MachineImage): string {
+  return `data:${i.type};base64,${i.data}`;
+}
 
 function stored<T>(key: string, fallback: T, ok: (v: unknown) => boolean): T {
   try {
@@ -215,6 +222,28 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
   const preview = selItem && !selItem.dir && (look || view === "columns") ? selPath : "";
   const previewed = preview ? got("f:" + preview) : undefined;
   const [previewError, setPreviewError] = useState<unknown>(null);
+
+  // Pictures' thumbnails, asked of the computer once a folder with any is
+  // shown (a computer too old to make them is not asked again).
+  const thumbs = useRef(new Map<string, { at: number; v?: Record<string, MachineImage> }>());
+  const noThumbs = useRef(false);
+  useEffect(() => { thumbs.current = new Map(); noThumbs.current = false; }, [hubId, machine.id]);
+  const thumbDirs = view === "columns" ? chain : dir ? [dir] : [];
+  useEffect(() => {
+    for (const p of thumbDirs) {
+      const v = got("d:" + p);
+      if (!v || noThumbs.current || !(v.entries || []).some((x) => !x.dir && kindOf(x) === "image")) continue;
+      const t = thumbs.current.get(p);
+      if (t && (!t.v || Date.now() - t.at < THUMBS_MS)) continue;
+      thumbs.current.set(p, { at: Date.now(), v: t?.v });
+      appApi.machineThumbs(hubId, machine.id, p).then(
+        (r) => { thumbs.current.set(p, { at: Date.now(), v: r.thumbs || {} }); setTick((n) => n + 1); },
+        (e) => { if (e instanceof ApiError && (e.code === "too_old" || e.code === "hub_too_old")) noThumbs.current = true; },
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [thumbDirs.join("\u0000"), now, hubId, machine.id]);
+  const thumbOf = (at: string, name: string) => thumbs.current.get(at)?.v?.[name];
   useEffect(() => {
     setPreviewError(null);
     if (!preview || cache.current.has("f:" + preview)) return;
@@ -334,8 +363,11 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
     onClick: () => { if (inDir) setSel(x.name); else void go(at, { select: x.name }); },
     onDoubleClick: () => { if (inDir) open(x); },
   });
-  const icon = (x: MachineFileEntry, cls: string) => {
+  // A picture's thumbnail where the computer sent one, else its kind's icon.
+  const icon = (x: MachineFileEntry, cls: string, at?: string) => {
     const k = kindOf(x);
+    const t = at !== undefined && k === "image" ? thumbOf(at, x.name) : undefined;
+    if (t) return <img className={cn("pcf-thumb", cls)} src={imageSrc(t)} alt="" draggable={false} />;
     const I = KIND_ICON[k];
     return <I className={cn(cls, `is-${k}`)} />;
   };
@@ -349,6 +381,12 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
     if (err) return <ErrorText error={err} summary={summaryOf(err)} />;
     if (!v?.file) return <div className="pcf-wait"><span className="app-spinner" /></div>;
     const f = v.file;
+    if (f.image) return (
+      <div className={cn("pcf-img", compact && "is-compact")} data-testid="pc-file-image">
+        <img src={imageSrc(f.image)} alt={baseName(v.path)} />
+        {f.image.width && f.image.height ? <span className="pcf-img-size">{f.image.width} × {f.image.height}</span> : null}
+      </div>
+    );
     if (f.binary) return (
       <div className="pcf-nontext">
         {icon({ name: baseName(v.path), size: f.size, modified: f.modified }, "pcf-big")}
@@ -422,7 +460,7 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
             <div className="pcf-grid" onMouseDown={(e) => { if (e.target === e.currentTarget) setSel(null); }}>
               {items.map((x) => (
                 <div key={x.name} className={cn("pcf-tile", x.name === sel && "is-sel", x.dir && "is-dir")} {...rowProps(x, dir, true)}>
-                  <span className="pcf-tile-icon">{icon(x, "pcf-big")}{x.link && <Link2 className="pcf-link-badge" />}</span>
+                  <span className="pcf-tile-icon">{icon(x, "pcf-big", dir)}{x.link && <Link2 className="pcf-link-badge" />}</span>
                   <span className="pcf-tile-name">{x.name}</span>
                 </div>
               ))}
@@ -437,7 +475,7 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
               </div>
               {items.map((x) => (
                 <div key={x.name} className={cn("pcf-row", x.name === sel && "is-sel", x.dir && "is-dir")} {...rowProps(x, dir, true)}>
-                  <span className="pcf-c-name">{icon(x, "pcf-icon")}<span className="pcf-name mono">{x.name}</span>{x.link && <Link2 className="pcf-link" aria-label={L("链接", "Link")} />}</span>
+                  <span className="pcf-c-name">{icon(x, "pcf-icon", dir)}<span className="pcf-name mono">{x.name}</span>{x.link && <Link2 className="pcf-link" aria-label={L("链接", "Link")} />}</span>
                   <span className="pcf-c-when">{timeAgo(x.modified, now)}</span>
                   <span className="pcf-c-size">{x.dir ? "--" : bytes(x.size)}</span>
                   <span className="pcf-c-kind">{kindLabel(x)}</span>
@@ -455,7 +493,7 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
                     {!v ? <div className="pcf-wait"><span className="app-spinner" /></div> : (last ? items : shown(v)).map((x) => (
                       <div key={x.name} className={cn("pcf-crow", x.name === pick && (last ? "is-sel" : "is-path"), x.dir && "is-dir")}
                         {...rowProps(x, p, last)} onClick={() => { if (last && x.dir) void go(join(p, x.name)); else if (last) setSel(x.name); else if (x.dir) void go(join(p, x.name)); else void go(p, { select: x.name }); }}>
-                        {icon(x, "pcf-icon")}<span className="pcf-name mono">{x.name}</span>
+                        {icon(x, "pcf-icon", p)}<span className="pcf-name mono">{x.name}</span>
                         {x.dir && <ChevronRight className="pcf-crow-go" />}
                       </div>
                     ))}
@@ -465,7 +503,7 @@ export function ComputerFiles({ hubId, machine }: { hubId: string; machine: Mach
               {preview && (
                 <div className="pcf-col pcf-col-preview" data-testid="pc-file">
                   <div className="pcf-pv-head">
-                    {icon(selItem!, "pcf-pv-icon")}
+                    {icon(selItem!, "pcf-pv-icon", dir)}
                     <b className="mono">{selItem!.name}</b>
                     <span>{kindLabel(selItem!)} · {meta(selItem!)}</span>
                   </div>

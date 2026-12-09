@@ -667,6 +667,52 @@ const machineInfoOf = (m) => m.id === "m_vps" ? vpsInfo : {
 };
 // A computer's files, as …/machines/{mid}/files shows them (every computer
 // shows the same small tree).
+// Pictures for the Files view: small drawn PNGs (a window with a bar,
+// panels and a chart, in each picture's colours), made once.
+function mockPNG(w, h, paint) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = paint(x, y);
+      const i = y * (w * 3 + 1) + 1 + x * 3;
+      raw[i] = r; raw[i + 1] = g; raw[i + 2] = b;
+    }
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4); c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]).toString("base64");
+}
+const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+function mockShot(bg, accent, dark = false) {
+  const [B, A] = [hexRGB(bg), hexRGB(accent)];
+  const panel = dark ? [44, 48, 56] : [255, 255, 255];
+  const line = dark ? [70, 75, 86] : [222, 226, 232];
+  return mockPNG(360, 240, (x, y) => {
+    if (y < 22) return y === 21 ? line : (x > 12 && x < 20 && y > 8 && y < 14 ? A : panel);
+    if (x < 70) return x === 69 ? line : (y > 40 && y < 48 && x > 10 && x < 58 ? A : (y > 60 && y % 18 < 6 && x > 10 && x < 50 ? line : B));
+    if (x > 84 && x < 344 && y > 36 && y < 120) {
+      const t = (x - 84) / 260;
+      const curve = 100 - 50 * Math.sin(t * 5.5 + 0.6) * (0.5 + t / 2);
+      return Math.abs(y - curve) < 2.2 ? A : y > curve ? A.map((v, i) => Math.round(v * 0.18 + panel[i] * 0.82)) : panel;
+    }
+    if (y > 132 && y < 226 && ((x > 84 && x < 208) || (x > 220 && x < 344))) return (y - 132) % 22 < 3 && y > 150 ? line : panel;
+    return B;
+  });
+}
+const pic = (data, size, ago, w = 360, h = 240) => ({ image: { type: "image/png", data, width: w, height: h }, size, ago });
+const logoPNG = mockPNG(96, 96, (x, y) => {
+  const d = Math.hypot(x - 48, y - 48);
+  return d < 34 ? (d < 14 ? [255, 255, 255] : [58, 154, 120]) : [236, 246, 241];
+});
+
 const mockFiles = {
   "~": { dir: true },
   "~/.ssh": { dir: true, ago: 90 * 86400 },
@@ -677,7 +723,14 @@ const mockFiles = {
   "~/code/demo-team/api": { dir: true, ago: 1200 },
   "~/code/demo-team/api/main.go": { text: "package main\n\nimport \"log\"\n\nfunc main() {\n\tlog.Println(\"orders api listening on :8080\")\n}\n", ago: 1200 },
   "~/code/demo-team/web": { dir: true, ago: 5 * 3600 },
-  "~/code/demo-team/logo.png": { binary: true, size: 48213, ago: 30 * 86400 },
+  "~/code/demo-team/logo.png": pic(logoPNG, 48213, 30 * 86400, 512, 512),
+  "~/code/demo-team/screenshots": { dir: true, ago: 3 * 3600 },
+  "~/code/demo-team/screenshots/home.png": pic(mockShot("#f3f5f8", "#3a9a78"), 412310, 3 * 3600, 2880, 1920),
+  "~/code/demo-team/screenshots/home-dark.png": pic(mockShot("#1b1e24", "#52a685", true), 398004, 3 * 3600, 2880, 1920),
+  "~/code/demo-team/screenshots/orders.png": pic(mockShot("#f5f3ef", "#d9822b"), 356118, 5 * 3600, 2880, 1920),
+  "~/code/demo-team/screenshots/settings.png": pic(mockShot("#eef2fb", "#5b6ee1"), 290551, 26 * 3600, 2880, 1920),
+  "~/code/demo-team/screenshots/report.png": pic(mockShot("#fbf1f1", "#d0453f"), 330872, 3 * 86400, 2880, 1920),
+  "~/code/demo-team/screenshots/notes.txt": { text: "截图都是 2880×1920。\n", ago: 3 * 86400 },
   "~/code/demo-team/current": { dir: true, link: true, ago: 86400 },
   "~/code/demo-team/docs": { dir: true, ago: 2 * 86400 },
   "~/code/demo-team/scripts": { dir: true, ago: 6 * 86400 },
@@ -692,6 +745,8 @@ const mockFiles = {
   "~/Documents/notes.txt": { text: "周五前把发布说明发出去。\n", ago: 2 * 86400 },
   "~/myco": { dir: true, ago: 4 * 86400 },
 };
+// AI installs started from the App, by machine/cli.
+const aiInstalls = new Map();
 // Folders allowed from the App (POST …/machines/{mid}/dirs), by machine.
 const machineDirs = new Map();
 
@@ -5488,13 +5543,49 @@ const server = http.createServer(async (req, res) => {
       const node = mockFiles[path];
       if (read) {
         if (typeof node !== "object" || node.dir) return fail(res, 400, "invalid_argument", `${path} does not exist on this computer`);
-        return send(res, 200, { path, roots, file: { size: node.size ?? (node.text || "").length, modified: iso(node.ago || 3600), ...(node.binary ? { binary: true } : { text: node.text }) } });
+        return send(res, 200, { path, roots, file: { size: node.size ?? (node.text || "").length, modified: iso(node.ago || 3600), ...(node.image ? { binary: true, image: node.image } : node.binary ? { binary: true } : { text: node.text }) } });
+      }
+      if (q.get("thumbs") === "1") {
+        const thumbs = Object.fromEntries(Object.entries(mockFiles).filter(([k, v]) => v.image && k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/"))
+          .map(([k, v]) => [k.slice(path.length + 1), v.image]));
+        await sleep(300);
+        return send(res, 200, { path, roots, thumbs });
       }
       const entries = Object.entries(mockFiles).filter(([k]) => k !== path && k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/"))
         .map(([k, v]) => ({ name: k.slice(path.length + 1), dir: !!v.dir, size: v.dir ? 0 : v.size ?? (v.text || "").length, modified: iso(v.ago || 3600), ...(v.link ? { link: true } : {}) }))
         .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
       if (!mockFiles[path]?.dir && !entries.length) return fail(res, 400, "invalid_argument", `${path} does not exist on this computer`);
       return send(res, 200, { path, roots, entries });
+    }
+    // /app/hubs/{id}/machines/{mid}/ais/{cli}/install — installing an AI there
+    // (its owner): about 3 s of output, then Gemini CLI is installed (signed
+    // out) and OpenCode fails; Bench Linux is too old.
+    if (parts.length === 8 && parts[3] === "machines" && parts[5] === "ais" && parts[7] === "install" && (method === "POST" || method === "GET")) {
+      const machine = (hub.machines || []).find((m) => m.id === parts[4]);
+      if (!machine) return fail(res, 404, "not_found", "没有这台机器");
+      if (!machine.online) return fail(res, 409, "invalid_state", "the machine did not answer in time");
+      if (machine.id === "m_bench" || versionBelow(machine.myco_version, "0.20.14")) return fail(res, 409, "too_old", "that computer's myco is too old to install AIs from here", "run myco upgrade on it");
+      const cli = decodeURIComponent(parts[6]);
+      const info = machineInfoOf(machine);
+      const ai = info.ais.find((a) => a.cli === cli);
+      if (!ai) return fail(res, 400, "invalid_argument", `myco does not know an AI called "${cli}"`);
+      const k = `${machine.id}/${cli}`;
+      if (method === "POST" && !(aiInstalls.get(k)?.state === "running")) aiInstalls.set(k, { t0: Date.now(), state: "running" });
+      const job = aiInstalls.get(k);
+      if (!job) return send(res, 200, { cli, state: "none" });
+      const fails = cli === "opencode";
+      const lines = fails
+        ? ["Installing opencode…", "Downloading https://opencode.ai/install", "curl: (6) Could not resolve host: opencode.ai"]
+        : ["Installing Gemini CLI…", `npm install -g --prefix "$HOME/.local" @google/gemini-cli`, "added 412 packages in 9s", "gemini 0.9.0 installed to ~/.local/bin/gemini"];
+      const t = Date.now() - job.t0;
+      const shownLines = lines.slice(0, Math.min(lines.length, 1 + Math.floor(t / 900)));
+      const base = { cli, command: ai.install, output: shownLines.join("\n"), started_at: new Date(job.t0).toISOString() };
+      if (t < 3200) return send(res, 200, { ...base, state: "running" });
+      if (job.state === "running") {
+        job.state = fails ? "failed" : "done";
+        if (!fails) Object.assign(ai, { state: "signed_out", version: "0.9.0", install: undefined });
+      }
+      return send(res, 200, { ...base, output: lines.join("\n"), state: job.state, finished_at: new Date(job.t0 + 3200).toISOString(), ...(fails ? { error: "exit status 6" } : {}) });
     }
     if (parts.length === 6 && parts[3] === "machines" && parts[5] === "info" && method === "GET") {
       if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");

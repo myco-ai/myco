@@ -4075,5 +4075,11 @@
   "Close: shown again when a newer version is out": "Fechar: aparece de novo quando sair uma versão mais nova",
   "No AI on it yet: pick one below to install.": "Ainda não tem nenhuma IA: escolha uma abaixo para instalar.",
   "No MCP servers, skills or plugins": "Sem servidores MCP, skills ou plugins",
-  "Sign in on that computer:": "Entre nesse computador:"
+  "Sign in on that computer:": "Entre nesse computador:",
+  "Copy command": "Copiar comando",
+  "Did not install: ": "Não instalou: ",
+  "Installed; checking it is there…": "Instalado; verificando se está lá…",
+  "Installing": "Instalando",
+  "That computer's myco is too old to install from here: upgrade it, or run this command on it.": "O myco desse computador é antigo demais para instalar daqui: atualize-o ou rode este comando nele.",
+  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "O workspace é antigo demais para instalar daqui: atualize-o ou rode este comando nesse computador."
 }

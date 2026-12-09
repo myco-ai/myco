@@ -293,6 +293,8 @@ export interface MachineFiles {
   /** more than 500 entries: the rest left out */
   more?: boolean;
   file?: MachineFileContent;
+  /** with thumbs: its pictures' thumbnails, by name */
+  thumbs?: Record<string, MachineImage>;
 }
 export interface MachineFileEntry {
   name: string;
@@ -309,6 +311,27 @@ export interface MachineFileContent {
   truncated?: boolean;
   /** not text: no contents */
   binary?: boolean;
+  /** a picture's preview (newer computers), scaled down to travel */
+  image?: MachineImage;
+}
+/** Installing an AI on a computer: running, done, failed, or none (never
+ *  started); output is the last lines it printed. */
+export interface MachineAIInstall {
+  cli: string;
+  state: "running" | "done" | "failed" | "none";
+  command?: string;
+  output?: string;
+  error?: string;
+  started_at?: string;
+  finished_at?: string;
+}
+/** A picture as a computer sends it: base64 data; width and height are
+ *  the original's. */
+export interface MachineImage {
+  type: string;
+  data: string;
+  width?: number;
+  height?: number;
 }
 export interface MachineAI {
   cli: string;
@@ -1141,6 +1164,15 @@ export const appApi = {
    *  file's text with read; only its owner may look. */
   machineFiles: (hubId: string, machineId: string, path: string, read = false) =>
     request<MachineFiles>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/files?path=${enc(path)}${read ? "&read=1" : ""}`, undefined, undefined, 50_000),
+  /** Installs an AI on a computer (its owner), with the computer's own
+   *  command for it; answers at once with its progress. */
+  installMachineAI: (hubId: string, machineId: string, cli: string) =>
+    request<MachineAIInstall>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/ais/${enc(cli)}/install`, {}),
+  machineAIInstall: (hubId: string, machineId: string, cli: string) =>
+    request<MachineAIInstall>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/ais/${enc(cli)}/install`),
+  /** Thumbnails of the pictures in a computer's folder (newer computers). */
+  machineThumbs: (hubId: string, machineId: string, path: string) =>
+    request<MachineFiles>("GET", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/files?path=${enc(path)}&thumbs=1`, undefined, undefined, 50_000),
   renameMachine: (hubId: string, machineId: string, name: string) =>
     request<Machine>("PATCH", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}`, { name }),
   /** Removes a machine and every node on it. dryRun lists them first. */

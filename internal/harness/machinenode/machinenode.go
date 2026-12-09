@@ -118,6 +118,10 @@ type Deps struct {
 	// serving one agent).
 	Concurrency    func() *api.MachineConcurrency
 	SetConcurrency func(n int) (*api.MachineConcurrency, error)
+	// InstallAI starts installing an agent CLI here with its official
+	// install command (start), or tells the last install's progress. Nil:
+	// not offered.
+	InstallAI func(ctx context.Context, cli string, start bool) (*api.MachineAIInstall, error)
 	// SetDirs adds validated, existing folders to this computer's scope.
 	SetDirs func(add []string) (api.MachineDirsChange, error)
 	// OwnerCheck checks, before an owner-only change asked through the hub
@@ -246,8 +250,11 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 	if strings.TrimSpace(sr.CLI) == api.DirsCLI {
 		return n.allowDirs(ctx, req, sr.DirsAdd)
 	}
-	if c := strings.TrimSpace(sr.CLI); c == api.FilesCLI || c == api.FileReadCLI {
-		return n.files(ctx, req, sr, c == api.FileReadCLI)
+	if c := strings.TrimSpace(sr.CLI); c == api.FilesCLI || c == api.FileReadCLI || c == api.FileThumbsCLI {
+		return n.files(ctx, req, sr)
+	}
+	if c := strings.TrimSpace(sr.CLI); c == api.AIInstallCLI || c == api.AIInstallStatusCLI {
+		return n.installAI(ctx, req, c, strings.TrimSpace(sr.Target))
 	}
 	if strings.TrimSpace(sr.CLI) == api.InfoCLI {
 		info := n.info(ctx)
@@ -527,6 +534,32 @@ func (n *Node) info(ctx context.Context) *api.MachineInfo {
 		}
 	}
 	return info
+}
+
+// NoInstallTarget is the answer to an install request that names no AI:
+// a hub older than installs drops the name.
+const NoInstallTarget = "name the AI to install"
+
+// installAI answers AIInstallCLI (start installing target) and
+// AIInstallStatusCLI (how the last one went): its owner's call only.
+func (n *Node) installAI(ctx context.Context, req harness.Request, cli, target string) api.SpawnResult {
+	if req.From != AdminSender {
+		return denied("only the computer's owner may install AIs on it")
+	}
+	if err := n.ownerCheck(ctx); err != nil {
+		return denied("%s", err.Error())
+	}
+	if n.Deps.InstallAI == nil {
+		return denied("this runner cannot install AIs; install it on the computer")
+	}
+	if target == "" {
+		return api.SpawnResult{CLI: cli, Error: NoInstallTarget}
+	}
+	st, err := n.Deps.InstallAI(ctx, target, cli == api.AIInstallCLI)
+	if err != nil {
+		return api.SpawnResult{CLI: cli, Error: err.Error()}
+	}
+	return api.SpawnResult{CLI: cli, AIInstall: st}
 }
 
 // newDir is where a conversation started without a folder gets one:

@@ -9443,9 +9443,24 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".pc-card", { hasText: "VPS 东京" }));
       // What it allows and its AIs are tabs of its page.
       await pcTab(page, "AI 和工具");
-      await detail.locator("[data-testid=pc-ais] .pcd-line", { hasText: "Codex" }).filter({ hasText: "没装" }).waitFor({ timeout: 10_000 });
+      await detail.locator("[data-testid=pc-ais] .pcd-ai-card", { hasText: "Codex" }).filter({ hasText: "没装" }).waitFor({ timeout: 10_000 });
       await settle(page, 200);
       await shot(page, size, scheme, "computer-ais");
+      // One click installs an AI there: progress and its last lines in the
+      // card, then it joins the installed ones; a failure says why.
+      await clickVisible(page, detail.locator("[data-testid=computer-ai-install-gemini]"));
+      await detail.locator("[data-testid=computer-ai-progress-gemini]").waitFor({ timeout: 10_000 });
+      await detail.locator("[data-testid=computer-ai-progress-gemini]", { hasText: "npm install" }).waitFor({ timeout: 10_000 });
+      await settle(page, 150);
+      await shot(page, size, scheme, "computer-ai-installing");
+      await detail.locator("[data-testid=computer-ai-gemini]", { hasText: "没登录" }).waitFor({ timeout: 15_000 });
+      if (await detail.locator("[data-testid=computer-ai-install-gemini]").count()) throw new Error("装好的 AI 不该还有安装按钮");
+      await clickVisible(page, detail.locator("[data-testid=computer-ai-install-opencode]"));
+      await detail.locator("[data-testid=computer-ai-opencode]", { hasText: "没装上" }).waitFor({ timeout: 15_000 });
+      await detail.locator("[data-testid=computer-ai-opencode]", { hasText: "Could not resolve host" }).waitFor({ timeout: 5_000 });
+      await detail.locator("[data-testid=computer-ai-install-opencode]", { hasText: "重试" }).waitFor({ timeout: 5_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "computer-ai-installed");
       await pcTab(page, "权限");
       await detail.locator("[data-testid=pc-details] .pcd-line", { hasText: "~/code/demo-team" }).waitFor({ timeout: 10_000 });
       await settle(page, 200);
@@ -10933,6 +10948,20 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, files.getByRole("button", { name: "后退" }));
       await page.waitForFunction(() => !document.querySelector("[data-testid=pc-files-crumbs]")?.textContent?.includes("demo-team"), null, { timeout: 5_000 });
       await clickVisible(page, views.getByRole("radio", { name: "图标" }));
+      // Pictures: thumbnails in place of icons; Space shows the picture.
+      await pane.locator(".pcf-tile", { hasText: "demo-team" }).dblclick();
+      await pane.locator(".pcf-tile", { hasText: "screenshots" }).dblclick();
+      await page.waitForFunction(() => document.querySelectorAll("[data-testid=pc-files-list] img.pcf-thumb").length === 5, null, { timeout: 10_000 });
+      await clickVisible(page, pane.locator(".pcf-tile", { hasText: "home.png" }).first());
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-files-thumbs");
+      await page.keyboard.press("Space");
+      await look.locator("[data-testid=pc-file-image] img").waitFor({ timeout: 10_000 });
+      await look.getByText("2880 × 1920").waitFor({ timeout: 5_000 });
+      await settle(page, 250);
+      await shot(page, size, scheme, "computer-file-image");
+      await page.keyboard.press("Space");
+      await look.waitFor({ state: "hidden", timeout: 5_000 });
       // An older myco there: upgrade it first.
       await navBackClick(page);
       await clickVisible(page, page.locator(".pc-card", { hasText: "Bench Linux" }));

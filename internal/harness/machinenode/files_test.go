@@ -142,3 +142,31 @@ func TestFilesSymlinkOut(t *testing.T) {
 		t.Fatalf("read through a link out: %+v", res)
 	}
 }
+
+func TestInstallAIIsTheOwnersCall(t *testing.T) {
+	r := filesRig(t)
+	var asked []string
+	r.node.Deps.InstallAI = func(_ context.Context, cli string, start bool) (*api.MachineAIInstall, error) {
+		asked = append(asked, cli+map[bool]string{true: ":start", false: ":status"}[start])
+		return &api.MachineAIInstall{CLI: cli, State: "running"}, nil
+	}
+	if res := r.run(t, "@someone", api.SpawnRequest{CLI: api.AIInstallCLI, Target: "codex"}); !res.Denied {
+		t.Fatalf("not owner: %+v", res)
+	}
+	if res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.AIInstallCLI}); res.Error != NoInstallTarget {
+		t.Fatalf("no target: %+v", res)
+	}
+	if res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.AIInstallCLI, Target: "codex"}); res.AIInstall == nil || res.AIInstall.State != "running" {
+		t.Fatalf("start: %+v", res)
+	}
+	if res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.AIInstallStatusCLI, Target: "codex"}); res.AIInstall == nil {
+		t.Fatalf("status: %+v", res)
+	}
+	if strings.Join(asked, ",") != "codex:start,codex:status" {
+		t.Fatalf("asked %v", asked)
+	}
+	r.node.Deps.OwnerCheck = func(context.Context) error { return errors.New("not the owner it accepted") }
+	if res := r.run(t, AdminSender, api.SpawnRequest{CLI: api.AIInstallCLI, Target: "codex"}); !res.Denied {
+		t.Fatalf("owner check: %+v", res)
+	}
+}

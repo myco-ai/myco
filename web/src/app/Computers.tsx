@@ -5,15 +5,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContextMenu } from "@/app/ContextMenu";
 import { useNavSub } from "@/app/nav";
 import { IntroCard, introOf } from "@/app/Onboard";
-import { ChevronRight, Info, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SquareTerminal, Trash2, X } from "lucide-react";
-import { appApi, type LocalState, type MachineAI, type MachineInfo } from "@/appapi";
+import { ChevronRight, Download, Info, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SquareTerminal, Trash2, X } from "lucide-react";
+import { ApiError, appApi, type LocalState, type MachineAI, type MachineInfo } from "@/appapi";
 import type { Machine, Project } from "@/api";
 import type { AgentRow } from "@/app/types";
 import { agentKind, cliIconOf, machineShell, machinesOfHub, nodeName, thisComputerId, ver } from "@/app/nodes";
 import { isNobody, shortDir } from "@/app/AddToProject";
 import { ConversationDetail } from "@/app/ConversationDetail";
 import { machineTellsInfo } from "@/app/hubVersion";
-import { cachedMachineInfo, fetchMachineInfo, machineSystem, useMachineInfoVersion } from "@/app/machineInfoCache";
+import { cachedMachineInfo, fetchMachineInfo, forgetMachineInfo, machineSystem, useMachineInfoVersion } from "@/app/machineInfoCache";
+import { clearAIInstall, startAIInstall, useAIInstall } from "@/app/aiInstall";
 import { OsMark, osLabel } from "@/app/OsMark";
 import { AI_LOGOS } from "@/app/aiLogos";
 import { hasTools, ToolInventory } from "@/app/ToolInventory";
@@ -29,7 +30,7 @@ import { Avatar, AvatarStack, isWorkspace, stateWords } from "@/app/persona";
 import { PageHero, SectionHead } from "@/app/PageHero";
 import { projectsOf } from "@/app/Members";
 import { ErrorText, Modal } from "@/app/dialogs";
-import { CopyButton } from "@/app/copy";
+import { CopyButton, useCopy } from "@/app/copy";
 import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -271,7 +272,7 @@ export function ComputersPage({ rows, projects, now, meOn, onProfile, onConnect,
           </section>
           <ComputerAccess hubId={hub.id} hub={hub} machine={m} onChanged={onChanged} />
         </>)}
-        {tab === "ais" && <ComputerAIs hubId={hub.id} machine={m} />}
+        {tab === "ais" && <ComputerAIs hubId={hub.id} machine={m} owns={ownsMachine(hub, m, isHere(m))} />}
         {tab === "check" && <ComputerCheck hubId={hub.id} machine={m} />}
 
         {more.element}
@@ -558,8 +559,13 @@ function ComputerAccess({ hubId, hub, machine, onChanged }: { hubId: string; hub
  *  first (whether each can be used, its version, its MCP servers, skills
  *  and plugins, opened under the cards), then the ones it has not got,
  *  smaller, each with how to install it. */
-function ComputerAIs({ hubId, machine }: { hubId: string; machine: Machine }) {
-  const { info, error, why } = useMachineInfo(hubId, machine);
+function ComputerAIs({ hubId, machine, owns }: { hubId: string; machine: Machine; owns: boolean }) {
+  const { info, setInfo, error, why } = useMachineInfo(hubId, machine);
+  // After an install: ask the computer again what it has.
+  const refresh = () => {
+    forgetMachineInfo(hubId, machine.id);
+    return fetchMachineInfo(hubId, machine.id, 0).then(setInfo, () => undefined);
+  };
   const [pick, setPick] = useState("");
   const aiText = (a: MachineAI) => a.state === "ready" ? L("可用", "Ready") : a.state === "signed_out" ? L("没登录", "Signed out") : a.state === "missing" ? L("没装", "Not installed") : L("已安装", "Installed");
   if (why || error || !info) {
@@ -579,7 +585,7 @@ function ComputerAIs({ hubId, machine }: { hubId: string; machine: Machine }) {
             const tools = hasTools(a);
             const on = opened?.cli === a.cli;
             return (
-              <div key={a.cli || a.name} className={cn("pcd-ai-card pcd-line", on && "is-on")} data-testid={`computer-ai-${a.cli}`}>
+              <div key={a.cli || a.name} className={cn("pcd-ai-card", on && "is-on")} data-testid={`computer-ai-${a.cli}`}>
                 <div className="pcd-ai-top">
                   <AiMark cli={a.cli} />
                   <div className="pcd-ai-name"><b>{a.name}</b>{a.version && <span className="mono" title={a.version}>{shortVersion(a.version)}</span>}</div>
@@ -608,17 +614,65 @@ function ComputerAIs({ hubId, machine }: { hubId: string; machine: Machine }) {
       {lack.length > 0 && (<>
         <SectionHead title={L("还没装", "Not installed")} count={lack.length} />
         <div className="pcd-ai-grid is-small">
-          {lack.map((a) => (
-            <div key={a.cli || a.name} className="pcd-ai-card pcd-line is-missing" data-testid={`computer-ai-${a.cli}`}>
-              <div className="pcd-ai-top">
-                <AiMark cli={a.cli} small />
-                <div className="pcd-ai-name"><b>{a.name}</b></div>
-                <span className="pcd-chip pcd-ai is-missing">{aiText(a)}</span>
-              </div>
-              {a.install && <div className="app-command pcd-ai-install" title={a.install}><code>{a.install}</code><CopyButton value={a.install} /></div>}
-            </div>
-          ))}
+          {lack.map((a) => <MissingAI key={a.cli || a.name} hubId={hubId} machine={machine} ai={a} owns={owns} onInstalled={refresh} />)}
         </div>
+      </>)}
+    </div>
+  );
+}
+
+/** An AI the computer has not got: for its owner, 安装 runs its official
+ *  install command there (the computer picks it), with its progress and
+ *  last lines in the card; anyone can copy the command. */
+function MissingAI({ hubId, machine, ai, owns, onInstalled }: { hubId: string; machine: Machine; ai: MachineAI; owns: boolean; onInstalled: () => Promise<unknown> }) {
+  const job = useAIInstall(hubId, machine.id, ai.cli);
+  const { copied, copy } = useCopy(ai.install || "");
+  const st = job.st;
+  const running = !!job.starting || st?.state === "running";
+  const failed = st?.state === "failed";
+  const done = st?.state === "done";
+  const start = () => void startAIInstall(hubId, machine.id, ai.cli, (end) => {
+    if (end.state === "done") void onInstalled().then(() => clearAIInstall(hubId, machine.id, ai.cli));
+  });
+  const tail = (t?: string, n = 3) => (t || "").split("\n").filter((x) => x.trim()).slice(-n).join("\n");
+  const why = job.error instanceof ApiError
+    ? job.error.code === "too_old" ? L("那台电脑的 myco 太旧，还不能从这里安装：先升级它，或在它上面运行这条命令。", "That computer's myco is too old to install from here: upgrade it, or run this command on it.")
+      : job.error.code === "hub_too_old" ? L("工作区的 myco 太旧，还不能从这里安装：先升级工作区，或在那台电脑上运行这条命令。", "The workspace is too old to install from here: upgrade it, or run this command on that computer.")
+      : null
+    : null;
+  const chip = running ? L("安装中", "Installing") : done ? L("装好了", "Installed") : failed ? L("没装上", "Failed") : L("没装", "Not installed");
+  return (
+    <div className={cn("pcd-ai-card is-missing", running && "is-busy")} data-testid={`computer-ai-${ai.cli}`}>
+      <div className="pcd-ai-top">
+        <AiMark cli={ai.cli} small />
+        <div className="pcd-ai-name"><b>{ai.name}</b></div>
+        <span className={cn("pcd-chip pcd-ai", running ? "is-busy" : done ? "is-ready" : failed ? "is-failed" : "is-missing")}>{chip}</span>
+      </div>
+      {running ? (
+        <div className="pcd-ai-progress" data-testid={`computer-ai-progress-${ai.cli}`}>
+          <span className="pcd-ai-bar" aria-hidden />
+          <pre className="pcd-ai-out mono">{tail(st?.output) || L("正在开始…", "Starting…")}</pre>
+        </div>
+      ) : done ? (
+        <p className="pcd-ai-note">{L("装好了，正在看它能不能用…", "Installed; checking it is there…")}</p>
+      ) : (<>
+        {failed && (
+          <div className="pcd-ai-failed">
+            <p>{L("没装上：", "Did not install: ")}{st?.error}</p>
+            {st?.output && <pre className="pcd-ai-out mono" title={st.output}>{tail(st.output, 4)}</pre>}
+          </div>
+        )}
+        {why ? <p className="pcd-ai-note">{why}</p> : job.error ? <ErrorText error={job.error} /> : null}
+        {owns && ai.install && !why ? (
+          <div className="pcd-ai-actions">
+            <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!machine.online} onClick={start} data-testid={`computer-ai-install-${ai.cli}`}>
+              <Download />{failed ? L("重试", "Retry") : L("安装", "Install")}
+            </button>
+            <button type="button" className="pcd-ai-copy" onClick={() => void copy()} title={ai.install}>{copied ? L("已复制", "Copied") : L("复制命令", "Copy command")}</button>
+          </div>
+        ) : ai.install ? (
+          <div className="app-command pcd-ai-install" title={ai.install}><code>{ai.install}</code><CopyButton value={ai.install} /></div>
+        ) : null}
       </>)}
     </div>
   );

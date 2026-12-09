@@ -74,7 +74,8 @@ Browse the computer's files the way Finder does, read-only; only its owner sees 
 
 - **Three views**: switch between **Icons**, **List** and **Columns** at the top right; it remembers the last one. In List, click a column heading to sort by name, date modified, size or kind; in Columns, each folder is a column and a selected file previews on the right.
 - **Back and forward**: ‹ › at the top left; each part of the path goes back there.
-- **Click to select, double-click to open**: a folder opens in place; a file opens in Quick Look. Markdown is laid out, a large file shows its first 100 KB, and a file that is not text (an image, say) shows only its size.
+- **Click to select, double-click to open**: a folder opens in place; a file opens in Quick Look. Markdown is laid out, a large file shows its first 100 KB, a picture is shown with its size in pixels (a large one is scaled down on that computer before it travels), and any other file that is not text shows only its size.
+- **Picture thumbnails**: in Icons and Columns, pictures show as thumbnails, so you can tell them apart without opening them.
 - **Keyboard**: arrows move, Return or ⌘↓ opens, ⌘↑ goes up a folder, Space is Quick Look (again to close), ⌘[ ⌘] go back and forward, and typing a name's start selects it.
 - **Filter**: narrows this folder by name; the eye shows or hides items whose names start with `.`. Credentials directories (`~/.ssh`, `~/.aws` and the like) are never shown.
 - A folder you have been to shows at once while the computer is asked again behind it; the line at the bottom says how many items there are and what is selected.
@@ -97,9 +98,11 @@ When the computer is away, or its myco is too old to say, the page tells you so.
 
 ### AIs and tools
 
-The AIs are cards too, several to a row. "Installed" first: each shows its name, version and status (**Ready**, **Signed out**, **Installed**), with the command to sign in on that computer when it is signed out; a strip at its foot counts its MCP servers, skills and plugins, and opens the list of each one by name and where it comes from under the cards. Below, "Not installed": smaller cards, each with its install command to copy and run on that computer. Only names are listed, never keys or address parameters.
+The AIs are cards too, several to a row. "Installed" first: each shows its name, version and status (**Ready**, **Signed out**, **Installed**), with the command to sign in on that computer when it is signed out; a strip at its foot counts its MCP servers, skills and plugins, and opens the list of each one by name and where it comes from under the cards. Below, "Not installed": smaller cards. Only names are listed, never keys or address parameters.
 
-To install or sign in to an AI on the computer you are using, go to Settings › Agents. For another computer, choose it under Add an agent › Start a new one, and you get the command to run there.
+**One-click install**: the computer's owner clicks **Install** on a card under "Not installed", and that computer runs the official install command itself (the same one **Copy command** copies). The card shows progress and the last lines of output, then refreshes when it is done and moves to "Installed"; if the AI needs signing in, run the sign-in command its card gives. When it fails, the card says why with the output, and **Retry** runs it again. An install runs for at most 10 minutes, and the workspace records who installed what on which computer. Anyone else sees only the install command, to copy and run on that computer. When the computer's myco or the workspace's is too old, the card says which to upgrade first.
+
+To sign in to an AI on the computer you are using, go to Settings › Agents. For another computer, run the sign-in command on its card there, or choose it under Add an agent › Start a new one.
 
 ### Check and fix
 

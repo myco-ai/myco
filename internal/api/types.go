@@ -1059,6 +1059,8 @@ type SpawnRequest struct {
 	MCPDefinition *MCPDefinition     `json:"mcp_definition,omitempty"`
 	MCP           *MCPMachineRequest `json:"mcp,omitempty"`
 	ProcessRef    string             `json:"process_ref,omitempty"`
+	// Target names the agent CLI an AIInstallCLI request installs.
+	Target string `json:"target,omitempty"`
 	// CLI is the agent CLI to start: claude, codex, or a preset (pi, kiro, ...).
 	CLI string `json:"cli"`
 	// Dir is the working directory on the node's machine ("~/..." allowed).
@@ -1203,6 +1205,9 @@ type SpawnResult struct {
 	// Files answers a request with CLI FilesCLI or FileReadCLI. Hubs older
 	// than it drop the field: the App then says to upgrade the workspace.
 	Files *MachineFiles `json:"files,omitempty"`
+	// AIInstall answers AIInstallCLI and AIInstallStatusCLI (as Files for
+	// older hubs).
+	AIInstall *MachineAIInstall `json:"ai_install,omitempty"`
 }
 
 // MachineDirsRequest only adds existing folders. Removing or replacing the
@@ -1232,13 +1237,54 @@ const DirsCLI = "dirs"
 const (
 	FilesCLI    = "files"
 	FileReadCLI = "file-read"
+	// FileThumbsCLI answers small thumbnails of the pictures in the folder
+	// in Dir (MachineFiles.Thumbs), on the same terms as FilesCLI.
+	FileThumbsCLI = "file-thumbs"
 )
+
+// AIInstallCLI, as a spawn request's CLI, installs the agent CLI named in
+// Target on the machine with its official install command (the machine
+// picks the command; the request only names the AI) and answers at once
+// with its progress; AIInstallStatusCLI answers the progress of the last
+// one. For the machine's owner only (the hub checks, the machine checks
+// the owner it accepted).
+const (
+	AIInstallCLI       = "ai-install"
+	AIInstallStatusCLI = "ai-install-status"
+)
+
+// MachineAIInstall is an install's progress: State is running, done,
+// failed or none (never started); Output the last lines it printed.
+type MachineAIInstall struct {
+	CLI        string     `json:"cli"`
+	State      string     `json:"state"`
+	Command    string     `json:"command,omitempty"`
+	Output     string     `json:"output,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
 
 // MaxFileEntries and MaxFileRead bound one answer: it travels in a message.
 const (
 	MaxFileEntries = 500
 	MaxFileRead    = 100 << 10
+	// MaxFileImage bounds a picture's preview (MachineFileContent.Image);
+	// MaxThumbs and MaxThumbBytes bound one folder's thumbnails.
+	MaxFileImage  = 160 << 10
+	MaxThumbs     = 60
+	MaxThumbBytes = 140 << 10
 )
+
+// MachineImage is a picture as the machine sends it: scaled down to fit
+// (JPEG), or as it is when it is small enough. Width and Height are the
+// original's.
+type MachineImage struct {
+	Type   string `json:"type"`
+	Data   []byte `json:"data"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
+}
 
 // MachineFiles is a folder's entries (FilesCLI) or a file (FileReadCLI).
 // Path is where, as the machine resolved it, with ~ for its home; Roots
@@ -1249,6 +1295,9 @@ type MachineFiles struct {
 	Entries []MachineFileEntry  `json:"entries,omitempty"`
 	More    bool                `json:"more,omitempty"`
 	File    *MachineFileContent `json:"file,omitempty"`
+	// Thumbs (FileThumbsCLI) are the folder's pictures by name, the first
+	// MaxThumbs of them within MaxThumbBytes.
+	Thumbs map[string]MachineImage `json:"thumbs,omitempty"`
 }
 
 // MachineFileEntry is one entry of a folder. Dir follows a symbolic link
@@ -1269,6 +1318,9 @@ type MachineFileContent struct {
 	Text      string    `json:"text,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
 	Binary    bool      `json:"binary,omitempty"`
+	// Image is a picture's preview (PNG, JPEG, GIF, WebP, BMP), with
+	// Binary set as well for readers older than it.
+	Image *MachineImage `json:"image,omitempty"`
 }
 
 // ConcurrencyCLI, as a spawn request's CLI, asks the machine node how many

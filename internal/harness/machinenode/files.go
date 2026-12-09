@@ -17,14 +17,13 @@ import (
 	"github.com/myco-ai/myco/internal/osutil"
 )
 
-// files answers FilesCLI (list the folder in sr.Dir) and FileReadCLI (read
-// the file in sr.Dir): read-only, for the computer's owner, inside the
+// files answers FilesCLI (list the folder in sr.Dir), FileThumbsCLI (its
+// pictures' thumbnails) and FileReadCLI (read the file in sr.Dir, a
+// picture's preview with it): read-only, for the computer's owner, inside the
 // folders sessions may start in and outside credentials directories.
-func (n *Node) files(ctx context.Context, req harness.Request, sr api.SpawnRequest, read bool) api.SpawnResult {
-	cli := api.FilesCLI
-	if read {
-		cli = api.FileReadCLI
-	}
+func (n *Node) files(ctx context.Context, req harness.Request, sr api.SpawnRequest) api.SpawnResult {
+	cli := strings.TrimSpace(sr.CLI)
+	read := cli == api.FileReadCLI
 	if req.From != AdminSender {
 		return denied("only the computer's owner may look at its files")
 	}
@@ -58,10 +57,20 @@ func (n *Node) files(ctx context.Context, req harness.Request, sr api.SpawnReque
 			return api.SpawnResult{CLI: cli, Error: err.Error()}
 		}
 		out.File = f
+		if imageType(real) != "" {
+			// A picture: a preview to look at, when it can be read.
+			if img, err := previewImage(real, f.Size, api.MaxFileImage); err == nil {
+				out.File.Image, out.File.Binary, out.File.Text, out.File.Truncated = img, true, "", false
+			}
+		}
 	} else {
 		out.Entries, out.More, err = listDir(real)
 		if err != nil {
 			return api.SpawnResult{CLI: cli, Error: err.Error()}
+		}
+		if cli == api.FileThumbsCLI {
+			// Only the pictures: the App has the folder already.
+			out.Thumbs, out.Entries, out.More = n.thumbs(real, out.Entries, roots), nil, false
 		}
 	}
 	return api.SpawnResult{CLI: cli, Files: out}

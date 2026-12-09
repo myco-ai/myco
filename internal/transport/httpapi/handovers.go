@@ -187,7 +187,7 @@ func (s *Server) handOver(w http.ResponseWriter, r *http.Request) {
 	// separate authorization in spawnOnMachine (or their dedicated route)
 	// and must never be forwarded with the hub's protected sender here.
 	switch strings.TrimSpace(in.CLI) {
-	case api.DirsCLI, api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, api.FilesCLI, api.FileReadCLI, app.ForkOperationCLI, app.RetireOperationCLI:
+	case api.DirsCLI, api.ConcurrencyCLI, api.InfoCLI, api.UpgradeCLI, api.StopProcessCLI, api.MCPCLI, api.FilesCLI, api.FileReadCLI, api.FileThumbsCLI, api.AIInstallCLI, api.AIInstallStatusCLI, app.ForkOperationCLI, app.RetireOperationCLI:
 		writeError(w, domain.Errf(domain.CodeInvalidArgument, "a handover requires an agent CLI, not machine operation %q", in.CLI))
 		return
 	}

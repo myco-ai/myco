@@ -4075,5 +4075,11 @@
   "Close: shown again when a newer version is out": "닫기: 새 버전이 나오면 다시 표시",
   "No AI on it yet: pick one below to install.": "아직 AI가 없습니다: 아래에서 골라 설치하세요.",
   "No MCP servers, skills or plugins": "MCP 서버, 스킬, 플러그인 없음",
-  "Sign in on that computer:": "그 컴퓨터에서 로그인:"
+  "Sign in on that computer:": "그 컴퓨터에서 로그인:",
+  "Copy command": "명령 복사",
+  "Did not install: ": "설치하지 못했습니다: ",
+  "Installed; checking it is there…": "설치했습니다. 쓸 수 있는지 확인하는 중…",
+  "Installing": "설치 중",
+  "That computer's myco is too old to install from here: upgrade it, or run this command on it.": "그 컴퓨터의 myco가 오래되어 여기서 설치할 수 없습니다: 업그레이드하거나 그 컴퓨터에서 이 명령을 실행하세요.",
+  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "워크스페이스가 오래되어 여기서 설치할 수 없습니다: 업그레이드하거나 그 컴퓨터에서 이 명령을 실행하세요."
 }

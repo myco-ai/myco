@@ -4075,5 +4075,11 @@
   "Close: shown again when a newer version is out": "閉じる：新しいバージョンが出たら再表示",
   "No AI on it yet: pick one below to install.": "まだ AI がありません：下から選んでインストールしてください。",
   "No MCP servers, skills or plugins": "MCP サーバー・スキル・プラグインなし",
-  "Sign in on that computer:": "そのコンピューターでサインイン："
+  "Sign in on that computer:": "そのコンピューターでサインイン：",
+  "Copy command": "コマンドをコピー",
+  "Did not install: ": "インストールできませんでした：",
+  "Installed; checking it is there…": "インストールしました。使えるか確認しています…",
+  "Installing": "インストール中",
+  "That computer's myco is too old to install from here: upgrade it, or run this command on it.": "そのコンピューターの myco が古いため、ここからはインストールできません。アップグレードするか、そのコンピューターでこのコマンドを実行してください。",
+  "The workspace is too old to install from here: upgrade it, or run this command on that computer.": "ワークスペースが古いため、ここからはインストールできません。アップグレードするか、そのコンピューターでこのコマンドを実行してください。"
 }
