@@ -321,7 +321,9 @@ public enum DoubaoRecognition {
                 left -= letters(String(first)).count
                 rest = rest.dropFirst()
             }
-            return rest.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            // (What separated it from the taken words goes; its own end stays.)
+            let separators = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+            return String(rest.drop { $0.unicodeScalars.allSatisfy(separators.contains) })
         }
     }
 }
