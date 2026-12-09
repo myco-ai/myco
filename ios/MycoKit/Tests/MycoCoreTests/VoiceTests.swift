@@ -190,6 +190,8 @@ struct VoicePartsTests {
         #expect(!text.contains("经语音转述"))
         #expect(text.contains("你手上正在做对方交的：把下载页改一下（先放着了）"))
         #expect(text.contains("你问了对方，在等回答：标题用哪一版？"))
+        // The task's newest progress note (a question is not one).
+        #expect(text.contains("最新进展：版式改了一半\n"))
         // What became of each task.
         #expect(VoiceContext.news(of: "t0", in: messages)
             == TaskNews(finished: true, summary: "首页看过了，没问题。", status: "done", since: start.addingTimeInterval(-600)))
@@ -201,6 +203,92 @@ struct VoicePartsTests {
         #expect(VoiceContext.statusWord("odd") == "odd")
         #expect(VoiceContext.news(of: "nope", in: messages) == nil)
         #expect(VoiceContext.text(agent: agent, status: nil, me: me, messages: []).contains("你们还没有说过话"))
+    }
+
+    /// Kept short, so the first word comes quickly: the newest messages
+    /// within the budget (the desktop app's TestVoiceContextBudgetPrefersLatest).
+    @Test func theContextKeepsTheNewestMessagesWithinItsBudget() {
+        let long = String(repeating: "长", count: 2000)
+        var messages: [Message] = []
+        for index in 0..<80 {
+            let mine = index % 2 == 0
+            let from = mine ? "person" : "studio"
+            let to = mine ? "studio" : "person"
+            let at = Date(timeIntervalSince1970: Double(index))
+            messages.append(Message(id: "m\(index)", from: from, to: to, type: "note", body: long, status: "done", createdAt: at))
+        }
+        let shown = VoiceContext.shown(messages)
+        #expect(!shown.isEmpty && shown.count <= VoiceContext.contextCount)
+        #expect(shown.last?.id == "m79")
+        var size = 0
+        for message in shown { size += VoiceContext.clip(message.body, VoiceContext.contextClip).count + 30 }
+        #expect(size <= VoiceContext.contextBudget)
+        let text = VoiceContext.text(agent: "studio", status: nil, me: "person", messages: messages)
+        #expect(text.count <= VoiceContext.contextMax + 1)
+        #expect(!text.contains(String(repeating: "长", count: VoiceContext.contextClip + 1)))
+    }
+
+    /// What the person gave the agent that is at work is in the context
+    /// even when the page has not loaded it.
+    @Test func theTaskAtWorkIsInTheContextEvenOffThePage() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let task = Message(id: "t9", from: "person", to: "studio", body: "修好登录页", status: "acked", createdAt: start)
+        let status = AgentStatus(agent: Agent(id: "a1", name: "studio"), state: "working", current: [task])
+        let text = VoiceContext.text(agent: "studio", status: status, me: "person", messages: [])
+        #expect(text.contains("对方（任务）：修好登录页"))
+        #expect(text.contains("你手上正在做对方交的：修好登录页（在做）"))
+    }
+
+    /// The person's other agents and projects, one line each, capped; not
+    /// the agent itself, the person, machine nodes or archived projects
+    /// (the desktop app's TestVoiceWorkspaceIsCapped).
+    @Test func theCallKnowsTheOtherAgentsAndProjectsWithinBounds() {
+        var statuses = [
+            AgentStatus(agent: Agent(id: "me", name: "me"), state: "idle"),
+            AgentStatus(agent: Agent(id: "person", name: "person"), state: "idle"),
+            AgentStatus(agent: Agent(id: "box", name: "box", kind: "machine"), state: "idle"),
+        ]
+        var projects: [Project] = []
+        for index in 0..<20 {
+            let name = String(format: "%02d", index)
+            statuses.append(AgentStatus(agent: Agent(id: "a\(name)", name: "a\(name)", description: String(repeating: "x", count: 300)), state: "idle"))
+            projects.append(Project(name: "p\(name)", title: "p\(name)", goal: "ship\nit"))
+        }
+        var old = Project(name: "old", title: "old")
+        old.archived = true
+        projects.append(old)
+        let text = VoiceContext.workspace(agent: "me", me: "person", statuses: statuses, projects: projects, language: .en)
+        #expect(!text.contains("- me") && !text.contains("- person") && !text.contains("box") && !text.contains("- old"))
+        #expect(text.contains("- a11, free: ") && !text.contains("- a12") && text.contains("- and 8 more"))
+        #expect(text.contains("- p00: ship it") && text.contains("- p11") && !text.contains("- p12"))
+        #expect(text.count <= VoiceContext.workspaceMax + 1)
+        #expect(!text.contains(String(repeating: "x", count: VoiceContext.workspaceClip + 1)))
+        let chinese = VoiceContext.workspace(
+            agent: "backend", me: "person",
+            statuses: [AgentStatus(agent: Agent(id: "f", name: "frontend", displayName: "前端", description: "做页面"), state: "working")],
+            projects: [Project(name: "shop", title: "商城", goal: "上线支付")])
+        for want in ["其他 agent", "- frontend（前端），在干活：做页面", "这个人的项目", "- shop（商城）：上线支付"] {
+            #expect(chinese.contains(want), "lacks \(want)")
+        }
+        #expect(VoiceContext.workspace(agent: "me", me: "person", statuses: [], projects: []).isEmpty)
+    }
+
+    /// The prompt says what myco is and makes the loop explicit: look it
+    /// up or take it on, then say what came back; never guess (the desktop
+    /// app's TestVoicePromptExplainsMycoAndTheLoop and
+    /// TestVoiceReadPointsToAskSelfWhenDocumentsFallShort, with the phone's tools).
+    @Test func thePromptExplainsMycoAndTheLoop() {
+        let wants: [AppLanguage: [String]] = [
+            .en: ["myco is the App the person is using right now", "this call happens inside it", "check_work", "then do_work",
+                  "speak its gist on the call", "Never answer such questions from general knowledge", "Ask them only what only they can know"],
+            .zh: ["myco 就是对方此刻正在用的 App", "这通电话就在 myco 里", "check_work", "再用 do_work 接下来",
+                  "在电话里用一两句说出重点", "绝不凭常识或猜测回答", "只有对方自己才知道的"],
+        ]
+        for (language, list) in wants {
+            let prompt = VoicePrompt.system(language: language, agent: "agent", conversation: "")
+            for want in list { #expect(prompt.contains(want), "\(language) prompt lacks \(want)") }
+            #expect(!prompt.contains("ask_self") && !prompt.contains("project_info"), "a tool the phone does not have")
+        }
     }
 
     @Test func theVoiceIsTheAgentInBothLanguages() {
@@ -377,6 +465,26 @@ struct VoiceCallTests {
         #expect(setup.audio.flushes == 1)
         #expect(setup.call.lines.contains { $0.kind == .assistant && $0.interrupted })
         #expect(setup.call.lines.contains { $0.kind == .user && $0.text == "等一下" })
+        setup.call.hangUp()
+    }
+
+    /// The person asking something while the hello is still being thought
+    /// of gets an answer to what they asked: the instruction to say hello
+    /// does not outlive the hello it was for (the desktop app's
+    /// TestVoiceCallAnswersAQuestionAskedOverTheHello).
+    @Test func aQuestionAskedOverTheHelloIsAnswered() async throws {
+        let setup = makeCall([.init("我在，有什么要我做的？"), .init("登录页的报错我去看一下。")], pace: .milliseconds(40), greet: true)
+        setup.call.start()
+        await until { await setup.model.asked.count == 1 }
+        setup.audio.hear("帮我看一下")
+        setup.audio.hear("帮我看一下登录页的报错", final: true)
+        await until { said(setup).contains("登录页的报错") }
+        let asked = await setup.model.asked
+        #expect(asked.count == 2)
+        let last = try #require(asked.last)
+        #expect(!last.dropFirst().contains { $0.content.contains("电话刚接通") }, "the hello instruction is still there for the answer")
+        #expect(last.last?.role == "user")
+        #expect(last.last?.content == "帮我看一下登录页的报错")
         setup.call.hangUp()
     }
 
@@ -773,6 +881,21 @@ struct VoiceCallTests {
         setup.audio.hear("在吗")
         await until { setup.call.lines.last?.text == "在。" }
         #expect(await setup.model.asked.first?.last?.content == "在吗")
+        // The audio was told, so a cloud recognizer stops being sent sound.
+        #expect(setup.audio.mutes == [true, false])
+        setup.call.hangUp()
+    }
+
+    @Test func whenTheCloudRecognizerCannotBeUsedTheCallSaysSo() async {
+        let setup = makeCall([.init("在。")])
+        await started(setup)
+        setup.audio.notice("豆包识别暂不可用，已改用 iPhone 自带的识别。")
+        await until { setup.call.lines.contains { $0.kind == .notice } }
+        #expect(setup.call.lines.last?.text == "豆包识别暂不可用，已改用 iPhone 自带的识别。")
+        // Nothing was taken as said, and the call still listens.
+        #expect(await setup.model.asked.isEmpty)
+        setup.audio.hear("在吗")
+        await until { setup.call.lines.last?.text == "在。" }
         setup.call.hangUp()
     }
 
@@ -819,7 +942,8 @@ struct VoiceCallTests {
         call.start()
         await until { hub.told.count == 1 && call.state == .listening && call.lines.last?.kind == .assistant }
         #expect(hub.told.first?.hasPrefix("顺便把标题也改短一点\n\n——\n（经语音转述") == true)
-        #expect(call.lines.contains { $0.kind == .assistant && $0.text.contains("还在做") })
+        #expect(call.lines.contains { $0.kind == .assistant && $0.text.contains("还在做") },
+                "lines: \(call.lines.map { "\($0.kind):\($0.text)" }), told: \(hub.told.count), state: \(call.state)")
         call.hangUp()
     }
 }

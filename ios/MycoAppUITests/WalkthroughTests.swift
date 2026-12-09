@@ -124,6 +124,12 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["voice.service"].exists, "the speech service is chosen from a list")
         XCTAssertFalse(app.staticTexts["Voice (Doubao speech synthesis)"].exists, "no service is written into the heading")
         shot("voice-settings")
+        // How a call hears the person: Doubao by default, with a key of its own if wanted.
+        let recognition = app.descendants(matching: .any)["voice.recognition"]
+        for _ in 0..<3 where !recognition.exists { app.swipeUp() }
+        XCTAssertTrue(recognition.waitForExistence(timeout: 5), "how a call hears is a choice")
+        XCTAssertTrue(app.secureTextFields["voice.recognitionKey"].exists, "Doubao recognition's own key, typed blind")
+        shot("voice-settings-recognition")
         // The settings can be kept on the workspaces for the other devices.
         let share = app.switches["voice.share"]
         for _ in 0..<3 where !share.exists { app.swipeUp() }

@@ -87,6 +87,39 @@ struct VoiceSharingTests {
         #expect(await empty.keptVoice() == nil)
     }
 
+    @Test func theRecognitionKeyTravelsButIsNeverTakenAwayBySilence() async throws {
+        let hub = FakeHub(scenario: .empty)
+        // The desktop saved a recognition key of its own.
+        await hub.setVoice(VoiceDocument(llmModel: "fast-2", asrKey: "asr-desktop", updatedAt: Self.now.addingTimeInterval(-60)))
+        // This phone, changed later and with no recognition key, does not erase it.
+        let (after, _) = await VoiceSharing.sync(Self.local(at: Self.now), with: [("hub", hub)], now: Self.now)
+        #expect(after.recognitionKey.isEmpty)
+        #expect(await hub.keptVoice()?.asrKey == "asr-desktop")
+        #expect(await hub.keptVoice()?.llmModel == "fast-1")
+        // Later the desktop changes again: the phone takes its key.
+        await hub.setVoice(VoiceDocument(llmModel: "fast-3", asrKey: "asr-2", updatedAt: Self.now.addingTimeInterval(60)))
+        let (taken, _) = await VoiceSharing.sync(after, with: [("hub", hub)], now: Self.now)
+        #expect(taken.recognitionKey == "asr-2")
+        // A workspace that does not say (an older hub) leaves the phone's.
+        await hub.setVoice(VoiceDocument(llmModel: "fast-4", updatedAt: Self.now.addingTimeInterval(120)))
+        let (kept, _) = await VoiceSharing.sync(taken, with: [("hub", hub)], now: Self.now)
+        #expect(kept.recognitionKey == "asr-2")
+        // On the wire it is asr_key, and absent when there is none.
+        let written = try JSONSerialization.jsonObject(with: HubJSON.encoder().encode(kept.document(at: Self.now))) as? [String: Any]
+        #expect(written?["asr_key"] as? String == "asr-2")
+        let none = try JSONSerialization.jsonObject(with: HubJSON.encoder().encode(Self.local().document(at: Self.now))) as? [String: Any]
+        #expect(none?["asr_key"] == nil)
+    }
+
+    @Test func aCallHearsWithDoubaoWhenThereIsAKey() {
+        var settings = VoiceSettings()
+        #expect(settings.recognitionKey(own: "", doubaoSpeech: "") == nil)
+        #expect(settings.recognitionKey(own: "", doubaoSpeech: "tts") == "tts")
+        #expect(settings.recognitionKey(own: "asr", doubaoSpeech: "tts") == "asr")
+        settings.recognition = VoiceSettings.systemRecognition
+        #expect(settings.recognitionKey(own: "asr", doubaoSpeech: "tts") == nil)
+    }
+
     @Test func theWorkspacesWordsAreRead() throws {
         // What a hub answers (Go's JSON): snake_case, and the year 1 for "never".
         let never = try HubJSON.decoder().decode(VoiceDocument.self, from: Data(#"{"updated_at":"0001-01-01T00:00:00Z"}"#.utf8))

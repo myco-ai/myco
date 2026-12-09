@@ -146,6 +146,10 @@ public struct VoiceSettings: Codable, Sendable, Hashable {
     /// Kept on the workspaces too, keys and all, so the person's other
     /// devices have them. On unless turned off.
     public var share = true
+    /// What hears the person on a call: "" (Doubao when there is a key for
+    /// it, else the iPhone's own) or "system" (the iPhone's own always).
+    /// This device's choice: not kept on the workspaces.
+    public var recognition = ""
     /// When the person last changed them, on whichever device.
     public var updatedAt: Date?
 
@@ -168,6 +172,7 @@ public struct VoiceSettings: Codable, Sendable, Hashable {
         speaker = try values.decodeIfPresent(String.self, forKey: .speaker) ?? ""
         rate = try values.decodeIfPresent(Int.self, forKey: .rate) ?? 0
         share = try values.decodeIfPresent(Bool.self, forKey: .share) ?? true
+        recognition = try values.decodeIfPresent(String.self, forKey: .recognition) ?? ""
         updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt)
     }
 
@@ -177,6 +182,19 @@ public struct VoiceSettings: Codable, Sendable, Hashable {
     /// keeps the name it had when it was the only one.
     public static let modelKey = "voice:llm"
     public static let speechKey = "voice:tts"
+
+    /// Doubao recognition's own key (the desktop app's voice-asr:doubao).
+    public static let recognitionKey = "voice:asr"
+
+    /// The key a call hears with: Doubao recognition's own, else the
+    /// Doubao speech key; none when the iPhone's own recognition is chosen.
+    public func recognitionKey(own: String, doubaoSpeech: String) -> String? {
+        guard recognition != Self.systemRecognition else { return nil }
+        let key = own.isEmpty ? doubaoSpeech : own
+        return key.isEmpty ? nil : key
+    }
+
+    public static let systemRecognition = "system"
 
     public static func speechKey(of provider: String) -> String {
         provider.isEmpty || provider == SpeechService.standard ? speechKey : speechKey + ":" + provider

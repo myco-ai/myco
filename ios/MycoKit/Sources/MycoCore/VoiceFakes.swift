@@ -95,6 +95,18 @@ public final class ScriptedVoiceAudio: VoiceAudio {
         cuts += 1
     }
 
+    /// What the call said about muting, in order.
+    public private(set) var mutes: [Bool] = []
+
+    public func setMuted(_ muted: Bool) {
+        mutes.append(muted)
+    }
+
+    /// Says something about how the person is heard (tests).
+    public func notice(_ text: String) {
+        continuation?.yield(.notice(text))
+    }
+
     public func stop() {
         stopped = true
         draining?.cancel()

@@ -9,15 +9,21 @@ import MycoCore
 /// noise suppression, automatic gain): what the voice says is played
 /// through the same engine, so it is taken out of what the microphone
 /// hears, and the person can cut in while it talks. What is heard goes to
-/// Apple's speech recognition (on the phone when the language allows),
+/// Doubao's streaming recognition when there is a key for it (the
+/// desktop app's voice_asr.go), else, and whenever Doubao cannot be used,
+/// to Apple's speech recognition (on the phone when the language allows),
 /// one session after another for as long as the call is on. The desktop
 /// app's, cmd/myco-app/voice_darwin.go.
 @MainActor
 public final class AppleVoiceAudio: VoiceAudio {
     private var line: CallLine?
     private let meter = LevelMeter()
+    private let recognitionKey: String?
 
-    public init() {}
+    /// - Parameter recognitionKey: Doubao's; nil hears with Apple's alone.
+    public init(recognitionKey: String? = nil) {
+        self.recognitionKey = recognitionKey
+    }
 
     public var levels: VoiceLevels {
         line == nil ? .unknown : meter.levels
@@ -26,7 +32,8 @@ public final class AppleVoiceAudio: VoiceAudio {
     public func start(language: AppLanguage) -> AsyncThrowingStream<VoiceAudioEvent, Error> {
         line?.close(nil)
         let (stream, continuation) = AsyncThrowingStream<VoiceAudioEvent, Error>.makeStream()
-        let line = CallLine(locale: Locale(identifier: language == .zh ? "zh-CN" : "en-US"), continuation: continuation, meter: meter)
+        let line = CallLine(
+            locale: Locale(identifier: language == .zh ? "zh-CN" : "en-US"), cloudKey: recognitionKey, continuation: continuation, meter: meter)
         self.line = line
         // Nobody listens any more: let go of the microphone.
         continuation.onTermination = { _ in line.close(nil) }
@@ -44,6 +51,10 @@ public final class AppleVoiceAudio: VoiceAudio {
 
     public func newUtterance() {
         line?.startOver()
+    }
+
+    public func setMuted(_ muted: Bool) {
+        line?.setMuted(muted)
     }
 
     public func stop() {
@@ -90,6 +101,34 @@ private final class CallLine: @unchecked Sendable {
     /// When the engine was last built again, and how often in a row: a
     /// system that keeps changing its mind ends the call, not the app.
     private var rebuilt: [Date] = []
+    /// A cut-off reply fades out for a few tens of milliseconds before it
+    /// stops: stopping mid-wave pops. The fade under way (0: none).
+    private var fade = 0
+    private var fading = 0
+
+    // Doubao (when there is a key): the microphone's sound, 16 kHz, goes
+    // to its streaming recognition instead of Apple's.
+    private let cloudKey: String?
+    /// Hearing with Doubao now (false once Apple's took over).
+    private var usingCloud = false
+    private var cloud: DoubaoStream?
+    /// The model to ask for: 2.0, then 1.0 when 2.0 is not on for the key.
+    private var cloudResource = 0
+    private var cloudHeard = DoubaoRecognition.Utterances()
+    private var cloudWords: [String] = []
+    private var cloudFixer: SpeechFixer?
+    /// Streams in a row that would not open, and that ended at once.
+    private var cloudFailures = 0
+    private var cloudQuickEnds = 0
+    /// Sound waiting while a stream opens (at most two seconds of it).
+    private var cloudPending = Data()
+    private var muted = false
+    /// The audio thread's part, behind `feeding`: it turns the sound into
+    /// what Doubao takes and hands it over 200 ms at a time.
+    private var cloudCapture = false
+    private var converter: AVAudioConverter?
+    private var cloudPCM = Data()
+    private let cloudFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: DoubaoRecognition.sampleRate, channels: 1, interleaved: true)
 
     /// What the voice is played at; anything else is left out.
     private static let playRate = 24000.0
@@ -111,8 +150,9 @@ private final class CallLine: @unchecked Sendable {
         return "\(error.domain) \(error.code)"
     }
 
-    init(locale: Locale, continuation: AsyncThrowingStream<VoiceAudioEvent, Error>.Continuation, meter: LevelMeter) {
+    init(locale: Locale, cloudKey: String?, continuation: AsyncThrowingStream<VoiceAudioEvent, Error>.Continuation, meter: LevelMeter) {
         self.locale = locale
+        self.cloudKey = cloudKey
         self.continuation = continuation
         self.meter = meter
     }
@@ -120,6 +160,13 @@ private final class CallLine: @unchecked Sendable {
     /// Asks for what it needs (the first time, the system asks the
     /// person), then opens the microphone and the speaker.
     func open() {
+        // Doubao hears: Apple's recognition is asked for only if it must take over.
+        if cloudKey != nil {
+            AVAudioApplication.requestRecordPermission { granted in
+                self.queue.async { granted ? self.start() : self.end(.microphoneDenied) }
+            }
+            return
+        }
         SFSpeechRecognizer.requestAuthorization { status in
             guard status == .authorized else {
                 self.queue.async { self.end(.speechDenied) }
@@ -143,12 +190,14 @@ private final class CallLine: @unchecked Sendable {
 
     private func start() {
         guard !closed else { return }
-        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
-            note("no recognizer for \(locale.identifier)")
-            end(.unavailable)
-            return
+        if cloudKey == nil {
+            guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+                note("no recognizer for \(locale.identifier)")
+                end(.unavailable)
+                return
+            }
+            self.recognizer = recognizer
         }
-        self.recognizer = recognizer
         do {
             let audio = AVAudioSession.sharedInstance()
             // Talking and listening at once, out of the loudspeaker unless
@@ -179,7 +228,7 @@ private final class CallLine: @unchecked Sendable {
         }
         watchTheSystem()
         continuation.yield(.ready)
-        hear()
+        if cloudKey != nil { listenWithDoubao() } else { hear() }
     }
 
     /// "The microphone would not open", with what refused and the
@@ -256,18 +305,53 @@ private final class CallLine: @unchecked Sendable {
     private func feed(_ buffer: AVAudioPCMBuffer) {
         feeding.lock()
         defer { feeding.unlock() }
-        guard let request else { return }
-        if buffer.format.channelCount == 1, buffer.format.commonFormat == .pcmFormatFloat32 {
-            request.append(buffer)
+        if cloudCapture {
+            collect(buffer)
             return
         }
+        guard let request, let mono = mono(buffer) else { return }
+        request.append(mono)
+    }
+
+    /// The microphone's first channel alone (what recognizers hear).
+    private func mono(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        if buffer.format.channelCount == 1, buffer.format.commonFormat == .pcmFormatFloat32 { return buffer }
         guard let heardFormat, let source = buffer.floatChannelData,
               let mono = AVAudioPCMBuffer(pcmFormat: heardFormat, frameCapacity: buffer.frameLength), let target = mono.floatChannelData
-        else { return }
+        else { return nil }
         mono.frameLength = buffer.frameLength
         let stride = buffer.format.isInterleaved ? Int(buffer.format.channelCount) : 1
         for frame in 0..<Int(buffer.frameLength) { target[0][frame] = source[0][frame * stride] }
-        request.append(mono)
+        return mono
+    }
+
+    /// Sound for Doubao: 16 kHz 16-bit, handed to the queue 200 ms at a
+    /// time. (Audio thread, behind `feeding`.)
+    private func collect(_ buffer: AVAudioPCMBuffer) {
+        guard let cloudFormat, let mono = mono(buffer), mono.frameLength > 0 else { return }
+        if converter == nil || converter?.inputFormat != mono.format {
+            converter = AVAudioConverter(from: mono.format, to: cloudFormat)
+        }
+        guard let converter else { return }
+        let capacity = AVAudioFrameCount(Double(mono.frameLength) * cloudFormat.sampleRate / mono.format.sampleRate) + 64
+        guard let out = AVAudioPCMBuffer(pcmFormat: cloudFormat, frameCapacity: capacity) else { return }
+        var given = false
+        var problem: NSError?
+        let status = converter.convert(to: out, error: &problem) { _, state in
+            if given {
+                state.pointee = .noDataNow
+                return nil
+            }
+            given = true
+            state.pointee = .haveData
+            return mono
+        }
+        guard status != .error, out.frameLength > 0, let samples = out.int16ChannelData else { return }
+        cloudPCM.append(Data(bytes: samples[0], count: Int(out.frameLength) * 2))
+        guard cloudPCM.count >= DoubaoRecognition.chunkBytes else { return }
+        let chunk = cloudPCM
+        cloudPCM = Data()
+        queue.async { self.toDoubao(chunk) }
     }
 
     /// A phone call or another app takes the audio: the call ends. The
@@ -437,8 +521,186 @@ private final class CallLine: @unchecked Sendable {
     /// What was heard has been taken: the next words are a new utterance.
     func startOver() {
         queue.async {
-            guard !self.closed, self.engine?.isRunning == true else { return }
+            guard !self.closed else { return }
+            if self.usingCloud {
+                // The same stream goes on; what it has so far is not heard again.
+                self.cloudHeard.retire()
+                return
+            }
+            guard self.engine?.isRunning == true else { return }
             self.hear()
+        }
+    }
+
+    /// Muted: with Doubao, its stream closes and no sound goes out until
+    /// unmuted, when a new one opens. (Apple's hears on the phone.)
+    func setMuted(_ on: Bool) {
+        queue.async {
+            guard !self.closed, self.muted != on else { return }
+            self.muted = on
+            guard self.usingCloud else { return }
+            if on {
+                self.capture(false)
+                self.cloud?.close()
+                self.cloud = nil
+                self.cloudPending = Data()
+            } else {
+                self.capture(true)
+                self.openDoubao()
+            }
+        }
+    }
+
+    // MARK: Hearing with Doubao
+
+    private func listenWithDoubao() {
+        usingCloud = true
+        let vocabulary = SpeechVocabulary.shared.current(language: locale.identifier)
+        cloudWords = vocabulary.words
+        cloudFixer = vocabulary.fixer
+        capture(true)
+        openDoubao()
+    }
+
+    private func capture(_ on: Bool) {
+        feeding.lock()
+        cloudCapture = on
+        cloudPCM = Data()
+        if !on { converter = nil }
+        feeding.unlock()
+    }
+
+    private func openDoubao() {
+        guard !closed, usingCloud, !muted, let cloudKey else { return }
+        cloud?.close()
+        cloudHeard = DoubaoRecognition.Utterances()
+        let stream = DoubaoStream(
+            key: cloudKey, hotwords: cloudWords, resource: DoubaoRecognition.resources[cloudResource], queue: queue
+        ) { [weak self] stream, event in
+            self?.doubaoSaid(event, by: stream)
+        }
+        cloud = stream
+        stream.open()
+    }
+
+    private func toDoubao(_ chunk: Data) {
+        guard !closed, usingCloud, !muted else { return }
+        guard let cloud, cloud.isReady else {
+            // Opening: kept for when it is open, the newest two seconds.
+            cloudPending.append(chunk)
+            let most = DoubaoRecognition.chunkBytes * 10
+            if cloudPending.count > most { cloudPending = cloudPending.suffix(most) }
+            return
+        }
+        // The network does not keep up (three seconds queued): a new stream.
+        if cloud.inFlight > 15 {
+            note("doubao: sending stalled")
+            cloudFailed(cloud)
+            return
+        }
+        cloud.send(chunk)
+    }
+
+    private func doubaoSaid(_ event: DoubaoStream.Event, by stream: DoubaoStream) {
+        guard !closed, usingCloud, stream === cloud else { return }
+        switch event {
+        case .ready:
+            note("doubao: listening with \(DoubaoRecognition.resources[cloudResource])")
+            cloudFailures = 0
+            var waiting = cloudPending
+            cloudPending = Data()
+            while !waiting.isEmpty {
+                let piece = waiting.prefix(DoubaoRecognition.chunkBytes)
+                stream.send(Data(piece))
+                waiting = waiting.dropFirst(piece.count)
+            }
+        case .answer(.result(let result, let last)):
+            if !muted, let heard = cloudHeard.update(result, last: last) {
+                let text = cloudFixer?.fix(heard.text) ?? heard.text
+                continuation.yield(.heard(text, final: heard.final))
+            }
+            if last { doubaoEnded(stream) }
+        case .answer(.silence):
+            doubaoEnded(stream)
+        case .answer(.failed(let code, let message)):
+            note("doubao: refused, \(code)")
+            if !stream.answered, DoubaoRecognition.notEnabled(status: 0, message: message), nextModel() { return }
+            giveUpOnDoubao(DoubaoRecognition.problem(status: 0, code: code, message: message, key: cloudKey ?? ""))
+        case .answer(.other):
+            break
+        case .closed(let status, _):
+            note("doubao: closed, HTTP \(status), answered \(stream.answered)")
+            if !stream.answered, status == 401 || status == 403 {
+                if status == 403, nextModel() { return }
+                giveUpOnDoubao(DoubaoRecognition.problem(status: status, code: 0, message: "", key: cloudKey ?? ""))
+                return
+            }
+            cloudFailed(stream)
+        }
+    }
+
+    /// The service is not on for this model: the older one.
+    private func nextModel() -> Bool {
+        guard cloudResource + 1 < DoubaoRecognition.resources.count else { return false }
+        cloudResource += 1
+        openDoubao()
+        return true
+    }
+
+    /// The service ended a stream (a long pause, or its time is up): a new
+    /// one goes on, unless they keep ending at once.
+    private func doubaoEnded(_ stream: DoubaoStream) {
+        cloudQuickEnds = Date().timeIntervalSince(stream.opened) < 1 ? cloudQuickEnds + 1 : 0
+        guard cloudQuickEnds < 3 else {
+            giveUpOnDoubao(nil)
+            return
+        }
+        openDoubao()
+    }
+
+    /// A stream would not open or broke: tried again a little later, then
+    /// Apple's recognition takes over.
+    private func cloudFailed(_ stream: DoubaoStream) {
+        stream.close()
+        cloud = nil
+        cloudFailures += 1
+        guard cloudFailures < 3 else {
+            giveUpOnDoubao(nil)
+            return
+        }
+        queue.asyncAfter(deadline: .now() + 0.3 * Double(cloudFailures)) {
+            guard self.cloud == nil else { return }
+            self.openDoubao()
+        }
+    }
+
+    /// Doubao cannot be used on this call: Apple's recognition hears the
+    /// rest of it, and the call says so.
+    private func giveUpOnDoubao(_ why: String?) {
+        guard usingCloud else { return }
+        note("doubao: the phone's own recognition takes over")
+        usingCloud = false
+        cloud?.close()
+        cloud = nil
+        cloudPending = Data()
+        capture(false)
+        continuation.yield(.notice(
+            (why.map { $0 + L("，", "; ") } ?? L("豆包识别暂不可用，", "Doubao recognition is unavailable; "))
+                + L("已改用 iPhone 自带的识别。", "using the iPhone's own recognition.")))
+        SFSpeechRecognizer.requestAuthorization { status in
+            self.queue.async {
+                guard !self.closed else { return }
+                guard status == .authorized else {
+                    self.end(.speechDenied)
+                    return
+                }
+                guard let recognizer = SFSpeechRecognizer(locale: self.locale), recognizer.isAvailable else {
+                    self.end(.unavailable)
+                    return
+                }
+                self.recognizer = recognizer
+                self.hear()
+            }
         }
     }
 
@@ -458,6 +720,8 @@ private final class CallLine: @unchecked Sendable {
                 if self.pending == 0 { self.continuation.yield(.played) }
                 return
             }
+            // A new reply: the old one stops now, at full volume again.
+            if self.fading != 0 { self.cut() }
             buffer.frameLength = AVAudioFrameCount(count)
             samples.withUnsafeBytes { raw in
                 for index in 0..<count {
@@ -486,9 +750,26 @@ private final class CallLine: @unchecked Sendable {
             self.pending = 0
             self.meter.flushed()
             guard let player = self.player, self.engine?.isRunning == true else { return }
-            player.stop()
-            player.play()
+            // Faded out over about 45 ms: stopping mid-wave pops.
+            self.fade += 1
+            let fade = self.fade
+            self.fading = fade
+            player.volume = 0.4
+            self.queue.asyncAfter(deadline: .now() + 0.02) {
+                if self.fading == fade { self.player?.volume = 0.1 }
+            }
+            self.queue.asyncAfter(deadline: .now() + 0.045) {
+                if self.fading == fade { self.cut() }
+            }
         }
+    }
+
+    private func cut() {
+        fading = 0
+        guard let player, engine?.isRunning == true else { return }
+        player.stop()
+        player.volume = 1
+        player.play()
     }
 
     private func end(_ problem: DictationProblem?) {
@@ -499,7 +780,12 @@ private final class CallLine: @unchecked Sendable {
         observers = []
         generation += 1
         pending = 0
+        fading = 0
         meter.flushed()
+        cloud?.close()
+        cloud = nil
+        usingCloud = false
+        capture(false)
         player?.stop()
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
@@ -542,6 +828,8 @@ public enum VoiceProbe {
                         log.notice("probe: heard \(text.count, privacy: .public) characters, final \(final, privacy: .public)")
                     case .played:
                         log.notice("probe: played")
+                    case .notice(let text):
+                        log.notice("probe: notice: \(text, privacy: .public)")
                     }
                 }
                 log.notice("probe: ended")

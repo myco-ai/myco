@@ -13,17 +13,20 @@ public enum VoiceSharing {
         public var modelKey: String
         /// The speech services' keys, by service.
         public var speechKeys: [String: String]
+        /// Doubao recognition's own key; empty uses the Doubao speech key.
+        public var recognitionKey: String
 
-        public init(settings: VoiceSettings = VoiceSettings(), modelKey: String = "", speechKeys: [String: String] = [:]) {
+        public init(settings: VoiceSettings = VoiceSettings(), modelKey: String = "", speechKeys: [String: String] = [:], recognitionKey: String = "") {
             self.settings = settings
             self.modelKey = modelKey
             self.speechKeys = speechKeys.filter { !$0.value.isEmpty }
+            self.recognitionKey = recognitionKey
         }
 
         /// Nothing was ever set here.
         var isEmpty: Bool {
             settings.baseURL.isEmpty && settings.model.isEmpty && settings.speaker.isEmpty && settings.rate == 0
-                && modelKey.isEmpty && speechKeys.isEmpty
+                && modelKey.isEmpty && speechKeys.isEmpty && recognitionKey.isEmpty
         }
 
         /// As the workspace keeps it.
@@ -31,7 +34,10 @@ public enum VoiceSharing {
             VoiceDocument(
                 llmBaseUrl: settings.baseURL, llmModel: settings.model, llmKey: modelKey,
                 ttsProvider: settings.provider.isEmpty ? SpeechService.standard : settings.provider,
-                ttsSpeaker: settings.speaker, ttsRate: settings.rate, ttsKeys: speechKeys.isEmpty ? nil : speechKeys, updatedAt: at)
+                ttsSpeaker: settings.speaker, ttsRate: settings.rate, ttsKeys: speechKeys.isEmpty ? nil : speechKeys,
+                // Sent only when there is one: a device that never had it
+                // must not take away what another device saved.
+                asrKey: recognitionKey.isEmpty ? nil : recognitionKey, updatedAt: at)
         }
 
         /// A workspace's settings, made this device's. Sharing is this
@@ -46,6 +52,8 @@ public enum VoiceSharing {
             next.settings.updatedAt = document.updatedAt
             next.modelKey = document.llmKey ?? ""
             next.speechKeys = (document.ttsKeys ?? [:]).filter { !$0.value.isEmpty }
+            // (A workspace that does not say keeps this device's.)
+            if let key = document.asrKey { next.recognitionKey = key }
             return next
         }
     }

@@ -20,6 +20,9 @@ public enum VoiceAudioEvent: Sendable, Hashable {
     case heard(String, final: Bool)
     /// The speaker has played everything queued.
     case played
+    /// Something to know about how the person is heard (the cloud
+    /// recognizer could not be used, and the phone's own took over).
+    case notice(String)
 }
 
 /// A voice call's microphone and speaker: the phone's (one audio engine
@@ -38,6 +41,9 @@ public protocol VoiceAudio: AnyObject {
     /// What was heard so far has been taken: the next words start a new
     /// utterance, and anything late from the old one is dropped.
     func newUtterance()
+    /// Muted: nothing the microphone hears goes anywhere (a cloud
+    /// recognizer stops being sent audio) until unmuted.
+    func setMuted(_ muted: Bool)
     /// Closes the microphone and the speaker.
     func stop()
     /// How loud the microphone and the voice are now, for the call's
@@ -47,6 +53,7 @@ public protocol VoiceAudio: AnyObject {
 
 extension VoiceAudio {
     public var levels: VoiceLevels { .unknown }
+    public func setMuted(_ muted: Bool) {}
 }
 
 /// How loud the person and the voice are now, each 0...1, as the call's
@@ -217,6 +224,10 @@ public final class VoiceCall {
         var splitter = SentenceSplitter()
         var work: Task<Void, Never>?
         var voice: Task<Void, Never>?
+        /// The instruction to say hello, for the hello turn. Cut off, the
+        /// hello takes it along: left in, it outlives the hello and the
+        /// next answer greets again instead of answering.
+        var greeting = ""
 
         init(line: Int) {
             self.line = line
@@ -305,6 +316,7 @@ public final class VoiceCall {
     public func setMuted(_ on: Bool) {
         guard muted != on, state != .ended else { return }
         muted = on
+        parts.audio.setMuted(on)
         if on {
             endTimer?.cancel()
             partial = ""
@@ -337,6 +349,8 @@ public final class VoiceCall {
                 if state == .speaking || state == .thinking { state = .listening }
                 dropResidue()
             }
+        case .notice(let text):
+            add(.notice, text)
         }
     }
 
@@ -471,6 +485,10 @@ public final class VoiceCall {
             turn.work?.cancel()
             turn.voice?.cancel()
             self.turn = nil
+            if !turn.greeting.isEmpty,
+               let index = history.lastIndex(where: { $0.role == "system" && $0.content == turn.greeting }) {
+                history.remove(at: index)
+            }
             // What the person heard of it, not all the model had written.
             let said = turn.spoken.trimmingCharacters(in: .whitespacesAndNewlines)
             if said.isEmpty {
@@ -532,10 +550,12 @@ public final class VoiceCall {
     /// this like any other turn, and a prior utterance is never greeted over.
     private func greet() {
         guard turn == nil, partial.isEmpty, history.isEmpty else { return }
-        history.append(ChatMessage(role: "system", content: text(
+        let lead = text(
             "（系统消息，不是对方说的）电话刚接通，你先开口：用一句很短的话打招呼，像接起电话那样，用第一人称（比如「我在，有什么要我做的？」）。你手上有活在做、或者在等对方回答，就顺带用半句话提一下；没有就不提。别说你是语音助手，别念对话原文。",
-            "(System message, not said by the person.) The call has just connected and you speak first: one short sentence of hello, as when picking up the phone, in the first person (e.g. \"Hi, I'm here. What can I do for you?\"). If you have work in progress or are waiting on their answer, mention it in half a sentence; otherwise do not. Do not call yourself a voice assistant, and do not read out the chat.")))
+            "(System message, not said by the person.) The call has just connected and you speak first: one short sentence of hello, as when picking up the phone, in the first person (e.g. \"Hi, I'm here. What can I do for you?\"). If you have work in progress or are waiting on their answer, mention it in half a sentence; otherwise do not. Do not call yourself a voice assistant, and do not read out the chat.")
+        history.append(ChatMessage(role: "system", content: lead))
         startTurn()
+        turn?.greeting = lead
     }
 
     /// In a quiet moment, news about the tasks becomes a turn of its own.

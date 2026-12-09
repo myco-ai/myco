@@ -360,6 +360,9 @@ public actor FakeHub: HubAPI {
         try await check()
         if tooOldForVoice { throw HubError(error: "not_found", message: "not found") }
         if let voice, voice.updatedAt > document.updatedAt { return voice }
+        // As the hub: a device that does not say keeps the recognition key.
+        var document = document
+        if document.asrKey == nil { document.asrKey = voice?.asrKey }
         voice = document
         return document
     }
