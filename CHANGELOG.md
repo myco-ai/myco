@@ -4,6 +4,26 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.24.28
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- CLI: ` Runner service install stops the runner a join started without one ` (8585c7c0)
+- App: ` App: an offline computer whose runner never ran in the background says what to run ` (09a4ae2c)
+- CLI, Hub: ` Join: install the runner reliably on servers; the hub knows the computer at once ` (7334d811)
+- Runner: ` Windows: PowerShell commands write UTF-8, so the terminal is readable ` (5fbb6710)
+- App: ` App: desktop view: a Windows taskbar stays, as on Windows ` (8e2c0068)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 命令行：` Runner service install stops the runner a join started without one ` (8585c7c0)
+- 桌面应用：` App: an offline computer whose runner never ran in the background says what to run ` (09a4ae2c)
+- 命令行、Hub：` Join: install the runner reliably on servers; the hub knows the computer at once ` (7334d811)
+- 任务执行器：` Windows: PowerShell commands write UTF-8, so the terminal is readable ` (5fbb6710)
+- 桌面应用：` App: desktop view: a Windows taskbar stays, as on Windows ` (8e2c0068)
+
+https://github.com/myco-ai/myco/compare/a2fb0935789840a605da9a1c61feda2603994dcd...291ed3b244aa44c2f112ce864c8fda9308770fb6
+
 ## v0.24.27
 
 Brief release notes, generated from commit titles. Formal notes will follow.
