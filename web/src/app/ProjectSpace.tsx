@@ -1461,8 +1461,18 @@ function Composer({ hubId, project, agents, onSending, onSent, onCall }: {
 
 // ---------------------------------------------------------------------------
 
-/** What a member is doing now, in a line, and since when and for whom. */
+/** What a member is doing now, in a line, and since when and for whom. When
+ *  its workspace cannot be reached, said so first: the rest is as it was
+ *  then (one shown idle may be at work now). */
 function liveLine(r: AgentRow, nameOf: (n: string) => string, now: number): { text: string; meta?: string } {
+  const line = lastLine(r, nameOf, now);
+  const stale = r.hub.stale;
+  if (!stale) return line;
+  const ago = timeAgo(stale.at, now);
+  return { text: L(E`连不上 · ${ago}的状态：${line.text}`, E`Can't reach · as of ${ago}: ${line.text}`), meta: line.meta };
+}
+
+function lastLine(r: AgentRow, nameOf: (n: string) => string, now: number): { text: string; meta?: string } {
   const a = r.st.agent;
   if (runnerUpdating(a, now)) return { text: L("正在更新", "Updating") };
   if (r.st.state === "offline") return { text: L("不在线", "Away"), meta: a.last_seen_at ? timeAgo(a.last_seen_at, now) : undefined };

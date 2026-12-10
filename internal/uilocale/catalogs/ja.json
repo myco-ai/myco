@@ -4203,5 +4203,7 @@
   "myco's background runner was not set up on “{0}”, so it is offline.": "「{0}」には myco のバックグラウンドランナーが設定されていないため、オフラインです。",
   "myco's runner on “{0}” was not started as a service, so it stops when the computer restarts.": "「{0}」の myco ランナーはサービスとして起動されていないため、コンピューターを再起動すると止まります。",
   "Run this on that computer and keep it running (in tmux, for example):": "そのコンピューターでこれを実行し、動かしたままにしてください（たとえば tmux の中で）：",
-  "Runner not running": "ランナー停止中"
+  "Runner not running": "ランナー停止中",
+  "Can't reach · as of {0}: {1}": "接続できません · {0}時点の状態：{1}",
+  "Can't reach · state may be old": "接続できません・状態が古い可能性があります"
 }

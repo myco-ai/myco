@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -228,6 +230,48 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// gzipAbove is the size from which writeJSONGzip compresses: below it the
+// bytes saved do not pay for the work.
+const gzipAbove = 16 << 10
+
+// writeJSONGzip is writeJSON for big answers read often (the overview: every
+// App polls it every few seconds). JSON shrinks about six times, which on a
+// slow or far link is what decides whether the answer comes in time at all.
+// Go clients ask for gzip and unpack it themselves.
+func writeJSONGzip(w http.ResponseWriter, r *http.Request, status int, v any) {
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(v); err != nil {
+		writeJSON(w, status, v)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Add("Vary", "Accept-Encoding")
+	if body.Len() < gzipAbove || !acceptsGzip(r) {
+		w.WriteHeader(status)
+		_, _ = w.Write(body.Bytes())
+		return
+	}
+	h.Set("Content-Encoding", "gzip")
+	w.WriteHeader(status)
+	zw, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+	_, _ = zw.Write(body.Bytes())
+	_ = zw.Close()
+}
+
+// acceptsGzip reports whether the request takes a gzip-encoded answer.
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
+		}
+		q := strings.ReplaceAll(strings.TrimSpace(params), " ", "")
+		return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+	}
+	return false
 }
 
 var statusByCode = map[domain.ErrorCode]int{

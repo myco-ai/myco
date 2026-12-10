@@ -46,10 +46,14 @@ export function useArrange(): [Arrange, (a: Arrange) => void] {
 }
 
 /** Where a conversation stands, for grouping by state: waiting on your
- *  answer first, then at work, maybe stuck, with work queued, idle, away. */
-export type StateGroup = "asking" | "working" | "stuck" | "queued" | "idle" | "offline";
-const STATES: StateGroup[] = ["asking", "working", "stuck", "queued", "idle", "offline"];
+ *  answer first, then at work, maybe stuck, with work queued, idle, those
+ *  whose workspace cannot be reached now (what they show is old), away. */
+export type StateGroup = "asking" | "working" | "stuck" | "queued" | "idle" | "unreached" | "offline";
+const STATES: StateGroup[] = ["asking", "working", "stuck", "queued", "idle", "unreached", "offline"];
 export function stateGroupOf(r: AgentRow): StateGroup {
+  // (its workspace did not answer: its state is as it was then, not now;
+  // grouped as idle, one hard at work would read as free)
+  if (r.hub.stale) return "unreached";
   if (asksYou(r)) return "asking";
   if (r.st.state === "working") return "working";
   // (its session back to waiting for messages: left open, not stuck; it is
@@ -64,6 +68,7 @@ const stateLabel = (s: StateGroup) => s === "asking" ? L("等你回复", "Needs 
   : s === "stuck" ? L("可能卡住", "May be stuck")
   : s === "queued" ? L("有活在排队", "Work queued")
   : s === "offline" ? L("不在线", "Offline")
+  : s === "unreached" ? L("连不上，状态是旧的", "Can't reach · state may be old")
   : L("空闲", "Idle");
 
 /** The rows in the order asked for (busy first is the list as it came:

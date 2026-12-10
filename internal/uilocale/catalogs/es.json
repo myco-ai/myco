@@ -4203,5 +4203,7 @@
   "myco's background runner was not set up on “{0}”, so it is offline.": "El runner en segundo plano de myco no se configuró en “{0}”, por eso está desconectado.",
   "myco's runner on “{0}” was not started as a service, so it stops when the computer restarts.": "El runner de myco en “{0}” no se inició como servicio, así que se detiene cuando el equipo se reinicia.",
   "Run this on that computer and keep it running (in tmux, for example):": "Ejecuta esto en ese equipo y déjalo en marcha (en tmux, por ejemplo):",
-  "Runner not running": "Runner detenido"
+  "Runner not running": "Runner detenido",
+  "Can't reach · as of {0}: {1}": "Sin conexión · estado de {0}: {1}",
+  "Can't reach · state may be old": "Sin conexión · el estado puede ser antiguo"
 }

@@ -1397,7 +1397,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			out.Totals.Offline++
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSONGzip(w, r, http.StatusOK, out)
 }
 
 // previewRunes: how much of an open message's body the overview's
