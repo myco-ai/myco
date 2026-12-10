@@ -4,25 +4,32 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.28
+## v0.24.29
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- CLI: ` Runner service install stops the runner a join started without one ` (8585c7c0)
-- App: ` App: an offline computer whose runner never ran in the background says what to run ` (09a4ae2c)
-- CLI, Hub: ` Join: install the runner reliably on servers; the hub knows the computer at once ` (7334d811)
-- Runner: ` Windows: PowerShell commands write UTF-8, so the terminal is readable ` (5fbb6710)
-- App: ` App: desktop view: a Windows taskbar stays, as on Windows ` (8e2c0068)
+- App, Hub: ` App: a workspace it cannot reach no longer shows its agents as idle ` (d9ff4f58)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 命令行：` Runner service install stops the runner a join started without one ` (8585c7c0)
-- 桌面应用：` App: an offline computer whose runner never ran in the background says what to run ` (09a4ae2c)
-- 命令行、Hub：` Join: install the runner reliably on servers; the hub knows the computer at once ` (7334d811)
-- 任务执行器：` Windows: PowerShell commands write UTF-8, so the terminal is readable ` (5fbb6710)
-- 桌面应用：` App: desktop view: a Windows taskbar stays, as on Windows ` (8e2c0068)
+- 桌面应用、Hub：` App: a workspace it cannot reach no longer shows its agents as idle ` (d9ff4f58)
 
-https://github.com/myco-ai/myco/compare/a2fb0935789840a605da9a1c61feda2603994dcd...291ed3b244aa44c2f112ce864c8fda9308770fb6
+https://github.com/myco-ai/myco/compare/291ed3b244aa44c2f112ce864c8fda9308770fb6...0e8a3aba789207f062dad496f4eb47ec6e610e64
+
+## v0.24.28
+
+
+- CLI: on Linux, installing a runner service now tries to stop a detached runner previously started by machine join, after checking that its saved process is still a myco runner.
+- CLI: on a Linux host running systemd, runner service setup can enable linger to reach the user manager. If root still cannot reach it, setup can use a system service.
+- Windows: commands myco launches through PowerShell now try to use UTF-8 output, improving the readability of Chinese errors in the App terminal.
+- App: the Windows desktop-view taskbar now stays visible, with space reserved for it beneath icons and windows. The macOS and Linux docks still hide automatically.
+
+**中文**
+
+- 命令行：在 Linux 上安装 runner 服务时，若此前加入电脑时启动的独立进程仍是 myco runner，会尝试停止它。
+- 命令行：在运行 systemd 的 Linux 主机上，runner 服务设置可启用 linger 以连接用户服务管理器；root 仍无法连接时，可改用系统服务。
+- Windows：myco 通过 PowerShell 启动命令时，现在会尝试使用 UTF-8 输出，改善桌面应用终端里中文错误信息的可读性。
+- 桌面应用：Windows 桌面视图的任务栏现在常驻，图标和窗口会为它留出空间；macOS 和 Linux 的程序坞仍会自动隐藏。
 
 ## v0.24.27
 
