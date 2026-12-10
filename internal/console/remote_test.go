@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -238,5 +239,65 @@ func TestHubOverSSH(t *testing.T) {
 	}
 	if s := scripts[len(scripts)-1]; !strings.Contains(s, "| bash -s -- --domain auto --yes") || strings.Contains(s, "sudo -n bash") {
 		t.Fatalf("as root, no sudo: %s", s)
+	}
+}
+
+// Confirming the owner of the computer the App runs on needs no route:
+// the App runs myco machine owner confirm here, as whoever uses it would.
+// Another computer without a route is still refused.
+func TestConfirmOwnerHere(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	reg, err := r.admin.Register(ctx, api.RegisterRequest{Name: "test-mac-machine", Binding: api.Binding{Harness: "machine", Environment: "test-mac"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wc, _ := client.New(r.hubURL, reg.Token)
+	if err := wc.ReportMachine(ctx, api.MachineReport{Fingerprint: strings.Repeat("cd", 16), Name: "test-mac", OS: "darwin"}); err != nil {
+		t.Fatal(err)
+	}
+	me, err := wc.Me(ctx)
+	if err != nil || me.MachineID == "" {
+		t.Fatalf("machine node: %+v %v", me, err)
+	}
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".myco"), 0o700)
+	os.WriteFile(filepath.Join(home, ".myco", "machine.yaml"), []byte("hub: "+r.hubURL+"\nmachine: test-mac\nname_prefix: test-mac-\n"), 0o600)
+	var mu sync.Mutex
+	var ran []string
+	l := &console.Local{Home: home, Dirs: []string{}, LookPath: func(string) (string, error) { return "/usr/local/bin/myco", nil },
+		Run: func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+			mu.Lock()
+			ran = append(ran, strings.Join(args, " "))
+			mu.Unlock()
+			return []byte(`{"confirmed":[{"hub":"` + r.hubURL + `","owner_id":"mem_abc123"}]}`), nil
+		}}
+	b := &console.Backend{Store: console.NewStore(r.store), Secrets: r.secrets, Timeout: 3 * time.Second, Local: l}
+	r.app.Config.Handler = b.Handler()
+	code, m, _ := r.do("POST", "/app/hubs", map[string]string{"name": "Main", "url": r.hubURL, "token": r.consoleToken("t")})
+	if code != 201 {
+		t.Fatalf("add hub: %d %v", code, m)
+	}
+	id := m["id"].(string)
+	if code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/"+me.MachineID+"/fix", map[string]string{"action": "confirm-owner", "owner": "mem_abc123"}); code != 200 || m["ok"] != true {
+		t.Fatalf("confirm here: %d %v", code, m)
+	}
+	mu.Lock()
+	if len(ran) != 1 || !strings.HasPrefix(ran[0], "machine owner confirm --owner mem_abc123") {
+		t.Fatalf("ran %q", ran)
+	}
+	mu.Unlock()
+	// Not this computer, no route: refused, and nothing runs here.
+	if code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/mach_elsewhere/fix", map[string]string{"action": "confirm-owner", "owner": "mem_abc123"}); code != 409 {
+		t.Fatalf("another computer: %d %v", code, m)
+	}
+	// Only confirm-owner runs here: a restart of this computer is not.
+	if code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/"+me.MachineID+"/fix", map[string]string{"action": "restart"}); code != 409 {
+		t.Fatalf("restart here: %d %v", code, m)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(ran) != 1 {
+		t.Fatalf("ran %q", ran)
 	}
 }

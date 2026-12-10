@@ -5480,6 +5480,14 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { route: machineReach.get(key) });
       }
       const rt = machineReach.get(key);
+      // The computer this App runs on confirms its owner here, with no route.
+      if (!rt && parts[5] === "fix" && method === "POST" && mid === "m_studio") {
+        const body = await readBody(req);
+        if (body.action !== "confirm-owner") return fail(res, 409, "not_configured", "this App does not know how to reach that computer");
+        await sleep(500);
+        ownerConfirmed.add(key);
+        return send(res, 200, { ok: true, log: ["https://hub.example.com"] });
+      }
       if (!rt) return fail(res, 409, "not_configured", "this App does not know how to reach that computer");
       const machine = (hub.machines || []).find((m) => m.id === mid);
       const st = machineHealth.get(key) || { proxyBroken: mid === "m_vps", service: "active", version: (machine && machine.myco_version) || "0.20.14" };

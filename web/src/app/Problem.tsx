@@ -56,7 +56,7 @@ const retryButton = (place: ProblemPlace, primary = false) => (
 export function ComputerProblem({ error, place }: { error: unknown; place: ProblemPlace }) {
   const { machine, compact } = place;
   const owner = ownerToConfirm(error);
-  if (owner) return <OwnerConfirm hubId={place.hubId} machine={machine} owner={owner} onDone={place.retry} compact={compact} />;
+  if (owner) return <OwnerConfirm hubId={place.hubId} machine={machine} owner={owner} onDone={place.retry} compact={compact} here={place.here} />;
   const e = error instanceof ApiError ? error : null;
   const code = e?.code || "";
   const msg = e?.message || (error instanceof Error ? error.message : "");

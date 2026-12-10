@@ -4205,5 +4205,8 @@
   "Run this on that computer and keep it running (in tmux, for example):": "그 컴퓨터에서 이것을 실행하고 계속 켜 두세요(예: tmux 안에서):",
   "Runner not running": "러너 꺼짐",
   "Can't reach · as of {0}: {1}": "연결할 수 없음 · {0} 기준 상태: {1}",
-  "Can't reach · state may be old": "연결할 수 없음 · 상태가 오래되었을 수 있음"
+  "Can't reach · state may be old": "연결할 수 없음 · 상태가 오래되었을 수 있음",
+  "Confirm": "확인",
+  "This has to be done on that computer; no one can do it for it. Open the myco App on that computer and press Confirm here, or run this in its terminal, then come back and press Retry:": "이 단계는 그 컴퓨터에서 해야 하며 누구도 대신할 수 없습니다. 그 컴퓨터에서 myco App을 열고 여기서 \"확인\"을 누르거나, 그 터미널에서 이 명령을 실행한 뒤 돌아와 \"다시 시도\"를 누르세요:",
+  "You're on this computer: one click confirms it": "지금 이 컴퓨터에 있으니 한 번 클릭으로 확인됩니다"
 }

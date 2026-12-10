@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -247,6 +248,10 @@ func (b *Backend) diagRoutes(m *http.ServeMux) {
 			return
 		}
 		rt, ok := b.reachOf(r.PathValue("id"), r.PathValue("mid"))
+		if !ok && in.Action == "confirm-owner" && b.isThisMachine(r.Context(), r.PathValue("id"), r.PathValue("mid")) {
+			b.confirmOwnerHere(w, r, in.Owner)
+			return
+		}
 		if !ok {
 			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "not_configured", Message: "this App does not know how to reach that computer"})
 			return
@@ -269,6 +274,48 @@ func (b *Backend) diagRoutes(m *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": code == 0, "log": out})
 	})
+}
+
+// isThisMachine: machine mid of hub id is the computer this App runs on.
+func (b *Backend) isThisMachine(ctx context.Context, id, mid string) bool {
+	h, err := b.find(id)
+	if err != nil {
+		return false
+	}
+	c, err := b.client(h)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	m, err := b.thisMachine(ctx, c)
+	return err == nil && m == mid
+}
+
+// confirmOwnerHere accepts owner as this computer's owner, here: the App
+// runs on that computer, so pressing its button is whoever uses it
+// running myco machine owner confirm there.
+func (b *Backend) confirmOwnerHere(w http.ResponseWriter, r *http.Request, owner string) {
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	out, err := b.Local.run(ctx, "machine", "owner", "confirm", "--owner", owner)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	var res struct {
+		Confirmed []struct {
+			Hub   string `json:"hub"`
+			Error string `json:"error"`
+		} `json:"confirmed"`
+	}
+	log := []string{}
+	if json.Unmarshal(out, &res) == nil {
+		for _, c := range res.Confirmed {
+			log = append(log, strings.TrimSpace(c.Hub+" "+c.Error))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": log})
 }
 
 func writeRemoteErr(w http.ResponseWriter, err error, rt Route) {
