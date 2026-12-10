@@ -9,8 +9,6 @@ import (
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
-	"github.com/myco-ai/myco/internal/domain"
-	"github.com/myco-ai/myco/internal/harness/machinenode"
 )
 
 // machineOwnerCommand shows and confirms who owns this computer on each hub
@@ -185,7 +183,7 @@ func (e *env) machineOwners(hub string) ([]machineOwnerRow, error) {
 			row.Accepted = a.OwnerID
 		}
 		c, err := machineNodeClient(e.defaultPath, h.Hub)
-		row.noNode = err != nil && machineNodeConfig(e.defaultPath, h) == nil
+		row.noNode = err != nil && config.MachineNodeProfile(e.defaultPath, h) == nil
 		if err == nil {
 			var me *api.Agent
 			if me, err = c.Me(e.in.Ctx); err == nil {
@@ -218,37 +216,10 @@ func machineNodeClient(defaultPath, hub string) (*client.Client, error) {
 	if !ok {
 		return nil, errorf("not_found", ExitNotFound, "list them with: myco machine owner show", "this computer has not joined %s", hub)
 	}
-	cfg := machineNodeConfig(defaultPath, h)
+	cfg := config.MachineNodeProfile(defaultPath, h)
 	if cfg == nil {
 		return nil, errorf("not_configured", ExitUsage, "start the runner once (myco runner start --all) so this computer's machine node exists",
 			"this computer has no machine node on %s yet", hub)
 	}
 	return client.New(h.Hub, cfg.Token)
-}
-
-// machineNodeConfig is this computer's machine node profile on h (nil:
-// none): the one named for h's prefix when it is that hub's, else any
-// machine node profile of that hub. The names in machine.yaml and the
-// profiles the runner serves can drift apart (joining several workspaces
-// of one host again renumbers their prefixes), and the name alone would
-// then hand one workspace's credential to another.
-func machineNodeConfig(defaultPath string, h config.MachineHub) *config.Config {
-	name := domain.MachineNodeName(h.NamePrefix)
-	for _, p := range []string{config.ProfilePath(defaultPath, name), config.ProfilePath(defaultPath, name+"@"+hubSlug(h.Hub))} {
-		// A profile without a hub is an old one of the default hub's.
-		if c, err := config.Load(p); err == nil && c.Token != "" && (config.SameHub(c.Hub, h.Hub) || c.Hub == "") {
-			return c
-		}
-	}
-	profiles, err := config.ListProfiles(config.ProfilesDir(defaultPath))
-	if err != nil {
-		return nil
-	}
-	for _, p := range profiles {
-		c := p.Config
-		if c != nil && c.Token != "" && config.SameHub(c.Hub, h.Hub) && (c.Harness == machinenode.Name || c.Runner.Harness == machinenode.Name) {
-			return c
-		}
-	}
-	return nil
 }

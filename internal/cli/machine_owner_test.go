@@ -138,12 +138,12 @@ func TestMachineNodeConfigByHub(t *testing.T) {
 		{config.MachineHub{Hub: ws, NamePrefix: "box-"}, "tok-ws"},
 		{config.MachineHub{Hub: ws, NamePrefix: "box-2-"}, "tok-ws"},
 	} {
-		c := machineNodeConfig(def, tc.h)
+		c := config.MachineNodeProfile(def, tc.h)
 		if c == nil || c.Token != tc.want {
 			t.Errorf("%s (%s): got %+v, want token %s", tc.h.Hub, tc.h.NamePrefix, c, tc.want)
 		}
 	}
-	if c := machineNodeConfig(def, config.MachineHub{Hub: "https://other.example.com", NamePrefix: "box-3-"}); c != nil {
+	if c := config.MachineNodeProfile(def, config.MachineHub{Hub: "https://other.example.com", NamePrefix: "box-3-"}); c != nil {
 		t.Errorf("a hub with no machine node got %+v", c)
 	}
 }

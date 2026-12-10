@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,4 +148,47 @@ func SaveMachine(defaultPath string, m *Machine) error {
 		return err
 	}
 	return writePrivate(path, b)
+}
+
+// MachineNodeHarness is the harness of a machine's machine node
+// (machinenode.Name).
+const MachineNodeHarness = "machine"
+
+// HubSlug is a hub URL as a file-name-safe word (its host and port), as
+// profiles of same-named agents on different hubs are told apart
+// (<agent>@<slug>.yaml).
+func HubSlug(hub string) string {
+	u, err := url.Parse(hub)
+	h := hub
+	if err == nil && u.Host != "" {
+		h = u.Host
+	}
+	return strings.NewReplacer(":", "-", "/", "-").Replace(strings.ToLower(h))
+}
+
+// MachineNodeProfile is this computer's machine node profile on h (nil:
+// none): the one named for h's prefix when it is that hub's, else any
+// machine node profile of that hub. The names in machine.yaml and the
+// profiles the runner serves can drift apart (joining several workspaces
+// of one host again renumbers their prefixes), and the name alone would
+// then hand one workspace's credential to another.
+func MachineNodeProfile(defaultPath string, h MachineHub) *Config {
+	name := h.NamePrefix + "machine"
+	for _, p := range []string{ProfilePath(defaultPath, name), ProfilePath(defaultPath, name+"@"+HubSlug(h.Hub))} {
+		// A profile without a hub is an old one of the default hub's.
+		if c, err := Load(p); err == nil && c.Token != "" && (SameHub(c.Hub, h.Hub) || c.Hub == "") {
+			return c
+		}
+	}
+	profiles, err := ListProfiles(ProfilesDir(defaultPath))
+	if err != nil {
+		return nil
+	}
+	for _, p := range profiles {
+		c := p.Config
+		if c != nil && c.Token != "" && SameHub(c.Hub, h.Hub) && (c.Harness == MachineNodeHarness || c.Runner.Harness == MachineNodeHarness) {
+			return c
+		}
+	}
+	return nil
 }

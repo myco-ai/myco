@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
 
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
@@ -30,6 +31,11 @@ func (l *Local) localMachine() (names, nodes []string, shellAllowed bool) {
 		if h.NamePrefix != "" {
 			// Its machine node there: <prefix>machine (machine_node.go).
 			nodes = append(nodes, h.NamePrefix+"machine")
+		}
+		// And the one its runner serves there, when the names drifted
+		// apart (config.MachineNodeProfile).
+		if c := config.MachineNodeProfile(l.configPath(), h); c != nil && c.Agent != "" && !slices.Contains(nodes, c.Agent) {
+			nodes = append(nodes, c.Agent)
 		}
 	}
 	return names, nodes, m.Spawn.MaxAccess == config.ShellAccessFull

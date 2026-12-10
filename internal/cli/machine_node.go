@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,15 +210,8 @@ func profilePathFor(defaultPath, hub, agent string) string {
 	return path
 }
 
-// hubSlug is a hub URL as a file-name-safe word (its host and port).
-func hubSlug(hub string) string {
-	u, err := url.Parse(hub)
-	h := hub
-	if err == nil && u.Host != "" {
-		h = u.Host
-	}
-	return strings.NewReplacer(":", "-", "/", "-").Replace(strings.ToLower(h))
-}
+// hubSlug is a hub URL as a file-name-safe word (config.HubSlug).
+func hubSlug(hub string) string { return config.HubSlug(hub) }
 
 // machineNode builds the harness that serves this machine's machine node.
 func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runnerShared) (harness.Harness, error) {
