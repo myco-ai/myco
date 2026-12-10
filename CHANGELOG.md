@@ -4,17 +4,30 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.29
+## v0.24.30
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` App: a workspace it cannot reach no longer shows its agents as idle ` (d9ff4f58)
+- App, CLI: ` Owner confirm in the App works without a new command line ` (379930f7)
+- App, CLI: ` Owner confirm: find the machine node by hub, say why, confirm in the App ` (b5598623)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` App: a workspace it cannot reach no longer shows its agents as idle ` (d9ff4f58)
+- 桌面应用、命令行：` Owner confirm in the App works without a new command line ` (379930f7)
+- 桌面应用、命令行：` Owner confirm: find the machine node by hub, say why, confirm in the App ` (b5598623)
 
-https://github.com/myco-ai/myco/compare/291ed3b244aa44c2f112ce864c8fda9308770fb6...0e8a3aba789207f062dad496f4eb47ec6e610e64
+https://github.com/myco-ai/myco/compare/0e8a3aba789207f062dad496f4eb47ec6e610e64...1af4f10514f96560840dd9d914febb1d6f3acb96
+
+## v0.24.29
+
+
+- App: when a previously seen workspace becomes unreachable, project conversations keep its last known agent states and show when they were seen. In lists grouped by state, its non-coordinator agents appear under “Can't reach” instead of Idle.
+- Workspace overviews of at least 16 KiB are gzip-compressed when the client accepts gzip. By default, the App allows up to 25 seconds for each workspace overview.
+
+**中文**
+
+- 桌面应用：此前可连接的工作区若变得无法访问，项目会话会保留 Agent 上次获知的状态并标明时间。按状态分组时，该工作区的非协调者 Agent 会归入“连不上，状态是旧的”，而非“空闲”。
+- 工作区概览达到 16 KiB 且客户端接受 gzip 时会压缩传输。桌面应用默认允许每个工作区的概览请求最多耗时 25 秒。
 
 ## v0.24.28
 
