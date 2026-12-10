@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,7 @@ func newFallback(t *testing.T, r Runner, uid int) *Systemd {
 // No D-Bus in the login: linger brings up the user's manager, and every
 // systemctl --user command then names its bus.
 func TestSystemdPrepareReachesUserBusThroughLinger(t *testing.T) {
+	linuxOnly(t)
 	fastBus(t)
 	r := &busRunner{makeBus: true, userWorks: true}
 	s := newFallback(t, r, 0)
@@ -83,6 +85,7 @@ func TestSystemdPrepareReachesUserBusThroughLinger(t *testing.T) {
 // Root on a server whose user manager never answers (no user bus at all):
 // a system unit, run as root, enabled at boot.
 func TestSystemdPrepareFallsBackToSystemUnitForRoot(t *testing.T) {
+	linuxOnly(t)
 	fastBus(t)
 	r := &busRunner{}
 	s := newFallback(t, r, 0)
@@ -155,6 +158,7 @@ func TestSystemdPrepareFallsBackToSystemUnitForRoot(t *testing.T) {
 // Without systemd running (a container, WSL without systemd), or for a
 // user who is not root, there is nothing to install into.
 func TestSystemdPrepareNoManager(t *testing.T) {
+	linuxOnly(t)
 	fastBus(t)
 	for _, uid := range []int{0, 1000} {
 		r := &busRunner{}
@@ -177,6 +181,7 @@ func TestSystemdPrepareNoManager(t *testing.T) {
 
 // A login that did set XDG_RUNTIME_DIR talks to its manager as before.
 func TestSystemdCommandsUnchangedWithSessionBus(t *testing.T) {
+	linuxOnly(t)
 	s := newFallback(t, &fakeRunner{}, 1000)
 	s.Getenv = func(k string) string { return map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}[k] }
 	os.MkdirAll(s.runtimeDir(), 0o755)
@@ -186,5 +191,13 @@ func TestSystemdCommandsUnchangedWithSessionBus(t *testing.T) {
 	}
 	if got := strings.Join(s.ctl("daemon-reload"), " "); got != "systemctl --user daemon-reload" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// systemd runs only on Linux; its paths and units are Linux paths.
+func linuxOnly(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd is Linux only")
 	}
 }
