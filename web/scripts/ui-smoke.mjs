@@ -43,6 +43,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./composer-queue.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -288,6 +289,7 @@ const intentionalImportUnsupported = new WeakSet();
 const intentionalFolderUpgrade = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
 const intentionalTemplatesFail = new WeakSet();
+const intentionalQueueClaim = new WeakSet();
 
 function watchPage(page, size, scheme) {
   // Page events come outside this run's async context: keep it here.
@@ -330,6 +332,7 @@ function watchPage(page, size, scheme) {
     // Only the Orca unsupported-source fixture deliberately returns this 400.
     if (intentionalFolderUpgrade.has(page) && /403|409/.test(msg.text()) && /\/machines\/m_vps\/(dirs|upgrade)|\/hubs\/hub_studio\/upgrade/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
+    if (intentionalQueueClaim.has(page) && msg.text().includes("409") && /\/messages\/queue-mine\/withdraw:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
   page.on("pageerror", (err) => {
@@ -6448,6 +6451,53 @@ async function runMatrix(browser, size, scheme) {
       await card.getByRole("button", { name: /收紧成这 11 个/ }).click();
       await page.locator(`.conv-detail .ask.is-answered[data-ask="${made.ask}"] .ask-answer`, { hasText: "你选了：收紧成这 11 个" }).waitFor({ timeout: 10_000 });
       await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
+    // An agent's queued handoff is never a draft owned by the viewer.
+    await step("单聊 · 排队归属", async () => {
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const polls = "**/app/hubs/*/exchanges?*";
+      const stamp = new Date().toISOString();
+      const base = { to: "review", type: "task", created_at: stamp, updated_at: stamp, thread_id: "queue-owner-fixture" };
+      const messages = [
+        { ...base, id: "queue-mine-first", from: "@console:alice", body: "正在整理说明", status: "acked", attempts: 1 },
+        { ...base, id: "queue-mine", from: "@console:alice", body: "我排队的下一条", status: "queued", attempts: 0, after: "queue-mine-first" },
+        { ...base, id: "queue-peer-first", from: "pm", body: "PM 正在交接", status: "acked", attempts: 1 },
+        { ...base, id: "queue-peer", from: "pm", body: "PM 排队交来的任务", status: "queued", attempts: 0, after: "queue-peer-first" },
+      ];
+      // Use the real recipient address selected by this pane.
+      await page.route(polls, async (route) => {
+        const response = await route.fetch(); const data = await response.json();
+        const recipient = new URL(route.request().url()).searchParams.get("a");
+        for (const m of messages) m.to = recipient && !recipient.startsWith("@") ? recipient : new URL(route.request().url()).searchParams.get("b") || "review";
+        await route.fulfill({ response, json: { ...data, messages } });
+      });
+      intentionalQueueClaim.add(page);
+      await page.route("**/app/hubs/*/messages/queue-mine/withdraw", (route) => route.fulfill({ status: 409, json: { error: "invalid_state", message: "task was already claimed" } }));
+      try {
+        const rows = page.locator(".conv-detail .conv-queue-row");
+        await rows.filter({ hasText: "我排队的下一条" }).waitFor({ timeout: 15_000 });
+        if (await rows.count() !== 1) throw Error("其他 agent 的排队任务不能出现在可编辑草稿队列里");
+        await page.locator(".conv-detail .conv-scroll").getByText("PM 排队交来的任务", { exact: true }).waitFor({ timeout: 5000 });
+        await shot(page, size, scheme, "conversation-queue-owner");
+        await rows.getByRole("button", { name: "编辑", exact: true }).click();
+        await page.getByText("这条消息已被取走或结束，不能再编辑或撤回。", { exact: true }).waitFor();
+        if (await page.locator(".conv-detail .conv-compose-input").inputValue()) throw Error("领取竞争失败时不能把消息放回输入框");
+        messages[1].status = "delivered";
+        messages[1].attempts = 1;
+        await rows.waitFor({ state: "hidden", timeout: 15_000 });
+        await page.getByText("这条消息已被取走或结束，不能再编辑或撤回。", { exact: true }).waitFor();
+        await shot(page, size, scheme, "conversation-queue-claimed");
+      } finally {
+        await page.unrouteAll({ behavior: "wait" });
+        intentionalQueueClaim.delete(page);
+        await clickVisible(page, page.locator(".conv-head button").first());
+        // Drop the synthetic snapshot from this page's conversation memo;
+        // later scenes must read the mock Hub's real messages.
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-crumbbar").waitFor({ timeout: 15_000 });
+      }
     });
 
     // While a round is running the box speaks for that round: Enter adds to

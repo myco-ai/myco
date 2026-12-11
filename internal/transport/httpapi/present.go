@@ -184,7 +184,7 @@ func messageDTO(m *domain.Message) api.Message {
 	out := api.Message{
 		ParentID: m.ParentID, ReassignNote: m.ReassignNote,
 		ID: m.ID, From: string(m.From), To: string(m.To), ThreadID: m.ThreadID, ReplyTo: m.ReplyTo, After: m.After,
-		Type: string(m.Type), Body: m.Body, Status: string(m.Status), Attempts: m.Attempts,
+		Type: string(m.Type), Body: m.Body, Status: string(m.Status), Attempts: m.Attempts, EverDelivered: m.EverDelivered,
 		Error: m.Error, IdempotencyKey: m.IdempotencyKey, BroadcastID: m.BroadcastID, Project: m.Project, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 		FromOwner: m.FromOwner, E2E: domain.IsSealed(m.Body),
 		Ask: m.Ask, Asking: m.Asking, Answers: m.Answers, Suggest: m.Suggest, Automation: m.Automation, Workflow: m.Workflow, GrantedBy: m.GrantedBy,

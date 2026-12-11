@@ -4208,5 +4208,7 @@
   "Can't reach · state may be old": "Sin conexión · el estado puede ser antiguo",
   "Confirm": "Confirmar",
   "This has to be done on that computer; no one can do it for it. Open the myco App on that computer and press Confirm here, or run this in its terminal, then come back and press Retry:": "Esto se hace en ese ordenador; nadie puede hacerlo por él. Abre la App de myco en ese ordenador y pulsa Confirmar aquí, o ejecuta esto en su terminal y vuelve a pulsar Reintentar:",
-  "You're on this computer: one click confirms it": "Estás en este ordenador: un clic lo confirma"
+  "You're on this computer: one click confirms it": "Estás en este ordenador: un clic lo confirma",
+  "This message has been picked up or ended and can no longer be edited or withdrawn.": "Este mensaje ya se ha recogido o ha finalizado y ya no se puede editar ni retirar.",
+  "You can only edit or withdraw queued messages you sent yourself.": "Solo puedes editar o retirar los mensajes en cola que hayas enviado tú."
 }

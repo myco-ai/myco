@@ -1,3 +1,4 @@
+import { composerQueue } from "@/lib/composer-queue";
 import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
 import { localPreferences } from "@/lib/localPreferences";
@@ -1019,15 +1020,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
-  // A message put after a task that is still open waits on the hub: it is
-  // not part of the conversation yet (hubs from v0.19.2 hold it; older hubs
-  // never see one). It is shown above the box until that task ends.
-  const known = new Map((messages || []).map((m) => [m.id, m]));
-  const afterOpen = (m: Message): boolean => {
-    if (!m.after || !isOpen(m.status)) return false;
-    const task = known.get(m.after);
-    return !!task && task.type === "task" && isOpen(task.status);
-  };
+  // Your never-claimed tasks waiting on an open task are drafts above the
+  // composer. Other senders' waiting tasks stay visible in the conversation.
+  const hubQueue = composerQueue(messages || [], target.agent, (sender) => isMe(sender, row?.hub))
+    .filter((m) => !withdrawn.has(m.id));
+  const queueIds = new Set(hubQueue.map((m) => m.id));
   // A message put behind another (⌘↩) and stopped before it went out was
   // never sent: it is not in the conversation (not 已停止 there).
   const answeredIds = new Set((messages || []).map((m) => m.reply_to).filter(Boolean) as string[]);
@@ -1035,9 +1032,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     && m.error === STOPPED && isMe(m.from, row?.hub) && !answeredIds.has(m.id);
   // (a task taken out of view takes its progress and supplements with it;
   // its answer stays until taken out too)
-  const hiddenMessage = (m: Message): boolean => withdrawn.has(m.id) || afterOpen(m) || neverSent(m) || hiddenIds.has(m.id)
+  const hiddenMessage = (m: Message): boolean => withdrawn.has(m.id) || queueIds.has(m.id) || neverSent(m) || hiddenIds.has(m.id)
     || ((m.type === "progress" || m.type === "steer") && !!m.reply_to && hiddenIds.has(m.reply_to));
-  const hubQueue = (messages || []).filter((m) => afterOpen(m) && !withdrawn.has(m.id));
   // What unqueue re-chains from: awaited queue actions act on the latest
   // list, not the one of the click (a message may have landed meanwhile).
   const hubQueueRef = useRef(hubQueue);
@@ -2165,8 +2161,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     }
   };
 
-  // Messages waiting behind this round, in order: on the hub (v0.19.2) or
-  // here. Both are one list above the box, with edit and withdraw.
+  // Your messages waiting behind this round, in order: on the hub (v0.19.2)
+  // or here. Both are one list above the box, with edit and withdraw.
   type QueueItem = { key: string; body: string; server?: Message; local?: Queued; sending?: boolean };
   const queueRows: QueueItem[] = [
     ...localQueue.map((q) => ({ key: q.id, body: q.body, local: q })),
@@ -2204,8 +2200,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       chain.push(next);
       cur = next.id;
     }
-    for (const x of [...chain].reverse()) await appApi.stop(target.hubId, x.id);
-    await appApi.stop(target.hubId, gone.id);
+    for (const x of [...chain].reverse()) await appApi.withdrawQueued(target.hubId, x.id);
+    await appApi.withdrawQueued(target.hubId, gone.id);
     setWithdrawn((prev) => new Set([...prev, gone.id, ...chain.map((x) => x.id)]));
     let after = gone.after;
     const resent: Message[] = [];
@@ -2218,6 +2214,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       after = re.id;
     }
     if (resent.length) setMessages((prev) => mergeById(prev || [], resent));
+  };
+  const queueActionError = (error: unknown) => {
+    const code = (error as { code?: string })?.code;
+    if (code === "invalid_state") return new Error(L("这条消息已被取走或结束，不能再编辑或撤回。", "This message has been picked up or ended and can no longer be edited or withdrawn."));
+    if (code === "permission_denied") return new Error(L("只能编辑或撤回你自己发出的排队消息。", "You can only edit or withdraw queued messages you sent yourself."));
+    return error;
   };
   const withdrawQueueItem = async (item: QueueItem) => {
     setQueueError(null);
@@ -2234,7 +2236,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       }
       if (row.server) await unqueue(row.server);
     } catch (e) {
-      setQueueError(e);
+      setQueueError(queueActionError(e));
     } finally {
       queueActing.current = false;
       setQueueBusy(null);
@@ -2274,7 +2276,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       })));
       inputRef.current?.focus();
     } catch (e) {
-      setQueueError(e);
+      setQueueError(queueActionError(e));
     } finally {
       queueActing.current = false;
       setQueueBusy(null);
@@ -3343,7 +3345,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             ))}
           </div>
         )}
-        {queueRows.length > 0 && <ErrorText error={queueError} />}
+        <ErrorText error={queueError} />
         {voiceOn && !shellMode && (
           <VoiceBar agent={agent} />
         )}

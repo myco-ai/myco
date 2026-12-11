@@ -4208,5 +4208,7 @@
   "Can't reach · state may be old": "연결할 수 없음 · 상태가 오래되었을 수 있음",
   "Confirm": "확인",
   "This has to be done on that computer; no one can do it for it. Open the myco App on that computer and press Confirm here, or run this in its terminal, then come back and press Retry:": "이 단계는 그 컴퓨터에서 해야 하며 누구도 대신할 수 없습니다. 그 컴퓨터에서 myco App을 열고 여기서 \"확인\"을 누르거나, 그 터미널에서 이 명령을 실행한 뒤 돌아와 \"다시 시도\"를 누르세요:",
-  "You're on this computer: one click confirms it": "지금 이 컴퓨터에 있으니 한 번 클릭으로 확인됩니다"
+  "You're on this computer: one click confirms it": "지금 이 컴퓨터에 있으니 한 번 클릭으로 확인됩니다",
+  "This message has been picked up or ended and can no longer be edited or withdrawn.": "이 메시지는 이미 수신되었거나 종료되어 더 이상 편집하거나 취소할 수 없습니다.",
+  "You can only edit or withdraw queued messages you sent yourself.": "직접 보낸 대기 중인 메시지만 편집하거나 취소할 수 있습니다."
 }

@@ -4192,7 +4192,7 @@ const server = http.createServer(async (req, res) => {
       );
       if (!target) return fail(res, 404, "not_found", `没有名为 ${to} 的 AI 或 shell 节点`);
       if (!text) return fail(res, 400, "invalid_argument", "body 不能为空。");
-      // `after` waits behind an unfinished task: it is held until that one ends.
+      // `after` stays queued and unclaimed until the dependency ends, like the Hub.
       const after = typeof body?.after === "string" && body.after.trim() ? body.after.trim() : "";
       let afterTask = null;
       if (after) {
@@ -4231,7 +4231,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 201, note);
       }
       const msg = makeMessage({
-        thread_id: threadId, from: CONSOLE, to, type: "task", status: afterTask ? "held" : "queued",
+        thread_id: threadId, from: CONSOLE, to, type: "task", status: "queued", attempts: 0,
         body: text, created_at: iso(0), updated_at: iso(0),
         ...(body.project && !body.thread_id ? { project: body.project } : {}),
         ...(atts.length ? { attachments: atts } : {}),
@@ -4555,7 +4555,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // /app/hubs/{id}/messages/{mid}/stop — stop an unfinished task.
-    if (parts.length === 6 && parts[3] === "messages" && parts[5] === "stop" && method === "POST") {
+    if (parts.length === 6 && parts[3] === "messages" && ["stop", "withdraw"].includes(parts[5]) && method === "POST") {
       // A command one node sent another may not be in a thread the App reads
       // (the terminal lists it from the recipient's current work).
       let task = Object.values(hub.threads || {}).flat().find((m) => m.id === parts[4]);
@@ -4563,6 +4563,10 @@ const server = http.createServer(async (req, res) => {
       if (!task && parts[4] === heldForOther.id) task = heldForOther;
       if (!task) task = heldOthersMore.find((m) => m.id === parts[4]);
       if (!task) return fail(res, 404, "not_found", "没有这条消息");
+      if (parts[5] === "withdraw") {
+        if (task.from !== CONSOLE && task.from !== `@console:${whoami(hub)?.member?.name || "owner"}`) return fail(res, 403, "permission_denied", "Only your own queued messages can be withdrawn.");
+        if (task.status !== "queued" || task.attempts || task.ever_delivered) return fail(res, 409, "invalid_state", "This message has already been picked up.");
+      }
       // Who sent it, or someone who manages the hub.
       if (!task.from.startsWith("@console:") && !whoami(hub)?.can_manage) {
         return fail(res, 403, "permission_denied", "只有发送者或能管理这个工作区的人可以停止。");

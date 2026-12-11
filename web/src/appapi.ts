@@ -1024,6 +1024,9 @@ export const appApi = {
   /** Stops a running task the console sent (hubs from v0.18.32). */
   stop: (hubId: string, messageId: string) =>
     request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/stop`),
+  /** Withdraws only the viewer's never-claimed queued task; never stops a running task. */
+  withdrawQueued: (hubId: string, messageId: string) =>
+    request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/withdraw`),
   /** Corrects an unfinished task the console sent. Files go with it on hubs
    *  from v0.19.2; older hubs take the text only. */
   steer: (hubId: string, messageId: string, body: string, attachments?: string[]) =>

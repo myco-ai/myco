@@ -112,6 +112,28 @@ func (s *MessageService) StopFromConsole(ctx context.Context, name string, manag
 	return out, nil
 }
 
+// WithdrawFromConsole takes back only the caller's never-claimed queued task.
+// Check inside Mutate so a concurrent inbox pull cannot turn editing into stopping
+// an already running task. Hub managers do not inherit another sender's drafts.
+func (s *MessageService) WithdrawFromConsole(ctx context.Context, name, id string) (*domain.Message, error) {
+	out, err := s.messages.Mutate(ctx, id, func(m *domain.Message) ([]*domain.Message, error) {
+		if m.From != ConsoleSender(name) {
+			return nil, domain.Errf(domain.CodePermissionDenied, "only the person who sent this queued task can withdraw it")
+		}
+		if m.Type != domain.TypeTask || m.Status != domain.StatusQueued || m.Attempts != 0 || m.EverDelivered {
+			return nil, domain.Errf(domain.CodeInvalidState, "this message has been picked up or ended and cannot be edited or withdrawn")
+		}
+		return nil, m.Stop(m.From, s.clock.Now())
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.notifier.Publish(replyTopic(id))
+	s.wakeAfter(ctx, id)
+	s.workflowEnded(out.Workflow)
+	return out, nil
+}
+
 // StopBySender gives an agent the same stop semantics as the console.
 func (s *MessageService) StopBySender(ctx context.Context, agent *domain.Agent, id string, dry bool) (*domain.Message, error) {
 	if dry {

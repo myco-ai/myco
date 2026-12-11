@@ -613,7 +613,7 @@ export interface Message {
   parent_id?: string;
   reassign_note?: string;
   id: string; from: string; to: string; thread_id: string; reply_to?: string; after?: string; type: string; body: string;
-  status: string; attempts: number; error?: string; broadcast_id?: string; project?: string; attachments?: Attachment[];
+  status: string; attempts: number; ever_delivered?: boolean; error?: string; broadcast_id?: string; project?: string; attachments?: Attachment[];
   /** the automation that sent it (hubs from v0.19.22) */
   automation?: string;
   /** On a task a workflow sent: its run (hubs from v0.21). */

@@ -253,6 +253,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /v1/console/files/{id}", s.admin(s.consoleDownload))
 	m.HandleFunc("POST /v1/console/messages/{id}/steer", s.admin(s.consoleSteer))
 	m.HandleFunc("POST /v1/console/messages/{id}/stop", s.admin(s.consoleStop))
+	m.HandleFunc("POST /v1/console/messages/{id}/withdraw", s.admin(s.consoleWithdraw))
 	m.HandleFunc("GET /v1/console/messages/{id}/trace", s.admin(s.consoleTrace))
 	m.HandleFunc("POST /v1/console/messages/{id}/dismiss", s.admin(s.consoleDismiss))
 	m.HandleFunc("GET /v1/console/conversations", s.admin(s.consoleConversations))
@@ -2369,6 +2370,16 @@ func (s *Server) consoleStop(w http.ResponseWriter, r *http.Request) {
 	}
 	if !app.IsConsoleSender(m.From) {
 		s.record(r, "message.stop", string(m.To), m.ID+" from "+string(m.From))
+	}
+	writeJSON(w, http.StatusOK, s.messageDTO(m))
+}
+
+func (s *Server) consoleWithdraw(w http.ResponseWriter, r *http.Request) {
+	name, _ := s.consoleIdentity(r)
+	m, err := s.messages.WithdrawFromConsole(r.Context(), name, r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, s.messageDTO(m))
 }

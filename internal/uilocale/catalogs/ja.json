@@ -4208,5 +4208,7 @@
   "Can't reach · state may be old": "接続できません・状態が古い可能性があります",
   "Confirm": "確認",
   "This has to be done on that computer; no one can do it for it. Open the myco App on that computer and press Confirm here, or run this in its terminal, then come back and press Retry:": "これはそのコンピューター上で行う必要があり、誰も代わりにはできません。そのコンピューターで myco App を開いてここで「確認」を押すか、そのターミナルでこれを実行してから戻って「再試行」を押してください：",
-  "You're on this computer: one click confirms it": "このコンピューター上にいるので、ワンクリックで確認できます"
+  "You're on this computer: one click confirms it": "このコンピューター上にいるので、ワンクリックで確認できます",
+  "This message has been picked up or ended and can no longer be edited or withdrawn.": "このメッセージはすでに受け取られたか終了しているため、編集や取り消しはできません。",
+  "You can only edit or withdraw queued messages you sent yourself.": "編集や取り消しができるのは、自分が送信した待機中のメッセージだけです。"
 }

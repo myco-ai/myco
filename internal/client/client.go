@@ -1163,6 +1163,17 @@ func (c *Client) ConsoleStop(ctx context.Context, id string) (*api.Message, erro
 	return &out, nil
 }
 
+// ConsoleWithdraw takes back the caller's queued task only if it was never claimed.
+// Older hubs reject the new route; never fall back to ConsoleStop.
+func (c *Client) ConsoleWithdraw(ctx context.Context, id string) (*api.Message, error) {
+	var out api.Message
+	if err := c.do(ctx, http.MethodPost, "/v1/console/messages/"+esc(id)+"/withdraw", nil, nil, &out); err != nil {
+		return nil, err
+	}
+	c.open(ctx, &out)
+	return &out, nil
+}
+
 // StopTask stops a task sent by this agent.
 func (c *Client) StopTask(ctx context.Context, id string, dry bool) (*api.MessageResult, error) {
 	var out api.MessageResult

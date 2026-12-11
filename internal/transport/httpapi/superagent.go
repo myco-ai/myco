@@ -87,6 +87,7 @@ var superRules = map[string]superRule{
 	"PATCH /v1/console/automations/{id}":            ask("改自动化 {id}"),
 	"DELETE /v1/console/automations/{id}":           ask("删除自动化 {id}"),
 	"POST /v1/console/messages/{id}/stop":           ask("停下任务 {id}"),
+	"POST /v1/console/messages/{id}/withdraw":       ask("撤回排队消息 {id}"),
 	"DELETE /v1/projects/{name}":                    ask("删除项目 {name}"),
 	"DELETE /v1/projects/{name}/members/{agent}":    ask("把 {agent} 移出项目 {name}"),
 	"DELETE /v1/projects/{name}/docs/{doc}":         ask("删除项目 {name} 的文档 {doc}"),

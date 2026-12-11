@@ -546,18 +546,20 @@ type RenameMachineRequest struct {
 
 // Message is the public view of a message.
 type Message struct {
-	ParentID       string `json:"parent_id,omitempty"`
-	ReassignNote   string `json:"reassign_note,omitempty"`
-	ID             string `json:"id"`
-	From           string `json:"from"`
-	To             string `json:"to"`
-	ThreadID       string `json:"thread_id"`
-	ReplyTo        string `json:"reply_to,omitempty"`
-	After          string `json:"after,omitempty"`
-	Type           string `json:"type"`
-	Body           string `json:"body"`
-	Status         string `json:"status"`
-	Attempts       int    `json:"attempts"`
+	ParentID     string `json:"parent_id,omitempty"`
+	ReassignNote string `json:"reassign_note,omitempty"`
+	ID           string `json:"id"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+	ThreadID     string `json:"thread_id"`
+	ReplyTo      string `json:"reply_to,omitempty"`
+	After        string `json:"after,omitempty"`
+	Type         string `json:"type"`
+	Body         string `json:"body"`
+	Status       string `json:"status"`
+	Attempts     int    `json:"attempts"`
+	// EverDelivered remains true even after a busy release resets attempts.
+	EverDelivered  bool   `json:"ever_delivered,omitempty"`
 	Error          string `json:"error,omitempty"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	BroadcastID    string `json:"broadcast_id,omitempty"`
