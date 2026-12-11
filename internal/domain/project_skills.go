@@ -75,7 +75,7 @@ func (c ProjectSkillContent) Validate() error {
 			return bad()
 		}
 	}
-	if skillURLCredentials.MatchString(c.Source) {
+	if skillURLCredentials.MatchString(c.Source) || skillURLCredentials.MatchString(c.Summary) {
 		return bad()
 	}
 	total := len(c.Name) + len(c.Summary) + len(c.Source)

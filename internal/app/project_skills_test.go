@@ -31,6 +31,20 @@ func TestProjectSkillTextPolicy(t *testing.T) {
 			}
 		})
 	}
+	for _, field := range []string{"summary", "source"} {
+		t.Run("credential URL in "+field, func(t *testing.T) {
+			c := textSkill()
+			value := "https://demo:example@invalid.example/reference"
+			if field == "summary" {
+				c.Summary = value
+			} else {
+				c.Source = value
+			}
+			if c.Validate() == nil {
+				t.Fatal("credential URL in public metadata accepted")
+			}
+		})
+	}
 	for _, extra := range []string{"hooks: {}\n", "allowed-tools: Bash\n", "name: other\n", "unknown: true\n"} {
 		c := textSkill()
 		c.Files["SKILL.md"] = strings.Replace(c.Files["SKILL.md"], "description: Review changes\n", "description: Review changes\n"+extra, 1)

@@ -2636,7 +2636,7 @@ artifact or source URL.
 Text packages contain 1–32 UTF-8 `.md`/`.txt` files (64 KiB each, 128 KiB total).
 `SKILL.md` requires exactly `name` and `description` string frontmatter matching
 the artifact metadata. Scripts, hooks, permission metadata, dynamic command
-injection, ununsafe/colliding paths (ASCII relative names) and common credential patterns are rejected.
+injection, unsafe/colliding paths (ASCII relative names) and common credential patterns are rejected.
 The scanner is a guardrail, not proof that a file is harmless or secret-free.
 P1 caps a project at 128 immutable revisions / 4 MiB on draft creation, eight
 outstanding drafts per author, 20 maintainers, 1,024 computer grants and 2,048
