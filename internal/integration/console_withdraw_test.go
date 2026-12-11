@@ -38,6 +38,11 @@ func TestConsoleWithdrawOnlyOwnUnclaimedQueue(t *testing.T) {
 	// A real message send between agents, with an open dependency: the App
 	// must not turn it into the person's editable draft, even for an admin.
 	first := send()
+	// Claim while it is the only available task: same-millisecond random IDs
+	// must not make the test pull one of the later handoffs instead.
+	if _, err := worker.Pull(c, 1, 0); err != nil {
+		t.Fatal(err)
+	}
 	peerFirst, err := sender.Send(c, api.SendRequest{To: "worker", Body: "agent first"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -76,9 +81,6 @@ func TestConsoleWithdrawOnlyOwnUnclaimedQueue(t *testing.T) {
 	check("permission_denied", err)
 	// Pull wins the race: the atomic state check must refuse editing, without
 	// stopping the task. A busy release resets attempts but preserves history.
-	if _, err = worker.Pull(c, 1, 0); err != nil {
-		t.Fatal(err)
-	}
 	_, err = con.ConsoleWithdraw(c, first.ID)
 	check("invalid_state", err)
 	released, err := worker.Release(c, first.ID, time.Minute, false)
