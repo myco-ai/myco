@@ -5,7 +5,7 @@ import { appApi, errorMessage, type HubOverview } from "@/appapi";
 import { ConfirmDialog, ErrorText, Modal } from "@/app/dialogs";
 import { CopyButton } from "@/app/copy";
 import { L, E } from "@/lib/i18n";
-import { skillDelivery } from "@/lib/project-skills";
+import { skillDelivery, isProjectSkillConversation } from "@/lib/project-skills";
 import { timeAgo } from "@/lib/utils";
 
 export const skillDeliveryLabel = (state: ReturnType<typeof skillDelivery>["state"]) => ({
@@ -44,6 +44,7 @@ export function ProjectSkills({ hubId, project, hub, onBack, onChange }: {hubId:
   if(action.startsWith("computer.")){const [kind,id,sha]=action.split(":");return `${kind==="computer.approve"?L("允许这个版本","Allow this version"):L("撤销允许","Revoke approval")} · ${machines.find(m=>m.id===id)?.name||id} · ${sha?.slice(0,12)||""}`}
   return ({draft:L("草稿","Draft"),submit:L("提交审核","Submit for review"),publish:L("已发布","Published"),disable:L("停用","Disabled"),superseded:L("停用","Disabled"),delete:L("已删除","Deleted"),maintainers:L("发布权限","Publishing permissions")} as Record<string,string>)[action]||action;
  };
+ const recipients=project.members.filter(m=>isProjectSkillConversation(memberAgent(m)));
  const me=hub?.me?.member?.id;
  const open=async(id:string)=>{
   selected.current=id;setError(null);
@@ -66,14 +67,14 @@ export function ProjectSkills({ hubId, project, hub, onBack, onChange }: {hubId:
    {!data?<p className="app-muted">{L("正在读取…","Loading…")}</p>:<>
     {!data.skills.filter(s=>s.state!=="deleted").length&&<p className="app-muted">{L("还没有项目技能。先添加一份说明，再请人审核。","No project skills yet. Add instructions and ask a person to review them.")}</p>}
     <div className="project-skill-list">{data.skills.filter(s=>s.state!=="deleted").slice().reverse().map(s=>{
-     const delivered=project.members.filter(m=>{const a=memberAgent(m);const state=skillDelivery(a,{...data,skills:[s]},machines);return state.state==="provided"}).length;
+     const delivered=recipients.filter(m=>{const a=memberAgent(m);const state=skillDelivery(a,{...data,skills:[s]},machines);return state.state==="provided"}).length;
      return <button type="button" key={s.id} className="project-skill-row" onClick={()=>void open(s.id)} data-testid={`project-skill-${s.content.name}`}>
       <span><strong>{s.content.name}</strong><span className="app-muted"> v{s.version} · {stateLabel(s.state)}</span><p>{s.content.summary}</p><small className="app-muted">{s.content.source}</small></span>
       <span className="app-muted">{s.state==="published"?L(E`${delivered} 个会话已提供`,E`Provided to ${delivered} conversations`):""}</span>
      </button>
     })}</div>
     <h3>{L("会话同步状态","Conversation delivery")}</h3><p className="app-muted">{L("已提供表示说明目录已随一次成功任务交给会话，不代表它已经阅读或执行。新加入的会话也会在下一次项目任务时同步。","Provided means the catalog accompanied a successful task, not that it was read or followed. New conversations receive it on their next project task too.")}</p>
-    <table className="project-skill-table"><tbody>{project.members.map(m=>{const status=skillDelivery(memberAgent(m),data,machines);const last=data.receipts?.filter(r=>r.agent===m.name).slice().sort((a,b)=>b.at.localeCompare(a.at))[0];return <tr key={m.name}><th>{m.agent?.display_name||m.name}</th><td>{skillDeliveryLabel(status.state)}{status.total>0&&` · ${status.provided}/${status.total}`}</td><td className="app-muted">{last?`${last.cli_version} · ${timeAgo(last.at,Date.now())}`:"—"}</td></tr>})}</tbody></table>
+    <table className="project-skill-table"><tbody>{recipients.map(m=>{const status=skillDelivery(memberAgent(m),data,machines);const last=data.receipts?.filter(r=>r.agent===m.name).slice().sort((a,b)=>b.at.localeCompare(a.at))[0];return <tr key={m.name} data-testid={`project-skill-delivery-${m.name}`}><th>{m.agent?.display_name||m.name}</th><td>{skillDeliveryLabel(status.state)}{status.total>0&&` · ${status.provided}/${status.total}`}</td><td className="app-muted">{last?`${last.cli_version} · ${timeAgo(last.at,Date.now())}`:"—"}</td></tr>})}</tbody></table>
     <div className="project-skill-policy"><h3>{L("发布权限","Publishing permissions")}</h3><p>{L("只有项目主人和指定的人类维护者能发布、停用或删除。协调会话可以提草稿，不能批准自己的技能。","Only the project owner and designated human maintainers can publish, disable or delete. Coordinators can propose drafts, but cannot approve their own skills.")}</p>
     {data.can_maintain&&<button className="app-btn" onClick={()=>{setMaintainers(data.maintainers||[]);void appApi.members(hubId).then(x=>setMembers(x.members)).catch(setError)}}>{L("选择维护者","Choose maintainers")}</button>}
     <details><summary>{L("权限与电脑审批记录","Permission and computer approvals")}</summary>{data.policy_events?.map((e,i)=><p key={i} className="project-skill-audit">{actionName(e.action)} · {actorName(e.actor)} · {new Date(e.at).toLocaleString()}</p>)}</details></div>

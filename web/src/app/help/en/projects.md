@@ -31,7 +31,7 @@ Every project with agents has a **coordinator**, marked with a small "Coordinato
 
 You only need to talk to the coordinator: tell it what you want, and it splits the work among the conversations, keeps track, checks the results and reports back. That is why **a project's home page is your chat with its coordinator**: the project name and goal at the top, the chat below. An empty one offers examples such as "Break this project into steps and hand them out" or "Ask each conversation what they are working on".
 
-A coordinator can do a little more than other conversations: change the brief, files and links, change other conversations' descriptions and skills, and start new agents on the computers you allow (see below).
+A coordinator can do a little more than other conversations: change the brief, files and links, change other conversations' descriptions and what they are good at, and start new agents on the computers you allow (see below).
 
 To pick another coordinator, right-click a conversation in the conversations column › **Make it the coordinator**. If the coordinator is taken out of the project, the next earliest to join takes over.
 

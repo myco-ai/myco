@@ -11,3 +11,9 @@ export function skillDelivery(a: Agent | undefined, data: ProjectSkillList, mach
  const provided = approved.filter(s => data.receipts?.some(r => r.agent === a.name && r.machine === a.machine_id && r.sha256 === s.sha256 && data.grants?.some(g => g.machine === r.machine && g.sha256 === r.sha256 && g.owner === m?.owner_id && g.nonce === r.nonce))).length;
  return { state: approved.length < published.length ? "approval" as const : provided < published.length ? "waiting" as const : "provided" as const, provided, total: published.length };
 }
+
+/** Terminals execute command bodies; they never receive a model skill catalog. */
+export function isProjectSkillConversation(a?: Agent) {
+ if (!a) return true; // Keep the privacy-filtered conversation's row.
+ return !["shell","machine","human"].includes(a.kind || "") && !["exec","shell","machine"].includes(a.binding?.harness || "");
+}

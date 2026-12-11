@@ -982,7 +982,7 @@ async function runMatrix(browser, size, scheme) {
       const content={name:"review-changes",summary:"检查变更和测试结果",source:"项目成员上传",files:{"SKILL.md":"---\nname: review-changes\ndescription: 检查变更和测试结果\n---\n先读 refs/checklist.md，再检查每项结果。","refs/checklist.md":"核对测试是否覆盖实际行为。"}};
       const published={id:"psk_review",project:"website",version:1,content,sha256:"a".repeat(64),state:"published",created_by:"member:mem_alice",events:[{action:"draft",actor:"agent:pm-codex",at:now},{action:"publish",actor:"member:mem_alice",at:now}]};
       let data={protocol:1,skills:[published,{...published,id:"psk_pending",version:2,sha256:"b".repeat(64),state:"pending"}],grants:[],receipts:[],maintainers:[],policy_events:[],can_publish:true,can_maintain:true};
-      let approvals=0;
+      let approvals=0, addedTerminal=false;
       const overviewRoute=async r=>{const response=await r.fetch();const data=await response.json();for(const h of data.hubs||[])if(h.id==="hub_studio")for(const x of h.overview?.agents||[])if(x.agent.machine_id&&x.agent.kind!=="machine"&&x.agent.kind!=="shell")x.agent.runtime={...x.agent.runtime,features:[...(x.agent.runtime?.features||[]),"project_skills_v1"]};await r.fulfill({json:data})};
       await page.route("**/app/overview",overviewRoute);
       const route=async r=>{
@@ -1003,8 +1003,16 @@ async function runMatrix(browser, size, scheme) {
       };
       await page.route("**"+base+"/skill**",route);
       try{
+        const before=await (await fetch(`http://${HOST}:${mockPort()}${base}`)).json();
+        let fixture=before;
+        if(!before.members.some(m=>m.name==="demo-shell")){
+          const add=await fetch(`http://${HOST}:${mockPort()}${base}/members/demo-shell`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({role:"member"})});
+          if(!add.ok)throw Error("terminal membership fixture failed");addedTerminal=true;fixture=await add.json();
+        }
+        if(fixture.members.find(m=>m.name==="demo-shell")?.agent?.kind!=="shell")throw Error("terminal fixture was not a real project member");
         await go(page,"官网改版",narrow);await page.locator(".sp-home .sp-head").getByRole("button",{name:"技能",exact:true}).click();
         await page.getByTestId("project-skills").waitFor();await page.getByTestId("project-skill-review-changes").first().waitFor();
+        if(await page.getByTestId("project-skill-delivery-demo-shell").count())throw Error("terminal was shown as a conversation needing a skill upgrade");
         await settle(page,200);await shot(page,size,scheme,"project-skills-list");
         await page.getByTestId("project-skill-review-changes").last().click();
         const detail=page.getByRole("dialog");await detail.getByText("refs/checklist.md",{exact:true}).waitFor();
@@ -1028,7 +1036,7 @@ async function runMatrix(browser, size, scheme) {
         await page.getByRole("button",{name:"Skills",exact:true}).first().click();
         await page.getByTestId("project-skills").waitFor();await settle(page,200);await shot(page,size,scheme,"project-skills-list-en");
         englishURL.searchParams.delete("lang");await page.goto(englishURL.href);
-      } finally { await page.unroute("**"+base+"/skill**",route); await page.unroute("**/app/overview",overviewRoute); await page.goto(`${run().base}/?lang=zh`); }
+      } finally { await page.unroute("**"+base+"/skill**",route); await page.unroute("**/app/overview",overviewRoute); if(addedTerminal)await fetch(`http://${HOST}:${mockPort()}${base}/members/demo-shell`,{method:"DELETE"}); await page.goto(`${run().base}/?lang=zh`); }
     });
 
     // A project opens on your chat with its coordinator; the tasks it hands
