@@ -4,17 +4,36 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.31
+## v0.25.0
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Keep other senders' tasks out of the composer queue ` (c3a70162)
+- App: ` Refresh Traditional Chinese queued-message help ` (d9b4f16b)
+- App, Hub: ` Explain queued editing on older workspaces ` (fdfd26ff)
+- Hub: ` Keep overlapping inbox waits on one activity boundary ` (a1b2e1b0)
+- App, Hub: ` Separate inbox presence from active task work ` (a9f3bff6)
+- App: ` App: say what an open task waits on at the foot of the chat ` (bb3ba9e1)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Keep other senders' tasks out of the composer queue ` (c3a70162)
+- 桌面应用：` Refresh Traditional Chinese queued-message help ` (d9b4f16b)
+- 桌面应用、Hub：` Explain queued editing on older workspaces ` (fdfd26ff)
+- Hub：` Keep overlapping inbox waits on one activity boundary ` (a1b2e1b0)
+- 桌面应用、Hub：` Separate inbox presence from active task work ` (a9f3bff6)
+- 桌面应用：` App: say what an open task waits on at the foot of the chat ` (bb3ba9e1)
 
-https://github.com/myco-ai/myco/compare/1af4f10514f96560840dd9d914febb1d6f3acb96...30a352d66affd6f1fc1c218619c3695652855f8c
+https://github.com/myco-ai/myco/compare/30a352d66affd6f1fc1c218619c3695652855f8c...d9b4f16bc576cd1921e3b41d29d6436633cd8e37
+
+## v0.24.31
+
+
+- App: when it identifies a waiting task as coming from another sender, the task stays in the conversation instead of appearing as an editable item above your composer.
+- Hub: withdrawing a queued task from the App requires the same console sender and a task that has not been delivered or attempted; a Hub manager cannot withdraw another sender’s queued draft.
+
+**中文**
+
+- 桌面应用：识别出待处理任务来自其他发送者时，该任务会留在会话中，不会出现在输入框上方供你编辑的队列里。
+- Hub：从桌面应用撤回排队任务时，发送者必须与原控制台发送者相同，且任务尚未投递或尝试执行；Hub 管理者也不能撤回其他发送者的排队草稿。
 
 ## v0.24.30
 
