@@ -157,3 +157,41 @@ func TestStateOfAckedCountsAndHeartbeatAreNotActivity(t *testing.T) {
 		t.Fatalf("acked counts with no task activity: %+v", got)
 	}
 }
+
+func TestOverlappingInboxWaitsDoNotEraseRealTaskActivity(t *testing.T) {
+	start := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	clock := &fixedClock{t: start}
+	p := NewPresence(clock, 30*time.Minute)
+	first := p.Listen("worker")
+	defer first()
+	clock.t = start.Add(time.Minute)
+	second := p.Listen("worker")
+	defer second()
+	check := func() {
+		t.Helper()
+		open, at, known := p.Wait("worker")
+		if !known || !open || !at.Equal(start) {
+			t.Fatalf("overlapping wait moved boundary: open=%v at=%v want=%v", open, at, start)
+		}
+		s := &OverviewService{onlineWindow: time.Minute, presence: p}
+		got := s.stateOf(&domain.Agent{Name: "worker", LastSeenAt: clock.t}, map[domain.Status]int{domain.StatusAcked: 1}, []domain.Activity{{ID: "task", At: start.Add(30 * time.Second)}}, clock.t)
+		if got.State != StateWorking {
+			t.Fatalf("a background wait erased real task activity: %s", got.State)
+		}
+	}
+	check()
+	clock.t = start.Add(2 * time.Minute)
+	second()
+	check()
+	clock.t = start.Add(3 * time.Minute)
+	first()
+	if open, at, known := p.Wait("worker"); !known || open || !at.Equal(clock.t) {
+		t.Fatalf("closed boundary: open=%v at=%v", open, at)
+	}
+	clock.t = start.Add(4 * time.Minute)
+	third := p.Listen("worker")
+	defer third()
+	if open, at, _ := p.Wait("worker"); !open || !at.Equal(clock.t) {
+		t.Fatalf("a new wait must get a new boundary: %v %v", open, at)
+	}
+}

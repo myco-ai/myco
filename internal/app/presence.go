@@ -28,6 +28,7 @@ type Presence struct {
 type listener struct {
 	active int
 	last   time.Time
+	since  time.Time // start of the current continuous group of overlapping waits
 }
 
 // NewPresence returns a tracker; grace is how long a session counts as live
@@ -44,6 +45,9 @@ func (p *Presence) Listen(agent domain.AgentName) (done func()) {
 	if l == nil {
 		l = &listener{}
 		p.listeners[agent] = l
+	}
+	if l.active == 0 {
+		l.since = p.clock.Now()
 	}
 	l.active++
 	l.last = p.clock.Now()
@@ -84,7 +88,10 @@ func (p *Presence) Wait(agent domain.AgentName) (open bool, at time.Time, known 
 	if l == nil {
 		return false, time.Time{}, false
 	}
-	return l.active > 0, l.last, true
+	if l.active > 0 {
+		return true, l.since, true
+	}
+	return false, l.last, true
 }
 
 // RunnerPulled records a pull by agent's runner.
