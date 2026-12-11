@@ -4221,5 +4221,10 @@
   "Zoom out (−)": "축소 (−)",
   "Fit to window (0)": "창에 맞추기 (0)",
   "Zoom in": "확대",
-  "Zoom in (+)": "확대 (+)"
+  "Zoom in (+)": "확대 (+)",
+  "{0} automations send it tasks": "자동화 {0}개가 작업을 보냅니다",
+  "1 automation sends it tasks": "자동화 1개가 작업을 보냅니다",
+  "Automations that send it tasks": "작업을 보내는 자동화",
+  "Open it in Automations, with each run": "자동화에서 열어 실행 기록 보기",
+  "Click to see them": "클릭해서 보기"
 }

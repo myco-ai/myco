@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Clock, History, MessageSquare, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, History, MessageSquare, MoreHorizontal, Pause, Pencil, Play, Trash2, Zap } from "lucide-react";
 import { appApi, errorMessage } from "@/appapi";
-import type { AutomationRun, Wake, WakeBusy, WakeInput, WakeTask } from "@/api";
+import type { Automation, AutomationRun, Wake, WakeBusy, WakeInput, WakeTask } from "@/api";
+import { automationBy, automationWhen, openAutomation } from "@/app/automationsOf";
 import { L, E } from "@/lib/i18n";
 import { ConfirmDialog, Modal } from "@/app/dialogs";
 import type { MenuItem } from "@/app/ContextMenu";
@@ -60,9 +61,10 @@ function conditionInterval(seconds = 0) {
 }
 
 /** Long-lived wake settings belong in the header, apart from live work. */
-export function WakeButton({ wakes, onClick }: { wakes: Wake[]; onClick: () => void }) {
+export function WakeButton({ wakes, automations = [], onClick }: { wakes: Wake[]; automations?: Automation[]; onClick: () => void }) {
   const tooltipId = useId();
-  if (!wakes.length) return null;
+  if (!wakes.length && !automations.length) return null;
+  if (!wakes.length) return <AutomationsButton automations={automations} onClick={onClick} />;
   const enabled = wakes.filter((w) => w.enabled);
   const next = enabled.map((w) => w.next_run_at).filter((at): at is string => !!at && Number.isFinite(Date.parse(at))).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   const status = !enabled.length ? L("已全部暂停", "All paused") : next ? L(E`下次 ${when(next)}`, E`Next ${when(next)}`) : L("等待下次唤醒", "Waiting for the next wakeup");
@@ -83,6 +85,63 @@ export function WakeButton({ wakes, onClick }: { wakes: Wake[]; onClick: () => v
       <span className="wake-tip-foot">{L("点击管理", "Click to manage")}</span>
     </span>
   </button>;
+}
+
+/** No wakeups, but automations send it tasks: the same clock, saying so. */
+function AutomationsButton({ automations, onClick }: { automations: Automation[]; onClick: () => void }) {
+  const tooltipId = useId();
+  const on = automations.filter((a) => a.enabled);
+  const next = on.map((a) => a.next_run_at).filter((at): at is string => !!at && Number.isFinite(Date.parse(at))).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const status = !on.length ? L("已全部暂停", "All paused") : next ? L(E`下次 ${when(next)}`, E`Next ${when(next)}`) : "";
+  const count = [automations.length === 1 ? L("1 个自动化发任务给它", "1 automation sends it tasks") : L(E`${automations.length} 个自动化发任务给它`, E`${automations.length} automations send it tasks`), status].filter(Boolean).join(" · ");
+  return <button type="button" className="app-btn app-btn-plain conv-head-find wake-head-button" data-testid="wake-open" aria-label={count} aria-describedby={tooltipId} aria-haspopup="dialog" onClick={onClick}>
+    <Clock /><span>{automations.length}</span>
+    <span role="tooltip" id={tooltipId} className="wake-tooltip">
+      <span className="wake-tip-head">{count}</span>
+      {automations.slice(0, 4).map((a) => <span key={a.id} className={`wake-tip-row${a.enabled ? "" : " is-off"}`}>
+        <span className="wake-tip-name">{a.name || L("自动化", "Automation")}</span>
+        <span className="wake-tip-meta">{[automationWhen(a), !a.enabled ? L("已暂停", "Paused") : a.next_run_at ? L(E`下次 ${when(a.next_run_at)}`, E`Next ${when(a.next_run_at)}`) : ""].filter(Boolean).join(" · ")}</span>
+      </span>)}
+      {automations.length > 4 && <span className="wake-tip-more">{L(E`还有 ${automations.length - 4} 个`, E`${automations.length - 4} more`)}</span>}
+      <span className="wake-tip-foot">{L("点击查看", "Click to see them")}</span>
+    </span>
+  </button>;
+}
+
+/** Automations that send this agent tasks (the 自动化 page's, in its
+ *  owner's name; a project's coordinator may have set one up): each with
+ *  when it runs and how it last went; a click opens it there, with its
+ *  runs. They are changed on that page, not here. */
+function AutomationRows({ hubId, automations, onLeave }: { hubId: string; automations: Automation[]; onLeave: () => void }) {
+  if (!automations.length) return null;
+  const last = (r: AutomationRun) => `${L("上次", "Last")} ${when(r.at)} · ${r.outcome === "sent" ? L("已发出", "Sent") : r.outcome === "skipped" ? L("跳过", "Skipped") : L("失败", "Failed")}`;
+  return <div className="wake-autos" data-testid="wake-automations">
+    <div className="wake-autos-title">{L("发任务给它的自动化", "Automations that send it tasks")}</div>
+    {automations.map((a) => <button key={a.id} type="button" className="watch-bar wake-row wake-auto-row" data-testid="wake-automation" onClick={() => { onLeave(); openAutomation(hubId, a.id); }}
+      title={L("在「自动化」里打开，看每次运行", "Open it in Automations, with each run")}>
+      <Zap size={14} className="wake-icon" />
+      <div className="wake-copy"><b>{a.name || L("自动化", "Automation")}</b><span>{a.enabled ? (a.next_run_at ? L(E`下次 ${when(a.next_run_at)}`, E`Next ${when(a.next_run_at)}`) : L("已启用", "Enabled")) : L("已暂停", "Paused")}</span>
+        <small>{[automationWhen(a), a.last_run ? last(a.last_run) : ""].filter(Boolean).join(" · ")}</small>
+        {automationBy(a) && <small>{automationBy(a)}</small>}
+      </div>
+      <ChevronRight size={15} className="wake-auto-go" />
+    </button>)}
+  </div>;
+}
+
+/** A task an automation sent in its owner's name (the hub ran it; a
+ *  coordinator may have set it up): which automation and when it runs, 打开
+ *  to see it and its runs on the 自动化 page, then what it sent. */
+export function AutomationTaskCard({ hubId, id, automation: a, children }: { hubId: string; id: string; automation?: Automation; children: React.ReactNode }) {
+  const words = [L("自动化", "Automation"), a?.name, a && automationWhen(a), a && automationBy(a)].filter(Boolean).join(" · ");
+  return <div className="wfn waket" data-testid="automation-task">
+    <div className="wfn-head goalm-head">
+      <Zap className="goalm-icon" aria-hidden />
+      <span className="wfn-where" title={[words, a?.next_run_at ? L(E`下次 ${new Date(a.next_run_at).toLocaleString()}`, E`Next ${new Date(a.next_run_at).toLocaleString()}`) : ""].filter(Boolean).join("\n")}>{words}</span>
+      {a && <button type="button" className="wfn-open" onClick={() => openAutomation(hubId, id)} data-testid="automation-task-open">{L("打开", "Open")}<ChevronRight /></button>}
+    </div>
+    <div className="wfn-prompt">{children}</div>
+  </div>;
 }
 
 /** The wakes as rows: each with run now, and in its menu pause or resume,
@@ -201,10 +260,12 @@ const localInput = (iso: string) => {
 /** The wakes of a chat's agent and a new one; with editing, that wake's
  *  form, filled in (a condition wake keeps its condition: a new condition
  *  is a new wake). onJump opens the task a run sent. */
-export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded, wakes, editing, onJump }: { open: boolean; onOpenChange: (open: boolean) => void; hubId: string; agent: string; project?: string; onAdded: () => void; wakes: Wake[]; editing?: Wake; onJump?: (messageId: string) => void }) {
+export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded, wakes, automations = [], editing, onJump }: { open: boolean; onOpenChange: (open: boolean) => void; hubId: string; agent: string; project?: string; onAdded: () => void; wakes: Wake[]; automations?: Automation[]; editing?: Wake; onJump?: (messageId: string) => void }) {
   const [adding, setAdding] = useState(false);
   // Snapshot the entry view on opening; background refreshes keep drafts intact.
-  useEffect(() => { if (open) setAdding(!!editing || !wakes.length); }, [open, hubId, agent]);
+  // (straight to a new one only when nothing wakes it: no wakeups, and no
+  // automation sends it tasks)
+  useEffect(() => { if (open) setAdding(!!editing || (!wakes.length && !automations.length)); }, [open, hubId, agent]);
   const [mode, setMode] = useState<"in" | "at" | "cron" | "condition">("in");
   const [name, setName] = useState(""); const [note, setNote] = useState("");
   const [delayChoice, setDelayChoice] = useState("30"); const [delay, setDelay] = useState("45");
@@ -269,6 +330,7 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
   if (!adding) return <Modal open={open} onOpenChange={onOpenChange} title={L("定时唤醒", "Wakeups")} className="goal-dialog wake-manager">
     <div className="wake-manager-list"><WakeBar hubId={hubId} wakes={wakes} onChanged={onAdded} onJump={onJump && ((id) => { onOpenChange(false); onJump(id); })} />
       {!wakes.length && <p className="app-empty-note">{L("还没有定时唤醒。", "No wakeups yet.")}</p>}
+      <AutomationRows hubId={hubId} automations={automations} onLeave={() => onOpenChange(false)} />
     </div>
     <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => onOpenChange(false)}>{L("关闭", "Close")}</button><button type="button" className="app-btn app-btn-primary" onClick={() => setAdding(true)}>{L("添加", "Add")}</button></div>
   </Modal>;
@@ -317,7 +379,7 @@ export function WakeDialog({ open, onOpenChange, hubId, agent, project, onAdded,
     <MarkdownField label={L("唤醒内容", "Wakeup prompt")} value={note} onChange={setNote} rows={7} maxLength={8192} disabled={busy} onSubmit={submit} testId="wake-note"
       placeholder={L("到时间它会收到这段话，像你发给它的一条消息。\n\n例如：\n## 看一下邮件\n- 有新的合作邮件就起草回复\n- [ ] 把要我决定的列出来", "It gets this when it wakes, like a message from you.\n\nFor example:\n## Check the inbox\n- Draft replies to new partnership emails\n- [ ] List what needs my decision")} />
     {error && <div className="app-error-text">{error}</div>}
-    <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => wakes.length ? setAdding(false) : onOpenChange(false)} disabled={busy}>{wakes.length ? L("返回", "Back") : L("取消", "Cancel")}</button><button type="button" className="app-btn app-btn-primary" data-testid="wake-submit" disabled={!note.trim() || busy} onClick={() => void add()}>{editing ? L("保存", "Save") : L("添加", "Add")}</button></div>
+    <div className="app-modal-actions"><button type="button" className="app-btn" onClick={() => wakes.length || automations.length ? setAdding(false) : onOpenChange(false)} disabled={busy}>{wakes.length || automations.length ? L("返回", "Back") : L("取消", "Cancel")}</button><button type="button" className="app-btn app-btn-primary" data-testid="wake-submit" disabled={!note.trim() || busy} onClick={() => void add()}>{editing ? L("保存", "Save") : L("添加", "Add")}</button></div>
   </Modal>;
 }
 

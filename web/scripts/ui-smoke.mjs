@@ -7551,6 +7551,56 @@ async function runMatrix(browser, size, scheme) {
     // 目标 (myco goal): a goal set on a chat is a bar at the top (round,
     // next wake-up, how long), with 暂停/继续, 改间隔 and 停止; opened, what
     // done means and every round; ended ones are a grey line; ⋯ sets one.
+    await step("单聊 · 自动化发来的任务", async () => {
+      // A task an automation sent in your name (here one its coordinator set
+      // up) is the automation's card, not a message you wrote; 定时唤醒
+      // lists the automations sending it tasks, and both open it.
+      // (its chat: from a run it sent, on the 自动化 page)
+      const toChat = async () => {
+        await go(page, "自动化", narrow);
+        const au = page.locator("[data-testid=automations] .au-row", { hasText: "每天早上汇总 issue" });
+        await au.waitFor({ timeout: 20_000 });
+        await clickVisible(page, au.locator(".au-row-main"));
+        const run = page.locator("[data-testid=automation-detail] [data-testid=automation-run]").filter({ has: page.getByRole("button", { name: "看对话" }) }).first();
+        await run.waitFor({ timeout: 10_000 });
+        await clickVisible(page, run.getByRole("button", { name: "看对话" }));
+        await page.locator(".conv-detail").first().waitFor({ timeout: 15_000 });
+        if (narrow) await sidebar(page, false);
+      };
+      await toChat();
+      // (the chat it opened: another pane may be open beside it)
+      const conv = page.locator(".conv-detail").filter({ has: page.getByTestId("automation-task") }).first();
+      const card = conv.getByTestId("automation-task").last();
+      await card.waitFor({ timeout: 10_000 });
+      const head = await card.locator(".wfn-where").innerText();
+      for (const w of ["自动化", "每天早上汇总 issue", "工作日 09:00", "由 pm-codex 设置"]) if (!head.includes(w)) throw Error(`automation card should say ${w}: ${head}`);
+      const msg = card.locator("xpath=ancestor::div[contains(@class,'conv-msg')][1]");
+      if (!(await msg.evaluate((el) => el.classList.contains("is-system")))) throw Error("an automation's task should read as the workspace's, not yours");
+      if (await msg.getByTestId("via-automation").count()) throw Error("the card already says Automation: no 自动 chip under it");
+      await card.scrollIntoViewIfNeeded(); await settle(page, 250);
+      await shot(page, size, scheme, "chat-automation-task");
+      // (in its pane's head, above the chat)
+      const entry = page.locator("[data-testid=wake-open]:visible").first();
+      await entry.waitFor({ timeout: 10_000 });
+      if (!/自动化发任务给它|定时唤醒/.test(await entry.getAttribute("aria-label") || "")) throw Error("the header clock should be there for an automation");
+      await entry.click();
+      const mgr = page.locator(".wake-manager"); await mgr.waitFor();
+      const row = mgr.getByTestId("wake-automation").filter({ hasText: "每天早上汇总 issue" });
+      await row.waitFor();
+      if (!(await row.innerText()).includes("由 pm-codex 设置")) throw Error("the row should say who set it up");
+      await settle(page, 250); await shot(page, size, scheme, "chat-wake-automations");
+      await row.click();
+      await mgr.waitFor({ state: "detached" });
+      const detail = page.getByTestId("automation-detail");
+      await detail.waitFor({ timeout: 5_000 });
+      await detail.getByText("每天早上汇总 issue").first().waitFor();
+      await detail.getByTestId("automation-by").getByText("由 pm-codex 设置").waitFor();
+      // Back in the chat, the card's 打开 goes there too.
+      await toChat();
+      await page.locator(".conv-detail").filter({ has: page.getByTestId("automation-task") }).first().getByTestId("automation-task").last().getByTestId("automation-task-open").click();
+      await page.getByTestId("automation-detail").waitFor({ timeout: 5_000 });
+    });
+
     await step("单聊 · 目标", async () => {
       // The mock's goals are timed from their first read; start them again
       // so 还有 11–12 分钟 and 已进行 1 小时 hold however long the steps before took.

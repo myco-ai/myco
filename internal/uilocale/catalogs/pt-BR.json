@@ -4221,5 +4221,10 @@
   "Zoom out (−)": "Diminuir zoom (−)",
   "Fit to window (0)": "Ajustar à janela (0)",
   "Zoom in": "Aumentar zoom",
-  "Zoom in (+)": "Aumentar zoom (+)"
+  "Zoom in (+)": "Aumentar zoom (+)",
+  "{0} automations send it tasks": "{0} automações enviam tarefas a ele",
+  "1 automation sends it tasks": "1 automação envia tarefas a ele",
+  "Automations that send it tasks": "Automações que enviam tarefas a ele",
+  "Open it in Automations, with each run": "Abra em Automações, com cada execução",
+  "Click to see them": "Clique para ver"
 }

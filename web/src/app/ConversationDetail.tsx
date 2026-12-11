@@ -55,7 +55,8 @@ import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
-import { WakeButton, WakeDialog, WakeTaskCard, useWakes } from "@/app/Wakes";
+import { AutomationTaskCard, WakeButton, WakeDialog, WakeTaskCard, useWakes } from "@/app/Wakes";
+import { useAutomations } from "@/app/automationsOf";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
 import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
 import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
@@ -449,6 +450,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const [goalOpen, setGoalOpen] = useState(false);
   const [wakeOpen, setWakeOpen] = useState(false);
   const wakes = useWakes(target.hubId, target.agent);
+  // The workspace's automations: which one sent a task here (its card), and
+  // those sent to this agent (in the 定时唤醒 dialog, beside its wakeups).
+  const automations = useAutomations(target.hubId, wakes.supported);
+  const automationsHere = automations.filter((a) => a.to === target.agent && !a.workflow);
   // What was typed and not sent stays with the conversation (drafts.ts).
   const draftKey = chatDraftKey(target.hubId, target.agent);
   const [draft, setDraft] = useState(() => draftOf(draftKey));
@@ -2643,6 +2648,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       const quoted = answers;
       const asked = quoted ? shown?.find((x) => x.id === quoted) : undefined;
       const askedWake = asked?.automation && asked.type === "task" && !asked.unreadable ? parseWakeTask(asked.body) : null;
+      const askedAuto = asked?.automation && !askedWake && asked.type === "task" && asked.from !== asked.to ? automations.find((a) => a.id === asked.automation) : undefined;
       // (an answer naming a message not loaded here quotes "an earlier one")
       const quote = !!quoted && prevShown.get(m.id) !== quoted && (!!asked || !!m.reply_to);
       const steps = observed && answers ? progressOf.get(answers) : undefined;
@@ -2666,9 +2672,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // (name, why, next, pause) as one chip instead of four lines of text.
       const wakeTask = m.automation && m.type === "task" && !m.unreadable ? parseWakeTask(m.body) : null;
       const text = wakeTask ? wakeTask.note : m.body;
+      // A task an automation sent in your name (the hub ran it, maybe one a
+      // coordinator set up): which automation, not a message you wrote.
+      const autoTask = !wakeTask && m.automation && m.type === "task" && m.from !== m.to && !m.unreadable ? m.automation : "";
       // Sent by a workflow or a goal in your name: the workspace's, shown as such.
       // (a wake's delivery is the workspace's too, whoever it is from)
-      const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub) || !!wakeTask;
+      const bySystem = !!(wfNote || wfStep || goalTurn || autoTask) && isMe(m.from, row?.hub) || !!wakeTask;
       return (
         <Fragment key={m.id}>
         <div className={cn("conv-msg", mine || wakeTask ? "is-me" : "is-agent", bySystem && "is-system", (fromOther || toOther || (alsoSet.size > 0 && showName && isMe(m.from, row?.hub))) && "is-other")} data-msg={m.id} data-turn={turnIds.has(m.id) ? m.id : undefined}>
@@ -2685,7 +2694,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               <button type="button" className="conv-quote" onClick={() => jumpTo(asked.id)} title={L("跳到这条消息", "Go to this message")}>
                 {/* (a wake's task: which wakeup, and its note, not the
                     hub's footer for the agent) */}
-                <span className="conv-quote-name">{askedWake ? [L("定时唤醒", "Wakeup"), askedWake.name].filter(Boolean).join(" · ") : nameOf(asked.from)}</span>
+                <span className="conv-quote-name">{askedWake ? [L("定时唤醒", "Wakeup"), askedWake.name].filter(Boolean).join(" · ") : askedAuto ? [L("自动化", "Automation"), askedAuto.name].filter(Boolean).join(" · ") : nameOf(asked.from)}</span>
                 <span className="conv-quote-text">{asked.unreadable ? L("已加密的消息", "An encrypted message") : (askedWake ? askedWake.note : asked.body).replace(/\s+/g, " ").trim()}</span>
               </button>
             ) : (
@@ -2702,6 +2711,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               ? <span className="conv-unreadable"><Lock />{L("已加密，只有双方的主人能看", "Encrypted: only the owners of both sides can read it")}</span>
               : mine && voiced ? <MessageContent body={voiced.text} />
               : wakeTask ? <WakeTaskCard task={wakeTask} onOpen={() => setWakeOpen(true)}><TranslatableBody id={m.id} body={text} files={filesOf(m)} /></WakeTaskCard>
+              : autoTask && bySystem ? <AutomationTaskCard hubId={target.hubId} id={autoTask} automation={automations.find((a) => a.id === autoTask)}><MessageContent body={text} foldId={m.id} files={filesOf(m)} /></AutomationTaskCard>
               : growsIn(m) ? <Reveal body={text} foldId={m.id} files={filesOf(m)} finish={m.id !== newestId} onDone={() => { revealed.add(m.id); setRevealedTick((n) => n + 1); }} />
               // What an agent wrote can be read in the App's language.
               : !mine && m.type !== "event" ? <TranslatableBody id={m.id} body={text} files={filesOf(m)} />
@@ -2741,7 +2751,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
-            {wakeTask ? null : m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
+            {wakeTask || (autoTask && bySystem) ? null : m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
             {m.workflow && !bySystem && <span className="conv-auto" data-testid="via-workflow" title={L("工作流里的一步，由工作区替你发出", "A step of a workflow, sent for you by the workspace")}>{L("工作流", "Workflow")}</span>}
             {receipt && <span className="conv-receipt" title={receipt.title}>{receipt.text}</span>}
             {/* (a workflow's card says a failure itself, in its own words) */}
@@ -2998,7 +3008,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 <MoreHorizontal />
               </button>
             )}
-            {!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" && <WakeButton wakes={wakes.list} onClick={() => setWakeOpen(true)} />}
+            {!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" && <WakeButton wakes={wakes.list} automations={automationsHere} onClick={() => setWakeOpen(true)} />}
             {!termMode && (
               <button type="button" className={cn("app-btn app-btn-plain conv-head-find", headActions && "sp-pane-btn", searching && "is-on")} onClick={() => setSearching((v) => !v)}
                 title={L(E`在这段对话里找（${mod}F）`, E`Find in this chat (${mod}F)`)} aria-label={L("在这段对话里找", "Find in this chat")}>
@@ -3022,7 +3032,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       </div>
       {pinMenu.element}
       {headMenu.element}
-      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} onJump={(id) => setSeek({ id, tries: 0 })} />
+      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} automations={automationsHere} onJump={(id) => setSeek({ id, tries: 0 })} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} hubId={target.hubId} agent={target.agent} name={agentName}
         project={target.project} onStarted={goals.put} />
       {!termMode && <ChatBgDialog open={bgOpen} onClose={() => setBgOpen(false)} chat={chatKey(target.hubId, target.agent)} name={agentName} />}

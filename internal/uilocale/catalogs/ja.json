@@ -4221,5 +4221,10 @@
   "Zoom out (−)": "縮小（−）",
   "Fit to window (0)": "ウィンドウに合わせる（0）",
   "Zoom in": "拡大",
-  "Zoom in (+)": "拡大（+）"
+  "Zoom in (+)": "拡大（+）",
+  "{0} automations send it tasks": "{0} 件の自動化がタスクを送っています",
+  "1 automation sends it tasks": "1 件の自動化がタスクを送っています",
+  "Automations that send it tasks": "タスクを送る自動化",
+  "Open it in Automations, with each run": "「自動化」で開いて各実行を見る",
+  "Click to see them": "クリックして表示"
 }

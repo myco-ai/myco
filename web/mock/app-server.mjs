@@ -6534,7 +6534,8 @@ function seedAutomations(hub) {
       request: { content_type: "application/json", size: issueBody.length, headers: { "User-Agent": "GitHub-Hookshot/5c3a2e1", "X-Github-Event": "issues" }, body: issueBody } },
   ];
   return [{
-    id: "aut_morning", name: "每天早上汇总 issue", owner: "alice", from: CONSOLE, to: "pm-codex",
+    // (its agent, the website project's coordinator, set it up for alice)
+    id: "aut_morning", name: "每天早上汇总 issue", owner: "alice", from: CONSOLE, to: "pm-codex", created_by: "pm-codex",
     body: "看一下昨天新开的 issue，挑出要紧的，在这里回我一份清单。", schedule: { cron: "0 9 * * 1-5", tz: "Asia/Shanghai" },
     webhook: false, skip_if_busy: true, enabled: true, created_at: iso(7 * 86400), updated_at: iso(86400),
     next_run_at: new Date(Date.now() + 14 * 3600e3).toISOString(),

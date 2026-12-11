@@ -4221,5 +4221,10 @@
   "Zoom out (−)": "Alejar (−)",
   "Fit to window (0)": "Ajustar a la ventana (0)",
   "Zoom in": "Acercar",
-  "Zoom in (+)": "Acercar (+)"
+  "Zoom in (+)": "Acercar (+)",
+  "{0} automations send it tasks": "{0} automatizaciones le envían tareas",
+  "1 automation sends it tasks": "1 automatización le envía tareas",
+  "Automations that send it tasks": "Automatizaciones que le envían tareas",
+  "Open it in Automations, with each run": "Ábrela en Automatizaciones, con cada ejecución",
+  "Click to see them": "Haz clic para verlas"
 }
