@@ -37,9 +37,15 @@ func TestStderrProblemsAreShown(t *testing.T) {
 	}
 	for _, l := range []string{"Reading prompt from stdin...", "", "   ",
 		// Codex's own log: bookkeeping, not the person's business.
-		"2026-11-21T22:55:01.029382Z ERROR codex_core::session: failed to record rollout items: thread 01a1fe87-60f4-7b80-acf5-c595f9810a30 not found"} {
+		"2026-11-21T22:55:01.029382Z ERROR codex_core::session: failed to record rollout items: thread 01a1fe87-60f4-7b80-acf5-c595f9810a30 not found",
+		// The same log in colour, from an MCP server that wants a login.
+		"\x1b[2m2026-12-11T23:13:33.945489Z\x1b[0m \x1b[31mERROR\x1b[0m \x1b[2mrmcp::transport::worker\x1b[0m\x1b[2m:\x1b[0m worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: \"Bearer resource_metadata=\\\"https://mcp.example.com/.well-known/oauth-protected-resource\\\"\" })"} {
 		if _, ok := stderrProblem(l); ok {
 			t.Fatalf("%q should not show", l)
 		}
+	}
+	// A real problem in colour shows without the codes.
+	if got, ok := stderrProblem("\x1b[31mERROR:\x1b[0m unexpected status 401 Unauthorized"); !ok || got != "ERROR: unexpected status 401 Unauthorized" {
+		t.Fatalf("coloured problem: %q %v", got, ok)
 	}
 }

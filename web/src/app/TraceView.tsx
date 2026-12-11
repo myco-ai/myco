@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { recall, remember } from "@/lib/memo";
 import { L, locale, E } from "@/lib/i18n";
 import { Elapsed, Mushroom, useVerb, waitingLine } from "@/app/Working";
-import { pausedRun, isChore, runningTasks, startupPhase } from "@/app/run-state";
+import { pausedRun, isChore, runningTasks, startupPhase, isAgentLog } from "@/app/run-state";
 import { useReportsOnly } from "@/app/quietRuns";
 import { TranslatableBody } from "@/app/translate";
 import { MessageContent, filesBelow, filesFor } from "@/app/Markdown";
@@ -88,6 +88,8 @@ function rowsOf(events: TraceEvent[]): { rows: Row[]; usage?: TraceStep } {
       if (r) r.result = s;
     } else if (s.kind === "usage") {
       usage = s;
+    } else if (s.kind === "error" && isAgentLog(s.text)) {
+      continue;
     } else if (s.kind === "thinking" || s.kind === "text" || s.kind === "error") {
       const streamed = replaceDeltas(s.kind);
       rows.push({ kind: s.kind, key: streamed || `s${e.seq}`, at: e.at, step: s, streamed: !!streamed });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const built = await build({ entryPoints: [new URL("../src/app/run-state.ts", import.meta.url).pathname], bundle: true, write: false, format: "esm" });
-const { pausedRun, currentWorkStatus, runningTasks, startupPhase } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+const { pausedRun, currentWorkStatus, runningTasks, startupPhase, isAgentLog } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
 const now = Date.UTC(2026, 10, 29);
 const iso = (age) => new Date(now - age).toISOString();
 const task = { id: "task", status: "acked", created_at: iso(300_000), updated_at: iso(300_000) };
@@ -75,3 +75,10 @@ for (const step of [
 assert.equal(startupPhase([]), undefined, "another task cannot inherit a phase");
 assert.equal(pausedRun([event("turn_end", 30_000), { ...processing, at: iso(1_000) }], task, [], now), false);
 console.log("Run lifecycle and caption freshness regressions passed");
+
+// Codex's own log, coloured or not, is not an error to show; a real one is.
+assert.equal(isAgentLog("\x1b[2m2026-12-11T23:13:33.945489Z\x1b[0m \x1b[31mERROR\x1b[0m \x1b[2mrmcp::transport::worker\x1b[0m\x1b[2m:\x1b[0m worker quit with fatal: Transport channel closed"), true);
+assert.equal(isAgentLog("[2m2026-12-11T23:13:33.945489Z[0m [31mERROR[0m [2mrmcp::transport::worker[0m[2m:[0m worker quit"), true);
+assert.equal(isAgentLog("2026-11-21T22:55:01.029382Z ERROR codex_core::session: failed to record rollout items"), true);
+assert.equal(isAgentLog("ERROR: unexpected status 401 Unauthorized"), false);
+assert.equal(isAgentLog(undefined), false);
