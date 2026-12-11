@@ -4829,6 +4829,10 @@ async function runMatrix(browser, size, scheme) {
       // pixels: this one was made smaller to fit), dragging it around,
       // Ctrl with the wheel, and 0 back to the window.
       const level = big.locator("[data-testid=lightbox-zoom-level]");
+      // Decoding sets naturalHeight before React commits the onLoad update.
+      // Wait for the displayed measurement, rather than treating its empty
+      // loading label as 0%. Keep the fit/zoom assertions below unchanged.
+      await page.waitForFunction(() => /^\d+%$/.test(document.querySelector("[data-testid=lightbox-zoom-level]")?.textContent || ""), null, { timeout: 5_000 });
       const pct = async () => Number((await level.innerText()).replace("%", ""));
       const scaleOf = () => page.locator(".lightbox-img").evaluate((img) => {
         const m = /scale\(([\d.]+)\)/.exec(img.style.transform || "");
