@@ -4,19 +4,28 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.24.30
+## v0.24.31
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, CLI: ` Owner confirm in the App works without a new command line ` (379930f7)
-- App, CLI: ` Owner confirm: find the machine node by hub, say why, confirm in the App ` (b5598623)
+- App, Hub: ` Keep other senders' tasks out of the composer queue ` (c3a70162)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、命令行：` Owner confirm in the App works without a new command line ` (379930f7)
-- 桌面应用、命令行：` Owner confirm: find the machine node by hub, say why, confirm in the App ` (b5598623)
+- 桌面应用、Hub：` Keep other senders' tasks out of the composer queue ` (c3a70162)
 
-https://github.com/myco-ai/myco/compare/0e8a3aba789207f062dad496f4eb47ec6e610e64...1af4f10514f96560840dd9d914febb1d6f3acb96
+https://github.com/myco-ai/myco/compare/1af4f10514f96560840dd9d914febb1d6f3acb96...30a352d66affd6f1fc1c218619c3695652855f8c
+
+## v0.24.30
+
+
+- App: when owner confirmation is needed on the computer running the App, the Confirm button can use the local console if that computer is identified and no SSH or WSL route is configured. This path does not require a newer installed myco CLI.
+- CLI: owner confirmation can find a machine-node profile for its workspace when the saved name prefix has changed. If no queried workspace names the requested owner, the error includes available workspace replies and request errors.
+
+**中文**
+
+- 桌面应用：运行 App 的这台电脑需要确认主人时，若能识别该电脑且未配置 SSH 或 WSL 连接，“确认”按钮可由本地控制台处理。这一路径不依赖已安装的新版 myco 命令行。
+- 命令行：保存的名称前缀变化后，确认电脑主人时仍可按工作区查找机器节点配置。若查询到的工作区均未指认指定主人，错误信息会附上可获取的工作区回复和请求错误。
 
 ## v0.24.29
 
