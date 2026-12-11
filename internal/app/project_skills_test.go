@@ -2,6 +2,9 @@ package app_test
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"github.com/myco-ai/myco/internal/app"
 	"github.com/myco-ai/myco/internal/domain"
 	"github.com/myco-ai/myco/internal/infra/security"
@@ -18,7 +21,7 @@ func TestProjectSkillTextPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, path, body string }{
-		{"escape", "../escape.md", "text"}, {"windows", "C:/escape.txt", "text"}, {"script", "scripts/run.md", "text"}, {"binary", "asset.md", "\x00"}, {"device", "references/CON.txt", "text"}, {"extension", "run.sh", "echo hello"}, {"credential", "ref.md", "api_key = \"sk-" + strings.Repeat("A", 30) + "\""}, {"dynamic", "ref.md", "!`echo hidden`"}, {"case collision", "skill.md", "text"},
+		{"escape", "../escape.md", "text"}, {"windows", "C:/escape.txt", "text"}, {"script", "scripts/run.md", "text"}, {"binary", "asset.md", "\x00"}, {"device", "references/CON.txt", "text"}, {"extension", "run.sh", "echo hello"}, {"credential", "ref.md", "api_key = \"sk-" + strings.Repeat("A", 30) + "\""}, {"dynamic", "ref.md", "!`echo hidden`"}, {"case collision", "skill.md", "text"}, {"environment credential", "ref.txt", "ANTHROPIC_API_KEY=example-sensitive-value"}, {"hub credential", "ref.txt", "MYCO_ADMIN_TOKEN=example-sensitive-value"}, {"shebang", "run.txt", "#!/bin/sh\necho hidden"}, {"file directory collision", "SKILL.md/ref.txt", "text"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := textSkill()
@@ -162,5 +165,132 @@ func TestProjectSkillImmutableApprovalAndPersistence(t *testing.T) {
 	}
 	if err = repo.Save(ctx, sk.Project, st, old); err == nil {
 		t.Fatal("stale store overwrote another writer")
+	}
+}
+
+func TestProjectSkillDistributionRequiresCurrentMembershipOwnerAndDigest(t *testing.T) {
+	ctx := context.Background()
+	db, e := sqlite.Open(":memory:")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	members := sqlite.NewMemberRepo(db)
+	owner := &domain.Member{ID: "owner", Name: "owner", Role: domain.RoleMember}
+	if e = members.Create(ctx, owner); e != nil {
+		t.Fatal(e)
+	}
+	agents := sqlite.NewAgentRepo(db)
+	a := &domain.Agent{ID: "a", Name: "agent", Owner: owner.ID, MachineID: "machine", TokenHash: "x", Binding: domain.Binding{Harness: "codex"}}
+	if e = agents.Create(ctx, a); e != nil {
+		t.Fatal(e)
+	}
+	projects := app.NewProjectService(sqlite.NewProjectRepo(db), agents, security.IDs{}, app.SystemClock{})
+	by := app.Actor{Member: owner}
+	v, e := projects.Create(ctx, by, owner.ID, "project", "Project", "", "members")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = projects.PutMember(ctx, by, "project", "agent", app.MemberEdit{}, "owner"); e != nil {
+		t.Fatal(e)
+	}
+	machines := sqlite.NewMachineRepo(db)
+	m := &domain.Machine{ID: "machine", Name: "Mac", FingerprintHash: "fp", Owner: owner.ID, ConfirmedOwner: owner.ID}
+	if e = machines.Create(ctx, m); e != nil {
+		t.Fatal(e)
+	}
+	svc := app.NewProjectSkillService(sqlite.NewProjectSkillRepo(db), projects, members, security.IDs{}, app.SystemClock{})
+	svc.SetMachines(machines)
+	sk, e := svc.Propose(ctx, by, "project", textSkill(), false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, action := range []string{"submit", "publish"} {
+		if _, e = svc.Transition(ctx, by, "project", sk.ID, sk.SHA256, action, false); e != nil {
+			t.Fatal(e)
+		}
+	}
+	got, _, e := svc.Manifest(ctx, a, "project")
+	if e != nil || len(got) != 0 {
+		t.Fatalf("unapproved: %v %v", got, e)
+	}
+	if _, _, e = svc.PrepareConsent(ctx, app.Actor{Member: owner, Via: a}, "project", sk.SHA256, m.ID); e == nil {
+		t.Fatal("delegated agent approved")
+	}
+	pid, gen, e := svc.PrepareConsent(ctx, by, "project", sk.SHA256, m.ID)
+	if e != nil || pid != v.Project.ID {
+		t.Fatal(e)
+	}
+	pub, private, e := ed25519.GenerateKey(rand.Reader)
+	if e != nil {
+		t.Fatal(e)
+	}
+	grant := domain.ProjectSkillGrant{Machine: m.ID, Owner: owner.ID, SHA256: sk.SHA256, Nonce: "consent-one", PublicKey: base64.RawStdEncoding.EncodeToString(pub)}
+	if e = svc.Consent(ctx, by, "project", grant, gen, true); e != nil {
+		t.Fatal(e)
+	}
+	got, grants, e := svc.Manifest(ctx, a, "project")
+	if e != nil || len(got) != 1 || len(got[0].Content.Files) != 2 {
+		t.Fatalf("approved: %v %v", got, e)
+	}
+	crossOwner := *a
+	crossOwner.Owner = "another-project-member"
+	if all, _, err := svc.Manifest(ctx, &crossOwner, "project"); err != nil || len(all) != 1 {
+		t.Fatal("computer approval was incorrectly restricted to the agent owner's identity")
+	}
+	receipt := domain.ProjectSkillReceipt{SHA256: sk.SHA256, Nonce: grants[0].Nonce, Task: "task", CLIVersion: "fixture"}
+	receipt.Signature = base64.RawStdEncoding.EncodeToString(ed25519.Sign(private, domain.ProjectSkillProofPayload(sk.Project, owner.ID, sk.SHA256, grant.Nonce, receipt.Task, string(a.Name), "receipt:"+receipt.CLIVersion)))
+
+	_, epoch, e := svc.PrepareConsent(ctx, by, "project", sk.SHA256, m.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = svc.Receipt(ctx, a, "project", receipt); e != nil {
+		t.Fatal(e)
+	}
+	// Receipt telemetry during a remote confirmation does not invalidate policy.
+	if e = svc.Consent(ctx, by, "project", grant, epoch, true); e != nil {
+		t.Fatalf("receipt blocked computer approval: %v", e)
+	}
+
+	if e = svc.Consent(ctx, by, "project", grant, gen, true); e == nil {
+		t.Fatal("late approval overwrote newer state")
+	}
+
+	// Even byte-identical revisions cross a publication boundary: they need a
+	// fresh computer nonce, so a re-publication cannot reuse an old receipt.
+	copy, e := svc.Propose(ctx, by, "project", textSkill(), false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, action := range []string{"submit", "publish"} {
+		if _, e = svc.Transition(ctx, by, "project", copy.ID, copy.SHA256, action, false); e != nil {
+			t.Fatal(e)
+		}
+	}
+	got, _, e = svc.Manifest(ctx, a, "project")
+	if e != nil || len(got) != 0 {
+		t.Fatal("identical re-publication inherited a computer approval")
+	}
+	_, gen, e = svc.PrepareConsent(ctx, by, "project", sk.SHA256, m.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = svc.Consent(ctx, by, "project", grant, gen, false); e != nil {
+		t.Fatal(e)
+	}
+	if e = svc.Receipt(ctx, a, "project", receipt); e == nil {
+		t.Fatal("revoked receipt accepted")
+	}
+	got, _, e = svc.Manifest(ctx, a, "project")
+	if e != nil || len(got) != 0 {
+		t.Fatal("revoked skill delivered")
+	}
+	m.Owner = "other"
+	if e = machines.Save(ctx, m); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = svc.PrepareConsent(ctx, by, "project", sk.SHA256, m.ID); e == nil {
+		t.Fatal("transferred computer inherited approval")
 	}
 }

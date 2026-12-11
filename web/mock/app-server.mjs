@@ -3,6 +3,7 @@
 // Serves the `app/...` contract with two hubs: one healthy, one unreachable.
 // Writes mutate in-memory state and are lost on restart.
 import http from "node:http";
+import {createHash} from "node:crypto";
 import { officialAppsURL } from "../apps-paths.mjs";
 import zlib from "node:zlib";
 import { usageFixture } from "./usage.mjs";
@@ -2277,7 +2278,7 @@ function overviewFor(h) {
     }),
     // Real machines only; cloud sessions are not machines.
     machines: (h.machines || []).map((m) => ({
-      ...m,
+      ...m, project_skills: m.id === "m_studio",
       ...(m.id === "m_studio" ? { can_stop_process: true, machine_health: {
         at: new Date().toISOString(), runner_instance: "demo-runner", incident: "demo-incident", complete: true, alert: true,
         cores: 8, load_metric: "load1_per_core", load_ratio: 0.86, memory_total: 16 * 1024 ** 3, memory_available: 2 * 1024 ** 3,
@@ -2375,6 +2376,7 @@ function projectStorageView(hub,p) {
 function projectView(hub, p, bodies) {
   return {
     ...p, ...projectStorageView(hub,p),
+    ...(hub.id === "hub_lab" ? {} : {skills_protocol:1}),
     // The computers its coordinators may start agents on (hubs from v0.21.2;
     // the lab hub is older and has none).
     ...(hub.id === "hub_lab" ? {} : { machines: p.machines || [] }),
@@ -2383,7 +2385,7 @@ function projectView(hub, p, bodies) {
     // Member groups (hubs from v0.21.34; always present there, absent on
     // the older lab hub).
     ...(hub.id === "hub_lab" ? {} : { groups: p.groups || [] }),
-    members: p.members.map((m) => ({ ...m, agent: hub.agents.find((a) => a.name === m.name && a.visibility !== "private") })),
+    members: p.members.map((m) => ({ ...m, agent: (()=>{const a=hub.agents.find(a=>a.name===m.name&&a.visibility!=="private");return a?{...a,runtime:{...a.runtime,features:[...(a.runtime?.features||[]),"project_skills_v1"]}}:undefined})() })),
     docs: p.docs.map((d) => ({ name: d.name, size: d.size ?? d.body.length, content_type: d.content_type, binary: !!d.binary, updated_by: d.updated_by, updated_at: d.updated_at, ...(bodies && !d.binary ? { body: d.body } : {}) })),
     can_edit: true, can_manage: p.owner_id === "mem_" + meName || meName === "alice",
   };
@@ -4988,6 +4990,24 @@ const server = http.createServer(async (req, res) => {
       }
       const p = list.find((x) => x.name === parts[4]);
       if (!p) return fail(res, 404, "not_found", `no project ${parts[4]}`);
+      if (["skills","skill-maintainers","skill-computers"].includes(parts[5])) {
+        const data = p.skillData ||= {protocol:1, skills:[],grants:[],receipts:[],maintainers:[],policy_events:[],can_publish:true,can_maintain:true};
+        if(parts[5]==="skills") {
+          if(method==="GET" && !parts[6])return send(res,200,{...data,skills:data.skills.map(s=>({...s,content:{...s.content,files:undefined}}))});
+          if(method==="GET") {const sk=data.skills.find(s=>s.id===parts[6]);return sk?send(res,200,sk):fail(res,404,"not_found","skill not found")}
+          const b=await readBody(req);
+          if(!parts[6]) {
+            const content={name:b.name,summary:b.summary,source:b.source,files:b.files};
+            const version=1+Math.max(0,...data.skills.filter(s=>s.content.name===content.name).map(s=>s.version));
+            const sk={id:`psk_${Date.now()}`,project:p.name,version,content,sha256:createHash("sha256").update(JSON.stringify(content)).digest("hex"),state:"draft",created_by:"member:mem_alice",events:[{action:"draft",actor:"member:mem_alice",at:iso()}]};data.skills.push(sk);return send(res,201,sk);
+          }
+          const sk=data.skills.find(s=>s.id===parts[6]);if(!sk||b.sha256!==sk.sha256)return fail(res,409,"conflict","digest changed");
+          if(b.action==="publish")for(const old of data.skills)if(old.content.name===sk.content.name&&old.state==="published")old.state="disabled";
+          sk.state={submit:"pending",publish:"published",disable:"disabled",delete:"deleted"}[b.action]||sk.state;sk.events.push({action:b.action,actor:"member:mem_alice",at:iso()});return send(res,200,sk);
+        }
+        if(parts[5]==="skill-maintainers"){const b=await readBody(req);data.maintainers=b.members;return send(res,200,{ok:true})}
+        const b=await readBody(req);data.grants=data.grants.filter(g=>g.machine!==parts[6]||g.sha256!==b.sha256);if(b.allow)data.grants.push({machine:parts[6],owner:"mem_alice",sha256:b.sha256,nonce:"mock-consent",at:iso()});return send(res,200,{allowed:b.allow});
+      }
       if(parts[5]==="storage") {
         if(hub.id==="hub_lab")return fail(res,404,"not_found","no storage endpoint");
         if(method==="PUT") {

@@ -10,7 +10,7 @@
     "test:ui": "node scripts/ui-smoke.mjs",
     "dev:app": "node mock/app-server.mjs & vite",
     "test:usage": "node scripts/usage.test.mjs",
-    "test:run-state": "node scripts/run-state.test.mjs && node scripts/composer-queue.test.mjs && node scripts/agent-work.test.mjs",
+    "test:run-state": "node scripts/run-state.test.mjs && node scripts/composer-queue.test.mjs && node scripts/agent-work.test.mjs && node scripts/project-skills.test.mjs",
     "test:quota": "node scripts/quota.test.mjs",
     "test:goal-text": "node scripts/goal-text.test.mjs",
     "test:read-later": "node scripts/read-later.test.mjs",

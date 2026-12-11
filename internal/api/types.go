@@ -465,6 +465,7 @@ type ModelProviderRequest struct {
 
 // Machine is a computer, server or cloud environment agents run on.
 type Machine struct {
+	ProjectSkills  bool           `json:"project_skills,omitempty"`
 	Health         *MachineHealth `json:"machine_health,omitempty"`
 	CanStopProcess bool           `json:"can_stop_process,omitempty"`
 	Updating       bool           `json:"updating,omitempty"`
@@ -1076,9 +1077,10 @@ type Overview struct {
 // session in a directory on its machine and join it to the network. It is
 // sent as the body of a task; see `myco agent spawn`.
 type SpawnRequest struct {
-	MCPDefinition *MCPDefinition     `json:"mcp_definition,omitempty"`
-	MCP           *MCPMachineRequest `json:"mcp,omitempty"`
-	ProcessRef    string             `json:"process_ref,omitempty"`
+	SkillConsent  *ProjectSkillComputerConsent `json:"skill_consent,omitempty"`
+	MCPDefinition *MCPDefinition               `json:"mcp_definition,omitempty"`
+	MCP           *MCPMachineRequest           `json:"mcp,omitempty"`
+	ProcessRef    string                       `json:"process_ref,omitempty"`
 	// Target names the agent CLI an AIInstallCLI request installs.
 	Target string `json:"target,omitempty"`
 	// CLI is the agent CLI to start: claude, codex, or a preset (pi, kiro, ...).
@@ -1195,13 +1197,14 @@ type MachineUpgrade struct {
 
 // SpawnResult is a machine node's answer to a SpawnRequest.
 type SpawnResult struct {
-	MCP            *MCPMachineResult `json:"mcp,omitempty"`
-	StoppedProcess *MachineProcess   `json:"stopped_process,omitempty"`
-	Agent          string            `json:"agent,omitempty"`
-	SessionID      string            `json:"session_id,omitempty"`
-	CLI            string            `json:"cli,omitempty"`
-	Workdir        string            `json:"workdir,omitempty"`
-	Access         string            `json:"access,omitempty"`
+	SkillConsent   *ProjectSkillComputerConsent `json:"skill_consent,omitempty"`
+	MCP            *MCPMachineResult            `json:"mcp,omitempty"`
+	StoppedProcess *MachineProcess              `json:"stopped_process,omitempty"`
+	Agent          string                       `json:"agent,omitempty"`
+	SessionID      string                       `json:"session_id,omitempty"`
+	CLI            string                       `json:"cli,omitempty"`
+	Workdir        string                       `json:"workdir,omitempty"`
+	Access         string                       `json:"access,omitempty"`
 	// Reply is empty when a new runner defers session creation to the first
 	// task. Older runners and take-over requests may return a first reply.
 	Reply string `json:"reply,omitempty"`
@@ -1820,6 +1823,7 @@ type ProjectStorageRequest struct {
 
 // Project is a piece of work several agents and people do together.
 type Project struct {
+	SkillsProtocol int `json:"skills_protocol,omitempty"`
 	ProjectStorage
 	CoordinatorAutomations bool            `json:"coordinator_automations"`
 	CoordinatorInvites     bool            `json:"coordinator_invites"`

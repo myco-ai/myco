@@ -109,7 +109,7 @@ func (s *Server) agentDTO(r *http.Request, a *domain.Agent) api.Agent {
 }
 
 func (s *Server) machineDTO(v *app.MachineView) api.Machine {
-	out := api.Machine{ID: v.ID, Name: v.Name, Hostname: v.Hostname, OS: v.OS, Arch: v.Arch, MycoVersion: v.MycoVersion,
+	out := api.Machine{ProjectSkills: v.ProjectSkills, ID: v.ID, Name: v.Name, Hostname: v.Hostname, OS: v.OS, Arch: v.Arch, MycoVersion: v.MycoVersion,
 		Updating: v.Updating, Online: v.Online, LastSeenAt: timePtr(v.LastSeenAt), CanSpawn: v.SpawnNode != "", Node: string(v.SpawnNode), Legacy: v.Legacy, Agents: []string{},
 		OwnerID: v.Owner, Owner: s.ownerName(v.Owner), OwnerUnconfirmed: v.OwnerUnconfirmed(), Health: v.Health, CanStopProcess: v.CanStopProcess}
 	for _, a := range v.Agents {

@@ -116,3 +116,12 @@ Tell your superagent, or any agent, what is wrong: they can help you look into i
 ## A session’s folder is not allowed when importing
 
 Choose **Allow and add** on that row and confirm its exact working folder. The App allows it on the computer and adds a copy of the session, even without SSH/WSL. Only the computer’s owner can expand its allowed folders; older workspace or computer versions offer an upgrade in the App.
+
+### Why hasn't a project conversation received a skill?
+
+Open the project's **Skills** tab and check its delivery row. The version must be
+published by a person, then allowed by that computer's confirmed owner. It is
+provided on the next project task, not immediately in an already running task.
+A new version needs a fresh computer approval. Upgrade an older computer if the
+row asks for it; updating only the App is not enough. Cloud sessions that receive
+messages without a local runner do not support this delivery yet.

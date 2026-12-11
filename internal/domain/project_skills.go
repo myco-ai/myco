@@ -2,7 +2,9 @@ package domain
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"path"
@@ -40,10 +42,13 @@ type ProjectSkill struct {
 // SkillRepository uses optimistic revisions so independent Hub writers cannot
 // overwrite another approval, revision, or audit entry.
 type ProjectSkillStore struct {
-	PolicyEvents []ProjectSkillEvent `json:"policy_events"`
-	Generation   int64               `json:"-"`
-	Skills       []ProjectSkill      `json:"skills"`
-	Maintainers  []string            `json:"maintainers"`
+	PolicyGeneration int64                 `json:"policy_generation"`
+	Grants           []ProjectSkillGrant   `json:"grants"`
+	Receipts         []ProjectSkillReceipt `json:"receipts"`
+	PolicyEvents     []ProjectSkillEvent   `json:"policy_events"`
+	Generation       int64                 `json:"-"`
+	Skills           []ProjectSkill        `json:"skills"`
+	Maintainers      []string              `json:"maintainers"`
 }
 type ProjectSkillRepository interface {
 	Get(context.Context, string) (*ProjectSkillStore, error)
@@ -54,7 +59,7 @@ var projectSkillPath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,179}$`)
 var projectSkillName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
 var skillURLCredentials = regexp.MustCompile(`(?i)(https?|ssh)://[^/\s]+@`)
 var skillDeviceName = regexp.MustCompile(`^(COM|LPT)[0-9]$`)
-var skillCredential = regexp.MustCompile(`(?im)(-----BEGIN[^\r\n]*PRIVATE KEY-----|\bBearer[ \t]+[A-Za-z0-9._~-]{12,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bmyco_[A-Za-z0-9_-]{20,}|\b(?:sk-(?:proj-|ant-)?|gh[pousr]_)[A-Za-z0-9_-]{16,}|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)["']?\s*[:=]\s*["']?[^\s"'<>$]+)`)
+var skillCredential = regexp.MustCompile(`(?im)(-----BEGIN[^\r\n]*PRIVATE KEY-----|\bBearer[ \t]+[A-Za-z0-9._~-]{12,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bmyco_[A-Za-z0-9_-]{20,}|\b(?:sk-(?:proj-|ant-)?|gh[pousr]_)[A-Za-z0-9_-]{16,}|\b(?:[A-Za-z0-9_-]*(?:api[_-]?key|private[_-]?key|token|password|secret)[A-Za-z0-9_-]*)["']?\s*[:=]\s*["']?[^\s"'<>$]+)`)
 
 // Validate rejects active formats and unsafe names before persistence AND before
 // local materialization. Secret detection is a guardrail, not a security proof.
@@ -92,6 +97,11 @@ func (c ProjectSkillContent) Validate() error {
 		if seen[lower] || !(strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".txt")) || strings.HasPrefix(lower, "scripts/") {
 			return bad()
 		}
+		for other := range seen {
+			if strings.HasPrefix(lower, other+"/") || strings.HasPrefix(other, lower+"/") {
+				return bad()
+			}
+		}
 		seen[lower] = true
 		if !utf8.ValidString(body) || len(body) > 64<<10 || skillURLCredentials.MatchString(body) || skillCredential.MatchString(body) {
 			return bad()
@@ -102,7 +112,7 @@ func (c ProjectSkillContent) Validate() error {
 			}
 		}
 		// Claude dynamic context injection is executable even inside SKILL.md.
-		if strings.Contains(body, "!`") {
+		if strings.Contains(body, "!`") || strings.HasPrefix(strings.TrimSpace(body), "#!") {
 			return bad()
 		}
 		total += len(body) + len(name)
@@ -119,4 +129,57 @@ func (c ProjectSkillContent) Digest() string {
 	b, _ := json.Marshal(c)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// ProjectSkillGrant binds a reviewed digest to a confirmed computer owner and a
+// nonce also persisted on that computer. Neither half alone distributes a skill.
+type ProjectSkillGrant struct {
+	PublicKey string    `json:"public_key,omitempty"`
+	Machine   string    `json:"machine"`
+	Owner     string    `json:"owner"`
+	SHA256    string    `json:"sha256"`
+	Nonce     string    `json:"nonce"`
+	At        time.Time `json:"at"`
+}
+type ProjectSkillReceipt struct {
+	Signature  string    `json:"signature,omitempty"`
+	Agent      string    `json:"agent"`
+	Machine    string    `json:"machine"`
+	SHA256     string    `json:"sha256"`
+	Nonce      string    `json:"nonce"`
+	Task       string    `json:"task"`
+	CLIVersion string    `json:"cli_version"`
+	At         time.Time `json:"at"`
+}
+
+type ProjectSkillComputerConsent struct {
+	PublicKey string `json:"public_key,omitempty"`
+	Project   string `json:"project"`
+	Owner     string `json:"owner"`
+	SHA256    string `json:"sha256"`
+	Nonce     string `json:"nonce"`
+	Allow     bool   `json:"allow"`
+}
+
+// ProjectSkillProofPayload is deliberately shared with the private local signer.
+// An approval key is scoped to this exact project, owner, digest and generation;
+// request signatures additionally bind the task, recipient and purpose.
+func ProjectSkillProofPayload(project, owner, digest, nonce, task, agent, purpose string) []byte {
+	b, _ := json.Marshal([]string{"myco-project-skill-v1", project, owner, digest, nonce, task, agent, purpose})
+	return b
+}
+func ValidProjectSkillPublicKey(key string) bool {
+	b, e := base64.RawStdEncoding.DecodeString(key)
+	return e == nil && len(b) == ed25519.PublicKeySize
+}
+func VerifyProjectSkillProof(g ProjectSkillGrant, project, task, agent, purpose, signature string) bool {
+	pub, e := base64.RawStdEncoding.DecodeString(g.PublicKey)
+	if e != nil || len(pub) != ed25519.PublicKeySize {
+		return false
+	}
+	sig, e := base64.RawStdEncoding.DecodeString(signature)
+	if e != nil || len(sig) != ed25519.SignatureSize {
+		return false
+	}
+	return ed25519.Verify(ed25519.PublicKey(pub), ProjectSkillProofPayload(project, g.Owner, g.SHA256, g.Nonce, task, agent, purpose), sig)
 }

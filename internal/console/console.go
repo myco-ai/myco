@@ -872,6 +872,7 @@ func (b *Backend) Handler() http.Handler {
 		revealExport(path)
 		writeJSON(w, http.StatusOK, map[string]string{"path": path})
 	})
+	b.registerProjectSkills(m)
 	b.registerManagedMCP(m)
 	m.HandleFunc("GET /app/hubs/{id}/projects/{name}/storage", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		out, err := c.ProjectStorage(r.Context(), r.PathValue("name"))

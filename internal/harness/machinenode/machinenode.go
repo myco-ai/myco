@@ -74,8 +74,9 @@ type Plan struct {
 
 // Deps are the effects a spawn needs, injected by the CLI layer.
 type Deps struct {
-	MCP         func(context.Context, api.MCPDefinition, api.MCPMachineRequest) (*api.MCPMachineResult, error)
-	ManagedFork func(context.Context, harness.Request, string, bool) (api.SpawnResult, error)
+	SkillConsent func(context.Context, *api.ProjectSkillComputerConsent) error
+	MCP          func(context.Context, api.MCPDefinition, api.MCPMachineRequest) (*api.MCPMachineResult, error)
+	ManagedFork  func(context.Context, harness.Request, string, bool) (api.SpawnResult, error)
 	// SealedProvider opens a provider sealed for this node with a spawn
 	// request from sender (i115): the variables for the new agent's env file
 	// and the settings its first turn runs with. It refuses one not sealed by
@@ -183,6 +184,18 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 		return denied("the task body must be a spawn request (JSON), as sent by `myco agent spawn`: %v", err)
 	}
 
+	if sr.CLI == api.ProjectSkillConsentCLI {
+		if req.From != AdminSender || sr.SkillConsent == nil || n.Deps.SkillConsent == nil {
+			return denied("upgrade this computer to approve project skills as its owner")
+		}
+		if err := n.ownerCheck(ctx); err != nil {
+			return denied("computer owner confirmation required")
+		}
+		if err := n.Deps.SkillConsent(ctx, sr.SkillConsent); err != nil {
+			return denied("project skill computer approval failed")
+		}
+		return api.SpawnResult{CLI: api.ProjectSkillConsentCLI, SkillConsent: sr.SkillConsent}
+	}
 	if sr.CLI == api.MCPCLI {
 		if req.From != AdminSender || sr.MCP == nil || sr.MCPDefinition == nil || n.Deps.MCP == nil {
 			return denied("only the computer owner can manage MCP credentials")

@@ -507,18 +507,18 @@ func runnerBasicFeatures(h harness.Harness) []string {
 	// run and is reported within seconds, with no restart (apps wait for it
 	// after "Allow"; without it they say to restart myco on that computer).
 	if h.Name() == "claude" {
-		return []string{"mcp_tools", "remote_provider", "usage", "command_watch", "models_refresh", "hub_provider", "live_max_access"}
+		return []string{"project_skills_v1", "mcp_tools", "remote_provider", "usage", "command_watch", "models_refresh", "hub_provider", "live_max_access"}
 	}
 	if h.Name() == "codex" {
-		return []string{"remote_provider", "usage", "command_watch", "models_refresh", "hub_provider", "live_max_access"}
+		return []string{"project_skills_v1", "remote_provider", "usage", "command_watch", "models_refresh", "hub_provider", "live_max_access"}
 	}
 	if h.Name() != "exec" && h.Name() != "machine" {
-		return []string{"usage", "command_watch", "live_max_access"}
+		return []string{"project_skills_v1", "usage", "command_watch", "live_max_access"}
 	}
 	if h.Name() == "machine" {
 		// It opens a new agent's provider sealed for it (i115), or fetches
 		// one the hub keeps (i119).
-		features := []string{"usage", "sealed_spawn", "hub_provider"}
+		features := []string{"project_skills_consent_v1", "usage", "sealed_spawn", "hub_provider"}
 		if managed, ok := h.(interface{ CanManageForks() bool }); ok && managed.CanManageForks() {
 			features = append(features, "fork_retire_v1")
 		}

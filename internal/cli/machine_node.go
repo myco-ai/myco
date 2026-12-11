@@ -23,6 +23,7 @@ import (
 	"github.com/myco-ai/myco/internal/harness/machinenode"
 	"github.com/myco-ai/myco/internal/mcp"
 	"github.com/myco-ai/myco/internal/osutil"
+	"github.com/myco-ai/myco/internal/projectskills"
 	"github.com/myco-ai/myco/internal/provider"
 	"github.com/myco-ai/myco/internal/runner"
 )
@@ -430,6 +431,22 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 					return l.AIInstallStatus(cli), nil
 				}
 				return l.InstallAI(cli)
+			},
+			SkillConsent: func(ctx context.Context, consent *api.ProjectSkillComputerConsent) error {
+				if consent.Owner == "" || consent.Owner != e.acceptedOwnerID(m.Hub) {
+					return errors.New("computer owner changed")
+				}
+				if err := projectskills.Approve(config.Dir(e.defaultPath), m.Hub, *consent); err != nil {
+					return err
+				}
+				if consent.Allow {
+					saved, err := projectskills.LoadConsent(config.Dir(e.defaultPath), m.Hub, consent.Project, consent.SHA256)
+					if err != nil {
+						return err
+					}
+					*consent = saved
+				}
+				return nil
 			},
 			SetDirs: func(add []string) (api.MachineDirsChange, error) {
 				ch, err := config.SetSpawnDirs(e.defaultPath, home, add, nil)

@@ -16,6 +16,7 @@ type ProjectSkillService struct {
 	ids      IDGenerator
 	clock    Clock
 	members  domain.MemberRepository
+	machines domain.MachineRepository
 	mu       sync.Mutex
 }
 
@@ -160,6 +161,7 @@ func (s *ProjectSkillService) Transition(ctx context.Context, by Actor, project,
 			old := &st.Skills[i]
 			if old.Content.Name == sk.Content.Name && old.State == "published" {
 				old.State = "disabled"
+				st.Grants = slices.DeleteFunc(st.Grants, func(g domain.ProjectSkillGrant) bool { return g.SHA256 == old.SHA256 })
 				old.Events = append(old.Events, domain.ProjectSkillEvent{Action: "superseded", Actor: skillActor(by), At: s.clock.Now()})
 			}
 		}
@@ -172,6 +174,7 @@ func (s *ProjectSkillService) Transition(ctx context.Context, by Actor, project,
 			return nil, domain.Errf(domain.CodeInvalidState, "skill already deleted")
 		}
 		sk.State = "disabled"
+		st.Grants = slices.DeleteFunc(st.Grants, func(g domain.ProjectSkillGrant) bool { return g.SHA256 == sk.SHA256 })
 		if action == "delete" {
 			sk.State = "deleted"
 		}
@@ -179,6 +182,7 @@ func (s *ProjectSkillService) Transition(ctx context.Context, by Actor, project,
 		return nil, domain.Errf(domain.CodeInvalidArgument, "unknown skill transition")
 	}
 	sk.Events = append(sk.Events, domain.ProjectSkillEvent{Action: action, Actor: skillActor(by), At: s.clock.Now()})
+	st.PolicyGeneration++
 	if !dry {
 		if err = s.repo.Save(ctx, v.Project.ID, st, st.Generation); err != nil {
 			return nil, err
@@ -208,10 +212,21 @@ func (s *ProjectSkillService) SetMaintainers(ctx context.Context, by Actor, proj
 			return domain.Errf(domain.CodeInvalidArgument, "maintainer must be an active human member")
 		}
 	}
+	st.PolicyGeneration++
 	st.Maintainers = slices.Clone(ids)
 	st.PolicyEvents = append(st.PolicyEvents, domain.ProjectSkillEvent{Action: "maintainers", Actor: skillActor(by), At: s.clock.Now()})
 	if dry {
 		return nil
 	}
 	return s.repo.Save(ctx, v.Project.ID, st, st.Generation)
+}
+
+// Rights is deliberately independent of generic project editor/coordinator roles.
+func (s *ProjectSkillService) Rights(ctx context.Context, by Actor, project string) (publish, maintain bool) {
+	v, st, err := s.read(ctx, by, project)
+	if err != nil || v.Project.Archived {
+		return false, false
+	}
+	publish = s.human(ctx, by, v, st)
+	return publish, publish && by.Member.ID == v.Project.Owner
 }

@@ -1060,6 +1060,12 @@ export const appApi = {
   setRunSettings: (hubId: string, name: string, input: { model?: string; effort?: string; access?: RuntimeAccess | ""; mcp_tools?: boolean; provider?: string; models_refresh?: string }) =>
     request<Agent>("PUT", `app/hubs/${enc(hubId)}/agents/${enc(name)}/run-settings`, input),
   // Projects
+  projectSkills: (hub: string, name: string) => request<import("@/api").ProjectSkillList>("GET",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills`),
+  projectSkill: (hub: string, name: string, id: string) => request<import("@/api").ProjectSkill>("GET",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills/${enc(id)}`),
+  proposeProjectSkill: (hub: string, name: string, content: import("@/api").ProjectSkillContent) => request<import("@/api").ProjectSkill>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills`,content),
+  actProjectSkill: (hub: string, name: string, id: string, sha256: string, action: string) => request<import("@/api").ProjectSkill>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills/${enc(id)}/actions`,{sha256,action}),
+  setProjectSkillMaintainers: (hub: string, name: string, members: string[]) => request<{ok:boolean}>("PUT",`app/hubs/${enc(hub)}/projects/${enc(name)}/skill-maintainers`,{members}),
+  consentProjectSkill: (hub: string, name: string, machine: string, sha256: string, allow: boolean) => request<{allowed:boolean}>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skill-computers/${enc(machine)}`,{sha256,allow},undefined,55000),
   projects: (hubId: string, signal?: AbortSignal) => request<{ projects: Project[] }>("GET", `app/hubs/${enc(hubId)}/projects`, undefined, signal),
   project: (hubId: string, name: string, bodies = false) =>
     request<Project>("GET", `app/hubs/${enc(hubId)}/projects/${enc(name)}${bodies ? "?docs=body" : ""}`),

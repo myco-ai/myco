@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -462,6 +463,7 @@ func quotaCLI(cli, binding string) string {
 // Machines whose agents' runners have not reported yet (older myco) are
 // grouped by the agents' environment (host name) and marked Legacy.
 type MachineView struct {
+	ProjectSkills  bool
 	Health         *domain.MachineHealth
 	CanStopProcess bool
 	domain.Machine
@@ -555,6 +557,7 @@ func (s *MachineService) ListWithAgents(ctx context.Context, agents []*domain.Ag
 			if !v.Legacy && (byHostname || v.NodeID == "" || v.NodeID != a.ID) {
 				continue
 			}
+			v.ProjectSkills = slices.Contains(strings.Fields(a.Runtime.Features), "project_skills_consent_v1")
 			if online {
 				v.SpawnNode = a.Name
 				controlRunners[a.Name] = a.Runtime.RunnerInstance

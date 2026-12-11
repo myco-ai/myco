@@ -75,6 +75,7 @@ type Server struct {
 	members         *app.MemberService
 	audit           *app.AuditService
 	projects        *app.ProjectService
+	projectSkills   *app.ProjectSkillService
 	resume          *app.ResumeService
 	traces          *app.TraceService
 	wakes           *app.WakeService
@@ -1909,6 +1910,10 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 	}
 	var in api.SpawnRequest
 	if !decode(w, r, &in) {
+		return
+	}
+	if strings.TrimSpace(in.CLI) == api.ProjectSkillConsentCLI || in.SkillConsent != nil {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "use the project skill computer approval endpoint"))
 		return
 	}
 	if in.CLI == api.MCPCLI || in.MCP != nil {

@@ -975,6 +975,61 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    await step("项目 · 技能审批与同步", async () => {
+      const base="/app/hubs/hub_studio/projects/website";
+      const now=new Date().toISOString();
+      const content={name:"review-changes",summary:"检查变更和测试结果",source:"项目成员上传",files:{"SKILL.md":"---\nname: review-changes\ndescription: 检查变更和测试结果\n---\n先读 refs/checklist.md，再检查每项结果。","refs/checklist.md":"核对测试是否覆盖实际行为。"}};
+      const published={id:"psk_review",project:"website",version:1,content,sha256:"a".repeat(64),state:"published",created_by:"member:mem_alice",events:[{action:"draft",actor:"agent:pm-codex",at:now},{action:"publish",actor:"member:mem_alice",at:now}]};
+      let data={protocol:1,skills:[published,{...published,id:"psk_pending",version:2,sha256:"b".repeat(64),state:"pending"}],grants:[],receipts:[],maintainers:[],policy_events:[],can_publish:true,can_maintain:true};
+      let approvals=0;
+      const overviewRoute=async r=>{const response=await r.fetch();const data=await response.json();for(const h of data.hubs||[])if(h.id==="hub_studio")for(const x of h.overview?.agents||[])if(x.agent.machine_id&&x.agent.kind!=="machine"&&x.agent.kind!=="shell")x.agent.runtime={...x.agent.runtime,features:[...(x.agent.runtime?.features||[]),"project_skills_v1"]};await r.fulfill({json:data})};
+      await page.route("**/app/overview",overviewRoute);
+      const route=async r=>{
+        const url=new URL(r.request().url()),path=url.pathname;
+        if(path===base+"/skills"&&r.request().method()==="GET")return r.fulfill({json:{...data,skills:data.skills.map(x=>({...x,content:{...x.content,files:undefined}}))}});
+        if(path.includes("/skill-computers/")){
+          const body=r.request().postDataJSON();if(body.sha256!=="a".repeat(64))throw Error("wrong digest approved");approvals++;
+          data.grants=[{machine:"m_studio",owner:"mem_alice",sha256:body.sha256,nonce:"computer-consent",at:now}];
+          data.receipts=[{agent:"pm-codex",machine:"m_studio",sha256:body.sha256,nonce:"computer-consent",task:"task",cli_version:"0.173.0",at:now}];
+          return r.fulfill({json:{allowed:true}});
+        }
+        if(path.endsWith("/actions")){
+          const body=r.request().postDataJSON();const sk=data.skills.find(x=>path.includes(x.id));if(body.sha256!==sk.sha256)throw Error("wrong digest published");
+          for(const old of data.skills)if(old.content.name===sk.content.name&&old.state==="published")old.state="disabled";
+          sk.state="published";return r.fulfill({json:sk});
+        }
+        const sk=data.skills.find(x=>path.endsWith("/"+x.id));return sk?r.fulfill({json:sk}):r.fallback();
+      };
+      await page.route("**"+base+"/skill**",route);
+      try{
+        await go(page,"官网改版",narrow);await page.locator(".sp-home .sp-head").getByRole("button",{name:"技能",exact:true}).click();
+        await page.getByTestId("project-skills").waitFor();await page.getByTestId("project-skill-review-changes").first().waitFor();
+        await settle(page,200);await shot(page,size,scheme,"project-skills-list");
+        await page.getByTestId("project-skill-review-changes").last().click();
+        const detail=page.getByRole("dialog");await detail.getByText("refs/checklist.md",{exact:true}).waitFor();
+        await detail.getByRole("button",{name:"允许这个版本",exact:true}).click();
+        await page.getByRole("dialog").filter({has:page.getByRole("heading",{name:"允许这个技能？",exact:true})}).waitFor();
+        await settle(page,200);await shot(page,size,scheme,"project-skills-consent");
+        await page.getByRole("dialog").last().getByRole("button",{name:"允许这个版本",exact:true}).click();
+        await page.getByText("已允许这个版本",{exact:true}).waitFor();
+        if(approvals!==1)throw Error("approval duplicated");await page.keyboard.press("Escape");
+        await page.locator(".project-skill-table").getByText("已提供 · 1/1",{exact:true}).waitFor();
+        await settle(page,200);await shot(page,size,scheme,"project-skills-delivered");
+        await page.getByTestId("project-skill-review-changes").first().click();
+        await page.getByRole("dialog").getByRole("button",{name:"发布这个版本",exact:true}).click();
+        await page.getByRole("dialog").last().getByRole("button",{name:"发布这个版本",exact:true}).click();
+        await page.getByRole("dialog").getByText("尚未允许",{exact:true}).waitFor();
+        await page.keyboard.press("Escape");
+        if(await page.locator(".project-skill-table").getByText("已提供 · 1/1",{exact:true}).count())throw Error("new revision reused old approval");
+        await page.getByRole("button",{name:"添加技能",exact:true}).click();await page.getByRole("dialog").getByRole("textbox",{name:"名称（小写英文和连字符）",exact:true}).fill("new-skill");
+        await settle(page,200);await shot(page,size,scheme,"project-skills-draft");await page.keyboard.press("Escape");
+        const englishURL=new URL(page.url());englishURL.searchParams.set("lang","en");await page.goto(englishURL.href);
+        await page.getByRole("button",{name:"Skills",exact:true}).first().click();
+        await page.getByTestId("project-skills").waitFor();await settle(page,200);await shot(page,size,scheme,"project-skills-list-en");
+        englishURL.searchParams.delete("lang");await page.goto(englishURL.href);
+      } finally { await page.unroute("**"+base+"/skill**",route); await page.unroute("**/app/overview",overviewRoute); await page.goto(`${run().base}/?lang=zh`); }
+    });
+
     // A project opens on your chat with its coordinator; the tasks it hands
     // out are cards in that chat; the members column says what each does.
     await step("项目 · 和协调者聊", async () => {

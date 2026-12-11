@@ -2588,3 +2588,84 @@ invalidates the exchange. Responses use `Cache-Control: no-store`. Encrypted Hub
 omit `health.aside` and reject this unsealed transport with `e2e_required`. No CLI task command is provided: this is the owner's
 private call channel. See [voice consultations](voice.md) for fork isolation,
 accounting and local transcript privacy.
+
+### Project skills (text protocol 1)
+
+`Project.skills_protocol: 1` advertises this optional feature. Clients hide its
+entry when the field is absent. This is separate from agent capability tags and
+native CLI skill inventory; it never installs a native `/skill` command.
+
+| Method | Path | Body / result |
+| --- | --- | --- |
+| GET | `/v1/projects/{name}/skills` | `{protocol:1, skills, maintainers, policy_events, grants, receipts, can_publish, can_maintain}`; metadata only |
+| GET | `/v1/projects/{name}/skills/{id}` | One immutable revision; text files only for involved people, never agents/delegated identities |
+| POST | `/v1/projects/{name}/skills` | `{name, summary, source, files:{"SKILL.md":"…", "refs/checks.md":"…"}}`; creates a draft |
+| POST | `/v1/projects/{name}/skills/{id}/actions` | `{sha256, action:"submit"\|"publish"\|"disable"\|"delete"}` |
+| PUT | `/v1/projects/{name}/skill-maintainers` | `{members:[human_member_id,…]}`; replaces the human maintainer list |
+| POST | `/v1/projects/{name}/skill-computers/{machine}` | `{sha256, allow:boolean}`; computer owner approves/revokes the exact digest |
+| GET | `/v1/projects/{name}/skill-manifest?task={id}` | `{skills, grants}`; metadata only for that recipient's acknowledged project task (no files or approval nonce) |
+| POST | `/v1/projects/{name}/skills/{id}/bundle` | `{task, sha256, nonce, signature}`; artifact only with the signed computer proof, current recipient task and matching grant |
+| POST | `/v1/projects/{name}/skill-receipts` | `{sha256, nonce, task, cli_version, signature}`; Hub supplies the authenticated agent/machine and timestamp |
+
+Mutations support `?dry_run=true`. Revisions have `{id, project, version, content,
+sha256, state, created_by, events:[{action,actor,at}]}`. The content's name,
+summary, source and files are immutable. SHA256 is lowercase hex over Go's compact
+JSON serialization of `ProjectSkillContent` (field order `name,summary,source,files`,
+UTF-8, sorted file-map keys and default JSON HTML escaping). Versions increase per
+name. Publication supersedes a previously published revision of the same name;
+updates need a new draft and new computer approvals. Delete is an audited
+logical deletion, retaining history. Historical records do not distribute text.
+
+Only involved project members can propose; an author can submit their draft.
+Only a **direct, active human** project owner or designated human maintainer can
+publish, disable or delete. Only the direct human project owner can change
+maintainers. Coordinator roles, superagent delegation and a bare Hub admin token
+never approve skills. CLI publishers use their personal console token, for
+example `--admin-token-file <personal-token-file>`; never put credentials in an
+artifact or source URL.
+
+Text packages contain 1–32 UTF-8 `.md`/`.txt` files (64 KiB each, 128 KiB total).
+`SKILL.md` requires exactly `name` and `description` string frontmatter matching
+the artifact metadata. Scripts, hooks, permission metadata, dynamic command
+injection, ununsafe/colliding paths (ASCII relative names) and common credential patterns are rejected.
+The scanner is a guardrail, not proof that a file is harmless or secret-free.
+P1 caps a project at 128 immutable revisions / 4 MiB on draft creation, eight
+outstanding drafts per author, 20 maintainers, 1,024 computer grants and 2,048
+latest per-agent/digest receipts. Archived projects cannot publish/distribute.
+
+Computer approval requires the direct human computer owner, confirmed by that
+computer. The Hub sends a private `project-skill-consent` operation to its machine
+node; generic spawn/handover cannot forward it. The node generates an Ed25519
+key for this project/owner/digest/approval ID and persists the private half in
+mode-0600 local myco state. Only the public key and approval ID return to the Hub;
+internal task records therefore contain no reusable approval credential. The Hub
+commits the matching grant after confirmation and a policy-generation comparison
+(receipt telemetry does not invalidate a pending confirmation). Revoke removes
+Hub access before best-effort local cleanup. Publication, disable and deletion
+invalidate the preceding version's computer grants, even for identical bytes.
+
+A runner signs bundle requests and receipts locally. The signed payload is Go
+JSON of `["myco-project-skill-v1", project_id, owner_id, sha256, approval_id,
+task_id, recipient_name, purpose]`, with raw-standard-base64 Ed25519 keys and
+signatures. Purpose is `bundle` or `receipt:<cli_version>`. The Hub checks the
+active task, confirmed owner, current grant and signature before returning text
+or accepting a receipt. A self-reported machine ID, public approval record or
+proof for another task/recipient/purpose is insufficient. Private keys never
+enter an artifact, provider environment or API response. Metadata lists omit
+public keys, approval IDs and signatures; stale receipt bindings are removed
+before redaction. `Machine.project_skills` and runtime feature
+`project_skills_consent_v1` identify an upgraded computer; session runners report
+`project_skills_v1` without starting a CLI for a probe.
+
+Each project task independently rechecks membership, publication, confirmed
+computer ownership and both approval records. The runner verifies digest and
+text paths, materializes a private text cache, and provides a catalog of names,
+versions, summaries and absolute `SKILL.md` paths. It does not change HOME,
+shared/native skill folders, authentication, hooks, extra tool directories or
+`max_access`. A receipt means the catalog accompanied a successful harness turn,
+not that the model read or followed it. Changes apply on the next task; existing
+turns and conversation history cannot be retroactively erased. Old Hubs skip
+skill distribution; old runners appear as needing an upgrade. Project members
+added later are included automatically once their computer approves the digest.
+A computer grant covers every current project agent on it, regardless of the
+agent owner; the computer owner and the local signing proof are still verified.
