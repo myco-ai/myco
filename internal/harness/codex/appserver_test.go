@@ -25,7 +25,12 @@ func TestMain(m *testing.M) {
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			if _, err := os.Stat(os.Args[2] + ".gate"); err == nil {
-				_ = os.WriteFile(os.Args[2], []byte(os.Getenv("MYCO_MESSAGE_ID")), 0600)
+				if err := os.WriteFile(os.Args[2]+".tmp", []byte(os.Getenv("MYCO_MESSAGE_ID")), 0600); err != nil {
+					os.Exit(2)
+				}
+				if err := os.Rename(os.Args[2]+".tmp", os.Args[2]); err != nil {
+					os.Exit(2)
+				}
 				os.Exit(0)
 			}
 			time.Sleep(time.Millisecond)
