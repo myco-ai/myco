@@ -4213,5 +4213,6 @@
   "You can only edit or withdraw queued messages you sent yourself.": "Solo puedes editar o retirar los mensajes en cola que hayas enviado tú.",
   "Jump to the task it is on": "Ir a la tarea en la que está",
   "Still on the earlier task, nothing new to show yet": "Sigue con la tarea anterior; nada nuevo que mostrar aún",
-  "The task it is on may be stuck; nothing is moving": "La tarea en la que está puede estar atascada; nada se mueve"
+  "The task it is on may be stuck; nothing is moving": "La tarea en la que está puede estar atascada; nada se mueve",
+  "Idle · unfinished tasks": "Inactivo · tareas sin cerrar"
 }

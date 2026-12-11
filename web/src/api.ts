@@ -657,7 +657,8 @@ export interface AgentStatus { agent: Agent; state: State; queued: number; in_pr
   /** held tasks waiting on a question to their sender (absent on older hubs) */
   asking?: number;
   /** acked tasks that show no life (the agent is away, or none was touched
-   *  for 5 min under a runner / 30 in a session): open, not in in_progress,
+   *  for 5 min under a runner / 30 in a session, or the session returned
+   *  to inbox wait after its last task activity): open, not in in_progress,
    *  and not making it "working". Absent on hubs before v0.20.28. */
   stale?: number;
   stale_tasks?: string[];

@@ -4213,5 +4213,6 @@
   "You can only edit or withdraw queued messages you sent yourself.": "編集や取り消しができるのは、自分が送信した待機中のメッセージだけです。",
   "Jump to the task it is on": "取り組んでいるタスクへ移動",
   "Still on the earlier task, nothing new to show yet": "まだ前のタスクに取り組み中で、新しい動きはありません",
-  "The task it is on may be stuck; nothing is moving": "取り組み中のタスクが止まっているかもしれません。動きがありません"
+  "The task it is on may be stuck; nothing is moving": "取り組み中のタスクが止まっているかもしれません。動きがありません",
+  "Idle · unfinished tasks": "待機中 · 未完了のタスクあり"
 }

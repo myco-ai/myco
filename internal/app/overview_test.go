@@ -10,7 +10,7 @@ import (
 func TestStateOfOnlyAckedIsWorking(t *testing.T) {
 	now := time.Now()
 	s := &OverviewService{onlineWindow: time.Minute}
-	a := &domain.Agent{}
+	a := &domain.Agent{LastSeenAt: now}
 	tests := []struct {
 		name                   string
 		counts                 map[domain.Status]int
@@ -24,7 +24,11 @@ func TestStateOfOnlyAckedIsWorking(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := s.stateOf(a, tt.counts, nil, now)
+			var activity []domain.Activity
+			if tt.counts[domain.StatusAcked] > 0 {
+				activity = []domain.Activity{{ID: "task", At: now}}
+			}
+			got := s.stateOf(a, tt.counts, activity, now)
 			if got.State != tt.state || got.Queued != tt.queued || got.InProgress != tt.progress || got.Held != tt.held {
 				t.Fatalf("state=%s queued=%d in_progress=%d held=%d", got.State, got.Queued, got.InProgress, got.Held)
 			}
@@ -95,3 +99,61 @@ func TestTaskStateOnlyAckedIsWorking(t *testing.T) {
 type fixedClock struct{ t time.Time }
 
 func (c fixedClock) Now() time.Time { return c.t }
+
+// Being reachable, including a long inbox wait, is not evidence of work.
+// Fresh task reads from a real runner and progress after the wait began are.
+func TestStateOfInboxWaitDoesNotKeepUnfinishedTasksWorking(t *testing.T) {
+	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	clock := &fixedClock{t: now.Add(-2 * time.Minute)}
+	p := NewPresence(clock, 30*time.Minute)
+	done := p.Listen("worker")
+	defer done()
+	clock.t = now
+	s := &OverviewService{onlineWindow: time.Minute, presence: p}
+	a := &domain.Agent{Name: "worker", LastSeenAt: now}
+	for _, tc := range []struct {
+		name        string
+		ages        []time.Duration
+		state       AgentState
+		live, stale int
+	}{
+		{"recent progress followed by waiting", []time.Duration{3 * time.Minute}, StateIdle, 0, 1},
+		{"inbox heartbeat cannot revive old ack", []time.Duration{2 * time.Hour}, StateIdle, 0, 1},
+		{"progress while listening remains working", []time.Duration{time.Minute}, StateWorking, 1, 0},
+		{"one real task does not revive its old siblings", []time.Duration{3 * time.Minute, time.Minute}, StateWorking, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var acts []domain.Activity
+			for i, age := range tc.ages {
+				acts = append(acts, domain.Activity{ID: string(rune('a' + i)), At: now.Add(-age)})
+			}
+			got := s.stateOf(a, map[domain.Status]int{domain.StatusAcked: len(acts)}, acts, now)
+			if got.State != tc.state || got.InProgress != tc.live || got.Stale != tc.stale {
+				t.Fatalf("state=%s live=%d stale=%d, want %s/%d/%d", got.State, got.InProgress, got.Stale, tc.state, tc.live, tc.stale)
+			}
+		})
+	}
+	// A runner may spend a long time thinking with no new model text. Its
+	// task-status reads keep that specific task active, without a new pull.
+	runner := &domain.Agent{Name: "runner", LastSeenAt: now}
+	p.RunnerPulled(runner.Name)
+	for _, age := range []time.Duration{30 * time.Second, 6 * time.Minute} {
+		got := s.stateOf(runner, map[domain.Status]int{domain.StatusAcked: 1}, []domain.Activity{{ID: "running", At: now.Add(-age)}}, now)
+		want := StateWorking
+		if age >= StaleRunner {
+			want = StateIdle
+		}
+		if got.State != want {
+			t.Fatalf("runner activity age %v: %s, want %s", age, got.State, want)
+		}
+	}
+}
+
+func TestStateOfAckedCountsAndHeartbeatAreNotActivity(t *testing.T) {
+	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	s := &OverviewService{onlineWindow: time.Minute}
+	got := s.stateOf(&domain.Agent{Name: "worker", LastSeenAt: now}, map[domain.Status]int{domain.StatusAcked: 2}, nil, now)
+	if got.State != StateIdle || got.InProgress != 0 || got.Stale != 2 {
+		t.Fatalf("acked counts with no task activity: %+v", got)
+	}
+}

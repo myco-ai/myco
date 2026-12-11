@@ -1,3 +1,4 @@
+import { workingTask } from "@/lib/agent-work";
 import { beginConversationSwitch, conversationStage } from "@/lib/conversation-timing";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -1486,8 +1487,8 @@ function lastLine(r: AgentRow, nameOf: (n: string) => string, now: number): { te
     return { text: asked && !isMe(asked.from, r.hub) ? L(E`等 ${from} 决定`, E`Waiting for ${from} to decide`) : L("等你决定", "Needs your decision"),
       meta: asked ? asked.body.replace(/\s+/g, " ").trim() : undefined };
   }
-  const doing = open.find((m) => m.status === "acked") || (r.st.state === "working" ? open[0] : undefined);
-  if (r.st.state === "working" || doing) {
+  const doing = workingTask(r.st);
+  if (r.st.state === "working") {
     const text = a.status_text || (doing ? doing.body.replace(/\s+/g, " ").trim() : "") || L("在干活", "Working");
     const meta = doing ? [L(E`${nameOf(doing.from)}派的`, E`from ${nameOf(doing.from)}`), timeAgo(doing.created_at, now)].join(" · ") : undefined;
     const queued = r.st.queued > 0 ? L(E` · 还有 ${r.st.queued} 个排队`, E` · ${r.st.queued} queued`) : "";
@@ -1498,6 +1499,7 @@ function lastLine(r: AgentRow, nameOf: (n: string) => string, now: number): { te
     const held = r.st.current?.find((m) => m.status === "held");
     return { text: held ? heldTaskLabel(held, nameOf(held.from)) : L("暂挂中，没人在做", "On hold · no one is working on it") };
   }
+  if ((r.st.stale || 0) > 0) return { text: L("空闲 · 有任务没收尾", "Idle · unfinished tasks") };
   return { text: a.description || stateWords(r.st.state) };
 }
 

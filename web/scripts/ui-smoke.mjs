@@ -43,6 +43,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./composer-queue.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -920,6 +921,56 @@ async function runMatrix(browser, size, scheme) {
         await check.screenshot({path:path.join(OUT,`failed-${size.width}x${size.height}-${scheme}-language-settings.png`)}).catch(()=>undefined);
         throw error;
       } finally {pageLife.retiring=true;await preview.close();}
+    });
+
+    // Acked work left behind an inbox wait is unfinished, not active.
+    await step("项目 · 收件箱等待不算工作", async () => {
+      await go(page, "官网改版", narrow);
+      let working = false;
+      let patched = false;
+      const patch = (data) => {
+        const hubs = data.hubs || [data];
+        for (const hub of hubs) {
+          const overview = hub.overview || hub;
+          for (const st of overview.agents || []) {
+            if (st.agent.name !== "pm-codex") continue;
+            const now = Date.now();
+            st.state = working ? "working" : "idle";
+            st.in_progress = working ? 1 : 0; st.queued = 0; st.held = 0; st.asking = 0;
+            st.stale = working ? 0 : 1; st.stale_tasks = working ? [] : ["unfinished-coordinator-task"];
+            st.receiving = "session"; st.inbox_wait = "open";
+            st.inbox_wait_at = new Date(now - 10_000).toISOString();
+            st.agent.last_seen_at = new Date(now).toISOString();
+            st.agent.status_text = working ? "" : "旧任务的状态文案";
+            st.current = [{ id: "unfinished-coordinator-task", from: "@console:alice", to: st.agent.name, type: "task", status: "acked", body: "正在处理真实任务", attempts: 1,
+              thread_id: "unfinished-coordinator", created_at: new Date(now - 86400_000).toISOString(), updated_at: new Date(now - 60_000).toISOString(), active_at: new Date(now - (working ? 1000 : 60_000)).toISOString() }];
+          }
+        }
+      };
+      const handler = async (route) => { const response = await route.fetch(); const data = await response.json(); patch(data); await route.fulfill({ response, json: data }); patched = true; };
+      const all = "**/app/overview"; const one = "**/app/hubs/*/overview*";
+      await page.route(all, handler); await page.route(one, handler);
+      const face = () => narrow ? page.locator('.sp-strip-face[title="PM (Codex)"]') : page.locator(".sp-side .sp-member", { hasText: "PM (Codex)" });
+      try {
+        const deadline = Date.now() + 15_000;
+        while (!patched) { if (Date.now() > deadline) throw Error("overview fixture did not arrive"); await page.waitForTimeout(50); }
+        await page.waitForFunction(() => {
+          const row = document.querySelector('.sp-strip-face[title="PM (Codex)"]') || [...document.querySelectorAll('.sp-side .sp-member')].find(x => x.textContent?.includes("PM (Codex)"));
+          return row && !row.querySelector('.pa-state.is-working');
+        }, null, { timeout: 15_000 });
+        if (!narrow) await face().getByText("空闲 · 有任务没收尾", { exact: true }).waitFor({ timeout: 15_000 });
+        const elsewhere = page.locator('[data-testid="open-elsewhere"]');
+        if (await elsewhere.count() && /好一阵没有动静/.test(await elsewhere.innerText())) throw Error("回到收件箱不等于好久没有动静");
+        await settle(page, 200); await shot(page, size, scheme, "coordinator-inbox-idle");
+        working = true;
+        await face().locator(".pa-state.is-working").waitFor({ timeout: 15_000 });
+        if (!narrow) await face().locator(".sp-member-sub.is-working", { hasText: "正在处理真实任务" }).waitFor({ timeout: 15_000 });
+        await settle(page, 200); await shot(page, size, scheme, "coordinator-real-work");
+      } finally {
+        await page.unrouteAll({ behavior: "wait" });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      }
     });
 
     // A project opens on your chat with its coordinator; the tasks it hands

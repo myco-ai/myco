@@ -4213,5 +4213,6 @@
   "You can only edit or withdraw queued messages you sent yourself.": "직접 보낸 대기 중인 메시지만 편집하거나 취소할 수 있습니다.",
   "Jump to the task it is on": "작업 중인 작업으로 이동",
   "Still on the earlier task, nothing new to show yet": "아직 이전 작업을 하는 중이며, 새로 보여줄 것은 없습니다",
-  "The task it is on may be stuck; nothing is moving": "작업 중인 작업이 멈췄을 수 있습니다. 움직임이 없습니다"
+  "The task it is on may be stuck; nothing is moving": "작업 중인 작업이 멈췄을 수 있습니다. 움직임이 없습니다",
+  "Idle · unfinished tasks": "대기 중 · 마무리하지 않은 작업 있음"
 }

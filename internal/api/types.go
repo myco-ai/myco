@@ -50,9 +50,9 @@ type Agent struct {
 	// the picture). Empty: draw the default one from the id.
 	Avatar  string   `json:"avatar,omitempty"`
 	Aliases []string `json:"aliases,omitempty"`
-	// State is working (has a task in progress or held), pending (tasks
-	// queued, none started), idle or offline; Queued/InProgress/Held count
-	// open messages addressed to it.
+	// State is working (acked tasks with current task-specific activity),
+	// pending (queued/delivered/held tasks without active work), idle or
+	// offline. Online presence alone does not make a task active.
 	State      string     `json:"state,omitempty"`
 	Queued     int        `json:"queued"`
 	InProgress int        `json:"in_progress"`
@@ -1027,7 +1027,8 @@ type AgentStatus struct {
 	// (myco message ask); they are in Held too. Absent on older hubs.
 	Asking int `json:"asking,omitempty"`
 	// Stale counts tasks it acked that show no life: it is away, or none
-	// was worked on lately (5 minutes for a runner, 30 for a session). They
+	// was worked on lately (5 minutes for a runner, 30 for a session), or
+	// its session returned to inbox wait after its last task activity. They
 	// are open but not in InProgress, and do not make it "working".
 	// StaleTasks are their ids. Absent on older hubs.
 	Stale      int       `json:"stale,omitempty"`

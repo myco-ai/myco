@@ -122,7 +122,12 @@ func (s *Server) SetResume(v *app.ResumeService) { s.resume = v }
 func (s *Server) SetConsole(c *app.ConsoleService) { s.console = c }
 
 // SetOverview enables GET /v1/overview.
-func (s *Server) SetOverview(o *app.OverviewService) { s.overview = o }
+func (s *Server) SetOverview(o *app.OverviewService) {
+	s.overview = o
+	if o != nil {
+		o.SetTaskActivity(s.taskActivityAt)
+	}
+}
 
 // SetHidden enables /v1/console/hidden (messages a person took out of
 // their own view).

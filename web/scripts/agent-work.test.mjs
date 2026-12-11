@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+const built = await build({entryPoints:[new URL("../src/lib/agent-work.ts", import.meta.url).pathname],bundle:true,write:false,format:"esm"});
+const { workingTask } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+const old = {id:"old",type:"task",status:"acked",to:"worker",body:"Old unfinished task"};
+const active = {...old,id:"active",body:"Actual current work"};
+const st = {agent:{name:"worker"},state:"idle",current:[old],stale_tasks:[old.id]};
+for(const state of ["idle","pending","offline"]) assert.equal(workingTask({...st,state}),undefined,"an ack must not override "+state);
+assert.equal(workingTask({...st,state:"working",current:[old,active]}),active,"skip stale sibling");
+assert.equal(workingTask({...st,state:"working"}),undefined,"no false current work from stale task");
+assert.equal(workingTask({...st,state:"working",current:[{...active,to:"another"}]}),undefined);
+assert.equal(workingTask({...st,state:"working",current:[{...active,status:"delivered"}]}),undefined);
+assert.equal(workingTask({...st,state:"working",current:[active]}),active,"real active runner remains working");
+assert.equal(workingTask({...st,state:"working",stale_tasks:undefined,current:[active]}),active,"older hubs without stale IDs");
+console.log("agent work: idle/unfinished, active runner, stale sibling, recipient and legacy Hub passed");

@@ -10,7 +10,7 @@ import { appApi, isTransient } from "@/appapi";
 import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
 import { SHROOM, useIsSuperagent } from "@/app/superagentMark";
 import type { AgentRow } from "@/app/types";
-import { heldTaskLabel, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
+import { heldTaskLabel, backInInbox, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
 import { MessageContent, filesBelow, filesFor, inlineAttachmentIds, type InlineFiles } from "@/app/Markdown";
 import { UI_REPLY } from "@/app/ui/UiBlock";
 import { PromptSign, STOPPED, Terminal } from "@/app/Terminal";
@@ -1128,7 +1128,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const isStuck = (m: Message): boolean => {
     const offline = row?.st.state === "offline";
     if (!offline && runnerQueueText(rowOf(m.to)?.st.agent,m.id)) return false;
-    if (isLeftOpen(m)) return false;
+    if (backInInbox({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { ...inboxOf(row?.st), offline })) return false;
     if (hubStale.has(m.id)) return true;
     if (!offline && runActivity.get(m.id)?.ended) return false;
     return possiblyStuck({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { agent: row?.st.agent, receiving: row?.st.receiving, offline, seenAt, ...inboxOf(row?.st) }, now);
@@ -2009,7 +2009,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const elsewhere = (row?.st.current || []).filter((m) => m.to === target.agent && m.type === "task"
     && (m.status === "acked" || m.status === "held") && !(messages || []).some((x) => x.id === m.id)
     && !((alsoSet.has(m.from) && !staleTasks.has(m.id)) || (now - new Date(m.created_at).getTime() < 90_000 && !staleTasks.has(m.id))));
-  const elsewhereStale = elsewhere.filter((m) => staleTasks.has(m.id)).length;
+  const elsewhereStale = elsewhere.filter((m) => staleTasks.has(m.id) && isStuck(m)).length;
   const askingOthers = elsewhere.filter((m) => m.status === "held" && !!m.asking && !isMe(m.from, row?.hub));
   const whoIs = (n: string) => {
     const x = (row?.hub.overview?.agents || []).find((y) => y.agent.name === n);

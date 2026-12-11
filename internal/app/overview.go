@@ -27,9 +27,9 @@ type AgentOverview struct {
 	// InProgress counts acked messages that show life: the agent is online
 	// and one of them was worked on lately (see staleAfter).
 	InProgress int
-	// Stale counts acked messages that do not: the agent is away, or none
-	// was touched for a while (left unclosed, or its runner died). They
-	// stay open, but the agent does not count as working on them.
+	// Stale counts accepted tasks without current work: the agent is away,
+	// activity is old, or its session returned to inbox wait after the last
+	// task activity. They stay open but do not make the agent working.
 	Stale    int
 	StaleIDs []string
 	Held     int
@@ -61,6 +61,7 @@ type OverviewService struct {
 	clock        Clock
 	onlineWindow time.Duration
 	presence     *Presence
+	taskActivity func(string) time.Time // latest task-specific transport activity before its throttled persistence
 }
 
 // How long an acked task may go without a sign of life before it no
@@ -84,6 +85,11 @@ func (s *OverviewService) staleAfter(a *domain.Agent) time.Duration {
 	}
 	return StaleSession
 }
+
+// SetTaskActivity supplies the latest task-specific activity while durable
+// writes are throttled. Wire it before serving requests; presence/heartbeats
+// must never supply this timestamp.
+func (s *OverviewService) SetTaskActivity(read func(string) time.Time) { s.taskActivity = read }
 
 // NewOverviewService wires the overview use case.
 func NewOverviewService(agents domain.AgentRepository, messages domain.MessageRepository, clock Clock, onlineWindow time.Duration) *OverviewService {
@@ -189,14 +195,26 @@ func (s *OverviewService) States(ctx context.Context) (map[domain.AgentName]Agen
 func (s *OverviewService) stateOf(a *domain.Agent, c map[domain.Status]int, acts []domain.Activity, now time.Time) AgentOverview {
 	o := AgentOverview{
 		Agent: a, Online: a.IsOnline(now, s.onlineWindow),
-		Queued: c[domain.StatusQueued] + c[domain.StatusDelivered], InProgress: c[domain.StatusAcked], Held: c[domain.StatusHeld] + c[domain.CountAsking],
+		Queued: c[domain.StatusQueued] + c[domain.StatusDelivered], Held: c[domain.StatusHeld] + c[domain.CountAsking],
 		Asking: c[domain.CountAsking],
+		Stale:  c[domain.StatusAcked], // accepted counts alone do not prove current work
 	}
 	if len(acts) > 0 {
 		limit := s.staleAfter(a)
 		o.InProgress = 0
+		waitOpen, waitSince, _ := s.presence.Wait(a.Name)
 		for _, t := range acts {
-			if o.Online && now.Sub(t.At) < limit {
+			at := t.At
+			if s.taskActivity != nil {
+				if fresh := s.taskActivity(t.ID); fresh.After(at) {
+					at = fresh
+				}
+			}
+			// Returning to inbox wait is an explicit idle signal for work
+			// last touched before that wait. A new task read/progress/trace
+			// after it began still proves work, even with a background wait.
+			waiting := waitOpen && !at.After(waitSince)
+			if o.Online && !waiting && now.Sub(at) < limit {
 				o.InProgress++
 			} else {
 				o.StaleIDs = append(o.StaleIDs, t.ID)
