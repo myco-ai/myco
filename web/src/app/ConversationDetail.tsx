@@ -1671,6 +1671,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     return { text: L("还没开始看", "Not opened yet") };
   };
 
+  // The task the box is working on (its stop button) with nothing at work
+  // drawn near the foot: not picked up yet, set to stuck, or waiting its
+  // turn. What it waits on is said under that task, which may be far
+  // above what you added since; so it is said at the foot too, with a way
+  // back to it. Else only the stop button says anything is going on.
+  const idleFoot = (() => {
+    if (!openTask || openTask.asking || atWorkId || termMode || observed || !shown) return null;
+    const i = shown.findIndex((m) => m.id === openTask.id);
+    if (i >= 0 && !shown.slice(i + 1).some((m) => m.type !== "progress")) return null;
+    const stuck = isStuck(openTask);
+    // (stuck: its own line, with stop and resend, is under the task)
+    const text = stuck ? L("它手上那件可能卡住了，没在动", "The task it is on may be stuck; nothing is moving")
+      : runnerQueueText(rowOf(openTask.to)?.st.agent, openTask.id) || receiptOf(openTask)?.text
+        || L("还在做之前那件，暂时没有新动静", "Still on the earlier task, nothing new to show yet");
+    return { stuck, text, shownHere: i >= 0 };
+  })();
+
   // Messages under the run at work (tasks it handed out, your supplements):
   // its loading goes to the foot of the chat, under them, not above.
   const liveIndex = liveId && shown ? shown.findIndex((m) => m.id === liveId) : -1;
@@ -3170,6 +3187,18 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                   {pending.files.length > 0 && <MessageAttachments hubId={target.hubId} items={pending.files.map((f) => ({ file_id: f.id, name: f.name, size: f.size, sha256: "" }))} />}
                 </div>
                 <div className="conv-msg-meta is-shown conv-sending"><SendingMark /></div>
+              </div>
+            )}
+            {idleFoot && openTask && (
+              <div className={cn("conv-stuck", !idleFoot.stuck && "is-left-open")} data-testid="open-task-foot">
+                <span className={cn("dot", idleFoot.stuck ? "pending" : "idle")} aria-hidden />
+                <span className="conv-stuck-text">{idleFoot.text}</span>
+                {idleFoot.shownHere && (
+                  <span className="conv-stuck-actions">
+                    <button type="button" className="conv-steer-btn" onClick={() => jumpTo(openTask.id)}
+                      title={L("跳到它手上那条任务", "Jump to the task it is on")}>{L("看那条", "Show it")}</button>
+                  </span>
+                )}
               </div>
             )}
             {/* The run at work, when messages sit under it. */}

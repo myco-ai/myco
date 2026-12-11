@@ -4327,6 +4327,27 @@ async function runMatrix(browser, size, scheme) {
       if (!/5 分钟前/.test(await receipt.innerText())) throw new Error("应说它多久前离开收件箱");
       await settle(page, 200);
       await shot(page, size, scheme, "conversation-inbox-closed");
+      // Added to it while it is still not opened: the box still counts it at
+      // work (its stop button), so the foot says what it waits on, under
+      // what you added, not only far above under the task.
+      await page.locator(".conv-detail .conv-send.is-stop").waitFor({ timeout: 5_000 });
+      await box.fill("补一句：顺便看下链接");
+      await box.press("Enter");
+      await page.locator(".conv-detail .conv-msg.is-me", { hasText: "补一句：顺便看下链接" }).last().waitFor({ timeout: 10_000 });
+      const foot = page.locator(".conv-detail [data-testid=open-task-foot]");
+      await foot.getByText("离开收件箱").waitFor({ timeout: 10_000 }).catch(async () => {
+        throw new Error(`补充之后，输入框还在「干活」，底部应说它在等什么，实际底部是「${compactText(await page.locator(".conv-detail").innerText()).slice(-160)}」`);
+      });
+      const footBelow = await page.evaluate(() => {
+        const f = document.querySelector(".conv-detail [data-testid=open-task-foot]");
+        const add = [...document.querySelectorAll(".conv-detail .conv-msg.is-me")].filter((e) => e.textContent.includes("补一句：顺便看下链接")).pop();
+        return !!f && !!add && !!(add.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      if (!footBelow) throw new Error("底部那行应在补充的话下面");
+      await settle(page, 200);
+      await shot(page, size, scheme, "conversation-open-task-foot");
+      await foot.getByRole("button", { name: "看那条" }).click();
+      await page.locator(".conv-detail .is-flash", { hasText: "不在收件箱的时候发一条" }).waitFor({ timeout: 5_000 });
       await page.locator(".conv-detail .conv-send.is-stop").click().catch(() => undefined);
       await noRound(page);
     });

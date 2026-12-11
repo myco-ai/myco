@@ -4210,5 +4210,8 @@
   "This has to be done on that computer; no one can do it for it. Open the myco App on that computer and press Confirm here, or run this in its terminal, then come back and press Retry:": "これはそのコンピューター上で行う必要があり、誰も代わりにはできません。そのコンピューターで myco App を開いてここで「確認」を押すか、そのターミナルでこれを実行してから戻って「再試行」を押してください：",
   "You're on this computer: one click confirms it": "このコンピューター上にいるので、ワンクリックで確認できます",
   "This message has been picked up or ended and can no longer be edited or withdrawn.": "このメッセージはすでに受け取られたか終了しているため、編集や取り消しはできません。",
-  "You can only edit or withdraw queued messages you sent yourself.": "編集や取り消しができるのは、自分が送信した待機中のメッセージだけです。"
+  "You can only edit or withdraw queued messages you sent yourself.": "編集や取り消しができるのは、自分が送信した待機中のメッセージだけです。",
+  "Jump to the task it is on": "取り組んでいるタスクへ移動",
+  "Still on the earlier task, nothing new to show yet": "まだ前のタスクに取り組み中で、新しい動きはありません",
+  "The task it is on may be stuck; nothing is moving": "取り組み中のタスクが止まっているかもしれません。動きがありません"
 }

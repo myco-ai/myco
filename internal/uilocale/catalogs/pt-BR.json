@@ -4210,5 +4210,8 @@
   "This has to be done on that computer; no one can do it for it. Open the myco App on that computer and press Confirm here, or run this in its terminal, then come back and press Retry:": "Isso precisa ser feito naquele computador; ninguém pode fazer por ele. Abra o App myco naquele computador e toque em Confirmar aqui, ou rode isto no terminal dele, depois volte e toque em Tentar novamente:",
   "You're on this computer: one click confirms it": "Você está neste computador: um clique confirma",
   "This message has been picked up or ended and can no longer be edited or withdrawn.": "Esta mensagem já foi recebida ou encerrada e não pode mais ser editada ou retirada.",
-  "You can only edit or withdraw queued messages you sent yourself.": "Você só pode editar ou retirar mensagens na fila que você enviou."
+  "You can only edit or withdraw queued messages you sent yourself.": "Você só pode editar ou retirar mensagens na fila que você enviou.",
+  "Jump to the task it is on": "Ir para a tarefa em que está",
+  "Still on the earlier task, nothing new to show yet": "Ainda na tarefa anterior; nada novo para mostrar ainda",
+  "The task it is on may be stuck; nothing is moving": "A tarefa em que está pode estar travada; nada está andando"
 }
