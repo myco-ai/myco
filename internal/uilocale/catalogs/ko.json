@@ -4214,5 +4214,7 @@
   "Jump to the task it is on": "작업 중인 작업으로 이동",
   "Still on the earlier task, nothing new to show yet": "아직 이전 작업을 하는 중이며, 새로 보여줄 것은 없습니다",
   "The task it is on may be stuck; nothing is moving": "작업 중인 작업이 멈췄을 수 있습니다. 움직임이 없습니다",
-  "Idle · unfinished tasks": "대기 중 · 마무리하지 않은 작업 있음"
+  "Idle · unfinished tasks": "대기 중 · 마무리하지 않은 작업 있음",
+  "This workspace uses {0}. Upgrade to v0.24.31 or later to edit or withdraw queued messages.": "이 워크스페이스는 {0}을 사용합니다. 대기 중인 메시지를 편집하거나 회수하려면 v0.24.31 이상으로 업데이트하세요.",
+  "Upgrade this workspace to v0.24.31 or later to edit or withdraw queued messages.": "대기 중인 메시지를 편집하거나 회수하려면 이 워크스페이스를 v0.24.31 이상으로 업데이트하세요."
 }

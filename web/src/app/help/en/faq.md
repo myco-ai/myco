@@ -30,6 +30,8 @@ It reached the workspace, but the agent took it several times without starting o
 
 The agent may still be busy with the last thing, with the new one queued. Or its session is open somewhere else (a terminal, an editor or a desktop app): the chat says so, myco does not interrupt you there, and messages wait until it is free. If it is urgent, click **Talk to a copy** and carry on with a copy.
 
+Editing or withdrawing a queued message needs workspace v0.24.31 or later. If the workspace is older, its messages stay in place and the App explains which version is needed; updating only the App is not enough. Ask a workspace administrator to upgrade it.
+
 ### The chat says "Poor connection"
 
 Messages here have not updated for a while. It is the network **between this computer and the workspace**, not the agent being stuck; the agent may well be carrying on. The App retries by itself, or click **Retry**.

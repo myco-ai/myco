@@ -291,6 +291,7 @@ const intentionalFolderUpgrade = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
 const intentionalTemplatesFail = new WeakSet();
 const intentionalQueueClaim = new WeakSet();
+const intentionalQueueOldHub = new WeakSet();
 
 function watchPage(page, size, scheme) {
   // Page events come outside this run's async context: keep it here.
@@ -333,6 +334,7 @@ function watchPage(page, size, scheme) {
     // Only the Orca unsupported-source fixture deliberately returns this 400.
     if (intentionalFolderUpgrade.has(page) && /403|409/.test(msg.text()) && /\/machines\/m_vps\/(dirs|upgrade)|\/hubs\/hub_studio\/upgrade/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
+    if (intentionalQueueOldHub.has(page) && msg.text().includes("404") && /\/messages\/queue-old\/withdraw:/.test(where)) return;
     if (intentionalQueueClaim.has(page) && msg.text().includes("409") && /\/messages\/queue-mine\/withdraw:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
@@ -6569,6 +6571,76 @@ async function runMatrix(browser, size, scheme) {
         // later scenes must read the mock Hub's real messages.
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.locator(".app-crumbbar").waitFor({ timeout: 15_000 });
+      }
+    });
+
+    await step("单聊 · 旧工作区排队编辑", async () => {
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const stamp = new Date().toISOString();
+      const messages = [
+        { id: "queue-old-first", from: "@console:alice", to: "review", type: "task", body: "正在整理说明", status: "acked", attempts: 1, created_at: stamp, updated_at: stamp },
+        { id: "queue-old", from: "@console:alice", to: "review", type: "task", body: "保留原样的排队消息", status: "queued", attempts: 0, after: "queue-old-first", attachments: [{ file_id: "f_queue_old", name: "notes.txt", size: 12 }], created_at: stamp, updated_at: stamp },
+      ];
+      let unknown = false, withdrawals = 0, stops = 0;
+      const stop = (req) => { if (req.method() === "POST" && /\/messages\/queue-old(?:-first)?\/stop$/.test(req.url())) stops++; };
+      page.on("request", stop);
+      await page.route("**/app/hubs", async route => {
+        const response = await route.fetch(); const data = await response.json();
+        if (unknown) for (const h of data) delete h.hub_version;
+        await route.fulfill({ response, json: data });
+      });
+      await page.route("**/app/overview", async route => {
+        const response = await route.fetch(); const data = await response.json();
+        if (unknown) for (const h of data.hubs) delete h.hub_version;
+        await route.fulfill({ response, json: data });
+      });
+      await page.route("**/app/hubs/*/exchanges?*", async route => {
+        const response = await route.fetch(); const data = await response.json();
+        const url = new URL(route.request().url()), a = url.searchParams.get("a");
+        for (const m of messages) m.to = a && !a.startsWith("@") ? a : url.searchParams.get("b") || "review";
+        await route.fulfill({ response, json: { ...data, messages } });
+      });
+      intentionalQueueOldHub.add(page);
+      await page.route("**/app/hubs/*/messages/queue-old/withdraw", route => {
+        withdrawals++;
+        return route.fulfill({ status: 404, json: { error: "not_found", message: "no route for POST /v1/console/messages/queue-old/withdraw" } });
+      });
+      try {
+        await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.24.25" } });
+        for (const mode of ["known", "unknown"]) {
+          unknown = mode === "unknown";
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.locator(".app-crumbbar").waitFor();
+          await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+          const row = page.locator('.conv-detail [data-queue-row="queue-old"]');
+          await row.waitFor({ timeout: 15_000 });
+          const box = page.locator(".conv-detail .conv-compose-input");
+          await box.fill("尚未发送的草稿");
+          const edit = row.getByRole("button", { name: "编辑", exact: true });
+          if (unknown) {
+            if (await edit.isDisabled()) throw Error("未知版本应允许尝试原子撤回接口");
+            await edit.click();
+          } else {
+            if (!await edit.isDisabled() || !(await edit.getAttribute("title")).includes("v0.24.25")) throw Error("已知旧工作区应提前禁用编辑并解释当前版本");
+          }
+          const note = page.getByTestId("queue-upgrade-needed");
+          await note.waitFor();
+          if (!(await note.innerText()).includes("v0.24.31")) throw Error("升级提示必须说明最低版本");
+          if (await row.count() !== 1 || await box.inputValue() !== "尚未发送的草稿") throw Error("不支持撤回时消息和草稿必须原样保留");
+          if (!await edit.isDisabled() || !await row.getByRole("button", { name: "撤回", exact: true }).isDisabled()) throw Error("不支持的原子接口不能继续提供编辑或撤回");
+          if (withdrawals !== (unknown ? 1 : 0) || stops) throw Error(`不得回退停止或发送多次：withdrawals=${withdrawals}, stops=${stops}`);
+          await settle(page, 300);
+          await shot(page, size, scheme, `conversation-queue-old-${mode}`);
+          await box.fill("");
+        }
+      } finally {
+        page.off("request", stop);
+        await page.unrouteAll({ behavior: "wait" });
+        intentionalQueueOldHub.delete(page);
+        await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.24.31" } });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-crumbbar").waitFor();
       }
     });
 

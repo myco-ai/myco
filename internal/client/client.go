@@ -1168,6 +1168,13 @@ func (c *Client) ConsoleStop(ctx context.Context, id string) (*api.Message, erro
 func (c *Client) ConsoleWithdraw(ctx context.Context, id string) (*api.Message, error) {
 	var out api.Message
 	if err := c.do(ctx, http.MethodPost, "/v1/console/messages/"+esc(id)+"/withdraw", nil, nil, &out); err != nil {
+		if e, ok := AsError(err); ok && ((e.Status == http.StatusNotFound && (e.Code == "internal" ||
+			(e.Code == "not_found" && e.Message == "no route for POST /v1/console/messages/"+esc(id)+"/withdraw"))) ||
+			(e.Status == http.StatusMethodNotAllowed && e.Code == "internal")) {
+			return nil, &Error{Status: http.StatusConflict, Code: "hub_too_old",
+				Message:    "this workspace needs v0.24.31 or later to edit or withdraw queued messages",
+				Suggestion: "ask a workspace administrator to upgrade"}
+		}
 		return nil, err
 	}
 	c.open(ctx, &out)

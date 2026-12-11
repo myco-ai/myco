@@ -4214,5 +4214,7 @@
   "Jump to the task it is on": "Ir para a tarefa em que está",
   "Still on the earlier task, nothing new to show yet": "Ainda na tarefa anterior; nada novo para mostrar ainda",
   "The task it is on may be stuck; nothing is moving": "A tarefa em que está pode estar travada; nada está andando",
-  "Idle · unfinished tasks": "Ocioso · tarefas não encerradas"
+  "Idle · unfinished tasks": "Ocioso · tarefas não encerradas",
+  "This workspace uses {0}. Upgrade to v0.24.31 or later to edit or withdraw queued messages.": "Este espaço de trabalho usa {0}. Atualize para v0.24.31 ou posterior para editar ou retirar mensagens na fila.",
+  "Upgrade this workspace to v0.24.31 or later to edit or withdraw queued messages.": "Atualize este espaço de trabalho para v0.24.31 ou posterior para editar ou retirar mensagens na fila."
 }

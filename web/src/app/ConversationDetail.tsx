@@ -1,4 +1,4 @@
-import { composerQueue } from "@/lib/composer-queue";
+import { composerQueue, queuedEditNeedsUpgrade, queuedEditRouteUnavailable } from "@/lib/composer-queue";
 import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
 import { localPreferences } from "@/lib/localPreferences";
@@ -6,11 +6,11 @@ import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
-import { appApi, isTransient } from "@/appapi";
+import { ApiError, appApi, isTransient } from "@/appapi";
 import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
 import { SHROOM, useIsSuperagent } from "@/app/superagentMark";
 import type { AgentRow } from "@/app/types";
-import { heldTaskLabel, backInInbox, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
+import { heldTaskLabel, backInInbox, ver, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
 import { MessageContent, filesBelow, filesFor, inlineAttachmentIds, type InlineFiles } from "@/app/Markdown";
 import { UI_REPLY } from "@/app/ui/UiBlock";
 import { PromptSign, STOPPED, Terminal } from "@/app/Terminal";
@@ -501,6 +501,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   /** Queued messages withdrawn here (a stopped one may still be polled back). */
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(() => new Set());
   const [queueError, setQueueError] = useState<unknown>(null);
+  const [queueUnsupported, setQueueUnsupported] = useState("");
   const [queueBusy, setQueueBusy] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -2206,10 +2207,17 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     writeQueue(localQueue.filter((x) => x.id !== id));
     setFlushStalled(false);
   };
+  const queueVersion = row?.hub.hub_version;
+  const queueSupportKey = `${target.hubId}:${queueVersion || ""}`;
+  const queueNeedsUpgrade = queuedEditNeedsUpgrade(queueVersion, queueUnsupported === queueSupportKey);
+  const queueUpgradeHint = queueVersion
+    ? L(E`工作区版本较旧（${ver(queueVersion)}），升级到 v0.24.31 或更新版本后才能编辑或撤回排队消息。`, E`This workspace uses ${ver(queueVersion)}. Upgrade to v0.24.31 or later to edit or withdraw queued messages.`)
+    : L("工作区版本较旧，升级到 v0.24.31 或更新版本后才能编辑或撤回排队消息。", "Upgrade this workspace to v0.24.31 or later to edit or withdraw queued messages.");
   // Taking one out of the queue on the hub: the ones waiting behind it go
   // back behind what it waited on, in order (they are stopped last first,
   // so none is let go on the way, then sent again).
   const unqueue = async (gone: Message) => {
+    if (queueNeedsUpgrade) throw new ApiError(queueUpgradeHint, 409, "hub_too_old");
     const chain: Message[] = [];
     for (let cur = gone.id; ;) {
       const next = hubQueueRef.current.find((x) => x.after === cur);
@@ -2233,6 +2241,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (resent.length) setMessages((prev) => mergeById(prev || [], resent));
   };
   const queueActionError = (error: unknown) => {
+    if (queuedEditRouteUnavailable(error)) {
+      setQueueUnsupported(queueSupportKey);
+      return null; // Keep the queued message and show the upgrade note in place.
+    }
     const code = (error as { code?: string })?.code;
     if (code === "invalid_state") return new Error(L("这条消息已被取走或结束，不能再编辑或撤回。", "This message has been picked up or ended and can no longer be edited or withdrawn."));
     if (code === "permission_denied") return new Error(L("只能编辑或撤回你自己发出的排队消息。", "You can only edit or withdraw queued messages you sent yourself."));
@@ -3362,17 +3374,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                   <span className="conv-queue-label">{L("排队中：", "Queued: ")}</span>
                   {item.body.split("\n")[0].trim() || L("（附件）", "(files)")}
                 </span>
-                <button type="button" className="conv-queue-btn" disabled={queueBusy === item.key}
+                <button type="button" className="conv-queue-btn" disabled={queueBusy === item.key || (!item.local && queueNeedsUpgrade)}
+                  title={!item.local && queueNeedsUpgrade ? queueUpgradeHint : undefined}
                   onClick={(e) => { e.stopPropagation(); void editQueueItem(item); }}>
                   {L("编辑", "Edit")}
                 </button>
-                <button type="button" className="conv-queue-btn" disabled={queueBusy === item.key}
+                <button type="button" className="conv-queue-btn" disabled={queueBusy === item.key || (!item.local && queueNeedsUpgrade)}
+                  title={!item.local && queueNeedsUpgrade ? queueUpgradeHint : undefined}
                   onClick={(e) => { e.stopPropagation(); void withdrawQueueItem(item); }}>
                   {L("撤回", "Withdraw")}
                 </button>
               </div>
             ))}
           </div>
+        )}
+        {queueNeedsUpgrade && queueRows.some((item) => !item.local) && (
+          <div className="draft-note" role="status" data-testid="queue-upgrade-needed">{queueUpgradeHint}</div>
         )}
         <ErrorText error={queueError} />
         {voiceOn && !shellMode && (
