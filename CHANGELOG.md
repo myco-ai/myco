@@ -4,6 +4,89 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.1
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- Hub: ` Reject credential URLs in project skill summaries ` (8adbb7f5)
+- App: ` Keep terminals out of project skill delivery counts ` (e9335f62)
+- App, CLI, Hub: ` Deliver unchanged wakeups as recoverable reminders ` (18852586)
+- App, Runner, CLI, Hub: ` Share reviewed text skills across project agents ` (725d94d4)
+- App: ` App: show which automation sent a task, and list automations with wakeups ` (bd657c16)
+- App: ` App: zoom pictures in the large view ` (7ba3059b)
+- Hub: ` Add immutable text project skill foundations ` (932f267c)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- Hub：` Reject credential URLs in project skill summaries ` (8adbb7f5)
+- 桌面应用：` Keep terminals out of project skill delivery counts ` (e9335f62)
+- 桌面应用、命令行、Hub：` Deliver unchanged wakeups as recoverable reminders ` (18852586)
+- 桌面应用、任务执行器、命令行、Hub：` Share reviewed text skills across project agents ` (725d94d4)
+- 桌面应用：` App: show which automation sent a task, and list automations with wakeups ` (bd657c16)
+- 桌面应用：` App: zoom pictures in the large view ` (7ba3059b)
+- Hub：` Add immutable text project skill foundations ` (932f267c)
+
+https://github.com/myco-ai/myco/compare/d9b4f16bc576cd1921e3b41d29d6436633cd8e37...8dd5cf1fa55675d649986e91c08bd072602c5af3
+
+## v0.25.0
+
+
+- App: for queued messages on a known workspace version older than v0.24.31, editing and withdrawal are disabled, and the composer explains that the workspace needs an upgrade. The messages remain in the queue.
+- Hub: for an online agent with an open inbox wait, activity from before that wait no longer counts as current work. New task activity after the wait began can still count as work.
+
+**中文**
+
+- 桌面应用：已知工作区版本低于 v0.24.31 时，排队消息的编辑和撤回按钮会停用，输入框旁会提示升级工作区；消息仍留在队列中。
+- Hub：在线 Agent 正在等待收件箱消息时，等待开始前的任务活动不再算作当前工作；等待开始后的新任务活动仍可算作正在工作。
+
+## v0.24.31
+
+
+- App: when it identifies a waiting task as coming from another sender, the task stays in the conversation instead of appearing as an editable item above your composer.
+- Hub: withdrawing a queued task from the App requires the same console sender and a task that has not been delivered or attempted; a Hub manager cannot withdraw another sender’s queued draft.
+
+**中文**
+
+- 桌面应用：识别出待处理任务来自其他发送者时，该任务会留在会话中，不会出现在输入框上方供你编辑的队列里。
+- Hub：从桌面应用撤回排队任务时，发送者必须与原控制台发送者相同，且任务尚未投递或尝试执行；Hub 管理者也不能撤回其他发送者的排队草稿。
+
+## v0.24.30
+
+
+- App: when owner confirmation is needed on the computer running the App, the Confirm button can use the local console if that computer is identified and no SSH or WSL route is configured. This path does not require a newer installed myco CLI.
+- CLI: owner confirmation can find a machine-node profile for its workspace when the saved name prefix has changed. If no queried workspace names the requested owner, the error includes available workspace replies and request errors.
+
+**中文**
+
+- 桌面应用：运行 App 的这台电脑需要确认主人时，若能识别该电脑且未配置 SSH 或 WSL 连接，“确认”按钮可由本地控制台处理。这一路径不依赖已安装的新版 myco 命令行。
+- 命令行：保存的名称前缀变化后，确认电脑主人时仍可按工作区查找机器节点配置。若查询到的工作区均未指认指定主人，错误信息会附上可获取的工作区回复和请求错误。
+
+## v0.24.29
+
+
+- App: when a previously seen workspace becomes unreachable, project conversations keep its last known agent states and show when they were seen. In lists grouped by state, its non-coordinator agents appear under “Can't reach” instead of Idle.
+- Workspace overviews of at least 16 KiB are gzip-compressed when the client accepts gzip. By default, the App allows up to 25 seconds for each workspace overview.
+
+**中文**
+
+- 桌面应用：此前可连接的工作区若变得无法访问，项目会话会保留 Agent 上次获知的状态并标明时间。按状态分组时，该工作区的非协调者 Agent 会归入“连不上，状态是旧的”，而非“空闲”。
+- 工作区概览达到 16 KiB 且客户端接受 gzip 时会压缩传输。桌面应用默认允许每个工作区的概览请求最多耗时 25 秒。
+
+## v0.24.28
+
+
+- CLI: on Linux, installing a runner service now tries to stop a detached runner previously started by machine join, after checking that its saved process is still a myco runner.
+- CLI: on a Linux host running systemd, runner service setup can enable linger to reach the user manager. If root still cannot reach it, setup can use a system service.
+- Windows: commands myco launches through PowerShell now try to use UTF-8 output, improving the readability of Chinese errors in the App terminal.
+- App: the Windows desktop-view taskbar now stays visible, with space reserved for it beneath icons and windows. The macOS and Linux docks still hide automatically.
+
+**中文**
+
+- 命令行：在 Linux 上安装 runner 服务时，若此前加入电脑时启动的独立进程仍是 myco runner，会尝试停止它。
+- 命令行：在运行 systemd 的 Linux 主机上，runner 服务设置可启用 linger 以连接用户服务管理器；root 仍无法连接时，可改用系统服务。
+- Windows：myco 通过 PowerShell 启动命令时，现在会尝试使用 UTF-8 输出，改善桌面应用终端里中文错误信息的可读性。
+- 桌面应用：Windows 桌面视图的任务栏现在常驻，图标和窗口会为它留出空间；macOS 和 Linux 的程序坞仍会自动隐藏。
+
 ## v0.24.27
 
 Brief release notes, generated from commit titles. Formal notes will follow.

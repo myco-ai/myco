@@ -1163,6 +1163,24 @@ func (c *Client) ConsoleStop(ctx context.Context, id string) (*api.Message, erro
 	return &out, nil
 }
 
+// ConsoleWithdraw takes back the caller's queued task only if it was never claimed.
+// Older hubs reject the new route; never fall back to ConsoleStop.
+func (c *Client) ConsoleWithdraw(ctx context.Context, id string) (*api.Message, error) {
+	var out api.Message
+	if err := c.do(ctx, http.MethodPost, "/v1/console/messages/"+esc(id)+"/withdraw", nil, nil, &out); err != nil {
+		if e, ok := AsError(err); ok && ((e.Status == http.StatusNotFound && (e.Code == "internal" ||
+			(e.Code == "not_found" && e.Message == "no route for POST /v1/console/messages/"+esc(id)+"/withdraw"))) ||
+			(e.Status == http.StatusMethodNotAllowed && e.Code == "internal")) {
+			return nil, &Error{Status: http.StatusConflict, Code: "hub_too_old",
+				Message:    "this workspace needs v0.24.31 or later to edit or withdraw queued messages",
+				Suggestion: "ask a workspace administrator to upgrade"}
+		}
+		return nil, err
+	}
+	c.open(ctx, &out)
+	return &out, nil
+}
+
 // StopTask stops a task sent by this agent.
 func (c *Client) StopTask(ctx context.Context, id string, dry bool) (*api.MessageResult, error) {
 	var out api.MessageResult

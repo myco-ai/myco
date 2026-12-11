@@ -1,3 +1,4 @@
+import { composerQueue, queuedEditNeedsUpgrade, queuedEditRouteUnavailable } from "@/lib/composer-queue";
 import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
 import { localPreferences } from "@/lib/localPreferences";
@@ -5,11 +6,11 @@ import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
-import { appApi, isTransient } from "@/appapi";
+import { ApiError, appApi, isTransient } from "@/appapi";
 import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
 import { SHROOM, useIsSuperagent } from "@/app/superagentMark";
 import type { AgentRow } from "@/app/types";
-import { heldTaskLabel, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
+import { heldTaskLabel, backInInbox, ver, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
 import { MessageContent, filesBelow, filesFor, inlineAttachmentIds, type InlineFiles } from "@/app/Markdown";
 import { UI_REPLY } from "@/app/ui/UiBlock";
 import { PromptSign, STOPPED, Terminal } from "@/app/Terminal";
@@ -54,7 +55,8 @@ import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
-import { WakeButton, WakeDialog, WakeTaskCard, useWakes } from "@/app/Wakes";
+import { AutomationTaskCard, WakeButton, WakeDialog, WakeTaskCard, useWakes } from "@/app/Wakes";
+import { useAutomations } from "@/app/automationsOf";
 import { GoalBar, GoalDialog, GoalEnded, useGoals } from "@/app/Goals";
 import { GoalNoteCard, GoalTurnCard } from "@/app/GoalMessages";
 import { parseGoalNote, parseGoalTurn } from "@/app/goalText";
@@ -448,6 +450,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const [goalOpen, setGoalOpen] = useState(false);
   const [wakeOpen, setWakeOpen] = useState(false);
   const wakes = useWakes(target.hubId, target.agent);
+  // The workspace's automations: which one sent a task here (its card), and
+  // those sent to this agent (in the 定时唤醒 dialog, beside its wakeups).
+  const automations = useAutomations(target.hubId, wakes.supported);
+  const automationsHere = automations.filter((a) => a.to === target.agent && !a.workflow);
   // What was typed and not sent stays with the conversation (drafts.ts).
   const draftKey = chatDraftKey(target.hubId, target.agent);
   const [draft, setDraft] = useState(() => draftOf(draftKey));
@@ -500,6 +506,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   /** Queued messages withdrawn here (a stopped one may still be polled back). */
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(() => new Set());
   const [queueError, setQueueError] = useState<unknown>(null);
+  const [queueUnsupported, setQueueUnsupported] = useState("");
   const [queueBusy, setQueueBusy] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1019,15 +1026,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
-  // A message put after a task that is still open waits on the hub: it is
-  // not part of the conversation yet (hubs from v0.19.2 hold it; older hubs
-  // never see one). It is shown above the box until that task ends.
-  const known = new Map((messages || []).map((m) => [m.id, m]));
-  const afterOpen = (m: Message): boolean => {
-    if (!m.after || !isOpen(m.status)) return false;
-    const task = known.get(m.after);
-    return !!task && task.type === "task" && isOpen(task.status);
-  };
+  // Your never-claimed tasks waiting on an open task are drafts above the
+  // composer. Other senders' waiting tasks stay visible in the conversation.
+  const hubQueue = composerQueue(messages || [], target.agent, (sender) => isMe(sender, row?.hub))
+    .filter((m) => !withdrawn.has(m.id));
+  const queueIds = new Set(hubQueue.map((m) => m.id));
   // A message put behind another (⌘↩) and stopped before it went out was
   // never sent: it is not in the conversation (not 已停止 there).
   const answeredIds = new Set((messages || []).map((m) => m.reply_to).filter(Boolean) as string[]);
@@ -1035,9 +1038,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     && m.error === STOPPED && isMe(m.from, row?.hub) && !answeredIds.has(m.id);
   // (a task taken out of view takes its progress and supplements with it;
   // its answer stays until taken out too)
-  const hiddenMessage = (m: Message): boolean => withdrawn.has(m.id) || afterOpen(m) || neverSent(m) || hiddenIds.has(m.id)
+  const hiddenMessage = (m: Message): boolean => withdrawn.has(m.id) || queueIds.has(m.id) || neverSent(m) || hiddenIds.has(m.id)
     || ((m.type === "progress" || m.type === "steer") && !!m.reply_to && hiddenIds.has(m.reply_to));
-  const hubQueue = (messages || []).filter((m) => afterOpen(m) && !withdrawn.has(m.id));
   // What unqueue re-chains from: awaited queue actions act on the latest
   // list, not the one of the click (a message may have landed meanwhile).
   const hubQueueRef = useRef(hubQueue);
@@ -1132,7 +1134,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const isStuck = (m: Message): boolean => {
     const offline = row?.st.state === "offline";
     if (!offline && runnerQueueText(rowOf(m.to)?.st.agent,m.id)) return false;
-    if (isLeftOpen(m)) return false;
+    if (backInInbox({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { ...inboxOf(row?.st), offline })) return false;
     if (hubStale.has(m.id)) return true;
     if (!offline && runActivity.get(m.id)?.ended) return false;
     return possiblyStuck({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { agent: row?.st.agent, receiving: row?.st.receiving, offline, seenAt, ...inboxOf(row?.st) }, now);
@@ -1675,6 +1677,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     return { text: L("还没开始看", "Not opened yet") };
   };
 
+  // The task the box is working on (its stop button) with nothing at work
+  // drawn near the foot: not picked up yet, set to stuck, or waiting its
+  // turn. What it waits on is said under that task, which may be far
+  // above what you added since; so it is said at the foot too, with a way
+  // back to it. Else only the stop button says anything is going on.
+  const idleFoot = (() => {
+    if (!openTask || openTask.asking || atWorkId || termMode || observed || !shown) return null;
+    const i = shown.findIndex((m) => m.id === openTask.id);
+    if (i >= 0 && !shown.slice(i + 1).some((m) => m.type !== "progress")) return null;
+    const stuck = isStuck(openTask);
+    // (stuck: its own line, with stop and resend, is under the task)
+    const text = stuck ? L("它手上那件可能卡住了，没在动", "The task it is on may be stuck; nothing is moving")
+      : runnerQueueText(rowOf(openTask.to)?.st.agent, openTask.id) || receiptOf(openTask)?.text
+        || L("还在做之前那件，暂时没有新动静", "Still on the earlier task, nothing new to show yet");
+    return { stuck, text, shownHere: i >= 0 };
+  })();
+
   // Messages under the run at work (tasks it handed out, your supplements):
   // its loading goes to the foot of the chat, under them, not above.
   const liveIndex = liveId && shown ? shown.findIndex((m) => m.id === liveId) : -1;
@@ -1996,7 +2015,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const elsewhere = (row?.st.current || []).filter((m) => m.to === target.agent && m.type === "task"
     && (m.status === "acked" || m.status === "held") && !(messages || []).some((x) => x.id === m.id)
     && !((alsoSet.has(m.from) && !staleTasks.has(m.id)) || (now - new Date(m.created_at).getTime() < 90_000 && !staleTasks.has(m.id))));
-  const elsewhereStale = elsewhere.filter((m) => staleTasks.has(m.id)).length;
+  const elsewhereStale = elsewhere.filter((m) => staleTasks.has(m.id) && isStuck(m)).length;
   const askingOthers = elsewhere.filter((m) => m.status === "held" && !!m.asking && !isMe(m.from, row?.hub));
   const whoIs = (n: string) => {
     const x = (row?.hub.overview?.agents || []).find((y) => y.agent.name === n);
@@ -2165,8 +2184,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     }
   };
 
-  // Messages waiting behind this round, in order: on the hub (v0.19.2) or
-  // here. Both are one list above the box, with edit and withdraw.
+  // Your messages waiting behind this round, in order: on the hub (v0.19.2)
+  // or here. Both are one list above the box, with edit and withdraw.
   type QueueItem = { key: string; body: string; server?: Message; local?: Queued; sending?: boolean };
   const queueRows: QueueItem[] = [
     ...localQueue.map((q) => ({ key: q.id, body: q.body, local: q })),
@@ -2193,10 +2212,17 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     writeQueue(localQueue.filter((x) => x.id !== id));
     setFlushStalled(false);
   };
+  const queueVersion = row?.hub.hub_version;
+  const queueSupportKey = `${target.hubId}:${queueVersion || ""}`;
+  const queueNeedsUpgrade = queuedEditNeedsUpgrade(queueVersion, queueUnsupported === queueSupportKey);
+  const queueUpgradeHint = queueVersion
+    ? L(E`工作区版本较旧（${ver(queueVersion)}），升级到 v0.24.31 或更新版本后才能编辑或撤回排队消息。`, E`This workspace uses ${ver(queueVersion)}. Upgrade to v0.24.31 or later to edit or withdraw queued messages.`)
+    : L("工作区版本较旧，升级到 v0.24.31 或更新版本后才能编辑或撤回排队消息。", "Upgrade this workspace to v0.24.31 or later to edit or withdraw queued messages.");
   // Taking one out of the queue on the hub: the ones waiting behind it go
   // back behind what it waited on, in order (they are stopped last first,
   // so none is let go on the way, then sent again).
   const unqueue = async (gone: Message) => {
+    if (queueNeedsUpgrade) throw new ApiError(queueUpgradeHint, 409, "hub_too_old");
     const chain: Message[] = [];
     for (let cur = gone.id; ;) {
       const next = hubQueueRef.current.find((x) => x.after === cur);
@@ -2204,8 +2230,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       chain.push(next);
       cur = next.id;
     }
-    for (const x of [...chain].reverse()) await appApi.stop(target.hubId, x.id);
-    await appApi.stop(target.hubId, gone.id);
+    for (const x of [...chain].reverse()) await appApi.withdrawQueued(target.hubId, x.id);
+    await appApi.withdrawQueued(target.hubId, gone.id);
     setWithdrawn((prev) => new Set([...prev, gone.id, ...chain.map((x) => x.id)]));
     let after = gone.after;
     const resent: Message[] = [];
@@ -2218,6 +2244,16 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       after = re.id;
     }
     if (resent.length) setMessages((prev) => mergeById(prev || [], resent));
+  };
+  const queueActionError = (error: unknown) => {
+    if (queuedEditRouteUnavailable(error)) {
+      setQueueUnsupported(queueSupportKey);
+      return null; // Keep the queued message and show the upgrade note in place.
+    }
+    const code = (error as { code?: string })?.code;
+    if (code === "invalid_state") return new Error(L("这条消息已被取走或结束，不能再编辑或撤回。", "This message has been picked up or ended and can no longer be edited or withdrawn."));
+    if (code === "permission_denied") return new Error(L("只能编辑或撤回你自己发出的排队消息。", "You can only edit or withdraw queued messages you sent yourself."));
+    return error;
   };
   const withdrawQueueItem = async (item: QueueItem) => {
     setQueueError(null);
@@ -2234,7 +2270,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       }
       if (row.server) await unqueue(row.server);
     } catch (e) {
-      setQueueError(e);
+      setQueueError(queueActionError(e));
     } finally {
       queueActing.current = false;
       setQueueBusy(null);
@@ -2274,7 +2310,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       })));
       inputRef.current?.focus();
     } catch (e) {
-      setQueueError(e);
+      setQueueError(queueActionError(e));
     } finally {
       queueActing.current = false;
       setQueueBusy(null);
@@ -2612,6 +2648,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       const quoted = answers;
       const asked = quoted ? shown?.find((x) => x.id === quoted) : undefined;
       const askedWake = asked?.automation && asked.type === "task" && !asked.unreadable ? parseWakeTask(asked.body) : null;
+      const askedAuto = asked?.automation && !askedWake && asked.type === "task" && asked.from !== asked.to ? automations.find((a) => a.id === asked.automation) : undefined;
       // (an answer naming a message not loaded here quotes "an earlier one")
       const quote = !!quoted && prevShown.get(m.id) !== quoted && (!!asked || !!m.reply_to);
       const steps = observed && answers ? progressOf.get(answers) : undefined;
@@ -2635,9 +2672,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // (name, why, next, pause) as one chip instead of four lines of text.
       const wakeTask = m.automation && m.type === "task" && !m.unreadable ? parseWakeTask(m.body) : null;
       const text = wakeTask ? wakeTask.note : m.body;
+      // A task an automation sent in your name (the hub ran it, maybe one a
+      // coordinator set up): which automation, not a message you wrote.
+      const autoTask = !wakeTask && m.automation && m.type === "task" && m.from !== m.to && !m.unreadable ? m.automation : "";
       // Sent by a workflow or a goal in your name: the workspace's, shown as such.
       // (a wake's delivery is the workspace's too, whoever it is from)
-      const bySystem = !!(wfNote || wfStep || goalTurn) && isMe(m.from, row?.hub) || !!wakeTask;
+      const bySystem = !!(wfNote || wfStep || goalTurn || autoTask) && isMe(m.from, row?.hub) || !!wakeTask;
       return (
         <Fragment key={m.id}>
         <div className={cn("conv-msg", mine || wakeTask ? "is-me" : "is-agent", bySystem && "is-system", (fromOther || toOther || (alsoSet.size > 0 && showName && isMe(m.from, row?.hub))) && "is-other")} data-msg={m.id} data-turn={turnIds.has(m.id) ? m.id : undefined}>
@@ -2654,7 +2694,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               <button type="button" className="conv-quote" onClick={() => jumpTo(asked.id)} title={L("跳到这条消息", "Go to this message")}>
                 {/* (a wake's task: which wakeup, and its note, not the
                     hub's footer for the agent) */}
-                <span className="conv-quote-name">{askedWake ? [L("定时唤醒", "Wakeup"), askedWake.name].filter(Boolean).join(" · ") : nameOf(asked.from)}</span>
+                <span className="conv-quote-name">{askedWake ? [L("定时唤醒", "Wakeup"), askedWake.name].filter(Boolean).join(" · ") : askedAuto ? [L("自动化", "Automation"), askedAuto.name].filter(Boolean).join(" · ") : nameOf(asked.from)}</span>
                 <span className="conv-quote-text">{asked.unreadable ? L("已加密的消息", "An encrypted message") : (askedWake ? askedWake.note : asked.body).replace(/\s+/g, " ").trim()}</span>
               </button>
             ) : (
@@ -2671,6 +2711,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               ? <span className="conv-unreadable"><Lock />{L("已加密，只有双方的主人能看", "Encrypted: only the owners of both sides can read it")}</span>
               : mine && voiced ? <MessageContent body={voiced.text} />
               : wakeTask ? <WakeTaskCard task={wakeTask} onOpen={() => setWakeOpen(true)}><TranslatableBody id={m.id} body={text} files={filesOf(m)} /></WakeTaskCard>
+              : autoTask && bySystem ? <AutomationTaskCard hubId={target.hubId} id={autoTask} automation={automations.find((a) => a.id === autoTask)}><MessageContent body={text} foldId={m.id} files={filesOf(m)} /></AutomationTaskCard>
               : growsIn(m) ? <Reveal body={text} foldId={m.id} files={filesOf(m)} finish={m.id !== newestId} onDone={() => { revealed.add(m.id); setRevealedTick((n) => n + 1); }} />
               // What an agent wrote can be read in the App's language.
               : !mine && m.type !== "event" ? <TranslatableBody id={m.id} body={text} files={filesOf(m)} />
@@ -2710,7 +2751,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
-            {wakeTask ? null : m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
+            {wakeTask || (autoTask && bySystem) ? null : m.automation && m.from === m.to ? <span className="conv-auto" data-testid="self-wake"><Clock size={11} />{L("自我唤醒", "Self wakeup")}</span> : m.automation && <span className="conv-auto" data-testid="via-automation" title={L("由自动化替你发出", "Sent for you by an automation")}>{L("自动", "Auto")}</span>}
             {m.workflow && !bySystem && <span className="conv-auto" data-testid="via-workflow" title={L("工作流里的一步，由工作区替你发出", "A step of a workflow, sent for you by the workspace")}>{L("工作流", "Workflow")}</span>}
             {receipt && <span className="conv-receipt" title={receipt.title}>{receipt.text}</span>}
             {/* (a workflow's card says a failure itself, in its own words) */}
@@ -2967,7 +3008,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 <MoreHorizontal />
               </button>
             )}
-            {!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" && <WakeButton wakes={wakes.list} onClick={() => setWakeOpen(true)} />}
+            {!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" && <WakeButton wakes={wakes.list} automations={automationsHere} onClick={() => setWakeOpen(true)} />}
             {!termMode && (
               <button type="button" className={cn("app-btn app-btn-plain conv-head-find", headActions && "sp-pane-btn", searching && "is-on")} onClick={() => setSearching((v) => !v)}
                 title={L(E`在这段对话里找（${mod}F）`, E`Find in this chat (${mod}F)`)} aria-label={L("在这段对话里找", "Find in this chat")}>
@@ -2991,7 +3032,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       </div>
       {pinMenu.element}
       {headMenu.element}
-      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} onJump={(id) => setSeek({ id, tries: 0 })} />
+      <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} automations={automationsHere} onJump={(id) => setSeek({ id, tries: 0 })} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} hubId={target.hubId} agent={target.agent} name={agentName}
         project={target.project} onStarted={goals.put} />
       {!termMode && <ChatBgDialog open={bgOpen} onClose={() => setBgOpen(false)} chat={chatKey(target.hubId, target.agent)} name={agentName} />}
@@ -3170,6 +3211,18 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 <div className="conv-msg-meta is-shown conv-sending"><SendingMark /></div>
               </div>
             )}
+            {idleFoot && openTask && (
+              <div className={cn("conv-stuck", !idleFoot.stuck && "is-left-open")} data-testid="open-task-foot">
+                <span className={cn("dot", idleFoot.stuck ? "pending" : "idle")} aria-hidden />
+                <span className="conv-stuck-text">{idleFoot.text}</span>
+                {idleFoot.shownHere && (
+                  <span className="conv-stuck-actions">
+                    <button type="button" className="conv-steer-btn" onClick={() => jumpTo(openTask.id)}
+                      title={L("跳到它手上那条任务", "Jump to the task it is on")}>{L("看那条", "Show it")}</button>
+                  </span>
+                )}
+              </div>
+            )}
             {/* The run at work, when messages sit under it. */}
             {liveFoot && liveRun && !runnerQueueText(rowOf(liveRun.to)?.st.agent,liveRun.id) && (() => {
               // What it is doing now, not what it said when it took this one
@@ -3331,11 +3384,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                   <span className="conv-queue-label">{L("排队中：", "Queued: ")}</span>
                   {item.body.split("\n")[0].trim() || L("（附件）", "(files)")}
                 </span>
-                <button type="button" className="conv-queue-btn" disabled={queueBusy === item.key}
+                <button type="button" className="conv-queue-btn" disabled={queueBusy === item.key || (!item.local && queueNeedsUpgrade)}
+                  title={!item.local && queueNeedsUpgrade ? queueUpgradeHint : undefined}
                   onClick={(e) => { e.stopPropagation(); void editQueueItem(item); }}>
                   {L("编辑", "Edit")}
                 </button>
-                <button type="button" className="conv-queue-btn" disabled={queueBusy === item.key}
+                <button type="button" className="conv-queue-btn" disabled={queueBusy === item.key || (!item.local && queueNeedsUpgrade)}
+                  title={!item.local && queueNeedsUpgrade ? queueUpgradeHint : undefined}
                   onClick={(e) => { e.stopPropagation(); void withdrawQueueItem(item); }}>
                   {L("撤回", "Withdraw")}
                 </button>
@@ -3343,7 +3398,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             ))}
           </div>
         )}
-        {queueRows.length > 0 && <ErrorText error={queueError} />}
+        {queueNeedsUpgrade && queueRows.some((item) => !item.local) && (
+          <div className="draft-note" role="status" data-testid="queue-upgrade-needed">{queueUpgradeHint}</div>
+        )}
+        <ErrorText error={queueError} />
         {voiceOn && !shellMode && (
           <VoiceBar agent={agent} />
         )}

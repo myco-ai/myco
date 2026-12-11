@@ -3,6 +3,7 @@
 // Serves the `app/...` contract with two hubs: one healthy, one unreachable.
 // Writes mutate in-memory state and are lost on restart.
 import http from "node:http";
+import {createHash} from "node:crypto";
 import { officialAppsURL } from "../apps-paths.mjs";
 import zlib from "node:zlib";
 import { usageFixture } from "./usage.mjs";
@@ -970,7 +971,7 @@ const state = {
       url: "http://192.168.1.20:7780",
       token: "myco_console_demo_studio",
       ok: true,
-      hub_version: "0.19.23",
+      hub_version: "0.24.31",
       update_available: true,
       threads: { th_release: studioThread, th_coord: coordThread, th_dispatch_docs: dispatchDocs, th_dispatch_release: dispatchRelease, th_member_note: memberNote, ...consoleThreads, ...longChatThreads },
       machines: [
@@ -2277,7 +2278,7 @@ function overviewFor(h) {
     }),
     // Real machines only; cloud sessions are not machines.
     machines: (h.machines || []).map((m) => ({
-      ...m,
+      ...m, project_skills: m.id === "m_studio",
       ...(m.id === "m_studio" ? { can_stop_process: true, machine_health: {
         at: new Date().toISOString(), runner_instance: "demo-runner", incident: "demo-incident", complete: true, alert: true,
         cores: 8, load_metric: "load1_per_core", load_ratio: 0.86, memory_total: 16 * 1024 ** 3, memory_available: 2 * 1024 ** 3,
@@ -2375,6 +2376,7 @@ function projectStorageView(hub,p) {
 function projectView(hub, p, bodies) {
   return {
     ...p, ...projectStorageView(hub,p),
+    ...(hub.id === "hub_lab" ? {} : {skills_protocol:1}),
     // The computers its coordinators may start agents on (hubs from v0.21.2;
     // the lab hub is older and has none).
     ...(hub.id === "hub_lab" ? {} : { machines: p.machines || [] }),
@@ -2383,7 +2385,7 @@ function projectView(hub, p, bodies) {
     // Member groups (hubs from v0.21.34; always present there, absent on
     // the older lab hub).
     ...(hub.id === "hub_lab" ? {} : { groups: p.groups || [] }),
-    members: p.members.map((m) => ({ ...m, agent: hub.agents.find((a) => a.name === m.name && a.visibility !== "private") })),
+    members: p.members.map((m) => ({ ...m, agent: (()=>{const a=hub.agents.find(a=>a.name===m.name&&a.visibility!=="private");return a?{...a,runtime:{...a.runtime,features:[...(a.runtime?.features||[]),"project_skills_v1"]}}:undefined})() })),
     docs: p.docs.map((d) => ({ name: d.name, size: d.size ?? d.body.length, content_type: d.content_type, binary: !!d.binary, updated_by: d.updated_by, updated_at: d.updated_at, ...(bodies && !d.binary ? { body: d.body } : {}) })),
     can_edit: true, can_manage: p.owner_id === "mem_" + meName || meName === "alice",
   };
@@ -2902,6 +2904,7 @@ const server = http.createServer(async (req, res) => {
     const w = (hub.wakes || []).find(w => w.id === b.id);
     if (!w) return fail(res, 404, "not_found", "Wake not found");
     w.skipped_count = b.count; w.last_skip_reason = b.reason;
+    w.reference_delivery = b.reference === true;
     if (b.created_by) w.created_by = b.created_by;
     if (b.project) w.project = b.project;
     w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
@@ -4192,7 +4195,7 @@ const server = http.createServer(async (req, res) => {
       );
       if (!target) return fail(res, 404, "not_found", `没有名为 ${to} 的 AI 或 shell 节点`);
       if (!text) return fail(res, 400, "invalid_argument", "body 不能为空。");
-      // `after` waits behind an unfinished task: it is held until that one ends.
+      // `after` stays queued and unclaimed until the dependency ends, like the Hub.
       const after = typeof body?.after === "string" && body.after.trim() ? body.after.trim() : "";
       let afterTask = null;
       if (after) {
@@ -4231,7 +4234,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 201, note);
       }
       const msg = makeMessage({
-        thread_id: threadId, from: CONSOLE, to, type: "task", status: afterTask ? "held" : "queued",
+        thread_id: threadId, from: CONSOLE, to, type: "task", status: "queued", attempts: 0,
         body: text, created_at: iso(0), updated_at: iso(0),
         ...(body.project && !body.thread_id ? { project: body.project } : {}),
         ...(atts.length ? { attachments: atts } : {}),
@@ -4555,7 +4558,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // /app/hubs/{id}/messages/{mid}/stop — stop an unfinished task.
-    if (parts.length === 6 && parts[3] === "messages" && parts[5] === "stop" && method === "POST") {
+    if (parts.length === 6 && parts[3] === "messages" && ["stop", "withdraw"].includes(parts[5]) && method === "POST") {
       // A command one node sent another may not be in a thread the App reads
       // (the terminal lists it from the recipient's current work).
       let task = Object.values(hub.threads || {}).flat().find((m) => m.id === parts[4]);
@@ -4563,6 +4566,10 @@ const server = http.createServer(async (req, res) => {
       if (!task && parts[4] === heldForOther.id) task = heldForOther;
       if (!task) task = heldOthersMore.find((m) => m.id === parts[4]);
       if (!task) return fail(res, 404, "not_found", "没有这条消息");
+      if (parts[5] === "withdraw") {
+        if (task.from !== CONSOLE && task.from !== `@console:${whoami(hub)?.member?.name || "owner"}`) return fail(res, 403, "permission_denied", "Only your own queued messages can be withdrawn.");
+        if (task.status !== "queued" || task.attempts || task.ever_delivered) return fail(res, 409, "invalid_state", "This message has already been picked up.");
+      }
       // Who sent it, or someone who manages the hub.
       if (!task.from.startsWith("@console:") && !whoami(hub)?.can_manage) {
         return fail(res, 403, "permission_denied", "只有发送者或能管理这个工作区的人可以停止。");
@@ -4984,6 +4991,24 @@ const server = http.createServer(async (req, res) => {
       }
       const p = list.find((x) => x.name === parts[4]);
       if (!p) return fail(res, 404, "not_found", `no project ${parts[4]}`);
+      if (["skills","skill-maintainers","skill-computers"].includes(parts[5])) {
+        const data = p.skillData ||= {protocol:1, skills:[],grants:[],receipts:[],maintainers:[],policy_events:[],can_publish:true,can_maintain:true};
+        if(parts[5]==="skills") {
+          if(method==="GET" && !parts[6])return send(res,200,{...data,skills:data.skills.map(s=>({...s,content:{...s.content,files:undefined}}))});
+          if(method==="GET") {const sk=data.skills.find(s=>s.id===parts[6]);return sk?send(res,200,sk):fail(res,404,"not_found","skill not found")}
+          const b=await readBody(req);
+          if(!parts[6]) {
+            const content={name:b.name,summary:b.summary,source:b.source,files:b.files};
+            const version=1+Math.max(0,...data.skills.filter(s=>s.content.name===content.name).map(s=>s.version));
+            const sk={id:`psk_${Date.now()}`,project:p.name,version,content,sha256:createHash("sha256").update(JSON.stringify(content)).digest("hex"),state:"draft",created_by:"member:mem_alice",events:[{action:"draft",actor:"member:mem_alice",at:iso()}]};data.skills.push(sk);return send(res,201,sk);
+          }
+          const sk=data.skills.find(s=>s.id===parts[6]);if(!sk||b.sha256!==sk.sha256)return fail(res,409,"conflict","digest changed");
+          if(b.action==="publish")for(const old of data.skills)if(old.content.name===sk.content.name&&old.state==="published")old.state="disabled";
+          sk.state={submit:"pending",publish:"published",disable:"disabled",delete:"deleted"}[b.action]||sk.state;sk.events.push({action:b.action,actor:"member:mem_alice",at:iso()});return send(res,200,sk);
+        }
+        if(parts[5]==="skill-maintainers"){const b=await readBody(req);data.maintainers=b.members;return send(res,200,{ok:true})}
+        const b=await readBody(req);data.grants=data.grants.filter(g=>g.machine!==parts[6]||g.sha256!==b.sha256);if(b.allow)data.grants.push({machine:parts[6],owner:"mem_alice",sha256:b.sha256,nonce:"mock-consent",at:iso()});return send(res,200,{allowed:b.allow});
+      }
       if(parts[5]==="storage") {
         if(hub.id==="hub_lab")return fail(res,404,"not_found","no storage endpoint");
         if(method==="PUT") {
@@ -5227,7 +5252,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
-        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: `${w.note}\n\n---\n` + (w.created_by && w.created_by !== w.agent ? `Self wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).` : `Scheduled by itself: ${w.name} (manual). This is your own earlier note, not a person's request.`) + `\nNext: ${w.enabled && w.next_run_at || "none"}` + (w.footer_check ? `\nLast check: ${w.footer_check}` : "") + `\nPause: myco wake pause ${w.id}`, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: `${w.reference_delivery ? `Wakeup ${w.id}: ${w.name}\nTrigger #2 at ${iso(0)}.\nContent unchanged from the previous delivery. If you have forgotten it, read it with ` + "`" + `myco wake get --id ${w.id}` + "`" + "." : w.note}\n\n---\n` + (w.created_by && w.created_by !== w.agent ? `Self wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).` : `Scheduled by itself: ${w.name} (manual). This is your own earlier note, not a person's request.`) + `\nNext: ${w.enabled && w.next_run_at || "none"}` + (w.footer_check ? `\nLast check: ${w.footer_check}` : "") + `\nPause: myco wake pause ${w.id}`, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        if (w.reference_delivery) msg.body += `\nWake ID: ${w.id}\nTrigger number: 2\nTriggered at: ${iso(0)}\nContent unchanged: true`;
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };
@@ -5480,6 +5506,14 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { route: machineReach.get(key) });
       }
       const rt = machineReach.get(key);
+      // The computer this App runs on confirms its owner here, with no route.
+      if (!rt && parts[5] === "fix" && method === "POST" && mid === "m_studio") {
+        const body = await readBody(req);
+        if (body.action !== "confirm-owner") return fail(res, 409, "not_configured", "this App does not know how to reach that computer");
+        await sleep(500);
+        ownerConfirmed.add(key);
+        return send(res, 200, { ok: true, log: ["https://hub.example.com"] });
+      }
       if (!rt) return fail(res, 409, "not_configured", "this App does not know how to reach that computer");
       const machine = (hub.machines || []).find((m) => m.id === mid);
       const st = machineHealth.get(key) || { proxyBroken: mid === "m_vps", service: "active", version: (machine && machine.myco_version) || "0.20.14" };
@@ -6522,7 +6556,8 @@ function seedAutomations(hub) {
       request: { content_type: "application/json", size: issueBody.length, headers: { "User-Agent": "GitHub-Hookshot/5c3a2e1", "X-Github-Event": "issues" }, body: issueBody } },
   ];
   return [{
-    id: "aut_morning", name: "每天早上汇总 issue", owner: "alice", from: CONSOLE, to: "pm-codex",
+    // (its agent, the website project's coordinator, set it up for alice)
+    id: "aut_morning", name: "每天早上汇总 issue", owner: "alice", from: CONSOLE, to: "pm-codex", created_by: "pm-codex",
     body: "看一下昨天新开的 issue，挑出要紧的，在这里回我一份清单。", schedule: { cron: "0 9 * * 1-5", tz: "Asia/Shanghai" },
     webhook: false, skip_if_busy: true, enabled: true, created_at: iso(7 * 86400), updated_at: iso(86400),
     next_run_at: new Date(Date.now() + 14 * 3600e3).toISOString(),

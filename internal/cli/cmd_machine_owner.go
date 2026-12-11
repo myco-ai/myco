@@ -3,12 +3,12 @@ package cli
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/myco-ai/myco/internal/api"
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
-	"github.com/myco-ai/myco/internal/domain"
 )
 
 // machineOwnerCommand shows and confirms who owns this computer on each hub
@@ -59,8 +59,7 @@ tells the hub. Without --hub it applies to every hub that names that owner.`,
 				}
 			}
 			if len(match) == 0 {
-				return errorf("not_found", ExitNotFound, "check the owner's member id with: myco machine owner show",
-					"no hub names %s as this computer's owner", want)
+				return noOwnerMatch(rows, want)
 			}
 			if e.in.Bool("dry-run") {
 				return e.dryRun(map[string]any{"action": "machine_owner_confirm", "hubs": match})
@@ -108,6 +107,38 @@ type machineOwnerRow struct {
 	// yet), from ~/.myco/state/machine-owners.json.
 	Accepted string `json:"accepted_owner_id,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// noNode: this computer has no machine node there (a hub it joined
+	// but never ran a runner for), so the hub was not asked.
+	noNode bool
+}
+
+// noOwnerMatch is confirm's refusal when no hub names want: what each hub
+// it could ask said instead, and why the others could not be asked, so a
+// hub that failed is not taken for one naming someone else.
+func noOwnerMatch(rows []machineOwnerRow, want string) *Error {
+	var said []string
+	failed := false
+	for _, r := range rows {
+		switch {
+		case r.noNode:
+		case r.Error != "":
+			failed = true
+			said = append(said, r.Hub+": "+r.Error)
+		case r.OwnerID == "":
+			said = append(said, r.Hub+": no owner")
+		default:
+			said = append(said, r.Hub+": names "+ownerLabel(r))
+		}
+	}
+	msg := fmt.Sprintf("no hub names %s as this computer's owner", want)
+	if len(said) > 0 {
+		msg += " (" + strings.Join(said, "; ") + ")"
+	}
+	hint := "check the owner's member id with: myco machine owner show"
+	if failed {
+		hint = "a hub could not be asked: check this computer's runner (myco runner status), then try again"
+	}
+	return errorf("not_found", ExitNotFound, hint, "%s", msg)
 }
 
 func ownerLabel(r machineOwnerRow) string {
@@ -152,6 +183,7 @@ func (e *env) machineOwners(hub string) ([]machineOwnerRow, error) {
 			row.Accepted = a.OwnerID
 		}
 		c, err := machineNodeClient(e.defaultPath, h.Hub)
+		row.noNode = err != nil && config.MachineNodeProfile(e.defaultPath, h) == nil
 		if err == nil {
 			var me *api.Agent
 			if me, err = c.Me(e.in.Ctx); err == nil {
@@ -184,8 +216,8 @@ func machineNodeClient(defaultPath, hub string) (*client.Client, error) {
 	if !ok {
 		return nil, errorf("not_found", ExitNotFound, "list them with: myco machine owner show", "this computer has not joined %s", hub)
 	}
-	cfg, err := config.Load(config.ProfilePath(defaultPath, domain.MachineNodeName(h.NamePrefix)))
-	if err != nil || cfg.Token == "" {
+	cfg := config.MachineNodeProfile(defaultPath, h)
+	if cfg == nil {
 		return nil, errorf("not_configured", ExitUsage, "start the runner once (myco runner start --all) so this computer's machine node exists",
 			"this computer has no machine node on %s yet", hub)
 	}

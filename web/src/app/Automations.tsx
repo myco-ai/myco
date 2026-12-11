@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavSub } from "@/app/nav";
+import { automationBy, refreshAutomations } from "@/app/automationsOf";
 import { IntroCard, introOf } from "@/app/Onboard";
 import { Activity, CalendarDays, ChevronDown, Clock, Coffee, MessageSquare, MoreHorizontal, NotebookPen, Pause, Pencil, Play, Plus, Trash2, Webhook, Workflow as WorkflowIcon } from "lucide-react";
 import { useContextMenu, type MenuItem } from "@/app/ContextMenu";
@@ -79,8 +80,10 @@ const templates = (): (Start & { icon: typeof Clock; hint: string })[] => [
  *  once and refreshes behind it (skeletons only the first time). */
 const seen = new Map<string, Automation[]>();
 
-export function AutomationsPage({ hubId, rows, now, onOpenMessage, onOpenRun }: {
+export function AutomationsPage({ hubId, rows, now, open, onOpened, onOpenMessage, onOpenRun }: {
   hubId: string; rows: AgentRow[]; now: number;
+  /** one to open (a task it sent was clicked in a chat); onOpened once it is */
+  open?: { id: string; at: number }; onOpened?: () => void;
   /** a task it sent, in its conversation */
   onOpenMessage?: (agent: string, messageId: string) => void;
   /** a workflow run it started, on the 工作流 page */
@@ -96,6 +99,7 @@ export function AutomationsPage({ hubId, rows, now, onOpenMessage, onOpenRun }: 
   const [openId, setOpenId] = useState<string | null>(null);
   // ← → at the top (nav.ts): the automation open is part of where you are.
   useNavSub("automations", { open: openId }, { open: null }, (v) => setOpenId(v.open));
+  useEffect(() => { if (open) { setOpenId(open.id); onOpened?.(); } }, [open?.at]); // eslint-disable-line react-hooks/exhaustive-deps
   const [stamp, setStamp] = useState(0);
   const menu = useContextMenu();
   const load = useCallback(() => {
@@ -115,7 +119,7 @@ export function AutomationsPage({ hubId, rows, now, onOpenMessage, onOpenRun }: 
   const toggle = async (a: Automation) => {
     setBusy(a.id);
     setError(null);
-    try { await appApi.updateAutomation(hubId, a.id, { enabled: !a.enabled }); load(); setStamp((n) => n + 1); } catch (e) { setError(e); } finally { setBusy(""); }
+    try { await appApi.updateAutomation(hubId, a.id, { enabled: !a.enabled }); load(); refreshAutomations(hubId); setStamp((n) => n + 1); } catch (e) { setError(e); } finally { setBusy(""); }
   };
   const runNow = async (a: Automation) => {
     setBusy(a.id);
@@ -126,7 +130,7 @@ export function AutomationsPage({ hubId, rows, now, onOpenMessage, onOpenRun }: 
   const remove = async (a: Automation) => {
     setBusy(a.id);
     setError(null);
-    try { await appApi.deleteAutomation(hubId, a.id); setRemoving(null); if (openId === a.id) setOpenId(null); load(); } catch (e) { setError(e); setRemoving(null); } finally { setBusy(""); }
+    try { await appApi.deleteAutomation(hubId, a.id); setRemoving(null); if (openId === a.id) setOpenId(null); load(); refreshAutomations(hubId); } catch (e) { setError(e); setRemoving(null); } finally { setBusy(""); }
   };
 
   const gallery = (
@@ -152,7 +156,7 @@ export function AutomationsPage({ hubId, rows, now, onOpenMessage, onOpenRun }: 
   const opened = openId ? (list || []).find((a) => a.id === openId) : undefined;
   const dialogs = (
     <>
-      <AutomationEditor hubId={hubId} rows={rows} editing={editing} now={now} onClose={() => setEditing(null)} onChanged={() => { load(); setStamp((n) => n + 1); }} />
+      <AutomationEditor hubId={hubId} rows={rows} editing={editing} now={now} onClose={() => setEditing(null)} onChanged={() => { load(); refreshAutomations(hubId); setStamp((n) => n + 1); }} />
       <ConfirmDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title={L("删除这个自动化？", "Delete this automation?")}
         description={L("它不会再发消息了，Webhook 地址也失效。已经发出去的消息和 agent 的回复都保留。", "It sends nothing more, and its webhook address stops working. What it sent and the answers stay.")}
         confirmLabel={L("删除", "Delete")} onConfirm={() => removing && void remove(removing)} busy={!!removing && busy === removing.id} />
@@ -330,6 +334,8 @@ function AutomationDetail({ hubId, a, row, now, stamp, busy, error, onEdit, onRu
             <span className={cn("pc-online", a.enabled && "is-on")}>{a.enabled ? L("在运行", "Running") : disabledWords(a)}</span>
             <span>{when}</span>
             {a.enabled && a.next_run_at && <span>{L(E`下次 ${soonLabel(new Date(a.next_run_at), new Date(now))}`, E`Next ${soonLabel(new Date(a.next_run_at), new Date(now))}`)}</span>}
+            {/* (an agent set it up in your name: a project's coordinator) */}
+            {automationBy(a) && <span data-testid="automation-by">{automationBy(a)}</span>}
           </p>
         </div>
         {/* As a workflow's: 编辑, 立即运行 and a square ⋯ (pause, delete). */}

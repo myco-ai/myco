@@ -113,3 +113,59 @@ func TestJoinFromHubAcceptsNoOwner(t *testing.T) {
 		t.Fatalf("the link's owner did not replace the accepted owner: %+v", a)
 	}
 }
+
+// The machine node profile of a hub is found by its hub, not only by the
+// name machine.yaml gives it: after joining several workspaces of one
+// host again, the names can point at each other's profiles, and the name
+// alone would send one workspace's credential to the other.
+func TestMachineNodeConfigByHub(t *testing.T) {
+	def := filepath.Join(t.TempDir(), "config.yaml")
+	root, ws := "https://hub.example.com", "https://hub.example.com/w/team"
+	save := func(name, hub, token string) {
+		t.Helper()
+		if err := config.Save(config.ProfilePath(def, name), &config.Config{Hub: hub, Agent: name, Token: token, Harness: "machine"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Crossed: box-2-machine is the workspace's, box-machine the root's.
+	save("box-2-machine", ws, "tok-ws")
+	save("box-machine", root, "tok-root")
+	for _, tc := range []struct {
+		h    config.MachineHub
+		want string
+	}{
+		{config.MachineHub{Hub: root, NamePrefix: "box-2-"}, "tok-root"},
+		{config.MachineHub{Hub: ws, NamePrefix: "box-"}, "tok-ws"},
+		{config.MachineHub{Hub: ws, NamePrefix: "box-2-"}, "tok-ws"},
+	} {
+		c := config.MachineNodeProfile(def, tc.h)
+		if c == nil || c.Token != tc.want {
+			t.Errorf("%s (%s): got %+v, want token %s", tc.h.Hub, tc.h.NamePrefix, c, tc.want)
+		}
+	}
+	if c := config.MachineNodeProfile(def, config.MachineHub{Hub: "https://other.example.com", NamePrefix: "box-3-"}); c != nil {
+		t.Errorf("a hub with no machine node got %+v", c)
+	}
+}
+
+// Confirming an owner no hub names says what each hub said, and that a
+// hub could not be asked, instead of only "no hub names".
+func TestNoOwnerMatchSaysWhy(t *testing.T) {
+	err := noOwnerMatch([]machineOwnerRow{
+		{Hub: "https://a", Error: "unauthenticated: invalid agent token"},
+		{Hub: "https://b", OwnerID: "mem_b", Owner: "bob"},
+		{Hub: "https://c", Error: "this computer has no machine node on https://c yet", noNode: true},
+	}, "mem_x")
+	msg := err.Error() + " " + err.Suggestion
+	for _, want := range []string{"no hub names mem_x", "https://a: unauthenticated: invalid agent token", "https://b: names bob (mem_b)", "could not be asked"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal %q lacks %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "https://c") {
+		t.Errorf("refusal names a hub without a machine node: %q", msg)
+	}
+	if err := noOwnerMatch([]machineOwnerRow{{Hub: "https://b", OwnerID: "mem_b"}}, "mem_x"); !strings.Contains(err.Suggestion, "myco machine owner show") {
+		t.Errorf("a plain mismatch should point at owner show: %q", err.Suggestion)
+	}
+}

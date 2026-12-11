@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/config"
 	"github.com/myco-ai/myco/internal/console"
 )
 
@@ -238,5 +240,81 @@ func TestHubOverSSH(t *testing.T) {
 	}
 	if s := scripts[len(scripts)-1]; !strings.Contains(s, "| bash -s -- --domain auto --yes") || strings.Contains(s, "sudo -n bash") {
 		t.Fatalf("as root, no sudo: %s", s)
+	}
+}
+
+// Confirming the owner of the computer the App runs on needs no route:
+// the App does what myco machine owner confirm does, here, itself (an
+// older command line installed here does not matter), finding its machine
+// node by hub even when machine.yaml's names point at another profile.
+// Another computer without a route is still refused.
+func TestConfirmOwnerHere(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	reg, err := r.admin.Register(ctx, api.RegisterRequest{Name: "test-mac-machine", Binding: api.Binding{Harness: "machine", Environment: "test-mac"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wc, _ := client.New(r.hubURL, reg.Token)
+	if err := wc.ReportMachine(ctx, api.MachineReport{Fingerprint: strings.Repeat("cd", 16), Name: "test-mac", OS: "darwin"}); err != nil {
+		t.Fatal(err)
+	}
+	me, err := wc.Me(ctx)
+	if err != nil || me.MachineID == "" {
+		t.Fatalf("machine node: %+v %v", me, err)
+	}
+	inv, err := r.admin.InviteMember(ctx, api.InviteRequest{Name: "ops"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, _ := client.New(r.hubURL, "")
+	pair, err := guest.Pair(ctx, strings.Split(inv.Link, "/c/")[1], "ops-device")
+	if err != nil || pair.Member == nil {
+		t.Fatalf("pair: %+v %v", pair, err)
+	}
+	if err := r.admin.SetMachineOwner(ctx, me.MachineID, pair.Member.ID); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	dir := filepath.Join(home, ".myco")
+	os.MkdirAll(filepath.Join(dir, "agents"), 0o700)
+	// machine.yaml names the prefix test-mac-2-, but the runner's profile
+	// for this hub is test-mac-machine.yaml; test-mac-2-machine.yaml is
+	// another hub's.
+	os.WriteFile(filepath.Join(dir, "machine.yaml"), []byte("hub: "+r.hubURL+"\nmachine: test-mac-2\nname_prefix: test-mac-2-\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "agents", "test-mac-machine.yaml"), []byte("hub: "+r.hubURL+"\nagent: test-mac-machine\ntoken: "+reg.Token+"\nharness: machine\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "agents", "test-mac-2-machine.yaml"), []byte("hub: https://other.example.com\nagent: test-mac-2-machine\ntoken: other-token-123\nharness: machine\n"), 0o600)
+	l := &console.Local{Home: home, Dirs: []string{}, LookPath: func(string) (string, error) { return "", fmt.Errorf("not installed") }}
+	b := &console.Backend{Store: console.NewStore(r.store), Secrets: r.secrets, Timeout: 3 * time.Second, Local: l}
+	r.app.Config.Handler = b.Handler()
+	code, m, _ := r.do("POST", "/app/hubs", map[string]string{"name": "Main", "url": r.hubURL, "token": r.consoleToken("t")})
+	if code != 201 {
+		t.Fatalf("add hub: %d %v", code, m)
+	}
+	id := m["id"].(string)
+	fix := func(mid string, body map[string]string) (int, map[string]any) {
+		code, m, _ := r.do("POST", "/app/hubs/"+id+"/machines/"+mid+"/fix", body)
+		return code, m
+	}
+	// Someone the hub does not name: refused, saying whom it names.
+	if code, m := fix(me.MachineID, map[string]string{"action": "confirm-owner", "owner": "mem_nobody"}); code != 409 || !strings.Contains(fmt.Sprint(m["message"]), pair.Member.ID) {
+		t.Fatalf("wrong owner: %d %v", code, m)
+	}
+	if code, m := fix(me.MachineID, map[string]string{"action": "confirm-owner", "owner": pair.Member.ID}); code != 200 || m["ok"] != true {
+		t.Fatalf("confirm here: %d %v", code, m)
+	}
+	if a, ok, err := config.LoadAcceptedOwner(filepath.Join(dir, "config.yaml"), r.hubURL); err != nil || !ok || a.OwnerID != pair.Member.ID {
+		t.Fatalf("accepted owner: %+v %v %v", a, ok, err)
+	}
+	if after, err := wc.Me(ctx); err != nil || after.MachineOwnerUnconfirmed {
+		t.Fatalf("the hub still has it unconfirmed: %+v %v", after, err)
+	}
+	// Not this computer, no route: refused.
+	if code, m := fix("mach_elsewhere", map[string]string{"action": "confirm-owner", "owner": pair.Member.ID}); code != 409 {
+		t.Fatalf("another computer: %d %v", code, m)
+	}
+	// Only confirm-owner runs here: a restart of this computer is not.
+	if code, m := fix(me.MachineID, map[string]string{"action": "restart"}); code != 409 {
+		t.Fatalf("restart here: %d %v", code, m)
 	}
 }

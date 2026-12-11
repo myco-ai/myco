@@ -1,3 +1,7 @@
+import { ProjectSkills, skillDeliveryLabel } from "@/app/ProjectSkills";
+import { skillDelivery } from "@/lib/project-skills";
+import type { ProjectSkillList } from "@/api";
+import { workingTask } from "@/lib/agent-work";
 import { beginConversationSwitch, conversationStage } from "@/lib/conversation-timing";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -86,6 +90,7 @@ const PANE_MIN = PANE_MIN_W;
 type View =
   | { kind: "home" }
   | { kind: "activity" }
+  | { kind: "skills" }
   | { kind: "chat"; agent: string; peer?: string; focus?: string; also?: string[] }
   | { kind: "thread"; threadId: string; agent: string }
   | { kind: "pair"; agent: string; peer: string; focus?: string; back?: View };
@@ -206,9 +211,17 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     }
   };
   // (picked again in the sidebar since: its home, as a chat app's list)
+  const [skillData, setSkillData] = useState<ProjectSkillList | null>(null);
+  useEffect(() => {
+    let off = false; setSkillData(null);
+    if (!project?.skills_protocol) return;
+    const refresh = () => appApi.projectSkills(hubId, project.name).then(d => { if (!off) setSkillData(d); }).catch(() => {});
+    void refresh(); const timer = setInterval(() => void refresh(), 15000);
+    return () => { off = true; clearInterval(timer); };
+  }, [hubId, project?.name, project?.skills_protocol]);
   const [view, setViewState] = useState<View>(() => {
     const kept = panes.get(paneKey);
-    return kept?.view && kept.tap === home ? kept.view : { kind: "home" };
+    return kept?.view && kept.tap === home && (kept.view.kind !== "skills" || project?.skills_protocol) ? kept.view : { kind: "home" };
   });
   const currentView = useRef(view);
   const setView = (v: View) => {
@@ -672,7 +685,9 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
       key: MAIN,
       main: true,
       title: mainTitle,
-      node: (actions) => (t ? (
+      node: (actions) => (view.kind === "skills" && project?.skills_protocol ? (
+          <ProjectSkills key={`${hubId}/${project.name}`} hubId={hubId} project={project} hub={hubRows[0]?.hub} onBack={() => setView({kind:"home"})} onChange={setSkillData}/>
+      ) : t ? (
           <ConversationDetail
             key={JSON.stringify(t)}
             target={t}
@@ -706,6 +721,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
             nameOf={nameOf}
             onOpenExchange={openExchange}
             onActivity={() => setView({ kind: "activity" })}
+            onSkills={project?.skills_protocol ? () => setView({kind:"skills"}) : undefined}
             onAbout={onAbout}
             onRefresh={onRefresh}
             onChat={(agent) => void chatWith(agent)}
@@ -751,6 +767,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
             onAddAgent={onAddAgent}
             onAddWorkspace={onAddWorkspace}
             onNewProject={onNewProject}
+            onSkills={project?.skills_protocol ? () => setView({kind:"skills"}) : undefined}
             onAbout={onAbout}
             onSent={onRefresh}
             feed={feed}
@@ -822,6 +839,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
       </div>
 
       <MembersPanel
+        skillData={skillData}
         project={project}
         lastIn={lastIn}
         agents={agents}
@@ -915,7 +933,7 @@ function useFeed(hubId: string, project: Project | undefined, memberNames: Set<s
  * were given, with how each is going; a card opens that member's work at
  * that task.
  */
-function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items, rowOf, nameOf, onOpenExchange, onActivity, onAbout, onRefresh, strip, fullToggle }: {
+function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items, rowOf, nameOf, onOpenExchange, onActivity, onAbout, onSkills, onRefresh, strip, fullToggle }: {
   hubId: string;
   hubName: string;
   project: Project;
@@ -931,6 +949,7 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
   onOpenExchange: (agent: string, other: string, focus?: string) => void;
   onActivity: () => void;
   onAbout?: () => void;
+  onSkills?: () => void;
   /** a node's work changed (a command on its computer was stopped) */
   onRefresh: () => void;
   onChat: (agent: string) => void;
@@ -969,6 +988,7 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
               <FileText />
             </button>
           )}
+          {onSkills && <button type="button" className="app-btn app-btn-quiet" onClick={onSkills}>{L("技能","Skills")}</button>}
           {fullToggle}
           {/* the chat's own ⋯ (background, goal, files, find, export…): the
               same as in any chat, here in the project's header */}
@@ -998,7 +1018,7 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
   );
 }
 
-function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, nameOf, now, onOpenThread, onAddAgent, onAddWorkspace, onNewProject, onAbout, onSent, onCall, strip, feed, activity, onBack }: {
+function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, nameOf, now, onOpenThread, onAddAgent, onAddWorkspace, onNewProject, onAbout, onSkills, onSent, onCall, strip, feed, activity, onBack }: {
   hubId: string;
   project?: Project;
   loose: boolean;
@@ -1013,6 +1033,7 @@ function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, n
   onAddWorkspace?: () => void;
   onNewProject?: () => void;
   onAbout?: () => void;
+  onSkills?: () => void;
   onSent: () => void;
   onCall?: (agent: string) => void;
   strip?: React.ReactNode;
@@ -1069,6 +1090,7 @@ function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, n
               : project?.goal || L("给一个会话派活，看它们一起干。", "Give a conversation a task and watch them work together.")}
           </p>
         </div>
+        {onSkills && <button type="button" className="app-btn app-btn-quiet" onClick={onSkills}>{L("技能","Skills")}</button>}
         {!loose && !activity && onAbout && (
           <button type="button" className="app-btn app-btn-quiet" onClick={onAbout}>
             <FileText />{L("项目资料", "Project notes")}
@@ -1461,8 +1483,18 @@ function Composer({ hubId, project, agents, onSending, onSent, onCall }: {
 
 // ---------------------------------------------------------------------------
 
-/** What a member is doing now, in a line, and since when and for whom. */
+/** What a member is doing now, in a line, and since when and for whom. When
+ *  its workspace cannot be reached, said so first: the rest is as it was
+ *  then (one shown idle may be at work now). */
 function liveLine(r: AgentRow, nameOf: (n: string) => string, now: number): { text: string; meta?: string } {
+  const line = lastLine(r, nameOf, now);
+  const stale = r.hub.stale;
+  if (!stale) return line;
+  const ago = timeAgo(stale.at, now);
+  return { text: L(E`连不上 · ${ago}的状态：${line.text}`, E`Can't reach · as of ${ago}: ${line.text}`), meta: line.meta };
+}
+
+function lastLine(r: AgentRow, nameOf: (n: string) => string, now: number): { text: string; meta?: string } {
   const a = r.st.agent;
   if (runnerUpdating(a, now)) return { text: L("正在更新", "Updating") };
   if (r.st.state === "offline") return { text: L("不在线", "Away"), meta: a.last_seen_at ? timeAgo(a.last_seen_at, now) : undefined };
@@ -1476,8 +1508,8 @@ function liveLine(r: AgentRow, nameOf: (n: string) => string, now: number): { te
     return { text: asked && !isMe(asked.from, r.hub) ? L(E`等 ${from} 决定`, E`Waiting for ${from} to decide`) : L("等你决定", "Needs your decision"),
       meta: asked ? asked.body.replace(/\s+/g, " ").trim() : undefined };
   }
-  const doing = open.find((m) => m.status === "acked") || (r.st.state === "working" ? open[0] : undefined);
-  if (r.st.state === "working" || doing) {
+  const doing = workingTask(r.st);
+  if (r.st.state === "working") {
     const text = a.status_text || (doing ? doing.body.replace(/\s+/g, " ").trim() : "") || L("在干活", "Working");
     const meta = doing ? [L(E`${nameOf(doing.from)}派的`, E`from ${nameOf(doing.from)}`), timeAgo(doing.created_at, now)].join(" · ") : undefined;
     const queued = r.st.queued > 0 ? L(E` · 还有 ${r.st.queued} 个排队`, E` · ${r.st.queued} queued`) : "";
@@ -1488,6 +1520,7 @@ function liveLine(r: AgentRow, nameOf: (n: string) => string, now: number): { te
     const held = r.st.current?.find((m) => m.status === "held");
     return { text: held ? heldTaskLabel(held, nameOf(held.from)) : L("暂挂中，没人在做", "On hold · no one is working on it") };
   }
+  if ((r.st.stale || 0) > 0) return { text: L("空闲 · 有任务没收尾", "Idle · unfinished tasks") };
   return { text: a.description || stateWords(r.st.state) };
 }
 
@@ -1530,7 +1563,8 @@ export function orderMembers(agents: AgentRow[], coordinator?: string, lastIn?: 
   return [...agents].sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? startedAt(b) - startedAt(a) : 0) || activeAt(b) - activeAt(a));
 }
 
-function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf, now, onSetCoordinator, onChat, onNewPane, onProfile, onAddAgent, onAddWorkspace, folded, onFold, projects = [], onPutIn, project, lastIn, groups, groupsKey = "", groupsNeedUpgrade = false }: {
+function MembersPanel({ skillData, agents, workspaces, loose, selected, coordinator, nameOf, now, onSetCoordinator, onChat, onNewPane, onProfile, onAddAgent, onAddWorkspace, folded, onFold, projects = [], onPutIn, project, lastIn, groups, groupsKey = "", groupsNeedUpgrade = false }: {
+  skillData?: ProjectSkillList | null;
   /** the project's member groups (absent: an older hub, or chat) */
   groups?: GroupsCtl;
   /** where its folded groups are kept */
@@ -1748,6 +1782,7 @@ function MembersPanel({ agents, workspaces, loose, selected, coordinator, nameOf
             return (
               <>
                 <span className={cn("sp-member-sub", r.st.state === "working" && "is-working")}>{line.text}</span>
+                {skillData?.skills.some(s => s.state === "published") && <span className="sp-member-meta">{L("技能","Skills")} · {skillDeliveryLabel(skillDelivery(a, skillData, r.hub.overview?.machines || []).state)}</span>}
                 {(line.meta || (a.runtime?.quota && !quotaUnreadable(a.runtime.quota))) && (
                   <span className="sp-member-meta">{line.meta && <span className="sp-member-meta-text">{line.meta}</span>}{a.runtime?.quota && <QuotaTag row={r} now={now} className="sp-member-quota" />}</span>
                 )}

@@ -252,6 +252,19 @@ func (b *Backend) timeout() time.Duration {
 	return 12 * time.Second
 }
 
+// overviewTimeout bounds one hub's overview. It is the biggest answer the
+// App asks for, every few seconds: with many open tasks it runs to
+// megabytes, and on a slow or far link 12 seconds may never be enough for
+// it, which left the App showing the hub's agents as they were when it last
+// came through, however long ago. Polls skip while one is out, so a slow
+// answer delays the next one; it does not pile up.
+func (b *Backend) overviewTimeout() time.Duration {
+	if b.Timeout > 0 {
+		return b.Timeout
+	}
+	return 25 * time.Second
+}
+
 func (b *Backend) client(h Hub) (*client.Client, error) {
 	tok, err := b.Secrets.Get(h.ID)
 	if err != nil {
@@ -859,6 +872,7 @@ func (b *Backend) Handler() http.Handler {
 		revealExport(path)
 		writeJSON(w, http.StatusOK, map[string]string{"path": path})
 	})
+	b.registerProjectSkills(m)
 	b.registerManagedMCP(m)
 	m.HandleFunc("GET /app/hubs/{id}/projects/{name}/storage", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		out, err := c.ProjectStorage(r.Context(), r.PathValue("name"))
@@ -1221,6 +1235,14 @@ func (b *Backend) Handler() http.Handler {
 	}))
 	m.HandleFunc("POST /app/hubs/{id}/messages/{mid}/stop", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		res, err := c.ConsoleStop(r.Context(), r.PathValue("mid"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}))
+	m.HandleFunc("POST /app/hubs/{id}/messages/{mid}/withdraw", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		res, err := c.ConsoleWithdraw(r.Context(), r.PathValue("mid"))
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -1883,7 +1905,7 @@ func (b *Backend) overview(w http.ResponseWriter, r *http.Request) {
 			out[i].Error = errText(err)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), b.timeout())
+		ctx, cancel := context.WithTimeout(r.Context(), b.overviewTimeout())
 		defer cancel()
 		b.withSealer(ctx, h.ID, c)
 		// Three calls at once rather than one after another: a hub far away

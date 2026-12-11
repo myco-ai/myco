@@ -75,6 +75,7 @@ type Server struct {
 	members         *app.MemberService
 	audit           *app.AuditService
 	projects        *app.ProjectService
+	projectSkills   *app.ProjectSkillService
 	resume          *app.ResumeService
 	traces          *app.TraceService
 	wakes           *app.WakeService
@@ -122,7 +123,12 @@ func (s *Server) SetResume(v *app.ResumeService) { s.resume = v }
 func (s *Server) SetConsole(c *app.ConsoleService) { s.console = c }
 
 // SetOverview enables GET /v1/overview.
-func (s *Server) SetOverview(o *app.OverviewService) { s.overview = o }
+func (s *Server) SetOverview(o *app.OverviewService) {
+	s.overview = o
+	if o != nil {
+		o.SetTaskActivity(s.taskActivityAt)
+	}
+}
 
 // SetHidden enables /v1/console/hidden (messages a person took out of
 // their own view).
@@ -253,6 +259,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /v1/console/files/{id}", s.admin(s.consoleDownload))
 	m.HandleFunc("POST /v1/console/messages/{id}/steer", s.admin(s.consoleSteer))
 	m.HandleFunc("POST /v1/console/messages/{id}/stop", s.admin(s.consoleStop))
+	m.HandleFunc("POST /v1/console/messages/{id}/withdraw", s.admin(s.consoleWithdraw))
 	m.HandleFunc("GET /v1/console/messages/{id}/trace", s.admin(s.consoleTrace))
 	m.HandleFunc("POST /v1/console/messages/{id}/dismiss", s.admin(s.consoleDismiss))
 	m.HandleFunc("GET /v1/console/conversations", s.admin(s.consoleConversations))
@@ -1397,7 +1404,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			out.Totals.Offline++
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSONGzip(w, r, http.StatusOK, out)
 }
 
 // previewRunes: how much of an open message's body the overview's
@@ -1905,6 +1912,10 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if strings.TrimSpace(in.CLI) == api.ProjectSkillConsentCLI || in.SkillConsent != nil {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "use the project skill computer approval endpoint"))
+		return
+	}
 	if in.CLI == api.MCPCLI || in.MCP != nil {
 		writeError(w, domain.Errf(domain.CodeInvalidArgument, "use /v1/machines/{id}/mcp for MCP operations"))
 		return
@@ -2369,6 +2380,16 @@ func (s *Server) consoleStop(w http.ResponseWriter, r *http.Request) {
 	}
 	if !app.IsConsoleSender(m.From) {
 		s.record(r, "message.stop", string(m.To), m.ID+" from "+string(m.From))
+	}
+	writeJSON(w, http.StatusOK, s.messageDTO(m))
+}
+
+func (s *Server) consoleWithdraw(w http.ResponseWriter, r *http.Request) {
+	name, _ := s.consoleIdentity(r)
+	m, err := s.messages.WithdrawFromConsole(r.Context(), name, r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, s.messageDTO(m))
 }

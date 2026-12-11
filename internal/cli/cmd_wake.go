@@ -174,6 +174,14 @@ func wakeCommands() *Command {
 		v, err := c.AddWake(e.in.Ctx, e.in.String("agent"), in, e.in.Bool("dry-run"))
 		return wakePrint(e, v, err)
 	})})
+	root.Add(&Command{Name: "get", Summary: "Read your own wakeup instructions", Flags: []Flag{{Name: "id", Kind: String, Required: true, Help: "Wakeup ID"}}, Run: handler(func(e *env) error {
+		c, err := e.watchClient()
+		if err != nil {
+			return err
+		}
+		v, err := c.WakeNote(e.in.Ctx, e.in.String("id"))
+		return wakePrint(e, v, err)
+	})})
 	root.Add(&Command{Name: "list", Summary: "List your visible wakeups", Flags: []Flag{admin, agent, {Name: "project", Kind: String, Help: "Filter by project"}}, Run: handler(func(e *env) error {
 		c, err := e.watchClient()
 		if err != nil {

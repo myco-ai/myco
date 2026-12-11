@@ -50,9 +50,9 @@ type Agent struct {
 	// the picture). Empty: draw the default one from the id.
 	Avatar  string   `json:"avatar,omitempty"`
 	Aliases []string `json:"aliases,omitempty"`
-	// State is working (has a task in progress or held), pending (tasks
-	// queued, none started), idle or offline; Queued/InProgress/Held count
-	// open messages addressed to it.
+	// State is working (acked tasks with current task-specific activity),
+	// pending (queued/delivered/held tasks without active work), idle or
+	// offline. Online presence alone does not make a task active.
 	State      string     `json:"state,omitempty"`
 	Queued     int        `json:"queued"`
 	InProgress int        `json:"in_progress"`
@@ -465,6 +465,7 @@ type ModelProviderRequest struct {
 
 // Machine is a computer, server or cloud environment agents run on.
 type Machine struct {
+	ProjectSkills  bool           `json:"project_skills,omitempty"`
 	Health         *MachineHealth `json:"machine_health,omitempty"`
 	CanStopProcess bool           `json:"can_stop_process,omitempty"`
 	Updating       bool           `json:"updating,omitempty"`
@@ -546,18 +547,20 @@ type RenameMachineRequest struct {
 
 // Message is the public view of a message.
 type Message struct {
-	ParentID       string `json:"parent_id,omitempty"`
-	ReassignNote   string `json:"reassign_note,omitempty"`
-	ID             string `json:"id"`
-	From           string `json:"from"`
-	To             string `json:"to"`
-	ThreadID       string `json:"thread_id"`
-	ReplyTo        string `json:"reply_to,omitempty"`
-	After          string `json:"after,omitempty"`
-	Type           string `json:"type"`
-	Body           string `json:"body"`
-	Status         string `json:"status"`
-	Attempts       int    `json:"attempts"`
+	ParentID     string `json:"parent_id,omitempty"`
+	ReassignNote string `json:"reassign_note,omitempty"`
+	ID           string `json:"id"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+	ThreadID     string `json:"thread_id"`
+	ReplyTo      string `json:"reply_to,omitempty"`
+	After        string `json:"after,omitempty"`
+	Type         string `json:"type"`
+	Body         string `json:"body"`
+	Status       string `json:"status"`
+	Attempts     int    `json:"attempts"`
+	// EverDelivered remains true even after a busy release resets attempts.
+	EverDelivered  bool   `json:"ever_delivered,omitempty"`
 	Error          string `json:"error,omitempty"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	BroadcastID    string `json:"broadcast_id,omitempty"`
@@ -1025,7 +1028,8 @@ type AgentStatus struct {
 	// (myco message ask); they are in Held too. Absent on older hubs.
 	Asking int `json:"asking,omitempty"`
 	// Stale counts tasks it acked that show no life: it is away, or none
-	// was worked on lately (5 minutes for a runner, 30 for a session). They
+	// was worked on lately (5 minutes for a runner, 30 for a session), or
+	// its session returned to inbox wait after its last task activity. They
 	// are open but not in InProgress, and do not make it "working".
 	// StaleTasks are their ids. Absent on older hubs.
 	Stale      int       `json:"stale,omitempty"`
@@ -1073,9 +1077,10 @@ type Overview struct {
 // session in a directory on its machine and join it to the network. It is
 // sent as the body of a task; see `myco agent spawn`.
 type SpawnRequest struct {
-	MCPDefinition *MCPDefinition     `json:"mcp_definition,omitempty"`
-	MCP           *MCPMachineRequest `json:"mcp,omitempty"`
-	ProcessRef    string             `json:"process_ref,omitempty"`
+	SkillConsent  *ProjectSkillComputerConsent `json:"skill_consent,omitempty"`
+	MCPDefinition *MCPDefinition               `json:"mcp_definition,omitempty"`
+	MCP           *MCPMachineRequest           `json:"mcp,omitempty"`
+	ProcessRef    string                       `json:"process_ref,omitempty"`
 	// Target names the agent CLI an AIInstallCLI request installs.
 	Target string `json:"target,omitempty"`
 	// CLI is the agent CLI to start: claude, codex, or a preset (pi, kiro, ...).
@@ -1192,13 +1197,14 @@ type MachineUpgrade struct {
 
 // SpawnResult is a machine node's answer to a SpawnRequest.
 type SpawnResult struct {
-	MCP            *MCPMachineResult `json:"mcp,omitempty"`
-	StoppedProcess *MachineProcess   `json:"stopped_process,omitempty"`
-	Agent          string            `json:"agent,omitempty"`
-	SessionID      string            `json:"session_id,omitempty"`
-	CLI            string            `json:"cli,omitempty"`
-	Workdir        string            `json:"workdir,omitempty"`
-	Access         string            `json:"access,omitempty"`
+	SkillConsent   *ProjectSkillComputerConsent `json:"skill_consent,omitempty"`
+	MCP            *MCPMachineResult            `json:"mcp,omitempty"`
+	StoppedProcess *MachineProcess              `json:"stopped_process,omitempty"`
+	Agent          string                       `json:"agent,omitempty"`
+	SessionID      string                       `json:"session_id,omitempty"`
+	CLI            string                       `json:"cli,omitempty"`
+	Workdir        string                       `json:"workdir,omitempty"`
+	Access         string                       `json:"access,omitempty"`
 	// Reply is empty when a new runner defers session creation to the first
 	// task. Older runners and take-over requests may return a first reply.
 	Reply string `json:"reply,omitempty"`
@@ -1817,6 +1823,7 @@ type ProjectStorageRequest struct {
 
 // Project is a piece of work several agents and people do together.
 type Project struct {
+	SkillsProtocol int `json:"skills_protocol,omitempty"`
 	ProjectStorage
 	CoordinatorAutomations bool            `json:"coordinator_automations"`
 	CoordinatorInvites     bool            `json:"coordinator_invites"`

@@ -30,6 +30,8 @@ It reached the workspace, but the agent took it several times without starting o
 
 The agent may still be busy with the last thing, with the new one queued. Or its session is open somewhere else (a terminal, an editor or a desktop app): the chat says so, myco does not interrupt you there, and messages wait until it is free. If it is urgent, click **Talk to a copy** and carry on with a copy.
 
+Editing or withdrawing a queued message needs workspace v0.24.31 or later. If the workspace is older, its messages stay in place and the App explains which version is needed; updating only the App is not enough. Ask a workspace administrator to upgrade it.
+
 ### The chat says "Poor connection"
 
 Messages here have not updated for a while. It is the network **between this computer and the workspace**, not the agent being stuck; the agent may well be carrying on. The App retries by itself, or click **Retry**.
@@ -114,3 +116,12 @@ Tell your superagent, or any agent, what is wrong: they can help you look into i
 ## A session’s folder is not allowed when importing
 
 Choose **Allow and add** on that row and confirm its exact working folder. The App allows it on the computer and adds a copy of the session, even without SSH/WSL. Only the computer’s owner can expand its allowed folders; older workspace or computer versions offer an upgrade in the App.
+
+### Why hasn't a project conversation received a skill?
+
+Open the project's **Skills** tab and check its delivery row. The version must be
+published by a person, then allowed by that computer's confirmed owner. It is
+provided on the next project task, not immediately in an already running task.
+A new version needs a fresh computer approval. Upgrade an older computer if the
+row asks for it; updating only the App is not enough. Cloud sessions that receive
+messages without a local runner do not support this delivery yet.

@@ -503,22 +503,24 @@ func runnerBasicFeatures(h harness.Harness) []string {
 	// Claude headless runs need an explicit allow rule for each MCP server.
 	// Codex MCP calls are not controlled by its shell sandbox flag, so this
 	// capability is advertised only for the harness whose flag we change.
+	// wake_reference_v1: this CLI can recover a compact wake note by ID.
+	// Old runners omit it and keep receiving complete instructions.
 	// live_max_access: a change to spawn.max_access takes effect on the next
 	// run and is reported within seconds, with no restart (apps wait for it
 	// after "Allow"; without it they say to restart myco on that computer).
 	if h.Name() == "claude" {
-		return []string{"mcp_tools", "remote_provider", "usage", "command_watch", "models_refresh", "hub_provider", "live_max_access"}
+		return []string{"project_skills_v1", "mcp_tools", "remote_provider", "usage", "command_watch", "models_refresh", "hub_provider", "live_max_access", "wake_reference_v1"}
 	}
 	if h.Name() == "codex" {
-		return []string{"remote_provider", "usage", "command_watch", "models_refresh", "hub_provider", "live_max_access"}
+		return []string{"project_skills_v1", "remote_provider", "usage", "command_watch", "models_refresh", "hub_provider", "live_max_access", "wake_reference_v1"}
 	}
 	if h.Name() != "exec" && h.Name() != "machine" {
-		return []string{"usage", "command_watch", "live_max_access"}
+		return []string{"project_skills_v1", "usage", "command_watch", "live_max_access", "wake_reference_v1"}
 	}
 	if h.Name() == "machine" {
 		// It opens a new agent's provider sealed for it (i115), or fetches
 		// one the hub keeps (i119).
-		features := []string{"usage", "sealed_spawn", "hub_provider"}
+		features := []string{"project_skills_consent_v1", "usage", "sealed_spawn", "hub_provider"}
 		if managed, ok := h.(interface{ CanManageForks() bool }); ok && managed.CanManageForks() {
 			features = append(features, "fork_retire_v1")
 		}

@@ -206,6 +206,7 @@ export interface ProjectStorage {
  can_manage_storage?: boolean;
 }
 export interface Project extends ProjectStorage {
+  skills_protocol?: number;
   name: string; title: string; goal?: string; brief?: string;
   links: ProjectLink[];
   visibility: "members" | "team";
@@ -306,6 +307,7 @@ export interface AgentResume {
 export interface MachineProcess { pid: number; name: string; created: string; cpu: number; memory: number; agent?: string; suspicious: boolean; ref?: string }
 export interface MachineHealth { owner_id?: string; incident?: string; at: string; runner_instance: string; complete: boolean; alert: boolean; load_ratio: number; load_metric: "load1_per_core" | "cpu_busy" | ""; cores: number; memory_total: number; memory_available: number; processes: MachineProcess[] }
 export interface Machine {
+ project_skills?: boolean;
  machine_health?: MachineHealth;
  can_stop_process?: boolean;
   updating?: boolean;
@@ -613,7 +615,7 @@ export interface Message {
   parent_id?: string;
   reassign_note?: string;
   id: string; from: string; to: string; thread_id: string; reply_to?: string; after?: string; type: string; body: string;
-  status: string; attempts: number; error?: string; broadcast_id?: string; project?: string; attachments?: Attachment[];
+  status: string; attempts: number; ever_delivered?: boolean; error?: string; broadcast_id?: string; project?: string; attachments?: Attachment[];
   /** the automation that sent it (hubs from v0.19.22) */
   automation?: string;
   /** On a task a workflow sent: its run (hubs from v0.21). */
@@ -657,7 +659,8 @@ export interface AgentStatus { agent: Agent; state: State; queued: number; in_pr
   /** held tasks waiting on a question to their sender (absent on older hubs) */
   asking?: number;
   /** acked tasks that show no life (the agent is away, or none was touched
-   *  for 5 min under a runner / 30 in a session): open, not in in_progress,
+   *  for 5 min under a runner / 30 in a session, or the session returned
+   *  to inbox wait after its last task activity): open, not in in_progress,
    *  and not making it "working". Absent on hubs before v0.20.28. */
   stale?: number;
   stale_tasks?: string[];
@@ -797,3 +800,14 @@ export interface AsideRequest { call_id: string; question: string; thread_id?: s
 export interface AsideAnswer { answer?: string; error?: "unavailable" | "timeout" | "busy" | "no_session" | "restricted" }
 export interface Aside { id: string; claim: string; question: string; thread_id?: string; deadline: string }
 export interface AsideResult extends AsideAnswer { runner: string; claim: string }
+
+/** P1 instruction text; not native CLI skills or executable installation bundles. */
+export interface ProjectSkillContent { name: string; summary: string; source: string; files?: Record<string,string> }
+export interface ProjectSkillEvent { action: string; actor: string; at: string }
+export interface ProjectSkill { id: string; project: string; version: number; content: ProjectSkillContent; sha256: string; state: "draft" | "pending" | "published" | "disabled" | "deleted"; created_by: string; events: ProjectSkillEvent[] }
+export interface ProjectSkillGrant { public_key?: string; machine: string; owner: string; sha256: string; nonce: string; at: string }
+export interface ProjectSkillReceipt { signature?: string; agent: string; machine: string; sha256: string; nonce: string; task: string; cli_version: string; at: string }
+export interface ProjectSkillConsentResult { allowed: boolean; local_cleanup_pending?: boolean }
+export interface ProjectSkillList { protocol: number; skills: ProjectSkill[]; grants: ProjectSkillGrant[]; receipts: ProjectSkillReceipt[]; maintainers: string[]; policy_events: ProjectSkillEvent[]; can_publish: boolean; can_maintain: boolean }
+
+export interface ProjectSkillBundleRequest { task:string; sha256:string; nonce:string; signature:string }

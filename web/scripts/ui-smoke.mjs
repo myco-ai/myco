@@ -43,6 +43,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./composer-queue.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -53,6 +55,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.me
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 // (the hub's goal messages read as the App's cards: their parser, on its own)
 execFileSync(process.execPath,[fileURLToPath(new URL("./goal-text.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./wake-text.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./read-later.test.mjs",import.meta.url))],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
 
@@ -288,6 +291,8 @@ const intentionalImportUnsupported = new WeakSet();
 const intentionalFolderUpgrade = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
 const intentionalTemplatesFail = new WeakSet();
+const intentionalQueueClaim = new WeakSet();
+const intentionalQueueOldHub = new WeakSet();
 
 function watchPage(page, size, scheme) {
   // Page events come outside this run's async context: keep it here.
@@ -330,6 +335,8 @@ function watchPage(page, size, scheme) {
     // Only the Orca unsupported-source fixture deliberately returns this 400.
     if (intentionalFolderUpgrade.has(page) && /403|409/.test(msg.text()) && /\/machines\/m_vps\/(dirs|upgrade)|\/hubs\/hub_studio\/upgrade/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
+    if (intentionalQueueOldHub.has(page) && msg.text().includes("404") && /\/messages\/queue-old\/withdraw:/.test(where)) return;
+    if (intentionalQueueClaim.has(page) && msg.text().includes("409") && /\/messages\/queue-mine\/withdraw:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
   page.on("pageerror", (err) => {
@@ -917,6 +924,156 @@ async function runMatrix(browser, size, scheme) {
         await check.screenshot({path:path.join(OUT,`failed-${size.width}x${size.height}-${scheme}-language-settings.png`)}).catch(()=>undefined);
         throw error;
       } finally {pageLife.retiring=true;await preview.close();}
+    });
+
+    // Acked work left behind an inbox wait is unfinished, not active.
+    await step("项目 · 收件箱等待不算工作", async () => {
+      await go(page, "官网改版", narrow);
+      let working = false;
+      let patched = false;
+      const patch = (data) => {
+        const hubs = data.hubs || [data];
+        for (const hub of hubs) {
+          const overview = hub.overview || hub;
+          for (const st of overview.agents || []) {
+            if (st.agent.name !== "pm-codex") continue;
+            const now = Date.now();
+            st.state = working ? "working" : "idle";
+            st.in_progress = working ? 1 : 0; st.queued = 0; st.held = 0; st.asking = 0;
+            st.stale = working ? 0 : 1; st.stale_tasks = working ? [] : ["unfinished-coordinator-task"];
+            st.receiving = "session"; st.inbox_wait = "open";
+            st.inbox_wait_at = new Date(now - 10_000).toISOString();
+            st.agent.last_seen_at = new Date(now).toISOString();
+            st.agent.status_text = working ? "" : "旧任务的状态文案";
+            st.current = [{ id: "unfinished-coordinator-task", from: "@console:alice", to: st.agent.name, type: "task", status: "acked", body: "正在处理真实任务", attempts: 1,
+              thread_id: "unfinished-coordinator", created_at: new Date(now - 86400_000).toISOString(), updated_at: new Date(now - 60_000).toISOString(), active_at: new Date(now - (working ? 1000 : 60_000)).toISOString() }];
+          }
+        }
+      };
+      const handler = async (route) => { const response = await route.fetch(); const data = await response.json(); patch(data); await route.fulfill({ response, json: data }); patched = true; };
+      const all = "**/app/overview"; const one = "**/app/hubs/*/overview*";
+      await page.route(all, handler); await page.route(one, handler);
+      const face = () => narrow ? page.locator('.sp-strip-face[title="PM (Codex)"]') : page.locator(".sp-side .sp-member", { hasText: "PM (Codex)" });
+      try {
+        const deadline = Date.now() + 15_000;
+        while (!patched) { if (Date.now() > deadline) throw Error("overview fixture did not arrive"); await page.waitForTimeout(50); }
+        await page.waitForFunction(() => {
+          const row = document.querySelector('.sp-strip-face[title="PM (Codex)"]') || [...document.querySelectorAll('.sp-side .sp-member')].find(x => x.textContent?.includes("PM (Codex)"));
+          return row && !row.querySelector('.pa-state.is-working');
+        }, null, { timeout: 15_000 });
+        if (!narrow) await face().getByText("空闲 · 有任务没收尾", { exact: true }).waitFor({ timeout: 15_000 });
+        const elsewhere = page.locator('[data-testid="open-elsewhere"]');
+        if (await elsewhere.count() && /好一阵没有动静/.test(await elsewhere.innerText())) throw Error("回到收件箱不等于好久没有动静");
+        await settle(page, 200); await shot(page, size, scheme, "coordinator-inbox-idle");
+        working = true;
+        await face().locator(".pa-state.is-working").waitFor({ timeout: 15_000 });
+        if (!narrow) await face().locator(".sp-member-sub.is-working", { hasText: "正在处理真实任务" }).waitFor({ timeout: 15_000 });
+        await settle(page, 200); await shot(page, size, scheme, "coordinator-real-work");
+      } finally {
+        await page.unrouteAll({ behavior: "wait" });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      }
+    });
+
+    await step("项目 · 技能审批与同步", async () => {
+      const base="/app/hubs/hub_studio/projects/website";
+      const now=new Date().toISOString();
+      const content={name:"review-changes",summary:"检查变更和测试结果",source:"项目成员上传",files:{"SKILL.md":"---\nname: review-changes\ndescription: 检查变更和测试结果\n---\n先读 refs/checklist.md，再检查每项结果。","refs/checklist.md":"核对测试是否覆盖实际行为。"}};
+      const published={id:"psk_review",project:"website",version:1,content,sha256:"a".repeat(64),state:"published",created_by:"member:mem_alice",events:[{action:"draft",actor:"agent:pm-codex",at:now},{action:"publish",actor:"member:mem_alice",at:now}]};
+      let data={protocol:1,skills:[published,{...published,id:"psk_pending",version:2,sha256:"b".repeat(64),state:"pending"}],grants:[],receipts:[],maintainers:[],policy_events:[],can_publish:true,can_maintain:true};
+      const retainedComputers=[
+        {id:"m_skill_offline",name:"离线笔记本",online:false,project_skills:true,owner_id:"mem_alice"},
+        {id:"m_vps",name:"旧版电脑",online:true,project_skills:false,owner_id:"mem_alice"},
+        {id:"m_skill_other",name:"同事的电脑",online:false,project_skills:false,owner_id:"mem_bob"},
+      ];
+      data.grants=retainedComputers.map(m=>({machine:m.id,owner:m.owner_id,sha256:published.sha256,nonce:"retained-consent",at:now}));
+      let approvals=0, revocations=0, addedTerminal=false;
+      const overviewRoute=async r=>{
+        const response=await r.fetch();const data=await response.json();
+        for(const h of data.hubs||[])if(h.id==="hub_studio"){
+          for(const x of h.overview?.agents||[])if(x.agent.machine_id&&x.agent.kind!=="machine"&&x.agent.kind!=="shell")x.agent.runtime={...x.agent.runtime,features:[...(x.agent.runtime?.features||[]),"project_skills_v1"]};
+          const template=h.overview.machines.find(m=>m.id==="m_studio");
+          h.overview.machines=[...h.overview.machines.filter(m=>!retainedComputers.some(c=>c.id===m.id)),...retainedComputers.map(m=>({...template,...m,agents:[],node:undefined}))];
+        }
+        await r.fulfill({json:data});
+      };
+      await page.route("**/app/overview",overviewRoute);
+      const route=async r=>{
+        const url=new URL(r.request().url()),path=url.pathname;
+        if(path===base+"/skills"&&r.request().method()==="GET")return r.fulfill({json:{...data,skills:data.skills.map(x=>({...x,content:{...x.content,files:undefined}}))}});
+        if(path.includes("/skill-computers/")){
+          const body=r.request().postDataJSON();if(body.sha256!=="a".repeat(64))throw Error("wrong digest approved");
+          const machine=path.split("/").pop();
+          if(!body.allow){
+            if(!["m_skill_offline","m_vps"].includes(machine))throw Error("non-owner revoked approval");
+            revocations++;data.grants=data.grants.filter(g=>g.machine!==machine);
+            return r.fulfill({json:{allowed:false,local_cleanup_pending:true}});
+          }
+          if(machine!=="m_studio")throw Error("unavailable computer received new approval");
+          approvals++;
+          data.grants=[...data.grants.filter(g=>g.machine!=="m_studio"),{machine:"m_studio",owner:"mem_alice",sha256:body.sha256,nonce:"computer-consent",at:now}];
+          data.receipts=[{agent:"pm-codex",machine:"m_studio",sha256:body.sha256,nonce:"computer-consent",task:"task",cli_version:"0.173.0",at:now}];
+          return r.fulfill({json:{allowed:true}});
+        }
+        if(path.endsWith("/actions")){
+          const body=r.request().postDataJSON();const sk=data.skills.find(x=>path.includes(x.id));if(body.sha256!==sk.sha256)throw Error("wrong digest published");
+          for(const old of data.skills)if(old.content.name===sk.content.name&&old.state==="published")old.state="disabled";
+          sk.state="published";return r.fulfill({json:sk});
+        }
+        const sk=data.skills.find(x=>path.endsWith("/"+x.id));return sk?r.fulfill({json:sk}):r.fallback();
+      };
+      await page.route("**"+base+"/skill**",route);
+      try{
+        const before=await (await fetch(`http://${HOST}:${mockPort()}${base}`)).json();
+        let fixture=before;
+        if(!before.members.some(m=>m.name==="demo-shell")){
+          const add=await fetch(`http://${HOST}:${mockPort()}${base}/members/demo-shell`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({role:"member"})});
+          if(!add.ok)throw Error("terminal membership fixture failed");addedTerminal=true;fixture=await add.json();
+        }
+        if(fixture.members.find(m=>m.name==="demo-shell")?.agent?.kind!=="shell")throw Error("terminal fixture was not a real project member");
+        await go(page,"官网改版",narrow);await page.locator(".sp-home .sp-head").getByRole("button",{name:"技能",exact:true}).click();
+        await page.getByTestId("project-skills").waitFor();await page.getByTestId("project-skill-review-changes").first().waitFor();
+        if(await page.getByTestId("project-skill-delivery-demo-shell").count())throw Error("terminal was shown as a conversation needing a skill upgrade");
+        await settle(page,200);await shot(page,size,scheme,"project-skills-list");
+        await page.getByTestId("project-skill-review-changes").last().click();
+        const detail=page.getByRole("dialog");await detail.getByText("refs/checklist.md",{exact:true}).waitFor();
+        const offline=detail.locator(".project-skill-computer").filter({hasText:"离线笔记本"});
+        await offline.waitFor({timeout:5_000}); // No current project conversation is on this computer.
+        const legacy=detail.locator(".project-skill-computer").filter({hasText:"旧版电脑"});
+        const other=detail.locator(".project-skill-computer").filter({hasText:"同事的电脑"});
+        if(await other.getByRole("button",{name:"撤销允许",exact:true}).isEnabled())throw Error("non-owner could revoke approval");
+        for(const row of [offline,legacy])if(!(await row.getByRole("button",{name:"撤销允许",exact:true}).isEnabled()))throw Error("owner cannot revoke an unavailable computer");
+        await shot(page,size,scheme,"project-skills-offline-approvals");
+        for(const row of [offline,legacy]){
+          await row.getByRole("button",{name:"撤销允许",exact:true}).click();
+          await page.getByRole("dialog").last().getByRole("button",{name:"撤销允许",exact:true}).click();
+          await row.getByText("已撤销分发，本机清理等电脑上线",{exact:true}).waitFor();
+          if(!(await row.getByRole("button",{name:"允许这个版本",exact:true}).isDisabled()))throw Error("unavailable computer could receive new approval");
+        }
+        if(revocations!==2||data.grants.some(g=>["m_skill_offline","m_vps"].includes(g.machine)))throw Error("revocation did not remove Hub grants");
+        await shot(page,size,scheme,"project-skills-offline-revoked");
+        await detail.getByTestId("project-skill-computer-m_studio").getByRole("button",{name:"允许这个版本",exact:true}).click();
+        await page.getByRole("dialog").filter({has:page.getByRole("heading",{name:"允许这个技能？",exact:true})}).waitFor();
+        await settle(page,200);await shot(page,size,scheme,"project-skills-consent");
+        await page.getByRole("dialog").last().getByRole("button",{name:"允许这个版本",exact:true}).click();
+        await page.getByText("已允许这个版本",{exact:true}).waitFor();
+        if(approvals!==1)throw Error("approval duplicated");await page.keyboard.press("Escape");
+        await page.locator(".project-skill-table").getByText("已提供 · 1/1",{exact:true}).waitFor();
+        await settle(page,200);await shot(page,size,scheme,"project-skills-delivered");
+        await page.getByTestId("project-skill-review-changes").first().click();
+        await page.getByRole("dialog").getByRole("button",{name:"发布这个版本",exact:true}).click();
+        await page.getByRole("dialog").last().getByRole("button",{name:"发布这个版本",exact:true}).click();
+        await page.getByRole("dialog").getByText("尚未允许",{exact:true}).waitFor();
+        await page.keyboard.press("Escape");
+        if(await page.locator(".project-skill-table").getByText("已提供 · 1/1",{exact:true}).count())throw Error("new revision reused old approval");
+        await page.getByRole("button",{name:"添加技能",exact:true}).click();await page.getByRole("dialog").getByRole("textbox",{name:"名称（小写英文和连字符）",exact:true}).fill("new-skill");
+        await settle(page,200);await shot(page,size,scheme,"project-skills-draft");await page.keyboard.press("Escape");
+        const englishURL=new URL(page.url());englishURL.searchParams.set("lang","en");await page.goto(englishURL.href);
+        await page.getByRole("button",{name:"Skills",exact:true}).first().click();
+        await page.getByTestId("project-skills").waitFor();await settle(page,200);await shot(page,size,scheme,"project-skills-list-en");
+        englishURL.searchParams.delete("lang");await page.goto(englishURL.href);
+      } finally { await page.unroute("**"+base+"/skill**",route); await page.unroute("**/app/overview",overviewRoute); if(addedTerminal)await fetch(`http://${HOST}:${mockPort()}${base}/members/demo-shell`,{method:"DELETE"}); await page.goto(`${run().base}/?lang=zh`); }
     });
 
     // A project opens on your chat with its coordinator; the tasks it hands
@@ -4324,6 +4481,27 @@ async function runMatrix(browser, size, scheme) {
       if (!/5 分钟前/.test(await receipt.innerText())) throw new Error("应说它多久前离开收件箱");
       await settle(page, 200);
       await shot(page, size, scheme, "conversation-inbox-closed");
+      // Added to it while it is still not opened: the box still counts it at
+      // work (its stop button), so the foot says what it waits on, under
+      // what you added, not only far above under the task.
+      await page.locator(".conv-detail .conv-send.is-stop").waitFor({ timeout: 5_000 });
+      await box.fill("补一句：顺便看下链接");
+      await box.press("Enter");
+      await page.locator(".conv-detail .conv-msg.is-me", { hasText: "补一句：顺便看下链接" }).last().waitFor({ timeout: 10_000 });
+      const foot = page.locator(".conv-detail [data-testid=open-task-foot]");
+      await foot.getByText("离开收件箱").waitFor({ timeout: 10_000 }).catch(async () => {
+        throw new Error(`补充之后，输入框还在「干活」，底部应说它在等什么，实际底部是「${compactText(await page.locator(".conv-detail").innerText()).slice(-160)}」`);
+      });
+      const footBelow = await page.evaluate(() => {
+        const f = document.querySelector(".conv-detail [data-testid=open-task-foot]");
+        const add = [...document.querySelectorAll(".conv-detail .conv-msg.is-me")].filter((e) => e.textContent.includes("补一句：顺便看下链接")).pop();
+        return !!f && !!add && !!(add.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      if (!footBelow) throw new Error("底部那行应在补充的话下面");
+      await settle(page, 200);
+      await shot(page, size, scheme, "conversation-open-task-foot");
+      await foot.getByRole("button", { name: "看那条" }).click();
+      await page.locator(".conv-detail .is-flash", { hasText: "不在收件箱的时候发一条" }).waitFor({ timeout: 5_000 });
       await page.locator(".conv-detail .conv-send.is-stop").click().catch(() => undefined);
       await noRound(page);
     });
@@ -4684,6 +4862,52 @@ async function runMatrix(browser, size, scheme) {
       });
       if (fit.top < 0 || fit.bottom > fit.h) throw new Error(`长图应整张在窗口里，实际 ${Math.round(fit.top)}–${Math.round(fit.bottom)} / ${fit.h}`);
       if (Math.abs(fit.mid - (56 + (fit.h - 88) / 2)) > 4) throw new Error(`长图应上下居中，中线在 ${Math.round(fit.mid)}`);
+      // It zooms: the bar's + and the level, a double-click (to its own
+      // pixels: this one was made smaller to fit), dragging it around,
+      // Ctrl with the wheel, and 0 back to the window.
+      const level = big.locator("[data-testid=lightbox-zoom-level]");
+      // Decoding sets naturalHeight before React commits the onLoad update.
+      // Wait for the displayed measurement, rather than treating its empty
+      // loading label as 0%. Keep the fit/zoom assertions below unchanged.
+      await page.waitForFunction(() => /^\d+%$/.test(document.querySelector("[data-testid=lightbox-zoom-level]")?.textContent || ""), null, { timeout: 5_000 });
+      const pct = async () => Number((await level.innerText()).replace("%", ""));
+      const scaleOf = () => page.locator(".lightbox-img").evaluate((img) => {
+        const m = /scale\(([\d.]+)\)/.exec(img.style.transform || "");
+        const t = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(img.style.transform || "");
+        return { s: m ? Number(m[1]) : 1, x: t ? Number(t[1]) : 0, y: t ? Number(t[2]) : 0 };
+      });
+      const fitPct = await pct();
+      if (!(fitPct > 0 && fitPct < 100)) throw new Error(`缩小放进窗口的长图，比例应小于 100%，实际 ${fitPct}%`);
+      if (!(await big.locator("[data-testid=lightbox-zoom-out]").isDisabled())) throw new Error("适合窗口时不该还能缩小");
+      await big.locator("[data-testid=lightbox-zoom-in]").click();
+      if (Math.abs((await scaleOf()).s - 1.5) > 0.01) throw new Error(`点放大应放大 1.5 倍，实际 ${JSON.stringify(await scaleOf())}`);
+      if ((await pct()) <= fitPct) throw new Error("放大后比例应变大");
+      await page.keyboard.press("0");
+      if ((await scaleOf()).s !== 1) throw new Error("按 0 应回到适合窗口");
+      const ibox = await page.locator(".lightbox-img").boundingBox();
+      await page.mouse.dblclick(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2);
+      await page.waitForFunction(() => /scale/.test(document.querySelector(".lightbox-img")?.style.transform || ""), null, { timeout: 3_000 });
+      if (Math.abs((await pct()) - 100) > 1) throw new Error(`双击应放到原始大小（100%），实际 ${await pct()}%`);
+      const before = await scaleOf();
+      await page.mouse.move(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2 + 120, { steps: 6 });
+      await page.mouse.up();
+      const after = await scaleOf();
+      if (!(after.y > before.y + 60)) throw new Error(`放大后拖动应能移动图片，实际 ${before.y} → ${after.y}`);
+      if (!(await page.locator(".lightbox").isVisible())) throw new Error("拖动图片不该关掉大图");
+      await settle(page, 200);
+      await shot(page, size, scheme, "lightbox-zoomed");
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, 120);
+      await page.keyboard.up("Control");
+      if (!((await scaleOf()).s < after.s)) throw new Error("Ctrl+滚轮向下应缩小");
+      await page.keyboard.press("0");
+      if ((await scaleOf()).s !== 1) throw new Error("按 0 应回到适合窗口");
+      // A mouse wheel zooms too.
+      await page.mouse.move(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2);
+      await page.mouse.wheel(0, -100);
+      if (!((await scaleOf()).s > 1)) throw new Error("鼠标滚轮向上应放大");
       await page.keyboard.press("Escape");
       await big.waitFor({ state: "detached", timeout: 5_000 });
       // Files not sent yet stay with their chat, as typed words do: to
@@ -6450,6 +6674,123 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".conv-head button").first());
     });
 
+    // An agent's queued handoff is never a draft owned by the viewer.
+    await step("单聊 · 排队归属", async () => {
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const polls = "**/app/hubs/*/exchanges?*";
+      const stamp = new Date().toISOString();
+      const base = { to: "review", type: "task", created_at: stamp, updated_at: stamp, thread_id: "queue-owner-fixture" };
+      const messages = [
+        { ...base, id: "queue-mine-first", from: "@console:alice", body: "正在整理说明", status: "acked", attempts: 1 },
+        { ...base, id: "queue-mine", from: "@console:alice", body: "我排队的下一条", status: "queued", attempts: 0, after: "queue-mine-first" },
+        { ...base, id: "queue-peer-first", from: "pm", body: "PM 正在交接", status: "acked", attempts: 1 },
+        { ...base, id: "queue-peer", from: "pm", body: "PM 排队交来的任务", status: "queued", attempts: 0, after: "queue-peer-first" },
+      ];
+      // Use the real recipient address selected by this pane.
+      await page.route(polls, async (route) => {
+        const response = await route.fetch(); const data = await response.json();
+        const recipient = new URL(route.request().url()).searchParams.get("a");
+        for (const m of messages) m.to = recipient && !recipient.startsWith("@") ? recipient : new URL(route.request().url()).searchParams.get("b") || "review";
+        await route.fulfill({ response, json: { ...data, messages } });
+      });
+      intentionalQueueClaim.add(page);
+      await page.route("**/app/hubs/*/messages/queue-mine/withdraw", (route) => route.fulfill({ status: 409, json: { error: "invalid_state", message: "task was already claimed" } }));
+      try {
+        const rows = page.locator(".conv-detail .conv-queue-row");
+        await rows.filter({ hasText: "我排队的下一条" }).waitFor({ timeout: 15_000 });
+        if (await rows.count() !== 1) throw Error("其他 agent 的排队任务不能出现在可编辑草稿队列里");
+        await page.locator(".conv-detail .conv-scroll").getByText("PM 排队交来的任务", { exact: true }).waitFor({ timeout: 5000 });
+        await shot(page, size, scheme, "conversation-queue-owner");
+        await rows.getByRole("button", { name: "编辑", exact: true }).click();
+        await page.getByText("这条消息已被取走或结束，不能再编辑或撤回。", { exact: true }).waitFor();
+        if (await page.locator(".conv-detail .conv-compose-input").inputValue()) throw Error("领取竞争失败时不能把消息放回输入框");
+        messages[1].status = "delivered";
+        messages[1].attempts = 1;
+        await rows.waitFor({ state: "hidden", timeout: 15_000 });
+        await page.getByText("这条消息已被取走或结束，不能再编辑或撤回。", { exact: true }).waitFor();
+        await shot(page, size, scheme, "conversation-queue-claimed");
+      } finally {
+        await page.unrouteAll({ behavior: "wait" });
+        intentionalQueueClaim.delete(page);
+        await clickVisible(page, page.locator(".conv-head button").first());
+        // Drop the synthetic snapshot from this page's conversation memo;
+        // later scenes must read the mock Hub's real messages.
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-crumbbar").waitFor({ timeout: 15_000 });
+      }
+    });
+
+    await step("单聊 · 旧工作区排队编辑", async () => {
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const stamp = new Date().toISOString();
+      const messages = [
+        { id: "queue-old-first", from: "@console:alice", to: "review", type: "task", body: "正在整理说明", status: "acked", attempts: 1, created_at: stamp, updated_at: stamp },
+        { id: "queue-old", from: "@console:alice", to: "review", type: "task", body: "保留原样的排队消息", status: "queued", attempts: 0, after: "queue-old-first", attachments: [{ file_id: "f_queue_old", name: "notes.txt", size: 12 }], created_at: stamp, updated_at: stamp },
+      ];
+      let unknown = false, withdrawals = 0, stops = 0;
+      const stop = (req) => { if (req.method() === "POST" && /\/messages\/queue-old(?:-first)?\/stop$/.test(req.url())) stops++; };
+      page.on("request", stop);
+      await page.route("**/app/hubs", async route => {
+        const response = await route.fetch(); const data = await response.json();
+        if (unknown) for (const h of data) delete h.hub_version;
+        await route.fulfill({ response, json: data });
+      });
+      await page.route("**/app/overview", async route => {
+        const response = await route.fetch(); const data = await response.json();
+        if (unknown) for (const h of data.hubs) delete h.hub_version;
+        await route.fulfill({ response, json: data });
+      });
+      await page.route("**/app/hubs/*/exchanges?*", async route => {
+        const response = await route.fetch(); const data = await response.json();
+        const url = new URL(route.request().url()), a = url.searchParams.get("a");
+        for (const m of messages) m.to = a && !a.startsWith("@") ? a : url.searchParams.get("b") || "review";
+        await route.fulfill({ response, json: { ...data, messages } });
+      });
+      intentionalQueueOldHub.add(page);
+      await page.route("**/app/hubs/*/messages/queue-old/withdraw", route => {
+        withdrawals++;
+        return route.fulfill({ status: 404, json: { error: "not_found", message: "no route for POST /v1/console/messages/queue-old/withdraw" } });
+      });
+      try {
+        await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.24.25" } });
+        for (const mode of ["known", "unknown"]) {
+          unknown = mode === "unknown";
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.locator(".app-crumbbar").waitFor();
+          await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+          const row = page.locator('.conv-detail [data-queue-row="queue-old"]');
+          await row.waitFor({ timeout: 15_000 });
+          const box = page.locator(".conv-detail .conv-compose-input");
+          await box.fill("尚未发送的草稿");
+          const edit = row.getByRole("button", { name: "编辑", exact: true });
+          if (unknown) {
+            if (await edit.isDisabled()) throw Error("未知版本应允许尝试原子撤回接口");
+            await edit.click();
+          } else {
+            if (!await edit.isDisabled() || !(await edit.getAttribute("title")).includes("v0.24.25")) throw Error("已知旧工作区应提前禁用编辑并解释当前版本");
+          }
+          const note = page.getByTestId("queue-upgrade-needed");
+          await note.waitFor();
+          if (!(await note.innerText()).includes("v0.24.31")) throw Error("升级提示必须说明最低版本");
+          if (await row.count() !== 1 || await box.inputValue() !== "尚未发送的草稿") throw Error("不支持撤回时消息和草稿必须原样保留");
+          if (!await edit.isDisabled() || !await row.getByRole("button", { name: "撤回", exact: true }).isDisabled()) throw Error("不支持的原子接口不能继续提供编辑或撤回");
+          if (withdrawals !== (unknown ? 1 : 0) || stops) throw Error(`不得回退停止或发送多次：withdrawals=${withdrawals}, stops=${stops}`);
+          await settle(page, 300);
+          await shot(page, size, scheme, `conversation-queue-old-${mode}`);
+          await box.fill("");
+        }
+      } finally {
+        page.off("request", stop);
+        await page.unrouteAll({ behavior: "wait" });
+        intentionalQueueOldHub.delete(page);
+        await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.24.31" } });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-crumbbar").waitFor();
+      }
+    });
+
     // While a round is running the box speaks for that round: Enter adds to
     // it (one run, one loading) and ⌘/Ctrl+Enter puts the next message
     // behind it, listed above the box until the round ends.
@@ -7188,6 +7529,22 @@ async function runMatrix(browser, size, scheme) {
         await card.getByText(/Pause: myco wake pause/).waitFor();
         await card.getByTestId('wake-task-open').click(); await page.locator('.wake-manager').waitFor();
         await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
+        await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason: '', reference: true } });
+        const repeated = await page.request.post(`${r.base}/app/hubs/hub_studio/wakes/${id}/run`);
+        const repeatId = (await repeated.json()).run.message_id;
+        const repeatCard = page.locator(`[data-msg="${repeatId}"]`).getByTestId('wake-task');
+        await repeatCard.getByText('内容和上次一样；需要时可在「管理」中查看。', { exact: true }).waitFor();
+        await repeatCard.getByText(/第 2 次触发/).waitFor();
+        if ((await repeatCard.innerText()).includes('检查昨天的构建')) throw Error('Repeated wake reinserted the original note');
+        await settle(page, 300); await shot(page, size, scheme, 'wake-reference');
+        await repeatCard.getByTestId('wake-task-open').click();
+        const repeatedRow = page.locator('.wake-manager .wake-row', { hasText: '工作日回顾' });
+        await repeatedRow.getByRole('button', { name: '唤醒操作', exact: true }).click();
+        await page.getByRole('menuitem', { name: '编辑', exact: true }).click();
+        const repeatedEdit = page.locator('.wake-dialog', { hasText: '编辑定时唤醒' });
+        if (await repeatedEdit.getByTestId('wake-note').locator('textarea').inputValue() !== '检查昨天的构建并整理要跟进的事项。') throw Error('Manage lost the full wake note');
+        await repeatedEdit.getByRole('button', { name: '取消', exact: true }).click();
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
       } finally {
         await page.keyboard.press('Escape').catch(() => {});
         await page.request.delete(`${r.base}/app/hubs/hub_studio/wakes/${id}`);
@@ -7315,6 +7672,56 @@ async function runMatrix(browser, size, scheme) {
     // 目标 (myco goal): a goal set on a chat is a bar at the top (round,
     // next wake-up, how long), with 暂停/继续, 改间隔 and 停止; opened, what
     // done means and every round; ended ones are a grey line; ⋯ sets one.
+    await step("单聊 · 自动化发来的任务", async () => {
+      // A task an automation sent in your name (here one its coordinator set
+      // up) is the automation's card, not a message you wrote; 定时唤醒
+      // lists the automations sending it tasks, and both open it.
+      // (its chat: from a run it sent, on the 自动化 page)
+      const toChat = async () => {
+        await go(page, "自动化", narrow);
+        const au = page.locator("[data-testid=automations] .au-row", { hasText: "每天早上汇总 issue" });
+        await au.waitFor({ timeout: 20_000 });
+        await clickVisible(page, au.locator(".au-row-main"));
+        const run = page.locator("[data-testid=automation-detail] [data-testid=automation-run]").filter({ has: page.getByRole("button", { name: "看对话" }) }).first();
+        await run.waitFor({ timeout: 10_000 });
+        await clickVisible(page, run.getByRole("button", { name: "看对话" }));
+        await page.locator(".conv-detail").first().waitFor({ timeout: 15_000 });
+        if (narrow) await sidebar(page, false);
+      };
+      await toChat();
+      // (the chat it opened: another pane may be open beside it)
+      const conv = page.locator(".conv-detail").filter({ has: page.getByTestId("automation-task") }).first();
+      const card = conv.getByTestId("automation-task").last();
+      await card.waitFor({ timeout: 10_000 });
+      const head = await card.locator(".wfn-where").innerText();
+      for (const w of ["自动化", "每天早上汇总 issue", "工作日 09:00", "由 pm-codex 设置"]) if (!head.includes(w)) throw Error(`automation card should say ${w}: ${head}`);
+      const msg = card.locator("xpath=ancestor::div[contains(@class,'conv-msg')][1]");
+      if (!(await msg.evaluate((el) => el.classList.contains("is-system")))) throw Error("an automation's task should read as the workspace's, not yours");
+      if (await msg.getByTestId("via-automation").count()) throw Error("the card already says Automation: no 自动 chip under it");
+      await card.scrollIntoViewIfNeeded(); await settle(page, 250);
+      await shot(page, size, scheme, "chat-automation-task");
+      // (in its pane's head, above the chat)
+      const entry = page.locator("[data-testid=wake-open]:visible").first();
+      await entry.waitFor({ timeout: 10_000 });
+      if (!/自动化发任务给它|定时唤醒/.test(await entry.getAttribute("aria-label") || "")) throw Error("the header clock should be there for an automation");
+      await entry.click();
+      const mgr = page.locator(".wake-manager"); await mgr.waitFor();
+      const row = mgr.getByTestId("wake-automation").filter({ hasText: "每天早上汇总 issue" });
+      await row.waitFor();
+      if (!(await row.innerText()).includes("由 pm-codex 设置")) throw Error("the row should say who set it up");
+      await settle(page, 250); await shot(page, size, scheme, "chat-wake-automations");
+      await row.click();
+      await mgr.waitFor({ state: "detached" });
+      const detail = page.getByTestId("automation-detail");
+      await detail.waitFor({ timeout: 5_000 });
+      await detail.getByText("每天早上汇总 issue").first().waitFor();
+      await detail.getByTestId("automation-by").getByText("由 pm-codex 设置").waitFor();
+      // Back in the chat, the card's 打开 goes there too.
+      await toChat();
+      await page.locator(".conv-detail").filter({ has: page.getByTestId("automation-task") }).first().getByTestId("automation-task").last().getByTestId("automation-task-open").click();
+      await page.getByTestId("automation-detail").waitFor({ timeout: 5_000 });
+    });
+
     await step("单聊 · 目标", async () => {
       // The mock's goals are timed from their first read; start them again
       // so 还有 11–12 分钟 and 已进行 1 小时 hold however long the steps before took.

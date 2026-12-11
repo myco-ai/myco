@@ -83,7 +83,7 @@ When some runs were skipped or not sent, **All / Sent / Skipped / Not sent** app
 
 ![Runs: one webhook call expanded to show what it carried](shot:automation-call)
 
-A message sent by an automation has a small "Auto" tag next to its time in the chat, so you can tell it was not sent by hand. The agent's answer arrives in your chat with it as usual.
+A task an automation sends in your name is a card in the chat, not a message from you: its top line says "Automation · name · when · set by whom" (a project's coordinator can set one up for you, and then its name is there), and **Open** takes you to its page with every run. The agent's answer arrives under the card as usual. In your chat with that agent, the clock at the top right, or **Wakeups** in ⋯, also lists "Automations that send it tasks"; a click on one opens it too.
 
 ## Starting a workflow
 

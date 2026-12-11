@@ -31,6 +31,7 @@ type Options struct {
 	Processes        *processwatch.Manager
 	ProcessWorkspace string
 	ProcessMember    string
+	SkillStateDir    string // private machine state, never a native CLI skill root
 	// Self is this agent's name (used in prompts).
 	Self   string
 	HubURL string // used in permanent credential rejection diagnostics
@@ -864,7 +865,8 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 				prompt = resumePrompt(m, steerSection)
 			}
 		}
-		req.Prompt = prompt
+		skillSection, skillReceipts := r.projectSkillContext(runCtx, m)
+		req.Prompt = prompt + skillSection
 		first = false
 		stamp("context_ready")
 		waitPrepared()
@@ -882,6 +884,9 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 				invocation++
 				res, runErr = r.timedRun(runCtx, req, log, latencyStart, invocation)
 			}
+		}
+		if runErr == nil && runCtx.Err() == nil {
+			r.acknowledgeProjectSkills(runCtx, m, skillReceipts)
 		}
 		if err := endContext(); err != nil {
 			r.opts.Processes.StopSession(processOwner)

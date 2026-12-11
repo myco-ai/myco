@@ -31,7 +31,7 @@ Every project with agents has a **coordinator**, marked with a small "Coordinato
 
 You only need to talk to the coordinator: tell it what you want, and it splits the work among the conversations, keeps track, checks the results and reports back. That is why **a project's home page is your chat with its coordinator**: the project name and goal at the top, the chat below. An empty one offers examples such as "Break this project into steps and hand them out" or "Ask each conversation what they are working on".
 
-A coordinator can do a little more than other conversations: change the brief, files and links, change other conversations' descriptions and skills, and start new agents on the computers you allow (see below).
+A coordinator can do a little more than other conversations: change the brief, files and links, change other conversations' descriptions and what they are good at, and start new agents on the computers you allow (see below).
 
 To pick another coordinator, right-click a conversation in the conversations column › **Make it the coordinator**. If the coordinator is taken out of the project, the next earliest to join takes over.
 
@@ -94,3 +94,24 @@ This is separate from terminals: a terminal lets agents run commands in a folder
 **Where are the conversations' conversations on the home page?** The home page shows only handoff cards and results. Click a card for that whole exchange, or **All activity** for all of them.
 
 **How do I watch several conversations at once?** Drag a conversation onto the chat, or right-click › **Open in a new pane**, up to four panes; see [Split panes](#help/panes).
+
+## Skills
+
+Open **Skills** in a project to share instructions and text references. Anyone
+involved can propose a draft. The project owner or a human maintainer reviews the
+files and publishes an exact version; coordinator conversations cannot approve
+skills themselves. The owner chooses human maintainers in **Publishing permissions**.
+
+Publishing does not install it everywhere. Each computer's owner first reviews
+the text and digest, then chooses **Allow this version**. All project conversations
+on that computer, including ones added later, receive its catalog on their next
+project task. The page shows who has received it and which computers need
+approval or an upgrade. A new version needs a new approval. **Provided** means
+instructions were offered with a successful task, not that they were read or run.
+
+Skills here contain only `SKILL.md` and Markdown/text references. Never include
+keys or credentials. Scripts, hooks and installation packages are not supported.
+They do not increase file/tool access and do not become native `/skill` commands.
+Disable a version to stop future delivery. Already running tasks and conversation
+history keep what they previously received. Older workspaces hide the Skills tab;
+older computers need an upgrade before receiving or approving project skills.

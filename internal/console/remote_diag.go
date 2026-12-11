@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/config"
 )
 
 // Looking at a computer this App can reach (over SSH or into WSL), and the
@@ -247,6 +248,10 @@ func (b *Backend) diagRoutes(m *http.ServeMux) {
 			return
 		}
 		rt, ok := b.reachOf(r.PathValue("id"), r.PathValue("mid"))
+		if !ok && in.Action == "confirm-owner" && b.isThisMachine(r.Context(), r.PathValue("id"), r.PathValue("mid")) {
+			b.confirmOwnerHere(w, r, in.Owner)
+			return
+		}
 		if !ok {
 			writeErr(w, &client.Error{Status: http.StatusConflict, Code: "not_configured", Message: "this App does not know how to reach that computer"})
 			return
@@ -269,6 +274,99 @@ func (b *Backend) diagRoutes(m *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": code == 0, "log": out})
 	})
+}
+
+// isThisMachine: machine mid of hub id is the computer this App runs on.
+func (b *Backend) isThisMachine(ctx context.Context, id, mid string) bool {
+	h, err := b.find(id)
+	if err != nil {
+		return false
+	}
+	c, err := b.client(h)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	m, err := b.thisMachine(ctx, c)
+	return err == nil && m == mid
+}
+
+// confirmOwnerHere accepts owner as this computer's owner, here: the App
+// runs on that computer, so pressing its button is whoever uses it
+// running myco machine owner confirm there. It does what that command
+// does, in the App itself, so an older myco command line installed here
+// does not decide whether it works.
+func (b *Backend) confirmOwnerHere(w http.ResponseWriter, r *http.Request, owner string) {
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	log, err := b.Local.confirmOwner(ctx, owner, b.NewClient)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": log})
+}
+
+// confirmOwner is myco machine owner confirm --owner owner on this
+// computer: on every hub it joined that names owner, it records the owner
+// as accepted (what its runner trusts), then tells the hub. It says what
+// each hub answered when none names owner.
+func (l *Local) confirmOwner(ctx context.Context, owner string, newClient func(string, string) (*client.Client, error)) ([]string, error) {
+	if newClient == nil {
+		newClient = client.New
+	}
+	def := l.configPath()
+	m, err := config.LoadMachine(def)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		return nil, &client.Error{Status: http.StatusConflict, Code: "not_configured", Message: "this computer has not joined a hub as a machine yet"}
+	}
+	var log, said []string
+	for _, h := range m.Hubs() {
+		cfg := config.MachineNodeProfile(def, h)
+		if cfg == nil {
+			continue
+		}
+		c, err := newClient(h.Hub, cfg.Token)
+		if err != nil {
+			said = append(said, h.Hub+": "+err.Error())
+			continue
+		}
+		me, err := c.Me(ctx)
+		switch {
+		case err != nil:
+			said = append(said, h.Hub+": "+err.Error())
+			continue
+		case me.MachineOwnerID == nil:
+			said = append(said, h.Hub+": the hub does not say who owns this computer (its myco may be too old)")
+			continue
+		case *me.MachineOwnerID != owner:
+			said = append(said, h.Hub+": names "+orStr(me.MachineOwner, "nobody")+" ("+*me.MachineOwnerID+")")
+			continue
+		}
+		if err := config.SetAcceptedOwner(def, h.Hub, owner, "confirm"); err != nil {
+			return log, err
+		}
+		line := h.Hub + ": this computer now accepts " + orStr(me.MachineOwner, owner) + " as its owner"
+		if err := c.ConfirmMachineOwner(ctx, owner); err != nil {
+			if ae, ok := client.AsError(err); !ok || ae.Status != http.StatusNotFound {
+				return log, err
+			}
+			line += " (the hub is too old to record it)"
+		}
+		log = append(log, line)
+	}
+	if len(log) == 0 {
+		msg := "no hub names " + owner + " as this computer's owner"
+		if len(said) > 0 {
+			msg += " (" + strings.Join(said, "; ") + ")"
+		}
+		return nil, &client.Error{Status: http.StatusConflict, Code: "not_found", Message: msg, Suggestion: "check this computer's runner, or the owner with: myco machine owner show"}
+	}
+	return log, nil
 }
 
 func writeRemoteErr(w http.ResponseWriter, err error, rt Route) {

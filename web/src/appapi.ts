@@ -1024,6 +1024,9 @@ export const appApi = {
   /** Stops a running task the console sent (hubs from v0.18.32). */
   stop: (hubId: string, messageId: string) =>
     request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/stop`),
+  /** Withdraws only the viewer's never-claimed queued task; never stops a running task. */
+  withdrawQueued: (hubId: string, messageId: string) =>
+    request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/withdraw`),
   /** Corrects an unfinished task the console sent. Files go with it on hubs
    *  from v0.19.2; older hubs take the text only. */
   steer: (hubId: string, messageId: string, body: string, attachments?: string[]) =>
@@ -1057,6 +1060,12 @@ export const appApi = {
   setRunSettings: (hubId: string, name: string, input: { model?: string; effort?: string; access?: RuntimeAccess | ""; mcp_tools?: boolean; provider?: string; models_refresh?: string }) =>
     request<Agent>("PUT", `app/hubs/${enc(hubId)}/agents/${enc(name)}/run-settings`, input),
   // Projects
+  projectSkills: (hub: string, name: string) => request<import("@/api").ProjectSkillList>("GET",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills`),
+  projectSkill: (hub: string, name: string, id: string) => request<import("@/api").ProjectSkill>("GET",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills/${enc(id)}`),
+  proposeProjectSkill: (hub: string, name: string, content: import("@/api").ProjectSkillContent) => request<import("@/api").ProjectSkill>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills`,content),
+  actProjectSkill: (hub: string, name: string, id: string, sha256: string, action: string) => request<import("@/api").ProjectSkill>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills/${enc(id)}/actions`,{sha256,action}),
+  setProjectSkillMaintainers: (hub: string, name: string, members: string[]) => request<{ok:boolean}>("PUT",`app/hubs/${enc(hub)}/projects/${enc(name)}/skill-maintainers`,{members}),
+  consentProjectSkill: (hub: string, name: string, machine: string, sha256: string, allow: boolean) => request<import("@/api").ProjectSkillConsentResult>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skill-computers/${enc(machine)}`,{sha256,allow},undefined,55000),
   projects: (hubId: string, signal?: AbortSignal) => request<{ projects: Project[] }>("GET", `app/hubs/${enc(hubId)}/projects`, undefined, signal),
   project: (hubId: string, name: string, bodies = false) =>
     request<Project>("GET", `app/hubs/${enc(hubId)}/projects/${enc(name)}${bodies ? "?docs=body" : ""}`),
@@ -1216,7 +1225,7 @@ export const appApi = {
   /** Looks at a computer over SSH or WSL: its myco, runner, linger, proxies, hubs, log. */
   diagnoseMachine: (hubId: string, machineId: string) =>
     request<Diagnosis>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/diagnose`),
-  /** confirm-owner: accept `owner` (a member id) as the computer's owner there, as `myco machine owner confirm` would. */
+  /** confirm-owner: accept `owner` (a member id) as the computer's owner there, as `myco machine owner confirm` would; on the computer this App runs on it needs no SSH or WSL route. */
   fixMachine: (hubId: string, machineId: string, action: "restart" | "upgrade" | "confirm-owner", owner?: string) =>
     request<{ ok: boolean; log: string[] }>("POST", `app/hubs/${enc(hubId)}/machines/${enc(machineId)}/fix`, owner ? { action, owner } : { action }),
   /** Creates a one-off enrollment link for adding another machine to this hub. */

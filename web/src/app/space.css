@@ -4051,6 +4051,7 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .mg-state-dot.is-queued { background: var(--accent); }
 .mg-state-dot.is-idle { background: var(--muted); }
 .mg-state-dot.is-offline { background: transparent; box-shadow: inset 0 0 0 1px var(--muted); }
+.mg-state-dot.is-unreached { background: transparent; box-shadow: inset 0 0 0 1px var(--amber); }
 
 /* The sidebar's conversations by state (AppMode): a quiet heading per
    state, its dot and count, folding; pinned ones stay above them. */

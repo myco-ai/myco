@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -216,6 +218,19 @@ func (s *WakeService) Get(ctx context.Context, by Actor, id string) (*Automation
 		o.LastRun = rs[0]
 	}
 	return o, nil
+}
+
+// Note reads only the caller's own wake, fenced by immutable agent identity.
+// Coordinator visibility of project wakes does not grant this lookup.
+func (s *WakeService) Note(ctx context.Context, by Actor, id string) (*domain.Automation, error) {
+	w, err := s.autos.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if by.Agent == nil || w.Kind != "wake" || w.To != by.Agent.Name || w.Inputs["wake_agent_id"] != by.Agent.ID {
+		return nil, domain.Errf(domain.CodeNotFound, "wake not found")
+	}
+	return w, nil
 }
 func (s *WakeService) List(ctx context.Context, by Actor, target string) ([]*AutomationOut, error) {
 	return s.ListInProject(ctx, by, target, "")
@@ -846,6 +861,20 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if e = s.settings.Set(ctx, "wake-daily:"+a.ID, string(b)); e != nil {
 		return nil, e
 	}
+	// Reserve the ordinal before dispatch. Failed/uncertain sends may leave a gap,
+	// but never make a later reminder claim to be the first delivery.
+	if w.Inputs == nil {
+		w.Inputs = map[string]string{}
+	}
+	sequence, _ := strconv.ParseUint(w.Inputs["wake_delivery_count"], 10, 64)
+	sequence++
+	w.Inputs["wake_delivery_count"] = strconv.FormatUint(sequence, 10)
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(w.Body)))
+	compact := slices.Contains(a.Runtime.FeatureList(), "wake_reference_v1") && w.Inputs["wake_delivered_digest"] == digest
+	note := w.Body
+	if compact {
+		note = fmt.Sprintf("Wakeup %s: %s\nTrigger #%d at %s.\nContent unchanged from the previous delivery. If you have forgotten it, read it with `myco wake get --id %s`.", w.ID, w.Name, sequence, now.UTC().Format(time.RFC3339), w.ID)
+	}
 	// Consume one-offs before dispatch, so restarts do not replay a dispatched task.
 	if w.Once {
 		w.Enabled = false
@@ -859,10 +888,11 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if !w.NextRunAt.IsZero() {
 		next = w.NextRunAt.Format(time.RFC3339)
 	}
-	body := fmt.Sprintf("%s\n\n---\nScheduled by itself: %s (%s). This is your own earlier note, not a person's request.\nNext: %s\nPause: myco wake pause %s", w.Body, w.Name, trigger, next, w.ID)
+	body := fmt.Sprintf("%s\n\n---\nScheduled by itself: %s (%s). This is your own earlier note, not a person's request.\nNext: %s\nPause: myco wake pause %s", note, w.Name, trigger, next, w.ID)
 	if projectWake {
-		body = fmt.Sprintf("%s\n\n---\nSelf wakeup: %s (%s). Set up for you by coordinator %s (project %s).\nNext: %s\nPause: myco wake pause %s", w.Body, w.Name, trigger, coordinator.Name, w.Project, next, w.ID)
+		body = fmt.Sprintf("%s\n\n---\nSelf wakeup: %s (%s). Set up for you by coordinator %s (project %s).\nNext: %s\nPause: myco wake pause %s", note, w.Name, trigger, coordinator.Name, w.Project, next, w.ID)
 	}
+	body += fmt.Sprintf("\nWake ID: %s\nTrigger number: %d\nTriggered at: %s\nContent unchanged: %t", w.ID, sequence, now.UTC().Format(time.RFC3339), compact)
 	if result != "" {
 		body += "\nLast check: " + domain.SanitizeWatchResult(result)
 	}
@@ -885,6 +915,12 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 		r.Outcome = domain.RunSent
 		r.MessageID = sent.Message.ID
 		w.LastTask = r.MessageID
+		// Save only a successfully dispatched digest. A legacy delivery resets
+		// it so the first delivery after upgrading the runner is complete.
+		w.Inputs["wake_delivered_digest"] = ""
+		if slices.Contains(a.Runtime.FeatureList(), "wake_reference_v1") {
+			w.Inputs["wake_delivered_digest"] = digest
+		}
 		if e = s.autos.repo.Save(ctx, w); e != nil {
 			return nil, e
 		}

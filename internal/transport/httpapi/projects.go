@@ -35,6 +35,7 @@ func (s *Server) routeProjects(m *http.ServeMux) {
 	m.HandleFunc("PUT /v1/projects/{name}/files/{file}", s.projectCaller(s.putProjectFile))
 	m.HandleFunc("GET /v1/projects/{name}/files/{file}", s.projectCaller(s.getProjectFile))
 	m.HandleFunc("DELETE /v1/projects/{name}/files/{file}", s.projectCaller(s.deleteProjectDoc))
+	s.projectSkillRoutes(m)
 	s.projectMachineRoutes(m)
 	s.projectInvitationRoutes(m)
 	s.projectAutomationRoutes(m)
@@ -154,6 +155,9 @@ func (s *Server) projectDTOBare(r *http.Request, c projectCall, v *app.ProjectVi
 			doc.Body = d.Body
 		}
 		out.Docs = append(out.Docs, doc)
+	}
+	if s.projectSkills != nil {
+		out.SkillsProtocol = 1
 	}
 	out.ProjectStorage = s.projectStorageDTO(c, v)
 	out.CanEdit, out.CanManage = s.projects.Rights(c.by, v)

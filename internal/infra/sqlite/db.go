@@ -441,6 +441,7 @@ CREATE TABLE IF NOT EXISTS projects (
   machines TEXT NOT NULL DEFAULT '[]',
   member_groups TEXT NOT NULL DEFAULT '[]'
 );
+CREATE TABLE IF NOT EXISTS project_skills (project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, generation INTEGER NOT NULL, document TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS project_members (
   project  TEXT NOT NULL,
   agent    TEXT NOT NULL,
@@ -757,6 +758,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 	if err := migrateTaskMonitor(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate task monitor: %w", err)
+	}
+	if _, err := db.Exec(projectSkillsSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate project skills: %w", err)
 	}
 	if _, err := db.Exec(mcpSchema); err != nil {
 		db.Close()

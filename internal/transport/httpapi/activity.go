@@ -12,7 +12,7 @@ import (
 // memory (what the App reads), and kept with the task (what the overview
 // and a restarted hub go by).
 func (s *Server) touchTask(id string) {
-	s.activity.Store(id, time.Now().UTC())
+	s.activity.Store(id, s.agents.Now())
 	if s.messages != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		s.messages.TouchActive(ctx, id)
@@ -20,12 +20,20 @@ func (s *Server) touchTask(id string) {
 	}
 }
 
+// taskActivityAt is independent of authentication and inbox/agent polling.
+func (s *Server) taskActivityAt(id string) time.Time {
+	if v, ok := s.activity.Load(id); ok {
+		return v.(time.Time)
+	}
+	return time.Time{}
+}
+
 func (s *Server) messageDTO(m *domain.Message) api.Message {
 	out := messageDTO(m)
 	if m.Type == domain.TypeTask && (m.Status == domain.StatusAcked || m.Status == domain.StatusHeld) {
 		at := m.LastActive()
-		if v, ok := s.activity.Load(m.ID); ok && v.(time.Time).After(at) {
-			at = v.(time.Time)
+		if fresh := s.taskActivityAt(m.ID); fresh.After(at) {
+			at = fresh
 		}
 		out.ActiveAt = &at
 	} else {

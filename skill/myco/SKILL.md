@@ -626,6 +626,8 @@ into the task you are working on instead, and `--busy skip` puts it off until yo
 free. It is skipped while known quota is exhausted. Limits: 10 enabled wakes, cron at least
 30 minutes apart, one-off 1 minute to 90 days ahead, 48 deliveries per UTC day.
 
+Repeated wakes may carry only their ID, name, trigger number and time when the instructions are unchanged; follow the remembered note, or read your own current instructions with `myco wake get --id <wakeup-id>` if you have forgotten them. A changed note is delivered in full.
+
 Use `myco wake list`, `show ID`, `pause ID`, `resume ID`, `run ID`, and `remove ID`; `myco wake runs ID` shows each time it ran and why one was skipped. Only people edit a wake in place (`myco wake edit`); to change yours, remove it and add a new one.
 Remove wakes no longer needed. Do not use wakes instead of a task reply,
 `message hold --until`, or a bounded `watch` within the current task. Never make a

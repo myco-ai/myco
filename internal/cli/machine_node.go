@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +23,7 @@ import (
 	"github.com/myco-ai/myco/internal/harness/machinenode"
 	"github.com/myco-ai/myco/internal/mcp"
 	"github.com/myco-ai/myco/internal/osutil"
+	"github.com/myco-ai/myco/internal/projectskills"
 	"github.com/myco-ai/myco/internal/provider"
 	"github.com/myco-ai/myco/internal/runner"
 )
@@ -211,15 +211,8 @@ func profilePathFor(defaultPath, hub, agent string) string {
 	return path
 }
 
-// hubSlug is a hub URL as a file-name-safe word (its host and port).
-func hubSlug(hub string) string {
-	u, err := url.Parse(hub)
-	h := hub
-	if err == nil && u.Host != "" {
-		h = u.Host
-	}
-	return strings.NewReplacer(":", "-", "/", "-").Replace(strings.ToLower(h))
-}
+// hubSlug is a hub URL as a file-name-safe word (config.HubSlug).
+func hubSlug(hub string) string { return config.HubSlug(hub) }
 
 // machineNode builds the harness that serves this machine's machine node.
 func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runnerShared) (harness.Harness, error) {
@@ -438,6 +431,22 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 					return l.AIInstallStatus(cli), nil
 				}
 				return l.InstallAI(cli)
+			},
+			SkillConsent: func(ctx context.Context, consent *api.ProjectSkillComputerConsent) error {
+				if consent.Owner == "" || consent.Owner != e.acceptedOwnerID(m.Hub) {
+					return errors.New("computer owner changed")
+				}
+				if err := projectskills.Approve(config.Dir(e.defaultPath), m.Hub, *consent); err != nil {
+					return err
+				}
+				if consent.Allow {
+					saved, err := projectskills.LoadConsent(config.Dir(e.defaultPath), m.Hub, consent.Project, consent.SHA256)
+					if err != nil {
+						return err
+					}
+					*consent = saved
+				}
+				return nil
 			},
 			SetDirs: func(add []string) (api.MachineDirsChange, error) {
 				ch, err := config.SetSpawnDirs(e.defaultPath, home, add, nil)

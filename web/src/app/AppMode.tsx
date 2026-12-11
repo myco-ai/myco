@@ -777,6 +777,8 @@ export default function AppMode({ initialHubs, initialInfo }: {
   }, [hubId, page, shownKey, navChatNow]);
   // A workflow (and run) to open on the workflows page.
   const [wfOpen, setWfOpen] = useState<{ workflow: string; run?: string; at: number } | undefined>();
+  // An automation to open on the 自动化 page (from a task it sent, in a chat).
+  const [autoOpen, setAutoOpen] = useState<{ id: string; at: number } | undefined>();
   // What is on screen, for notices on this computer: a chat in front is
   // not announced (and is marked read on its workspace, for every device).
   useEffect(() => {
@@ -1071,6 +1073,11 @@ export default function AppMode({ initialHubs, initialInfo }: {
       if (!d?.hubId) return;
       const t = d.target || "";
       setHubPick(d.hubId);
+      if (t.startsWith("automation:")) {
+        setAutoOpen({ id: t.slice("automation:".length), at: Date.now() });
+        setPage("automations");
+        return;
+      }
       if (t.startsWith("workflow:")) {
         const [workflow, q] = t.slice("workflow:".length).split("?");
         setWfOpen({ workflow, run: new URLSearchParams(q || "").get("run") || undefined, at: Date.now() });
@@ -1647,7 +1654,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
 
         {page === "automations" && hub && (
           <div className="app-scroll">
-            <AutomationsPage key={`${hub.id}/${again}`} hubId={hub.id} rows={rows} now={now}
+            <AutomationsPage key={`${hub.id}/${again}`} hubId={hub.id} rows={rows} now={now} open={autoOpen} onOpened={() => setAutoOpen(undefined)}
               onOpenMessage={(agent, message) => { const r = rows.find((x) => x.hub.id === hub.id && x.st.agent.name === agent); if (r) openAtMessage(r, message); }}
               onOpenRun={(workflow, run) => { setWfOpen({ workflow, run, at: Date.now() }); setPage("workflows"); }} />
           </div>
