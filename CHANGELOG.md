@@ -4,25 +4,40 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.0
+## v0.25.1
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Refresh Traditional Chinese queued-message help ` (d9b4f16b)
-- App, Hub: ` Explain queued editing on older workspaces ` (fdfd26ff)
-- Hub: ` Keep overlapping inbox waits on one activity boundary ` (a1b2e1b0)
-- App, Hub: ` Separate inbox presence from active task work ` (a9f3bff6)
-- App: ` App: say what an open task waits on at the foot of the chat ` (bb3ba9e1)
+- Hub: ` Reject credential URLs in project skill summaries ` (8adbb7f5)
+- App: ` Keep terminals out of project skill delivery counts ` (e9335f62)
+- App, CLI, Hub: ` Deliver unchanged wakeups as recoverable reminders ` (18852586)
+- App, Runner, CLI, Hub: ` Share reviewed text skills across project agents ` (725d94d4)
+- App: ` App: show which automation sent a task, and list automations with wakeups ` (bd657c16)
+- App: ` App: zoom pictures in the large view ` (7ba3059b)
+- Hub: ` Add immutable text project skill foundations ` (932f267c)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Refresh Traditional Chinese queued-message help ` (d9b4f16b)
-- 桌面应用、Hub：` Explain queued editing on older workspaces ` (fdfd26ff)
-- Hub：` Keep overlapping inbox waits on one activity boundary ` (a1b2e1b0)
-- 桌面应用、Hub：` Separate inbox presence from active task work ` (a9f3bff6)
-- 桌面应用：` App: say what an open task waits on at the foot of the chat ` (bb3ba9e1)
+- Hub：` Reject credential URLs in project skill summaries ` (8adbb7f5)
+- 桌面应用：` Keep terminals out of project skill delivery counts ` (e9335f62)
+- 桌面应用、命令行、Hub：` Deliver unchanged wakeups as recoverable reminders ` (18852586)
+- 桌面应用、任务执行器、命令行、Hub：` Share reviewed text skills across project agents ` (725d94d4)
+- 桌面应用：` App: show which automation sent a task, and list automations with wakeups ` (bd657c16)
+- 桌面应用：` App: zoom pictures in the large view ` (7ba3059b)
+- Hub：` Add immutable text project skill foundations ` (932f267c)
 
-https://github.com/myco-ai/myco/compare/30a352d66affd6f1fc1c218619c3695652855f8c...d9b4f16bc576cd1921e3b41d29d6436633cd8e37
+https://github.com/myco-ai/myco/compare/d9b4f16bc576cd1921e3b41d29d6436633cd8e37...8dd5cf1fa55675d649986e91c08bd072602c5af3
+
+## v0.25.0
+
+
+- App: for queued messages on a known workspace version older than v0.24.31, editing and withdrawal are disabled, and the composer explains that the workspace needs an upgrade. The messages remain in the queue.
+- Hub: for an online agent with an open inbox wait, activity from before that wait no longer counts as current work. New task activity after the wait began can still count as work.
+
+**中文**
+
+- 桌面应用：已知工作区版本低于 v0.24.31 时，排队消息的编辑和撤回按钮会停用，输入框旁会提示升级工作区；消息仍留在队列中。
+- Hub：在线 Agent 正在等待收件箱消息时，等待开始前的任务活动不再算作当前工作；等待开始后的新任务活动仍可算作正在工作。
 
 ## v0.24.31
 
