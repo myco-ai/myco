@@ -65,10 +65,11 @@ func (b *Backend) registerProjectSkills(m *http.ServeMux) {
 		if !decode(w, r, &in) {
 			return
 		}
-		if e := c.ConsentProjectSkill(r.Context(), r.PathValue("name"), r.PathValue("machine"), in, false); e != nil {
+		out, e := c.ConsentProjectSkillWithResult(r.Context(), r.PathValue("name"), r.PathValue("machine"), in, false)
+		if e != nil {
 			writeErr(w, e)
 			return
 		}
-		writeJSON(w, 200, map[string]bool{"allowed": in.Allow})
+		writeJSON(w, 200, out)
 	}))
 }

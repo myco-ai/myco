@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"github.com/myco-ai/myco/internal/api"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"sync/atomic"
 	"testing"
 )
 
@@ -39,5 +43,39 @@ func TestProjectSkillReviewThroughApp(t *testing.T) {
 	code, _, raw = r.do(http.MethodGet, base+"/skills/"+sk.ID, nil)
 	if err := json.Unmarshal(raw, &sk); err != nil || code != 200 || sk.Content.Files["SKILL.md"] == "" {
 		t.Fatalf("review contents %d %s %v", code, raw, err)
+	}
+}
+
+func TestProjectSkillOfflineRevokePreservesCleanupResult(t *testing.T) {
+	r := newRig(t)
+	target, err := url.Parse(r.hubURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var revoked atomic.Int32
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost && req.URL.Path == "/v1/projects/project/skill-computers/offline" {
+			var in api.ProjectSkillConsentRequest
+			if err := json.NewDecoder(req.Body).Decode(&in); err != nil || in.Allow || in.SHA256 != "reviewed-digest" {
+				t.Errorf("wrong revoke request: %+v, %v", in, err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			revoked.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]bool{"allowed": false, "local_cleanup_pending": true})
+			return
+		}
+		proxy.ServeHTTP(w, req)
+	}))
+	defer hub.Close()
+	code, saved, raw := r.do(http.MethodPost, "/app/hubs", map[string]string{"name": "Offline revoke", "url": hub.URL, "token": r.consoleToken("test-mac")})
+	if code != http.StatusCreated {
+		t.Fatalf("hub %d %s", code, raw)
+	}
+	code, result, raw := r.do(http.MethodPost, "/app/hubs/"+saved["id"].(string)+"/projects/project/skill-computers/offline", api.ProjectSkillConsentRequest{SHA256: "reviewed-digest", Allow: false})
+	if code != http.StatusOK || result["allowed"] != false || result["local_cleanup_pending"] != true || revoked.Load() != 1 {
+		t.Fatalf("cleanup result lost: status=%d response=%s calls=%d", code, raw, revoked.Load())
 	}
 }

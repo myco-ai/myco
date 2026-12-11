@@ -1065,7 +1065,7 @@ export const appApi = {
   proposeProjectSkill: (hub: string, name: string, content: import("@/api").ProjectSkillContent) => request<import("@/api").ProjectSkill>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills`,content),
   actProjectSkill: (hub: string, name: string, id: string, sha256: string, action: string) => request<import("@/api").ProjectSkill>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skills/${enc(id)}/actions`,{sha256,action}),
   setProjectSkillMaintainers: (hub: string, name: string, members: string[]) => request<{ok:boolean}>("PUT",`app/hubs/${enc(hub)}/projects/${enc(name)}/skill-maintainers`,{members}),
-  consentProjectSkill: (hub: string, name: string, machine: string, sha256: string, allow: boolean) => request<{allowed:boolean}>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skill-computers/${enc(machine)}`,{sha256,allow},undefined,55000),
+  consentProjectSkill: (hub: string, name: string, machine: string, sha256: string, allow: boolean) => request<import("@/api").ProjectSkillConsentResult>("POST",`app/hubs/${enc(hub)}/projects/${enc(name)}/skill-computers/${enc(machine)}`,{sha256,allow},undefined,55000),
   projects: (hubId: string, signal?: AbortSignal) => request<{ projects: Project[] }>("GET", `app/hubs/${enc(hubId)}/projects`, undefined, signal),
   project: (hubId: string, name: string, bodies = false) =>
     request<Project>("GET", `app/hubs/${enc(hubId)}/projects/${enc(name)}${bodies ? "?docs=body" : ""}`),

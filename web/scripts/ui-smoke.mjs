@@ -982,15 +982,37 @@ async function runMatrix(browser, size, scheme) {
       const content={name:"review-changes",summary:"检查变更和测试结果",source:"项目成员上传",files:{"SKILL.md":"---\nname: review-changes\ndescription: 检查变更和测试结果\n---\n先读 refs/checklist.md，再检查每项结果。","refs/checklist.md":"核对测试是否覆盖实际行为。"}};
       const published={id:"psk_review",project:"website",version:1,content,sha256:"a".repeat(64),state:"published",created_by:"member:mem_alice",events:[{action:"draft",actor:"agent:pm-codex",at:now},{action:"publish",actor:"member:mem_alice",at:now}]};
       let data={protocol:1,skills:[published,{...published,id:"psk_pending",version:2,sha256:"b".repeat(64),state:"pending"}],grants:[],receipts:[],maintainers:[],policy_events:[],can_publish:true,can_maintain:true};
-      let approvals=0, addedTerminal=false;
-      const overviewRoute=async r=>{const response=await r.fetch();const data=await response.json();for(const h of data.hubs||[])if(h.id==="hub_studio")for(const x of h.overview?.agents||[])if(x.agent.machine_id&&x.agent.kind!=="machine"&&x.agent.kind!=="shell")x.agent.runtime={...x.agent.runtime,features:[...(x.agent.runtime?.features||[]),"project_skills_v1"]};await r.fulfill({json:data})};
+      const retainedComputers=[
+        {id:"m_skill_offline",name:"离线笔记本",online:false,project_skills:true,owner_id:"mem_alice"},
+        {id:"m_vps",name:"旧版电脑",online:true,project_skills:false,owner_id:"mem_alice"},
+        {id:"m_skill_other",name:"同事的电脑",online:false,project_skills:false,owner_id:"mem_bob"},
+      ];
+      data.grants=retainedComputers.map(m=>({machine:m.id,owner:m.owner_id,sha256:published.sha256,nonce:"retained-consent",at:now}));
+      let approvals=0, revocations=0, addedTerminal=false;
+      const overviewRoute=async r=>{
+        const response=await r.fetch();const data=await response.json();
+        for(const h of data.hubs||[])if(h.id==="hub_studio"){
+          for(const x of h.overview?.agents||[])if(x.agent.machine_id&&x.agent.kind!=="machine"&&x.agent.kind!=="shell")x.agent.runtime={...x.agent.runtime,features:[...(x.agent.runtime?.features||[]),"project_skills_v1"]};
+          const template=h.overview.machines.find(m=>m.id==="m_studio");
+          h.overview.machines=[...h.overview.machines.filter(m=>!retainedComputers.some(c=>c.id===m.id)),...retainedComputers.map(m=>({...template,...m,agents:[],node:undefined}))];
+        }
+        await r.fulfill({json:data});
+      };
       await page.route("**/app/overview",overviewRoute);
       const route=async r=>{
         const url=new URL(r.request().url()),path=url.pathname;
         if(path===base+"/skills"&&r.request().method()==="GET")return r.fulfill({json:{...data,skills:data.skills.map(x=>({...x,content:{...x.content,files:undefined}}))}});
         if(path.includes("/skill-computers/")){
-          const body=r.request().postDataJSON();if(body.sha256!=="a".repeat(64))throw Error("wrong digest approved");approvals++;
-          data.grants=[{machine:"m_studio",owner:"mem_alice",sha256:body.sha256,nonce:"computer-consent",at:now}];
+          const body=r.request().postDataJSON();if(body.sha256!=="a".repeat(64))throw Error("wrong digest approved");
+          const machine=path.split("/").pop();
+          if(!body.allow){
+            if(!["m_skill_offline","m_vps"].includes(machine))throw Error("non-owner revoked approval");
+            revocations++;data.grants=data.grants.filter(g=>g.machine!==machine);
+            return r.fulfill({json:{allowed:false,local_cleanup_pending:true}});
+          }
+          if(machine!=="m_studio")throw Error("unavailable computer received new approval");
+          approvals++;
+          data.grants=[...data.grants.filter(g=>g.machine!=="m_studio"),{machine:"m_studio",owner:"mem_alice",sha256:body.sha256,nonce:"computer-consent",at:now}];
           data.receipts=[{agent:"pm-codex",machine:"m_studio",sha256:body.sha256,nonce:"computer-consent",task:"task",cli_version:"0.173.0",at:now}];
           return r.fulfill({json:{allowed:true}});
         }
@@ -1016,7 +1038,22 @@ async function runMatrix(browser, size, scheme) {
         await settle(page,200);await shot(page,size,scheme,"project-skills-list");
         await page.getByTestId("project-skill-review-changes").last().click();
         const detail=page.getByRole("dialog");await detail.getByText("refs/checklist.md",{exact:true}).waitFor();
-        await detail.getByRole("button",{name:"允许这个版本",exact:true}).click();
+        const offline=detail.locator(".project-skill-computer").filter({hasText:"离线笔记本"});
+        await offline.waitFor({timeout:5_000}); // No current project conversation is on this computer.
+        const legacy=detail.locator(".project-skill-computer").filter({hasText:"旧版电脑"});
+        const other=detail.locator(".project-skill-computer").filter({hasText:"同事的电脑"});
+        if(await other.getByRole("button",{name:"撤销允许",exact:true}).isEnabled())throw Error("non-owner could revoke approval");
+        for(const row of [offline,legacy])if(!(await row.getByRole("button",{name:"撤销允许",exact:true}).isEnabled()))throw Error("owner cannot revoke an unavailable computer");
+        await shot(page,size,scheme,"project-skills-offline-approvals");
+        for(const row of [offline,legacy]){
+          await row.getByRole("button",{name:"撤销允许",exact:true}).click();
+          await page.getByRole("dialog").last().getByRole("button",{name:"撤销允许",exact:true}).click();
+          await row.getByText("已撤销分发，本机清理等电脑上线",{exact:true}).waitFor();
+          if(!(await row.getByRole("button",{name:"允许这个版本",exact:true}).isDisabled()))throw Error("unavailable computer could receive new approval");
+        }
+        if(revocations!==2||data.grants.some(g=>["m_skill_offline","m_vps"].includes(g.machine)))throw Error("revocation did not remove Hub grants");
+        await shot(page,size,scheme,"project-skills-offline-revoked");
+        await detail.getByTestId("project-skill-computer-m_studio").getByRole("button",{name:"允许这个版本",exact:true}).click();
         await page.getByRole("dialog").filter({has:page.getByRole("heading",{name:"允许这个技能？",exact:true})}).waitFor();
         await settle(page,200);await shot(page,size,scheme,"project-skills-consent");
         await page.getByRole("dialog").last().getByRole("button",{name:"允许这个版本",exact:true}).click();

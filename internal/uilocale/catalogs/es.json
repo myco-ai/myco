@@ -4270,5 +4270,7 @@
   "Only the project owner and designated human maintainers can publish, disable or delete. Coordinators can propose drafts, but cannot approve their own skills.": "Solo el propietario del proyecto y los responsables humanos designados pueden publicar, desactivar o eliminar. Los coordinadores pueden proponer borradores, pero no aprobar sus propias habilidades.",
   "Allow on a computer": "Permitir en un ordenador",
   "Same instructions as last time; open Manage if you need to read them.": "Las instrucciones son las mismas; abre Gestionar si necesitas leerlas.",
-  "Trigger #{0} · {1}": "Activación #{0} · {1}"
+  "Trigger #{0} · {1}": "Activación #{0} · {1}",
+  "Distribution revoked; local cleanup waits for the computer to reconnect": "Distribución revocada; la limpieza local espera a que el equipo se reconecte",
+  "Distribution stops first. Local cleanup needs the computer online.": "Primero se detiene la distribución. La limpieza local requiere que el equipo esté conectado."
 }

@@ -32,6 +32,14 @@ type ProjectSkillConsentRequest struct {
 	SHA256 string `json:"sha256"`
 	Allow  bool   `json:"allow"`
 }
+
+// ProjectSkillConsentResult distinguishes revocation at the Hub from best-effort
+// cleanup on the computer. Permission is already removed when cleanup is pending.
+type ProjectSkillConsentResult struct {
+	Allowed             bool `json:"allowed"`
+	LocalCleanupPending bool `json:"local_cleanup_pending,omitempty"`
+}
+
 type ProjectSkillManifest struct {
 	Skills []ProjectSkill             `json:"skills"`
 	Grants []domain.ProjectSkillGrant `json:"grants"`

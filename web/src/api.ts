@@ -807,6 +807,7 @@ export interface ProjectSkillEvent { action: string; actor: string; at: string }
 export interface ProjectSkill { id: string; project: string; version: number; content: ProjectSkillContent; sha256: string; state: "draft" | "pending" | "published" | "disabled" | "deleted"; created_by: string; events: ProjectSkillEvent[] }
 export interface ProjectSkillGrant { public_key?: string; machine: string; owner: string; sha256: string; nonce: string; at: string }
 export interface ProjectSkillReceipt { signature?: string; agent: string; machine: string; sha256: string; nonce: string; task: string; cli_version: string; at: string }
+export interface ProjectSkillConsentResult { allowed: boolean; local_cleanup_pending?: boolean }
 export interface ProjectSkillList { protocol: number; skills: ProjectSkill[]; grants: ProjectSkillGrant[]; receipts: ProjectSkillReceipt[]; maintainers: string[]; policy_events: ProjectSkillEvent[]; can_publish: boolean; can_maintain: boolean }
 
 export interface ProjectSkillBundleRequest { task:string; sha256:string; nonce:string; signature:string }

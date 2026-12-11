@@ -17,3 +17,19 @@ export function isProjectSkillConversation(a?: Agent) {
  if (!a) return true; // Keep the privacy-filtered conversation's row.
  return !["shell","machine","human"].includes(a.kind || "") && !["exec","shell","machine"].includes(a.binding?.harness || "");
 }
+
+/** A previous approval remains manageable after the last project conversation
+ * leaves its computer. Pending local cleanup stays visible for this view too. */
+export function projectSkillComputers(machines: Machine[], memberMachines: string[], data: ProjectSkillList | null, digest: string, pending: Machine[] = []) {
+ const ids = new Set([...memberMachines, ...(data?.grants || []).filter(g => g.sha256 === digest).map(g => g.machine), ...pending.map(m => m.id)]);
+ const inventory = new Map(machines.map(m => [m.id, m]));
+ // A cleanup snapshot keeps the notice, never authority from a stale inventory.
+ for (const m of pending) if (!inventory.has(m.id)) inventory.set(m.id, {...m, online:false, owner_unconfirmed:true});
+ return [...inventory.values()].filter(m => ids.has(m.id));
+}
+
+/** Removing Hub permission never depends on a live/upgraded computer. */
+export function canChangeProjectSkillApproval(machine: Machine, member: string | undefined, hasGrant: boolean) {
+ const owns = !!member && machine.owner_id === member && !machine.owner_unconfirmed;
+ return owns && (hasGrant || (!!machine.online && !!machine.project_skills));
+}

@@ -4270,5 +4270,7 @@
   "Only the project owner and designated human maintainers can publish, disable or delete. Coordinators can propose drafts, but cannot approve their own skills.": "公開・無効化・削除はプロジェクト所有者と指定された人間のメンテナーのみが行えます。調整役は下書きを提案できますが、自分のスキルを承認できません。",
   "Allow on a computer": "コンピューターでの使用を許可",
   "Same instructions as last time; open Manage if you need to read them.": "内容は前回と同じです。必要な場合は「管理」で確認できます。",
-  "Trigger #{0} · {1}": "実行 #{0} · {1}"
+  "Trigger #{0} · {1}": "実行 #{0} · {1}",
+  "Distribution revoked; local cleanup waits for the computer to reconnect": "配信を取り消しました。ローカルの削除はコンピューターの再接続待ちです",
+  "Distribution stops first. Local cleanup needs the computer online.": "先に配信を停止します。ローカルの削除にはコンピューターがオンラインである必要があります。"
 }

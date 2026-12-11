@@ -158,7 +158,7 @@ func (s *Server) consentProjectSkill(w http.ResponseWriter, r *http.Request, c p
 	}
 	if !valid {
 		if !in.Allow {
-			writeJSON(w, 200, map[string]bool{"allowed": false, "local_cleanup_pending": true})
+			writeJSON(w, 200, api.ProjectSkillConsentResult{Allowed: false, LocalCleanupPending: true})
 			return
 		}
 		writeError(w, domain.Errf(domain.CodeInvalidState, "computer did not confirm project skill approval; check it is online and upgraded"))
@@ -172,7 +172,7 @@ func (s *Server) consentProjectSkill(w http.ResponseWriter, r *http.Request, c p
 		}
 	}
 	s.recordAs(r, c.by, "project.skill.computer", pid, in.SHA256)
-	writeJSON(w, 200, map[string]bool{"allowed": in.Allow})
+	writeJSON(w, 200, api.ProjectSkillConsentResult{Allowed: in.Allow})
 }
 func (s *Server) skillTask(w http.ResponseWriter, r *http.Request, c projectCall, task string) bool {
 	if c.by.Agent == nil {

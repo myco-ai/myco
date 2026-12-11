@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
-import type { Member, Project, ProjectMember, ProjectSkill, ProjectSkillContent, ProjectSkillList } from "@/api";
+import type { Machine, Member, Project, ProjectMember, ProjectSkill, ProjectSkillContent, ProjectSkillList } from "@/api";
 import { appApi, errorMessage, type HubOverview } from "@/appapi";
 import { ConfirmDialog, ErrorText, Modal } from "@/app/dialogs";
 import { CopyButton } from "@/app/copy";
 import { L, E } from "@/lib/i18n";
-import { skillDelivery, isProjectSkillConversation } from "@/lib/project-skills";
+import { skillDelivery, isProjectSkillConversation, projectSkillComputers, canChangeProjectSkillApproval } from "@/lib/project-skills";
 import { timeAgo } from "@/lib/utils";
 
 export const skillDeliveryLabel = (state: ReturnType<typeof skillDelivery>["state"]) => ({
@@ -24,6 +24,7 @@ export function ProjectSkills({ hubId, project, hub, onBack, onChange }: {hubId:
  const [confirm,setConfirm]=useState<{title:string; description:string; label:string; run:()=>Promise<unknown>}|null>(null);
  const [maintainers,setMaintainers]=useState<string[]|null>(null);
  const [members,setMembers]=useState<Member[]>([]);
+ const [pendingCleanup,setPendingCleanup]=useState<Record<string,{scope:string;digest:string;machine:Machine}>>({});
  const selected=useRef("");
  const alive=useRef(true);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
@@ -50,6 +51,16 @@ export function ProjectSkills({ hubId, project, hub, onBack, onChange }: {hubId:
   selected.current=id;setError(null);
   try{const d=await appApi.projectSkill(hubId,project.name,id);if(alive.current&&selected.current===id)setDetail(d)}catch(e){setError(e)}
  };
+ const consent=async(machine:Machine,skill:ProjectSkill,allow:boolean)=>{
+  const scope=projectKey.current;
+  const result=await appApi.consentProjectSkill(hubId,project.name,machine.id,skill.sha256,allow);
+  if(alive.current&&projectKey.current===scope)setPendingCleanup(old=>{
+   const next={...old};const key=`${scope}/${skill.sha256}/${machine.id}`;
+   if(!allow&&result.local_cleanup_pending)next[key]={scope,digest:skill.sha256,machine};else delete next[key];
+   return next;
+  });
+ };
+ const cleanupMachines=Object.values(pendingCleanup).filter(p=>p.scope===projectKey.current&&p.digest===detail?.sha256).map(p=>p.machine);
  const act=(s:ProjectSkill,action:string,label:string)=>setConfirm({title:label,description:L("本次操作只针对已查看的这个版本和摘要。发布新版本后，每台电脑需要重新允许。","This applies to the version and digest you reviewed. Each computer must approve a new version again."),label,run:()=>appApi.actProjectSkill(hubId,project.name,s.id,s.sha256,action)});
  const runConfirmed=async()=>{
   if(!confirm)return;setBusy(true);setError(null);
@@ -93,12 +104,14 @@ export function ProjectSkills({ hubId, project, hub, onBack, onChange }: {hubId:
      {data?.can_publish&&detail.state!=="deleted"&&<button className="app-btn app-btn-quiet" onClick={()=>act(detail,"delete",L("删除","Delete"))}>{L("删除","Delete")}</button>}
     </div>
     {detail.state==="published"&&<><h4>{L("允许在电脑上使用","Allow on a computer")}</h4><p className="app-muted">{L("允许的是这份摘要。内容更新后要重新允许；不会增加会话的工具或文件权限。","Approval covers this digest. Updates need approval again; tool and file permissions stay as they are.")}</p>
-     {machines.filter(m=>project.members.some(a=>a.agent?.machine_id===m.id)).map(m=>{
+     {projectSkillComputers(machines,project.members.map(a=>memberAgent(a)?.machine_id||""),data,detail.sha256,cleanupMachines).map(m=>{
+      const hasGrant=!!data?.grants?.some(g=>g.machine===m.id&&g.sha256===detail.sha256);
       const allowed=data?.grants?.some(g=>g.machine===m.id&&g.sha256===detail.sha256&&g.owner===m.owner_id&&!m.owner_unconfirmed);
+      const cleanupPending=!hasGrant&&cleanupMachines.some(c=>c.id===m.id);
       const owns=!!me&&m.owner_id===me&&!m.owner_unconfirmed;
       const capable=!!m.project_skills;
-      return <div key={m.id} className="project-skill-computer"><span>{m.name}<small className="app-muted">{!owns?L("只有这台电脑的主人能允许","Only this computer's owner can approve"):!m.online?L("不在线","Away"):!capable?L("需要升级这台电脑","Computer upgrade needed"):allowed?L("已允许这个版本","This version is allowed"):L("尚未允许","Not allowed yet")}</small></span>
-       <button className="app-btn" disabled={!owns||!capable||!m.online} onClick={()=>setConfirm({title:allowed?L("撤销这台电脑的允许？","Revoke this computer's approval?"):L("允许这个技能？","Allow this skill?"),description:L(E`在「${m.name}」上提供 ${detail.content.name} v${detail.version}。请先确认上面的正文和文件；允许只针对显示的摘要。`,E`Provide ${detail.content.name} v${detail.version} on ${m.name}. Review the text and files above; approval covers only the displayed digest.`),label:allowed?L("撤销允许","Revoke approval"):L("允许这个版本","Allow this version"),run:()=>appApi.consentProjectSkill(hubId,project.name,m.id,detail.sha256,!allowed)})}>{allowed?L("撤销允许","Revoke approval"):L("允许这个版本","Allow this version")}</button>
+      return <div key={m.id} className="project-skill-computer" data-testid={`project-skill-computer-${m.id}`}><span>{m.name}<small className="app-muted">{cleanupPending?L("已撤销分发，本机清理等电脑上线","Distribution revoked; local cleanup waits for the computer to reconnect"):!owns?L("只有这台电脑的主人能允许","Only this computer's owner can approve"):!m.online?L("不在线","Away"):!capable?L("需要升级这台电脑","Computer upgrade needed"):allowed?L("已允许这个版本","This version is allowed"):L("尚未允许","Not allowed yet")}</small></span>
+       <button className="app-btn" disabled={!canChangeProjectSkillApproval(m,me,hasGrant)} onClick={()=>setConfirm({title:hasGrant?L("撤销这台电脑的允许？","Revoke this computer's approval?"):L("允许这个技能？","Allow this skill?"),description:hasGrant?L("先停止分发。本机清理需要电脑在线。","Distribution stops first. Local cleanup needs the computer online."):L(E`在「${m.name}」上提供 ${detail.content.name} v${detail.version}。请先确认上面的正文和文件；允许只针对显示的摘要。`,E`Provide ${detail.content.name} v${detail.version} on ${m.name}. Review the text and files above; approval covers only the displayed digest.`),label:hasGrant?L("撤销允许","Revoke approval"):L("允许这个版本","Allow this version"),run:()=>consent(m,detail,!hasGrant)})}>{hasGrant?L("撤销允许","Revoke approval"):L("允许这个版本","Allow this version")}</button>
       </div>
      })}
     </>}

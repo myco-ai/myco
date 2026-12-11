@@ -2650,7 +2650,13 @@ mode-0600 local myco state. Only the public key and approval ID return to the Hu
 internal task records therefore contain no reusable approval credential. The Hub
 commits the matching grant after confirmation and a policy-generation comparison
 (receipt telemetry does not invalidate a pending confirmation). Revoke removes
-Hub access before best-effort local cleanup. Publication, disable and deletion
+Hub access before best-effort local cleanup. The response is `{allowed:boolean,
+local_cleanup_pending?:boolean}`. A revoked approval returns `allowed:false` even
+when the computer is offline or too old to clear its local approval; in that case
+`local_cleanup_pending:true` is preserved through the App backend. Existing Hub
+approvals remain visible and revocable by the confirmed computer owner after
+its last project conversation leaves. New approvals still require an online,
+compatible computer. Publication, disable and deletion
 invalidate the preceding version's computer grants, even for identical bytes.
 
 A runner signs bundle requests and receipts locally. The signed payload is Go

@@ -30,6 +30,13 @@ func (c *Client) SetProjectSkillMaintainers(ctx context.Context, project string,
 func (c *Client) ConsentProjectSkill(ctx context.Context, project, machine string, in api.ProjectSkillConsentRequest, dry bool) error {
 	return c.do(ctx, "POST", "/v1/projects/"+url.PathEscape(project)+"/skill-computers/"+url.PathEscape(machine), dryQuery(dry), in, nil)
 }
+
+// ConsentProjectSkillWithResult preserves the cleanup status for interactive clients.
+func (c *Client) ConsentProjectSkillWithResult(ctx context.Context, project, machine string, in api.ProjectSkillConsentRequest, dry bool) (*api.ProjectSkillConsentResult, error) {
+	var out api.ProjectSkillConsentResult
+	err := c.do(ctx, "POST", "/v1/projects/"+url.PathEscape(project)+"/skill-computers/"+url.PathEscape(machine), dryQuery(dry), in, &out)
+	return &out, err
+}
 func (c *Client) ProjectSkillManifest(ctx context.Context, project, task string) (*api.ProjectSkillManifest, error) {
 	var out api.ProjectSkillManifest
 	err := c.do(ctx, "GET", "/v1/projects/"+url.PathEscape(project)+"/skill-manifest", url.Values{"task": {task}}, nil, &out)
