@@ -14,6 +14,17 @@ struct ProcessTests {
         TraceEvent(seq: seq, kind: "tool_result", data: TraceStep(id: id, output: "", failed: failed))
     }
 
+    @Test func anAgentsOwnLogIsNotShownAsAnError() {
+        let log = "\u{1B}[2m2026-12-11T23:13:33.945489Z\u{1B}[0m \u{1B}[31mERROR\u{1B}[0m \u{1B}[2mrmcp::transport::worker\u{1B}[0m\u{1B}[2m:\u{1B}[0m worker quit with fatal: Transport channel closed"
+        let process = RunProcess(events: [
+            TraceEvent(seq: 1, kind: "error", data: TraceStep(text: log)),
+            TraceEvent(seq: 2, kind: "error", data: TraceStep(text: "[2m2026-12-11T23:13:35.066080Z[0m [31mERROR[0m [2mrmcp::transport::worker[0m[2m:[0m worker quit")),
+            TraceEvent(seq: 3, kind: "text", data: TraceStep(text: "working on it")),
+            TraceEvent(seq: 4, kind: "error", data: TraceStep(text: "ERROR: unexpected status 401 Unauthorized")),
+        ])
+        #expect(process.segments == [.said(id: 3, text: "working on it"), .failure(id: 4, text: "ERROR: unexpected status 401 Unauthorized")])
+    }
+
     @Test func stepsBetweenTwoThingsItSaidFoldIntoOneGroup() {
         let process = RunProcess(events: [
             TraceEvent(seq: 1, kind: "text", data: TraceStep(text: "looking")),

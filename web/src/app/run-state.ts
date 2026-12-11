@@ -127,3 +127,12 @@ export function currentWorkStatus(task: Message, reports: Message[], agent: Agen
   if (report?.body.trim() && (!status || report.created_at >= agent!.status_at!)) return report.body.split("\n")[0];
   return status;
 }
+
+/** A line of an agent CLI's own tracing log ("2026-12-11T23:13:33Z ERROR
+ *  rmcp::transport::worker: ..."), maybe in colour: its bookkeeping, which
+ *  older runners passed on as an error. Not shown. */
+export function isAgentLog(text: string | undefined): boolean {
+  if (!text) return false;
+  const plain = text.replace(/\x1b?\[[0-9;?]*m/g, "").trim();
+  return /^\d{4}-\d\d-\d\dT[0-9:.]+Z?\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+[a-z0-9_]+(::[a-z0-9_]+)*:/.test(plain);
+}

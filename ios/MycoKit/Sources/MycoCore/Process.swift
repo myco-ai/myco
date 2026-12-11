@@ -151,6 +151,7 @@ public struct RunProcess: Hashable, Sendable {
                     segments.append(.steps(id: event.seq, [thought]))
                 }
             case "error":
+                if Self.isAgentLog(step.text) { continue }
                 segments.append(.failure(id: event.seq, text: step.text ?? step.output ?? ""))
                 times[event.seq] = event.at
             case "usage":
@@ -235,6 +236,17 @@ public struct RunProcess: Hashable, Sendable {
             }
         }
         return parts
+    }
+
+    /// A line of an agent CLI's own tracing log ("2026-12-11T23:13:33Z
+    /// ERROR rmcp::transport::worker: ..."), maybe in colour: its
+    /// bookkeeping, which older runners passed on as an error. Not shown,
+    /// as on the desktop (`isAgentLog` in web/src/app/run-state.ts).
+    static func isAgentLog(_ text: String?) -> Bool {
+        guard let text else { return false }
+        let plain = text.replacingOccurrences(of: "\u{1B}?\\[[0-9;?]*m", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return plain.range(of: "^\\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z?\\s+(TRACE|DEBUG|INFO|WARN|ERROR)\\s+[a-z0-9_]+(::[a-z0-9_]+)*:", options: .regularExpression) != nil
     }
 
     /// How a thought stands among the steps: a step of this "tool", its

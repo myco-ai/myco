@@ -488,12 +488,18 @@ var problemWords = []string{"error", "fail", "retry", "retrying", "reconnect", "
 // rollout, a plugin it could not load), not something the person can act
 // on; what does matter (a dropped stream it retries, a refused key) Codex
 // also says in a plain line.
-var internalLog = regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z?\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+[a-z_]+(::[a-z_]+)*:`)
+// Codex colours it when it thinks stderr is a terminal, so the colour codes
+// come off first ("\x1b[2m2026-...Z\x1b[0m \x1b[31mERROR\x1b[0m ...").
+var internalLog = regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z?\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+[a-z0-9_]+(::[a-z0-9_]+)*:`)
+
+// ansiCodes are terminal colour and cursor codes (CSI sequences), plus a
+// stray escape whose bracket was lost.
+var ansiCodes = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b`)
 
 // stderrProblem picks the stderr lines that say something went wrong (Codex
 // also prints notes there, like "Reading prompt from stdin...").
 func stderrProblem(line string) (string, bool) {
-	t := strings.TrimSpace(line)
+	t := strings.TrimSpace(ansiCodes.ReplaceAllString(line, ""))
 	if t == "" || len(t) > 2000 || internalLog.MatchString(t) {
 		return "", false
 	}
