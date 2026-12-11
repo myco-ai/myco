@@ -3617,7 +3617,6 @@ const server = http.createServer(async (req, res) => {
         const msg = makeMessage({ thread_id: threadId, from: peer, to: agent.name, type: "task", status: "queued",
           body: "核对下载页上的每个下载链接，确认都能下到对的文件；有问题列出来。\n\n——\n（经语音转述。原话：帮我看一下下载页的链接对不对）",
           created_at: iso(0), updated_at: iso(0) });
-        if (w.reference_delivery) msg.body += `\nWake ID: ${w.id}\nTrigger number: 2\nTriggered at: ${iso(0)}\nContent unchanged: true`;
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         scheduleReply(hub, threadId, agent.name, msg.id);
@@ -5254,6 +5253,7 @@ const server = http.createServer(async (req, res) => {
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
         const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: `${w.reference_delivery ? `Wakeup ${w.id}: ${w.name}\nTrigger #2 at ${iso(0)}.\nContent unchanged from the previous delivery. If you have forgotten it, read it with ` + "`" + `myco wake get --id ${w.id}` + "`" + "." : w.note}\n\n---\n` + (w.created_by && w.created_by !== w.agent ? `Self wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).` : `Scheduled by itself: ${w.name} (manual). This is your own earlier note, not a person's request.`) + `\nNext: ${w.enabled && w.next_run_at || "none"}` + (w.footer_check ? `\nLast check: ${w.footer_check}` : "") + `\nPause: myco wake pause ${w.id}`, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
+        if (w.reference_delivery) msg.body += `\nWake ID: ${w.id}\nTrigger number: 2\nTriggered at: ${iso(0)}\nContent unchanged: true`;
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };

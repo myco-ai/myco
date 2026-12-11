@@ -7489,7 +7489,12 @@ async function runMatrix(browser, size, scheme) {
         if ((await repeatCard.innerText()).includes('检查昨天的构建')) throw Error('Repeated wake reinserted the original note');
         await settle(page, 300); await shot(page, size, scheme, 'wake-reference');
         await repeatCard.getByTestId('wake-task-open').click();
-        await page.locator('.wake-manager .wake-row', { hasText: '工作日回顾' }).getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+        const repeatedRow = page.locator('.wake-manager .wake-row', { hasText: '工作日回顾' });
+        await repeatedRow.getByRole('button', { name: '唤醒操作', exact: true }).click();
+        await page.getByRole('menuitem', { name: '编辑', exact: true }).click();
+        const repeatedEdit = page.locator('.wake-dialog', { hasText: '编辑定时唤醒' });
+        if (await repeatedEdit.getByTestId('wake-note').inputValue() !== '检查昨天的构建并整理要跟进的事项。') throw Error('Manage lost the full wake note');
+        await repeatedEdit.getByRole('button', { name: '取消', exact: true }).click();
         await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
       } finally {
         await page.keyboard.press('Escape').catch(() => {});
