@@ -26,6 +26,10 @@ func TestWakeCLIEndToEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &added); err != nil || added.Wake == nil {
 		t.Fatalf("add: %s %v", out, err)
 	}
+	var note api.WakeNote
+	if out = actor.must(c, "wake", "get", "--id", added.Wake.ID); json.Unmarshal([]byte(out), &note) != nil || note.Note != "Check the review" || note.ID != added.Wake.ID {
+		t.Fatalf("get: %s", out)
+	}
 	var list api.WakeList
 	if err := json.Unmarshal([]byte(actor.must(c, "wake", "list")), &list); err != nil || len(list.Wakes) != 1 {
 		t.Fatalf("list: %+v %v", list, err)
@@ -99,6 +103,10 @@ func TestWakeCoordinatorCLIEndToEnd(t *testing.T) {
 		t.Fatalf("list: %+v %v", list, e)
 	}
 	w := list.Wakes[0]
+	if code, _, _ := coord.run(c, "wake", "get", "--id", w.ID); code != 3 {
+		t.Fatalf("coordinator read member-only instructions: %d", code)
+	}
+
 	if w.CreatedBy != "wake-coord" || w.Agent != "wake-worker" || w.Project != p.Name {
 		t.Fatalf("creator: %+v", w)
 	}

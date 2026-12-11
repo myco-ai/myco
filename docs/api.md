@@ -2486,6 +2486,15 @@ may manage any agent. `GET /v1/wakes?project=name` filters the caller's visible
 wakes by project (optionally also `agent`). Personal wakes remain private.
 Mutations support `?dry_run=true`.
 
+`GET /v1/wakes/{id}/note` returns `{id, name, note}` with the current instructions.
+Only the target agent's credentials and frozen identity can read this endpoint;
+coordinator/console visibility of the management endpoints is unchanged. CLI:
+`myco wake get --id ID`. Missing routes on older Hubs produce `unsupported`.
+Runners advertise `wake_reference_v1` when they can recover omitted instructions.
+The Hub sends a compact reminder after a successful delivery with the same note
+digest; first/changed notes and legacy runners retain the full body. See
+[Agent wakeups](wakeups.md) for counters and fallback behavior.
+
 POST takes `{name?, note, cron?, tz?, at?, in_sec?, starts?, ends?, busy?, project?}`.
 Choose exactly one of `cron`, `at` (RFC3339 with zone), or `in_sec` (60..7776000; resolved against Hub time so the minimum delay survives network latency); `busy` is
 `queue` (the default from v0.24.20: delivered at once, taken when the agent is free), `steer`

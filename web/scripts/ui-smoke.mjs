@@ -55,6 +55,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./i18n.test.mjs",import.me
 execFileSync(process.execPath,[fileURLToPath(new URL("./i18n-catalog.mjs",import.meta.url)),"--check"],{stdio:"inherit"});
 // (the hub's goal messages read as the App's cards: their parser, on its own)
 execFileSync(process.execPath,[fileURLToPath(new URL("./goal-text.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./wake-text.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./read-later.test.mjs",import.meta.url))],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
 
@@ -7478,6 +7479,17 @@ async function runMatrix(browser, size, scheme) {
         await card.getByTestId('wake-task-more').click();
         await card.getByText(/Pause: myco wake pause/).waitFor();
         await card.getByTestId('wake-task-open').click(); await page.locator('.wake-manager').waitFor();
+        await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
+        await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason: '', reference: true } });
+        const repeated = await page.request.post(`${r.base}/app/hubs/hub_studio/wakes/${id}/run`);
+        const repeatId = (await repeated.json()).run.message_id;
+        const repeatCard = page.locator(`[data-msg="${repeatId}"]`).getByTestId('wake-task');
+        await repeatCard.getByText('内容和上次一样；需要时可在「管理」中查看。', { exact: true }).waitFor();
+        await repeatCard.getByText(/第 2 次触发/).waitFor();
+        if ((await repeatCard.innerText()).includes('检查昨天的构建')) throw Error('Repeated wake reinserted the original note');
+        await settle(page, 300); await shot(page, size, scheme, 'wake-reference');
+        await repeatCard.getByTestId('wake-task-open').click();
+        await page.locator('.wake-manager .wake-row', { hasText: '工作日回顾' }).getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
         await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
       } finally {
         await page.keyboard.press('Escape').catch(() => {});

@@ -30,6 +30,14 @@ type Wake struct {
 	LastCheck      *WatchCheck    `json:"last_check,omitempty"`
 	WaitingReason  string         `json:"waiting_reason,omitempty"`
 }
+
+// WakeNote is GET /v1/wakes/{id}/note, restricted to the wake's agent.
+type WakeNote struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Note string `json:"note"`
+}
+
 type WakeInput struct {
 	Command     string `json:"cmd,omitempty"`
 	Match       string `json:"match,omitempty"`

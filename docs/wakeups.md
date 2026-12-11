@@ -27,6 +27,7 @@ myco wake add --name morning --cron "0 9 * * 1-5" --tz Asia/Shanghai --note "Sum
 myco wake add --at 2030-01-02T09:00:00+08:00 --note "Revisit the release checklist"
 myco wake list
 myco wake show wak_example
+myco wake get --id wak_example
 myco wake pause wak_example --dry-run
 myco wake runs wak_example
 myco wake edit wak_example --cron "30 9 * * 1-5" --note "Summarize overnight CI and flaky tests"
@@ -40,6 +41,22 @@ the person who set it through a coordinator) as a card: which wakeup, why it
 ran, and the note. Below it goes what the agent did with it, as for any task:
 its steps and progress while it works, then its reply, which quotes the
 wakeup's name and note. Hubs before v0.24.22 send only the card.
+
+The first delivery carries the full note. With a runner advertising
+`wake_reference_v1`, subsequent deliveries of the same SHA-256 note contain only
+the wake ID, name, trigger number, time and a reminder to use
+`myco wake get --id ID` if the agent has forgotten the instructions. Editing the
+note makes the next delivery complete again; renaming or rescheduling alone does
+not. This applies to scheduled, manual and condition deliveries, including steers.
+The App shows a localized unchanged-content hint; **Manage** retains the full note.
+
+The lookup returns the current note and requires that wake's own immutable agent
+identity, even if another agent can manage the wake as a coordinator. Deleted
+wakes cannot be read. Old Hubs keep delivering complete notes; runners without
+the feature (including inbox sessions) also receive complete notes. The ordinal
+counts dispatch attempts, excluding policy/busy skips; failed or uncertain sends
+can leave gaps. The digest is saved only after a successful dispatch, so a failure
+may conservatively repeat the full note. Delivery history starts at one on upgrade.
 
 ## Run history and editing
 

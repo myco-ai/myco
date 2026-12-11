@@ -107,3 +107,10 @@ func (c *Client) WakeRuns(ctx context.Context, id string, limit int) (*api.WakeR
 	e := c.do(ctx, http.MethodGet, "/v1/wakes/"+esc(id)+"/runs", q, nil, &out)
 	return &out, newerWakeError(e, "list a wakeup's runs")
 }
+
+// WakeNote reads the calling agent's current wakeup instructions.
+func (c *Client) WakeNote(ctx context.Context, id string) (*api.WakeNote, error) {
+	var out api.WakeNote
+	err := c.do(ctx, http.MethodGet, "/v1/wakes/"+esc(id)+"/note", nil, nil, &out)
+	return &out, newerWakeError(err, "read wakeup notes")
+}

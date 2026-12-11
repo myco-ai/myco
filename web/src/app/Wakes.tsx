@@ -396,7 +396,8 @@ export function WakeTaskCard({ task, onOpen, children }: { task: WakeTask; onOpe
       <span className="wfn-where" title={[words, task.next ? L(E`下次 ${new Date(task.next).toLocaleString()}`, E`Next ${new Date(task.next).toLocaleString()}`) : ""].filter(Boolean).join("\n")}>{words}</span>
       <button type="button" className="wfn-open" onClick={onOpen} data-testid="wake-task-open">{L("管理", "Manage")}<ChevronRight /></button>
     </div>
-    <div className="wfn-prompt">{children}</div>
+    <div className="wfn-prompt">{task.unchanged ? <p>{L("内容和上次一样；需要时可在「管理」中查看。", "Same instructions as last time; open Manage if you need to read them.")}</p> : children}</div>
+    {task.sequence && task.triggeredAt && <div className="waket-check">{L(E`第 ${task.sequence} 次触发 · ${new Date(task.triggeredAt).toLocaleString()}`, E`Trigger #${task.sequence} · ${new Date(task.triggeredAt).toLocaleString()}`)}</div>}
     {task.lastCheck && <div className="waket-check" data-testid="wake-task-check">{L(E`上次检查：${task.lastCheck}`, E`Last check: ${task.lastCheck}`)}</div>}
     <button type="button" className="wfn-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="wake-task-more">
       <ChevronDown className="wfn-chev" /><span>{L("给 agent 的说明", "Instructions for the agent")}</span>

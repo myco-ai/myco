@@ -11,7 +11,7 @@ import (
 
 func (s *Server) SetWakes(w *app.WakeService) { s.wakes = w }
 func (s *Server) wakeRoutes(m *http.ServeMux) {
-	for _, p := range []string{"GET /v1/wakes", "POST /v1/wakes", "GET /v1/wakes/{id}", "PATCH /v1/wakes/{id}", "PUT /v1/wakes/{id}", "DELETE /v1/wakes/{id}", "GET /v1/wakes/{id}/runs", "POST /v1/wakes/{id}/run", "GET /v1/wakes/policy", "PATCH /v1/wakes/policy"} {
+	for _, p := range []string{"GET /v1/wakes", "POST /v1/wakes", "GET /v1/wakes/{id}", "PATCH /v1/wakes/{id}", "PUT /v1/wakes/{id}", "DELETE /v1/wakes/{id}", "GET /v1/wakes/{id}/runs", "GET /v1/wakes/{id}/note", "POST /v1/wakes/{id}/run", "GET /v1/wakes/policy", "PATCH /v1/wakes/policy"} {
 		m.HandleFunc(p, s.wakeCaller)
 	}
 }
@@ -84,6 +84,15 @@ func (s *Server) wakeRequest(w http.ResponseWriter, r *http.Request, by app.Acto
 			return
 		}
 		writeJSON(w, 200, api.WakePolicy{Policy: p})
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/v1/wakes/"+id+"/note" {
+		wake, err := s.wakes.Note(ctx, by, id)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, 200, api.WakeNote{ID: wake.ID, Name: wake.Name, Note: wake.Body})
 		return
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/v1/wakes/"+id+"/runs" {

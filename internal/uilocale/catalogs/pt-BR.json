@@ -4268,5 +4268,7 @@
   "Awaiting computer owner": "Aguardando o proprietário do computador",
   "Connect a computer to receive skills": "Conecte um computador para receber habilidades",
   "Only the project owner and designated human maintainers can publish, disable or delete. Coordinators can propose drafts, but cannot approve their own skills.": "Somente o proprietário do projeto e os responsáveis humanos designados podem publicar, desativar ou excluir. Coordenadores podem propor rascunhos, mas não aprovar as próprias habilidades.",
-  "Allow on a computer": "Permitir em um computador"
+  "Allow on a computer": "Permitir em um computador",
+  "Same instructions as last time; open Manage if you need to read them.": "As instruções são as mesmas; abra Gerenciar se precisar lê-las.",
+  "Trigger #{0} · {1}": "Acionamento #{0} · {1}"
 }

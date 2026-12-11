@@ -25,6 +25,9 @@ func TestWakeDoesNotTransferToRecreatedAgent(t *testing.T) {
 	if _, err = fresh.Wake(c, created.Wake.ID); err == nil {
 		t.Fatal("recreated agent read the old note")
 	}
+	if _, err = fresh.WakeNote(c, created.Wake.ID); err == nil {
+		t.Fatal("recreated agent read own-note route")
+	}
 	list, err := fresh.Wakes(c, "")
 	if err != nil || len(list.Wakes) != 0 {
 		t.Fatalf("old wake visible: %+v %v", list, err)
