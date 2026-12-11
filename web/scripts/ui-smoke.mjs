@@ -7505,7 +7505,7 @@ async function runMatrix(browser, size, scheme) {
         await repeatedRow.getByRole('button', { name: '唤醒操作', exact: true }).click();
         await page.getByRole('menuitem', { name: '编辑', exact: true }).click();
         const repeatedEdit = page.locator('.wake-dialog', { hasText: '编辑定时唤醒' });
-        if (await repeatedEdit.getByTestId('wake-note').inputValue() !== '检查昨天的构建并整理要跟进的事项。') throw Error('Manage lost the full wake note');
+        if (await repeatedEdit.getByTestId('wake-note').locator('textarea').inputValue() !== '检查昨天的构建并整理要跟进的事项。') throw Error('Manage lost the full wake note');
         await repeatedEdit.getByRole('button', { name: '取消', exact: true }).click();
         await page.locator('.wake-manager').getByRole('button', { name: '关闭', exact: true }).click();
       } finally {
