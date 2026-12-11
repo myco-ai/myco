@@ -4216,5 +4216,10 @@
   "The task it is on may be stuck; nothing is moving": "取り組み中のタスクが止まっているかもしれません。動きがありません",
   "Idle · unfinished tasks": "待機中 · 未完了のタスクあり",
   "This workspace uses {0}. Upgrade to v0.24.31 or later to edit or withdraw queued messages.": "このワークスペースは {0} を使用しています。待機中のメッセージを編集または取り消すには、v0.24.31 以降に更新してください。",
-  "Upgrade this workspace to v0.24.31 or later to edit or withdraw queued messages.": "待機中のメッセージを編集または取り消すには、このワークスペースを v0.24.31 以降に更新してください。"
+  "Upgrade this workspace to v0.24.31 or later to edit or withdraw queued messages.": "待機中のメッセージを編集または取り消すには、このワークスペースを v0.24.31 以降に更新してください。",
+  "Zoom out": "縮小",
+  "Zoom out (−)": "縮小（−）",
+  "Fit to window (0)": "ウィンドウに合わせる（0）",
+  "Zoom in": "拡大",
+  "Zoom in (+)": "拡大（+）"
 }

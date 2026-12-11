@@ -31,7 +31,7 @@ Files start uploading as soon as you add them and sit above your text as small s
 
 Files that arrive in a chat:
 
-- **Pictures** open large; ← → go through the other pictures in that message; Esc closes.
+- **Pictures** open large; ← → go through the other pictures in that message; Esc closes. In the large view you can zoom: pinch on a trackpad, or hold ⌘ (Ctrl on Windows) and scroll, or just turn a mouse wheel; double-click switches between fitting the window and the picture's own size; the + − 0 keys zoom in, out and back to fit, and "− 100% +" sits at the top right too. Zoomed in, drag or swipe with two fingers to move around.
 - **Text files** (Markdown, logs, code…) open in a panel on the right, which can go full screen or save to Downloads. A file sent again with the same name becomes "v2", and you can see what changed since the last one.
 - **Other files** are saved to your Downloads folder with a click.
 

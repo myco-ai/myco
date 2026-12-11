@@ -4216,5 +4216,10 @@
   "The task it is on may be stuck; nothing is moving": "A tarefa em que está pode estar travada; nada está andando",
   "Idle · unfinished tasks": "Ocioso · tarefas não encerradas",
   "This workspace uses {0}. Upgrade to v0.24.31 or later to edit or withdraw queued messages.": "Este espaço de trabalho usa {0}. Atualize para v0.24.31 ou posterior para editar ou retirar mensagens na fila.",
-  "Upgrade this workspace to v0.24.31 or later to edit or withdraw queued messages.": "Atualize este espaço de trabalho para v0.24.31 ou posterior para editar ou retirar mensagens na fila."
+  "Upgrade this workspace to v0.24.31 or later to edit or withdraw queued messages.": "Atualize este espaço de trabalho para v0.24.31 ou posterior para editar ou retirar mensagens na fila.",
+  "Zoom out": "Diminuir zoom",
+  "Zoom out (−)": "Diminuir zoom (−)",
+  "Fit to window (0)": "Ajustar à janela (0)",
+  "Zoom in": "Aumentar zoom",
+  "Zoom in (+)": "Aumentar zoom (+)"
 }

@@ -4218,6 +4218,8 @@ button.conv-attach:hover .conv-attach-go {
   padding: 56px 64px 32px;
   background: rgba(0, 0, 0, 0.82);
   animation: app-fade 0.14s ease-out;
+  /* (a zoomed-in picture is bigger than the window) */
+  overflow: hidden;
 }
 /* (in a flex box of the window's size, so its percentages hold: in the
    grid it was in, a tall picture grew past the window, pushed down out
@@ -4320,6 +4322,46 @@ html.shell-mac .fp-panel.is-full .fp-head {
 .lightbox-nav svg {
   width: 20px;
   height: 20px;
+}
+/* Zoomed in, the picture goes under the bar and the arrows. */
+.lightbox-bar,
+.lightbox-nav {
+  z-index: 1;
+}
+/* A zoomed-in picture runs under the bar: keep its name readable. */
+.lightbox-bar .lightbox-name,
+.lightbox-bar .lightbox-count {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+.lightbox-img {
+  touch-action: none;
+  user-select: none;
+}
+.lightbox-img.is-zoomed {
+  cursor: grab;
+  box-shadow: none;
+}
+.lightbox-img.is-dragging {
+  cursor: grabbing;
+}
+.lightbox-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.lightbox-btn.lightbox-level {
+  min-width: 54px;
+  padding: 0 6px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.lightbox-btn:disabled {
+  opacity: 0.5;
+  background: rgba(255, 255, 255, 0.12);
+}
+.lightbox-btn.lightbox-level:disabled {
+  opacity: 0.75;
+  background: transparent;
 }
 .dark .conv-attach {
   background: rgba(255, 255, 255, 0.07);

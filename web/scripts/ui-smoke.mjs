@@ -4761,6 +4761,48 @@ async function runMatrix(browser, size, scheme) {
       });
       if (fit.top < 0 || fit.bottom > fit.h) throw new Error(`长图应整张在窗口里，实际 ${Math.round(fit.top)}–${Math.round(fit.bottom)} / ${fit.h}`);
       if (Math.abs(fit.mid - (56 + (fit.h - 88) / 2)) > 4) throw new Error(`长图应上下居中，中线在 ${Math.round(fit.mid)}`);
+      // It zooms: the bar's + and the level, a double-click (to its own
+      // pixels: this one was made smaller to fit), dragging it around,
+      // Ctrl with the wheel, and 0 back to the window.
+      const level = big.locator("[data-testid=lightbox-zoom-level]");
+      const pct = async () => Number((await level.innerText()).replace("%", ""));
+      const scaleOf = () => page.locator(".lightbox-img").evaluate((img) => {
+        const m = /scale\(([\d.]+)\)/.exec(img.style.transform || "");
+        const t = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(img.style.transform || "");
+        return { s: m ? Number(m[1]) : 1, x: t ? Number(t[1]) : 0, y: t ? Number(t[2]) : 0 };
+      });
+      const fitPct = await pct();
+      if (!(fitPct > 0 && fitPct < 100)) throw new Error(`缩小放进窗口的长图，比例应小于 100%，实际 ${fitPct}%`);
+      if (!(await big.locator("[data-testid=lightbox-zoom-out]").isDisabled())) throw new Error("适合窗口时不该还能缩小");
+      await big.locator("[data-testid=lightbox-zoom-in]").click();
+      if (Math.abs((await scaleOf()).s - 1.5) > 0.01) throw new Error(`点放大应放大 1.5 倍，实际 ${JSON.stringify(await scaleOf())}`);
+      if ((await pct()) <= fitPct) throw new Error("放大后比例应变大");
+      await page.keyboard.press("0");
+      if ((await scaleOf()).s !== 1) throw new Error("按 0 应回到适合窗口");
+      const ibox = await page.locator(".lightbox-img").boundingBox();
+      await page.mouse.dblclick(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2);
+      await page.waitForFunction(() => /scale/.test(document.querySelector(".lightbox-img")?.style.transform || ""), null, { timeout: 3_000 });
+      if (Math.abs((await pct()) - 100) > 1) throw new Error(`双击应放到原始大小（100%），实际 ${await pct()}%`);
+      const before = await scaleOf();
+      await page.mouse.move(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2 + 120, { steps: 6 });
+      await page.mouse.up();
+      const after = await scaleOf();
+      if (!(after.y > before.y + 60)) throw new Error(`放大后拖动应能移动图片，实际 ${before.y} → ${after.y}`);
+      if (!(await page.locator(".lightbox").isVisible())) throw new Error("拖动图片不该关掉大图");
+      await settle(page, 200);
+      await shot(page, size, scheme, "lightbox-zoomed");
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, 120);
+      await page.keyboard.up("Control");
+      if (!((await scaleOf()).s < after.s)) throw new Error("Ctrl+滚轮向下应缩小");
+      await page.keyboard.press("0");
+      if ((await scaleOf()).s !== 1) throw new Error("按 0 应回到适合窗口");
+      // A mouse wheel zooms too.
+      await page.mouse.move(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2);
+      await page.mouse.wheel(0, -100);
+      if (!((await scaleOf()).s > 1)) throw new Error("鼠标滚轮向上应放大");
       await page.keyboard.press("Escape");
       await big.waitFor({ state: "detached", timeout: 5_000 });
       // Files not sent yet stay with their chat, as typed words do: to
