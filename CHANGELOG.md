@@ -4,29 +4,42 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.1
+## v0.25.2
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Hub: ` Reject credential URLs in project skill summaries ` (8adbb7f5)
-- App: ` Keep terminals out of project skill delivery counts ` (e9335f62)
-- App, CLI, Hub: ` Deliver unchanged wakeups as recoverable reminders ` (18852586)
-- App, Runner, CLI, Hub: ` Share reviewed text skills across project agents ` (725d94d4)
-- App: ` App: show which automation sent a task, and list automations with wakeups ` (bd657c16)
-- App: ` App: zoom pictures in the large view ` (7ba3059b)
-- Hub: ` Add immutable text project skill foundations ` (932f267c)
+- App: ` Keep settled call dialogs closed after late polls ` (2f714b6c)
+- App: ` App: list the steps already taken while an agent works ` (1f86b21b)
+- App, CLI, Hub: ` Add owner-authorized desktop call requests ` (39c459fb)
+- App, Runner: ` Keep Codex's coloured tracing log out of chat errors ` (9736471f)
+- App, Hub: ` Let owners revoke project skills on offline computers ` (5146f8ff)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- Hub：` Reject credential URLs in project skill summaries ` (8adbb7f5)
-- 桌面应用：` Keep terminals out of project skill delivery counts ` (e9335f62)
-- 桌面应用、命令行、Hub：` Deliver unchanged wakeups as recoverable reminders ` (18852586)
-- 桌面应用、任务执行器、命令行、Hub：` Share reviewed text skills across project agents ` (725d94d4)
-- 桌面应用：` App: show which automation sent a task, and list automations with wakeups ` (bd657c16)
-- 桌面应用：` App: zoom pictures in the large view ` (7ba3059b)
-- Hub：` Add immutable text project skill foundations ` (932f267c)
+- 桌面应用：` Keep settled call dialogs closed after late polls ` (2f714b6c)
+- 桌面应用：` App: list the steps already taken while an agent works ` (1f86b21b)
+- 桌面应用、命令行、Hub：` Add owner-authorized desktop call requests ` (39c459fb)
+- 桌面应用、任务执行器：` Keep Codex's coloured tracing log out of chat errors ` (9736471f)
+- 桌面应用、Hub：` Let owners revoke project skills on offline computers ` (5146f8ff)
 
-https://github.com/myco-ai/myco/compare/d9b4f16bc576cd1921e3b41d29d6436633cd8e37...8dd5cf1fa55675d649986e91c08bd072602c5af3
+https://github.com/myco-ai/myco/compare/8dd5cf1fa55675d649986e91c08bd072602c5af3...2f714b6c832c68aea15714fc5ef07c925aaa01bf
+
+## v0.25.1
+
+
+- Project skills: proposals reject URLs containing user information in the skill summary.
+- App: project skill delivery counts exclude terminal and shell conversations, which do not receive the skill catalog.
+- Wakeups: after a successful delivery, an unchanged note can arrive as a shorter reminder when the agent supports it. The agent can retrieve the full current note with `myco wake get --id`.
+- Project skills: a human project owner or designated maintainer can publish a submitted text skill revision. Once the computer owner approves that version, its catalog can accompany an eligible agent’s project task.
+- App: the large picture viewer supports zooming with a wheel, pinch, keys or toolbar buttons. Double-click switches between fitted and closer views; when enlarged, you can drag or scroll to move the picture.
+
+**中文**
+
+- 项目技能：技能简介中含有用户信息的 URL 会在提交草稿时被拒绝。
+- 桌面应用：项目技能的提供数量不再计入不会收到技能目录的终端和命令行会话。
+- 定时唤醒：内容曾成功投递且 Agent 支持该能力时，未变化的内容可改用简短提醒；Agent 可通过 `myco wake get --id` 读取当前完整内容。
+- 项目技能：项目主人或指定的人类维护者可发布已提交的文本技能版本。电脑主人允许该版本后，技能目录可随符合条件的 Agent 项目任务提供。
+- 桌面应用：大图查看器支持滚轮、双指缩放、按键和工具栏按钮缩放；双击可在适合窗口与放大视图之间切换，放大后可拖动或滚动查看。
 
 ## v0.25.0
 
