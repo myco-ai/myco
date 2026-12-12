@@ -14,6 +14,7 @@ export function IncomingCalls({ hubs }: { hubs: { id: string; name: string }[] }
   const ready = useVoiceReady();
   const voice = useVoiceCall();
   const voiceRef = useRef(voice); voiceRef.current = voice;
+  const settled = useRef(new Set<string>());
   const [calls, setCalls] = useState<{ hub: string; call: AgentCall }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -46,7 +47,7 @@ export function IncomingCalls({ hubs }: { hubs: { id: string; name: string }[] }
           }
         } catch { /* Old/offline hubs have no call channel. Ordinary notices remain. */ }
       }
-      if (!stopped) { setCalls(out); timer = setTimeout(() => void poll(), 5000); }
+      if (!stopped) { setCalls(out.filter(x => !settled.current.has(`${x.hub}:${x.call.id}`) && voiceRef.current.call?.incomingId !== x.call.id)); timer = setTimeout(() => void poll(), 5000); }
     };
     void poll();
     return () => { stopped = true; clearTimeout(timer); };
@@ -63,6 +64,7 @@ export function IncomingCalls({ hubs }: { hubs: { id: string; name: string }[] }
     setBusy(true); setError(null);
     try {
       const changed = await appApi.callAction(first.hub, c.id, action, { urgent, bypass_quiet: urgent && bypass });
+      if (changed.state !== "requested" && changed.state !== "ringing") settled.current.add(`${first.hub}:${c.id}`);
       if (action === "accept" && changed.state === "connected") {
         startCall({ hubId: first.hub, agent: c.agent, agentName: c.agent, incomingId: c.id, taskId: c.task_id });
         window.dispatchEvent(new CustomEvent("myco-voice-open", { detail: { hubId: first.hub, agent: c.agent, taskId: c.task_id } }));

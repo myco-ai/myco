@@ -12218,8 +12218,22 @@ async function runMatrix(browser, size, scheme) {
         await hang.waitFor({timeout:5000}); await clickVisible(page,hang);
         await page.request.post(`${api}/mock/agent-call`,{data:{reason:"Another pending decision"}});
         dialog=page.locator(".app-modal",{hasText:"允许这次来电？"});await dialog.waitFor({timeout:15000});
-        await clickVisible(page,dialog.getByRole("button",{name:"拒接",exact:true}));
-        await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/calls")).json()).calls.some(c=>c.state==="rejected"));
+        let releasePresence;
+        let snapshotReady;
+        const held=new Promise(resolve=>{snapshotReady=resolve});
+        const release=new Promise(resolve=>{releasePresence=resolve});
+        const presencePattern="**/app/hubs/hub_studio/calls/presence";
+        const holdPresence=async route=>{const response=await route.fetch();snapshotReady();await release;await route.fulfill({response});};
+        await page.route(presencePattern,holdPresence);
+        try {
+          await Promise.race([held,new Promise((_,reject)=>setTimeout(()=>reject(Error("No call presence poll to hold")),10000))]);
+          await clickVisible(page,dialog.getByRole("button",{name:"拒接",exact:true}));
+          await dialog.waitFor({state:"detached"});
+          releasePresence();
+          await settle(page,800);
+          if(await dialog.count()) throw Error("A late presence response reopened the declined call");
+          await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/calls")).json()).calls.some(c=>c.state==="rejected"));
+        } finally {releasePresence();await page.unroute(presencePattern,holdPresence);}
       } finally {
         await clear();
         await page.request.post(`${api}/voice/stop`,{data:{}});
