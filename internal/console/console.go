@@ -242,7 +242,10 @@ type Backend struct {
 	// the pages' language (uilang.go)
 	uiLang uiLang
 	// notices shown on this computer (notices.go; nil in a browser)
-	notices atomic.Pointer[notices.Watcher]
+	notices         atomic.Pointer[notices.Watcher]
+	callPresenter   notices.Presenter
+	callPresenterMu sync.RWMutex
+	callAnnounced   sync.Map
 }
 
 func (b *Backend) timeout() time.Duration {
@@ -289,6 +292,7 @@ func (b *Backend) Handler() http.Handler {
 	b.cacheRoutes(m)
 	b.uiLangRoutes(m)
 	b.noticeRoutes(m)
+	b.callRoutes(m)
 	b.proxyRoutes(m)
 	b.remoteDesktopRoutes(m)
 	b.pageRenderRoutes(m)

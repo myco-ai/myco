@@ -648,3 +648,15 @@ cannot use them. `wake run` requests a fresh check, not unconditional delivery.
 There is no missed-check replay after being offline; seven days without a
 check pauses it and tells your owner. Use `wake pause/resume/remove` to control
 it. A bounded wait in your current task still belongs in `myco watch`.
+
+## Ask to call your owner
+
+Use `myco notify call --reason "A decision needs your attention" --channel app_call`
+for your current task (`--task ID` for another task assigned to you). `auto`
+currently selects App calls; `phone` is separate and returns channel not configured.
+The Hub returns the call ID and state. Your owner must enable calls and either
+preapprove your agent/event or approve each request in the App. `--urgency urgent`
+requests priority; only the owner's policy can authorize it or quiet-hours bypass.
+Never supply a recipient/number or put secrets in the reason. Respect declined,
+expired or failed calls; do not create new tasks to evade limits. Incoming voice
+is consultation only: decisions and actions must be confirmed in the App.

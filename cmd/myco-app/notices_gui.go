@@ -77,6 +77,24 @@ func (p *systemNotices) ready() bool {
 	return ok
 }
 
+func (p *systemNotices) CallsAllowed() bool {
+	ok, err := p.ns.CheckNotificationAuthorization()
+	if err != nil {
+		return false
+	}
+	if ok {
+		return true
+	}
+	p.mu.Lock()
+	asked := p.asked
+	p.allowed = false
+	p.mu.Unlock()
+	if asked {
+		return false
+	}
+	return p.ready()
+}
+
 func (p *systemNotices) Show(t notices.Toast) error {
 	if !p.ready() {
 		return nil

@@ -2684,3 +2684,58 @@ skill distribution; old runners appear as needing an upgrade. Project members
 added later are included automatically once their computer approves the digest.
 A computer grant covers every current project agent on it, regardless of the
 agent owner; the computer owner and the local signing proof are still verified.
+
+## Agent calls
+
+See [Agent calls](calls.md) for consent and delivery semantics. All endpoints
+require authentication. Calls are persisted in an owner-scoped queue; no endpoint
+accepts a telephone number or an arbitrary recipient.
+
+- `POST /v1/notify/call` (agent token): `{task_id, reason, channel?, urgency?}`.
+  `task_id` must belong to the authenticated agent. `channel` is `auto`,
+  `app_call` or `phone`; `urgency` is a requested `normal` or `urgent` priority,
+  bounded by human consent. `?dry_run=true` does not write or deliver. Returns
+  a call, including `id`, `agent`, `task_id`, `question_id`, server-derived
+  `event`, `reason`, effective `channel`/`urgency`, `state`, `detail`,
+  `needs_approval`, and `created_at`/`expires_at`/`updated_at` timestamps.
+  `phone` returns `failed`/`channel_not_configured`; it never silently changes
+  into an App call. Repeated requests deduplicate by agent identity, task,
+  question, event and channel; a ringing call also starts a 30-minute
+  task/channel cooldown that a replacement question cannot bypass.
+- `GET /v1/console/calls` (human console): newest 100 of that person's calls.
+- `PUT /v1/console/calls/presence`: `{available: true|false}` renews the
+  authenticated personal console device's 25-second desktop lease and returns its active
+  calls as `{calls: [...]}`. Poll about every 5 seconds. No device ID supplied
+  in a body can override the authenticated device identity.
+- `GET|PUT /v1/console/call-policy`: `{version, enabled, zone, quiet_from, quiet_to,
+  grants: [{channel: "app_call", agent, agent_id?, event, urgent, bypass_quiet}]}`. `zone` is IANA;
+  quiet bounds are minutes since midnight, equal bounds mean no quiet interval.
+  Defaults: disabled, local time zone chosen by App, 1320–480. Grants apply only
+  to the person's own immutable agent identities. Save the returned `version`;
+  stale policy edits are rejected. Events are `question`,
+  `task_failed`, `task_update`. `bypass_quiet` requires `urgent`.
+- `POST /v1/console/calls/{id}/action`: `{action, urgent?, bypass_quiet?}`.
+  Actions: `approve` (one-time human consent), `ring`, `accept`, `reject`,
+  `cancel`, `end`, `fail`. The Hub checks policy, live device presence, quiet
+  hours and its 3/day quota before ringing. Claim/accept callbacks are bound to
+  the console token ID. A callback on a terminal call returns its final state.
+- `GET /v1/console/calls/{id}/connected`: returns the call only while connected
+  on this authenticated console device; used by the desktop voice bridge.
+
+Human endpoints exclude agent tokens and delegated superagents. Even a human
+administrator can only manage their own call policy and queue, not another
+member's consent. States are `requested`, `ringing`, `connected`, `rejected`,
+`timed_out`, `cancelled`, `failed`, `ended`. Acceptance is not task approval:
+normal task/question authorization and explicit App confirmation still apply.
+
+The local desktop bridge starts an accepted call with
+`POST /app/voice/start {hub_id, agent, call_id, lang}`. A call ID must already be
+connected on that personal console device; it selects the read-only task context.
+`GET /app/voice` reports `session.call_id` while it is active, allowing the UI to
+reattach after a reload without restarting audio. `POST /app/voice/stop {call_id}`
+stops only that matching session; omitting the field retains the existing manual
+voice-stop behavior. This local bridge never accepts a telephone number.
+
+Incoming-session mute changes use `POST /app/voice/mute {call_id, muted}`;
+a different call ID, or an incoming microphone still starting, cannot be unmuted
+by an old window. Manual voice sessions retain the existing mute API.

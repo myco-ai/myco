@@ -3477,6 +3477,47 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "opened" && parts.length === 3) {
     return send(res, 200, { urls: openedLinks });
   }
+  // App-call fixtures use the real wire contract; authorization/limits are
+  // exercised against SQLite and HTTP in Go, not duplicated in this mock.
+  state.agentCalls ||= {};
+  state.callPolicies ||= {};
+  if (parts.join("/") === "app/mock/agent-call") {
+    const hub = state.hubs.find(h => h.id === "hub_studio");
+    if (method === "GET") return send(res,200,{calls:state.agentCalls.hub_studio||[],voice_starts:state.voice?.incomingStarts||0});
+    if (method === "DELETE") {
+      state.agentCalls.hub_studio = [];
+      for (const [id,ms] of Object.entries(hub.threads)) if(ms.some(m=>m.call_fixture)) delete hub.threads[id];
+      hub.recent=(hub.recent||[]).filter(m=>!m.call_fixture);
+      return send(res,200,{ok:true});
+    }
+    const b = await readBody(req) || {};
+    const id = `call_mock_${++state.counter}`;
+    const task = makeMessage({id:`task_${id}`,thread_id:`thread_${id}`,from:CONSOLE,to:"review-cloud",type:"task",status:"acked",body:"Review the release checklist",call_fixture:true});
+    hub.threads[task.thread_id]=[task];
+    hub.recent=[task,...(hub.recent||[])];
+    const call = { id,agent:"review-cloud",task_id:task.id,event:"task_update",reason:b.reason || "Please review the release decision",channel:"app_call",urgency:"normal",state:"requested",needs_approval:true,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),expires_at:new Date(Date.now()+600000).toISOString() };
+    (state.agentCalls.hub_studio ||= []).push(call);
+    return send(res,200,call);
+  }
+  if (parts[0]==="app" && parts[1]==="hubs" && ["calls","call-policy"].includes(parts[3])) {
+    const hub=parts[2];
+    const policy=state.callPolicies[hub] ||= {version:0,enabled:false,zone:"",quiet_from:1320,quiet_to:480,grants:[]};
+    if (parts[3]==="call-policy") {
+      if (method==="PUT") { const b=await readBody(req); if(b.version!==policy.version) return fail(res,409,"conflict","Call policy changed"); state.callPolicies[hub]={...b,version:policy.version+1}; }
+      return send(res,200,state.callPolicies[hub]);
+    }
+    const calls=state.agentCalls[hub] ||= [];
+    if (parts[4]==="presence") { await readBody(req); return send(res,200,{calls:calls.filter(c=>["requested","ringing","connected"].includes(c.state))}); }
+    if (parts[5]==="action") {
+      const call=calls.find(c=>c.id===parts[4]);if(!call) return fail(res,404,"not_found","Call not found");
+      const b=await readBody(req);
+      if(b.action==="approve") call.needs_approval=false;
+      else call.state=({ring:"ringing",accept:"connected",reject:"rejected",end:"ended",cancel:"cancelled",fail:"failed"})[b.action] || call.state;
+      if(b.action==="accept") call.connected_at=new Date().toISOString();
+      return send(res,200,call);
+    }
+    return send(res,200,{calls});
+  }
   // /app/hubs/{id}/notices/open and …/read: what waits for the person (the
   // 待处理 list). Studio starts with an ask, a failed task and a project
   // task that seems stuck; reading settles all but asks, decisions and
@@ -3541,7 +3582,7 @@ const server = http.createServer(async (req, res) => {
     const speechKey = (id = v.cfg.tts_provider || "doubao") => id === "doubao" ? v.ttsKey : !!v.providerKeys?.[id];
     const info = () => ({ available: true, ready: v.llmKey && speechKey(), config: { tts_provider: "doubao", ...v.cfg, input_recognition: v.cfg.input_recognition === "doubao" ? "doubao" : "system" }, has_llm_key: v.llmKey, has_tts_key: speechKey(), has_asr_key: !!v.asrKey, has_asr_fallback_key: !!v.ttsKey,
       tts_providers: providers(), share: v.share !== false, sync: sync(),
-      session: { on: v.on, state: v.on ? v.st : "idle", muted: v.muted, ...(v.on ? { hub_id: v.hubId, agent: v.agent } : {}) } });
+      session: { on: v.on, state: v.on ? v.st : "idle", muted: v.muted, ...(v.on ? { hub_id: v.hubId, agent: v.agent, call_id: v.incomingId } : {}) } });
     const line = (kind, text, extra = {}) => {
       v.seq += 1;
       const id = extra.id || v.seq;
@@ -3584,7 +3625,7 @@ const server = http.createServer(async (req, res) => {
       const agent = (hub?.agents || []).find((a) => a.name === b.agent);
       if (!hub || !agent) return fail(res, 404, "not_found", `没有 ${b.agent}`);
       stopAll();
-      v.on = true; v.st = "listening"; v.muted = false; v.hubId = hub.id; v.agent = agent.name;
+      v.on = true; v.st = "listening"; v.muted = false; v.hubId = hub.id; v.agent = agent.name; v.incomingId="";
       // The App says whose chat the call is in (the real backend files what
       // it passes on from that address); the device's when it does not.
       const peer = typeof b.peer === "string" && b.peer.startsWith("@console:") ? b.peer : CONSOLE;
@@ -3596,6 +3637,13 @@ const server = http.createServer(async (req, res) => {
         at(150,()=>{line("user",T("之前为什么选本地保存草稿？", "Why did we choose to save drafts locally?"));v.st="thinking";});
         at(350,()=>{line("assistant",T("我查一下。", "Let me check."));v.st="thinking";});
         at(900,()=>{line("assistant",T("当时主要是为了断网也能接着写，恢复连接后再同步。草稿冲突时保留你的版本，让你决定怎么合并。", "We wanted you to keep writing offline, then sync when connected. If drafts conflict, your version is kept so you can choose how to merge."));v.st="listening";});
+        return send(res,200,info());
+      }
+      if (b.call_id) {
+        const incoming=(state.agentCalls?.[hub.id] || []).find(c=>c.id===b.call_id && c.agent===agent.name && c.state==="connected");
+        if (!incoming) { stopAll(); return fail(res,409,"invalid_state","Call is not connected"); }
+        v.incomingId=incoming.id; v.incomingStarts=(v.incomingStarts||0)+1;
+        line("assistant","我们可以讨论这项任务，决定请回到 App 确认。");
         return send(res,200,info());
       }
       // It speaks first, as when picking up the phone.
@@ -3631,7 +3679,7 @@ const server = http.createServer(async (req, res) => {
       at(3600, () => { v.st = "listening"; });
       return send(res, 200, info());
     }
-    if (parts[2] === "stop" && method === "POST") { stopAll(); v.on = false; v.st = "idle"; return send(res, 200, info()); }
+    if (parts[2] === "stop" && method === "POST") { const b=await readBody(req)||{};if(!b.call_id || b.call_id===v.incomingId) {stopAll(); v.on = false; v.st = "idle";} return send(res, 200, info()); }
     if (parts[2] === "mute" && method === "POST") { const b = await readBody(req); v.muted = !!b?.muted; return send(res, 200, info()); }
     // Loudness 0..1 of the mic and of the voice, as the Mac's audio reports
     // it: a made-up wave on the side that is active.

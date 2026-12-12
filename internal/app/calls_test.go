@@ -1,0 +1,331 @@
+package app_test
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/myco-ai/myco/internal/api"
+	"github.com/myco-ai/myco/internal/app"
+	"github.com/myco-ai/myco/internal/domain"
+	"github.com/myco-ai/myco/internal/infra/security"
+	"github.com/myco-ai/myco/internal/infra/sqlite"
+)
+
+type callRig struct {
+	s     *app.CallService
+	r     *sqlite.CallRepo
+	a     *sqlite.AgentRepo
+	m     *sqlite.MessageRepo
+	clock *stepClock
+	agent *domain.Agent
+	ctx   context.Context
+}
+
+func newCalls(t *testing.T) *callRig {
+	t.Helper()
+	db, e := sqlite.Open(filepath.Join(t.TempDir(), "calls.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { db.Close() })
+	ctx := context.Background()
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	clock := &stepClock{now: now}
+	if e = sqlite.NewMemberRepo(db).Create(ctx, &domain.Member{ID: "owner", Name: "owner", Role: domain.RoleOwner, CreatedAt: now}); e != nil {
+		t.Fatal(e)
+	}
+	a := sqlite.NewAgentRepo(db)
+	m := sqlite.NewMessageRepo(db)
+	r := sqlite.NewCallRepo(db)
+	agent := &domain.Agent{ID: "a1", Name: "worker", Owner: "owner", CreatedAt: now, TokenHash: "fixture"}
+	if e = a.Create(ctx, agent); e != nil {
+		t.Fatal(e)
+	}
+	return &callRig{app.NewCallService(r, a, m, security.IDs{}, clock, app.NewEventBus()), r, a, m, clock, agent, ctx}
+}
+func (r *callRig) task(t *testing.T, id, asking string) {
+	t.Helper()
+	e := r.m.Create(r.ctx, &domain.Message{ID: id, ThreadID: id, Type: domain.TypeTask, From: "@console:owner", To: r.agent.Name, Status: domain.StatusAcked, Asking: asking, CreatedAt: r.clock.Now(), UpdatedAt: r.clock.Now()})
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+func (r *callRig) policy(t *testing.T, grant bool, urgent bool, bypass bool) {
+	t.Helper()
+	p := domain.DefaultCallPolicy()
+	old, _ := r.s.Policy(r.ctx, "owner", nil)
+	p.Version = old.Version
+	p.Enabled = true
+	p.Zone = "UTC"
+	if grant {
+		p.Grants = append(p.Grants, domain.CallGrant{Agent: "worker", Event: "question", Urgent: urgent, BypassQuiet: bypass})
+	}
+	if _, e := r.s.Policy(r.ctx, "owner", &p); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := r.s.Presence(r.ctx, "owner", "desktop", true); e != nil {
+		t.Fatal(e)
+	}
+}
+func (r *callRig) request(t *testing.T, id string) *domain.Call {
+	t.Helper()
+	c, e := r.s.Request(r.ctx, r.agent, api.CallRequest{TaskID: id, Reason: "Please review the pending decision", Urgency: "urgent"}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return c
+}
+func (r *callRig) action(t *testing.T, id, action string) *domain.Call {
+	t.Helper()
+	c, e := r.s.Action(r.ctx, "owner", "desktop", id, api.CallAction{Action: action})
+	if e != nil {
+		t.Fatal(e)
+	}
+	return c
+}
+func TestCallsConsentOwnershipAndPhone(t *testing.T) {
+	r := newCalls(t)
+	r.task(t, "task1", "q1")
+	c := r.request(t, "task1")
+	if c.State != "failed" || c.Detail != "disabled" {
+		t.Fatalf("default: %+v", c)
+	}
+	c, e := r.s.Request(r.ctx, r.agent, api.CallRequest{TaskID: "task1", Reason: "Test", Channel: "phone"}, true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if c.ID == "" {
+		t.Fatal("missing call ID")
+	}
+	// A separate task avoids intentional event deduplication.
+	r.task(t, "phone", "q2")
+	c, e = r.s.Request(r.ctx, r.agent, api.CallRequest{TaskID: "phone", Reason: "Test", Channel: "phone"}, false)
+	if e != nil || c.Detail != "channel_not_configured" {
+		t.Fatalf("phone: %+v %v", c, e)
+	}
+	r.policy(t, false, false, false)
+	r.task(t, "approval", "q3")
+	c = r.request(t, "approval")
+	if !c.NeedsApproval || c.Urgency != "normal" {
+		t.Fatalf("agent elevated priority: %+v", c)
+	}
+	if _, e = r.s.Action(r.ctx, "other-owner", "desktop", c.ID, api.CallAction{Action: "approve"}); !domain.IsCode(e, domain.CodeNotFound) {
+		t.Fatalf("cross-owner: %v", e)
+	}
+	if _, e = r.s.Action(r.ctx, "owner", "desktop", c.ID, api.CallAction{Action: "ring"}); !domain.IsCode(e, domain.CodePermissionDenied) {
+		t.Fatalf("unapproved: %v", e)
+	}
+	r.action(t, c.ID, "approve")
+	if c = r.action(t, c.ID, "ring"); c.State != "ringing" {
+		t.Fatal(c.State)
+	}
+	r.action(t, c.ID, "reject")
+	r.clock.now = r.clock.now.Add(31 * time.Minute)
+	if again := r.request(t, "approval"); again.ID != c.ID || again.State != "rejected" {
+		t.Fatal("rejected event redialed")
+	}
+	if _, e = r.s.Request(r.ctx, &domain.Agent{ID: "other", Name: "stranger", Owner: "owner"}, api.CallRequest{TaskID: "approval", Reason: "Test"}, false); !domain.IsCode(e, domain.CodePermissionDenied) {
+		t.Fatalf("foreign task: %v", e)
+	}
+}
+func TestCallsAtomicClaimsQuotaAndRestart(t *testing.T) {
+	r := newCalls(t)
+	r.policy(t, true, false, false)
+	r.task(t, "t1", "q1")
+	c := r.request(t, "t1")
+	if c.NeedsApproval || c.Urgency != "normal" {
+		t.Fatal("wrong grant or urgency")
+	}
+	if _, e := r.s.Presence(r.ctx, "owner", "second", true); e != nil {
+		t.Fatal(e)
+	}
+	s2 := app.NewCallService(r.r, r.a, r.m, security.IDs{}, r.clock, app.NewEventBus())
+	var wg sync.WaitGroup
+	states := make(chan string, 2)
+	for i, s := range []*app.CallService{r.s, s2} {
+		wg.Add(1)
+		go func(i int, s *app.CallService) {
+			defer wg.Done()
+			device := []string{"desktop", "second"}[i]
+			c, e := s.Action(r.ctx, "owner", device, c.ID, api.CallAction{Action: "ring"})
+			if e == nil && c.State == "ringing" {
+				if _, e = s.Connected(r.ctx, "owner", device, c.ID); e == nil {
+					states <- "unexpected"
+				}
+				states <- device
+			}
+		}(i, s)
+	}
+	wg.Wait()
+	close(states)
+	winners := []string{}
+	for s := range states {
+		winners = append(winners, s)
+	}
+	if len(winners) != 1 {
+		t.Fatalf("claims: %v", winners)
+	}
+	winner := winners[0]
+	accepted, e := s2.Action(r.ctx, "owner", winner, c.ID, api.CallAction{Action: "accept"})
+	if e != nil || accepted.State != "connected" {
+		t.Fatalf("restart lost claim: %+v %v", accepted, e)
+	}
+	if accepted.ExpiresAt.Sub(accepted.ConnectedAt) != time.Hour {
+		t.Fatal("connected call retained the ringing deadline")
+	}
+	if _, e = s2.Action(r.ctx, "owner", winner, c.ID, api.CallAction{Action: "accept"}); e != nil {
+		t.Fatal("accept is not idempotent", e)
+	}
+	if _, e = s2.Action(r.ctx, "owner", winner, c.ID, api.CallAction{Action: "end"}); e != nil {
+		t.Fatal(e)
+	}
+	for i := 2; i <= 4; i++ {
+		id := fmt.Sprint("t", i)
+		r.task(t, id, fmt.Sprint("q", i))
+		c = r.request(t, id)
+		c = r.action(t, c.ID, "ring")
+		if i < 4 {
+			if c.State != "ringing" {
+				t.Fatal(c)
+			}
+			r.action(t, c.ID, "reject")
+		} else if c.State != "failed" || c.Detail != "daily_limit" {
+			t.Fatalf("quota: %+v", c)
+		}
+	}
+}
+func TestCallsQuestionCancellationQuietHoursAndRevocation(t *testing.T) {
+	r := newCalls(t)
+	r.policy(t, true, true, true)
+	r.task(t, "task", "q1")
+	c := r.request(t, "task")
+	r.action(t, c.ID, "ring")
+	r.action(t, c.ID, "accept")
+	if _, e := r.m.Mutate(r.ctx, "task", func(m *domain.Message) ([]*domain.Message, error) { m.Asking = ""; return nil, nil }); e != nil {
+		t.Fatal(e)
+	}
+	r.s.Sweep(r.ctx)
+	if _, e := r.s.Connected(r.ctx, "owner", "desktop", c.ID); !domain.IsCode(e, domain.CodeInvalidState) {
+		t.Fatal("answered question still callable", e)
+	}
+	r.clock.now = time.Date(2026, 12, 12, 2, 0, 0, 0, time.UTC)
+	r.policy(t, true, true, true)
+	r.task(t, "urgent", "q2")
+	c = r.request(t, "urgent")
+	if c = r.action(t, c.ID, "ring"); c.State != "ringing" {
+		t.Fatalf("explicit bypass failed: %+v", c)
+	}
+	r.action(t, c.ID, "reject")
+	r.policy(t, true, false, false)
+	r.task(t, "normal", "q3")
+	c = r.request(t, "normal")
+	if c = r.action(t, c.ID, "ring"); c.Detail != "quiet_hours" {
+		t.Fatalf("quiet: %+v", c)
+	}
+	r.clock.now = time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	r.policy(t, true, false, false)
+	r.task(t, "revoke", "q4")
+	c = r.request(t, "revoke")
+	r.action(t, c.ID, "ring")
+	p, _ := r.s.Policy(r.ctx, "owner", nil)
+	p.Grants = nil
+	if _, e := r.s.Policy(r.ctx, "owner", p); e != nil {
+		t.Fatal(e)
+	}
+	list, e := r.s.List(r.ctx, "owner")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, x := range list.Calls {
+		if x.ID == c.ID && x.State != "cancelled" {
+			t.Fatalf("revocation: %+v", x)
+		}
+	}
+}
+func TestCallsExpiryDryRunAndOwnerChange(t *testing.T) {
+	r := newCalls(t)
+	r.policy(t, true, false, false)
+	r.task(t, "task", "q1")
+	if _, e := r.s.Request(r.ctx, r.agent, api.CallRequest{TaskID: "task", Reason: "Test"}, true); e != nil {
+		t.Fatal(e)
+	}
+	v, _ := r.r.Get(r.ctx, "owner")
+	if len(v.Calls) != 0 {
+		t.Fatal("dry run wrote a call")
+	}
+	c := r.request(t, "task")
+	r.clock.now = r.clock.now.Add(11 * time.Minute)
+	r.s.Sweep(r.ctx)
+	list, _ := r.s.List(r.ctx, "owner")
+	if list.Calls[0].State != "timed_out" {
+		t.Fatal(list)
+	}
+	r.policy(t, true, false, false)
+	r.task(t, "owner-change", "q2")
+	c = r.request(t, "owner-change")
+	r.agent.Owner = ""
+	if e := r.a.Save(r.ctx, r.agent); e != nil {
+		t.Fatal(e)
+	}
+	r.s.Sweep(r.ctx)
+	list, _ = r.s.List(r.ctx, "owner")
+	for _, x := range list.Calls {
+		if x.ID == c.ID && x.State != "cancelled" {
+			t.Fatalf("owner change: %+v", x)
+		}
+	}
+}
+
+func TestCallsPolicyStaleDraftCannotRestoreRevokedConsent(t *testing.T) {
+	r := newCalls(t)
+	r.policy(t, true, false, false)
+	old, e := r.s.Policy(r.ctx, "owner", nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	next := *old
+	next.Enabled = false
+	if _, e = r.s.Policy(r.ctx, "owner", &next); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = r.s.Policy(r.ctx, "owner", old); !domain.IsCode(e, domain.CodeConflict) {
+		t.Fatal("stale policy restored consent", e)
+	}
+}
+
+func TestCallsCooldownFollowsRingingAndQuestionChanges(t *testing.T) {
+	r := newCalls(t)
+	r.task(t, "task", "q1")
+	old := r.request(t, "task")
+	r.policy(t, true, false, false)
+	c := r.request(t, "task")
+	if c.ID == old.ID || c.State != "requested" {
+		t.Fatal("enabling delivery could not retry an unrung request", c)
+	}
+	// Approval/queue time does not shorten the 30-minute ringing cooldown.
+	for i := 0; i < 54; i++ {
+		r.clock.now = r.clock.now.Add(10 * time.Second)
+		if _, e := r.s.Presence(r.ctx, "owner", "desktop", true); e != nil {
+			t.Fatal(e)
+		}
+	}
+	r.policy(t, true, false, false)
+	c = r.action(t, c.ID, "ring")
+	if c.State != "ringing" {
+		t.Fatal("fixture lost desktop lease", c)
+	}
+	r.action(t, c.ID, "accept")
+	r.action(t, c.ID, "end")
+	r.clock.now = r.clock.now.Add(22 * time.Minute)
+	r.policy(t, true, false, false)
+	if _, e := r.m.Mutate(r.ctx, "task", func(m *domain.Message) ([]*domain.Message, error) { m.Asking = "q2"; return nil, nil }); e != nil {
+		t.Fatal(e)
+	}
+	if again := r.request(t, "task"); again.ID != c.ID {
+		t.Fatal("a new question bypassed task ringing cooldown")
+	}
+}

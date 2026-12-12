@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
 )
 
@@ -173,8 +174,9 @@ type VoiceTaskRef struct {
 
 // voiceWith: the chat a call belongs to.
 type voiceWith struct {
-	HubID string `json:"hub_id"`
-	Agent string `json:"agent"`
+	CallID string `json:"call_id,omitempty"`
+	HubID  string `json:"hub_id"`
+	Agent  string `json:"agent"`
 }
 
 // Voice call states.
@@ -499,10 +501,16 @@ func (b *Backend) voiceResponse(w http.ResponseWriter, r *http.Request) {
 	llm, tts := b.voiceKeys(c)
 	v.mu.Lock()
 	state, on := v.state, v.call != nil
+	if on && v.with.CallID != "" && !v.call.ready.Load() {
+		on = false
+	}
 	muted := on && v.call.muted
 	session := map[string]any{"on": on, "state": state, "muted": muted}
 	if on {
 		session["hub_id"], session["agent"] = v.with.HubID, v.with.Agent
+		if v.with.CallID != "" {
+			session["call_id"] = v.with.CallID
+		}
 	}
 	v.mu.Unlock()
 	// ready: a call can start (this App has a microphone, and the model and
@@ -625,10 +633,11 @@ func (b *Backend) putVoiceConfig(w http.ResponseWriter, r *http.Request) {
 
 func (b *Backend) startVoice(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		HubID string `json:"hub_id"`
-		Agent string `json:"agent"`
-		Peer  string `json:"peer"`
-		Lang  string `json:"lang"`
+		CallID string `json:"call_id"`
+		HubID  string `json:"hub_id"`
+		Agent  string `json:"agent"`
+		Peer   string `json:"peer"`
+		Lang   string `json:"lang"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -684,6 +693,19 @@ func (b *Backend) startVoice(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	var incoming *api.Call
+	if in.CallID != "" {
+		b.withSealer(r.Context(), hub.ID, hc)
+		incoming, err = hc.ConnectedCall(r.Context(), in.CallID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if incoming.Agent != in.Agent {
+			writeErr(w, &client.Error{Status: 403, Code: "permission_denied", Message: "call agent mismatch"})
+			return
+		}
+	}
 	lang := strings.TrimSpace(in.Lang)
 	if lang == "" {
 		lang = "zh-CN"
@@ -705,32 +727,72 @@ func (b *Backend) startVoice(w http.ResponseWriter, r *http.Request) {
 	// What recognition listens for, and corrects to.
 	words, aliases := b.speechVocab(r.Context())
 	audio := b.callAudio(c)
+	var actions voiceHub = &hubActions{hubID: hub.ID, agent: in.Agent, peer: peer, c: hc, en: strings.HasPrefix(lang, "en")}
+	if incoming != nil {
+		actions = &incomingVoiceHub{c: hc, call: *incoming, hub: hub.ID}
+	}
+	memo := memoPrompt(lang, v.memo(memoKey(hub.ID, in.Agent)))
+	if incoming != nil {
+		memo = ""
+	}
 	call := newVoiceCall(v, voiceDeps{
 		audio:        audio,
 		model:        &openAIModel{base: c.LLMBaseURL, model: c.LLMModel, key: llmKey, session: "myco-voice-" + requestID()},
 		tts:          provider.speech(ttsKey, c),
-		hub:          &hubActions{hubID: hub.ID, agent: in.Agent, peer: peer, c: hc, en: strings.HasPrefix(lang, "en")},
+		hub:          actions,
 		lang:         lang,
 		greet:        true,
 		backchannels: true,
 		hints:        words,
 		fix:          newSpeechFixer(lang, words, aliases),
 		polish:       b.speechPolisher(lang, words),
-		memo:         memoPrompt(lang, v.memo(memoKey(hub.ID, in.Agent))),
-		ended:        func(history []chatMsg) { v.keepMemo(memoKey(hub.ID, in.Agent), history) },
+		memo:         memo,
+		ended: func(history []chatMsg) {
+			if incoming == nil {
+				v.keepMemo(memoKey(hub.ID, in.Agent), history)
+			}
+		},
 	})
+	if incoming != nil {
+		call.muted = true
+	}
 	v.call = call
-	v.with = voiceWith{HubID: hub.ID, Agent: in.Agent}
+	v.with = voiceWith{HubID: hub.ID, Agent: in.Agent, CallID: in.CallID}
 	v.mu.Unlock()
-	if err := audio.Start(lang, call); err != nil {
-		audio.Stop()
-		v.mu.Lock()
-		v.call = nil
-		v.mu.Unlock()
+	if incoming != nil {
+		if m, ok := audio.(interface{ SetMuted(bool) }); ok {
+			m.SetMuted(true)
+		}
+	}
+	if err := call.startAudio(lang); err != nil {
+		call.hangUp()
 		writeErr(w, err)
 		return
 	}
+	if incoming != nil {
+		check, stop := context.WithTimeout(r.Context(), 4*time.Second)
+		_, err := hc.ConnectedCall(check, incoming.ID)
+		stop()
+		if err != nil || call.ctx.Err() != nil {
+			call.hangUp()
+			if err == nil {
+				err = context.Canceled
+			}
+			writeErr(w, err)
+			return
+		}
+		v.mu.Lock()
+		call.muted = false
+		v.mu.Unlock()
+		if m, ok := audio.(interface{ SetMuted(bool) }); ok {
+			m.SetMuted(false)
+		}
+	}
+
 	call.begin()
+	if incoming != nil {
+		go b.guardIncoming(call, hc, incoming.ID)
+	}
 	b.voiceResponse(w, r)
 }
 
@@ -751,11 +813,18 @@ func consoleAddress(ctx context.Context, c *client.Client) (string, error) {
 }
 
 func (b *Backend) stopVoice(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CallID string `json:"call_id"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &in) {
+		return
+	}
 	v := b.voiceState()
 	v.mu.Lock()
 	call := v.call
+	matches := in.CallID == "" || v.with.CallID == in.CallID
 	v.mu.Unlock()
-	if call != nil {
+	if call != nil && matches {
 		call.hangUp()
 	}
 	b.voiceResponse(w, r)
@@ -763,7 +832,8 @@ func (b *Backend) stopVoice(w http.ResponseWriter, r *http.Request) {
 
 func (b *Backend) muteVoice(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Muted bool `json:"muted"`
+		Muted  bool   `json:"muted"`
+		CallID string `json:"call_id"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -771,12 +841,18 @@ func (b *Backend) muteVoice(w http.ResponseWriter, r *http.Request) {
 	v := b.voiceState()
 	v.mu.Lock()
 	call := v.call
-	if v.call != nil {
+	matches := in.CallID == ""
+	if v.with.CallID != "" {
+		matches = in.CallID == v.with.CallID && call != nil && call.ready.Load()
+	} else if in.CallID != "" {
+		matches = false
+	}
+	if v.call != nil && matches {
 		v.call.muted = in.Muted
 	}
 	v.wakeLocked()
 	v.mu.Unlock()
-	if call != nil {
+	if call != nil && matches {
 		if m, ok := call.d.audio.(interface{ SetMuted(bool) }); ok {
 			m.SetMuted(in.Muted)
 		}

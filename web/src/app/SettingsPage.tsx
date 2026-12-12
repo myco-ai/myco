@@ -1,3 +1,4 @@
+import { AgentCallSettings } from "@/app/AgentCalls";
 import { ManagedMcp } from "@/app/ManagedMcp";
 import { ConversationImportSetting } from "@/app/ConversationImport";
 import { voiceModelPresets, voicePresetForURL, applyVoicePreset } from "@/lib/voice-presets";
@@ -864,7 +865,7 @@ export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, 
 
         {section === "translate" && <TranslateSection />}
         {section === "agents" && <><ConversationImportSetting hubId={activeHubId || ""} onAdded={onRefresh} /><LocalAgentsSection /></>}
-        {section === "voice" && <VoiceSection />}
+        {section === "voice" && <><VoiceSection />{(hubsOv || []).filter(h => h.ok && h.me).map(h => <AgentCallSettings key={h.id} hub={h} />)}</>}
         {section === "network" && <ProxySection hubsOv={hubsOv} />}
         {section === "apps" && <AppPermissionsSection hubs={hubs} />}
         {section === "about" && <AboutSection info={info} local={local} />}

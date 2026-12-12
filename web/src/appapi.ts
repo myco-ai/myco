@@ -1,3 +1,4 @@
+import type { AgentCall, CallPolicy } from "@/lib/calls";
 import { conversationRequest } from "@/lib/conversation-timing";
 import { READ_TIMEOUT_MS } from "./lib/read-timeout";
 import type { DeferredWake, SkippedAutomation, Wake, WakeInput, WakeResult, WakeRuns } from "@/api";
@@ -88,7 +89,7 @@ export interface VoiceInfo {
   has_asr_key?: boolean;
   /** Doubao synthesis key is available as a recognition fallback. */
   has_asr_fallback_key?: boolean;
-  session: { on: boolean; state: VoiceState; muted: boolean; hub_id?: string; agent?: string };
+  session: { on: boolean; state: VoiceState; muted: boolean; hub_id?: string; agent?: string; call_id?: string };
   /** a call can start: a microphone here, the model and the voice set up (v0.19.12+) */
   ready?: boolean;
   /** the speech services to choose from (absent before v0.19.15: Doubao alone) */
@@ -1560,10 +1561,14 @@ export const appApi = {
   /** Looks at the hubs for newer settings (set on another device), then answers as voice(). */
   voiceSync: () => request<VoiceInfo>("POST", "app/voice/sync", {}),
   /** A call with one agent, in the person's chat with it (peer: their address there). */
-  voiceStart: (hubId: string, agent: string, peer: string | undefined, lang: string) =>
-    request<VoiceInfo>("POST", "app/voice/start", { hub_id: hubId, agent, peer, lang }),
-  voiceStop: () => request<VoiceInfo>("POST", "app/voice/stop", {}),
-  voiceMute: (muted: boolean) => request<VoiceInfo>("POST", "app/voice/mute", { muted }),
+  voiceStart: (hubId: string, agent: string, peer: string | undefined, lang: string, callId?: string) =>
+    request<VoiceInfo>("POST", "app/voice/start", { hub_id: hubId, agent, peer, lang, call_id: callId }),
+  callPresence: (hub: string, available: boolean) => request<{ calls: AgentCall[] }>("PUT", `app/hubs/${enc(hub)}/calls/presence`, { available }),
+  callAction: (hub: string, id: string, action: string, extra: { urgent?: boolean; bypass_quiet?: boolean } = {}) => request<AgentCall>("POST", `app/hubs/${enc(hub)}/calls/${enc(id)}/action`, { action, ...extra }),
+  callPolicy: (hub: string) => request<CallPolicy>("GET", `app/hubs/${enc(hub)}/call-policy`),
+  setCallPolicy: (hub: string, p: CallPolicy) => request<CallPolicy>("PUT", `app/hubs/${enc(hub)}/call-policy`, p),
+  voiceStop: (callId?: string) => request<VoiceInfo>("POST", "app/voice/stop", { call_id: callId }),
+  voiceMute: (muted: boolean, callId?: string) => request<VoiceInfo>("POST", "app/voice/mute", { muted, call_id: callId }),
   voiceEvents: (after: number) => request<VoiceEvents>("GET", `app/voice/events?after=${after}`),
   /** How loud you (in) and the voice (out) are now, 0..1; available false
    *  when this App cannot say (then the call picture moves by state). */

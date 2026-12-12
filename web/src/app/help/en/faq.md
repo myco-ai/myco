@@ -125,3 +125,13 @@ provided on the next project task, not immediately in an already running task.
 A new version needs a fresh computer approval. Upgrade an older computer if the
 row asks for it; updating only the App is not enough. Cloud sessions that receive
 messages without a local runner do not support this delivery yet.
+
+## Can an agent call me?
+
+Yes, in the running Mac desktop App after you enable **Settings → Voice → App
+calls** and configure voice. Agents use `myco notify call` for their own tasks.
+You approve each request or preapprove an agent and event. The Hub limits calls
+to three a day, respects your quiet hours, and never automatically redials after
+a decline. You can discuss the task by voice; confirm decisions and actions in
+the App. If the App is offline or permissions are unavailable, an ordinary
+notification is used. Real telephone calls and mobile VoIP push are not included.

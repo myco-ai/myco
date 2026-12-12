@@ -1,0 +1,59 @@
+package httpapi_test
+
+import (
+	"github.com/myco-ai/myco/internal/app"
+	"strings"
+	"testing"
+)
+
+func TestCallHTTPHumanConsentAndAgentIsolation(t *testing.T) {
+	h := newHub(t, app.DefaultMessagePolicy())
+	a := h.register("worker", nil)
+	other := h.register("stranger", nil)
+	task := h.send(other, "worker", "Please check")
+	for _, path := range []string{"/v1/console/calls", "/v1/console/call-policy"} {
+		h.do("GET", path, a, nil).want(t, 403)
+	}
+	h.do("PUT", "/v1/console/call-policy", a, map[string]any{"enabled": true}).want(t, 403)
+	h.do("POST", "/v1/notify/call", other, map[string]any{"task_id": task, "reason": "Please check"}).wantErr(t, 403, "permission_denied")
+	h.do("POST", "/v1/notify/call", a, map[string]any{"task_id": task, "reason": "Please check", "channel": "phone"}).want(t, 200)
+	// Agent register inherits the owner's identity; requests default to disabled.
+	r := h.do("POST", "/v1/notify/call", a, map[string]any{"task_id": task, "reason": "Please check", "channel": "app_call", "urgency": "urgent"}).want(t, 200)
+	if r.body["state"] != "failed" || r.body["detail"] != "disabled" || r.body["urgency"] != "normal" {
+		t.Fatalf("default consent/priority: %s", r.raw)
+	}
+	id := str(r.body, "id")
+	if id == "" {
+		t.Fatal("no call ID")
+	}
+	for _, private := range []string{"owner", "agent_id", "device", "lease_until", "human_approved"} {
+		if _, ok := r.body[private]; ok {
+			t.Fatal("private field exposed", private)
+		}
+	}
+	link := str(h.do("POST", "/v1/members", adminToken, map[string]any{"name": "dan", "role": "admin"}).want(t, 201).body, "link")
+	dan := str(h.do("POST", "/v1/console/pair", "", map[string]any{"code": link[strings.LastIndex(link, "/")+1:], "device": "test"}).want(t, 201).body, "token")
+	h.do("POST", "/v1/console/calls/"+id+"/action", dan, map[string]any{"action": "approve"}).wantErr(t, 404, "not_found")
+	h.do("PUT", "/v1/console/call-policy", dan, map[string]any{"enabled": true, "zone": "UTC", "grants": []any{map[string]any{"agent": "worker", "event": "question"}}}).wantErr(t, 403, "permission_denied")
+	ownerToken := str(h.do("POST", "/v1/console/tokens", adminToken, map[string]any{"name": "call-desktop"}).want(t, 201).body, "token")
+	h.do("PUT", "/v1/console/calls/presence", adminToken, map[string]any{"available": true}).want(t, 403)
+	// Repeated terminal callbacks cannot reactivate or transfer a call.
+	r = h.do("POST", "/v1/console/calls/"+id+"/action", ownerToken, map[string]any{"action": "accept"}).want(t, 200)
+	if r.body["state"] != "failed" {
+		t.Fatal("terminal call restarted")
+	}
+	h.do("PUT", "/v1/console/call-policy", ownerToken, map[string]any{"version": 0, "enabled": true, "zone": "UTC", "quiet_from": 0, "quiet_to": 0, "grants": []any{map[string]any{"agent": "worker", "event": "task_update"}}}).want(t, 200)
+	h.do("PUT", "/v1/console/calls/presence", ownerToken, map[string]any{"available": true}).want(t, 200)
+	next := h.do("POST", "/v1/notify/call", a, map[string]any{"task_id": task, "reason": "Please check"}).want(t, 200)
+	nextID := str(next.body, "id")
+	if nextID == id || next.body["state"] != "requested" {
+		t.Fatal("disabled request could not be retried after enabling calls")
+	}
+	h.do("POST", "/v1/console/calls/"+nextID+"/action", ownerToken, map[string]any{"action": "ring"}).want(t, 200)
+	connected := h.do("POST", "/v1/console/calls/"+nextID+"/action", ownerToken, map[string]any{"action": "accept"}).want(t, 200)
+	if connected.body["state"] != "connected" {
+		t.Fatal("call was not connected")
+	}
+	h.do("GET", "/v1/console/calls/"+nextID+"/connected", ownerToken, nil).want(t, 200)
+	h.do("GET", "/v1/console/calls/"+nextID+"/connected", dan, nil).wantErr(t, 404, "not_found")
+}

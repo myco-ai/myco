@@ -1,0 +1,80 @@
+package domain
+
+import (
+	"context"
+	"time"
+)
+
+// Call contains routing metadata only; it never grants task or tool authority.
+type Call struct {
+	ID              string    `json:"id"`
+	Owner           string    `json:"-"`
+	Agent           string    `json:"agent"`
+	AgentID         string    `json:"-"`
+	TaskID          string    `json:"task_id"`
+	QuestionID      string    `json:"question_id,omitempty"`
+	Event           string    `json:"event"`
+	Reason          string    `json:"reason"`
+	Channel         string    `json:"channel"`
+	Urgency         string    `json:"urgency"`
+	State           string    `json:"state"`
+	Detail          string    `json:"detail,omitempty"`
+	NeedsApproval   bool      `json:"needs_approval"`
+	Device          string    `json:"-"`
+	CreatedAt       time.Time `json:"created_at"`
+	ExpiresAt       time.Time `json:"expires_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	RangAt          time.Time `json:"rang_at,omitempty"`
+	ConnectedAt     time.Time `json:"connected_at,omitempty"`
+	LeaseUntil      time.Time `json:"-"`
+	HumanApproved   bool      `json:"-"`
+	InitialTerminal bool      `json:"-"`
+}
+
+func (c Call) Active() bool {
+	return c.State == "requested" || c.State == "ringing" || c.State == "connected"
+}
+
+// CallGrant is made by the human, never by an agent. AgentID prevents name reuse.
+type CallGrant struct {
+	Channel     string `json:"channel"`
+	AgentID     string `json:"agent_id"`
+	Agent       string `json:"agent"`
+	Event       string `json:"event"`
+	Urgent      bool   `json:"urgent"`
+	BypassQuiet bool   `json:"bypass_quiet"`
+}
+type CallPolicy struct {
+	Version   int64       `json:"version"`
+	Enabled   bool        `json:"enabled"`
+	Zone      string      `json:"zone"`
+	QuietFrom int         `json:"quiet_from"`
+	QuietTo   int         `json:"quiet_to"`
+	Grants    []CallGrant `json:"grants"`
+}
+
+func DefaultCallPolicy() CallPolicy {
+	return CallPolicy{Zone: "", QuietFrom: 22 * 60, QuietTo: 8 * 60, Grants: []CallGrant{}}
+}
+
+type CallDevice struct {
+	ID    string
+	Until time.Time
+}
+
+// CallStore is updated with compare-and-swap: quota, deduplication, policy and
+// claims change atomically, including across Hub processes sharing SQLite.
+type CallStore struct {
+	Generation int64        `json:"generation"`
+	Policy     CallPolicy   `json:"policy"`
+	Calls      []Call       `json:"calls"`
+	Devices    []CallDevice `json:"devices"`
+}
+type CallRepository interface {
+	Get(context.Context, string) (*CallStore, error)
+	Save(context.Context, string, *CallStore, int64) error
+	Owners(context.Context) ([]string, error)
+}
+type CallChanged struct{ Call Call }
+
+func (CallChanged) EventName() string { return "call.changed" }

@@ -12445,3 +12445,10 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .project-skill-editor textarea { width:100%; resize:vertical; min-height:120px; }
 .project-skill-ref input { flex:1; min-width:100px; }
 .project-skill-member { display:flex; gap:8px; padding:7px 0; }
+
+/* Incoming calls share the standard dialog and settings controls. */
+.app-call-times { display: flex; flex-wrap: wrap; gap: 12px; }
+.app-call-times > label { flex: 1; min-width: 140px; }
+
+.agent-call-settings { display: flex; flex-direction: column; gap: 10px; }
+.agent-call-settings :is(h3, h4, p) { margin: 0; }

@@ -32,6 +32,7 @@ import (
 
 // Server is the hub's HTTP adapter.
 type Server struct {
+	calls          *app.CallService
 	mcp            *app.MCPService
 	connect        *app.ConnectService
 	connectProxies []netip.Prefix
@@ -311,6 +312,7 @@ func (s *Server) routes() {
 	s.pageRoutes(m)
 	s.pinRoutes(m)
 	s.noticeRoutes(m)
+	s.callRoutes(m)
 	s.pageDataRoutes(m)
 	s.liveRoutes(m)
 	s.remoteRoutes(m)

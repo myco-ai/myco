@@ -12138,6 +12138,57 @@ async function runMatrix(browser, size, scheme) {
     // into a bar above the box; what it passes on
     // is in the chat as a task marked 经语音 (the trailer hidden); mute and
     // hang up are on the bar. No voice button at the top any more.
+    await step("来电 · 授权、接听和拒接", async () => {
+      await go(page,"设置",narrow);
+      const api = `${r.base}/app`;
+      const clear = async () => page.request.delete(`${api}/mock/agent-call`);
+      await clear();
+      await page.locator(".app-settings").waitFor();
+      await clickVisible(page,page.locator(".app-settings-tab",{hasText:"语音"}).first());
+      const settings=page.locator('[data-testid="agent-call-settings"][data-hub="hub_studio"]');
+      await settings.getByRole("switch").waitFor();
+      if(await settings.getByRole("switch").getAttribute("aria-checked")!=="false") throw Error("Calls must default off");
+      await clickVisible(page,settings.getByRole("switch"));
+      await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/call-policy")).json()).enabled);
+      await settle(page);
+      await shot(page,size,scheme,"agent-call-settings");
+      // Leave Settings so an incoming-call dialog never stacks over it.
+      await openMember(page,narrow,"聊天","Review (Codex 云端)");
+      try {
+        await page.request.post(`${api}/mock/agent-call`,{data:{}});
+        let dialog=page.locator(".app-modal",{hasText:"允许这次来电？"});
+        await dialog.waitFor({timeout:15000});
+        await settle(page);
+        await shot(page,size,scheme,"agent-call-consent");
+        await clickVisible(page,dialog.getByRole("button",{name:"允许这次来电",exact:true}));
+        dialog=page.locator(".app-modal",{hasText:"Agent 来电"});
+        await dialog.waitFor({timeout:15000});
+        await settle(page);
+        await shot(page,size,scheme,"agent-call-ringing");
+        await clickVisible(page,dialog.getByRole("button",{name:"接听",exact:true}));
+        await page.locator(".vc-line.is-them",{hasText:"决定请回到 App 确认"}).waitFor({timeout:10000});
+        const startsBefore=(await (await page.request.get(`${api}/mock/agent-call`)).json()).voice_starts;
+        await page.reload({waitUntil:"domcontentloaded"});
+        await page.locator(".vc-hangup").first().waitFor({timeout:15000});
+        const startsAfter=(await (await page.request.get(`${api}/mock/agent-call`)).json()).voice_starts;
+        if(startsAfter!==startsBefore) throw Error("Reload restarted the microphone instead of restoring the accepted call");
+        await settle(page);
+        await shot(page,size,scheme,"agent-call-restored");
+        // The docked/full-screen voice has a standard hang-up button.
+        const hang=page.getByRole("button",{name:/挂断|结束通话/}).first();
+        await hang.waitFor({timeout:5000}); await clickVisible(page,hang);
+        await page.request.post(`${api}/mock/agent-call`,{data:{reason:"Another pending decision"}});
+        dialog=page.locator(".app-modal",{hasText:"允许这次来电？"});await dialog.waitFor({timeout:15000});
+        await clickVisible(page,dialog.getByRole("button",{name:"拒接",exact:true}));
+        await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/calls")).json()).calls.some(c=>c.state==="rejected"));
+      } finally {
+        await clear();
+        await page.request.post(`${api}/voice/stop`,{data:{}});
+        const policy=await (await page.request.get(`${api}/hubs/hub_studio/call-policy`)).json();
+        await page.request.put(`${api}/hubs/hub_studio/call-policy`,{data:{...policy,enabled:false,grants:[]}});
+      }
+    });
+
     await step("语音 · 和一个 agent 语音聊天", async () => {
       if (await page.locator(".app-topbar .vc-entry, .vc-overlay").count()) throw new Error("顶栏不该再有全局语音入口");
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");

@@ -1,0 +1,573 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/myco-ai/myco/internal/api"
+	"github.com/myco-ai/myco/internal/domain"
+)
+
+// CallService owns delivery policy. CLI clients submit intent, never recipients,
+// numbers, policy changes, or effective priority. A voice call grants no tools.
+type CallService struct {
+	repo     domain.CallRepository
+	agents   domain.AgentRepository
+	messages domain.MessageRepository
+	ids      IDGenerator
+	clock    Clock
+	bus      *EventBus
+}
+
+func NewCallService(r domain.CallRepository, a domain.AgentRepository, m domain.MessageRepository, ids IDGenerator, clock Clock, bus *EventBus) *CallService {
+	return &CallService{r, a, m, ids, clock, bus}
+}
+func (s *CallService) Name() string { return "calls" }
+
+// The existing notice pipeline carries approval requests and failed deliveries.
+func (s *CallService) Notices(_ context.Context, e domain.Event) NoticeChange {
+	v, ok := e.(domain.CallChanged)
+	if !ok {
+		return NoticeChange{}
+	}
+	c := v.Call
+	if c.State == "requested" && c.NeedsApproval || c.State == "failed" || c.State == "timed_out" {
+		return NoticeChange{Add: []*domain.Notice{{Recipient: c.Owner, Key: "call:" + c.ID, Kind: domain.NoticeStuck, Ref: c.TaskID, Target: "agent:" + c.Agent, Actor: c.Agent, Subject: "Call request · " + c.Agent, MessageID: c.TaskID}}}
+	}
+	return NoticeChange{Resolve: []NoticeSettled{{Key: "call:" + c.ID}}}
+}
+
+// An ordinary notice never escalates into a call. A call requires explicit
+// agent intent; Changed withdraws calls when their task/question is settled.
+func (s *CallService) Deliver(context.Context, *domain.Notice) {}
+func (s *CallService) Changed(ctx context.Context, owner string) {
+	_, _ = s.change(ctx, owner, false, nil)
+}
+func terminal(m *domain.Message) bool {
+	return m.Status == domain.StatusDone || m.Status == domain.StatusFailed
+}
+
+// change serializes a person's quota, claims and policy with database CAS.
+func (s *CallService) change(ctx context.Context, owner string, dry bool, fn func(*domain.CallStore, time.Time) error) (*domain.CallStore, error) {
+	for attempt := 0; attempt < 12; attempt++ {
+		v, err := s.repo.Get(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		expected := v.Generation
+		previous := *v
+		previous.Calls = slices.Clone(v.Calls)
+		previous.Devices = slices.Clone(v.Devices)
+		previous.Policy.Grants = slices.Clone(v.Policy.Grants)
+		now := s.clock.Now()
+		before := map[string]string{}
+		for _, c := range v.Calls {
+			before[c.ID] = c.State + fmt.Sprint(c.NeedsApproval)
+		}
+		s.reconcile(ctx, v, owner, now)
+		if fn != nil {
+			if err = fn(v, now); err != nil {
+				return nil, err
+			}
+		}
+		if dry || reflect.DeepEqual(previous, *v) {
+			return v, nil
+		}
+		if err = s.repo.Save(ctx, owner, v, expected); err != nil {
+			if domain.IsCode(err, domain.CodeConflict) {
+				continue
+			}
+			return nil, err
+		}
+		for _, c := range v.Calls {
+			if before[c.ID] != c.State+fmt.Sprint(c.NeedsApproval) {
+				s.bus.Publish(ctx, domain.CallChanged{Call: c})
+			}
+		}
+		return v, nil
+	}
+	return nil, domain.Errf(domain.CodeConflict, "call queue is busy; retry later")
+}
+func (s *CallService) reconcile(ctx context.Context, v *domain.CallStore, owner string, now time.Time) {
+	devices := v.Devices[:0]
+	for _, d := range v.Devices {
+		if now.Before(d.Until) {
+			devices = append(devices, d)
+		}
+	}
+	v.Devices = devices
+	for i := range v.Calls {
+		c := &v.Calls[i]
+		if !c.Active() {
+			continue
+		}
+		state, detail := "", ""
+		a, err := s.agents.Get(ctx, domain.AgentName(c.Agent))
+		if err != nil || a.ID != c.AgentID || a.Owner != owner {
+			state, detail = "cancelled", "ownership_changed"
+		}
+		m, err := s.messages.Get(ctx, c.TaskID)
+		if err != nil {
+			if !domain.IsCode(err, domain.CodeNotFound) {
+				continue
+			}
+			state, detail = "cancelled", "task_unavailable"
+		} else if string(m.To) != c.Agent || c.QuestionID != "" && m.Asking != c.QuestionID || !c.InitialTerminal && terminal(m) || c.Event == "task_failed" && m.Status != domain.StatusFailed {
+			state, detail = "cancelled", "task_settled"
+		}
+		g := callGrant(v.Policy, *c)
+		if state == "" && !c.HumanApproved && !c.NeedsApproval && (g == nil || c.Urgency == "urgent" && !g.Urgent || c.Detail == "quiet_hours_override" && !g.BypassQuiet) {
+			if c.State == "requested" {
+				c.NeedsApproval = true
+				c.Urgency = "normal"
+			} else {
+				state, detail = "cancelled", "authorization_revoked"
+			}
+		}
+		if state == "" && !v.Policy.Enabled {
+			state, detail = "cancelled", "disabled"
+		}
+		if state == "" && c.State != "connected" && !now.Before(c.ExpiresAt) {
+			state, detail = "timed_out", "expired"
+		}
+		if state == "" && c.State == "requested" && len(v.Devices) == 0 {
+			state, detail = "failed", "desktop_offline"
+		}
+		if state == "" && c.Device != "" && !now.Before(c.LeaseUntil) {
+			state, detail = "failed", "desktop_offline"
+		}
+		if state == "" && c.State == "connected" && now.Sub(c.ConnectedAt) >= time.Hour {
+			state, detail = "ended", "duration_limit"
+		}
+		if state != "" {
+			c.State = state
+			c.Detail = detail
+			c.NeedsApproval = false
+			c.UpdatedAt = now
+		}
+	}
+	// Keep a bounded metadata history. Rejected event tombstones survive for the
+	// whole task so that retrying a CLI request cannot redial that question.
+	kept := v.Calls[:0]
+	for _, c := range v.Calls {
+		if c.Active() || now.Sub(c.CreatedAt) < 30*24*time.Hour {
+			kept = append(kept, c)
+			continue
+		}
+		if m, e := s.messages.Get(ctx, c.TaskID); e == nil && !terminal(m) {
+			kept = append(kept, c)
+		}
+	}
+	v.Calls = kept
+}
+func (s *CallService) Sweep(ctx context.Context) {
+	owners, err := s.repo.Owners(ctx)
+	if err != nil {
+		return
+	}
+	for _, owner := range owners {
+		if ctx.Err() != nil {
+			return
+		}
+		_, _ = s.change(ctx, owner, false, nil)
+	}
+}
+func (s *CallService) Run(ctx context.Context) {
+	s.Sweep(ctx)
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.Sweep(ctx)
+		}
+	}
+}
+func callGrant(p domain.CallPolicy, c domain.Call) *domain.CallGrant {
+	for i := range p.Grants {
+		g := &p.Grants[i]
+		channel := g.Channel
+		if channel == "" {
+			channel = "app_call"
+		}
+		if channel == c.Channel && g.AgentID == c.AgentID && g.Event == c.Event {
+			return g
+		}
+	}
+	return nil
+}
+func (s *CallService) Request(ctx context.Context, by *domain.Agent, in api.CallRequest, dry bool) (*domain.Call, error) {
+	if by == nil || by.Owner == "" {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only an owned agent can request a call")
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if in.Reason == "" || len([]rune(in.Reason)) > 500 || strings.ContainsAny(in.Reason, "\x00\r\n") {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "reason must be one line of 1–500 characters")
+	}
+	if in.Channel == "" {
+		in.Channel = "auto"
+	}
+	if in.Channel != "auto" && in.Channel != "app_call" && in.Channel != "phone" {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "channel must be auto, app_call or phone")
+	}
+	if in.Urgency == "" {
+		in.Urgency = "normal"
+	}
+	if in.Urgency != "normal" && in.Urgency != "urgent" {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "urgency must be normal or urgent")
+	}
+	m, err := s.messages.Get(ctx, in.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	if m.Type != domain.TypeTask || m.To != by.Name {
+		return nil, domain.Errf(domain.CodePermissionDenied, "call must refer to this agent's task")
+	}
+	event := "task_update"
+	if m.Status == domain.StatusFailed {
+		event = "task_failed"
+	}
+	if m.Asking != "" {
+		event = "question"
+	}
+	if m.Status == domain.StatusDone {
+		return nil, domain.Errf(domain.CodeInvalidState, "task is already complete")
+	}
+	id := s.ids.New("call")
+	var out domain.Call
+	_, err = s.change(ctx, by.Owner, dry, func(v *domain.CallStore, now time.Time) error {
+		// A fresh identity/owner check also covers long-lived authentication objects.
+		a, e := s.agents.Get(ctx, by.Name)
+		if e != nil {
+			return e
+		}
+		if a.ID != by.ID || a.Owner != by.Owner {
+			return domain.Errf(domain.CodePermissionDenied, "agent ownership changed")
+		}
+		current, e := s.messages.Get(ctx, m.ID)
+		if e != nil {
+			return e
+		}
+		if current.Asking != m.Asking || current.Status != m.Status {
+			return domain.Errf(domain.CodeConflict, "task changed; reload before requesting a call")
+		}
+		channel := in.Channel
+		if channel == "auto" {
+			channel = "app_call"
+		}
+		active := 0
+		for _, c := range v.Calls {
+			if c.Active() {
+				active++
+			}
+			if c.Channel != channel || c.AgentID != by.ID || c.TaskID != m.ID {
+				continue
+			}
+			sameEvent := c.QuestionID == m.Asking && c.Event == event
+			recent := c.CreatedAt
+			if c.RangAt.After(recent) {
+				recent = c.RangAt
+			}
+			retryAvailable := c.RangAt.IsZero() && c.State == "failed" && v.Policy.Enabled && len(v.Devices) > 0 && (c.Detail == "disabled" || c.Detail == "desktop_offline")
+			if c.Active() || sameEvent && c.State == "rejected" || !c.RangAt.IsZero() && now.Sub(c.RangAt) < 30*time.Minute || sameEvent && !retryAvailable && now.Sub(recent) < 30*time.Minute {
+				out = c
+				return nil
+			}
+		}
+		if len(v.Calls) >= 10000 {
+			return domain.Errf(domain.CodeConflict, "call history is full; use ordinary notices")
+		}
+		out = domain.Call{ID: id, Owner: by.Owner, Agent: string(by.Name), AgentID: by.ID, TaskID: m.ID, QuestionID: m.Asking, Event: event, Reason: in.Reason, Channel: "app_call", Urgency: "normal", State: "requested", CreatedAt: now, UpdatedAt: now, ExpiresAt: now.Add(10 * time.Minute), InitialTerminal: terminal(m)}
+		switch {
+		case in.Channel == "phone":
+			out.Channel = "phone"
+			out.State = "failed"
+			out.Detail = "channel_not_configured"
+		case !v.Policy.Enabled:
+			out.State = "failed"
+			out.Detail = "disabled"
+		case len(v.Devices) == 0:
+			out.State = "failed"
+			out.Detail = "desktop_offline"
+		case active >= 3:
+			out.State = "failed"
+			out.Detail = "queue_full"
+		default:
+			g := callGrant(v.Policy, out)
+			out.NeedsApproval = g == nil
+			if in.Urgency == "urgent" && g != nil && g.Urgent {
+				out.Urgency = "urgent"
+			}
+		}
+		v.Calls = append(v.Calls, out)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallPolicy) (*domain.CallPolicy, error) {
+	if in == nil {
+		v, e := s.repo.Get(ctx, owner)
+		if e != nil {
+			return nil, e
+		}
+		if v.Policy.Grants == nil {
+			v.Policy.Grants = []domain.CallGrant{}
+		}
+		return &v.Policy, nil
+	}
+	if in.Grants == nil {
+		in.Grants = []domain.CallGrant{}
+	}
+	if _, err := time.LoadLocation(in.Zone); err != nil {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "choose a valid IANA time zone")
+	}
+	if in.QuietFrom < 0 || in.QuietFrom >= 1440 || in.QuietTo < 0 || in.QuietTo >= 1440 || len(in.Grants) > 200 {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "invalid call policy")
+	}
+	for i, g := range in.Grants {
+		if g.Channel == "" {
+			g.Channel = "app_call"
+		}
+		if g.Channel != "app_call" {
+			return nil, domain.Errf(domain.CodeUnsupported, "phone channel is not configured")
+		}
+		in.Grants[i].Channel = g.Channel
+		a, e := s.agents.Get(ctx, domain.AgentName(g.Agent))
+		if e != nil || a.Owner != owner {
+			return nil, domain.Errf(domain.CodePermissionDenied, "call grants must name your own agents")
+		}
+		if g.Event != "question" && g.Event != "task_failed" && g.Event != "task_update" || g.BypassQuiet && !g.Urgent {
+			return nil, domain.Errf(domain.CodeInvalidArgument, "invalid call grant")
+		}
+		if g.AgentID != "" && g.AgentID != a.ID {
+			return nil, domain.Errf(domain.CodeConflict, "agent identity changed; remove the old grant first")
+		}
+		in.Grants[i].AgentID = a.ID
+	}
+	v, e := s.change(ctx, owner, false, func(v *domain.CallStore, now time.Time) error {
+		if in.Version != v.Policy.Version {
+			return domain.Errf(domain.CodeConflict, "call policy changed; reopen settings before saving")
+		}
+		next := *in
+		next.Version++
+		v.Policy = next
+		s.reconcile(ctx, v, owner, now)
+		return nil
+	})
+	if e != nil {
+		return nil, e
+	}
+	return &v.Policy, nil
+}
+func (s *CallService) Presence(ctx context.Context, owner, device string, available bool) (*api.CallList, error) {
+	if device == "" {
+		return nil, domain.Errf(domain.CodePermissionDenied, "a personal console device is required")
+	}
+	v, e := s.change(ctx, owner, false, func(v *domain.CallStore, now time.Time) error {
+		ds := v.Devices[:0]
+		for _, d := range v.Devices {
+			if d.ID != device {
+				ds = append(ds, d)
+			}
+		}
+		v.Devices = ds
+		if available {
+			if len(v.Devices) >= 32 {
+				return domain.Errf(domain.CodeConflict, "too many call devices")
+			}
+			v.Devices = append(v.Devices, domain.CallDevice{ID: device, Until: now.Add(25 * time.Second)})
+		}
+		for i := range v.Calls {
+			c := &v.Calls[i]
+			if c.Device == device && c.Active() {
+				if available {
+					c.LeaseUntil = now.Add(25 * time.Second)
+				} else {
+					c.State = "failed"
+					c.Detail = "desktop_unavailable"
+					c.UpdatedAt = now
+				}
+			}
+		}
+		return nil
+	})
+	if e != nil {
+		return nil, e
+	}
+	out := &api.CallList{Calls: []api.Call{}}
+	for _, c := range v.Calls {
+		if c.Active() && (c.Device == "" || c.Device == device) {
+			out.Calls = append(out.Calls, c)
+		}
+	}
+	return out, nil
+}
+func (s *CallService) List(ctx context.Context, owner string) (*api.CallList, error) {
+	v, e := s.change(ctx, owner, false, nil)
+	if e != nil {
+		return nil, e
+	}
+	out := &api.CallList{Calls: []api.Call{}}
+	for i := len(v.Calls) - 1; i >= 0 && len(out.Calls) < 100; i-- {
+		out.Calls = append(out.Calls, v.Calls[i])
+	}
+	return out, nil
+}
+func (s *CallService) Action(ctx context.Context, owner, device, id string, in api.CallAction) (*domain.Call, error) {
+	var out domain.Call
+	_, e := s.change(ctx, owner, false, func(v *domain.CallStore, now time.Time) error {
+		at := -1
+		for i := range v.Calls {
+			if v.Calls[i].ID == id {
+				at = i
+				break
+			}
+		}
+		if at < 0 {
+			return domain.Errf(domain.CodeNotFound, "call not found")
+		}
+		c := &v.Calls[at]
+		out = *c
+		// Terminal callbacks are idempotent; they can never restart a call.
+		if !c.Active() {
+			return nil
+		}
+		if c.Device != "" && c.Device != device && in.Action != "cancel" {
+			return domain.Errf(domain.CodeConflict, "another desktop is handling this call")
+		}
+		switch in.Action {
+		case "approve":
+			if c.State != "requested" || !c.NeedsApproval {
+				return nil
+			}
+			if !v.Policy.Enabled {
+				return domain.Errf(domain.CodePermissionDenied, "enable App calls first")
+			}
+			if in.BypassQuiet && !in.Urgent {
+				return domain.Errf(domain.CodeInvalidArgument, "quiet-hours override requires explicit urgent approval")
+			}
+			c.NeedsApproval = false
+			c.HumanApproved = true
+			if in.Urgent {
+				c.Urgency = "urgent"
+			}
+			if in.BypassQuiet {
+				c.Detail = "quiet_override_approved"
+			}
+		case "ring":
+			if c.State != "requested" {
+				return nil
+			}
+			if c.NeedsApproval {
+				return domain.Errf(domain.CodePermissionDenied, "this call needs your approval")
+			}
+			present := false
+			for _, d := range v.Devices {
+				if d.ID == device && now.Before(d.Until) {
+					present = true
+				}
+			}
+			if !present {
+				return domain.Errf(domain.CodeInvalidState, "desktop is unavailable")
+			}
+			loc, err := time.LoadLocation(v.Policy.Zone)
+			if err != nil {
+				return err
+			}
+			today := now.In(loc).Format("2006-01-02")
+			count := 0
+			for _, old := range v.Calls {
+				if !old.RangAt.IsZero() && old.RangAt.In(loc).Format("2006-01-02") == today {
+					count++
+				}
+				if old.ID != c.ID && (old.State == "ringing" || old.State == "connected") {
+					return domain.Errf(domain.CodeConflict, "another call is active")
+				}
+			}
+			if count >= 3 {
+				c.State = "failed"
+				c.Detail = "daily_limit"
+				break
+			}
+			bypass := c.Urgency == "urgent" && c.Detail == "quiet_override_approved"
+			if g := callGrant(v.Policy, *c); g != nil && c.Urgency == "urgent" && g.Urgent && g.BypassQuiet {
+				bypass = true
+			}
+			q := domain.QuietHours{From: v.Policy.QuietFrom, To: v.Policy.QuietTo, Zone: v.Policy.Zone}
+			if q.Covers(now) && !bypass {
+				c.State = "failed"
+				c.Detail = "quiet_hours"
+				break
+			}
+			if q.Covers(now) && bypass {
+				c.Detail = "quiet_hours_override"
+			}
+			c.State = "ringing"
+			c.Device = device
+			c.RangAt = now
+			c.ExpiresAt = now.Add(time.Minute)
+			c.LeaseUntil = now.Add(25 * time.Second)
+		case "accept":
+			if c.State == "connected" && c.Device == device {
+				out = *c
+				return nil
+			}
+			if c.State != "ringing" || c.Device != device {
+				return domain.Errf(domain.CodeInvalidState, "call is not ringing on this desktop")
+			}
+			c.State = "connected"
+			c.ConnectedAt = now
+			c.ExpiresAt = now.Add(time.Hour)
+		case "reject":
+			c.State = "rejected"
+			c.NeedsApproval = false
+		case "cancel":
+			c.State = "cancelled"
+			c.NeedsApproval = false
+		case "end":
+			if c.State != "connected" {
+				return domain.Errf(domain.CodeInvalidState, "call is not connected")
+			}
+			c.State = "ended"
+		case "fail":
+			c.State = "failed"
+			c.Detail = "desktop_unavailable"
+			c.NeedsApproval = false
+		default:
+			return domain.Errf(domain.CodeInvalidArgument, "unknown call action")
+		}
+		c.UpdatedAt = now
+		out = *c
+		return nil
+	})
+	if e != nil {
+		return nil, e
+	}
+	return &out, nil
+}
+
+// Connected is checked by the local voice bridge, independently of UI state.
+func (s *CallService) Connected(ctx context.Context, owner, device, id string) (*domain.Call, error) {
+	v, e := s.change(ctx, owner, false, nil)
+	if e != nil {
+		return nil, e
+	}
+	for _, c := range v.Calls {
+		if c.ID == id {
+			if c.State != "connected" || c.Device != device {
+				return nil, domain.Errf(domain.CodeInvalidState, "call is not connected on this desktop")
+			}
+			return &c, nil
+		}
+	}
+	return nil, domain.Errf(domain.CodeNotFound, "call not found")
+}

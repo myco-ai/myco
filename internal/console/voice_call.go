@@ -54,6 +54,7 @@ type voiceDeps struct {
 }
 
 type voiceCall struct {
+	ready        atomic.Bool
 	v            *voice
 	d            voiceDeps
 	privateAside atomic.Bool
@@ -143,8 +144,23 @@ func newVoiceCall(v *voice, d voiceDeps) *voiceCall {
 	return &voiceCall{v: v, d: d, ctx: ctx, stop: stop, in: make(chan func(), 64), watched: map[string]*watchedTask{}, cues: map[string]voiceCue{}}
 }
 
+// startAudio and hangUp share one lifecycle lock: a late OS permission
+// response cannot reopen a microphone after Stop has already completed.
+func (c *voiceCall) startAudio(lang string) error {
+	c.audioMu.Lock()
+	defer c.audioMu.Unlock()
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	return c.d.audio.Start(lang, c)
+}
+
 // begin starts the loop and the watcher; the microphone is already on.
 func (c *voiceCall) begin() {
+	if c.ctx.Err() != nil {
+		return
+	}
+	c.ready.Store(true)
 	c.v.setState(stListening)
 	go c.loop()
 	go c.watch()

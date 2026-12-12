@@ -670,6 +670,10 @@ type voiceAsideHub interface {
 }
 
 func (c *voiceCall) tools() []toolDef {
+	if _, incoming := c.d.hub.(*incomingVoiceHub); incoming {
+		return []toolDef{tool("check_work", "Read only the task associated with this incoming call", map[string]any{})}
+	}
+
 	out := append([]toolDef(nil), voiceTools...)
 	if h, ok := c.d.hub.(voiceAsideHub); ok && h.AsideAvailable() {
 		out = append(out, tool("ask_self", "Privately consult your working session about code, files or decisions missing from context; answer only, never start work", map[string]any{"question": str("A short question, at most 2000 characters")}))

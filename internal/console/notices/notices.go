@@ -186,6 +186,10 @@ func (w *Watcher) Start() {
 	go w.run(ctx)
 }
 
+// Done closes when all feeds have stopped. Desktop companion receivers use
+// the same lifetime even when the renderer is hidden.
+func (w *Watcher) Done() <-chan struct{} { w.mu.Lock(); defer w.mu.Unlock(); return w.done }
+
 // Stop ends every feed.
 func (w *Watcher) Stop() {
 	w.mu.Lock()

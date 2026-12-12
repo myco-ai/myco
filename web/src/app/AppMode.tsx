@@ -1,3 +1,4 @@
+import { IncomingCalls } from "@/app/AgentCalls";
 import { refreshLane } from "./refresh-lane";
 import { localPreferences, PREFERENCES_CHANGED, PREFERENCES_ERROR, preferencesProblem, flushPreferences } from "@/lib/localPreferences";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -838,13 +839,13 @@ export default function AppMode({ initialHubs, initialInfo }: {
     setChatWith({ space: s, agent: r.st.agent.name, n: Date.now(), focus: message });
   };
   // The top bar's call (VoiceChip): back to the chat with whom it is with.
-  const toCallRef = useRef<(hubId: string, agent: string) => void>(() => undefined);
-  toCallRef.current = (hubId, agent) => {
+  const toCallRef = useRef<(hubId: string, agent: string, taskId?: string) => void>(() => undefined);
+  toCallRef.current = (hubId, agent, taskId) => {
     const r = allRows.find((x) => x.hub.id === hubId && x.st.agent.name === agent);
-    if (r) { setHubPick(hubId); chatWithMember(r); }
+    if (r) { setHubPick(hubId); if (taskId) openAtMessage(r,taskId); else chatWithMember(r); }
   };
   useEffect(() => {
-    const on = (e: Event) => { const d = (e as CustomEvent<{ hubId: string; agent: string }>).detail; toCallRef.current(d.hubId, d.agent); };
+    const on = (e: Event) => { const d = (e as CustomEvent<{ hubId: string; agent: string; taskId?: string }>).detail; toCallRef.current(d.hubId, d.agent, d.taskId); };
     window.addEventListener("myco-voice-open", on);
     return () => window.removeEventListener("myco-voice-open", on);
   }, []);
@@ -1559,6 +1560,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
           <NavArrows />
           <h1 className="app-title">{title}</h1>
           <VoiceChip />
+ <IncomingCalls hubs={hubs.filter(h => h.ok).map(h => ({id:h.id,name:h.name}))} />
           <PageToggle />
         </header>
 
