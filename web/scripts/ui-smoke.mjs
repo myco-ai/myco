@@ -4533,6 +4533,45 @@ async function runMatrix(browser, size, scheme) {
       await noRound(page);
     });
 
+    await step("单聊 · 跑的时候看得到步骤", async () => {
+      // While it works, the commands it already ran are listed above the line
+      // of the one in hand (not folded inside that line); a click on the line
+      // folds them; the answer in, the run folds to one line that opens them.
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("连跑几条命令");
+      await box.press("Enter");
+      const run = page.locator(".conv-detail .trace").last();
+      const list = run.locator(".trace-group.is-live [data-testid=trace-live-steps]");
+      await page.waitForFunction(() => {
+        const t = [...document.querySelectorAll(".conv-detail .trace")].pop();
+        return (t?.querySelectorAll(".trace-group.is-live [data-testid=trace-live-steps] .trace-row.is-tool").length || 0) >= 3;
+      }, null, { timeout: 15_000 });
+      if (!(await list.locator(".trace-row.is-tool").first().innerText()).includes("rg -n 'agent loop' src")) throw new Error("跑的时候应列出已经跑过的命令，从第一条开始");
+      const line = run.locator(".trace-group.is-live > button.trace-head");
+      const order = await line.evaluate((b) => { const l = b.parentElement.querySelector("[data-testid=trace-live-steps]"); return !!l && l.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1; });
+      if (!order) throw new Error("正在做的那一步应在已做的步骤下面");
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-live-steps");
+      // More than five done: the earlier ones behind one line, which opens them.
+      const earlier = list.locator(".trace-earlier");
+      await earlier.waitFor({ timeout: 10_000 });
+      await earlier.click();
+      await page.waitForFunction(() => {
+        const t = [...document.querySelectorAll(".conv-detail .trace")].pop();
+        return !t?.querySelector(".trace-earlier") && (t?.querySelectorAll("[data-testid=trace-live-steps] .trace-row.is-tool").length || 0) >= 6;
+      }, null, { timeout: 5_000 });
+      // A click on the line folds them away.
+      await line.click();
+      if (await list.count()) throw new Error("点正在做的那一行应收起已做的步骤");
+      await line.click();
+      await list.waitFor({ timeout: 3_000 });
+      // The answer in: one line, steps and time.
+      await page.locator(".conv-detail .conv-msg", { hasText: "看完了：它自己跑 agent loop。" }).last().waitFor({ timeout: 35_000 });
+      await run.locator(".trace-fold", { hasText: "过程 · 7 步" }).waitFor({ timeout: 10_000 });
+    });
+
     await step("单聊 · delta 正在长出来", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await noRound(page);

@@ -7569,6 +7569,11 @@ body.is-resizing {
   padding: 0 0 0 12px;
   border-left: 1px solid var(--line-2);
 }
+/* A run of steps in hand: what it did so far, above the line of the step
+   it is taking. */
+.trace-body.is-before { margin: 2px 0 2px 2px; }
+.trace-body.is-before .trace-earlier { cursor: pointer; color: var(--muted); }
+.trace-body.is-before .trace-earlier .trace-name { color: var(--muted); font-weight: 400; }
 .trace-line {
   padding: 4px 8px;
   cursor: default;

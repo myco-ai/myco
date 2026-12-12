@@ -953,21 +953,55 @@ function SteerBubble({ hubId, msg }: { hubId: string; msg: Message }) {
   );
 }
 
+/** A run of steps. Past, it folds to one line (what it did); a click
+ *  opens them. In hand, its line is the step being taken (the mushroom,
+ *  the time), and the steps it took before it are listed above that line,
+ *  the newest few with the rest behind one line, so the tool calls show as
+ *  they happen; a click on the line folds them away (or back). */
 function StepGroup({ rows, live, since, onGrow }: { rows: Row[]; live: boolean; since: string; onGrow?: () => void }) {
-  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [all, setAll] = useState(false);
   const last = rows[rows.length - 1];
   const doing = !last ? L("正在处理", "Working")
     : last.kind === "tool" ? `${toolLabel(last.call.tool)} ${(last.call.input || "").split("\n")[0]}`.trim()
     : last.kind === "thinking" ? last.delta ? L("正在想…", "Thinking…") : L("正在思考", "Thinking")
     : L("正在处理", "Working");
   const head = live ? doing : summaryOf(rows) || L("过程", "Steps");
+  // In hand: the steps before the one its line names; opened by hand, that
+  // one too (to read what it is thinking as it goes).
+  const said = rows.filter((r) => r.kind !== "text" || !!r.step.text);
+  const before = live ? (chosen ? said : said.filter((r) => r !== last)) : [];
+  const open = chosen ?? (live && before.length > 0);
+  const KEEP = 5;
+  const cut = live && !all && before.length > KEEP ? before.length - KEEP : 0;
+  const line = (
+    <button type="button" className="trace-head" onClick={() => setChosen(!open)} aria-expanded={open}>
+      {live ? <Mushroom /> : <ChevronRight className="trace-chev" />}
+      <span className={cn("trace-title", live && "is-shimmer")}>{head}</span>
+      {live && <Elapsed since={since} className="trace-usage" />}
+    </button>
+  );
+  if (live) {
+    return (
+      <div className={cn("trace-group is-live", open && before.length > 0 && "is-open")}>
+        {open && before.length > 0 && (
+          <div className="trace-body is-before" data-testid="trace-live-steps">
+            {cut > 0 && (
+              <button type="button" className="trace-line trace-earlier" onClick={() => setAll(true)}>
+                <ChevronRight className="trace-chev" />
+                <span className="trace-name">{L(E`更早的 ${cut} 步`, E`${cut} earlier steps`)}</span>
+              </button>
+            )}
+            {before.slice(cut).map((r) => <TraceRow key={r.key} row={r} live={live} onGrow={onGrow} />)}
+          </div>
+        )}
+        {line}
+      </div>
+    );
+  }
   return (
-    <div className={cn("trace-group", open && "is-open", live && "is-live")}>
-      <button type="button" className="trace-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        {live ? <Mushroom /> : <ChevronRight className="trace-chev" />}
-        <span className={cn("trace-title", live && "is-shimmer")}>{head}</span>
-        {live && <Elapsed since={since} className="trace-usage" />}
-      </button>
+    <div className={cn("trace-group", open && "is-open")}>
+      {line}
       {open && (
         <div className="trace-body">
           {rows.map((r) => <TraceRow key={r.key} row={r} live={live} onGrow={onGrow} />)}

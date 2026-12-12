@@ -4300,5 +4300,6 @@
   "Preapproved calls": "Chamadas pré-autorizadas",
   "Off by default. Up to 3 calls a day, once per event in 30 minutes, with no automatic redial after a decline. Phone service is not configured.": "Desativado por padrão. Até 3 chamadas por dia e uma por evento a cada 30 minutos, sem rediscagem automática após recusar. O serviço telefônico não está configurado.",
   "Start time": "Horário de início",
-  "End time": "Horário de término"
+  "End time": "Horário de término",
+  "{0} earlier steps": "{0} etapas anteriores"
 }

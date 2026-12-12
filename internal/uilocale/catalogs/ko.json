@@ -4300,5 +4300,6 @@
   "Preapproved calls": "미리 허용한 전화",
   "Off by default. Up to 3 calls a day, once per event in 30 minutes, with no automatic redial after a decline. Phone service is not configured.": "기본적으로 꺼져 있습니다. 하루 최대 3회, 같은 일은 30분에 한 번이며 거절 후 자동 재발신하지 않습니다. 실제 전화 서비스는 설정되지 않았습니다.",
   "Start time": "시작 시간",
-  "End time": "종료 시간"
+  "End time": "종료 시간",
+  "{0} earlier steps": "이전 단계 {0}개"
 }

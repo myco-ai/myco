@@ -4300,5 +4300,6 @@
   "Preapproved calls": "事前に許可した着信",
   "Off by default. Up to 3 calls a day, once per event in 30 minutes, with no automatic redial after a decline. Phone service is not configured.": "初期状態ではオフです。1 日 3 回まで、同じ件は 30 分に 1 回まで。拒否後の自動再発信はありません。電話回線は未設定です。",
   "Start time": "開始時刻",
-  "End time": "終了時刻"
+  "End time": "終了時刻",
+  "{0} earlier steps": "それ以前の {0} ステップ"
 }

@@ -1701,6 +1701,27 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
     });
     return;
   }
+  // Several commands one after another, then the answer: while it works the
+  // ones it ran are listed above the one in hand (UI smoke "单聊 · 跑的时候看得到步骤").
+  if (preview && /连跑几条命令/.test(preview.body)) {
+    preview.trace = [
+      { kind: "text", text: "我先沿着执行代码看一下它是怎么跑起来的。" },
+      ...["rg -n 'agent loop' src", "sed -n '1,160p' src/bot-turn-context.ts", "git log --oneline -5", "ls src/tools", "rg -n 'registerTool' src", "sed -n '1,80p' src/tools/index.ts", "node scripts/check.mjs"]
+        .flatMap((cmd, i) => [{ kind: "tool", tool: "Bash", id: `run${i}`, input: cmd }, { kind: "tool_result", id: `run${i}`, output: "ok" }]),
+      { kind: "usage", input_tokens: 2400, output_tokens: 300, duration_ms: 30000 },
+    ];
+    preview.trace_pace = 700;
+    later(300, () => { if (["queued", "delivered"].includes(preview.status)) Object.assign(preview, { status: "acked", updated_at: iso(0) }); });
+    later(30000, () => {
+      replyTimers.delete(taskId);
+      const msgs = hub.threads[threadId];
+      if (!msgs || preview.status === "failed") return;
+      msgs.push(makeMessage({ thread_id: threadId, from: agent, to: asker, type: "reply", status: "done", reply_to: taskId, body: "看完了：它自己跑 agent loop。", created_at: iso(0), updated_at: iso(0) }));
+      Object.assign(preview, { status: "done", updated_at: iso(0) });
+      releaseAfter(hub, threadId, taskId);
+    });
+    return;
+  }
   if (preview && /逐字预览|启动预览|保留任务/.test(preview.body)) {
     const thinking = "先检查消息是否已经接手，再核对正在写出的文字和完整步骤之间的替换。";
     const text = "消息已经接手，正文正在逐字写出。每次收到的新片段会接在原来的文字后面，";

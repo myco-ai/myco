@@ -55,7 +55,7 @@ Between your message and its reply is what it did in this turn, laid out as in C
 - Thinking, commands and reading or editing files fold into one grey line, such as "thought, read 1 file, ran 1 command". Click it to see each step, including a command's output.
 - A **Plan** card ticks items off like a to-do list, with "2 of 3 done" at the top right.
 - Progress it reports forms a small timeline, with times.
-- While it works, a small walking mushroom at the bottom says what it is doing and for how long.
+- While it works, a small walking mushroom at the bottom says what it is doing and for how long; the steps it has already taken in that stretch (commands run, files read) are listed above it, the last 5 shown and earlier ones behind one "N earlier steps" line. Click the mushroom's line to fold them; once done, that stretch folds into one grey line.
 - When it is done, its reply shows how long the turn took, its tokens and cost.
 
 ![One turn: a plan, folded steps, progress and command output](shot:conversation-tool-trace)
