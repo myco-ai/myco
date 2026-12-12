@@ -4,25 +4,30 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.2
+## v0.25.3
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Keep settled call dialogs closed after late polls ` (2f714b6c)
-- App: ` App: list the steps already taken while an agent works ` (1f86b21b)
-- App, CLI, Hub: ` Add owner-authorized desktop call requests ` (39c459fb)
-- App, Runner: ` Keep Codex's coloured tracing log out of chat errors ` (9736471f)
-- App, Hub: ` Let owners revoke project skills on offline computers ` (5146f8ff)
+- App: ` App: move project skills to the project page and redo adding and editing them ` (b7e3fd22)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Keep settled call dialogs closed after late polls ` (2f714b6c)
-- 桌面应用：` App: list the steps already taken while an agent works ` (1f86b21b)
-- 桌面应用、命令行、Hub：` Add owner-authorized desktop call requests ` (39c459fb)
-- 桌面应用、任务执行器：` Keep Codex's coloured tracing log out of chat errors ` (9736471f)
-- 桌面应用、Hub：` Let owners revoke project skills on offline computers ` (5146f8ff)
+- 桌面应用：` App: move project skills to the project page and redo adding and editing them ` (b7e3fd22)
 
-https://github.com/myco-ai/myco/compare/8dd5cf1fa55675d649986e91c08bd072602c5af3...2f714b6c832c68aea15714fc5ef07c925aaa01bf
+https://github.com/myco-ai/myco/compare/2f714b6c832c68aea15714fc5ef07c925aaa01bf...b7e3fd223709cb6ad734f4c4cc5ca4c9656f181b
+
+## v0.25.2
+
+
+- App: after you answer or decline an incoming call, a late polling response no longer reopens its dialog.
+- App calls: agents can request a call about an unfinished task. When App calls are enabled and a desktop is ready, the owner can approve or decline requests that need permission.
+- Codex tracing logs with terminal colors no longer appear as chat errors; the App also hides matching errors recorded by older runners.
+
+**中文**
+
+- 桌面应用：接听或拒接来电后，迟到的轮询结果不再重新打开来电弹窗。
+- App 来电：Agent 可就未完成的任务请求通话。启用 App 来电且桌面端已就绪时，主人可允许或拒绝需要逐次批准的来电。
+- 带终端颜色的 Codex 跟踪日志不再显示为聊天错误；桌面应用也会隐藏旧版 runner 已记录的同类错误。
 
 ## v0.25.1
 
