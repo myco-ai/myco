@@ -12417,39 +12417,49 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .pcact-tag.is-run { background: var(--amber-soft); color: var(--amber); }
 
 /* Project instruction artifacts share the project page's neutral hierarchy. */
-.project-skills { display:flex; flex-direction:column; min-width:0; height:100%; }
-.project-skill-tabs,.project-skill-actions,.project-skill-ref,.project-skill-digest { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.project-skills-scroll { overflow:auto; padding:20px 24px 32px; }
-.project-skills-scroll h3 { font-size:13px; margin:24px 0 8px; }
-.project-skills-scroll p { line-height:1.7; }
-.project-skill-intro { display:flex; gap:24px; align-items:flex-start; margin-bottom:18px; }
-.project-skill-intro p { margin:0; flex:1; color:var(--muted); }
-.project-skill-intro button { flex-shrink:0; }
-.project-skill-list { border-top:1px solid var(--line); }
-.project-skill-row { display:flex; justify-content:space-between; gap:16px; width:100%; padding:14px 0; text-align:left; color:var(--fg); background:transparent; border:0; border-bottom:1px solid var(--line); cursor:pointer; }
-.project-skill-row:hover { background:var(--nav-hover); }
-.project-skill-row p { margin:4px 0; font-size:12px; }
-.project-skill-row small { overflow-wrap:anywhere; }
-.project-skill-row>span { min-width:0; }
-.project-skill-row>span:last-child { flex-shrink:0; font-size:11.5px; }
-.project-skill-table { width:100%; border-collapse:collapse; font-size:12px; }
-.project-skill-table th,.project-skill-table td { padding:10px 8px 10px 0; border-bottom:1px solid var(--line); text-align:left; font-weight:400; overflow-wrap:anywhere; }
-.project-skill-policy { font-size:12px; }
-.project-skill-policy details { margin-top:12px; }
-.project-skill-detail { max-height:65vh; overflow:auto; overflow-wrap:anywhere; }
-.project-skill-detail pre { padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; background:var(--pill); border-radius:6px; }
-.project-skill-detail details { margin:12px 0; }
-.project-skill-digest { font-size:11px; color:var(--muted); margin-bottom:14px; }
-.project-skill-digest code { overflow-wrap:anywhere; min-width:0; flex:1; }
-.project-skill-audit { font-size:11px; color:var(--muted); overflow-wrap:anywhere; }
-.project-skill-computer { display:flex; gap:12px; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
-.project-skill-computer small { display:block; margin-top:4px; }
-.project-skill-computer button { flex-shrink:0; }
-.project-skill-editor { max-height:68vh; overflow:auto; display:flex; flex-direction:column; gap:12px; }
-.project-skill-editor label { display:flex; flex-direction:column; gap:6px; font-size:12px; }
-.project-skill-editor textarea { width:100%; resize:vertical; min-height:120px; }
-.project-skill-ref input { flex:1; min-width:100px; }
-.project-skill-member { display:flex; gap:8px; padding:7px 0; }
+/* The project's skills (ProjectSkills.tsx, the project page's 技能 tab):
+   rows as the page's other lists; a skill opens in a dialog. */
+.project-skill-intro { margin: -2px 0 8px; }
+.project-skill-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.project-skill-row.is-off .app-row-title { color: var(--muted); }
+.project-skill-tags { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; margin-left: 12px; }
+.project-skill-state { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; white-space: nowrap; color: var(--muted); background: var(--pill); }
+.project-skill-state.is-on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.project-skill-state.is-warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.project-skill-state.is-draft { color: var(--fg-2); }
+.project-skill-count { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.project-skill-table .app-row { cursor: default; }
+.project-skill-more { margin-top: 10px; font-size: 12px; }
+.project-skill-more summary { cursor: pointer; color: var(--muted); }
+.project-skill-audit { margin: 6px 0 0; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.project-skill-detail { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; overflow-wrap: anywhere; }
+.project-skill-versions { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.project-skill-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.project-skill-summary { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--fg); }
+.project-skill-head .app-small-note { margin: 0; }
+.project-skill-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line-2); }
+.project-skill-section-title { font-size: 12px; font-weight: 600; color: var(--fg-2); }
+.project-skill-section-title + .app-small-note { margin-top: -6px; }
+.project-skill-doc { padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 10px; font-size: 13px; }
+.project-skill-ref-view summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; color: var(--fg-2); }
+.project-skill-ref-view summary svg { width: 14px; height: 14px; color: var(--muted); }
+.project-skill-ref-view pre { margin: 8px 0 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; background: var(--pill); border-radius: 8px; }
+.project-skill-computer .app-btn { flex: none; }
+.project-skill-digest { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.project-skill-digest code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.project-skill-editor { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.project-skill-editor .app-field { margin: 0; }
+.project-skill-editor .app-error-text { margin: 0; color: var(--red); }
+.app-field-optional { font-weight: 400; color: var(--muted); }
+.project-skill-refs { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.project-skill-ref { display: flex; align-items: center; gap: 8px; width: 100%; }
+.project-skill-ref > svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.project-skill-ref .app-input { flex: 1; min-width: 0; }
+.project-skill-ref .app-small-note { flex: none; }
+.project-skill-members { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 4px; }
+@media (max-width: 560px) {
+  .project-skill-tags { display: none; }
+}
 
 /* Incoming calls share the standard dialog and settings controls. */
 .app-call-times { display: flex; flex-wrap: wrap; gap: 12px; }

@@ -988,7 +988,7 @@ async function runMatrix(browser, size, scheme) {
         {id:"m_skill_other",name:"同事的电脑",online:false,project_skills:false,owner_id:"mem_bob"},
       ];
       data.grants=retainedComputers.map(m=>({machine:m.id,owner:m.owner_id,sha256:published.sha256,nonce:"retained-consent",at:now}));
-      let approvals=0, revocations=0, addedTerminal=false;
+      let approvals=0, revocations=0, addedTerminal=false; const actions=[];
       const overviewRoute=async r=>{
         const response=await r.fetch();const data=await response.json();
         for(const h of data.hubs||[])if(h.id==="hub_studio"){
@@ -1016,10 +1016,17 @@ async function runMatrix(browser, size, scheme) {
           data.receipts=[{agent:"pm-codex",machine:"m_studio",sha256:body.sha256,nonce:"computer-consent",task:"task",cli_version:"0.173.0",at:now}];
           return r.fulfill({json:{allowed:true}});
         }
+        if(path===base+"/skills"&&r.request().method()==="POST"){
+          const content=r.request().postDataJSON();
+          if(!content.files?.["SKILL.md"]?.includes("name: \"new-skill\"")||!content.summary||!content.source)throw Error("editor sent an incomplete skill");
+          const sk={id:"psk_new",project:"website",version:1,content,sha256:"c".repeat(64),state:"draft",created_by:"member:mem_alice",events:[{action:"draft",actor:"member:mem_alice",at:now}]};
+          data.skills=[...data.skills,sk];return r.fulfill({status:201,json:sk});
+        }
         if(path.endsWith("/actions")){
-          const body=r.request().postDataJSON();const sk=data.skills.find(x=>path.includes(x.id));if(body.sha256!==sk.sha256)throw Error("wrong digest published");
-          for(const old of data.skills)if(old.content.name===sk.content.name&&old.state==="published")old.state="disabled";
-          sk.state="published";return r.fulfill({json:sk});
+          const body=r.request().postDataJSON();const sk=data.skills.find(x=>path.includes(x.id));if(body.sha256!==sk.sha256)throw Error("wrong digest for "+body.action);
+          actions.push(`${sk.id}:${body.action}`);
+          if(body.action==="publish")for(const old of data.skills)if(old.content.name===sk.content.name&&old.state==="published")old.state="disabled";
+          sk.state={submit:"pending",publish:"published",disable:"disabled",delete:"deleted"}[body.action];return r.fulfill({json:sk});
         }
         const sk=data.skills.find(x=>path.endsWith("/"+x.id));return sk?r.fulfill({json:sk}):r.fallback();
       };
@@ -1032,19 +1039,31 @@ async function runMatrix(browser, size, scheme) {
           if(!add.ok)throw Error("terminal membership fixture failed");addedTerminal=true;fixture=await add.json();
         }
         if(fixture.members.find(m=>m.name==="demo-shell")?.agent?.kind!=="shell")throw Error("terminal fixture was not a real project member");
-        await go(page,"官网改版",narrow);await page.locator(".sp-home .sp-head").getByRole("button",{name:"技能",exact:true}).click();
-        await page.getByTestId("project-skills").waitFor();await page.getByTestId("project-skill-review-changes").first().waitFor();
+        // Skills live on the project page's 技能 tab, not in the project's header.
+        await go(page,"官网改版",narrow);
+        if(await page.locator(".sp-head").getByRole("button",{name:"技能",exact:true}).count())throw Error("skills are still a button in the project header");
+        await clickVisible(page,page.locator(".sp-head").getByRole("button",{name:"项目资料"}));
+        await page.getByTestId("project-tabs").getByRole("tab",{name:"技能",exact:true}).click();
+        await page.getByTestId("project-skills").waitFor();
+        // One row per skill, whatever its versions: the one in use and the one in review.
+        const row=page.getByTestId("project-skill-review-changes");await row.waitFor();
+        if(await row.count()!==1)throw Error("a skill's versions were listed as separate skills");
+        await row.getByText("已发布 v1",{exact:true}).waitFor();await row.getByText("v2 待审",{exact:true}).waitFor();
         if(await page.getByTestId("project-skill-delivery-demo-shell").count())throw Error("terminal was shown as a conversation needing a skill upgrade");
         await settle(page,200);await shot(page,size,scheme,"project-skills-list");
-        await page.getByTestId("project-skill-review-changes").last().click();
-        const detail=page.getByRole("dialog");await detail.getByText("refs/checklist.md",{exact:true}).waitFor();
+        await row.click();
+        const detail=page.getByRole("dialog").filter({has:page.locator(".project-skill-detail")});
+        await detail.getByRole("tab",{name:"v1 · 已发布",exact:true,selected:true}).waitFor();
+        await detail.getByText("refs/checklist.md",{exact:true}).waitFor();
+        await detail.locator(".project-skill-doc").getByText("先读 refs/checklist.md，再检查每项结果。").waitFor(); // the body, without its front matter
+        if(await detail.locator(".project-skill-doc").getByText("name: review-changes").count())throw Error("front matter shown as the skill's text");
         const offline=detail.locator(".project-skill-computer").filter({hasText:"离线笔记本"});
         await offline.waitFor({timeout:5_000}); // No current project conversation is on this computer.
         const legacy=detail.locator(".project-skill-computer").filter({hasText:"旧版电脑"});
         const other=detail.locator(".project-skill-computer").filter({hasText:"同事的电脑"});
         if(await other.getByRole("button",{name:"撤销允许",exact:true}).isEnabled())throw Error("non-owner could revoke approval");
         for(const row of [offline,legacy])if(!(await row.getByRole("button",{name:"撤销允许",exact:true}).isEnabled()))throw Error("owner cannot revoke an unavailable computer");
-        await shot(page,size,scheme,"project-skills-offline-approvals");
+        await settle(page,200);await shot(page,size,scheme,"project-skills-detail");
         for(const row of [offline,legacy]){
           await row.getByRole("button",{name:"撤销允许",exact:true}).click();
           await page.getByRole("dialog").last().getByRole("button",{name:"撤销允许",exact:true}).click();
@@ -1052,26 +1071,48 @@ async function runMatrix(browser, size, scheme) {
           if(!(await row.getByRole("button",{name:"允许这个版本",exact:true}).isDisabled()))throw Error("unavailable computer could receive new approval");
         }
         if(revocations!==2||data.grants.some(g=>["m_skill_offline","m_vps"].includes(g.machine)))throw Error("revocation did not remove Hub grants");
-        await shot(page,size,scheme,"project-skills-offline-revoked");
         await detail.getByTestId("project-skill-computer-m_studio").getByRole("button",{name:"允许这个版本",exact:true}).click();
         await page.getByRole("dialog").filter({has:page.getByRole("heading",{name:"允许这个技能？",exact:true})}).waitFor();
         await settle(page,200);await shot(page,size,scheme,"project-skills-consent");
         await page.getByRole("dialog").last().getByRole("button",{name:"允许这个版本",exact:true}).click();
-        await page.getByText("已允许这个版本",{exact:true}).waitFor();
-        if(approvals!==1)throw Error("approval duplicated");await page.keyboard.press("Escape");
+        await detail.getByText("已允许这个版本",{exact:true}).waitFor();
+        if(approvals!==1)throw Error("approval duplicated");await page.keyboard.press("Escape");await detail.waitFor({state:"hidden"});
         await page.locator(".project-skill-table").getByText("已提供 · 1/1",{exact:true}).waitFor();
         await settle(page,200);await shot(page,size,scheme,"project-skills-delivered");
-        await page.getByTestId("project-skill-review-changes").first().click();
-        await page.getByRole("dialog").getByRole("button",{name:"发布这个版本",exact:true}).click();
+        // The version in review: picked in the dialog, published from there.
+        await row.click();await detail.getByRole("tab",{name:"v2 · 待审",exact:true}).click();
+        await detail.getByRole("tab",{name:"v2 · 待审",exact:true,selected:true}).waitFor();
+        await detail.getByRole("button",{name:"发布这个版本",exact:true}).click();
         await page.getByRole("dialog").last().getByRole("button",{name:"发布这个版本",exact:true}).click();
-        await page.getByRole("dialog").getByText("尚未允许",{exact:true}).waitFor();
-        await page.keyboard.press("Escape");
+        await detail.getByText("尚未允许",{exact:true}).waitFor();
+        if(!actions.includes("psk_pending:publish")||actions.includes("psk_pending:submit"))throw Error(`a pending version was not published as reviewed: ${actions}`);
+        await page.keyboard.press("Escape");await detail.waitFor({state:"hidden"});
+        await row.getByText("已发布 v2",{exact:true}).waitFor();
         if(await page.locator(".project-skill-table").getByText("已提供 · 1/1",{exact:true}).count())throw Error("new revision reused old approval");
-        await page.getByRole("button",{name:"添加技能",exact:true}).click();await page.getByRole("dialog").getByRole("textbox",{name:"名称（小写英文和连字符）",exact:true}).fill("new-skill");
-        await settle(page,200);await shot(page,size,scheme,"project-skills-draft");await page.keyboard.press("Escape");
+        // Adding one: a form, not a file format.
+        await page.getByTestId("project-skill-add").click();
+        const editor=page.getByRole("dialog").filter({has:page.locator(".project-skill-editor")});
+        await editor.getByRole("heading",{name:"新技能",exact:true}).waitFor();
+        await editor.getByTestId("project-skill-save").click();await editor.getByText("请填写名称。",{exact:true}).waitFor();
+        await editor.getByRole("textbox",{name:"名称",exact:true}).fill("New Skill");
+        if(await editor.getByRole("textbox",{name:"名称",exact:true}).inputValue()!=="new-skill")throw Error("the name was not made lowercase with hyphens");
+        await editor.getByRole("textbox",{name:"一句话说明",exact:true}).fill("发版前核对更新日志");
+        await editor.getByTestId("project-skill-body").locator("textarea").fill("1. 读 CHANGELOG.md\n2. 每条都要有对应的提交");
+        await settle(page,200);await shot(page,size,scheme,"project-skills-draft");
+        await editor.getByTestId("project-skill-save").click();await editor.waitFor({state:"hidden"});
+        await detail.getByRole("heading",{name:"new-skill",exact:true}).waitFor();
+        await detail.getByText("v1 · 草稿",{exact:true}).waitFor();await detail.getByText("每条都要有对应的提交").waitFor();
+        await page.keyboard.press("Escape");await detail.waitFor({state:"hidden"});
+        // Removing one: every version, after a confirmation.
+        await page.getByTestId("project-skill-new-skill").click();
+        await detail.getByRole("button",{name:"删除技能",exact:true}).click();
+        await page.getByRole("dialog").filter({has:page.getByRole("heading",{name:"删除技能 new-skill？",exact:true})}).getByRole("button",{name:"删除",exact:true}).click();
+        await detail.waitFor({state:"hidden"});await page.getByTestId("project-skill-new-skill").waitFor({state:"detached"});
+        if(!actions.includes("psk_new:delete"))throw Error("deleting a skill did not delete its versions");
         const englishURL=new URL(page.url());englishURL.searchParams.set("lang","en");await page.goto(englishURL.href);
-        await page.getByRole("button",{name:"Skills",exact:true}).first().click();
-        await page.getByTestId("project-skills").waitFor();await settle(page,200);await shot(page,size,scheme,"project-skills-list-en");
+        await clickVisible(page,page.locator(".sp-head").getByRole("button",{name:"Project notes",exact:true}));
+        await page.getByTestId("project-tabs").getByRole("tab",{name:"Skills",exact:true}).click();
+        await page.getByTestId("project-skills").waitFor();await page.getByTestId("project-skill-review-changes").waitFor();await settle(page,200);await shot(page,size,scheme,"project-skills-list-en");
         englishURL.searchParams.delete("lang");await page.goto(englishURL.href);
       } finally { await page.unroute("**"+base+"/skill**",route); await page.unroute("**/app/overview",overviewRoute); if(addedTerminal)await fetch(`http://${HOST}:${mockPort()}${base}/members/demo-shell`,{method:"DELETE"}); await page.goto(`${run().base}/?lang=zh`); }
     });
