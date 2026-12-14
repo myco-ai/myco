@@ -2338,9 +2338,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // progress of a task that ended without an answer here stands in for
   // all of it.
   // A task with its run shown under it (yours, or one another member gave
-  // the agent you are looking at): its progress is part of that run.
+  // the agent you are looking at, or its own wakeup): progress belongs to that run.
   const inRun = (task?: Message) => !!task && task.type === "task" && !task.e2e
-    && (isMe(task.from, row?.hub) || (alsoSet.has(task.from) && task.to === target.agent));
+    && (isMe(task.from, row?.hub) || (alsoSet.has(task.from) && task.to === target.agent) || ownWake(task));
   const byId = new Map((shown || []).map((m) => [m.id, m]));
   // A supplement is drawn inside the task it names, not as a turn of its
   // own (only one loading/status for the task remains).

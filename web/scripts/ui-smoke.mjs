@@ -7564,8 +7564,32 @@ async function runMatrix(browser, size, scheme) {
     });
 
     await step("定时唤醒 · 推迟原因", async () => {
-      const fixture = await page.request.post(`${r.base}/app/mock/wakes-weekdays`);
-      const id = (await fixture.json()).wake.id;
+      const resetFixture = async () => {
+        const out = await page.request.post(`${r.base}/app/mock/wakes-weekdays`);
+        if (!out.ok()) throw Error(`wake fixture failed: ${out.status()}`);
+        return (await out.json()).wake.id;
+      };
+      const exchange = async () => (await (await page.request.get(`${r.base}/app/hubs/hub_studio/exchanges?a=console&b=legacy-codex`)).json()).messages;
+      const reportsFor = async (taskId, types) => {
+        const deadline = Date.now() + 15_000;
+        while (Date.now() < deadline) {
+          const messages = (await exchange()).filter(m => m.reply_to === taskId);
+          if (types.every(type => messages.some(m => m.type === type))) return messages;
+          await page.waitForTimeout(100);
+        }
+        throw Error(`wake ${taskId} did not send ${types.join(' and ')}`);
+      };
+      // Seed a previous attempt, including its delayed progress/reply, before
+      // resetting the fixture. A browser reload alone does not reset the Hub.
+      const id = await resetFixture();
+      const previous = await page.request.post(`${r.base}/app/hubs/hub_studio/wakes/${id}/run`);
+      const previousId = (await previous.json()).run.message_id;
+      await reportsFor(previousId, ['progress', 'reply']);
+      const previousTask = (await exchange()).find(m => m.id === previousId);
+      if (!previousTask) throw Error('previous delivery was not seeded');
+      await resetFixture();
+      const oldThread = await page.request.get(`${r.base}/app/hubs/hub_studio/threads/${previousTask.thread_id}`);
+      if ((await oldThread.json()).messages.length || (await exchange()).some(m => m.id === previousId)) throw Error('wake retry retained the previous delivery thread');
       const defer = async (reason, count) => {
         const out = await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason, count } });
         if (!out.ok()) throw Error(`deferral fixture failed: ${out.status()}`);
@@ -7600,24 +7624,43 @@ async function runMatrix(browser, size, scheme) {
         for (const t of ['Scheduled by itself', 'myco wake pause']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown before it is opened: ${t}`);
         // Its last check is plain information: grey, and the card is not framed in red like a failure.
         await card.getByTestId('wake-task-check').filter({ hasText: '上次检查：exit 0' }).waitFor();
-        const frame = await task.locator('.conv-bubble').first().evaluate((el) => getComputedStyle(el).boxShadow);
+        const frame = await task.locator('.conv-bubble').evaluate((el) => getComputedStyle(el).boxShadow);
         const calm = await page.locator('.conv-detail .conv-msg.is-me.is-system .conv-bubble').evaluateAll((els) => els.filter((el) => !el.querySelector('.wfn-failed, .wfn.is-failed')).map((el) => getComputedStyle(el).boxShadow));
         if (calm.length && frame !== calm[0]) throw Error(`a wake card with a last check must not be framed like a failure: ${frame} vs ${calm[0]}`);
         // What the agent did with it and answered shows under it, as for
         // any task (not the card alone).
-        await page.locator('.conv-detail').getByText('在看「工作日回顾」要做的事。').waitFor({ timeout: 15_000 });
-        const answer = page.locator('.conv-detail .conv-msg.is-agent', { hasText: '「工作日回顾」做完了' });
+        // Resolve both messages through this delivery's reply_to, never text
+        // shared with an earlier wakeup (or a previous smoke attempt).
+        const current = await reportsFor(taskId, ['progress', 'reply']);
+        const progress = current.filter(m => m.type === 'progress');
+        const replies = current.filter(m => m.type === 'reply');
+        if (progress.length !== 1 || replies.length !== 1) throw Error(`expected this wake's progress and reply: ${JSON.stringify(current)}`);
+        const answerId = replies[0].id;
+        const answer = page.locator(`.conv-detail .conv-msg.is-agent[data-msg="${answerId}"]`);
         await answer.waitFor({ timeout: 15_000 });
-        // Its quote names the wakeup and its note, not the hub's footer.
-        const quote = compactText(await answer.locator('.conv-quote').innerText());
-        if (!quote.includes('定时唤醒 · 工作日回顾') || !quote.includes('检查昨天的构建') || /Scheduled by itself|myco wake pause/.test(quote)) throw Error(`a reply to a wake should quote its name and note: ${quote}`);
+        // A wake's progress belongs to its run, including after it finishes
+        // and the user opens the process. It must not also be a chat message.
+        const run = task.locator('xpath=following-sibling::*[1][contains(@class,"trace")]');
+        const fold = run.locator('.trace-fold');
+        await fold.waitFor();
+        if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+        await run.getByText(progress[0].body, {exact:true}).waitFor();
+        if (progress[0].body !== '在看「工作日回顾」要做的事。' || await page.locator(`[data-msg="${progress[0].id}"]`).count()) throw Error('the same wake progress was repeated outside its run');
+        await answer.getByText(replies[0].body, {exact:true}).waitFor();
+        // If another message intervened, its quote names the wake and note,
+        // not the hub's footer. An adjacent reply needs no redundant quote.
+        const quoted = answer.locator('.conv-quote');
+        if (await quoted.count()) {
+          const quote = compactText(await quoted.innerText());
+          if (!quote.includes('定时唤醒 · 工作日回顾') || !quote.includes('检查昨天的构建') || /Scheduled by itself|myco wake pause/.test(quote)) throw Error(`a reply to a wake should quote its name and note: ${quote}`);
+        }
         // Above it, after the card (the run is its own, not an older one's).
-        const order = await page.evaluate((id) => {
+        const order = await page.evaluate(({taskId, answerId}) => {
           const els = [...document.querySelectorAll('.conv-detail [data-msg]')];
-          const card = els.findIndex((e) => e.getAttribute('data-msg') === id);
-          const ans = els.findIndex((e) => (e.textContent || '').includes('「工作日回顾」做完了'));
+          const card = els.findIndex((e) => e.getAttribute('data-msg') === taskId);
+          const ans = els.findIndex((e) => e.getAttribute('data-msg') === answerId);
           return [card, ans];
-        }, taskId);
+        }, {taskId, answerId});
         if (order[0] < 0 || order[1] <= order[0]) throw Error(`the answer should come after its wake card: ${order}`);
         await settle(page, 200); await shot(page, size, scheme, 'wake-delivered-task');
         await card.getByTestId('wake-task-more').click();

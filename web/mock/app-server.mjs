@@ -2939,6 +2939,15 @@ const server = http.createServer(async (req, res) => {
   if (parts.join("/") === "app/mock/wakes-weekdays" && method === "POST") {
     const hub = state.hubs.find(h => h.id === "hub_studio");
     const wake = { id: "wak_weekdays_demo", agent: "legacy-codex", name: "工作日回顾", note: "检查昨天的构建并整理要跟进的事项。", cron: "0 9 * * 1-5", tz: "Asia/Shanghai", enabled: true, busy: "skip", next_run_at: nextWakeCron("0 9 * * 1-5", "Asia/Shanghai"), footer_check: "exit 0" };
+    // Retrying this scene starts a new delivery, not an old thread with the
+    // same progress/reply text. Preserve other scenes' project and chat state.
+    const removed = new Set();
+    for (const [id, messages] of Object.entries(hub.threads || {})) {
+      if (!messages.some(m => m.type === "task" && m.automation === wake.id)) continue;
+      for (const m of messages) removed.add(m.id);
+      delete hub.threads[id];
+    }
+    hub.recent = (hub.recent || []).filter(m => !removed.has(m.id));
     hub.wakes = [...(hub.wakes || []).filter(w => w.id !== wake.id), wake];
     return send(res, 200, { wake });
   }
