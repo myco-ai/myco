@@ -184,6 +184,9 @@ export function PageCard({ hubId, id, url, label }: { hubId: string; id: string;
     pageOf(hubId, id).then((p) => live && setPage(p), () => live && setGone(true));
     return () => { live = false; };
   }, [hubId, id]);
+  // (every hook above the return below: a page found gone after the first
+  // render must not change how many hooks run, or React throws #300)
+  const [handlerAsk, setHandlerAsk] = useState<HandlerAsk | null>(null);
   // Not there (deleted, not yours, an older hub): the link in the text stays.
   if (gone) return null;
   const name = page?.name || L("网页", "Page");
@@ -206,7 +209,6 @@ export function PageCard({ hubId, id, url, label }: { hubId: string; id: string;
   };
   // Which of your agents handles its work (an app's page has no publisher
   // agent; hubs from v0.24.19).
-  const [handlerAsk, setHandlerAsk] = useState<HandlerAsk | null>(null);
   const chooseHandler = () => {
     if (!page) return;
     setHandlerAsk({ page: page.name, agents: pageAgents(hubId), current: page.handler || "", answer: (agent) => {

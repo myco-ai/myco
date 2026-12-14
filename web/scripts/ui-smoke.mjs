@@ -324,6 +324,9 @@ function watchPage(page, size, scheme) {
     // On purpose: a page asks before it uses this computer (网页 · 用电脑前先问:
     // the App backend answers consent_required, a 403, and the App asks).
     if (msg.text().includes("403") && /\/app\/os\/call\b/.test(where)) return;
+    // On purpose: a chat links to a page deleted since (网页 · 应用内直达链接:
+    // its card finds it gone, 404, and draws nothing).
+    if (msg.text().includes("404") && /\/pages\/pg_deleted:/.test(where)) return;
     // This fixture deliberately returns the real backend's not-ready status.
     if (intentionalPublicNotReady.has(page) && msg.text().includes("503") && /\/app\/local\/hub:/.test(where)) return;
     // This fixture deliberately keeps the saved page origin occupied.
@@ -1368,6 +1371,14 @@ async function runMatrix(browser, size, scheme) {
       const fourth = chat.locator('.conv-msg',{hasText:'直达链接四'}).first().locator('.pg-card');
       await fourth.locator('.pg-card-about', {hasText:'发布'}).waitFor();
       if (await fourth.locator('.pg-card-source').count()) throw new Error(`标题和网页名一样时不该再写一遍：${compactText(await fourth.innerText())}`);
+      // A link to a page deleted since: the card finds it gone and draws
+      // nothing (no React #300 from a hook after that early return, which
+      // blanked the whole window); the link in the text stays.
+      const fifth = chat.locator('.conv-msg',{hasText:'直达链接五'}).first();
+      await fifth.getByRole('link',{name:'已经删掉的网页'}).waitFor();
+      await page.waitForTimeout(400);
+      if (await fifth.locator('.pg-card').count()) throw new Error("已删除网页的链接不该有卡片");
+      await chat.locator('.conv-msg',{hasText:'直达链接四'}).first().waitFor();
       await shot(page,size,scheme,"page-link-titles");
       // A route card must retain the link, rather than opening only the page ID.
       const navigation = fragment => page.waitForEvent("framenavigated",{predicate:f=>f.url().includes("#watch") && f.url().includes(fragment),timeout:15000});
