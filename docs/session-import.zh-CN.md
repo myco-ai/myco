@@ -50,3 +50,16 @@ CLI、不创建配置、不复制 transcript；退出码 10 表示预览成功�
 另行验证会话归属映射。目前只检测数据目录，不读取 profile 文档或凭据。已经能在本机
 CLI 找到的 Claude Code / Codex 会话，可以使用 **用上面已有的会话** 加入。
 `myco session import --from orca --list` 返回结构化 `unsupported_source` 错误及此指引。
+
+## 本机 Codex 桌面会话
+
+「新建会话 → 已有会话」也会列出 Codex 桌面版创建的本机会话。
+扫描范围包括配置的 `CODEX_HOME` 和 `~/.codex`。新版 Codex 把标题与活动时间
+存入 `state_*.sqlite`，并可能将历史压缩成 `.jsonl.zst`；myco 通过私有、只读的
+元数据快照列出这些会话，不解压正文。用户指定的 `name` 优先于生成的 `title`。
+旧版仍通过 rollout JSONL 和 `session_index.jsonl` 发现会话。
+
+每次打开都会刷新列表，搜索匹配显示标题、工作目录和 CLI 名称。扫描仍保留
+180 天、4,000 个候选、200 个会话和 100 个未加入的自动会话上限。
+元数据读取不会列出已归档或本机历史已丢失的记录。复制导入仍按会话 ID
+调用 Codex 原生 fork，不会改写或解压来源历史。
