@@ -370,8 +370,10 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 			v.Policy.Grants = []domain.CallGrant{}
 		}
 		v.Policy.DailyLimit = v.Policy.EffectiveDailyLimit()
+		v.Policy.UsedToday = rangToday(v, s.clock.Now())
 		return &v.Policy, nil
 	}
+	in.UsedToday = 0
 	if in.Grants == nil {
 		in.Grants = []domain.CallGrant{}
 	}
@@ -424,6 +426,7 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 		return nil, e
 	}
 	s.audit.Record(ctx, Actor{}, "call.policy", owner, fmt.Sprintf("enabled=%t version=%d daily_limit_before=%d daily_limit_after=%d", v.Policy.Enabled, v.Policy.Version, previousLimit, v.Policy.EffectiveDailyLimit()))
+	v.Policy.UsedToday = rangToday(v, s.clock.Now())
 	return &v.Policy, nil
 }
 func (s *CallService) Presence(ctx context.Context, owner, device string, available bool) (*api.CallList, error) {
@@ -633,4 +636,21 @@ func (s *CallService) Connected(ctx context.Context, owner, device, id string) (
 		}
 	}
 	return nil, domain.Errf(domain.CodeNotFound, "call not found")
+}
+
+// rangToday counts the calls that rang today in the policy's time zone, the
+// count the daily limit is checked against.
+func rangToday(v *domain.CallStore, now time.Time) int {
+	loc, err := time.LoadLocation(v.Policy.Zone)
+	if err != nil {
+		return 0
+	}
+	today := now.In(loc).Format("2006-01-02")
+	count := 0
+	for _, c := range v.Calls {
+		if !c.RangAt.IsZero() && c.RangAt.In(loc).Format("2006-01-02") == today {
+			count++
+		}
+	}
+	return count
 }

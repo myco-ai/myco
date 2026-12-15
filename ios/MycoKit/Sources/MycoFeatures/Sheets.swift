@@ -519,14 +519,39 @@ struct SettingsScreen: View {
                     set: { on in Task { await app.setIncomingEnabled(on) } }))
                     .tint(MycoColor.green)
                     .accessibilityIdentifier("settings.incomingCalls")
+                if app.incomingEnabled, let id = app.session?.id {
+                    if app.incomingReady[id] == true {
+                        Text(L("来电已就绪：锁屏时会全屏响铃。", "Calls are ready: they ring full screen on the lock screen."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("settings.incomingReady")
+                    } else {
+                        Text(L("正在为这台手机登记来电，保持 App 打开并联网即可完成；完成前来电可能只是一条普通通知。",
+                               "Registering this phone for calls; keep the App open and online to finish. Until then a call may arrive as an ordinary notification."))
+                            .font(.footnote).foregroundStyle(MycoColor.amber)
+                            .accessibilityIdentifier("settings.incomingRegistering")
+                    }
+                    if let limit = app.incomingPolicy?.dailyLimit {
+                        Stepper(value: Binding(
+                            get: { limit },
+                            set: { n in Task { await app.setIncomingDailyLimit(n) } }), in: 1...100) {
+                            Text(L("每天最多响铃 \(limit) 次", "Up to \(limit) calls a day"))
+                        }
+                        .accessibilityIdentifier("settings.callDailyLimit")
+                        if let used = app.incomingPolicy?.usedToday {
+                            Text(L("今天已响铃 \(used) / \(limit) 次", "Rung today: \(used) of \(limit)"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("settings.callsUsedToday")
+                        }
+                    }
+                }
                 if let problem = app.incomingProblem {
                     Text(problem).font(.footnote).foregroundStyle(MycoColor.amber)
                 }
             } header: {
                 Text(L("来电", "Incoming calls"))
             } footer: {
-                Text(L("默认关闭，只允许自己的 agent。开启一次后，系统来电页会显示名字和原因，点接听即可通话；铃声、震动和专注模式遵循 iOS 设置。每天最多 3 通，同一事项 30 分钟一次，拒接不自动重拨；免打扰默认 22:00–08:00，紧急例外在桌面单独授权。关闭只停止这台手机。通话答复会记入原任务的咨询记录，不构成执行指令或审批；高风险操作仍回原任务确认。",
-                       "Off by default, for your own agents only. Enable once, then answer directly on the system call screen showing the caller and reason. Ringing, vibration and Focus follow iOS settings. Up to 3 calls daily, once per event in 30 minutes, with no automatic redial. Quiet hours default to 22:00–08:00; authorize urgent exceptions separately on desktop. Turning off stops this phone only. Spoken replies are saved as consultation notes in the original task, not instructions or approvals; confirm high-risk actions there."))
+                Text(L("默认关闭，只允许自己的 agent。开启一次后，系统来电页会显示名字和原因，点接听即可通话；铃声、震动和专注模式遵循 iOS 设置。每天响铃次数有上限（默认 3 通，开启后可在上方调整），同一事项 30 分钟一次，拒接不自动重拨；免打扰默认 22:00–08:00，紧急例外在桌面单独授权。关闭只停止这台手机。通话答复会记入原任务的咨询记录，不构成执行指令或审批；高风险操作仍回原任务确认。",
+                       "Off by default, for your own agents only. Enable once, then answer directly on the system call screen showing the caller and reason. Ringing, vibration and Focus follow iOS settings. A daily limit on calls (3 by default; adjust it above once on), once per event in 30 minutes, with no automatic redial. Quiet hours default to 22:00–08:00; authorize urgent exceptions separately on desktop. Turning off stops this phone only. Spoken replies are saved as consultation notes in the original task, not instructions or approvals; confirm high-risk actions there."))
             }
             .task(id: app.session?.id) { await app.loadIncomingPolicy() }
             Section(L("外观", "Appearance")) {

@@ -43,8 +43,10 @@ public protocol SystemCallPresentation: AnyObject {
     func ended(_ uuid: UUID, failed: Bool)
 }
 
-/// The transport-independent ordering of a system incoming call. Audio starts
-/// only after both authenticated preparation and CallKit audio activation.
+/// The transport-independent ordering of a system incoming call. Answering is
+/// confirmed to CallKit at once, so the system screen connects and activates
+/// audio without waiting for the network; the microphone starts only after
+/// both authenticated preparation and CallKit audio activation.
 @MainActor
 public final class SystemCallLifecycle {
     public struct Hooks {
@@ -63,11 +65,11 @@ public final class SystemCallLifecycle {
         let offer: SystemCallOffer
         var reported = false
         var verified = false
+        var answered = false
         var preparing = false
         var prepared = false
         var activated = false
         var started = false
-        var answer: ((Bool) -> Void)?
         var checking: Task<Void, Never>?
         var preparingTask: Task<Void, Never>?
         var expiry: Task<Void, Never>?
@@ -100,7 +102,7 @@ public final class SystemCallLifecycle {
         entry = next
         next.expiry = Task { [weak self, weak next] in
             try? await Task.sleep(for: .seconds(50))
-            guard !Task.isCancelled, let self, let next, self.entry === next, !next.prepared else { return }
+            guard !Task.isCancelled, let self, let next, self.entry === next, !next.answered else { return }
             self.end(offer.uuid, failed: false)
         }
         presentation.report(offer) { [weak self, weak next] accepted in
@@ -127,19 +129,28 @@ public final class SystemCallLifecycle {
         }
     }
 
+    /// Confirms the answer at once (CallKit times out an answer it waits on),
+    /// then prepares: the Hub's acceptance, the voice and its keys. If that
+    /// fails, or the call has not started within `connecting`, it ends.
     public func answer(_ uuid: UUID, completion: @escaping @MainActor (Bool) -> Void) {
         guard let next = entry, next.offer.uuid == uuid else { completion(false); return }
-        if next.prepared { completion(true); return }
-        if let pending = next.answer {
-            next.answer = { success in pending(success); completion(success) }
-            return
+        completion(true)
+        guard !next.answered else { return }
+        next.answered = true
+        next.expiry?.cancel()
+        next.expiry = Task { [weak self, weak next] in
+            try? await Task.sleep(for: Self.connecting)
+            guard !Task.isCancelled, let self, let next, self.entry === next, !next.started else { return }
+            self.end(next.offer.uuid, failed: true)
         }
-        next.answer = completion
         prepareIfAnswered(next)
     }
 
+    /// How long an answered call may take to connect.
+    public static let connecting: Duration = .seconds(30)
+
     private func prepareIfAnswered(_ next: Entry) {
-        guard next.reported, next.verified, next.answer != nil, !next.preparing, !next.prepared, let hooks else { return }
+        guard next.reported, next.verified, next.answered, !next.preparing, !next.prepared, let hooks else { return }
         next.preparing = true
         next.preparingTask = Task { [weak self, weak next] in
             guard let self, let next else { return }
@@ -147,17 +158,7 @@ public final class SystemCallLifecycle {
             guard !Task.isCancelled, self.entry === next else { return }
             guard prepared else { self.end(next.offer.uuid, failed: true); return }
             next.prepared = true
-            next.expiry?.cancel()
-            next.expiry = Task { [weak self, weak next] in
-                try? await Task.sleep(for: .seconds(12))
-                guard !Task.isCancelled, let self, let next, self.entry === next, !next.started else { return }
-                self.end(next.offer.uuid, failed: true)
-            }
-            let answer = next.answer
-            next.answer = nil
-            // Fulfill only after Hub acceptance and voice/key preparation. The
-            // system activates audio afterwards; no microphone starts here.
-            answer?(true)
+            // No microphone starts here: it waits for CallKit's audio too.
             self.activateIfReady(next)
         }
     }
@@ -183,8 +184,6 @@ public final class SystemCallLifecycle {
         guard let next = entry, next.offer.uuid == uuid else { return }
         entry = nil
         next.checking?.cancel(); next.preparingTask?.cancel(); next.expiry?.cancel()
-        let answer = next.answer; next.answer = nil
-        answer?(false)
         hooks?.stop(next.offer)
         if report { presentation.ended(uuid, failed: failed) }
     }

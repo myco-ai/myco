@@ -8,7 +8,7 @@ export interface AgentCall {
   connected_at?: string; created_at: string; expires_at: string; updated_at: string;
 }
 export interface CallGrant { channel: "app_call"; agent_id: string; agent: string; event: AgentCall["event"]; urgent: boolean; bypass_quiet: boolean }
-export interface CallPolicy { version: number; enabled: boolean; daily_limit?: number; zone: string; quiet_from: number; quiet_to: number; grants: CallGrant[] }
+export interface CallPolicy { version: number; enabled: boolean; daily_limit?: number; used_today?: number; zone: string; quiet_from: number; quiet_to: number; grants: CallGrant[] }
 
 /** An authenticated, connected device can read only this call's originating task. */
 export interface CallConversation {

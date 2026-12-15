@@ -46,13 +46,16 @@ type CallGrant struct {
 	BypassQuiet bool   `json:"bypass_quiet"`
 }
 type CallPolicy struct {
-	Version    int64       `json:"version"`
-	Enabled    bool        `json:"enabled"`
-	DailyLimit int         `json:"daily_limit,omitempty"`
-	Zone       string      `json:"zone"`
-	QuietFrom  int         `json:"quiet_from"`
-	QuietTo    int         `json:"quiet_to"`
-	Grants     []CallGrant `json:"grants"`
+	Version    int64 `json:"version"`
+	Enabled    bool  `json:"enabled"`
+	DailyLimit int   `json:"daily_limit,omitempty"`
+	// UsedToday is how many calls have rung today in Zone: filled in when the
+	// policy is read, never taken from a client.
+	UsedToday int         `json:"used_today,omitempty"`
+	Zone      string      `json:"zone"`
+	QuietFrom int         `json:"quiet_from"`
+	QuietTo   int         `json:"quiet_to"`
+	Grants    []CallGrant `json:"grants"`
 }
 
 // EffectiveDailyLimit preserves the three-call default for older stored policies.

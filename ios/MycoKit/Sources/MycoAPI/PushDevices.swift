@@ -47,4 +47,10 @@ public struct PushDeviceResult: Codable, Sendable, Hashable {
     public var voip: Bool?
     public var supported: Bool
     public var configured: Bool
+    /// How a call reaches this phone now: "voip", "call_alert" or nil (none,
+    /// or a Hub too old to say).
+    public var callDelivery: String?
+    /// Apple refused the phone's VoIP token: register again before calls
+    /// count as ready.
+    public var callReregister: Bool?
 }
