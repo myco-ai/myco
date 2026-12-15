@@ -366,7 +366,7 @@ func (e *env) retireMachineFork(ctx context.Context, c *client.Client, hub strin
 			if target.ID != f.AgentID || target.MachineID != f.MachineID || target.Binding.Workdir != m.Workdir {
 				return res, errors.New("copy identity or directory changed")
 			}
-			if target.Runtime.RunnerInstance != "" && target.Runtime.RunnerInstance != runnerInstance {
+			if target.Runtime != nil && target.Runtime.RunnerInstance != "" && target.Runtime.RunnerInstance != runnerInstance {
 				return res, errors.New("copy is served by another runner instance")
 			}
 		}

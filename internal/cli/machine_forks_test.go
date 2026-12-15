@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -18,6 +19,91 @@ import (
 	"github.com/myco-ai/myco/internal/harness/machinenode"
 	"github.com/myco-ai/myco/internal/testutil"
 )
+
+func TestRetireMachineForkRuntimeBeforeFirstReport(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		runtime *api.Runtime
+		denied  bool
+	}{
+		{name: "no_runtime_report"},
+		{name: "no_runner_instance", runtime: &api.Runtime{}},
+		{name: "this_runner", runtime: &api.Runtime{RunnerInstance: runnerInstance}},
+		{name: "another_runner", runtime: &api.Runtime{RunnerInstance: "another-runner"}, denied: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			e, _ := startupEnv(t, ctx)
+			workdir := t.TempDir()
+			f := &api.AgentFork{ID: "fork_retire", Name: "copy", SourceID: "source-id", AgentID: "copy-id", MachineID: "machine-id", Workdir: workdir, State: "retiring"}
+			var completed atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/agents/copy":
+					json.NewEncoder(w).Encode(api.Agent{ID: f.AgentID, Name: f.Name, MachineID: f.MachineID, Binding: api.Binding{Workdir: workdir}, Runtime: tc.runtime})
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/me/agent-forks/"+f.ID:
+					var in api.AgentForkCompletion
+					if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !in.Retired {
+						t.Errorf("expected retirement completion: %+v, %v", in, err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					completed.Add(1)
+					json.NewEncoder(w).Encode(f)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			path, err := e.forkManifestPath(f.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := saveForkManifest(path, &forkManifest{ID: f.ID, Name: f.Name, SourceID: f.SourceID, AgentID: f.AgentID, Workdir: workdir}); err != nil {
+				t.Fatal(err)
+			}
+			profile := profilePathFor(e.defaultPath, srv.URL, f.Name)
+			if err := config.Save(profile, &config.Config{Hub: srv.URL, Agent: f.Name, ForkID: f.ID, Token: "fixture", Runner: config.Runner{Workdir: workdir}}); err != nil {
+				t.Fatal(err)
+			}
+			workerCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			done := make(chan struct{})
+			close(done)
+			workers := newForkWorkers()
+			workers.add(profile, "fixture", cancel, done)
+			c, err := client.New(srv.URL, "node-fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = e.retireMachineFork(ctx, c, srv.URL, runnerShared{forkWorkers: workers}, f, path)
+			if tc.denied {
+				if err == nil || !strings.Contains(err.Error(), "another runner instance") {
+					t.Fatalf("expected runner ownership refusal, got %v", err)
+				}
+				if _, err := os.Stat(profile); err != nil || workerCtx.Err() != nil || completed.Load() != 0 {
+					t.Fatal("refused retirement changed the worker, profile or Hub")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if completed.Load() != 1 || workerCtx.Err() != context.Canceled {
+				t.Fatal("retirement did not stop its local worker and complete exactly once")
+			}
+			if _, err := os.Stat(profile); !os.IsNotExist(err) {
+				t.Fatalf("retired profile remains: %v", err)
+			}
+			manifest, err := loadForkManifest(path)
+			if err != nil || !manifest.Cleaned {
+				t.Fatalf("retirement provenance was not marked clean: %+v, %v", manifest, err)
+			}
+		})
+	}
+}
 
 func forkFixtureRepo(t *testing.T) (string, string) {
 	t.Helper()
