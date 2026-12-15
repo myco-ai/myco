@@ -17,6 +17,12 @@ type PushDeviceStatus struct {
 	VoIP       bool `json:"voip,omitempty"`
 	Supported  bool `json:"supported"`
 	Configured bool `json:"configured"`
+	// CallDelivery is how a call reaches this device now: "voip" (CallKit),
+	// "call_alert" (a time-sensitive alert) or empty (no call push).
+	CallDelivery string `json:"call_delivery,omitempty"`
+	// CallReregister is set when Apple refused the device's VoIP token: the
+	// app should register again and not show calls as ready until it has.
+	CallReregister bool `json:"call_reregister,omitempty"`
 }
 
 // PushNoticeMetadata contains routing, mute scopes and a bounded task title,

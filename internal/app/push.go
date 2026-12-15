@@ -36,6 +36,16 @@ func (s *PushService) Name() string     { return "apns" }
 func (s *PushService) Configured() bool { return s.sender != nil }
 func (s *PushService) Status(ctx context.Context, owner, id string) (*api.PushDeviceStatus, error) {
 	out := &api.PushDeviceStatus{Supported: true, Configured: s.Configured(), VoIP: true}
+	if ds, err := s.repo.Devices(ctx, owner); err == nil {
+		for _, d := range ds {
+			if d.ID == id {
+				out.CallDelivery = pushCallKind(d)
+				// Apple refused its VoIP token: calls ring as alerts, or not at
+				// all, until the app is opened and registers again.
+				out.CallReregister = d.CallMode == "voip" && d.VoIPToken == ""
+			}
+		}
+	}
 	return out, nil
 }
 func (s *PushService) Register(ctx context.Context, owner, id string, in api.PushDeviceRegistration) (*api.PushDeviceStatus, error) {
@@ -131,7 +141,9 @@ func pushCallKind(d domain.PushDevice) string {
 	if d.CallMode == "voip" && d.VoIPToken != "" {
 		return "voip"
 	}
-	if d.CallMode == "time_sensitive" && d.AlertToken != "" {
+	// A VoIP phone whose token Apple refused still rings, as a time-sensitive
+	// alert, rather than going silent until it registers again.
+	if (d.CallMode == "time_sensitive" || d.CallMode == "voip") && d.AlertToken != "" {
 		return "call_alert"
 	}
 	return ""
@@ -204,10 +216,24 @@ func (s *PushService) Observe(ctx context.Context, e domain.Event) {
 	if err != nil {
 		return
 	}
-	for _, d := range ds {
-		if pushCallKind(d) == "" || !pushCallAllows(d, "agent:"+c.Agent, s.clock.Now()) {
+	// One phone rings: a VoIP one (the full-screen call) before one that can
+	// only show an alert; among each, the most recently registered.
+	chosen := -1
+	for i, d := range ds {
+		kind := pushCallKind(d)
+		if kind == "" || !pushCallAllows(d, "agent:"+c.Agent, s.clock.Now()) {
 			continue
 		}
+		if kind == "voip" {
+			chosen = i
+			break
+		}
+		if chosen < 0 {
+			chosen = i
+		}
+	}
+	if chosen >= 0 {
+		d := ds[chosen]
 		// A deterministic RFC 4122 UUID lets CallKit deduplicate the same call.
 		h := sha256.Sum256([]byte(c.ID))
 		h[6] = h[6]&0x0f | 0x50
@@ -216,22 +242,32 @@ func (s *PushService) Observe(ctx context.Context, e domain.Event) {
 		name := s.agentName(ctx, c.Agent)
 		meta := api.PushCallMetadata{Kind: "call", CallID: c.ID, CallUUID: uuid, Agent: c.Agent, AgentName: name, AgentDisplayName: name, Reason: pushText(c.Reason, 160), TitleZH: name + " 来电", TitleEN: name + " is calling", BodyZH: "接听，与 agent 通话。", BodyEN: "Answer to talk with your agent.", WorkspaceID: d.WorkspaceID, Workspace: d.WorkspaceID, Target: "agent:" + c.Agent, Page: "agent:" + c.Agent}
 		kind := pushCallKind(d)
-		aps := map[string]any{"content-available": 1}
-		if kind == "call_alert" {
-			meta.Reason = "" // Old alert-only clients keep their content-free call fallback.
-			title, body := meta.TitleEN, meta.BodyEN
-			if pushChinese(d.Locale) {
-				title, body = meta.TitleZH, meta.BodyZH
-			}
-			aps = map[string]any{"alert": map[string]string{"title": title, "body": body}, "sound": "default", "interruption-level": "time-sensitive", "category": "MYCO_CALL"}
-		}
-		payload, _ := json.Marshal(struct {
-			APS map[string]any `json:"aps"`
-			api.PushCallMetadata
-		}{aps, meta})
-		s.enqueue(ctx, d, kind, c.ID, c.Agent, payload, c.ExpiresAt)
-		break // One registered phone is selected; call CAS arbitrates desktops.
+		s.enqueue(ctx, d, kind, c.ID, c.Agent, callPayload(d, meta, kind), c.ExpiresAt)
 	}
+}
+
+// callPayload is a call's push: silent for PushKit (CallKit shows it), or a
+// time-sensitive alert with the caller's name.
+func callPayload(d domain.PushDevice, meta api.PushCallMetadata, kind string) []byte {
+	aps := map[string]any{"content-available": 1}
+	if kind == "call_alert" {
+		title, body := meta.TitleEN, meta.BodyEN
+		if pushChinese(d.Locale) {
+			title, body = meta.TitleZH, meta.BodyZH
+		}
+		if d.CallMode == "voip" && meta.Reason != "" {
+			// Its CallKit screen would have shown the reason too.
+			body = meta.Reason
+		} else {
+			meta.Reason = "" // Old alert-only clients keep their content-free call fallback.
+		}
+		aps = map[string]any{"alert": map[string]string{"title": title, "body": body}, "sound": "default", "interruption-level": "time-sensitive", "category": "MYCO_CALL"}
+	}
+	payload, _ := json.Marshal(struct {
+		APS map[string]any `json:"aps"`
+		api.PushCallMetadata
+	}{aps, meta})
+	return payload
 }
 func (s *PushService) enqueue(ctx context.Context, d domain.PushDevice, kind, ref, agent string, payload []byte, expiry time.Time) {
 	h := sha256.Sum256([]byte(d.ID + "\x00" + kind + "\x00" + ref))
@@ -335,6 +371,11 @@ func (s *PushService) DeliverOne(ctx context.Context) bool {
 	}
 	if out.InvalidToken {
 		_ = s.repo.Invalidate(ctx, *device, j.Kind)
+		if j.Kind == "voip" && s.ringAsAlert(ctx, *device, *j) {
+			finish(result, now)
+			s.audit.Record(ctx, Actor{}, "push.call_fallback", j.Ref, "voip token refused; ringing with a time-sensitive alert until the app registers again")
+			return true
+		}
 	}
 	if (j.Kind == "voip" || j.Kind == "call_alert") && out.Status != 0 && out.Status != 200 {
 		_, _ = s.calls.Action(ctx, j.Owner, j.DeviceID, j.Ref, api.CallAction{Action: "fail"})
@@ -352,5 +393,20 @@ func (s *PushService) DeliverOne(ctx context.Context) bool {
 	finish(result, now)
 	// Audit contains outcome and internal references only, never provider text.
 	s.audit.Record(ctx, Actor{}, "push.delivery", j.Ref, fmt.Sprintf("%s status=%d result=%s", j.Kind, out.Status, result))
+	return true
+}
+
+// ringAsAlert rings the same call again as a time-sensitive alert when Apple
+// refused the phone's VoIP token, so the call is not lost silently.
+func (s *PushService) ringAsAlert(ctx context.Context, d domain.PushDevice, j domain.PushJob) bool {
+	d.VoIPToken = ""
+	if pushCallKind(d) != "call_alert" || !s.clock.Now().Before(j.ExpiresAt) {
+		return false
+	}
+	var meta api.PushCallMetadata
+	if json.Unmarshal(j.Payload, &meta) != nil || meta.CallID == "" {
+		return false
+	}
+	s.enqueue(ctx, d, "call_alert", j.Ref, j.Agent, callPayload(d, meta, "call_alert"), j.ExpiresAt)
 	return true
 }

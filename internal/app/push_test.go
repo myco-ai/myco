@@ -37,6 +37,7 @@ type pushRig struct {
 	agent    *domain.Agent
 	ctx      context.Context
 	agents   *sqlite.AgentRepo
+	tokens   *sqlite.ConsoleTokenRepo
 }
 
 func newPush(t *testing.T) *pushRig {
@@ -71,7 +72,7 @@ func newPush(t *testing.T) *pushRig {
 	if _, e = s.Register(ctx, "owner", "phone", api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", CallMode: "time_sensitive", NotificationPrefs: domain.PushPreferences{Enabled: true, Zone: "UTC"}, Environment: "sandbox", AlertToken: "aabb", VoIPToken: "ccdd"}); e != nil {
 		t.Fatal(e)
 	}
-	return &pushRig{s, calls, sender, clock, repo, callRepo, messages, agent, ctx, agents}
+	return &pushRig{s, calls, sender, clock, repo, callRepo, messages, agent, ctx, agents, sqlite.NewConsoleTokenRepo(db)}
 }
 func TestPushNoticePreferencesAndRevocation(t *testing.T) {
 	r := newPush(t)
@@ -600,5 +601,116 @@ func TestVoIPPayloadBoundsAndAuditExcludesContent(t *testing.T) {
 	}
 	if !actions["call.policy"] || !actions["call.state"] {
 		t.Fatal("call policy or state audit missing")
+	}
+}
+
+// pushCallRig is a push rig with call policy on and a task the agent may call about.
+func pushCallRig(t *testing.T) *pushRig {
+	t.Helper()
+	r := newPush(t)
+	if err := r.messages.Create(r.ctx, &domain.Message{ID: "call-task", ThreadID: "call-task", Type: domain.TypeTask, From: "@console:owner", To: "worker", Status: domain.StatusAcked, CreatedAt: r.clock.Now(), UpdatedAt: r.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	p := domain.DefaultCallPolicy()
+	p.Enabled, p.Zone, p.QuietFrom, p.QuietTo = true, "UTC", 0, 0
+	if _, err := r.calls.Policy(r.ctx, "owner", &p); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func callPush(t *testing.T, m domain.PushMessage) (map[string]any, api.PushCallMetadata) {
+	t.Helper()
+	var payload struct {
+		APS map[string]any `json:"aps"`
+		api.PushCallMetadata
+	}
+	if err := json.Unmarshal(m.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	return payload.APS, payload.PushCallMetadata
+}
+
+func TestACallRingsTheVoIPPhoneBeforeANewerAlertOnlyDevice(t *testing.T) {
+	r := pushCallRig(t)
+	if _, err := r.s.Register(r.ctx, "owner", "phone", api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", VoIPToken: "ccdd", CallMode: "voip", Locale: "zh-CN", NotificationPrefs: domain.PushPreferences{Zone: "UTC"}}); err != nil {
+		t.Fatal(err)
+	}
+	// An older iPad that can only show alerts, registered after the phone.
+	if err := r.tokens.Create(r.ctx, &domain.ConsoleToken{ID: "tablet", Name: "tablet", MemberID: "owner", TokenHash: "fixture-tablet", CreatedAt: r.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	r.clock.now = r.clock.now.Add(time.Minute)
+	if _, err := r.s.Register(r.ctx, "owner", "tablet", api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", AlertToken: "eeff", CallMode: "time_sensitive", NotificationPrefs: domain.PushPreferences{Enabled: true, Zone: "UTC"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.calls.Request(r.ctx, r.agent, api.CallRequest{TaskID: "call-task", Reason: "部署好了"}, false); err != nil {
+		t.Fatal(err)
+	}
+	r.s.DeliverOne(r.ctx)
+	if len(r.sender.messages) != 1 || r.sender.messages[0].Kind != "voip" || r.sender.messages[0].Device.ID != "phone" {
+		t.Fatalf("the call did not ring the VoIP phone: %+v", r.sender.messages)
+	}
+	if r.s.DeliverOne(r.ctx) {
+		t.Fatal("a second device was rung")
+	}
+}
+
+func TestARefusedVoIPTokenRingsAsAnAlertInsteadOfGoingSilent(t *testing.T) {
+	r := pushCallRig(t)
+	if _, err := r.s.Register(r.ctx, "owner", "phone", api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", AlertToken: "aabb", VoIPToken: "ccdd", CallMode: "voip", Locale: "zh-CN", NotificationPrefs: domain.PushPreferences{Zone: "UTC"}}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := r.s.Status(r.ctx, "owner", "phone"); err != nil || st.CallDelivery != "voip" || st.CallReregister {
+		t.Fatalf("status before: %+v %v", st, err)
+	}
+	call, err := r.calls.Request(r.ctx, r.agent, api.CallRequest{TaskID: "call-task", Reason: "部署好了"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.sender.result = domain.PushResult{Status: 410, Reason: "Unregistered", InvalidToken: true}
+	r.s.DeliverOne(r.ctx)
+	r.sender.result = domain.PushResult{Status: 200}
+	if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 2 {
+		t.Fatalf("the call was not rung again: %d pushes", len(r.sender.messages))
+	}
+	m := r.sender.messages[1]
+	aps, meta := callPush(t, m)
+	alert, _ := aps["alert"].(map[string]any)
+	if m.Kind != "call_alert" || alert["title"] != "worker 来电" || alert["body"] != "部署好了" || aps["interruption-level"] != "time-sensitive" || meta.CallID != call.ID {
+		t.Fatalf("fallback alert: kind %s aps %v", m.Kind, aps)
+	}
+	list, err := r.calls.List(r.ctx, "owner")
+	if err != nil || list.Calls[0].State != "ringing" {
+		t.Fatal("the call did not stay ringing", err)
+	}
+	if st, err := r.s.Status(r.ctx, "owner", "phone"); err != nil || st.CallDelivery != "call_alert" || !st.CallReregister {
+		t.Fatalf("status after: %+v %v", st, err)
+	}
+	// Later calls still find the phone, as an alert.
+	if ds, err := r.s.CallDevices(r.ctx, "owner"); err != nil || len(ds) != 1 {
+		t.Fatal("the phone no longer takes calls", err)
+	}
+}
+
+func TestARefusedVoIPTokenWithoutAlertsFailsTheCall(t *testing.T) {
+	r := pushCallRig(t)
+	if _, err := r.s.Register(r.ctx, "owner", "phone", api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", VoIPToken: "ccdd", CallMode: "voip", NotificationPrefs: domain.PushPreferences{Zone: "UTC"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.calls.Request(r.ctx, r.agent, api.CallRequest{TaskID: "call-task", Reason: "部署好了"}, false); err != nil {
+		t.Fatal(err)
+	}
+	r.sender.result = domain.PushResult{Status: 410, Reason: "Unregistered", InvalidToken: true}
+	r.s.DeliverOne(r.ctx)
+	if r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 1 {
+		t.Fatal("a push was sent with no token left")
+	}
+	list, err := r.calls.List(r.ctx, "owner")
+	if err != nil || list.Calls[0].State == "ringing" {
+		t.Fatal("the unreachable call kept ringing", err)
+	}
+	if st, err := r.s.Status(r.ctx, "owner", "phone"); err != nil || st.CallDelivery != "" || !st.CallReregister {
+		t.Fatalf("status: %+v %v", st, err)
 	}
 }

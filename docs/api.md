@@ -275,7 +275,7 @@ Master Hub tokens, agents and delegated superagents cannot register a phone.
 
 | Route | Result |
 | --- | --- |
-| `GET /v1/console/push-device` | `{supported: true, configured: boolean, voip: true}`. The optional `voip` flag advertises CallKit-ready registration support. No tokens or account identifiers are returned. |
+| `GET /v1/console/push-device` | `{supported: true, configured: boolean, voip: true, call_delivery?, call_reregister?}`. The optional `voip` flag advertises CallKit-ready registration support. `call_delivery` says how a call reaches this device now: `voip`, `call_alert` (a time-sensitive alert) or absent (no call push). `call_reregister` is true when Apple refused the device's VoIP token: calls ring as alerts (when an alert token is registered) until the app registers again, so a client should not show calls as ready. No tokens or account identifiers are returned. |
 | `PUT /v1/console/push-device` | Fully replace this credential's registration; returns the same capability status. |
 | `DELETE /v1/console/push-device` | Revoke both channels and suppress queued deliveries; returns the same status. |
 
@@ -285,7 +285,11 @@ notification_prefs}`. `workspace_id` is the device's local workspace record ID
 `environment` is `sandbox` or `production`. Empty tokens disable their channels.
 `call_mode` is `off` (default), `time_sensitive` (legacy alert calls), or `voip`
 (PushKit/CallKit-ready clients, requires `voip_token`). Merely storing a VoIP token
-does not opt in. `locale` is a bounded language tag; `zh` variants use Chinese,
+does not opt in. A call rings one device: a `voip` one first, then a
+`time_sensitive` one, the most recently registered of each. When Apple refuses a
+`voip` device's VoIP token, the Hub rings that call again as a time-sensitive
+alert (title with the caller's name, body with the reason) if the device has an
+alert token, and keeps doing so until the device registers again. `locale` is a bounded language tag; `zh` variants use Chinese,
 other/absent values use English. Old Hubs omit `voip`; clients keep their legacy
 registration shape and alert-call fallback on those Hubs. No owner, device ID, topic, endpoint or
 provider credentials are accepted.
