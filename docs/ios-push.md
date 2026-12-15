@@ -99,7 +99,8 @@ PushKit/CallKit-ready clients explicitly register `call_mode: "voip"` with a
 capability; older Hubs/clients retain their alert-call fallback. The provider
 uses the same private token-authentication key, fixed bundle topic plus `.voip`,
 `apns-push-type: voip`, priority 10, and expiration zero. These pushes contain
-`aps: {"content-available": 1}`, the existing call/routing fields, `agent_name`,
+`aps: {"content-available": 1}`, the existing call/routing fields,
+`agent_display_name` (with `agent_name` kept as an alias),
 `reason` (at most 160 characters plus an ellipsis), and `title_zh`, `title_en`,
 `body_zh`, `body_en`. The reason is an explicit brief call reason, never copied
 from task content. Legacy alert-call payloads omit this reason.

@@ -31,6 +31,7 @@ export interface PushHealth {
 // APNs routing metadata. Project membership is an additional mute scope;
 // page/target always keep the notice's canonical conversation.
 export interface PushNoticeMetadata {
+  agent_display_name?: string
   agent_name?: string
   notice_type?: string
   summary?: string
@@ -50,6 +51,7 @@ export interface PushCallMetadata {
   call_id: string
   call_uuid: string
   agent: string
+  agent_display_name: string
   agent_name: string
   reason?: string
   title_zh: string

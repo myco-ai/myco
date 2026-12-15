@@ -170,6 +170,7 @@ func (s *PushService) Deliver(ctx context.Context, n *domain.Notice) {
 	// Send only bounded caller and task-title metadata, never full task bodies.
 	now := s.clock.Now()
 	metadata := api.PushNoticeMetadata{Kind: "notice", Page: n.Target, Target: n.Target, NoticeID: n.ID, MessageID: n.MessageID, Actor: n.Actor, Project: n.Project, AgentName: s.agentName(ctx, n.Actor), NoticeType: string(n.Kind), Summary: s.noticeSummary(ctx, n)}
+	metadata.AgentDisplayName = metadata.AgentName
 	for _, d := range ds {
 		if d.AlertToken == "" || !pushDeviceAllowsNotice(d, metadata, now) || n.Kind == domain.NoticeProgress && !d.Preferences.ProgressToo {
 			continue
@@ -213,7 +214,7 @@ func (s *PushService) Observe(ctx context.Context, e domain.Event) {
 		h[8] = h[8]&0x3f | 0x80
 		uuid := fmt.Sprintf("%x-%x-%x-%x-%x", h[:4], h[4:6], h[6:8], h[8:10], h[10:16])
 		name := s.agentName(ctx, c.Agent)
-		meta := api.PushCallMetadata{Kind: "call", CallID: c.ID, CallUUID: uuid, Agent: c.Agent, AgentName: name, Reason: pushText(c.Reason, 160), TitleZH: name + " 来电", TitleEN: name + " is calling", BodyZH: "接听，与 agent 通话。", BodyEN: "Answer to talk with your agent.", WorkspaceID: d.WorkspaceID, Workspace: d.WorkspaceID, Target: "agent:" + c.Agent, Page: "agent:" + c.Agent}
+		meta := api.PushCallMetadata{Kind: "call", CallID: c.ID, CallUUID: uuid, Agent: c.Agent, AgentName: name, AgentDisplayName: name, Reason: pushText(c.Reason, 160), TitleZH: name + " 来电", TitleEN: name + " is calling", BodyZH: "接听，与 agent 通话。", BodyEN: "Answer to talk with your agent.", WorkspaceID: d.WorkspaceID, Workspace: d.WorkspaceID, Target: "agent:" + c.Agent, Page: "agent:" + c.Agent}
 		kind := pushCallKind(d)
 		aps := map[string]any{"content-available": 1}
 		if kind == "call_alert" {

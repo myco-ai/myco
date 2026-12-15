@@ -308,11 +308,13 @@ unsupported route: clients retain local notifications and offer an upgrade.
 `configured: false` means no APNs provider is configured on this Hub.
 See [iOS push delivery](ios-push.md) for payloads, installation and delivery limits.
 
-Notice payloads additionally include `agent_name`, original `notice_type`
+Notice payloads additionally include `agent_display_name` (`agent_name` is a
+compatibility alias), original `notice_type`
 (`answered`, `asking`, `failed`, `progress`, etc.) and a `summary` capped at
 100 Unicode characters plus an ellipsis. The summary is a task/step title or
 first line, never a complete answer/question; sealed content is not extracted.
-`aps.alert.title/body` are generated in the registered language.
+`aps.alert.title` is the agent display name; `aps.alert.body` combines a
+localized type (for example, “Replied:” / “回复了：”) and the bounded task title.
 
 Notice payload `page` and `target` retain the source Notice's canonical target.
 Having `project` metadata never rewrites an agent conversation to a project

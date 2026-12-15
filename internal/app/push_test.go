@@ -452,7 +452,7 @@ func TestVoIPCallOptInPolicyAndDelivery(t *testing.T) {
 			if err := json.Unmarshal(m.Payload, &payload); err != nil {
 				t.Fatal(err)
 			}
-			if m.Kind != "voip" || payload.CallID != call.ID || payload.CallUUID == "" || payload.AgentName != "worker" || payload.Reason != "请看部署结果" || payload.TitleZH != "worker 来电" || payload.APS["alert"] != nil || strings.Contains(string(m.Payload), "Full private task body") {
+			if m.Kind != "voip" || payload.CallID != call.ID || payload.CallUUID == "" || payload.AgentName != "worker" || payload.AgentDisplayName != "worker" || payload.Reason != "请看部署结果" || payload.TitleZH != "worker 来电" || payload.APS["alert"] != nil || strings.Contains(string(m.Payload), "Full private task body") {
 				t.Fatal("incorrect VoIP caller metadata")
 			}
 			list, err := r.calls.List(r.ctx, "owner")
@@ -503,14 +503,15 @@ func TestPushLocalizedNoticeTitleAndBoundedTaskSummary(t *testing.T) {
 				if err := json.Unmarshal(r.sender.messages[0].Payload, &payload); err != nil {
 					t.Fatal(err)
 				}
-				if payload.AgentName != "发布助手" || payload.NoticeType != string(kind) || len([]rune(payload.Summary)) > 101 || strings.Contains(string(r.sender.messages[0].Payload), "DO NOT UPLOAD") {
+				if payload.AgentName != "发布助手" || payload.AgentDisplayName != "发布助手" || payload.APS.Alert.Title != "发布助手" || payload.NoticeType != string(kind) || len([]rune(payload.Summary)) > 101 || strings.Contains(string(r.sender.messages[0].Payload), "DO NOT UPLOAD") {
 					t.Fatal("missing metadata or full body leaked")
 				}
-				if strings.HasPrefix(locale, "zh") && (strings.Contains(payload.APS.Alert.Title, "Reply") || !strings.Contains(payload.APS.Alert.Body, "部署网站")) {
-					t.Fatal("Chinese localization missing")
+				prefix := map[domain.NoticeKind]string{domain.NoticeAnswered: "Replied", domain.NoticeAsking: "Needs your decision", domain.NoticeFailed: "Task failed", domain.NoticeProgress: "Progress"}[kind] + ": "
+				if strings.HasPrefix(locale, "zh") {
+					prefix = map[domain.NoticeKind]string{domain.NoticeAnswered: "回复了", domain.NoticeAsking: "需要你决定", domain.NoticeFailed: "任务失败", domain.NoticeProgress: "进展"}[kind] + "："
 				}
-				if !strings.HasPrefix(locale, "zh") && !strings.Contains(payload.APS.Alert.Title, map[domain.NoticeKind]string{domain.NoticeAnswered: "Reply", domain.NoticeAsking: "Question", domain.NoticeFailed: "Task failed", domain.NoticeProgress: "Progress"}[kind]) {
-					t.Fatal("English localization missing")
+				if payload.APS.Alert.Body != prefix+payload.Summary {
+					t.Fatal("localized type and task title are not both visible", payload.APS.Alert.Body)
 				}
 			})
 		}

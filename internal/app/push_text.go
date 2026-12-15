@@ -67,9 +67,9 @@ func noticePushText(locale, name string, kind domain.NoticeKind, summary string)
 	en, cn := "Update", "消息"
 	switch kind {
 	case domain.NoticeAnswered, domain.NoticeSaid:
-		en, cn = "Reply", "回复"
+		en, cn = "Replied", "回复了"
 	case domain.NoticeAsking:
-		en, cn = "Question", "提问"
+		en, cn = "Needs your decision", "需要你决定"
 	case domain.NoticeFailed, domain.NoticeRunFail:
 		en, cn = "Task failed", "任务失败"
 	case domain.NoticeProgress:
@@ -81,14 +81,15 @@ func noticePushText(locale, name string, kind domain.NoticeKind, summary string)
 	case domain.NoticeMention:
 		en, cn = "Mention", "提到了你"
 	}
-	title := name + " · " + en
-	body := "Open myco to view the update."
+	body := en + ". Open myco for details."
 	if zh {
-		title = name + " · " + cn
-		body = "打开 myco 查看详情。"
+		body = cn + "，打开 myco 查看详情。"
 	}
 	if summary != "" {
-		body = summary
+		body = en + ": " + summary
+		if zh {
+			body = cn + "：" + summary
+		}
 	}
-	return title, body
+	return name, body
 }
