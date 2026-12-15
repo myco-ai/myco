@@ -393,18 +393,23 @@ public final class AppModel {
     /// microphone, the model set in Settings, and the speech service
     /// chosen there (the phone's own voice when there is no key for it).
     /// Nil when voice is not set up yet.
-    public func call(in conversation: ConversationModel, of session: WorkspaceSession, incoming: IncomingCall? = nil, systemManaged: Bool = false) async -> VoiceCall? {
+    public func call(
+        in conversation: ConversationModel, of session: WorkspaceSession, incoming: IncomingCall? = nil, systemManaged: Bool = false,
+        timeline: CallTimeline? = nil
+    ) async -> VoiceCall? {
         let hub: any VoiceHub
         if let incoming {
             let consultation = IncomingCallVoice(session: session, conversation: conversation, request: incoming)
             consultation.invalidated = { [weak self] in self?.hangUp() }
-            _ = await consultation.context(fresh: true)
+            // Read while the keys, the audio and the microphone get ready:
+            // the opening turn waits for it, nothing before that does.
+            consultation.prefetch()
             hub = consultation
         } else {
             hub = ConversationVoice(session: session, model: conversation)
         }
         if let stand = doors.voice?() {
-            return VoiceCall(.init(audio: stand.audio, model: stand.model, speech: stand.speech, hub: hub))
+            return VoiceCall(.init(audio: stand.audio, model: stand.model, speech: stand.speech, hub: hub, timeline: timeline))
         }
         var key = await secret(VoiceSettings.modelKey)
         if !voice.namesModel || key.isEmpty {
@@ -434,7 +439,8 @@ public final class AppModel {
             memo: incoming == nil ? (VoiceMemos.memo(for: memoKey, in: memos)?.prompt(language: language) ?? "") : "",
             ended: { history in
                 if incoming == nil { VoiceMemos.keep(history, for: memoKey, in: memos) }
-            }))
+            },
+            timeline: timeline))
     }
 
     // MARK: The one voice call
@@ -804,9 +810,16 @@ public final class AppModel {
         let attempt = incomingAttempt
         incoming = nil
         defer { acceptingCall = false }
+        // From the answer to the first sound, stage by stage, in the log.
+        let timeline = CallTimeline()
         do {
-            try await one.hub.incomingCallPresence(true)
-            guard var request = try await one.hub.incomingCalls().first(where: { $0.id == offered.request.id }),
+            // The lease and the list are independent: one round trip, not two.
+            let hub = one.hub
+            async let presence: Void = hub.incomingCallPresence(true)
+            let listed = try await hub.incomingCalls()
+            try await presence
+            timeline.mark("listed")
+            guard var request = listed.first(where: { $0.id == offered.request.id }),
                   request.channel == "app_call", request.agent == offered.request.agent, request.taskId == offered.request.taskId,
                   request.pending, request.expiresAt > Date(), available(), attempt == incomingAttempt else { return false }
             guard !request.needsApproval else { return false }
@@ -814,15 +827,19 @@ public final class AppModel {
             guard available(), attempt == incomingAttempt, request.state == "ringing" else { return false }
             request = try await one.hub.incomingCallAction(request.id, action: "accept")
             guard request.state == "connected" else { return false }
+            timeline.mark("accepted")
             let conversation = one.conversation(with: request.agent)
             if systemCall == nil { await conversation.reload() }
-            guard let voiceCall = await call(in: conversation, of: one, incoming: request, systemManaged: systemCall != nil), available() else {
+            guard let voiceCall = await call(in: conversation, of: one, incoming: request, systemManaged: systemCall != nil, timeline: timeline),
+                  available() else {
                 _ = try? await one.hub.incomingCallAction(request.id, action: "fail")
                 incomingProblem = L("先在设置里配置语音聊天。", "Set up voice chat in Settings first.")
                 return false
             }
+            timeline.mark("voice_ready")
             // Recheck after model/key/microphone preparation; no stale start after hangup or cancellation.
             _ = try await one.hub.connectedIncomingCall(request.id)
+            timeline.mark("rechecked")
             guard available(), attempt == incomingAttempt, ongoing == nil, knownSession(one.id) === one,
                   incomingAlertsAllowed(in: one.id) || doors.voice != nil else {
                 _ = try? await one.hub.incomingCallAction(request.id, action: "end")

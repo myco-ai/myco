@@ -73,7 +73,10 @@ public actor FakeHub: HubAPI {
         }
         return call
     }
+    /// How often a call's context was read.
+    public private(set) var callContextReads = 0
     public func incomingCallContext(_ id: String) async throws -> IncomingCallContext {
+        callContextReads += 1
         let call = try await connectedIncomingCall(id)
         let task = messages.first(where: { $0.id == call.taskId }) ?? Message(id: call.taskId, from: Self.me, to: call.agent, body: "Original task", status: "acked")
         let agent = agents.first(where: { $0.agent.name == call.agent })?.agent

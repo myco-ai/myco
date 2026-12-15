@@ -145,11 +145,14 @@ public final class VoiceCall {
         public var memo: String
         /// Gets what was said in this call when it ends (to keep its memo).
         public var ended: (@MainActor @Sendable ([ChatMessage]) -> Void)?
+        /// An answered call's stages, up to its first sound.
+        public var timeline: CallTimeline?
 
         public init(
             audio: any VoiceAudio, model: any VoiceModel, speech: any VoiceSpeech, hub: any VoiceHub, language: AppLanguage = .current,
             endOfSpeech: Duration = .milliseconds(900), quietBeforeNews: Duration = .milliseconds(1500), watchEvery: Duration = .seconds(2),
-            stillWorkingEvery: Duration = .seconds(120), memo: String = "", greet: Bool = true, ended: (@MainActor @Sendable ([ChatMessage]) -> Void)? = nil
+            stillWorkingEvery: Duration = .seconds(120), memo: String = "", greet: Bool = true, ended: (@MainActor @Sendable ([ChatMessage]) -> Void)? = nil,
+            timeline: CallTimeline? = nil
         ) {
             self.audio = audio
             self.model = model
@@ -163,6 +166,7 @@ public final class VoiceCall {
             self.memo = memo
             self.greet = greet
             self.ended = ended
+            self.timeline = timeline
         }
     }
 
@@ -228,6 +232,9 @@ public final class VoiceCall {
         /// hello takes it along: left in, it outlives the hello and the
         /// next answer greets again instead of answering.
         var greeting = ""
+        /// Said before the model has written anything (the hello turn of
+        /// a call the agent made: who is calling, and why).
+        var preface = ""
 
         init(line: Int) {
             self.line = line
@@ -257,6 +264,7 @@ public final class VoiceCall {
     /// Opens the microphone and begins.
     public func start() {
         guard state == .connecting, running.isEmpty else { return }
+        parts.timeline?.mark("audio_on")
         let events = parts.audio.start(language: parts.language)
         if muted { parts.audio.setMuted(true) }
         running.append(Task { [weak self] in
@@ -338,6 +346,7 @@ public final class VoiceCall {
             guard state == .connecting else { return }
             state = .listening
             lastSound = clock.now
+            parts.timeline?.mark("mic_ready")
             // What the agent is doing already: its answer is news too.
             if let current = parts.hub.current { watch(current, what: "") }
             if parts.greet { greet() }
@@ -574,8 +583,7 @@ public final class VoiceCall {
             "（系统消息，不是对方说的）电话刚接通，你先开口：用一句很短的话打招呼，像接起电话那样，用第一人称（比如「我在，有什么要我做的？」）。你手上有活在做、或者在等对方回答，就顺带用半句话提一下；没有就不提。别说你是语音助手，别念对话原文。",
             "(System message, not said by the person.) The call has just connected and you speak first: one short sentence of hello, as when picking up the phone, in the first person (e.g. \"Hi, I'm here. What can I do for you?\"). If you have work in progress or are waiting on their answer, mention it in half a sentence; otherwise do not. Do not call yourself a voice assistant, and do not read out the chat.")
         history.append(ChatMessage(role: "system", content: lead))
-        startTurn()
-        turn?.greeting = lead
+        startTurn(greeting: lead, preface: parts.hub.openingLine(language: parts.language) ?? "")
     }
 
     /// In a quiet moment, news about the tasks becomes a turn of its own.
@@ -592,8 +600,10 @@ public final class VoiceCall {
     }
 
     /// Runs the model on the talk so far and says what it writes.
-    private func startTurn() {
+    private func startTurn(greeting: String = "", preface: String = "") {
         let turn = Turn(line: add(.assistant, ""))
+        turn.greeting = greeting
+        turn.preface = preface
         self.turn = turn
         state = .thinking
         let history = Self.trim(history)
@@ -621,14 +631,9 @@ public final class VoiceCall {
         // it is read from the workspace again: what it did shows there.
         let again = acted
         acted = false
-        let conversation = await parts.hub.context(fresh: again)
-        guard self.turn === turn else { return }
-        var messages = [ChatMessage(
-            role: "system",
-            content: parts.hub.prompt(conversation: conversation, language: parts.language) + parts.memo)]
-        messages += history
         let (sentences, feed) = AsyncStream<String>.makeStream()
         let speech = parts.speech
+        let timeline = parts.timeline
         turn.voice = Task { [weak self] in
             for await sentence in sentences {
                 guard let self, !Task.isCancelled, self.turn === turn else { return }
@@ -637,6 +642,7 @@ public final class VoiceCall {
                 do {
                     try await speech.speak(sentence) { [weak self] samples, rate in
                         guard let self, self.turn === turn, !samples.isEmpty else { return }
+                        timeline?.finish("first_sound")
                         // From here until the speaker says it has played it all.
                         self.speaking = true
                         let length = Duration.seconds(Double(samples.count) / 2 / Double(max(rate, 1)))
@@ -649,6 +655,22 @@ public final class VoiceCall {
                 }
             }
         }
+        // Who is calling and why goes out at once: the context and the
+        // model's first words come while it is being said.
+        if !turn.preface.isEmpty { say(turn.preface, in: turn, to: feed) }
+        let conversation = await parts.hub.context(fresh: again)
+        timeline?.mark("context")
+        guard self.turn === turn else {
+            feed.finish()
+            return
+        }
+        var messages = [ChatMessage(
+            role: "system",
+            content: parts.hub.prompt(conversation: conversation, language: parts.language) + parts.memo)]
+        messages += history
+        // The hello is words only: an action first would open with
+        // "let me check" and a second round before anything is said.
+        let tools = turn.greeting.isEmpty ? parts.hub.tools : []
         var added: [ChatMessage] = []
         var failure: String?
         rounds: for _ in 0..<5 {
@@ -656,8 +678,9 @@ public final class VoiceCall {
             let reply: ChatMessage
             do {
                 let language = parts.language
-                reply = try await parts.model.stream(messages, tools: parts.hub.tools, onText: { [weak self] delta in
+                reply = try await parts.model.stream(messages, tools: tools, onText: { [weak self] delta in
                     guard let self, self.turn === turn else { return }
+                    timeline?.mark("first_token")
                     for sentence in turn.splitter.add(delta) { self.say(sentence, in: turn, to: feed) }
                 }, onTool: { [weak self] name in
                     // About to act with nothing said yet: a few words
