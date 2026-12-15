@@ -91,6 +91,13 @@ class PreparePushTests(unittest.TestCase):
             self.assertNotIn("private-team-value", output.getvalue())
             self.assertNotIn("task-secret", output.getvalue())
 
+    def test_internal_only_scope_reaches_the_upload_process(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = {"TEAM": "private-team-value", "MYCO_IOS_SIGNING_CONFIG": str(Path(folder) / "absent.json"), "MYCO_IOS_OUTPUT_ROOT": folder}
+            with patch.dict(os.environ, env, clear=True), patch.object(prepare.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as build, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(prepare.main(["--upload", "--internal-only"]), 0)
+            self.assertEqual(build.call_args.kwargs["env"]["TESTFLIGHT_INTERNAL_ONLY"], "1")
+
     def test_apple_api_refuses_redirects_instead_of_forwarding_bearer_tokens(self):
         request = prepare.urllib.request.Request(prepare.APPLE_API + "/v1/bundleIds", headers={"Authorization": "Bearer test-only"})
         with self.assertRaises(prepare.urllib.error.HTTPError):

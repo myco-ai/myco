@@ -116,6 +116,7 @@ never a command-line build setting. Those configuration files are removed on exi
 python3 ios/scripts/prepare-push.py --check  # local readiness only; no Apple writes
 python3 ios/scripts/prepare-push.py          # signed archive only
 python3 ios/scripts/prepare-push.py --upload # archive and submit to TestFlight
+python3 ios/scripts/prepare-push.py --upload --internal-only # internal testers only
 ```
 
 An existing App Store Connect key can come from the existing `ASC_KEY_PATH`,
@@ -126,6 +127,9 @@ uses Xcode's signed-in account. Time Sensitive follows the target entitlement
 and Xcode automatic provisioning. It never creates or revokes an Apple account
 or private key, and never chooses arbitrarily between multiple matching teams.
 The usual developer-account permissions and Apple processing/review still apply.
+Use `--internal-only` for a build that must stay with internal testers. This sets
+Apple's `testFlightInternalTestingOnly` export option; the lower-level script also
+accepts `TESTFLIGHT_INTERNAL_ONLY=1` through its environment.
 
 The lower-level flow remains available with `TEAM` already set in a private
 environment, or `TEAM_FILE` pointing to a mode-600 file containing the team value.

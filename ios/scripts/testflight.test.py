@@ -9,7 +9,7 @@ import unittest
 
 
 class TestFlightTests(unittest.TestCase):
-    def run_build(self, folder, *, upload=True, team_file=False, failure=""):
+    def run_build(self, folder, *, upload=True, team_file=False, failure="", internal_only=False):
         root = Path(folder)
         fake = root / "xcodebuild"
         fake.write_text('''#!/usr/bin/env python3
@@ -40,6 +40,7 @@ sys.exit(int(os.environ.get("TEST_FAIL") or "0"))
         env = {**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"],
                "OUT": str(root / "output"), "BUILD": "202612140001", "UPLOAD": "1" if upload else "0",
                "TEST_CAPTURE": str(root / "capture.jsonl"), "TEST_FAIL": failure,
+               "TESTFLIGHT_INTERNAL_ONLY": "1" if internal_only else "0",
                "MYCO_TOKEN": "fixture-task-secret", "OPENAI_API_KEY": "fixture-provider-secret"}
         for key in ("TEAM", "TEAM_FILE", "ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "VERSION"):
             env.pop(key, None)
@@ -84,6 +85,12 @@ sys.exit(int(os.environ.get("TEST_FAIL") or "0"))
             self.assertEqual(result.returncode, 0)
             self.assertEqual(len(captures), 1)
             self.assertNotIn("submitted to TestFlight", result.stdout)
+
+    def test_internal_only_upload_cannot_distribute_the_build_externally(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result, captures = self.run_build(folder, internal_only=True)
+            self.assertEqual(result.returncode, 0)
+            self.assertIs(captures[1]["options"]["testFlightInternalTestingOnly"], True)
 
     def test_failed_archive_preserves_exit_and_safe_diagnostic_without_exporting(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -175,9 +175,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check local readiness without changing Apple or uploading")
     parser.add_argument("--upload", action="store_true", help="Archive and upload through the existing TestFlight script")
+    parser.add_argument("--internal-only", action="store_true", help="Restrict the uploaded build to internal TestFlight testing")
     args = parser.parse_args(argv)
     if args.check and args.upload:
         parser.error("--check and --upload cannot be combined")
+    if args.internal_only and not args.upload:
+        parser.error("--internal-only requires --upload")
     os.umask(0o077)
     config_path = Path(os.environ.get("MYCO_IOS_SIGNING_CONFIG", "~/.myco/ios-signing.json")).expanduser()
     config = private_config(config_path)
@@ -201,6 +204,8 @@ def main(argv=None):
     output = Path(tempfile.mkdtemp(prefix="myco-ios-push-", dir=os.environ.get("MYCO_IOS_OUTPUT_ROOT")))
     output.chmod(0o700)
     env.update(OUT=str(output / "archive"), UPLOAD="1" if args.upload else "0")
+    if args.internal_only:
+        env["TESTFLIGHT_INTERNAL_ONLY"] = "1"
     # Apple tools need signing configuration, never the agent's task/provider credentials.
     for name in list(env):
         if name.startswith(("MYCO_", "CLAUDE", "CODEX")) or name.endswith(("_TOKEN", "_API_KEY", "_SECRET")):

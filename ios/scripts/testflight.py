@@ -121,7 +121,7 @@ def main():
         options = Path(private) / "ExportOptions.plist"
         options.write_bytes(plistlib.dumps({"method": "app-store-connect", "destination": "upload",
             "teamID": team, "signingStyle": "automatic", "manageAppVersionAndBuildNumber": False,
-            "uploadSymbols": True}))
+            "uploadSymbols": True, "testFlightInternalTestingOnly": env.get("TESTFLIGHT_INTERNAL_ONLY") == "1"}))
         options.chmod(0o600)
         result = run_xcode(["-exportArchive", "-archivePath", str(archive), "-exportOptionsPlist", str(options),
                             "-exportPath", str(destination / "export"), "-allowProvisioningUpdates", *auth], env, output)
