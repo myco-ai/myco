@@ -104,8 +104,10 @@ Once, in the developer account: register the bundle id (`PRODUCT_BUNDLE_IDENTIFI
 
 For an existing signed-in Xcode account, the preparation helper selects the unique
 local iOS signing team without printing its identity and uses automatic provisioning
-to refresh App capabilities and profiles. It keeps Xcode output and export metadata
-in a private temporary build folder, outside the checkout:
+to refresh App capabilities and profiles. It filters Apple signing details before
+saving Xcode output in a private temporary build folder, outside the checkout.
+The signing team is passed through a mode-600 temporary xcconfig and export plist,
+never a command-line build setting. Those configuration files are removed on exit:
 
 ```bash
 python3 ios/scripts/prepare-push.py --check  # local readiness only; no Apple writes
@@ -122,11 +124,13 @@ and Xcode automatic provisioning. It never creates or revokes an Apple account
 or private key, and never chooses arbitrarily between multiple matching teams.
 The usual developer-account permissions and Apple processing/review still apply.
 
-The lower-level flow remains available for an explicit private environment:
+The lower-level flow remains available with `TEAM` already set in a private
+environment, or `TEAM_FILE` pointing to a mode-600 file containing the team value.
+Do not paste account identifiers into shell commands or shared logs:
 
 ```bash
-TEAM=<Apple team id> ios/scripts/testflight.sh            # archive (Release), export, upload
-TEAM=<Apple team id> UPLOAD=0 ios/scripts/testflight.sh   # archive only: does a release build work?
+ios/scripts/testflight.sh            # archive (Release), export, upload
+UPLOAD=0 ios/scripts/testflight.sh   # archive only: does a release build work?
 ```
 
 The upload signs in as the account Xcode is signed in to on the Mac, or with an App Store Connect API key (`ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER_ID`). Xcode's account must have App Store Connect access for the team ("Failed to Use Accounts" says it has not). A key must have the Admin role: the export asks Apple for the team's distribution certificate (cloud signing), which an App Manager key may not ("Cloud signing permission error", then "No profiles for … were found"). The build number is the time (UTC) unless `BUILD` is given, since it must grow with every upload; the version is the project's `MARKETING_VERSION` unless `VERSION` is given (a new version means a new beta review for outside testers, so it changes only on purpose). After some minutes the build shows in TestFlight: testers who are members of the team can install it at once; outside testers need the first build of a version to pass beta review. Outside testers join through the external group "Public" and its public link (https://testflight.apple.com/join/XDKvU8Jp, in the READMEs' download table); a new build reaches them once it is added to that group (and, for a new version, has passed beta review).

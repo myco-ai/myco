@@ -66,7 +66,7 @@ public struct HubClient: HubAPI {
 
     public func incomingCallPresence(_ available: Bool) async throws {
         struct Body: Encodable { var available: Bool }
-        _ = try await call("PUT", "/v1/console/calls/presence", body: HubJSON.encoder().encode(Body(available: available)))
+        _ = try await call("PUT", "/v1/console/calls/presence", body: HubJSON.encoder().encode(Body(available: available)), timeout: 5)
     }
 
     public func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall {
@@ -75,7 +75,7 @@ public struct HubClient: HubAPI {
     }
 
     public func connectedIncomingCall(_ id: String) async throws -> IncomingCall {
-        try await get("/v1/console/calls/\(Self.segment(id))/connected")
+        try await get("/v1/console/calls/\(Self.segment(id))/connected", timeout: 5)
     }
 
     public func whoami() async throws -> Whoami {

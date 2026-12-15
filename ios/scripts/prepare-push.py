@@ -207,7 +207,7 @@ def main(argv=None):
             env.pop(name, None)
     script = Path(__file__).resolve().with_name("testflight.sh")
     log_path = output / "xcode-private.log"
-    print("Xcode automatic signing/provisioning: running; account and signing output stays in a private local log.")
+    print("Xcode automatic signing/provisioning: running; filtered diagnostics stay in a private local log.")
     with log_path.open("wb") as log:
         result = subprocess.run(["bash", str(script)], env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
     if result.returncode:

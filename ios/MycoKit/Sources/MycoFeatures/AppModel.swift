@@ -484,6 +484,7 @@ public final class AppModel {
     }
 
     public func hangUp() {
+        incomingAttempt += 1
         ongoing?.call.hangUp()
     }
 
@@ -514,6 +515,7 @@ public final class AppModel {
     public private(set) var incomingProblem: String?
     public private(set) var incomingEnabled = false
     private var acceptingCall = false
+    private var incomingAttempt = 0
     private var incomingPolicyRequest = 0
     private var declinedCalls = Set(UserDefaults.standard.stringArray(forKey: "myco-declined-calls") ?? [])
 
@@ -546,6 +548,7 @@ public final class AppModel {
         incomingPolicyRequest += 1
         let revision = incomingPolicyRequest
         if !enabled {
+            incomingAttempt += 1
             UserDefaults.standard.set(false, forKey: "myco-incoming-alerts." + session.id)
             incomingEnabled = false
             if incoming?.workspace == session.id { incoming = nil }
@@ -574,12 +577,28 @@ public final class AppModel {
     }
 
     /// Refresh each workspace; a remote notification is only a hint, never authority.
-    public func refreshIncomingCalls() async {
-        guard active else { return }
+    private var incomingSessions: [WorkspaceSession] {
         var all = Array(sessions.values)
         if let current = session, sessions[current.id] == nil { all.append(current) }
+        return all
+    }
+
+    /// A dedicated foreground heartbeat. Loading voice keys or fetching the
+    /// message list must never withdraw an already-ringing phone's lease.
+    public func renewIncomingCallPresence() async {
+        guard active else { return }
         await withTaskGroup(of: Void.self) { group in
-            for one in all {
+            for one in incomingSessions {
+                let allowed = incomingAlertsAllowed(in: one.id) || doors.voice != nil
+                group.addTask { try? await one.hub.incomingCallPresence(allowed) }
+            }
+        }
+    }
+
+    public func refreshIncomingCalls() async {
+        guard active else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for one in incomingSessions {
                 group.addTask { [weak self, one] in await self?.refreshIncomingCalls(in: one) }
             }
         }
@@ -588,7 +607,7 @@ public final class AppModel {
     private func refreshIncomingCalls(in one: WorkspaceSession) async {
         do {
             let allowed = incomingAlertsAllowed(in: one.id) || doors.voice != nil
-            try await one.hub.incomingCallPresence(allowed && (voiceReady || acceptingCall))
+            try await one.hub.incomingCallPresence(allowed)
             let calls = try await one.hub.incomingCalls()
             guard active, knownSession(one.id) === one else { return }
             for request in calls where request.pending && declinedCalls.contains(one.id + "|" + request.id) {
@@ -623,16 +642,18 @@ public final class AppModel {
               incomingAlertsAllowed(in: offered.workspace) || doors.voice != nil,
               let one = knownSession(offered.workspace) else { return }
         acceptingCall = true
+        incomingAttempt += 1
+        let attempt = incomingAttempt
         incoming = nil
         defer { acceptingCall = false }
         do {
             try await one.hub.incomingCallPresence(true)
             guard var request = try await one.hub.incomingCalls().first(where: { $0.id == offered.request.id }),
                   request.channel == "app_call", request.agent == offered.request.agent, request.taskId == offered.request.taskId,
-                  request.pending, request.expiresAt > Date() else { return }
+                  request.pending, request.expiresAt > Date(), active, attempt == incomingAttempt else { return }
             if request.needsApproval { request = try await one.hub.incomingCallAction(request.id, action: "approve") }
             if request.state == "requested" { request = try await one.hub.incomingCallAction(request.id, action: "ring") }
-            guard active, request.state == "ringing" else { return }
+            guard active, attempt == incomingAttempt, request.state == "ringing" else { return }
             request = try await one.hub.incomingCallAction(request.id, action: "accept")
             guard request.state == "connected" else { return }
             let conversation = one.conversation(with: request.agent)
@@ -644,7 +665,7 @@ public final class AppModel {
             }
             // Recheck after model/key/microphone preparation; no stale start after hangup or cancellation.
             _ = try await one.hub.connectedIncomingCall(request.id)
-            guard active, ongoing == nil, knownSession(one.id) === one,
+            guard active, attempt == incomingAttempt, ongoing == nil, knownSession(one.id) === one,
                   incomingAlertsAllowed(in: one.id) || doors.voice != nil else {
                 _ = try? await one.hub.incomingCallAction(request.id, action: "end")
                 return
@@ -652,7 +673,7 @@ public final class AppModel {
             ongoing = OngoingCall(call: voiceCall, workspace: one.id, agent: request.agent, name: one.displayName(of: request.agent), request: request)
             callFull = true
             await open(workspace: one.id, page: "agent:" + request.agent)
-            guard active, ongoing?.call === voiceCall, incomingAlertsAllowed(in: one.id) || doors.voice != nil else {
+            guard active, attempt == incomingAttempt, ongoing?.call === voiceCall, incomingAlertsAllowed(in: one.id) || doors.voice != nil else {
                 voiceCall.hangUp()
                 _ = try? await one.hub.incomingCallAction(request.id, action: "end")
                 return
@@ -1198,6 +1219,13 @@ struct RootView: View {
         // when something new came there.
         .task(id: scenePhase) {
             if scenePhase == .active { await app.watchOthers() }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await app.renewIncomingCallPresence()
+                try? await Task.sleep(for: .seconds(5))
+            }
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }

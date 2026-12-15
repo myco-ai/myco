@@ -173,6 +173,9 @@ struct HubClientTests {
         #expect(Stub.seen.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer tok" })
         #expect(Stub.seen.allSatisfy { !($0.url?.absoluteString.contains("aabbccdd") ?? true) })
         #expect(Stub.seen[0].url?.path == "/base/v1/console/push-device")
+        // Each heartbeat/check leaves room inside the Hub's 25-second lease.
+        #expect(Stub.seen[4].timeoutInterval < 10)
+        #expect(Stub.seen[6].timeoutInterval < 10)
         let encoded = try #require(JSONSerialization.jsonObject(with: HubJSON.encoder().encode(request)) as? [String: Any])
         #expect(encoded["alert_token"] as? String == "aabbccdd")
         #expect(encoded["voip_token"] as? String == "")

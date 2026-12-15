@@ -20,7 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Apple setup automation safety checks
-        run: python3 ios/scripts/prepare-push.test.py
+        run: |
+          python3 ios/scripts/prepare-push.test.py
+          python3 ios/scripts/testflight.test.py
       - name: Select an available iPhone simulator
         run: |
           xcodebuild -version

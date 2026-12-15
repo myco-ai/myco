@@ -9,6 +9,13 @@ import MycoAPI
 /// tried by hand.
 public actor FakeHub: HubAPI {
     private var callFixtures: [IncomingCall] = []
+    public private(set) var callPresence: [Bool] = []
+    public private(set) var callListWaiting = false
+    private var holdCallList = false
+    private var callListGate: CheckedContinuation<Void, Never>?
+    public func holdIncomingCallList() { holdCallList = true }
+    public func releaseIncomingCallList() { holdCallList = false; callListGate?.resume(); callListGate = nil }
+    public func incomingCallPresence(_ available: Bool) async throws { callPresence.append(available) }
     public private(set) var callActions: [String] = []
     public func seedIncomingCalls(_ calls: [IncomingCall]) { callFixtures = calls }
     public func seedDemoIncomingCall() {
@@ -16,7 +23,14 @@ public actor FakeHub: HubAPI {
         callFixtures = [IncomingCall(id: "demo-call-" + UUID().uuidString, agent: task.to, taskId: task.id,
                                      event: "question", reason: "A decision about this task", expiresAt: Date().addingTimeInterval(120))]
     }
-    public func incomingCalls() async throws -> [IncomingCall] { callFixtures }
+    public func incomingCalls() async throws -> [IncomingCall] {
+        if holdCallList {
+            callListWaiting = true
+            await withCheckedContinuation { callListGate = $0 }
+        }
+        callListWaiting = false
+        return callFixtures
+    }
     public func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall {
         guard let at = callFixtures.firstIndex(where: { $0.id == id }), callFixtures[at].active else {
             throw HubError(error: "invalid_state", message: "Call is no longer active")

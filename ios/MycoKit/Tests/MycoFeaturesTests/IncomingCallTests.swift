@@ -19,6 +19,67 @@ struct IncomingCallTests {
             voice: { AppModel.VoiceStandIn(audio: ScriptedVoiceAudio.demo(), model: ScriptedVoiceModel.demo(), speech: SilentSpeech()) }))
     }
 
+    @Test func coldStartDoesNotWithdrawRingingCallWhileVoiceKeysAreNotReady() async throws {
+        let workspace = "cold-" + UUID().uuidString
+        let preference = "myco-incoming-alerts." + workspace
+        UserDefaults.standard.set(true, forKey: preference)
+        defer { UserDefaults.standard.removeObject(forKey: preference) }
+        let hub = FakeHub()
+        await hub.seedIncomingCalls([try fixture(state: "ringing")])
+        let session = WorkspaceSession(id: workspace, name: "Cold start", hub: hub)
+        let model = AppModel(session: session, doors: .init(demo: { session }, notifier: { RecordingNotifier() }))
+        #expect(model.voiceReady == false)
+        await model.renewIncomingCallPresence()
+        await model.refreshIncomingCalls()
+        #expect(await hub.callPresence == [true, true])
+        #expect(model.incoming?.request.state == "ringing")
+        #expect(model.ongoing == nil)
+    }
+
+    @Test func leaseRenewalIsIndependentOfAHeldCallListRequest() async throws {
+        let hub = FakeHub()
+        await hub.seedIncomingCalls([try fixture(state: "ringing")])
+        await hub.holdIncomingCallList()
+        let model = app(hub)
+        let polling = Task { await model.refreshIncomingCalls() }
+        for _ in 0..<200 {
+            if await hub.callListWaiting { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let blocked = await hub.callListWaiting
+        await model.renewIncomingCallPresence()
+        let presences = await hub.callPresence
+        await hub.releaseIncomingCallList()
+        await polling.value
+        #expect(blocked)
+        #expect(presences.count >= 2)
+        #expect(presences.allSatisfy { $0 })
+        #expect(model.incoming != nil)
+    }
+
+    @Test func returningFromBackgroundDoesNotResumeAnOldAcceptAttempt() async throws {
+        let hub = FakeHub()
+        await hub.seedIncomingCalls([try fixture()])
+        let model = app(hub)
+        await model.refreshIncomingCalls()
+        let offered = try #require(model.incoming)
+        await hub.holdIncomingCallList()
+        let accepting = Task { await model.acceptIncoming(offered) }
+        for _ in 0..<200 {
+            if await hub.callListWaiting { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let blocked = await hub.callListWaiting
+        model.active = false
+        model.hangUp()
+        model.active = true
+        await hub.releaseIncomingCallList()
+        await accepting.value
+        #expect(blocked)
+        #expect(model.ongoing == nil)
+        #expect(await hub.callActions.isEmpty)
+    }
+
     @Test func flatHubPayloadRoutesWithoutMessageContentAndCallIdsDeduplicate() throws {
         let call = try #require(SystemNotifier.remoteRoute([
             "aps": ["alert": ["title": "myco", "body": "An agent is calling you."]],
