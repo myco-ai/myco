@@ -7572,6 +7572,10 @@ body.is-resizing {
 /* A run of steps in hand: what it did so far, above the line of the step
    it is taking. */
 .trace-body.is-before { margin: 2px 0 2px 2px; }
+/* The loading line (the mushroom, the step in hand, the time) stands apart
+   from the steps listed above it: it is not one more step in that list, and
+   the mushroom, which overhangs its line by 12px, must not touch the last. */
+.trace-group.is-live.is-open > .trace-head { margin-top: 16px; }
 .trace-body.is-before .trace-earlier { cursor: pointer; color: var(--muted); }
 .trace-body.is-before .trace-earlier .trace-name { color: var(--muted); font-weight: 400; }
 .trace-line {
