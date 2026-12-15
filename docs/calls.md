@@ -35,7 +35,13 @@ revokes this permission. Urgent/quiet-hour exception grants remain scoped to
 
 Urgent priority and permission to bypass quiet hours are separate human choices.
 An agent can request urgent delivery but cannot grant itself that priority.
-The Hub enforces at most **3 ringing calls per local calendar day**, one request
+The Hub defaults to **3 ringing calls per local calendar day**. The owner can
+set `daily_limit` to 1–100 through their personal console's
+`GET`/`PUT /v1/console/call-policy`, preserving the returned policy and `version`.
+Omitting the limit (or sending zero) keeps the current limit, including when
+older clients save other settings. Changes are owner-scoped and audit both the
+previous and new limits; they do not erase consumed quota or call history.
+The Hub also enforces one request
 per task/channel per 30 minutes after a ring, and no automatic redial of a declined event while its
 task remains open. Rings consume quota even if declined or unanswered. Policy
 changes, claims and limits are atomic across desktops. Disabling calls or

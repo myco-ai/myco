@@ -369,6 +369,7 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 		if v.Policy.Grants == nil {
 			v.Policy.Grants = []domain.CallGrant{}
 		}
+		v.Policy.DailyLimit = v.Policy.EffectiveDailyLimit()
 		return &v.Policy, nil
 	}
 	if in.Grants == nil {
@@ -379,6 +380,9 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 	}
 	if in.QuietFrom < 0 || in.QuietFrom >= 1440 || in.QuietTo < 0 || in.QuietTo >= 1440 || len(in.Grants) > 200 {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "invalid call policy")
+	}
+	if in.DailyLimit < 0 || in.DailyLimit > 100 {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "daily call limit must be between 1 and 100; omit it to keep the current limit")
 	}
 	for i, g := range in.Grants {
 		if g.Channel == "" {
@@ -400,11 +404,17 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 		}
 		in.Grants[i].AgentID = a.ID
 	}
+	previousLimit := 0
 	v, e := s.change(ctx, owner, false, func(v *domain.CallStore, now time.Time) error {
 		if in.Version != v.Policy.Version {
 			return domain.Errf(domain.CodeConflict, "call policy changed; reopen settings before saving")
 		}
 		next := *in
+		previousLimit = v.Policy.EffectiveDailyLimit()
+		// Older clients omit this field when saving unrelated consent settings.
+		if next.DailyLimit == 0 {
+			next.DailyLimit = previousLimit
+		}
 		next.Version++
 		v.Policy = next
 		s.reconcile(ctx, v, owner, now)
@@ -413,7 +423,7 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 	if e != nil {
 		return nil, e
 	}
-	s.audit.Record(ctx, Actor{}, "call.policy", owner, fmt.Sprintf("enabled=%t version=%d", v.Policy.Enabled, v.Policy.Version))
+	s.audit.Record(ctx, Actor{}, "call.policy", owner, fmt.Sprintf("enabled=%t version=%d daily_limit_before=%d daily_limit_after=%d", v.Policy.Enabled, v.Policy.Version, previousLimit, v.Policy.EffectiveDailyLimit()))
 	return &v.Policy, nil
 }
 func (s *CallService) Presence(ctx context.Context, owner, device string, available bool) (*api.CallList, error) {
@@ -542,7 +552,7 @@ func (s *CallService) Action(ctx context.Context, owner, device, id string, in a
 					return domain.Errf(domain.CodeConflict, "another call is active")
 				}
 			}
-			if count >= 3 {
+			if count >= v.Policy.EffectiveDailyLimit() {
 				c.State = "failed"
 				c.Detail = "daily_limit"
 				break

@@ -1,10 +1,52 @@
 package httpapi_test
 
 import (
+	"fmt"
 	"github.com/myco-ai/myco/internal/app"
 	"strings"
 	"testing"
 )
+
+func TestCallHTTPDailyLimitIsPersonalAndLegacySafe(t *testing.T) {
+	h := newHub(t, app.DefaultMessagePolicy())
+	agent := h.register("worker", nil)
+	owner := str(h.do("POST", "/v1/console/tokens", adminToken, map[string]any{"name": "quota-owner"}).want(t, 201).body, "token")
+	link := str(h.do("POST", "/v1/members", adminToken, map[string]any{"name": "other-admin", "role": "admin"}).want(t, 201).body, "link")
+	other := str(h.do("POST", "/v1/console/pair", "", map[string]any{"code": link[strings.LastIndex(link, "/")+1:], "device": "phone"}).want(t, 201).body, "token")
+	const path = "/v1/console/call-policy"
+	policy := h.do("GET", path, owner, nil).want(t, 200).body
+	if policy["daily_limit"] != float64(3) {
+		t.Fatal("default limit missing", policy)
+	}
+	policy["daily_limit"] = 10
+	h.do("PUT", path, agent, policy).wantErr(t, 403, "permission_denied")
+	policy = h.do("PUT", path, owner, policy).want(t, 200).body
+	if policy["daily_limit"] != float64(10) {
+		t.Fatal("configured quota not returned", policy)
+	}
+	stale := map[string]any{"version": 0, "daily_limit": 1}
+	h.do("PUT", path, owner, stale).wantErr(t, 409, "conflict")
+	for _, invalid := range []any{-1, 101, 1.5, "10"} {
+		t.Run(fmt.Sprint(invalid), func(t *testing.T) {
+			policy["daily_limit"] = invalid
+			h.do("PUT", path, owner, policy).wantErr(t, 400, "invalid_argument")
+		})
+	}
+	delete(policy, "daily_limit")
+	policy = h.do("PUT", path, owner, policy).want(t, 200).body
+	if policy["daily_limit"] != float64(10) {
+		t.Fatal("old client reset quota", policy)
+	}
+	otherPolicy := h.do("GET", path, other, nil).want(t, 200).body
+	if otherPolicy["daily_limit"] != float64(3) {
+		t.Fatal("one owner's quota changed another's", otherPolicy)
+	}
+	otherPolicy["daily_limit"] = 1
+	h.do("PUT", path, other, otherPolicy).want(t, 200)
+	if h.do("GET", path, owner, nil).want(t, 200).body["daily_limit"] != float64(10) {
+		t.Fatal("another admin modified owner's quota")
+	}
+}
 
 func TestCallHTTPHumanConsentAndAgentIsolation(t *testing.T) {
 	h := newHub(t, app.DefaultMessagePolicy())
