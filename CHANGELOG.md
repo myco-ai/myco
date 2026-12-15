@@ -4,21 +4,32 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.4
+## v0.25.5
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Show wakeup progress once and bind smoke checks to each delivery ` (f1528a6d)
-- App: ` App: a link to a deleted page no longer breaks the whole window ` (06aebf94)
-- App: ` App: say which message the foot line is about, with the way back right after it ` (472dee07)
+- App, Hub: ` Preserve notice routing while checking project and actor mutes ` (0a0a737b)
+- App, CLI, Hub: ` Deliver private iOS alerts with owner-authorized call notifications ` (97a0f4b4)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Show wakeup progress once and bind smoke checks to each delivery ` (f1528a6d)
-- 桌面应用：` App: a link to a deleted page no longer breaks the whole window ` (06aebf94)
-- 桌面应用：` App: say which message the foot line is about, with the way back right after it ` (472dee07)
+- 桌面应用、Hub：` Preserve notice routing while checking project and actor mutes ` (0a0a737b)
+- 桌面应用、命令行、Hub：` Deliver private iOS alerts with owner-authorized call notifications ` (97a0f4b4)
 
-https://github.com/myco-ai/myco/compare/b7e3fd223709cb6ad734f4c4cc5ca4c9656f181b...f1528a6df0ddecdb5d28fc9b51471a1a09719bc2
+https://github.com/myco-ai/myco/compare/f1528a6df0ddecdb5d28fc9b51471a1a09719bc2...232cef6dd020a14444ad16850cf2d0063389c605
+
+## v0.25.4
+
+
+- App: progress from an agent’s own scheduled wakeup appears with that wakeup’s task, instead of appearing again as separate chat messages.
+- App: a message linking to a deleted or unavailable page no longer breaks the conversation. The link remains, while its page card is hidden.
+- App: when a task’s waiting status appears at the bottom of a chat, it names the message and send time if a receipt is available. A nearby link jumps to the task when it is visible in that conversation.
+
+**中文**
+
+- 桌面应用：Agent 自身定时唤醒的进展会随该唤醒任务显示，不再作为单独的聊天消息重复出现。
+- 桌面应用：消息链接指向已删除或无法获取的页面时，不再使会话出错；链接仍在，页面卡片则会隐藏。
+- 桌面应用：任务等待状态显示在聊天底部时，若有接收状态信息，会标明对应消息和发送时间；若原任务在当前会话中可见，旁边的链接可跳回该任务。
 
 ## v0.25.3
 
