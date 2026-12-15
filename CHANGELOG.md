@@ -4,6 +4,26 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.6
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App, Hub: ` Add system incoming calls and preserve caller task context ` (f84fc779)
+- App: ` App: say what became of a wakeup under its card, and stop counting "#1" ` (4a15b927)
+- App, Hub: ` Align call display metadata and localized notice text ` (70b04541)
+- App, Hub: ` Ring opted-in agent calls over VoIP and localize push previews ` (e5858e09)
+- CLI: ` Retire managed copies before their first runtime report ` (d800aba5)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用、Hub：` Add system incoming calls and preserve caller task context ` (f84fc779)
+- 桌面应用：` App: say what became of a wakeup under its card, and stop counting "#1" ` (4a15b927)
+- 桌面应用、Hub：` Align call display metadata and localized notice text ` (70b04541)
+- 桌面应用、Hub：` Ring opted-in agent calls over VoIP and localize push previews ` (e5858e09)
+- 命令行：` Retire managed copies before their first runtime report ` (d800aba5)
+
+https://github.com/myco-ai/myco/compare/232cef6dd020a14444ad16850cf2d0063389c605...f84fc779a040ec8993147b3af2fcb57eb037538f
+
 ## v0.25.5
 
 Brief release notes, generated from commit titles. Formal notes will follow.
