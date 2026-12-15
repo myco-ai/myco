@@ -3,6 +3,7 @@ import Foundation
 /// Owner-scoped routing metadata. Receiving a call grants no task authority.
 public struct IncomingCall: Codable, Sendable, Hashable, Identifiable {
     public var id: String
+    public var callUuid: String?
     public var agent: String
     public var taskId: String
     public var questionId: String?
@@ -15,7 +16,7 @@ public struct IncomingCall: Codable, Sendable, Hashable, Identifiable {
     public var needsApproval: Bool
     public var expiresAt: Date
 
-    public init(id: String, agent: String, taskId: String, event: String, reason: String, state: String = "requested", needsApproval: Bool = true, expiresAt: Date) {
+    public init(id: String, agent: String, taskId: String, event: String, reason: String, state: String = "requested", needsApproval: Bool = false, expiresAt: Date) {
         self.id = id
         self.agent = agent
         self.taskId = taskId
@@ -47,5 +48,20 @@ public struct IncomingCallPolicy: Codable, Sendable, Hashable {
         public var event: String
         public var urgent: Bool
         public var bypassQuiet: Bool
+    }
+}
+
+/// A connected call's original task and its latest progress, never newer work.
+public struct IncomingCallContext: Codable, Sendable, Hashable {
+    public var call: IncomingCall
+    public var agentName: String
+    public var agentDisplayName: String
+    public var agentDescription: String?
+    public var task: Message
+    public var messages: [Message]
+
+    public init(call: IncomingCall, agentName: String, agentDisplayName: String, agentDescription: String? = nil, task: Message, messages: [Message]) {
+        self.call = call; self.agentName = agentName; self.agentDisplayName = agentDisplayName
+        self.agentDescription = agentDescription; self.task = task; self.messages = messages
     }
 }

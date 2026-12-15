@@ -1560,7 +1560,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
           <NavArrows />
           <h1 className="app-title">{title}</h1>
           <VoiceChip />
- <IncomingCalls hubs={hubs.filter(h => h.ok).map(h => ({id:h.id,name:h.name}))} />
+ <IncomingCalls hubs={(namedOv?.hubs || []).filter(h => h.ok).map(h => ({id:h.id,name:h.name,agents:Object.fromEntries((h.overview?.agents || []).map(s => [s.agent.name,s.agent.display_name || s.agent.name]))}))} />
           <PageToggle />
         </header>
 

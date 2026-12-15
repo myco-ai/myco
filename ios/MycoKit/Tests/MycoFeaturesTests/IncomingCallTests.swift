@@ -8,7 +8,7 @@ import MycoFake
 @MainActor
 struct IncomingCallTests {
     func fixture(state: String = "requested", expired: Bool = false) throws -> IncomingCall {
-        let fields: [String: Any] = ["id": "call_" + UUID().uuidString, "agent": "studio-claude-c41f", "task_id": "original", "event": "question", "reason": "Decision needed", "channel": "app_call", "urgency": "normal", "state": state, "needs_approval": state == "requested", "expires_at": expired ? "2020-01-01T00:00:00Z" : "2099-01-01T00:00:00Z"]
+        let fields: [String: Any] = ["id": "call_" + UUID().uuidString, "agent": "studio-claude-c41f", "task_id": "original", "event": "question", "reason": "Decision needed", "channel": "app_call", "urgency": "normal", "state": state, "needs_approval": false, "expires_at": expired ? "2020-01-01T00:00:00Z" : "2099-01-01T00:00:00Z"]
         return try HubJSON.decoder().decode(IncomingCall.self, from: JSONSerialization.data(withJSONObject: fields))
     }
 
@@ -114,7 +114,7 @@ struct IncomingCallTests {
         #expect(model.ongoing == nil)
         await model.acceptIncoming(offered)
         #expect(model.ongoing?.request?.taskId == "original")
-        #expect(await hub.callActions == ["approve", "ring", "accept"])
+        #expect(await hub.callActions == ["ring", "accept"])
         model.hangUp()
         model.callEnded()
         let declinedHub = FakeHub()
@@ -149,6 +149,30 @@ struct IncomingCallTests {
         await hub.seedIncomingCalls([request])
         await model.acceptIncoming(offered)
         #expect(model.ongoing == nil)
+    }
+
+    @Test func callerContextAndSpeechRecordsStayInTheOriginalTask() async throws {
+        let hub = FakeHub()
+        let request = try fixture(state: "connected")
+        await hub.seedIncomingCalls([request])
+        let session = WorkspaceSession(id: "w", name: "Demo", hub: hub)
+        let voice = IncomingCallVoice(session: session, conversation: session.conversation(with: request.agent), request: request)
+        let context = await voice.context(fresh: false)
+        #expect(context.contains(request.agent))
+        #expect(context.contains("Decision needed"))
+        #expect(context.contains("Original task title:"))
+        #expect(context.contains("You initiated this call to your owner"))
+        #expect(voice.opening(language: .en)?.contains("YOU initiated") == true)
+        #expect(voice.opening(language: .zh)?.contains("我是") == true)
+        #expect(!voice.prompt(conversation: context, language: .en).contains("then do_work"))
+        try await voice.recordUtterance(entry: "speech-1", text: "Publish this build")
+        try await voice.recordUtterance(entry: "speech-1", text: "Publish this build")
+        let records = await hub.callRecords
+        #expect(records.count == 1)
+        let note = try #require(records.values.first)
+        #expect(note.type == "note" && note.status == "done" && note.replyTo == "original" && note.threadId == "original")
+        #expect(note.body.contains("Not an instruction, task answer or approval"))
+        #expect(await hub.callActions.isEmpty)
     }
 
     @Test func incomingVoiceCannotWriteOrApproveAndStopsAfterRevocation() async throws {

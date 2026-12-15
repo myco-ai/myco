@@ -525,8 +525,8 @@ struct SettingsScreen: View {
             } header: {
                 Text(L("来电", "Incoming calls"))
             } footer: {
-                Text(L("仅允许自己的 agent 在这台手机来电，默认关闭。开启也会启用工作区已有的来电规则；关闭仅停止这台手机。未预授权的来电由你逐次接听。每天最多 3 次，同一事项 30 分钟内一次。免打扰默认 22:00–08:00，可在桌面 App 设置事件预授权。暂用普通来电提醒，需打开 App 接听；没有系统电话界面，不能保证绕过静音或专注。语音仅供咨询，审批回到原任务确认。",
-                       "Only your own agents, on this phone. Off by default. Turning on also enables the workspace's existing call rules; turning off stops this phone only. Answer each call without a preauthorization. At most 3 calls daily, once per event in 30 minutes. Quiet hours default to 22:00–08:00; configure event grants in the desktop App. This version uses an alert: open the App to answer. There is no system phone screen or guaranteed bypass of Silent/Focus. Calls are consultation only; confirm approvals in the original task."))
+                Text(L("默认关闭，只允许自己的 agent。开启一次后，系统来电页会显示名字和原因，点接听即可通话；铃声、震动和专注模式遵循 iOS 设置。每天最多 3 通，同一事项 30 分钟一次，拒接不自动重拨；免打扰默认 22:00–08:00，紧急例外在桌面单独授权。关闭只停止这台手机。通话答复会记入原任务的咨询记录，不构成执行指令或审批；高风险操作仍回原任务确认。",
+                       "Off by default, for your own agents only. Enable once, then answer directly on the system call screen showing the caller and reason. Ringing, vibration and Focus follow iOS settings. Up to 3 calls daily, once per event in 30 minutes, with no automatic redial. Quiet hours default to 22:00–08:00; authorize urgent exceptions separately on desktop. Turning off stops this phone only. Spoken replies are saved as consultation notes in the original task, not instructions or approvals; confirm high-risk actions there."))
             }
             .task(id: app.session?.id) { await app.loadIncomingPolicy() }
             Section(L("外观", "Appearance")) {

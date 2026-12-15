@@ -3,8 +3,11 @@
 package main
 
 import (
+	"context"
 	"log"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -18,8 +21,10 @@ import (
 // number on the Dock icon (badge_*.go). A click on a banner opens the App
 // where it leads.
 type systemNotices struct {
-	ns    *notifications.NotificationService
-	badge appBadge
+	ringing   map[string]context.CancelFunc
+	ringSound func(context.Context)
+	ns        *notifications.NotificationService
+	badge     appBadge
 
 	mu      sync.Mutex
 	allowed bool
@@ -108,11 +113,54 @@ func (p *systemNotices) Show(t notices.Toast) error {
 	}
 	// One banner per conversation: the newest replaces the one before.
 	_ = p.ns.RemoveDeliveredNotification(t.ID)
-	return p.ns.SendNotification(o)
+	err := p.ns.SendNotification(o)
+	if err == nil && strings.HasPrefix(t.ID, "call:") {
+		p.ring(t.ID)
+	}
+	return err
+}
+
+func (p *systemNotices) ring(id string) {
+	p.mu.Lock()
+	if p.ringing == nil {
+		p.ringing = map[string]context.CancelFunc{}
+	}
+	if p.ringing[id] != nil {
+		p.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	p.ringing[id] = cancel
+	p.mu.Unlock()
+	play := p.ringSound
+	if play == nil {
+		play = playNativeCallRing
+	}
+	go func() {
+		defer cancel()
+		for {
+			play(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}()
+}
+
+func (p *systemNotices) stopRing(id string) {
+	p.mu.Lock()
+	if cancel := p.ringing[id]; cancel != nil {
+		cancel()
+		delete(p.ringing, id)
+	}
+	p.mu.Unlock()
 }
 
 func (p *systemNotices) Withdraw(ids ...string) {
 	for _, id := range ids {
+		p.stopRing(id)
 		_ = p.ns.RemoveDeliveredNotification(id)
 	}
 }

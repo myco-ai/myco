@@ -26,15 +26,17 @@ public struct PushDeviceRequest: Codable, Sendable, Hashable {
     public var workspaceId: String
     public var environment: String
     public var alertToken: String
-    /// Empty in this release: no PushKit registration or VoIP delivery.
-    public var voipToken = ""
+    public var voipToken: String
+    public var locale: String
     public var callMode: String
     public var notificationPrefs: PushNotificationPreferences
 
-    public init(workspaceId: String, environment: String, alertToken: String, callMode: String, notificationPrefs: PushNotificationPreferences) {
+    public init(workspaceId: String, environment: String, alertToken: String, voipToken: String = "", locale: String = "en", callMode: String, notificationPrefs: PushNotificationPreferences) {
         self.workspaceId = workspaceId
         self.environment = environment
         self.alertToken = alertToken
+        self.voipToken = voipToken
+        self.locale = locale
         self.callMode = callMode
         self.notificationPrefs = notificationPrefs
     }
@@ -42,6 +44,7 @@ public struct PushDeviceRequest: Codable, Sendable, Hashable {
 
 /// Only capability/configuration flags are returned, never a device token.
 public struct PushDeviceResult: Codable, Sendable, Hashable {
+    public var voip: Bool?
     public var supported: Bool
     public var configured: Bool
 }

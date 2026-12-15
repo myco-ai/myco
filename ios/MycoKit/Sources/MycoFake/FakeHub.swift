@@ -53,6 +53,21 @@ public actor FakeHub: HubAPI {
         }
         return call
     }
+    public func incomingCallContext(_ id: String) async throws -> IncomingCallContext {
+        let call = try await connectedIncomingCall(id)
+        let task = messages.first(where: { $0.id == call.taskId }) ?? Message(id: call.taskId, from: Self.me, to: call.agent, body: "Original task", status: "acked")
+        let agent = agents.first(where: { $0.agent.name == call.agent })?.agent
+        return IncomingCallContext(call: call, agentName: call.agent, agentDisplayName: agent?.displayName ?? call.agent, agentDescription: agent?.description, task: task, messages: messages.filter { $0.replyTo == task.id })
+    }
+    public private(set) var callRecords: [String: Message] = [:]
+    public func recordIncomingCall(_ id: String, entry: String, body: String) async throws -> Message {
+        let context = try await incomingCallContext(id)
+        let key = id + ":" + entry
+        if let previous = callRecords[key] { return previous }
+        let note = Message(id: "call-record-" + entry, from: Self.me, to: context.call.agent, threadId: context.task.threadId, replyTo: context.task.id, type: "note", body: body, status: "done", project: context.task.project)
+        messages.append(note); callRecords[key] = note
+        return note
+    }
     private var remoteHosts: [RemoteComputer] = []
     private var remoteCalls: [String: RemoteConnection] = [:]
     public private(set) var remoteOffers: [RemoteOffer] = []

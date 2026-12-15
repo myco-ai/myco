@@ -56,4 +56,21 @@ func TestCallHTTPHumanConsentAndAgentIsolation(t *testing.T) {
 	}
 	h.do("GET", "/v1/console/calls/"+nextID+"/connected", ownerToken, nil).want(t, 200)
 	h.do("GET", "/v1/console/calls/"+nextID+"/connected", dan, nil).wantErr(t, 404, "not_found")
+	for _, token := range []string{a, other} {
+		h.do("GET", "/v1/console/calls/"+nextID+"/context", token, nil).want(t, 403)
+		h.do("POST", "/v1/console/calls/"+nextID+"/transcript", token, map[string]any{"entry_id": "u1", "body": "deploy"}).want(t, 403)
+	}
+	h.do("GET", "/v1/console/calls/"+nextID+"/context", adminToken, nil).want(t, 403)
+	h.do("POST", "/v1/console/calls/"+nextID+"/transcript", adminToken, map[string]any{"entry_id": "u1", "body": "deploy"}).want(t, 403)
+	h.do("GET", "/v1/console/calls/"+nextID+"/context", dan, nil).wantErr(t, 404, "not_found")
+	context := h.do("GET", "/v1/console/calls/"+nextID+"/context", ownerToken, nil).want(t, 200)
+	if str(context.body, "agent_name") != "worker" {
+		t.Fatal("call identity missing")
+	}
+	first := h.do("POST", "/v1/console/calls/"+nextID+"/transcript", ownerToken, map[string]any{"entry_id": "u1", "body": "Deploy now (consultation only)"}).want(t, 200)
+	duplicate := h.do("POST", "/v1/console/calls/"+nextID+"/transcript", ownerToken, map[string]any{"entry_id": "u1", "body": "Deploy now (consultation only)"}).want(t, 200)
+	if str(first.body, "id") != str(duplicate.body, "id") || str(first.body, "type") != "note" || str(first.body, "status") != "done" || str(first.body, "reply_to") != task {
+		t.Fatal("record was executable, duplicated or misrouted")
+	}
+
 }

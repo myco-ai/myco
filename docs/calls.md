@@ -47,12 +47,23 @@ Policy changes and call state transitions are audited without the call reason or
 Pair the App with a personal console credential; the Hub admin token alone is
 not a desktop device identity. The Mac desktop App must be running (its window can be hidden), connected, allowed to show notifications,
 and configured for voice (model, speech service, microphone and recognition).
-An incoming dialog and a native notification sound alert the owner; accepting
+An incoming dialog and a repeating system sound alert the owner; accepting
 opens the existing two-way speech interface at the originating task. Task and
 question contents are retrieved through the owner's normal authenticated client,
 not copied into lock-screen notifications. Audio startup is serialized with
 hang-up, and the call is revalidated after any microphone permission prompt.
 Cloud recognition remains muted until that revalidation succeeds.
+
+The voice is the agent who initiated the call, speaking in the first person.
+It introduces itself, explains the reason it called and the decision or
+information it needs, using the original task and its recent progress. It does
+not greet the owner as a generic assistant waiting for new work.
+
+Recognized replies are saved to the original task thread as **consultation
+records**, not executable instructions. Each record is idempotent and stored
+closed: it never wakes a runner, answers a pending question, starts new work or
+approves an operation. A failed save is shown on the call; confirm important
+choices in the original task.
 
 Incoming calls are **consultation only**: their tools cannot dispatch, steer,
 stop or answer tasks or approve actions. Discuss a decision by voice, then
@@ -75,7 +86,16 @@ notice; ordinary notice preferences and OS permissions still apply. System-level
 and notification settings remain under the user’s control.
 
 iOS clients with PushKit and CallKit explicitly register `call_mode: voip` to
-receive the system incoming-call interface, ringing and vibration. Older clients
+receive the system incoming-call interface, ringing and vibration. Enable
+incoming calls once in iOS Settings → Notifications and allow the microphone and
+chosen recognition service while the App is in front. A system Answer action
+connects directly, including on the lock screen; no second in-App approval is
+required. The App restores the joined workspace in the background, verifies the
+call and starts audio only after CallKit activates its session. Accepted system
+calls continue when the App backgrounds; hang-up, revocation, timeout or another
+call taking audio ends the microphone. No workspace credential comes from a
+push. Caller display name and a short reason may appear on the lock screen.
+Older clients
 retain their time-sensitive alert fallback. The operating system controls the
 actual presentation and sound/Focus behavior. Desktop delivery still requires
 the App to be running. Android incoming-call UI, external IM calls and telephone

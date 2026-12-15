@@ -33,12 +33,12 @@ targets:
         # Now and then the system lets the app look for new messages while
         # it is not in front, to announce them (MycoApp.refreshTask).
         BGTaskSchedulerPermittedIdentifiers: [dev.myco.ios.refresh]
-        UIBackgroundModes: [fetch]
+        UIBackgroundModes: [fetch, voip, audio]
         # Asked the first time the camera is opened from the input, and the
         # first time a picture is saved from a preview.
         NSCameraUsageDescription: "拍照片发给你的 agent。 Take photos to send to your agents."
         # Asked the first time the input's microphone is tapped.
-        NSMicrophoneUsageDescription: "只在你点了麦克风或在语音聊天时听：把你说的话变成消息，或者和 agent 通话。 myco listens only after you tap the microphone or during a voice chat you started: to turn what you say into a message, or to talk with an agent."
+        NSMicrophoneUsageDescription: "只在你点了麦克风或在语音聊天时听：把你说的话变成消息，或者和 agent 通话。 myco listens only after you tap the microphone or during a voice chat you started or an agent call you answered: to turn what you say into a message, or to talk with an agent."
         NSSpeechRecognitionUsageDescription: "把你说的话转成文字（语音输入和语音聊天），用你在 App 里选的语言。 myco turns what you say into text, for dictation and voice chats, in the language you chose for the app."
         NSPhotoLibraryAddUsageDescription: "把对话里的图片存到相册。 Save pictures from conversations to your library."
         CFBundleURLTypes:

@@ -867,6 +867,15 @@ struct VoiceCallTests {
         #expect(VoiceMemos.memo(for: key, in: again)?.lines == [VoiceMemo.Line(who: "person", text: "嗨")])
     }
 
+    @Test func aMuteBeforeSystemAudioActivationIsAppliedWhenAudioStarts() async {
+        let setup = makeCall([.init("在。")])
+        setup.call.setMuted(true)
+        await started(setup)
+        #expect(setup.audio.mutes.count >= 2, "a provider starting after CallKit mute must receive the mute again")
+        #expect(setup.audio.mutes.allSatisfy { $0 }, "startup must not unmute a call")
+        setup.call.hangUp()
+    }
+
     @Test func mutedItHearsNothing() async {
         let setup = makeCall([.init("在。")])
         await started(setup)

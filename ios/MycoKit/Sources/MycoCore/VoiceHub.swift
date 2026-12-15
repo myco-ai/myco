@@ -40,6 +40,9 @@ public struct TaskNews: Sendable, Hashable {
 @MainActor
 public protocol VoiceHub: AnyObject {
     var tools: [VoiceTool] { get }
+    var consultationOnly: Bool { get }
+    func opening(language: AppLanguage) -> String?
+    func recordUtterance(entry: String, text: String) async throws
     func prompt(conversation: String, language: AppLanguage) -> String
     /// What the person calls the agent.
     var name: String { get }
@@ -410,6 +413,9 @@ public enum VoicePrompt {
 }
 
 extension VoiceHub {
+    public var consultationOnly: Bool { false }
+    public func opening(language: AppLanguage) -> String? { nil }
+    public func recordUtterance(entry: String, text: String) async throws {}
     public var tools: [VoiceTool] { VoiceTools.all }
     public func prompt(conversation: String, language: AppLanguage) -> String {
         VoicePrompt.system(language: language, agent: name, conversation: conversation)

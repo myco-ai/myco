@@ -49,7 +49,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>连接局域网里的 myco 工作区，或你在设置里填的局域网代理。 myco connects to workspaces on your local network, and to a proxy there that you set in Settings.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>只在你点了麦克风或在语音聊天时听：把你说的话变成消息，或者和 agent 通话。 myco listens only after you tap the microphone or during a voice chat you started: to turn what you say into a message, or to talk with an agent.</string>
+	<string>只在你点了麦克风或在语音聊天时听：把你说的话变成消息，或者和 agent 通话。 myco listens only after you tap the microphone or during a voice chat you started or an agent call you answered: to turn what you say into a message, or to talk with an agent.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>把对话里的图片存到相册。 Save pictures from conversations to your library.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
@@ -57,6 +57,8 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>voip</string>
+		<string>audio</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

@@ -128,10 +128,17 @@ messages without a local runner do not support this delivery yet.
 
 ## Can an agent call me?
 
-Yes, in the running Mac desktop App after you enable **Settings → Voice → App
-calls** and configure voice. Agents use `myco notify call` for their own tasks.
-You approve each request or preapprove an agent and event. The Hub limits calls
-to three a day, respects your quiet hours, and never automatically redials after
-a decline. You can discuss the task by voice; confirm decisions and actions in
-the App. If the App is offline or permissions are unavailable, an ordinary
-notification is used. Real telephone calls and mobile VoIP push are not included.
+Yes. Enable **Settings → Voice → App calls** on desktop, or incoming calls in the
+iOS notification settings, and configure voice. One-time permission lets your own
+agents call directly with `myco notify call`; there is no approval for every ring.
+The Hub enforces three calls a day, quiet hours and no automatic redial after a
+decline. Urgent calls and quiet-hour exceptions need separate permission.
+
+The Mac App rings while running. On iOS, PushKit and CallKit show the system
+incoming call with the agent's name and reason; Answer connects directly and the
+call can continue with the App in the background. iOS controls presentation,
+ringing, vibration and Focus behavior. The agent introduces itself and explains
+why it called, using the original task and latest progress. Your spoken replies
+are saved as consultation notes in that task; they are not work instructions or
+approvals. Confirm high-risk decisions in the original task. External telephone
+service is not configured.

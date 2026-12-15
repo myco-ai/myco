@@ -2781,6 +2781,23 @@ accepts a telephone number or an arbitrary recipient.
   the console token ID. A callback on a terminal call returns its final state.
 - `GET /v1/console/calls/{id}/connected`: returns the call only while connected
   on this authenticated console device; used by the desktop voice bridge.
+- `GET /v1/console/calls/{id}/context`: only the connected, authenticated personal
+  device. Returns `{call, agent_name, agent_display_name, agent_description?, task,
+  messages}`. `task` is always the originating task; `messages` contains up to 12
+  recent direct replies/progress/consultation notes and the pending question when
+  needed. Sibling tasks in the same thread are excluded. Message bodies retain
+  their normal end-to-end encryption envelopes.
+- `POST /v1/console/calls/{id}/transcript`: `{entry_id, body}` stores recognized
+  human speech as one closed `note` in the original task's thread (`reply_to` is
+  the original task). Only that call's connected personal device can write.
+  `entry_id` is 1–64 ASCII letters, digits, `_` or `-`; reuse it after an uncertain
+  response to avoid duplicate records. Body limit: 32 KiB. The server derives the
+  sender, recipient, task, thread and project; clients cannot redirect a record.
+  Records carry `result.kind=call_consultation` and `confirmation=none`; they
+  never enter an inbox, wake a runner, clear a question, steer work or approve an
+  operation. Ended/revoked calls cannot append new records. Sealing clients must
+  encrypt the body for the call's agent as message type `note`.
+
 
 Human endpoints exclude agent tokens and delegated superagents. Even a human
 administrator can only manage their own call policy and queue, not another

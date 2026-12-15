@@ -17,11 +17,14 @@ import MycoCore
 @MainActor
 public final class AppleVoiceAudio: VoiceAudio {
     private var line: CallLine?
+    private var muted = false
     private let meter = LevelMeter()
     private let recognitionKey: String?
+    private let systemManaged: Bool
 
     /// - Parameter recognitionKey: Doubao's; nil hears with Apple's alone.
-    public init(recognitionKey: String? = nil) {
+    public init(recognitionKey: String? = nil, systemManaged: Bool = false) {
+        self.systemManaged = systemManaged
         self.recognitionKey = recognitionKey
     }
 
@@ -33,8 +36,9 @@ public final class AppleVoiceAudio: VoiceAudio {
         line?.close(nil)
         let (stream, continuation) = AsyncThrowingStream<VoiceAudioEvent, Error>.makeStream()
         let line = CallLine(
-            locale: Locale(identifier: language == .zh ? "zh-CN" : "en-US"), cloudKey: recognitionKey, continuation: continuation, meter: meter)
+            locale: Locale(identifier: language == .zh ? "zh-CN" : "en-US"), cloudKey: recognitionKey, systemManaged: systemManaged, continuation: continuation, meter: meter)
         self.line = line
+        line.setMuted(muted)
         // Nobody listens any more: let go of the microphone.
         continuation.onTermination = { _ in line.close(nil) }
         line.open()
@@ -54,6 +58,7 @@ public final class AppleVoiceAudio: VoiceAudio {
     }
 
     public func setMuted(_ muted: Bool) {
+        self.muted = muted
         line?.setMuted(muted)
     }
 
@@ -109,6 +114,7 @@ private final class CallLine: @unchecked Sendable {
     // Doubao (when there is a key): the microphone's sound, 16 kHz, goes
     // to its streaming recognition instead of Apple's.
     private let cloudKey: String?
+    private let systemManaged: Bool
     /// Hearing with Doubao now (false once Apple's took over).
     private var usingCloud = false
     private var cloud: DoubaoStream?
@@ -150,8 +156,9 @@ private final class CallLine: @unchecked Sendable {
         return "\(error.domain) \(error.code)"
     }
 
-    init(locale: Locale, cloudKey: String?, continuation: AsyncThrowingStream<VoiceAudioEvent, Error>.Continuation, meter: LevelMeter) {
+    init(locale: Locale, cloudKey: String?, systemManaged: Bool, continuation: AsyncThrowingStream<VoiceAudioEvent, Error>.Continuation, meter: LevelMeter) {
         self.locale = locale
+        self.systemManaged = systemManaged
         self.cloudKey = cloudKey
         self.continuation = continuation
         self.meter = meter
@@ -202,8 +209,10 @@ private final class CallLine: @unchecked Sendable {
             let audio = AVAudioSession.sharedInstance()
             // Talking and listening at once, out of the loudspeaker unless
             // headphones are on.
-            try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+            if !systemManaged {
+                try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
             try audio.setActive(true, options: .notifyOthersOnDeactivation)
+            }
             note("session on: \(audio.sampleRate) Hz, in \(audio.currentRoute.inputs.map(\.portType.rawValue)), out \(audio.currentRoute.outputs.map(\.portType.rawValue))")
         } catch {
             note("session failed: \(Self.said(error))")
@@ -558,7 +567,7 @@ private final class CallLine: @unchecked Sendable {
         let vocabulary = SpeechVocabulary.shared.current(language: locale.identifier)
         cloudWords = vocabulary.words
         cloudFixer = vocabulary.fixer
-        capture(true)
+        capture(!muted)
         openDoubao()
     }
 
@@ -798,7 +807,7 @@ private final class CallLine: @unchecked Sendable {
         task?.cancel()
         task = nil
         recognizer = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !systemManaged { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
         if let problem {
             continuation.finish(throwing: problem)
         } else {

@@ -9,3 +9,11 @@ export interface AgentCall {
 }
 export interface CallGrant { channel: "app_call"; agent_id: string; agent: string; event: AgentCall["event"]; urgent: boolean; bypass_quiet: boolean }
 export interface CallPolicy { version: number; enabled: boolean; zone: string; quiet_from: number; quiet_to: number; grants: CallGrant[] }
+
+/** An authenticated, connected device can read only this call's originating task. */
+export interface CallConversation {
+  call: AgentCall; agent_name: string; agent_display_name: string; agent_description?: string;
+  task: import("@/api").Message; messages: import("@/api").Message[];
+}
+/** Stored as a closed consultation note; never dispatched as work or approval. */
+export interface CallTranscriptRequest { entry_id: string; body: string }

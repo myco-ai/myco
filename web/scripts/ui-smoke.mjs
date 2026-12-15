@@ -12308,12 +12308,8 @@ async function runMatrix(browser, size, scheme) {
       await openMember(page,narrow,"聊天","Review (Codex 云端)");
       try {
         await page.request.post(`${api}/mock/agent-call`,{data:{}});
-        let dialog=page.locator(".app-modal",{hasText:"允许这次来电？"});
-        await dialog.waitFor({timeout:15000});
-        await settle(page);
-        await shot(page,size,scheme,"agent-call-consent");
-        await clickVisible(page,dialog.getByRole("button",{name:"允许这次来电",exact:true}));
-        dialog=page.locator(".app-modal",{hasText:"Agent 来电"});
+        let dialog=page.locator(".app-modal",{hasText:"Agent 来电"});
+        if(await page.getByRole("button",{name:"允许这次来电",exact:true}).count()) throw Error("One-time call consent must not require another approval");
         await dialog.waitFor({timeout:15000});
         await settle(page);
         await shot(page,size,scheme,"agent-call-ringing");
@@ -12330,7 +12326,7 @@ async function runMatrix(browser, size, scheme) {
         const hang=page.getByRole("button",{name:/挂断|结束通话/}).first();
         await hang.waitFor({timeout:5000}); await clickVisible(page,hang);
         await page.request.post(`${api}/mock/agent-call`,{data:{reason:"Another pending decision"}});
-        dialog=page.locator(".app-modal",{hasText:"允许这次来电？"});await dialog.waitFor({timeout:15000});
+        dialog=page.locator(".app-modal",{hasText:"Agent 来电"});await dialog.waitFor({timeout:15000});
         let releasePresence;
         let snapshotReady;
         const held=new Promise(resolve=>{snapshotReady=resolve});

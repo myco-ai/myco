@@ -78,6 +78,15 @@ public struct HubClient: HubAPI {
         try await get("/v1/console/calls/\(Self.segment(id))/connected", timeout: 5)
     }
 
+    public func incomingCallContext(_ id: String) async throws -> IncomingCallContext {
+        try await get("/v1/console/calls/\(Self.segment(id))/context", timeout: 5)
+    }
+
+    public func recordIncomingCall(_ id: String, entry: String, body: String) async throws -> Message {
+        struct Body: Encodable { var entryId: String; var body: String }
+        return try Self.decode(Message.self, from: try await call("POST", "/v1/console/calls/\(Self.segment(id))/transcript", body: HubJSON.encoder().encode(Body(entryId: entry, body: body)), timeout: 5))
+    }
+
     public func whoami() async throws -> Whoami {
         try await get("/v1/console/me")
     }

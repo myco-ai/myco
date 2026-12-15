@@ -137,6 +137,8 @@ public protocol HubAPI: Sendable {
     func incomingCallPresence(_ available: Bool) async throws
     func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall
     func connectedIncomingCall(_ id: String) async throws -> IncomingCall
+    func incomingCallContext(_ id: String) async throws -> IncomingCallContext
+    func recordIncomingCall(_ id: String, entry: String, body: String) async throws -> Message
     /// `GET /v1/console/me`
     func whoami() async throws -> Whoami
     /// `GET /v1/overview`
@@ -387,6 +389,8 @@ extension HubAPI {
     public func incomingCallPresence(_ available: Bool) async throws {}
     public func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
     public func connectedIncomingCall(_ id: String) async throws -> IncomingCall { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
+    public func incomingCallContext(_ id: String) async throws -> IncomingCallContext { throw HubError(error: "unsupported", message: "Upgrade the workspace for incoming call context.") }
+    public func recordIncomingCall(_ id: String, entry: String, body: String) async throws -> Message { throw HubError(error: "unsupported", message: "Upgrade the workspace to save consultation records.") }
 }
 
 extension HubAPI {

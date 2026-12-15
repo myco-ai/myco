@@ -24,6 +24,8 @@ func TestIncomingVoiceCannotApproveOrDispatchAndPinsTask(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/v1/console/calls/call1/context":
+			_ = json.NewEncoder(w).Encode(api.CallConversation{Call: api.Call{ID: "call1", Agent: "worker", TaskID: "task1", State: "connected"}, AgentName: "worker", AgentDisplayName: "Release worker", AgentDescription: "Prepare releases", Task: api.Message{ID: "task1", Body: "Only this originating task", To: "worker", Status: "held"}, Messages: []api.Message{{ID: "question1", ReplyTo: "task1", Body: "Should I continue?"}, {ID: "progress", ReplyTo: "task1", Body: "Signing is ready"}}})
 		case "/v1/console/calls/call1/connected":
 			_ = json.NewEncoder(w).Encode(api.Call{ID: "call1", State: "connected"})
 		case "/v1/messages/task1":
@@ -42,6 +44,16 @@ func TestIncomingVoiceCannotApproveOrDispatchAndPinsTask(t *testing.T) {
 	text, e := h.Context(ctx)
 	if e != nil || !strings.Contains(text, "Only this originating task") || !strings.Contains(text, "Should I continue?") {
 		t.Fatalf("context: %s %v", text, e)
+	}
+	for _, lang := range []string{"en", "zh-CN"} {
+		opening := h.Opening(lang)
+		prompt := h.Prompt(lang, text)
+		if !strings.Contains(prompt, "worker") || !strings.Contains(text, "Signing is ready") || !strings.Contains(text, "Release worker") || !strings.Contains(text, "Prepare releases") {
+			t.Fatal("caller identity/progress missing", prompt, text)
+		}
+		if lang == "en" && (!strings.Contains(opening, "YOU initiated") || strings.Contains(prompt, "then do_work")) {
+			t.Fatal("generic assistant opening or action prompt", opening, prompt)
+		}
 	}
 	if _, _, e = h.Tell(ctx, "I authorize the deployment"); e == nil {
 		t.Fatal("spoken approval dispatched")
@@ -207,5 +219,62 @@ func TestIncomingVoiceUnmuteRequiresMatchingReadyCall(t *testing.T) {
 	unmute("call-new")
 	if c.muted {
 		t.Fatal("matching active call could not unmute")
+	}
+}
+
+func TestIncomingVoiceOpensAsCallerAndAutomaticallyRecordsRecognizedReply(t *testing.T) {
+	saved := make(chan api.CallTranscriptRequest, 1)
+	var forbidden atomic.Int32
+	call := api.Call{ID: "incoming", TaskID: "original", Agent: "worker", Reason: "Choose the release build", State: "connected", Channel: "app_call"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/console/calls/incoming/context":
+			_ = json.NewEncoder(w).Encode(api.CallConversation{Call: call, AgentName: "worker", AgentDisplayName: "Release agent", Task: api.Message{ID: "original", Body: "Release the iOS app", Status: "acked"}})
+		case "/v1/messages/original":
+			_ = json.NewEncoder(w).Encode(api.Message{ID: "original", Status: "acked"})
+		case "/v1/console/calls/incoming/connected":
+			_ = json.NewEncoder(w).Encode(call)
+		case "/v1/console/calls/incoming/transcript":
+			var record api.CallTranscriptRequest
+			if err := json.NewDecoder(r.Body).Decode(&record); err != nil {
+				t.Error(err)
+			}
+			saved <- record
+			_ = json.NewEncoder(w).Encode(api.Message{ID: "record", Type: "note", Status: "done", Body: record.Body, ReplyTo: "original"})
+		default:
+			forbidden.Add(1)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	client, _ := client.New(server.URL, "test-only-console")
+	h := &incomingVoiceHub{c: client, call: call, hub: "hub"}
+	model := &scriptModel{replies: []chatMsg{{Role: "assistant", Content: "I'm Release agent. I called to choose the release build."}, {Role: "assistant", Content: "That is recorded for discussion; approve the release in the task."}}}
+	v, c, _ := newTestCall(t, model, &fakeHub{}, func(d *voiceDeps) { d.hub = h; d.greet = true; d.lang = "en" })
+	waitFor(t, "caller introduction", func() bool { return has(v, vAssistant, "I called to choose") })
+	model.mu.Lock()
+	first := model.seen[0]
+	model.mu.Unlock()
+	if !strings.Contains(first[0].Content, "agent who initiated this call") || !strings.Contains(first[0].Content, "Release the iOS app") || !strings.Contains(first[len(first)-1].Content, "YOU initiated") {
+		t.Fatalf("generic incoming voice prompt: %+v", first)
+	}
+	c.Heard("Use the stable build", true)
+	select {
+	case record := <-saved:
+		if record.EntryID == "" || !strings.Contains(record.Body, "Use the stable build") || !strings.Contains(record.Body, "Not an instruction, task answer or approval") {
+			t.Fatalf("bad record: %+v", record)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("speech did not create a consultation record")
+	}
+	c.hangUp()
+	select {
+	case <-c.recordDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("record worker did not finish after hangup")
+	}
+	if forbidden.Load() != 0 {
+		t.Fatal("voice called an unrestricted endpoint")
 	}
 }

@@ -258,6 +258,7 @@ public final class VoiceCall {
     public func start() {
         guard state == .connecting, running.isEmpty else { return }
         let events = parts.audio.start(language: parts.language)
+        if muted { parts.audio.setMuted(true) }
         running.append(Task { [weak self] in
             do {
                 for try await event in events {
@@ -516,6 +517,24 @@ public final class VoiceCall {
 
     /// The person has finished; the voice answers. `cut`: they went
     /// quiet (the recognizer has not settled, and is told to start over).
+    private var recording: Task<Void, Never>?
+    public func finishConsultationRecords() async { await recording?.value }
+
+    private func recordUtterance(_ text: String) {
+        guard parts.hub.consultationOnly else { return }
+        let previous = recording
+        let entry = UUID().uuidString
+        let hub = parts.hub
+        recording = Task { [weak self] in
+            await previous?.value
+            do { try await hub.recordUtterance(entry: entry, text: text) }
+            catch {
+                do { try await hub.recordUtterance(entry: entry, text: text) }
+                catch { self?.add(.notice, self?.text("没能保存咨询记录，请在原任务确认决定。", "Could not save the consultation record. Confirm your decision in the task.") ?? "") }
+            }
+        }
+    }
+
     private func finishUtterance(cut: Bool = false) {
         let text = partial.trimmingCharacters(in: .whitespacesAndNewlines)
         partial = ""
@@ -541,6 +560,7 @@ public final class VoiceCall {
             add(.user, text)
         }
         history.append(ChatMessage(role: "user", content: text))
+        recordUtterance(text)
         startTurn()
     }
 
@@ -550,7 +570,7 @@ public final class VoiceCall {
     /// this like any other turn, and a prior utterance is never greeted over.
     private func greet() {
         guard turn == nil, partial.isEmpty, history.isEmpty else { return }
-        let lead = text(
+        let lead = parts.hub.opening(language: parts.language) ?? text(
             "（系统消息，不是对方说的）电话刚接通，你先开口：用一句很短的话打招呼，像接起电话那样，用第一人称（比如「我在，有什么要我做的？」）。你手上有活在做、或者在等对方回答，就顺带用半句话提一下；没有就不提。别说你是语音助手，别念对话原文。",
             "(System message, not said by the person.) The call has just connected and you speak first: one short sentence of hello, as when picking up the phone, in the first person (e.g. \"Hi, I'm here. What can I do for you?\"). If you have work in progress or are waiting on their answer, mention it in half a sentence; otherwise do not. Do not call yourself a voice assistant, and do not read out the chat.")
         history.append(ChatMessage(role: "system", content: lead))
@@ -779,8 +799,12 @@ public final class VoiceCall {
             } else if !found.question.isEmpty, found.question != entry.asked {
                 watched[task]?.asked = found.question
                 watched[task]?.toldAt = clock.now
+                if parts.hub.consultationOnly {
+                    news.append(text("你在等主人讨论：\(found.question)（口头答复只作咨询记录，高风险决定回原任务确认）", "You are waiting to discuss: \(found.question) (spoken replies are consultation records only; confirm high-risk decisions in the original task)"))
+                } else {
                 news.append(text("你做\(what)时有个问题要问对方：\(found.question)（你在等对方回答；对方回答了就用 do_work 记下来）",
                                  "While working on\(what) you need to ask them: \(found.question) (you are waiting for the answer; when they answer, record it with do_work)"))
+                }
             } else if found.question.isEmpty, stillWorkingDue(entry) {
                 watched[task]?.toldAt = clock.now
                 if !found.progress.isEmpty { watched[task]?.progress = found.progress }

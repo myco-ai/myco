@@ -3529,7 +3529,7 @@ const server = http.createServer(async (req, res) => {
     const task = makeMessage({id:`task_${id}`,thread_id:`thread_${id}`,from:CONSOLE,to:"review-cloud",type:"task",status:"acked",body:"Review the release checklist",call_fixture:true});
     hub.threads[task.thread_id]=[task];
     hub.recent=[task,...(hub.recent||[])];
-    const call = { id,agent:"review-cloud",task_id:task.id,event:"task_update",reason:b.reason || "Please review the release decision",channel:"app_call",urgency:"normal",state:"requested",needs_approval:true,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),expires_at:new Date(Date.now()+600000).toISOString() };
+    const call = { id,agent:"review-cloud",task_id:task.id,event:"task_update",reason:b.reason || "Please review the release decision",channel:"app_call",urgency:"normal",state:"requested",needs_approval:false,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),expires_at:new Date(Date.now()+600000).toISOString() };
     (state.agentCalls.hub_studio ||= []).push(call);
     return send(res,200,call);
   }

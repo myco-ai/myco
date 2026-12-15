@@ -67,7 +67,9 @@ struct MycoApp: App {
             secrets: KeychainStore(),
             voice: Self.voice)
         let scenarios: [String: Scenario] = ["demo": .team, "empty": .empty, "long": .long, "waiting": .waiting, "session": .session, "remote": .remote, "links": .links, "media": .media, "rich": .rich, "cards": .cards]
-        _model = State(initialValue: AppModel(session: scenarios[start].map(Self.demo), doors: doors))
+        let appModel = AppModel(session: scenarios[start].map(Self.demo), doors: doors)
+        _model = State(initialValue: appModel)
+        if start.isEmpty { appModel.attachSystemIncoming() }
     }
 
     /// What hears speech: Apple's recognition, or with `-myco-dictation
@@ -251,6 +253,10 @@ actor DemoWorkspaces: WorkspaceBook {
 
 @MainActor
 final class MycoOrientationDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        _ = SystemIncomingCalls.shared
+        return true
+    }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         PushRegistration.shared.received(deviceToken)
     }
