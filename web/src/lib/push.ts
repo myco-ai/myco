@@ -21,6 +21,10 @@ export interface PushDeviceStatus {
   voip?: boolean
   supported: boolean
   configured: boolean
+  // How a call reaches this device now; absent on older Hubs.
+  call_delivery?: 'voip' | 'call_alert'
+  // Apple refused its VoIP token: register again before calls are ready.
+  call_reregister?: boolean
 }
 // Optional /v1/health fields; absent on older Hubs.
 export interface PushHealth {
