@@ -15,16 +15,33 @@ import (
 // CallService owns delivery policy. CLI clients submit intent, never recipients,
 // numbers, policy changes, or effective priority. A voice call grants no tools.
 type CallService struct {
-	repo     domain.CallRepository
-	agents   domain.AgentRepository
-	messages domain.MessageRepository
-	ids      IDGenerator
-	clock    Clock
-	bus      *EventBus
+	repo        domain.CallRepository
+	agents      domain.AgentRepository
+	messages    domain.MessageRepository
+	ids         IDGenerator
+	clock       Clock
+	bus         *EventBus
+	pushDevices func(context.Context, string) ([]string, error)
 }
 
 func NewCallService(r domain.CallRepository, a domain.AgentRepository, m domain.MessageRepository, ids IDGenerator, clock Clock, bus *EventBus) *CallService {
-	return &CallService{r, a, m, ids, clock, bus}
+	return &CallService{repo: r, agents: a, messages: m, ids: ids, clock: clock, bus: bus}
+}
+
+// SetPushDevices supplies authenticated, registered VoIP devices. It is wired
+// before serving; registration does not bypass the person's call policy.
+func (s *CallService) SetPushDevices(fn func(context.Context, string) ([]string, error)) {
+	s.pushDevices = fn
+}
+func (s *CallService) pushPresent(ctx context.Context, owner, device string) bool {
+	if s.pushDevices == nil {
+		return false
+	}
+	ds, err := s.pushDevices(ctx, owner)
+	if err != nil {
+		return false
+	}
+	return device == "" && len(ds) > 0 || slices.Contains(ds, device)
 }
 func (s *CallService) Name() string { return "calls" }
 
@@ -134,7 +151,7 @@ func (s *CallService) reconcile(ctx context.Context, v *domain.CallStore, owner 
 		if state == "" && c.State != "connected" && !now.Before(c.ExpiresAt) {
 			state, detail = "timed_out", "expired"
 		}
-		if state == "" && c.State == "requested" && len(v.Devices) == 0 {
+		if state == "" && c.State == "requested" && len(v.Devices) == 0 && !s.pushPresent(ctx, owner, "") {
 			state, detail = "failed", "desktop_offline"
 		}
 		if state == "" && c.Device != "" && !now.Before(c.LeaseUntil) {
@@ -175,6 +192,31 @@ func (s *CallService) Sweep(ctx context.Context) {
 		}
 		_, _ = s.change(ctx, owner, false, nil)
 	}
+}
+
+// PendingPushCalls recovers authorized intents committed just before a Hub
+// restart or a cancelled request context prevented the event from being queued.
+func (s *CallService) PendingPushCalls(ctx context.Context) []domain.Call {
+	owners, err := s.repo.Owners(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []domain.Call
+	for _, owner := range owners {
+		if ctx.Err() != nil {
+			break
+		}
+		v, err := s.change(ctx, owner, false, nil)
+		if err != nil {
+			continue
+		}
+		for _, c := range v.Calls {
+			if c.State == "requested" && !c.NeedsApproval {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
 }
 func (s *CallService) Run(ctx context.Context) {
 	s.Sweep(ctx)
@@ -274,7 +316,7 @@ func (s *CallService) Request(ctx context.Context, by *domain.Agent, in api.Call
 			if c.RangAt.After(recent) {
 				recent = c.RangAt
 			}
-			retryAvailable := c.RangAt.IsZero() && c.State == "failed" && v.Policy.Enabled && len(v.Devices) > 0 && (c.Detail == "disabled" || c.Detail == "desktop_offline")
+			retryAvailable := c.RangAt.IsZero() && c.State == "failed" && v.Policy.Enabled && (len(v.Devices) > 0 || s.pushPresent(ctx, by.Owner, "")) && (c.Detail == "disabled" || c.Detail == "desktop_offline")
 			if c.Active() || sameEvent && c.State == "rejected" || !c.RangAt.IsZero() && now.Sub(c.RangAt) < 30*time.Minute || sameEvent && !retryAvailable && now.Sub(recent) < 30*time.Minute {
 				out = c
 				return nil
@@ -292,7 +334,7 @@ func (s *CallService) Request(ctx context.Context, by *domain.Agent, in api.Call
 		case !v.Policy.Enabled:
 			out.State = "failed"
 			out.Detail = "disabled"
-		case len(v.Devices) == 0:
+		case len(v.Devices) == 0 && !s.pushPresent(ctx, by.Owner, ""):
 			out.State = "failed"
 			out.Detail = "desktop_offline"
 		case active >= 3:
@@ -476,7 +518,8 @@ func (s *CallService) Action(ctx context.Context, owner, device, id string, in a
 					present = true
 				}
 			}
-			if !present {
+			push := s.pushPresent(ctx, owner, device)
+			if !present && !push {
 				return domain.Errf(domain.CodeInvalidState, "desktop is unavailable")
 			}
 			loc, err := time.LoadLocation(v.Policy.Zone)
@@ -516,6 +559,9 @@ func (s *CallService) Action(ctx context.Context, owner, device, id string, in a
 			c.RangAt = now
 			c.ExpiresAt = now.Add(time.Minute)
 			c.LeaseUntil = now.Add(25 * time.Second)
+			if push {
+				c.LeaseUntil = c.ExpiresAt
+			}
 		case "accept":
 			if c.State == "connected" && c.Device == device {
 				out = *c
@@ -527,6 +573,7 @@ func (s *CallService) Action(ctx context.Context, owner, device, id string, in a
 			c.State = "connected"
 			c.ConnectedAt = now
 			c.ExpiresAt = now.Add(time.Hour)
+			c.LeaseUntil = now.Add(25 * time.Second)
 		case "reject":
 			c.State = "rejected"
 			c.NeedsApproval = false

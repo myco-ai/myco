@@ -357,6 +357,8 @@ jobs:
           python3 scripts/release-source.test.py
           python3 scripts/release-actions-policy.test.py
           python3 scripts/release-orchestrate.test.py
+      - name: APNs installation credential isolation
+        run: python3 -m unittest discover -s scripts -p test_install_apns.py
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22

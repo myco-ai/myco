@@ -32,6 +32,7 @@ import (
 
 // Server is the hub's HTTP adapter.
 type Server struct {
+	push           *app.PushService
 	calls          *app.CallService
 	mcp            *app.MCPService
 	connect        *app.ConnectService
@@ -226,6 +227,8 @@ func (s *Server) routes() {
 		if h.PublicURL != "" {
 			h.PublicURL += s.prefix
 		}
+		h.IOSPush = s.push != nil
+		h.PushConfigured = s.push != nil && s.push.Configured()
 		if s.latest != nil {
 			h.LatestVersion = s.latest()
 			h.UpdateAvailable = release.Newer(h.LatestVersion, s.version)
@@ -313,6 +316,7 @@ func (s *Server) routes() {
 	s.pinRoutes(m)
 	s.noticeRoutes(m)
 	s.callRoutes(m)
+	s.pushRoutes(m)
 	s.pageDataRoutes(m)
 	s.liveRoutes(m)
 	s.remoteRoutes(m)

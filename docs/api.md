@@ -267,6 +267,42 @@ From v0.20.3: what a conversation keeps at hand ("Pinned" in the App), shown as 
 | `PUT /v1/pins/order` | agent or person | `{a?, with, ids}` → the list, those named first in that order |
 | `DELETE /v1/pins/{id}?with=&a=` | agent or person | `204` |
 
+## iOS push devices
+
+`GET /v1/health` adds optional `ios_push` and `push_configured` capability flags.
+These routes require an active human's personal paired console credential.
+Master Hub tokens, agents and delegated superagents cannot register a phone.
+
+| Route | Result |
+| --- | --- |
+| `GET /v1/console/push-device` | `{supported: true, configured: boolean}`. No tokens or account identifiers are returned. |
+| `PUT /v1/console/push-device` | Fully replace this credential's registration; returns the same capability status. |
+| `DELETE /v1/console/push-device` | Revoke both channels and suppress queued deliveries; returns the same status. |
+
+The PUT body is `{workspace_id, environment, alert_token?, voip_token?, call_mode?,
+notification_prefs}`. `workspace_id` is the device's local workspace record ID
+(1–128 ASCII letters, digits, `.`, `_`, `-`), echoed only for client-side routing.
+`environment` is `sandbox` or `production`. Empty tokens disable their channels.
+`call_mode` is `off` (default) or `time_sensitive`; VoIP delivery is reserved and
+not enabled in this first client release. No owner, device ID, topic, endpoint or
+provider credentials are accepted.
+
+`notification_prefs` is `{enabled, progress_too, quiet_hours, quiet_from, quiet_to,
+zone, muted_targets}`. Defaults disable announcements and progress. Quiet times
+are minutes after midnight, `zone` is an IANA time zone, and `muted_targets` is a
+bounded list of `agent:<name>` or `project:<name>` targets for this workspace.
+Device preferences and explicit Hub notification preferences are both enforced
+before sending. Device opt-in enables default result announcements; an explicit
+Hub tier-off setting still wins. The first call channel uses time-sensitive alert
+notifications, with consent, quota and quiet-hour checks before push delivery.
+
+Registrations expire after 30 days; clients renew after token/preference changes,
+foreground entry, and permitted background refresh. Console credential revocation
+or member removal immediately makes registration ineligible. Old Hubs return an
+unsupported route: clients retain local notifications and offer an upgrade.
+`configured: false` means no APNs provider is configured on this Hub.
+See [iOS push delivery](ios-push.md) for payloads, installation and delivery limits.
+
 ## Notices
 
 What each person should hear about (hub v0.21.21+): an agent asking them, a workflow waiting on their decision, their superagent asking for their OK, a task of theirs that failed, an answer, an update. The hub works them out from its own events and decides once, from the person's preferences, whether each is announced (a banner, a sound, a push), so every device agrees. They are a person's: a console credential reads the notices of the member behind it (the hub's admin token reads the owner's); agents and superagents cannot. Kept 30 days.

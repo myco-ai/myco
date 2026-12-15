@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +28,42 @@ func newNotices(t *testing.T) (*app.NoticeService, *app.EventBus) {
 	bus := app.NewEventBus()
 	svc.Listen(bus)
 	return svc, bus
+}
+
+func TestNoticePushDeviceOptInHonorsExplicitHubPreferences(t *testing.T) {
+	s, bus := newNotices(t)
+	s.AddSource(app.MessageNotices{Person: person})
+	ctx := context.Background()
+	for _, m := range []*domain.Message{{ID: "reply", From: "worker", To: "@console:alice", Type: domain.TypeReply}, {ID: "progress", From: "worker", To: "@console:alice", Type: domain.TypeProgress}} {
+		bus.Publish(ctx, domain.MessageCreated{Message: m})
+	}
+	s.Drain()
+	feed, e := s.Feed(ctx, "mem_alice", 0, 10, 0)
+	if e != nil || len(feed.Notices) != 2 {
+		t.Fatal("feed", e)
+	}
+	refs := map[domain.NoticeKind]string{}
+	for _, n := range feed.Notices {
+		refs[n.Kind] = strconv.FormatInt(n.Seq, 10)
+	}
+	if !s.MayPush(ctx, "mem_alice", refs[domain.NoticeAnswered], false) {
+		t.Fatal("device opt-in did not enable default result notification")
+	}
+	if s.MayPush(ctx, "mem_alice", refs[domain.NoticeProgress], false) || !s.MayPush(ctx, "mem_alice", refs[domain.NoticeProgress], true) {
+		t.Fatal("progress_too ignored")
+	}
+	if _, e = s.SetPrefs(ctx, "mem_alice", &domain.NoticePrefs{Tiers: map[domain.NoticeTier]bool{domain.TierActivity: false}}); e != nil {
+		t.Fatal(e)
+	}
+	if s.MayPush(ctx, "mem_alice", refs[domain.NoticeProgress], true) {
+		t.Fatal("device opt-in bypassed explicit Hub tier off")
+	}
+	if _, e = s.SetPrefs(ctx, "mem_alice", &domain.NoticePrefs{Off: true}); e != nil {
+		t.Fatal(e)
+	}
+	if s.MayPush(ctx, "mem_alice", refs[domain.NoticeAnswered], true) {
+		t.Fatal("device opt-in bypassed Hub off")
+	}
 }
 
 type recordingSink struct {

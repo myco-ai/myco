@@ -764,6 +764,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate calls: %w", err)
 	}
+	if _, err := db.Exec(pushSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate push: %w", err)
+	}
 	if _, err := db.Exec(projectSkillsSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate project skills: %w", err)
