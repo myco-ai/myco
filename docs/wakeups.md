@@ -48,7 +48,10 @@ an agent that sets a new one each time shows no count. If the agent closes a
 delivery as done with no reply and no progress, a grey note under the card
 says so ("Done, no reply to this wakeup"): what it did may be in messages it
 sent others, such as handoffs, or outside myco. A delivery it has not picked
-up yet says "Not picked up yet".
+up yet says "Not picked up yet". So that you can see what it did and whether it
+was right, every delivery asks the agent to reply with what it did and found
+(a `Report:` line in the footer, on hubs newer than v0.25.5), and the myco skill says the
+same.
 
 The first delivery carries the full note. With a runner advertising
 `wake_reference_v1`, subsequent deliveries of the same SHA-256 note contain only

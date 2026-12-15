@@ -29,7 +29,7 @@ func TestWakeReferencesPersistAndRefreshContent(t *testing.T) {
 		if strings.Contains(m.Body, "private instructions") != full {
 			t.Fatalf("full=%v: %s", full, m.Body)
 		}
-		for _, want := range []string{"Wake ID: " + id, "Trigger number: " + ordinal, "Triggered at: " + r.clock.t.Format(time.RFC3339)} {
+		for _, want := range []string{"Wake ID: " + id, "Trigger number: " + ordinal, "Triggered at: " + r.clock.t.Format(time.RFC3339), "Report: when done, reply with what you did"} {
 			if !strings.Contains(m.Body, want) {
 				t.Fatalf("missing %q in %s", want, m.Body)
 			}
