@@ -4,19 +4,28 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.8
+## v0.25.9
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Keep execution-node messages out of human notifications ` (1f923806)
-- Hub: ` Ask an agent to report what it did with each wakeup ` (eebdb8ba)
+- App: ` Discover Codex desktop sessions from native metadata ` (7b2e29d8)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Keep execution-node messages out of human notifications ` (1f923806)
-- Hub：` Ask an agent to report what it did with each wakeup ` (eebdb8ba)
+- 桌面应用：` Discover Codex desktop sessions from native metadata ` (7b2e29d8)
 
-https://github.com/myco-ai/myco/compare/88e634712d64d6f9ce419662aa8e95e591cdb4cf...de5b370d8ab4656398127559b9a4e38b4b404739
+https://github.com/myco-ai/myco/compare/de5b370d8ab4656398127559b9a4e38b4b404739...7b2e29d840528f6123dbb49a0acbcf2c4fe79a95
+
+## v0.25.8
+
+
+- Hub: messages from registered exec or shell nodes to people no longer create new human notifications.
+- Hub: each delivered wakeup now asks the agent to reply with what it did and found, including when nothing needed doing.
+
+**中文**
+
+- Hub：已登记的 exec 或 shell 执行节点发给人的消息，不再产生新的人类通知。
+- Hub：每次投递唤醒时，任务都会请 Agent 回复做了什么、发现了什么；无需处理时也请说明。
 
 ## v0.25.7
 
