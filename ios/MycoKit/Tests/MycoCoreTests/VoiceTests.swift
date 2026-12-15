@@ -932,14 +932,19 @@ struct VoiceCallTests {
 
     @Test func theDemoCallAsksAndPassesOn() async {
         let hub = Hub()
-        let audio = ScriptedVoiceAudio([
-            .init(after: .milliseconds(20), ["做到", "做到哪了"]),
-            .init(after: .milliseconds(400), ["顺便把标题也改短一点"]),
-        ], pace: .milliseconds(10))
+        let audio = ScriptedVoiceAudio()
         let call = VoiceCall(.init(
             audio: audio, model: ScriptedVoiceModel.demo(language: .zh), speech: SilentSpeech(perCharacter: .milliseconds(1)), hub: hub, language: .zh,
             endOfSpeech: .milliseconds(60)))
         call.start()
+        // Ask each question only once the previous reply has played. A fixed
+        // 400ms second utterance can correctly interrupt the first reply on a
+        // loaded runner, which is a different scenario covered by other tests.
+        await until { call.state == .listening && call.lines.contains { $0.kind == .assistant } }
+        audio.hear("做到")
+        audio.hear("做到哪了")
+        await until { call.state == .listening && call.lines.contains { $0.kind == .assistant && $0.text.contains("还在做") } }
+        audio.hear("顺便把标题也改短一点")
         await until { hub.told.count == 1 && call.state == .listening && call.lines.last?.kind == .assistant }
         #expect(hub.told.first?.hasPrefix("顺便把标题也改短一点\n\n——\n（经语音转述") == true)
         #expect(call.lines.contains { $0.kind == .assistant && $0.text.contains("还在做") },
