@@ -2767,11 +2767,12 @@ accepts a telephone number or an arbitrary recipient.
   authenticated personal console device's 25-second desktop lease and returns its active
   calls as `{calls: [...]}`. Poll about every 5 seconds. No device ID supplied
   in a body can override the authenticated device identity.
-- `GET|PUT /v1/console/call-policy`: `{version, enabled, daily_limit?, zone, quiet_from, quiet_to,
+- `GET|PUT /v1/console/call-policy`: `{version, enabled, daily_limit?, used_today?, zone, quiet_from, quiet_to,
   grants: [{channel: "app_call", agent, agent_id?, event, urgent, bypass_quiet}]}`. `zone` is IANA;
   quiet bounds are minutes since midnight, equal bounds mean no quiet interval.
   `daily_limit` accepts 1–100 ringing calls per local calendar day, default 3.
-  GET returns the effective limit. On PUT, an omitted or zero limit preserves
+  GET returns the effective limit, and `used_today`: how many calls have rung
+  today in `zone` (also on the PUT response; a client's value is ignored). On PUT, an omitted or zero limit preserves
   the current limit (3 for a previously unset policy), so older clients can
   save unrelated settings safely. Limit changes retain call history, use the
   same version check and human-only authorization, and audit the old/new limits.

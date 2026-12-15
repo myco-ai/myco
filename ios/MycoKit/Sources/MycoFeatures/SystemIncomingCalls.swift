@@ -31,6 +31,10 @@ public final class SystemIncomingCalls: NSObject, SystemCallPresentation {
     }
 
     public func configure(_ hooks: SystemCallLifecycle.Hooks) { flow.configure(hooks) }
+    /// The app asks for a VoIP token at every launch, whatever this phone's
+    /// call setting: the token alone rings nothing (the Hub rings a phone
+    /// only once it registers with call_mode voip), and having it at once
+    /// means an updated or reinstalled app is reachable as soon as it opens.
     public func register(enabled: Bool) {
         if registry == nil {
             let registry = PKPushRegistry(queue: .main)
@@ -91,7 +95,12 @@ extension SystemIncomingCalls: PKPushRegistryDelegate {
 extension SystemIncomingCalls: CXProviderDelegate {
     public nonisolated func providerDidReset(_ provider: CXProvider) { MainActor.assumeIsolated { flow.reset() } }
     public nonisolated func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
-        MainActor.assumeIsolated { flow.answer(action.callUUID) { success in success ? action.fulfill() : action.fail() } }
+        MainActor.assumeIsolated {
+            // Set up for talking before the system activates the session,
+            // which it does as soon as the answer is fulfilled.
+            try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+            flow.answer(action.callUUID) { success in success ? action.fulfill() : action.fail() }
+        }
     }
     public nonisolated func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
         MainActor.assumeIsolated { flow.end(action.callUUID, report: false); action.fulfill() }

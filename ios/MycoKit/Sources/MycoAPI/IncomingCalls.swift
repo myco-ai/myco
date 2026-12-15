@@ -36,6 +36,11 @@ public struct IncomingCall: Codable, Sendable, Hashable, Identifiable {
 public struct IncomingCallPolicy: Codable, Sendable, Hashable {
     public var version: Int64
     public var enabled: Bool
+    /// Calls that may ring a day (1–100); nil on Hubs before the setting,
+    /// where it is 3. Omitted on save, the Hub keeps the current limit.
+    public var dailyLimit: Int?
+    /// Calls that have rung today, filled in by newer Hubs; never saved.
+    public var usedToday: Int?
     public var zone: String
     public var quietFrom: Int
     public var quietTo: Int

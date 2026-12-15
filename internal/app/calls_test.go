@@ -323,13 +323,23 @@ func TestCallsOwnerDailyLimitPreservesHistoryAcrossRestart(t *testing.T) {
 		}
 	}
 	p, err = r.s.Policy(r.ctx, "owner", nil)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || p.UsedToday != 10 {
+		t.Fatalf("used today: %+v %v", p, err)
 	}
 	p.DailyLimit = 2
-	if _, err := r.s.Policy(r.ctx, "owner", p); err != nil {
-		t.Fatal(err)
+	p.UsedToday = 99 // A client cannot change the count.
+	saved, err := r.s.Policy(r.ctx, "owner", p)
+	if err != nil || saved.UsedToday != 10 {
+		t.Fatalf("used today after saving: %+v %v", saved, err)
 	}
+	if again, _ := r.s.Policy(r.ctx, "owner", nil); again.UsedToday != 10 {
+		t.Fatalf("a client's count was stored: %+v", again)
+	}
+	r.clock.now = r.clock.now.Add(24 * time.Hour)
+	if tomorrow, _ := r.s.Policy(r.ctx, "owner", nil); tomorrow.UsedToday != 0 {
+		t.Fatalf("yesterday's calls counted today: %+v", tomorrow)
+	}
+	r.clock.now = r.clock.now.Add(-24 * time.Hour)
 	r.task(t, "lowered", "lowered")
 	c := r.action(t, r.request(t, "lowered").ID, "ring")
 	if c.Detail != "daily_limit" {

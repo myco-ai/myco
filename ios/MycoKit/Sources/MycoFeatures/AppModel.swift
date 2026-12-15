@@ -536,7 +536,8 @@ public final class AppModel {
         controller.tokenChanged = { [weak self] in
             Task { guard let self else { return }; if !self.started { await self.loadWorkspaces() }; self.pushRevision += 1; await self.syncPushDevices() }
         }
-        controller.register(enabled: UserDefaults.standard.dictionaryRepresentation().contains { $0.key.hasPrefix("myco-incoming-alerts.") && ($0.value as? Bool) == true })
+        // Always: whether calls ring is this phone's call_mode at the Hub.
+        controller.register(enabled: true)
     }
 
     private func systemWorkspace(_ id: String) async -> WorkspaceSession? {
@@ -607,6 +608,12 @@ public final class AppModel {
     public var incoming: OfferedCall?
     public private(set) var incomingProblem: String?
     public private(set) var incomingEnabled = false
+    /// The workspace's call policy as last read: its daily limit and how
+    /// many calls have rung today (absent on older Hubs).
+    public private(set) var incomingPolicy: IncomingCallPolicy?
+    /// Whether the Hub has this phone down for full-screen (VoIP) calls, by
+    /// workspace. Calls are not shown as ready until it has.
+    public private(set) var incomingReady: [String: Bool] = [:]
     private var acceptingCall = false
     private var incomingAttempt = 0
     private var incomingPolicyRequest = 0
@@ -624,11 +631,33 @@ public final class AppModel {
             let policy = try await session.hub.incomingCallPolicy()
             guard self.session === session, incomingPolicyRequest == revision else { return }
             incomingEnabled = policy.enabled && incomingAlertsAllowed(in: session.id)
+            incomingPolicy = policy
             incomingProblem = nil
         } catch {
             guard self.session === session, incomingPolicyRequest == revision else { return }
             incomingEnabled = false
             incomingProblem = L("工作区暂不支持来电，或连接失败。", "Incoming calls are unavailable or the workspace cannot be reached.")
+        }
+    }
+
+    /// Sets how many calls may ring a day (1–100) on the workspace's policy.
+    public func setIncomingDailyLimit(_ limit: Int) async {
+        guard let session, (1...100).contains(limit) else { return }
+        incomingPolicyRequest += 1
+        let revision = incomingPolicyRequest
+        incomingPolicy?.dailyLimit = limit // Shown at once; quick taps build on it.
+        do {
+            var policy = try await session.hub.incomingCallPolicy()
+            guard self.session === session, incomingPolicyRequest == revision else { return }
+            policy.dailyLimit = limit
+            policy.usedToday = nil
+            policy = try await session.hub.saveIncomingCallPolicy(policy)
+            guard self.session === session, incomingPolicyRequest == revision else { return }
+            incomingPolicy = policy
+            incomingProblem = nil
+        } catch {
+            guard self.session === session, incomingPolicyRequest == revision else { return }
+            incomingProblem = L("没能保存每日来电上限，请重试。", "Could not save the daily call limit. Try again.")
         }
     }
 
@@ -667,8 +696,8 @@ public final class AppModel {
             guard self.session === session, incomingPolicyRequest == revision else { return }
             UserDefaults.standard.set(policy.enabled, forKey: "myco-incoming-alerts." + session.id)
             incomingEnabled = policy.enabled
+            incomingPolicy = policy
             incomingProblem = nil
-            systemIncoming?.register(enabled: policy.enabled)
             pushRevision += 1
             await syncPushDevices()
         } catch {
@@ -923,8 +952,6 @@ public final class AppModel {
             if revision != pushRevision { Task { await syncPushDevices() } }
         }
         let allowed = await notifier.authorized(asking: false)
-        let wantsCalls = incomingSessions.contains { incomingAlertsAllowed(in: $0.id) }
-        systemIncoming?.register(enabled: wantsCalls)
         if notifications.enabled && allowed, PushRegistration.shared.token == nil {
             PushRegistration.shared.register()
             for id in sessions.keys {
@@ -947,6 +974,7 @@ public final class AppModel {
                     remoteConfigured.remove(one.id)
                     pushSent[one.id] = nil
                     pushStatus[one.id] = nil
+                    incomingReady[one.id] = false
                     continue
                 }
                 let token = alertEnabled ? PushRegistration.shared.token ?? "" : ""
@@ -971,6 +999,11 @@ public final class AppModel {
                 let result = try await one.hub.registerPushDevice(request)
                 guard sessions[one.id] === one else { continue }
                 pushSent[one.id] = (request, Date())
+                // Ready once the Hub rings this phone over VoIP; an older Hub
+                // says nothing, so its acceptance of call_mode voip counts.
+                incomingReady[one.id] = request.callMode == "voip" && result.voip == true
+                    && (result.callDelivery ?? "voip") == "voip" && result.callReregister != true
+                if result.callReregister == true { pushSent[one.id] = nil }
                 if result.supported && result.configured { remoteConfigured.insert(one.id) }
                 else { remoteConfigured.remove(one.id) }
                 pushStatus[one.id] = result.configured
