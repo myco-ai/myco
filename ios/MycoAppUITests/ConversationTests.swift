@@ -1207,6 +1207,7 @@ final class ConversationTests: XCTestCase {
         exit.tap()
         XCTAssertTrue(alert.buttons["Stay connected"].waitForExistence(timeout: 5))
         alert.buttons["Stay connected"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "the cancelled confirmation must finish dismissing before another exit tap")
         XCTAssertTrue(web.exists, "an accidental tap must not end the connection")
         XCTAssertTrue(web.staticTexts["Connected test session"].exists)
         XCTAssertEqual(draft.value as? String, "Unsent draft", "cancel preserves the local draft")
