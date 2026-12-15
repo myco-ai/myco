@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +34,7 @@ type NoticeService struct {
 	clock    Clock
 	log      *slog.Logger
 	wake     Notifier
+	agents   domain.AgentRepository
 
 	mu      sync.Mutex
 	sources []NoticeSource
@@ -45,6 +47,18 @@ type NoticeService struct {
 	queueMu sync.Mutex // serializes accepting an event with shutdown
 	closed  bool
 	done    chan struct{}
+}
+
+// SetAgents supplies node types before Listen starts. Execution-node messages
+// remain ordinary messages, but are not human notifications.
+func (s *NoticeService) SetAgents(agents domain.AgentRepository) { s.agents = agents }
+
+func (s *NoticeService) executionMessage(ctx context.Context, n *domain.Notice) bool {
+	if s.agents == nil || n == nil || !strings.HasPrefix(n.Key, "msg:") || n.Actor == "" {
+		return false
+	}
+	a, err := s.agents.Get(ctx, domain.AgentName(n.Actor))
+	return err == nil && a.Kind() == domain.KindShell
 }
 
 // NoticeSource turns one of the hub's events into what changes for people.
@@ -207,6 +221,9 @@ func (s *NoticeService) add(ctx context.Context, n *domain.Notice) bool {
 	if n == nil || n.Recipient == "" || n.Key == "" || n.Kind == "" {
 		return false
 	}
+	if s.executionMessage(ctx, n) {
+		return false
+	}
 	now := s.clock.Now()
 	n.ID, n.CreatedAt = s.ids.New("ntc"), now
 	p, err := s.Prefs(ctx, n.Recipient)
@@ -292,6 +309,13 @@ func (s *NoticeService) page(ctx context.Context, recipient string, after int64,
 	if err != nil {
 		return nil, err
 	}
+	for _, n := range ns {
+		// A device catching up after a Hub upgrade must not announce an old
+		// shell message that was stored before node-type filtering existed.
+		if s.executionMessage(ctx, n) {
+			n.Announce, n.Quiet = false, "node_type"
+		}
+	}
 	return &NoticeFeed{Notices: ns, Last: last, Badge: badge}, nil
 }
 
@@ -332,6 +356,9 @@ func (s *NoticeService) MayPush(ctx context.Context, owner, ref string, progress
 		return false
 	}
 	n := ns[0]
+	if s.executionMessage(ctx, n) {
+		return false
+	}
 	if !n.ReadAt.IsZero() || !n.ResolvedAt.IsZero() {
 		return false
 	}

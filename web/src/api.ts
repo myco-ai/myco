@@ -431,7 +431,7 @@ export interface Notice {
   subject?: string;
   message_id?: string;
   announce: boolean;
-  quiet?: "tier" | "muted" | "paused" | "quiet_hours" | "off";
+  quiet?: "tier" | "muted" | "paused" | "quiet_hours" | "off" | "node_type";
   created_at: string;
   read_at?: string;
   resolved_at?: string;

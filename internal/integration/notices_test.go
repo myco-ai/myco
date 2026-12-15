@@ -10,6 +10,61 @@ import (
 	"github.com/myco-ai/myco/internal/client"
 )
 
+func TestExecutionNodeMessagesStayInThreadsWithoutNotices(t *testing.T) {
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	me := h.admin()
+	node := h.client(h.register(api.RegisterRequest{Name: "build-worker", Binding: api.Binding{Harness: "exec"}}))
+	ai := h.client(h.register(api.RegisterRequest{Name: "ai-shell"}))
+	task, err := me.ConsoleSend(c, api.SendRequest{To: "build-worker", Type: "task", Body: "run the build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := node.Pull(c, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Ack(c, task.Message.ID); err != nil {
+		t.Fatal(err)
+	}
+	note, err := node.Reply(c, task.Message.ID, "build finished", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A later AI message is a barrier for the ordered notice worker, so the
+	// absence assertion does not race the node's preceding message event.
+	aiTask, err := me.ConsoleSend(c, api.SendRequest{To: "ai-shell", Type: "task", Body: "review the build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ai.Pull(c, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := ai.Ack(c, aiTask.Message.ID); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := ai.Reply(c, aiTask.Message.ID, "please review", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed, err := me.Notices(c, 0, 0, 5*time.Second)
+	if err != nil || len(feed.Notices) != 1 || feed.Notices[0].MessageID != answer.ID {
+		t.Fatalf("node notice leaked or AI message was silenced: %+v %v", feed, err)
+	}
+	thread, err := me.Thread(c, task.Message.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, m := range thread {
+		if m.ID == note.ID && m.Body == "build finished" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("suppressing notification removed the node's message from its thread")
+	}
+}
+
 // What a person hears about: an agent asking them needs them (announced,
 // counted on the badge) until they answer; an answer is kept but, by
 // default, not announced; their preferences decide, once, on the hub.

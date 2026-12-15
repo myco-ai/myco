@@ -892,6 +892,10 @@ func (s *WakeService) fireLockedWithResult(ctx context.Context, w *domain.Automa
 	if projectWake {
 		body = fmt.Sprintf("%s\n\n---\nSelf wakeup: %s (%s). Set up for you by coordinator %s (project %s).\nNext: %s\nPause: myco wake pause %s", note, w.Name, trigger, coordinator.Name, w.Project, next, w.ID)
 	}
+	// Its owner reads the wake and the answer in the chat; a wake closed
+	// as done with no word read as unhandled, and nothing showed whether
+	// the work was right.
+	body += "\nReport: when done, reply with what you did and found (say so if nothing needed doing); your owner reads it in your chat. Do not only mark it done."
 	body += fmt.Sprintf("\nWake ID: %s\nTrigger number: %d\nTriggered at: %s\nContent unchanged: %t", w.ID, sequence, now.UTC().Format(time.RFC3339), compact)
 	if result != "" {
 		body += "\nLast check: " + domain.SanitizeWatchResult(result)

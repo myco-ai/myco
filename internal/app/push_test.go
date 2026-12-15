@@ -74,6 +74,46 @@ func newPush(t *testing.T) *pushRig {
 	}
 	return &pushRig{s, calls, sender, clock, repo, callRepo, messages, agent, ctx, agents, sqlite.NewConsoleTokenRepo(db)}
 }
+
+func TestExecutionMessagesDoNotPushButHubWorkflowFailuresDo(t *testing.T) {
+	r := newPush(t)
+	r.agent.Binding.Harness = "codex"
+	if err := r.agents.Save(r.ctx, r.agent); err != nil {
+		t.Fatal(err)
+	}
+	notices, bus := newNotices(t)
+	notices.SetAgents(r.agents)
+	notices.AddSource(app.MessageNotices{Person: func(context.Context, string) string { return "owner" }})
+	notices.AddSource(app.WorkflowNotices{})
+	notices.AddSink(r.s)
+	r.s.SetNoticeCheck(notices.MayPush)
+	// Queue an ordinary alert first, then discover that the sender is an exec
+	// node. The delivery-time check must discard old queued jobs too.
+	bus.Publish(r.ctx, domain.MessageCreated{Message: &domain.Message{ID: "queued-before-upgrade", From: "worker", To: "@console:owner", Type: domain.TypeNote}})
+	notices.Drain()
+	r.agent.Binding.Harness = "exec"
+	if err := r.agents.Save(r.ctx, r.agent); err != nil {
+		t.Fatal(err)
+	}
+	if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 0 {
+		t.Fatal("queued execution message reached APNs")
+	}
+	bus.Publish(r.ctx, domain.MessageCreated{Message: &domain.Message{ID: "new-execution-note", From: "worker", To: "@console:owner", Type: domain.TypeNote}})
+	notices.Drain()
+	if r.s.DeliverOne(r.ctx) {
+		t.Fatal("execution message enqueued a push")
+	}
+	bus.Publish(r.ctx, domain.RunChanged{Run: &domain.WorkflowRun{ID: "failed-release", WorkflowID: "release", OwnerID: "owner", Name: "Release", Status: domain.FlowFailed}})
+	notices.Drain()
+	if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 1 {
+		t.Fatal("Hub workflow failure did not reach APNs")
+	}
+	var payload api.PushNoticeMetadata
+	if err := json.Unmarshal(r.sender.messages[0].Payload, &payload); err != nil || payload.NoticeType != "run_failed" {
+		t.Fatalf("wrong surviving alert: %+v %v", payload, err)
+	}
+}
+
 func TestPushNoticePreferencesAndRevocation(t *testing.T) {
 	r := newPush(t)
 	n := &domain.Notice{ID: "notice", Seq: 1, Recipient: "owner", Target: "agent:worker", Actor: "worker", Announce: false, Subject: "Review deployment"}

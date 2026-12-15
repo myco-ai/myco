@@ -331,6 +331,14 @@ alerts. Older queued intents also retain the actor in the queue record.
 
 What each person should hear about (hub v0.21.21+): an agent asking them, a workflow waiting on their decision, their superagent asking for their OK, a task of theirs that failed, an answer, an update. The hub works them out from its own events and decides once, from the person's preferences, whether each is announced (a banner, a sound, a push), so every device agrees. They are a person's: a console credential reads the notices of the member behind it (the hub's admin token reads the owner's); agents and superagents cannot. Kept 30 days.
 
+Messages from execution nodes (`kind: shell`, harness `exec` or `shell`) do not
+create notices, desktop banners, notification sounds or APNs alerts, regardless
+of node name or the person's notification preferences. The messages still reach
+their inbox and thread. Hub-generated workflow failure/decision notices remain
+eligible for notification. Catch-up feeds mark pre-existing execution-message
+notices as `announce: false`, `quiet: "node_type"`; queued APNs alerts also
+recheck the sender's node type before delivery.
+
 | Endpoint | Who | Description |
 |---|---|---|
 | `GET /v1/console/notices?after=&limit=&wait_seconds=` | person | `{notices: [Notice], last, badge}`, oldest first, those after `after` (a `seq`). With `wait_seconds` (at most 55) and nothing new, waits for the next one or for a change (read, settled). Read after `last` next time; `badge` counts open `needs_you` notices |
