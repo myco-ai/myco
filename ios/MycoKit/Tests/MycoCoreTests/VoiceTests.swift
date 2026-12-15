@@ -366,8 +366,15 @@ struct VoiceCallTests {
         var newsOf: [String: TaskNews] = [:]
         var refuses = false
         var language: AppLanguage = .zh
+        /// Said before the model writes, as a call the agent made opens.
+        var line: String?
+        /// Reading the context takes this long.
+        var contextTakes: Duration = .zero
+
+        func openingLine(language: AppLanguage) -> String? { line }
 
         func context(fresh: Bool) async -> String {
+            if contextTakes > .zero { try? await Task.sleep(for: contextTakes) }
             contexts += 1
             if fresh { freshContexts += 1 }
             return language == .en ? "You have nothing of theirs at work." : "你手上没有对方交的活。"
@@ -452,6 +459,41 @@ struct VoiceCallTests {
         #expect(asked.first?.last?.role == "system")
         #expect(asked.first?.last?.content.contains(language == .en ? "call has just connected" : "电话刚接通") == true)
         #expect(asked.first?.last?.content.contains(language == .en ? "waiting on their answer" : "在等对方回答") == true)
+        setup.call.hangUp()
+    }
+
+    /// An action first would open with "let me check" and a second model
+    /// round before anything is said: the hello is offered no tools.
+    @Test func theHelloIsWordsOnlyAndLaterTurnsHaveTools() async {
+        let setup = makeCall([.init("我在。"), .init("好。")], greet: true)
+        setup.call.start()
+        await until { said(setup) == "我在。" && setup.call.state == .listening }
+        setup.audio.hear("帮我看看登录页", final: true)
+        await until { said(setup) == "好。" && setup.call.state == .listening }
+        let offered = await setup.model.offered
+        #expect(offered.count == 2)
+        #expect(offered.first == [])
+        #expect(offered.last == VoiceTools.all.map(\.name))
+        setup.call.hangUp()
+    }
+
+    /// A call the agent made says who is calling and why at once, while
+    /// its context is still being read, and the model goes on from there.
+    @Test func theOpeningLineIsSaidBeforeTheContextIsRead() async {
+        let line = "你好，我是前端，打给你是因为登录页的文案要你定一下。"
+        let setup = makeCall([.init("我写了两版，你选一个。")], greet: true)
+        setup.hub.line = line
+        setup.hub.contextTakes = .milliseconds(400)
+        setup.call.start()
+        await until { said(setup).hasPrefix(line) }
+        #expect(setup.hub.contexts == 0, "the opening line waited for the context")
+        await until { said(setup) == line + "我写了两版，你选一个。" && setup.call.state == .listening }
+        #expect(said(setup) == line + "我写了两版，你选一个。")
+        #expect(setup.audio.queued > 0)
+        #expect(setup.call.lines.filter { $0.kind == .assistant }.count == 1)
+        let asked = await setup.model.asked
+        #expect(asked.count == 1)
+        #expect(await setup.model.offered.first == [])
         setup.call.hangUp()
     }
 

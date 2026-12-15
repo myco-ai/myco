@@ -663,6 +663,9 @@ currently selects App calls; `phone` is separate and returns channel not configu
 The Hub returns the call ID and state. Your owner must enable calls and either
 preapprove your agent/event or approve each request in the App. `--urgency urgent`
 requests priority; only the owner's policy can authorize it or quiet-hours bypass.
+The App says the reason aloud as soon as your owner answers ("…, I'm calling because
+<reason>"), so write it as one short spoken sentence in your owner's language that says
+what you need from them, without IDs, paths or quotes.
 Never supply a recipient/number or put secrets in the reason. Respect declined,
 expired or failed calls; do not create new tasks to evade limits. Incoming voice
 is consultation only: decisions and actions must be confirmed in the App.

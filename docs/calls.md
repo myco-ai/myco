@@ -14,6 +14,12 @@ an event within 30 minutes returns its existing call instead of redialing.
 Call reasons and timestamps are Hub metadata. Use generic reasons; do not put
 credentials, private logs, or sensitive task contents in them.
 
+The iOS app says the reason aloud the moment the owner answers ("Hi, it's
+<agent>. I'm calling because <reason>."), using its first line, before the
+voice model has written anything. Write it as one short spoken sentence in the
+owner's language that says what you need from them, without IDs or paths. The
+model then goes on with the latest progress and the decision needed.
+
 `app_call` and `phone` are independent channels. `auto` currently selects
 `app_call`. Real telephone service is not implemented: choosing `phone` returns
 `failed` with `channel_not_configured`. No phone number or recipient can be

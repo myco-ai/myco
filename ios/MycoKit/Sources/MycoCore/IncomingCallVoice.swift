@@ -9,6 +9,9 @@ public final class IncomingCallVoice: VoiceHub {
     private let request: IncomingCall
     private var cachedContext: (text: String, at: Date)?
     private var cachedMessages: [Message] = []
+    /// The context read as soon as the call was accepted, for the first
+    /// turn: it is not read a second time while the call opens.
+    private var prefetched: Task<String, Never>?
     public var invalidated: (() -> Void)?
 
     public init(session: WorkspaceSession, conversation: ConversationModel, request: IncomingCall) {
@@ -23,7 +26,18 @@ public final class IncomingCallVoice: VoiceHub {
 
     public var consultationOnly: Bool { true }
 
+    /// Starts reading the call's context now, while the audio and the
+    /// voice get ready; the opening turn takes it from here.
+    public func prefetch() {
+        guard prefetched == nil else { return }
+        prefetched = Task { await self.context(fresh: true) }
+    }
+
     public func context(fresh: Bool) async -> String {
+        if !fresh, let prefetched {
+            self.prefetched = nil
+            return await prefetched.value
+        }
         if !fresh, let cachedContext, Date().timeIntervalSince(cachedContext.at) < 5 { return cachedContext.text }
         do {
             let snapshot = try await session.hub.incomingCallContext(request.id)
@@ -45,9 +59,42 @@ public final class IncomingCallVoice: VoiceHub {
     }
 
     public func opening(language: AppLanguage) -> String? {
-        language == .en
-            ? "(System message, not said by the owner.) Your owner has answered the call YOU initiated. Speak first, now: 'I'm [your name]. I called because [the reason].' Briefly give the latest relevant progress and the specific decision or information you need from them. Do not ask a generic 'What can I do for you?' Do not read identifiers, paths or raw messages aloud."
-            : "（系统消息，不是主人说的）主人刚接听你主动打出的电话。现在先开口：『我是[你的名字]，打给你是因为[来电原因]。』简短说清最新情况，以及需要主人知道什么或决定什么。不要泛泛问『有什么要我做的』，不要念任务编号、路径和原文。"
+        let said = openingLine(language: language) ?? ""
+        return language == .en
+            ? "(System message, not said by the owner.) Your owner has answered the call YOU initiated, and you have already said aloud: \"\(said)\" Do not repeat it and do not greet again. Go straight on, in one or two short sentences: the latest relevant progress and the specific decision or information you need from them. Do not ask a generic 'What can I do for you?' Do not read identifiers, paths or raw messages aloud."
+            : "（系统消息，不是主人说的）主人刚接听你主动打出的电话，你已经说出口：「\(said)」不要重复这句，也不要再打招呼，直接接着说，一两句短话：最新情况，以及需要主人知道什么或决定什么。不要泛泛问『有什么要我做的』，不要念任务编号、路径和原文。"
+    }
+
+    /// Said the moment the call is on, from what is known before anything
+    /// is read: who is calling, and the reason it gave when it dialled.
+    public func openingLine(language: AppLanguage) -> String? {
+        let reason = Self.spoken(request.reason)
+        let owner = (session.whoami?.member?.displayName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if language == .en {
+            let hello = owner.isEmpty ? "Hi" : "Hi \(owner)"
+            return reason.isEmpty ? "\(hello), it's \(name). " : "\(hello), it's \(name). I'm calling because \(Self.lowered(reason)). "
+        }
+        let hello = owner.isEmpty ? "你好" : "\(owner)，你好"
+        return reason.isEmpty ? "\(hello)，我是\(name)。" : "\(hello)，我是\(name)，打给你是因为\(reason)。"
+    }
+
+    /// A reason as it can be said in one breath: its first line, without
+    /// closing punctuation, at most 80 characters.
+    nonisolated static func spoken(_ reason: String) -> String {
+        var line = reason.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        line = line.trimmingCharacters(in: .whitespaces)
+        if line.count > 80 { line = String(line.prefix(80)) }
+        while let last = line.last, "。.!！?？;；,，:：、 ".contains(last) { line.removeLast() }
+        return line
+    }
+
+    /// "A decision needs…" goes after "because" as "a decision needs…";
+    /// "API keys…" stays as it is.
+    nonisolated static func lowered(_ text: String) -> String {
+        guard let first = text.first, first.isUppercase else { return text }
+        let second = text.dropFirst().first
+        if let second, second.isUppercase { return text }
+        return first.lowercased() + text.dropFirst()
     }
 
     public func prompt(conversation: String, language: AppLanguage) -> String {

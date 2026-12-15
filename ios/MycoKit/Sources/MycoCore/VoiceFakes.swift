@@ -132,6 +132,8 @@ public actor ScriptedVoiceModel: VoiceModel {
     private let pace: Duration
     /// What it was asked, each time.
     public private(set) var asked: [[ChatMessage]] = []
+    /// The names of the tools it was offered, each time.
+    public private(set) var offered: [[String]] = []
 
     /// - Parameter answer: what to say to a talk so far.
     public init(pace: Duration = .milliseconds(25), answer: @escaping @Sendable ([ChatMessage]) -> Answer) {
@@ -166,6 +168,7 @@ public actor ScriptedVoiceModel: VoiceModel {
         onTool: @escaping @MainActor @Sendable (String) -> Void = { _ in }
     ) async throws -> ChatMessage {
         asked.append(messages)
+        offered.append(tools.map(\.name))
         let reply = self.answer(messages)
         var rest = Substring(reply.text)
         while !rest.isEmpty {

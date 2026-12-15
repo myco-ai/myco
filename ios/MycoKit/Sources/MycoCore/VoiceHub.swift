@@ -42,6 +42,9 @@ public protocol VoiceHub: AnyObject {
     var tools: [VoiceTool] { get }
     var consultationOnly: Bool { get }
     func opening(language: AppLanguage) -> String?
+    /// Words said the moment the call is on, before the model has written
+    /// anything (who is calling and why); nil when the model opens.
+    func openingLine(language: AppLanguage) -> String?
     func recordUtterance(entry: String, text: String) async throws
     func prompt(conversation: String, language: AppLanguage) -> String
     /// What the person calls the agent.
@@ -415,6 +418,7 @@ public enum VoicePrompt {
 extension VoiceHub {
     public var consultationOnly: Bool { false }
     public func opening(language: AppLanguage) -> String? { nil }
+    public func openingLine(language: AppLanguage) -> String? { nil }
     public func recordUtterance(entry: String, text: String) async throws {}
     public var tools: [VoiceTool] { VoiceTools.all }
     public func prompt(conversation: String, language: AppLanguage) -> String {
