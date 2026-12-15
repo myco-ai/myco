@@ -4,17 +4,32 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.3
+## v0.25.4
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: move project skills to the project page and redo adding and editing them ` (b7e3fd22)
+- App: ` Show wakeup progress once and bind smoke checks to each delivery ` (f1528a6d)
+- App: ` App: a link to a deleted page no longer breaks the whole window ` (06aebf94)
+- App: ` App: say which message the foot line is about, with the way back right after it ` (472dee07)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: move project skills to the project page and redo adding and editing them ` (b7e3fd22)
+- 桌面应用：` Show wakeup progress once and bind smoke checks to each delivery ` (f1528a6d)
+- 桌面应用：` App: a link to a deleted page no longer breaks the whole window ` (06aebf94)
+- 桌面应用：` App: say which message the foot line is about, with the way back right after it ` (472dee07)
 
-https://github.com/myco-ai/myco/compare/2f714b6c832c68aea15714fc5ef07c925aaa01bf...b7e3fd223709cb6ad734f4c4cc5ca4c9656f181b
+https://github.com/myco-ai/myco/compare/b7e3fd223709cb6ad734f4c4cc5ca4c9656f181b...f1528a6df0ddecdb5d28fc9b51471a1a09719bc2
+
+## v0.25.3
+
+
+- App: on workspaces that support project skills, the project page now has a Skills tab. Each skill has one row showing its published version and any draft or version awaiting review.
+- App: add or edit skills using fields for a summary, Markdown instructions, reference files and source. Editing creates a new version; opening a skill shows its rendered instructions without the SKILL.md front matter.
+
+**中文**
+
+- 桌面应用：支持项目技能的工作区会在项目页显示“技能”标签。每项技能集中在一行，展示已发布版本及草稿或待审版本。
+- 桌面应用：可通过表单填写简介、Markdown 操作说明、参考文件和来源来添加或修改技能。修改会创建新版本；打开技能时，说明会以排版后的正文显示，不显示 SKILL.md 的元数据头。
 
 ## v0.25.2
 
