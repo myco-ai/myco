@@ -220,6 +220,17 @@ final class ConversationTests: XCTestCase {
         let mark = app.buttons["voice.mark"].firstMatch
         XCTAssertTrue(mark.waitForExistence(timeout: 10), "the message in the conversation carries the voice mark")
         XCTAssertTrue(app.staticTexts["顺便把标题也改短一点"].exists, "and reads as what was asked, without the note under it")
+        // The streamed reply can push its earlier voice mark above the navigation
+        // bar. Existence in the accessibility tree alone is not a tappable target.
+        let list = app.scrollViews.firstMatch
+        let navigationBottom = app.navigationBars.firstMatch.frame.maxY
+        for _ in 0..<4 {
+            if mark.isHittable && mark.frame.minY > navigationBottom { break }
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        }
+        XCTAssertTrue(mark.isHittable, "scroll the voice mark into the message viewport before tapping")
+        XCTAssertGreaterThan(mark.frame.minY, navigationBottom)
         snap("voice-passed-on")
         mark.tap()
         XCTAssertTrue(app.staticTexts["As said: 顺便把标题也改短一点"].waitForExistence(timeout: 3), "a tap shows the words as heard")
