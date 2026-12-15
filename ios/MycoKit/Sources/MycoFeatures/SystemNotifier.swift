@@ -11,6 +11,8 @@ public final class SystemNotifier: NSObject, Notifier, UNUserNotificationCenterD
     /// (as `Router.open(spec:)` reads it: "agent:<name>", "project:<name>").
     public var onOpen: (@MainActor (_ workspace: String, _ page: String) -> Void)?
 
+    public var onRemote: (@MainActor (RemoteNoticeRoute) async -> Bool)?
+
     public override init() {
         super.init()
         // Set at launch, so a tap that starts the app is not missed.
@@ -66,16 +68,37 @@ public final class SystemNotifier: NSObject, Notifier, UNUserNotificationCenterD
         }
     }
 
+    nonisolated static func remoteRoute(_ info: [AnyHashable: Any]) -> RemoteNoticeRoute? {
+        let source = (info["myco"] as? [String: Any]) ?? Dictionary(uniqueKeysWithValues: info.compactMap { key, value in
+            (key as? String).map { ($0, value) }
+        })
+        var fields = source.compactMapValues { $0 as? String }
+        if fields["workspace"] == nil { fields["workspace"] = fields["workspace_id"] }
+        if fields["notice_id"] == nil, let call = fields["call_id"] { fields["notice_id"] = "call:" + call }
+        return RemoteNoticeRoute(fields: fields)
+    }
+
     // The system calls these off the main actor.
 
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        if let route = Self.remoteRoute(notification.request.content.userInfo) {
+            let show = await self.onRemote?(route) ?? false
+            return show ? [.banner, .sound, .list] : []
+        }
+        if notification.request.trigger is UNPushNotificationTrigger { return [] }
+        return [.banner, .sound, .list]
     }
 
     public nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if let route = Self.remoteRoute(info) {
+            _ = await onRemote?(route)
+            await MainActor.run { self.onOpen?(route.workspace, route.page) }
+            return
+        }
+        if response.notification.request.trigger is UNPushNotificationTrigger { return }
         guard let workspace = info["workspace"] as? String, let page = info["page"] as? String else { return }
         await MainActor.run { self.onOpen?(workspace, page) }
     }

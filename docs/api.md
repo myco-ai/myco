@@ -267,6 +267,62 @@ From v0.20.3: what a conversation keeps at hand ("Pinned" in the App), shown as 
 | `PUT /v1/pins/order` | agent or person | `{a?, with, ids}` → the list, those named first in that order |
 | `DELETE /v1/pins/{id}?with=&a=` | agent or person | `204` |
 
+## iOS push devices
+
+`GET /v1/health` adds optional `ios_push` and `push_configured` capability flags.
+These routes require an active human's personal paired console credential.
+Master Hub tokens, agents and delegated superagents cannot register a phone.
+
+| Route | Result |
+| --- | --- |
+| `GET /v1/console/push-device` | `{supported: true, configured: boolean, voip: true}`. The optional `voip` flag advertises CallKit-ready registration support. No tokens or account identifiers are returned. |
+| `PUT /v1/console/push-device` | Fully replace this credential's registration; returns the same capability status. |
+| `DELETE /v1/console/push-device` | Revoke both channels and suppress queued deliveries; returns the same status. |
+
+The PUT body is `{workspace_id, environment, locale?, alert_token?, voip_token?, call_mode?,
+notification_prefs}`. `workspace_id` is the device's local workspace record ID
+(1–128 ASCII letters, digits, `.`, `_`, `-`), echoed only for client-side routing.
+`environment` is `sandbox` or `production`. Empty tokens disable their channels.
+`call_mode` is `off` (default), `time_sensitive` (legacy alert calls), or `voip`
+(PushKit/CallKit-ready clients, requires `voip_token`). Merely storing a VoIP token
+does not opt in. `locale` is a bounded language tag; `zh` variants use Chinese,
+other/absent values use English. Old Hubs omit `voip`; clients keep their legacy
+registration shape and alert-call fallback on those Hubs. No owner, device ID, topic, endpoint or
+provider credentials are accepted.
+
+`notification_prefs` is `{enabled, progress_too, quiet_hours, quiet_from, quiet_to,
+zone, muted_targets}`. Defaults disable announcements and progress. Quiet times
+are minutes after midnight, `zone` is an IANA time zone, and `muted_targets` is a
+bounded list of `agent:<name>` or `project:<name>` targets for this workspace.
+Device preferences and explicit Hub notification preferences are both enforced
+before sending. Device opt-in enables default result announcements; an explicit
+Hub tier-off setting still wins for notices. Explicit VoIP call opt-in is independent
+of ordinary alert notification permission; device mutes, quiet hours and expiration
+still apply. Owner call policy, quota and atomic claim are checked before either
+VoIP or legacy time-sensitive call pushes are sent.
+
+Registrations expire after 30 days; clients renew after token/preference changes,
+foreground entry, and permitted background refresh. Console credential revocation
+or member removal immediately makes registration ineligible. Old Hubs return an
+unsupported route: clients retain local notifications and offer an upgrade.
+`configured: false` means no APNs provider is configured on this Hub.
+See [iOS push delivery](ios-push.md) for payloads, installation and delivery limits.
+
+Notice payloads additionally include `agent_display_name` (`agent_name` is a
+compatibility alias), original `notice_type`
+(`answered`, `asking`, `failed`, `progress`, etc.) and a `summary` capped at
+100 Unicode characters plus an ellipsis. The summary is a task/step title or
+first line, never a complete answer/question; sealed content is not extracted.
+`aps.alert.title` is the agent display name; `aps.alert.body` combines a
+localized type (for example, “Replied:” / “回复了：”) and the bounded task title.
+
+Notice payload `page` and `target` retain the source Notice's canonical target.
+Having `project` metadata never rewrites an agent conversation to a project
+conversation. Optional `actor` and `project` contain names only, without message
+content. Device mutes check the canonical target, `agent:<actor>` and
+`project:<project>` before enqueueing and again before sending queued/retried
+alerts. Older queued intents also retain the actor in the queue record.
+
 ## Notices
 
 What each person should hear about (hub v0.21.21+): an agent asking them, a workflow waiting on their decision, their superagent asking for their OK, a task of theirs that failed, an answer, an update. The hub works them out from its own events and decides once, from the person's preferences, whether each is announced (a banner, a sound, a push), so every device agrees. They are a person's: a console credential reads the notices of the member behind it (the hub's admin token reads the owner's); agents and superagents cannot. Kept 30 days.
@@ -2684,3 +2740,79 @@ skill distribution; old runners appear as needing an upgrade. Project members
 added later are included automatically once their computer approves the digest.
 A computer grant covers every current project agent on it, regardless of the
 agent owner; the computer owner and the local signing proof are still verified.
+
+## Agent calls
+
+See [Agent calls](calls.md) for consent and delivery semantics. All endpoints
+require authentication. Calls are persisted in an owner-scoped queue; no endpoint
+accepts a telephone number or an arbitrary recipient.
+
+- `POST /v1/notify/call` (agent token): `{task_id, reason, channel?, urgency?}`.
+  `task_id` must belong to the authenticated agent. `channel` is `auto`,
+  `app_call` or `phone`; `urgency` is a requested `normal` or `urgent` priority,
+  bounded by human consent. `?dry_run=true` does not write or deliver. Returns
+  a call, including `id`, `agent`, `task_id`, `question_id`, server-derived
+  `event`, `reason`, effective `channel`/`urgency`, `state`, `detail`,
+  `needs_approval`, and `created_at`/`expires_at`/`updated_at` timestamps.
+  `phone` returns `failed`/`channel_not_configured`; it never silently changes
+  into an App call. Repeated requests deduplicate by agent identity, task,
+  question, event and channel; a ringing call also starts a 30-minute
+  task/channel cooldown that a replacement question cannot bypass.
+- `GET /v1/console/calls` (human console): newest 100 of that person's calls.
+- `PUT /v1/console/calls/presence`: `{available: true|false}` renews the
+  authenticated personal console device's 25-second desktop lease and returns its active
+  calls as `{calls: [...]}`. Poll about every 5 seconds. No device ID supplied
+  in a body can override the authenticated device identity.
+- `GET|PUT /v1/console/call-policy`: `{version, enabled, zone, quiet_from, quiet_to,
+  grants: [{channel: "app_call", agent, agent_id?, event, urgent, bypass_quiet}]}`. `zone` is IANA;
+  quiet bounds are minutes since midnight, equal bounds mean no quiet interval.
+  Defaults: disabled, local time zone chosen by App, 1320–480. Enabling this policy
+  is durable consent for ordinary calls from the person’s own agents on desktop
+  and iOS; no individual approval is needed (`needs_approval` remains false for
+  compatibility). Old pending approval requests use this same consent. Grants apply only
+  to the person's own immutable agent identities and control urgent/quiet-hour
+  exceptions. Save the returned `version`;
+  stale policy edits are rejected. Events are `question`,
+  `task_failed`, `task_update`. `bypass_quiet` requires `urgent`.
+- `POST /v1/console/calls/{id}/action`: `{action, urgent?, bypass_quiet?}`.
+  Actions: `approve` (legacy compatibility; ordinary calls do not require it), `ring`, `accept`, `reject`,
+  `cancel`, `end`, `fail`. The Hub checks policy, live device presence, quiet
+  hours and its 3/day quota before ringing. Claim/accept callbacks are bound to
+  the console token ID. A callback on a terminal call returns its final state.
+- `GET /v1/console/calls/{id}/connected`: returns the call only while connected
+  on this authenticated console device; used by the desktop voice bridge.
+- `GET /v1/console/calls/{id}/context`: only the connected, authenticated personal
+  device. Returns `{call, agent_name, agent_display_name, agent_description?, task,
+  messages}`. `task` is always the originating task; `messages` contains up to 12
+  recent direct replies/progress/consultation notes and the pending question when
+  needed. Sibling tasks in the same thread are excluded. Message bodies retain
+  their normal end-to-end encryption envelopes.
+- `POST /v1/console/calls/{id}/transcript`: `{entry_id, body}` stores recognized
+  human speech as one closed `note` in the original task's thread (`reply_to` is
+  the original task). Only that call's connected personal device can write.
+  `entry_id` is 1–64 ASCII letters, digits, `_` or `-`; reuse it after an uncertain
+  response to avoid duplicate records. Body limit: 32 KiB. The server derives the
+  sender, recipient, task, thread and project; clients cannot redirect a record.
+  Records carry `result.kind=call_consultation` and `confirmation=none`; they
+  never enter an inbox, wake a runner, clear a question, steer work or approve an
+  operation. Ended/revoked calls cannot append new records. Sealing clients must
+  encrypt the body for the call's agent as message type `note`.
+
+
+Human endpoints exclude agent tokens and delegated superagents. Even a human
+administrator can only manage their own call policy and queue, not another
+member's consent. States are `requested`, `ringing`, `connected`, `rejected`,
+`timed_out`, `cancelled`, `failed`, `ended`. Acceptance is not task approval:
+normal task/question authorization and explicit App confirmation still apply.
+
+The local desktop bridge starts an accepted call with
+`POST /app/voice/start {hub_id, agent, call_id, lang}`. A call ID must already be
+connected on that personal console device; it selects the read-only task context.
+`GET /app/voice` reports `session.call_id` while it is active, allowing the UI to
+reattach after a reload without restarting audio. `POST /app/voice/stop {call_id}`
+stops only that matching session; omitting the field retains the existing manual
+voice-stop behavior. This local bridge never accepts a telephone number.
+
+Incoming-session mute changes use `POST /app/voice/mute {call_id, muted}`;
+a different call ID, or an incoming microphone still starting, cannot be unmuted
+by an old window. Manual voice sessions retain the existing mute API.

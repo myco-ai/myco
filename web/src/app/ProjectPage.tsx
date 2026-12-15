@@ -13,6 +13,7 @@ import type { AgentRow } from "@/app/types";
 import { agentKind, canManage, isMe, machinesOfHub, nodeIcon, nodeName } from "@/app/nodes";
 import { ConfirmDialog, ErrorText, Modal } from "@/app/dialogs";
 import { Markdown } from "@/app/Markdown";
+import { ProjectSkills } from "@/app/ProjectSkills";
 import { NodePicker } from "@/app/NodePicker";
 import { RowsSkeleton, TextSkeleton } from "@/app/Skeleton";
 import { stateMeta } from "@/components/status";
@@ -51,7 +52,7 @@ type Dialog =
   | { kind: "delete" };
 
 /** One project: its goal, members, brief, shared documents and links. */
-type ProjectTab = "notes" | "members" | "chats";
+type ProjectTab = "notes" | "members" | "skills" | "chats";
 
 /** How many files or links a list shows before 「全部 N 个」. */
 const LIST_FIRST = 5;
@@ -243,6 +244,8 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
   const tabs: { key: ProjectTab; label: string; n?: number }[] = [
     { key: "notes", label: L("资料", "Notes") },
     { key: "members", label: L("会话", "Conversations"), n: p.members.length },
+    // (the project's shared skills, on hubs that have them)
+    ...(p.skills_protocol ? [{ key: "skills" as const, label: L("技能", "Skills") }] : []),
     { key: "chats", label: L("对话记录", "Chat history"), n: threads.length },
   ];
   return (
@@ -477,6 +480,8 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
       <ErrorText error={dialog ? null : actionError} />
       </div>}
       </>)}
+
+      {tab === "skills" && p.skills_protocol && <ProjectSkills key={`${target.hubId}/${p.name}`} hubId={target.hubId} project={p} hub={hubOverview} />}
 
       {tab === "chats" && (<>
       <div className="app-project-progress">

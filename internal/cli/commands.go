@@ -58,6 +58,7 @@ per-agent inboxes. A runner turns any agent CLI into an always-reachable worker.
 		watchCommands(),
 		goalCommands(),
 		wakeCommands(),
+		notifyCommands(),
 		imCommands(),
 		broadcastCommands(),
 		fileCommands(),

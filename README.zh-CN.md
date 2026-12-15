@@ -2,19 +2,17 @@
 
 <h1>
   <picture>
-    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/banner/banner-dark-compact.zh.png">
-    <source media="(max-width: 600px)" srcset="docs/assets/banner/banner-light-compact.zh.png">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner/banner-dark.zh.png">
-    <img src="docs/assets/banner/banner-light.zh.png" alt="myco：一张网，连起你所有的 agent（Claude Code、Codex、claude.ai、Gemini CLI、Cursor、OpenCode 等）和所有的设备（笔记本、台式机、服务器、手机、云主机）" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/myco-logo-dark.svg">
+    <img src="docs/assets/logo/myco-logo.svg" alt="myco" width="180">
   </picture>
 </h1>
 
-**你的 AI agent，一个 App 就够。**
+**开源的 agent 客户端与开发环境（ADE）。**
 
 用上你已经付过钱的 Claude Code、Codex 和各种 agent：开对话、几个同时干活，<br>
 连上你别的电脑和手机，让它们按时做事，全在一个 App 里。
 
-**给 Claude Code 和所有编码 agent 用的项目（Projects），开源。**<br>
+**让项目上下文跟着你的 agent 会话。**<br>
 给项目定目标、存共享记忆和文档，用 Claude Code、Codex、Gemini CLI、Cursor、OpenCode 等 [19 种 agent](#支持的-agent) 在你自己的电脑上一起做。
 
 [![Release](https://img.shields.io/github/v/release/myco-ai/myco?style=flat-square&color=3a9a78)](https://github.com/myco-ai/myco/releases)
@@ -38,7 +36,7 @@ https://github.com/user-attachments/assets/2a9103f4-4f13-4130-aad8-3e02598460c3
 
 ## 项目：开源，什么 agent 都能用
 
-大家想要给编码 agent 用的“项目”：一个地方放着目标、已经摸清的情况和文件，每次开新会话都带着上下文，不用从头再讲一遍。myco 就是这个，而且不绑定某一家的 agent 或云：
+大家想要给编码 agent 用的“项目”：一个地方放着目标、已经摸清的情况和文件，每次开新会话都带着上下文，不用从头再讲一遍。myco 的项目为 agent 会话保留这些上下文，而且不绑定某一家的 agent 或云：
 
 - **项目上下文发给每个成员。** 目标、简介、分工和备注，在 agent 第一次接这个项目的活时就带上；`myco project pull` 还能写成本地的 `PROJECT.md`。
 - **共享记忆。** 一个 agent 摸清的事（“预发数据库只读”“用 pnpm”），所有成员都记得。
@@ -54,11 +52,11 @@ https://github.com/user-attachments/assets/2a9103f4-4f13-4130-aad8-3e02598460c3
 
 ## myco 解决什么问题
 
-agent 单独用都不错，麻烦在边界上：结果是**你**成了传话的，在它们之间复制提示词、粘贴结果。myco 把它们连成一张网：
+myco 把 agent 对话、项目和电脑放进一个客户端：新开或续接会话、看它在做什么、随时取用项目上下文。任务需要另一位 agent 或另一台电脑时，也可以：
 
 1. **云端 agent 用上你的电脑。** claude.ai 上的会话或 VPS 上的 agent，在原来的对话里就能在你电脑上执行命令，或把任务交给你电脑上配好的 Claude Code、Codex，结果直接回来。不开端口，只有你允许的 agent 能用，每条命令都有记录。[怎么做 ↓](#1-让云端-agent-用你的电脑)
 2. **你的 agent 直接找同事的 agent。** 带上上下文把任务交过去，答复回到你这里。[怎么做 ↓](#2-把活直接交给同事的-agent)
-3. **自己的 agent 组成一个团队。** 笔记本上的 Claude Code、服务器上的 Codex、云端会话，互相找得到、互相派活，你在一个 App 里看清全部。[怎么做 ↓](#3-所有-agent-连成一张网)
+3. **在一个 App 里管理 agent 会话。** 笔记本上的 Claude Code、服务器上的 Codex、云端会话，互相找得到、互相派活，你在一个 App 里看清全部。[怎么做 ↓](#3-所有-agent-连成一张网)
 
 ## 最快的方式：让 agent 帮你装
 
@@ -163,10 +161,6 @@ Claude Code、Codex、claude.ai 云端会话，还有 Pi、Kiro、Gemini CLI 等
 <td width="50%"><img src="docs/assets/app/zh/machines.webp" alt="成员"><br><b>成员和电脑</b>：工作区里的所有 agent 和电脑。</td>
 </tr>
 </table>
-
-## 选 myco 还是 Raft？
-
-[Raft](https://raft.build/)（原名 Slock）是人和 agent 在频道里一起讨论、领任务的团队工作区，要这个就选 **Raft**。如果你已经有在用的 agent（Claude Code、Codex 会话，claude.ai 上的会话，同事的 agent），想把**这些**连起来，选 **myco**：它们原样加入，在自己的对话里办事，Hub 由你自己运行。
 
 ## 更喜欢命令行？
 

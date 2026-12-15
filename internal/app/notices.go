@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -317,6 +318,43 @@ func (s *NoticeService) Read(ctx context.Context, recipient, target string, thro
 // --- preferences ---
 
 func noticePrefsKey(recipient string) string { return "notice-prefs/" + recipient }
+
+// MayPush rechecks a queued alert against current read/settled state and
+// preferences. A delayed retry must not resurrect a notification the person
+// has already handled or muted.
+func (s *NoticeService) MayPush(ctx context.Context, owner, ref string, progressToo bool) bool {
+	seq, err := strconv.ParseInt(ref, 10, 64)
+	if err != nil || seq <= 0 {
+		return false
+	}
+	ns, err := s.repo.List(ctx, domain.NoticeFilter{Recipient: owner, After: seq - 1, Limit: 1})
+	if err != nil || len(ns) != 1 || ns[0].Seq != seq {
+		return false
+	}
+	n := ns[0]
+	if !n.ReadAt.IsZero() || !n.ResolvedAt.IsZero() {
+		return false
+	}
+	if n.Kind == domain.NoticeProgress && !progressToo {
+		return false
+	}
+	p, err := s.Prefs(ctx, owner)
+	if err != nil {
+		return false
+	}
+	// The device's explicit notification opt-in enables implicit tier defaults;
+	// explicit Hub tier choices, off, quiet hours and mutes remain authoritative.
+	next := *p
+	next.Tiers = make(map[domain.NoticeTier]bool, len(p.Tiers)+1)
+	for k, v := range p.Tiers {
+		next.Tiers[k] = v
+	}
+	if _, explicit := next.Tiers[n.Tier()]; !explicit {
+		next.Tiers[n.Tier()] = true
+	}
+	announce, _ := next.Verdict(n, s.clock.Now())
+	return announce
+}
 
 // Prefs returns what a person chose (the defaults when nothing).
 func (s *NoticeService) Prefs(ctx context.Context, recipient string) (*domain.NoticePrefs, error) {

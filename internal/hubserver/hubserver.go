@@ -43,6 +43,9 @@ import (
 
 // Options configures the hub.
 type Options struct {
+	// PushSender is configured from private environment at the CLI boundary.
+	// Nil keeps delivery disabled without reading host credentials in tests.
+	PushSender      domain.PushSender
 	ConnectProvider domain.ConnectProvider
 	ConnectDomain   string
 	ConnectProxies  []netip.Prefix
@@ -116,8 +119,10 @@ const WorkflowTick = app.WorkflowTick
 
 // Hub is an assembled hub: the HTTP handler plus background workers.
 type Hub struct {
+	Push        *app.PushService
 	Connect     *app.ConnectService
 	TaskMonitor *app.TaskMonitorService
+	Calls       *app.CallService
 
 	Forks           *app.ForkService
 	PageAttachments *app.PageAttachmentService
@@ -407,6 +412,17 @@ func Build(o Options) (*Hub, error) {
 		return only
 	}
 	notices := app.NewNoticeService(sqlite.NewNoticeRepo(db), sqlite.NewSettingRepo(db), notify.NewMemory(), ids, clock, o.Log)
+	calls := app.NewCallService(sqlite.NewCallRepo(db), agentsRepo, msgRepo, ids, clock, bus)
+	calls.SetAudit(audit)
+	push := app.NewPushService(sqlite.NewPushRepo(db), o.PushSender, calls, ids, clock, audit)
+	push.SetNoticeCheck(notices.MayPush)
+	calls.SetPushDevices(push.CallDevices)
+	bus.Subscribe(push.Observe)
+	srv.SetPush(push)
+	srv.SetCalls(calls)
+	notices.AddSource(calls)
+	notices.AddSink(calls)
+	notices.AddSink(push)
 	notices.AddSource(wakes)
 	notices.AddSource(app.MessageNotices{Person: person})
 	notices.AddSource(app.ApprovalNotices{})
@@ -473,7 +489,7 @@ func Build(o Options) (*Hub, error) {
 		return nil, fmt.Errorf("open private browser screenshots: %w", err)
 	}
 	actionSvc.SetBrowserScreenshots(screenshots)
-	h := &Hub{Connect: connect, TaskMonitor: taskMonitor, Forks: forkSvc, PageAttachments: pageAttachments, Actions: actionSvc, Handler: srv, Server: srv, Dispatcher: dispatcher, Files: files, Traces: traces, Automations: automations, Workflows: workflows, Watches: watches, Goals: goals,
+	h := &Hub{Push: push, Calls: calls, Connect: connect, TaskMonitor: taskMonitor, Forks: forkSvc, PageAttachments: pageAttachments, Actions: actionSvc, Handler: srv, Server: srv, Dispatcher: dispatcher, Files: files, Traces: traces, Automations: automations, Workflows: workflows, Watches: watches, Goals: goals,
 		browserScreenshotsPath: screenshotPath, Close: func() error {
 			notices.Close()
 			return errors.Join(screenshots.Close(), db.Close())
@@ -514,6 +530,8 @@ func Run(ctx context.Context, o Options) error {
 	go hub.Automations.Run(ctx, AutomationTick)
 	go hub.Workflows.Run(ctx, WorkflowTick)
 	go hub.TaskMonitor.Run(ctx)
+	go hub.Calls.Run(ctx)
+	go hub.Push.Run(ctx)
 	go hub.Watches.Run(ctx)
 	go hub.Goals.Run(ctx)
 	if hub.Connect != nil {

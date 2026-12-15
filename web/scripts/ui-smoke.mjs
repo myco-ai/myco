@@ -324,6 +324,9 @@ function watchPage(page, size, scheme) {
     // On purpose: a page asks before it uses this computer (网页 · 用电脑前先问:
     // the App backend answers consent_required, a 403, and the App asks).
     if (msg.text().includes("403") && /\/app\/os\/call\b/.test(where)) return;
+    // On purpose: a chat links to a page deleted since (网页 · 应用内直达链接:
+    // its card finds it gone, 404, and draws nothing).
+    if (msg.text().includes("404") && /\/pages\/pg_deleted:/.test(where)) return;
     // This fixture deliberately returns the real backend's not-ready status.
     if (intentionalPublicNotReady.has(page) && msg.text().includes("503") && /\/app\/local\/hub:/.test(where)) return;
     // This fixture deliberately keeps the saved page origin occupied.
@@ -988,7 +991,7 @@ async function runMatrix(browser, size, scheme) {
         {id:"m_skill_other",name:"同事的电脑",online:false,project_skills:false,owner_id:"mem_bob"},
       ];
       data.grants=retainedComputers.map(m=>({machine:m.id,owner:m.owner_id,sha256:published.sha256,nonce:"retained-consent",at:now}));
-      let approvals=0, revocations=0, addedTerminal=false;
+      let approvals=0, revocations=0, addedTerminal=false; const actions=[];
       const overviewRoute=async r=>{
         const response=await r.fetch();const data=await response.json();
         for(const h of data.hubs||[])if(h.id==="hub_studio"){
@@ -1016,10 +1019,17 @@ async function runMatrix(browser, size, scheme) {
           data.receipts=[{agent:"pm-codex",machine:"m_studio",sha256:body.sha256,nonce:"computer-consent",task:"task",cli_version:"0.173.0",at:now}];
           return r.fulfill({json:{allowed:true}});
         }
+        if(path===base+"/skills"&&r.request().method()==="POST"){
+          const content=r.request().postDataJSON();
+          if(!content.files?.["SKILL.md"]?.includes("name: \"new-skill\"")||!content.summary||!content.source)throw Error("editor sent an incomplete skill");
+          const sk={id:"psk_new",project:"website",version:1,content,sha256:"c".repeat(64),state:"draft",created_by:"member:mem_alice",events:[{action:"draft",actor:"member:mem_alice",at:now}]};
+          data.skills=[...data.skills,sk];return r.fulfill({status:201,json:sk});
+        }
         if(path.endsWith("/actions")){
-          const body=r.request().postDataJSON();const sk=data.skills.find(x=>path.includes(x.id));if(body.sha256!==sk.sha256)throw Error("wrong digest published");
-          for(const old of data.skills)if(old.content.name===sk.content.name&&old.state==="published")old.state="disabled";
-          sk.state="published";return r.fulfill({json:sk});
+          const body=r.request().postDataJSON();const sk=data.skills.find(x=>path.includes(x.id));if(body.sha256!==sk.sha256)throw Error("wrong digest for "+body.action);
+          actions.push(`${sk.id}:${body.action}`);
+          if(body.action==="publish")for(const old of data.skills)if(old.content.name===sk.content.name&&old.state==="published")old.state="disabled";
+          sk.state={submit:"pending",publish:"published",disable:"disabled",delete:"deleted"}[body.action];return r.fulfill({json:sk});
         }
         const sk=data.skills.find(x=>path.endsWith("/"+x.id));return sk?r.fulfill({json:sk}):r.fallback();
       };
@@ -1032,19 +1042,31 @@ async function runMatrix(browser, size, scheme) {
           if(!add.ok)throw Error("terminal membership fixture failed");addedTerminal=true;fixture=await add.json();
         }
         if(fixture.members.find(m=>m.name==="demo-shell")?.agent?.kind!=="shell")throw Error("terminal fixture was not a real project member");
-        await go(page,"官网改版",narrow);await page.locator(".sp-home .sp-head").getByRole("button",{name:"技能",exact:true}).click();
-        await page.getByTestId("project-skills").waitFor();await page.getByTestId("project-skill-review-changes").first().waitFor();
+        // Skills live on the project page's 技能 tab, not in the project's header.
+        await go(page,"官网改版",narrow);
+        if(await page.locator(".sp-head").getByRole("button",{name:"技能",exact:true}).count())throw Error("skills are still a button in the project header");
+        await clickVisible(page,page.locator(".sp-head").getByRole("button",{name:"项目资料"}));
+        await page.getByTestId("project-tabs").getByRole("tab",{name:"技能",exact:true}).click();
+        await page.getByTestId("project-skills").waitFor();
+        // One row per skill, whatever its versions: the one in use and the one in review.
+        const row=page.getByTestId("project-skill-review-changes");await row.waitFor();
+        if(await row.count()!==1)throw Error("a skill's versions were listed as separate skills");
+        await row.getByText("已发布 v1",{exact:true}).waitFor();await row.getByText("v2 待审",{exact:true}).waitFor();
         if(await page.getByTestId("project-skill-delivery-demo-shell").count())throw Error("terminal was shown as a conversation needing a skill upgrade");
         await settle(page,200);await shot(page,size,scheme,"project-skills-list");
-        await page.getByTestId("project-skill-review-changes").last().click();
-        const detail=page.getByRole("dialog");await detail.getByText("refs/checklist.md",{exact:true}).waitFor();
+        await row.click();
+        const detail=page.getByRole("dialog").filter({has:page.locator(".project-skill-detail")});
+        await detail.getByRole("tab",{name:"v1 · 已发布",exact:true,selected:true}).waitFor();
+        await detail.getByText("refs/checklist.md",{exact:true}).waitFor();
+        await detail.locator(".project-skill-doc").getByText("先读 refs/checklist.md，再检查每项结果。").waitFor(); // the body, without its front matter
+        if(await detail.locator(".project-skill-doc").getByText("name: review-changes").count())throw Error("front matter shown as the skill's text");
         const offline=detail.locator(".project-skill-computer").filter({hasText:"离线笔记本"});
         await offline.waitFor({timeout:5_000}); // No current project conversation is on this computer.
         const legacy=detail.locator(".project-skill-computer").filter({hasText:"旧版电脑"});
         const other=detail.locator(".project-skill-computer").filter({hasText:"同事的电脑"});
         if(await other.getByRole("button",{name:"撤销允许",exact:true}).isEnabled())throw Error("non-owner could revoke approval");
         for(const row of [offline,legacy])if(!(await row.getByRole("button",{name:"撤销允许",exact:true}).isEnabled()))throw Error("owner cannot revoke an unavailable computer");
-        await shot(page,size,scheme,"project-skills-offline-approvals");
+        await settle(page,200);await shot(page,size,scheme,"project-skills-detail");
         for(const row of [offline,legacy]){
           await row.getByRole("button",{name:"撤销允许",exact:true}).click();
           await page.getByRole("dialog").last().getByRole("button",{name:"撤销允许",exact:true}).click();
@@ -1052,26 +1074,48 @@ async function runMatrix(browser, size, scheme) {
           if(!(await row.getByRole("button",{name:"允许这个版本",exact:true}).isDisabled()))throw Error("unavailable computer could receive new approval");
         }
         if(revocations!==2||data.grants.some(g=>["m_skill_offline","m_vps"].includes(g.machine)))throw Error("revocation did not remove Hub grants");
-        await shot(page,size,scheme,"project-skills-offline-revoked");
         await detail.getByTestId("project-skill-computer-m_studio").getByRole("button",{name:"允许这个版本",exact:true}).click();
         await page.getByRole("dialog").filter({has:page.getByRole("heading",{name:"允许这个技能？",exact:true})}).waitFor();
         await settle(page,200);await shot(page,size,scheme,"project-skills-consent");
         await page.getByRole("dialog").last().getByRole("button",{name:"允许这个版本",exact:true}).click();
-        await page.getByText("已允许这个版本",{exact:true}).waitFor();
-        if(approvals!==1)throw Error("approval duplicated");await page.keyboard.press("Escape");
+        await detail.getByText("已允许这个版本",{exact:true}).waitFor();
+        if(approvals!==1)throw Error("approval duplicated");await page.keyboard.press("Escape");await detail.waitFor({state:"hidden"});
         await page.locator(".project-skill-table").getByText("已提供 · 1/1",{exact:true}).waitFor();
         await settle(page,200);await shot(page,size,scheme,"project-skills-delivered");
-        await page.getByTestId("project-skill-review-changes").first().click();
-        await page.getByRole("dialog").getByRole("button",{name:"发布这个版本",exact:true}).click();
+        // The version in review: picked in the dialog, published from there.
+        await row.click();await detail.getByRole("tab",{name:"v2 · 待审",exact:true}).click();
+        await detail.getByRole("tab",{name:"v2 · 待审",exact:true,selected:true}).waitFor();
+        await detail.getByRole("button",{name:"发布这个版本",exact:true}).click();
         await page.getByRole("dialog").last().getByRole("button",{name:"发布这个版本",exact:true}).click();
-        await page.getByRole("dialog").getByText("尚未允许",{exact:true}).waitFor();
-        await page.keyboard.press("Escape");
+        await detail.getByText("尚未允许",{exact:true}).waitFor();
+        if(!actions.includes("psk_pending:publish")||actions.includes("psk_pending:submit"))throw Error(`a pending version was not published as reviewed: ${actions}`);
+        await page.keyboard.press("Escape");await detail.waitFor({state:"hidden"});
+        await row.getByText("已发布 v2",{exact:true}).waitFor();
         if(await page.locator(".project-skill-table").getByText("已提供 · 1/1",{exact:true}).count())throw Error("new revision reused old approval");
-        await page.getByRole("button",{name:"添加技能",exact:true}).click();await page.getByRole("dialog").getByRole("textbox",{name:"名称（小写英文和连字符）",exact:true}).fill("new-skill");
-        await settle(page,200);await shot(page,size,scheme,"project-skills-draft");await page.keyboard.press("Escape");
+        // Adding one: a form, not a file format.
+        await page.getByTestId("project-skill-add").click();
+        const editor=page.getByRole("dialog").filter({has:page.locator(".project-skill-editor")});
+        await editor.getByRole("heading",{name:"新技能",exact:true}).waitFor();
+        await editor.getByTestId("project-skill-save").click();await editor.getByText("请填写名称。",{exact:true}).waitFor();
+        await editor.getByRole("textbox",{name:"名称",exact:true}).fill("New Skill");
+        if(await editor.getByRole("textbox",{name:"名称",exact:true}).inputValue()!=="new-skill")throw Error("the name was not made lowercase with hyphens");
+        await editor.getByRole("textbox",{name:"一句话说明",exact:true}).fill("发版前核对更新日志");
+        await editor.getByTestId("project-skill-body").locator("textarea").fill("1. 读 CHANGELOG.md\n2. 每条都要有对应的提交");
+        await settle(page,200);await shot(page,size,scheme,"project-skills-draft");
+        await editor.getByTestId("project-skill-save").click();await editor.waitFor({state:"hidden"});
+        await detail.getByRole("heading",{name:"new-skill",exact:true}).waitFor();
+        await detail.getByText("v1 · 草稿",{exact:true}).waitFor();await detail.getByText("每条都要有对应的提交").waitFor();
+        await page.keyboard.press("Escape");await detail.waitFor({state:"hidden"});
+        // Removing one: every version, after a confirmation.
+        await page.getByTestId("project-skill-new-skill").click();
+        await detail.getByRole("button",{name:"删除技能",exact:true}).click();
+        await page.getByRole("dialog").filter({has:page.getByRole("heading",{name:"删除技能 new-skill？",exact:true})}).getByRole("button",{name:"删除",exact:true}).click();
+        await detail.waitFor({state:"hidden"});await page.getByTestId("project-skill-new-skill").waitFor({state:"detached"});
+        if(!actions.includes("psk_new:delete"))throw Error("deleting a skill did not delete its versions");
         const englishURL=new URL(page.url());englishURL.searchParams.set("lang","en");await page.goto(englishURL.href);
-        await page.getByRole("button",{name:"Skills",exact:true}).first().click();
-        await page.getByTestId("project-skills").waitFor();await settle(page,200);await shot(page,size,scheme,"project-skills-list-en");
+        await clickVisible(page,page.locator(".sp-head").getByRole("button",{name:"Project notes",exact:true}));
+        await page.getByTestId("project-tabs").getByRole("tab",{name:"Skills",exact:true}).click();
+        await page.getByTestId("project-skills").waitFor();await page.getByTestId("project-skill-review-changes").waitFor();await settle(page,200);await shot(page,size,scheme,"project-skills-list-en");
         englishURL.searchParams.delete("lang");await page.goto(englishURL.href);
       } finally { await page.unroute("**"+base+"/skill**",route); await page.unroute("**/app/overview",overviewRoute); if(addedTerminal)await fetch(`http://${HOST}:${mockPort()}${base}/members/demo-shell`,{method:"DELETE"}); await page.goto(`${run().base}/?lang=zh`); }
     });
@@ -1327,6 +1371,14 @@ async function runMatrix(browser, size, scheme) {
       const fourth = chat.locator('.conv-msg',{hasText:'直达链接四'}).first().locator('.pg-card');
       await fourth.locator('.pg-card-about', {hasText:'发布'}).waitFor();
       if (await fourth.locator('.pg-card-source').count()) throw new Error(`标题和网页名一样时不该再写一遍：${compactText(await fourth.innerText())}`);
+      // A link to a page deleted since: the card finds it gone and draws
+      // nothing (no React #300 from a hook after that early return, which
+      // blanked the whole window); the link in the text stays.
+      const fifth = chat.locator('.conv-msg',{hasText:'直达链接五'}).first();
+      await fifth.getByRole('link',{name:'已经删掉的网页'}).waitFor();
+      await page.waitForTimeout(400);
+      if (await fifth.locator('.pg-card').count()) throw new Error("已删除网页的链接不该有卡片");
+      await chat.locator('.conv-msg',{hasText:'直达链接四'}).first().waitFor();
       await shot(page,size,scheme,"page-link-titles");
       // A route card must retain the link, rather than opening only the page ID.
       const navigation = fragment => page.waitForEvent("framenavigated",{predicate:f=>f.url().includes("#watch") && f.url().includes(fragment),timeout:15000});
@@ -4500,7 +4552,11 @@ async function runMatrix(browser, size, scheme) {
       if (!footBelow) throw new Error("底部那行应在补充的话下面");
       await settle(page, 200);
       await shot(page, size, scheme, "conversation-open-task-foot");
-      await foot.getByRole("button", { name: "看那条" }).click();
+      // It says which message it is about, and the way back sits right after the words.
+      await foot.getByText(/^你 \d\d:\d\d 发的那条：$/).waitFor({ timeout: 5_000 });
+      const gap = await foot.evaluate((f) => f.querySelector(".conv-stuck-jump").getBoundingClientRect().left - f.querySelector(".conv-stuck-text").getBoundingClientRect().right);
+      if (gap > 16) throw new Error(`「跳过去」应紧跟在文字后面，实际隔了 ${Math.round(gap)}px`);
+      await foot.getByRole("button", { name: "跳过去" }).click();
       await page.locator(".conv-detail .is-flash", { hasText: "不在收件箱的时候发一条" }).waitFor({ timeout: 5_000 });
       await page.locator(".conv-detail .conv-send.is-stop").click().catch(() => undefined);
       await noRound(page);
@@ -4531,6 +4587,45 @@ async function runMatrix(browser, size, scheme) {
       if (await page.locator(".conv-detail", { hasText: "在等 2 个助手做完：canvas-service 改动、agent-worker 改动" }).count() !== 1) throw new Error("做完的助手应从工作行去掉");
       await page.locator(".conv-detail .conv-send.is-stop").click();
       await noRound(page);
+    });
+
+    await step("单聊 · 跑的时候看得到步骤", async () => {
+      // While it works, the commands it already ran are listed above the line
+      // of the one in hand (not folded inside that line); a click on the line
+      // folds them; the answer in, the run folds to one line that opens them.
+      await openMember(page, narrow, "聊天", "Review (Codex 云端)");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      await box.fill("连跑几条命令");
+      await box.press("Enter");
+      const run = page.locator(".conv-detail .trace").last();
+      const list = run.locator(".trace-group.is-live [data-testid=trace-live-steps]");
+      await page.waitForFunction(() => {
+        const t = [...document.querySelectorAll(".conv-detail .trace")].pop();
+        return (t?.querySelectorAll(".trace-group.is-live [data-testid=trace-live-steps] .trace-row.is-tool").length || 0) >= 3;
+      }, null, { timeout: 15_000 });
+      if (!(await list.locator(".trace-row.is-tool").first().innerText()).includes("rg -n 'agent loop' src")) throw new Error("跑的时候应列出已经跑过的命令，从第一条开始");
+      const line = run.locator(".trace-group.is-live > button.trace-head");
+      const order = await line.evaluate((b) => { const l = b.parentElement.querySelector("[data-testid=trace-live-steps]"); return !!l && l.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1; });
+      if (!order) throw new Error("正在做的那一步应在已做的步骤下面");
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-live-steps");
+      // More than five done: the earlier ones behind one line, which opens them.
+      const earlier = list.locator(".trace-earlier");
+      await earlier.waitFor({ timeout: 10_000 });
+      await earlier.click();
+      await page.waitForFunction(() => {
+        const t = [...document.querySelectorAll(".conv-detail .trace")].pop();
+        return !t?.querySelector(".trace-earlier") && (t?.querySelectorAll("[data-testid=trace-live-steps] .trace-row.is-tool").length || 0) >= 6;
+      }, null, { timeout: 5_000 });
+      // A click on the line folds them away.
+      await line.click();
+      if (await list.count()) throw new Error("点正在做的那一行应收起已做的步骤");
+      await line.click();
+      await list.waitFor({ timeout: 3_000 });
+      // The answer in: one line, steps and time.
+      await page.locator(".conv-detail .conv-msg", { hasText: "看完了：它自己跑 agent loop。" }).last().waitFor({ timeout: 35_000 });
+      await run.locator(".trace-fold", { hasText: "过程 · 7 步" }).waitFor({ timeout: 10_000 });
     });
 
     await step("单聊 · delta 正在长出来", async () => {
@@ -7469,8 +7564,32 @@ async function runMatrix(browser, size, scheme) {
     });
 
     await step("定时唤醒 · 推迟原因", async () => {
-      const fixture = await page.request.post(`${r.base}/app/mock/wakes-weekdays`);
-      const id = (await fixture.json()).wake.id;
+      const resetFixture = async () => {
+        const out = await page.request.post(`${r.base}/app/mock/wakes-weekdays`);
+        if (!out.ok()) throw Error(`wake fixture failed: ${out.status()}`);
+        return (await out.json()).wake.id;
+      };
+      const exchange = async () => (await (await page.request.get(`${r.base}/app/hubs/hub_studio/exchanges?a=console&b=legacy-codex`)).json()).messages;
+      const reportsFor = async (taskId, types) => {
+        const deadline = Date.now() + 15_000;
+        while (Date.now() < deadline) {
+          const messages = (await exchange()).filter(m => m.reply_to === taskId);
+          if (types.every(type => messages.some(m => m.type === type))) return messages;
+          await page.waitForTimeout(100);
+        }
+        throw Error(`wake ${taskId} did not send ${types.join(' and ')}`);
+      };
+      // Seed a previous attempt, including its delayed progress/reply, before
+      // resetting the fixture. A browser reload alone does not reset the Hub.
+      const id = await resetFixture();
+      const previous = await page.request.post(`${r.base}/app/hubs/hub_studio/wakes/${id}/run`);
+      const previousId = (await previous.json()).run.message_id;
+      await reportsFor(previousId, ['progress', 'reply']);
+      const previousTask = (await exchange()).find(m => m.id === previousId);
+      if (!previousTask) throw Error('previous delivery was not seeded');
+      await resetFixture();
+      const oldThread = await page.request.get(`${r.base}/app/hubs/hub_studio/threads/${previousTask.thread_id}`);
+      if ((await oldThread.json()).messages.length || (await exchange()).some(m => m.id === previousId)) throw Error('wake retry retained the previous delivery thread');
       const defer = async (reason, count) => {
         const out = await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason, count } });
         if (!out.ok()) throw Error(`deferral fixture failed: ${out.status()}`);
@@ -7501,28 +7620,50 @@ async function runMatrix(browser, size, scheme) {
         const card = task.getByTestId('wake-task');
         await card.locator('.wfn-where', { hasText: '定时唤醒 · 工作日回顾 · 手动' }).waitFor();
         await card.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+        // Its first delivery is not counted ("#1" read as a stuck count).
+        await card.getByText(/^触发于 /).waitFor();
+        if (/第 1 次触发/.test(await card.innerText())) throw Error('a first wake delivery should not say 第 1 次触发');
         if (!(await task.evaluate((el) => el.classList.contains('is-system')))) throw Error('a wake delivery should be a system card');
         for (const t of ['Scheduled by itself', 'myco wake pause']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown before it is opened: ${t}`);
         // Its last check is plain information: grey, and the card is not framed in red like a failure.
         await card.getByTestId('wake-task-check').filter({ hasText: '上次检查：exit 0' }).waitFor();
-        const frame = await task.locator('.conv-bubble').first().evaluate((el) => getComputedStyle(el).boxShadow);
+        const frame = await task.locator('.conv-bubble').evaluate((el) => getComputedStyle(el).boxShadow);
         const calm = await page.locator('.conv-detail .conv-msg.is-me.is-system .conv-bubble').evaluateAll((els) => els.filter((el) => !el.querySelector('.wfn-failed, .wfn.is-failed')).map((el) => getComputedStyle(el).boxShadow));
         if (calm.length && frame !== calm[0]) throw Error(`a wake card with a last check must not be framed like a failure: ${frame} vs ${calm[0]}`);
         // What the agent did with it and answered shows under it, as for
         // any task (not the card alone).
-        await page.locator('.conv-detail').getByText('在看「工作日回顾」要做的事。').waitFor({ timeout: 15_000 });
-        const answer = page.locator('.conv-detail .conv-msg.is-agent', { hasText: '「工作日回顾」做完了' });
+        // Resolve both messages through this delivery's reply_to, never text
+        // shared with an earlier wakeup (or a previous smoke attempt).
+        const current = await reportsFor(taskId, ['progress', 'reply']);
+        const progress = current.filter(m => m.type === 'progress');
+        const replies = current.filter(m => m.type === 'reply');
+        if (progress.length !== 1 || replies.length !== 1) throw Error(`expected this wake's progress and reply: ${JSON.stringify(current)}`);
+        const answerId = replies[0].id;
+        const answer = page.locator(`.conv-detail .conv-msg.is-agent[data-msg="${answerId}"]`);
         await answer.waitFor({ timeout: 15_000 });
-        // Its quote names the wakeup and its note, not the hub's footer.
-        const quote = compactText(await answer.locator('.conv-quote').innerText());
-        if (!quote.includes('定时唤醒 · 工作日回顾') || !quote.includes('检查昨天的构建') || /Scheduled by itself|myco wake pause/.test(quote)) throw Error(`a reply to a wake should quote its name and note: ${quote}`);
+        // A wake's progress belongs to its run, including after it finishes
+        // and the user opens the process. It must not also be a chat message.
+        const run = task.locator('xpath=following-sibling::*[1][contains(@class,"trace")]');
+        const fold = run.locator('.trace-fold');
+        await fold.waitFor();
+        if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+        await run.getByText(progress[0].body, {exact:true}).waitFor();
+        if (progress[0].body !== '在看「工作日回顾」要做的事。' || await page.locator(`[data-msg="${progress[0].id}"]`).count()) throw Error('the same wake progress was repeated outside its run');
+        await answer.getByText(replies[0].body, {exact:true}).waitFor();
+        // If another message intervened, its quote names the wake and note,
+        // not the hub's footer. An adjacent reply needs no redundant quote.
+        const quoted = answer.locator('.conv-quote');
+        if (await quoted.count()) {
+          const quote = compactText(await quoted.innerText());
+          if (!quote.includes('定时唤醒 · 工作日回顾') || !quote.includes('检查昨天的构建') || /Scheduled by itself|myco wake pause/.test(quote)) throw Error(`a reply to a wake should quote its name and note: ${quote}`);
+        }
         // Above it, after the card (the run is its own, not an older one's).
-        const order = await page.evaluate((id) => {
+        const order = await page.evaluate(({taskId, answerId}) => {
           const els = [...document.querySelectorAll('.conv-detail [data-msg]')];
-          const card = els.findIndex((e) => e.getAttribute('data-msg') === id);
-          const ans = els.findIndex((e) => (e.textContent || '').includes('「工作日回顾」做完了'));
+          const card = els.findIndex((e) => e.getAttribute('data-msg') === taskId);
+          const ans = els.findIndex((e) => e.getAttribute('data-msg') === answerId);
           return [card, ans];
-        }, taskId);
+        }, {taskId, answerId});
         if (order[0] < 0 || order[1] <= order[0]) throw Error(`the answer should come after its wake card: ${order}`);
         await settle(page, 200); await shot(page, size, scheme, 'wake-delivered-task');
         await card.getByTestId('wake-task-more').click();
@@ -7537,6 +7678,17 @@ async function runMatrix(browser, size, scheme) {
         await repeatCard.getByText(/第 2 次触发/).waitFor();
         if ((await repeatCard.innerText()).includes('检查昨天的构建')) throw Error('Repeated wake reinserted the original note');
         await settle(page, 300); await shot(page, size, scheme, 'wake-reference');
+        // Closed as done without a reply or a step: said under its card,
+        // not left looking as if nothing happened.
+        await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason: '', silent: true } });
+        const silentId = (await (await page.request.post(`${r.base}/app/hubs/hub_studio/wakes/${id}/run`)).json()).run.message_id;
+        const silent = page.locator(`[data-msg="${silentId}"]`);
+        const silentNote = silent.locator('.conv-msg-meta.is-shown .conv-receipt', { hasText: '处理完了，没有回复这次唤醒' });
+        await silentNote.waitFor({ timeout: 15_000 });
+        if (!/交接/.test(await silentNote.getAttribute('title') || '')) throw Error('the silent wake note should say where the work may be');
+        if (await page.locator('.conv-detail .conv-msg-meta.is-shown .conv-receipt', { hasText: '处理完了，没有回复这次唤醒' }).count() !== 1) throw Error('answered wakes must not say they went unanswered');
+        await silentNote.scrollIntoViewIfNeeded(); await settle(page, 300); await shot(page, size, scheme, 'wake-done-silent');
+        await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason: '' } });
         await repeatCard.getByTestId('wake-task-open').click();
         const repeatedRow = page.locator('.wake-manager .wake-row', { hasText: '工作日回顾' });
         await repeatedRow.getByRole('button', { name: '唤醒操作', exact: true }).click();
@@ -12138,6 +12290,67 @@ async function runMatrix(browser, size, scheme) {
     // into a bar above the box; what it passes on
     // is in the chat as a task marked 经语音 (the trailer hidden); mute and
     // hang up are on the bar. No voice button at the top any more.
+    await step("来电 · 授权、接听和拒接", async () => {
+      await go(page,"设置",narrow);
+      const api = `${r.base}/app`;
+      const clear = async () => page.request.delete(`${api}/mock/agent-call`);
+      await clear();
+      await page.locator(".app-settings").waitFor();
+      await clickVisible(page,page.locator(".app-settings-tab",{hasText:"语音"}).first());
+      const settings=page.locator('[data-testid="agent-call-settings"][data-hub="hub_studio"]');
+      await settings.getByRole("switch").waitFor();
+      if(await settings.getByRole("switch").getAttribute("aria-checked")!=="false") throw Error("Calls must default off");
+      await clickVisible(page,settings.getByRole("switch"));
+      await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/call-policy")).json()).enabled);
+      await settle(page);
+      await shot(page,size,scheme,"agent-call-settings");
+      // Leave Settings so an incoming-call dialog never stacks over it.
+      await openMember(page,narrow,"聊天","Review (Codex 云端)");
+      try {
+        await page.request.post(`${api}/mock/agent-call`,{data:{}});
+        let dialog=page.locator(".app-modal",{hasText:"Agent 来电"});
+        if(await page.getByRole("button",{name:"允许这次来电",exact:true}).count()) throw Error("One-time call consent must not require another approval");
+        await dialog.waitFor({timeout:15000});
+        await settle(page);
+        await shot(page,size,scheme,"agent-call-ringing");
+        await clickVisible(page,dialog.getByRole("button",{name:"接听",exact:true}));
+        await page.locator(".vc-line.is-them",{hasText:"决定请回到 App 确认"}).waitFor({timeout:10000});
+        const startsBefore=(await (await page.request.get(`${api}/mock/agent-call`)).json()).voice_starts;
+        await page.reload({waitUntil:"domcontentloaded"});
+        await page.locator(".vc-hangup").first().waitFor({timeout:15000});
+        const startsAfter=(await (await page.request.get(`${api}/mock/agent-call`)).json()).voice_starts;
+        if(startsAfter!==startsBefore) throw Error("Reload restarted the microphone instead of restoring the accepted call");
+        await settle(page);
+        await shot(page,size,scheme,"agent-call-restored");
+        // The docked/full-screen voice has a standard hang-up button.
+        const hang=page.getByRole("button",{name:/挂断|结束通话/}).first();
+        await hang.waitFor({timeout:5000}); await clickVisible(page,hang);
+        await page.request.post(`${api}/mock/agent-call`,{data:{reason:"Another pending decision"}});
+        dialog=page.locator(".app-modal",{hasText:"Agent 来电"});await dialog.waitFor({timeout:15000});
+        let releasePresence;
+        let snapshotReady;
+        const held=new Promise(resolve=>{snapshotReady=resolve});
+        const release=new Promise(resolve=>{releasePresence=resolve});
+        const presencePattern="**/app/hubs/hub_studio/calls/presence";
+        const holdPresence=async route=>{const response=await route.fetch();snapshotReady();await release;await route.fulfill({response});};
+        await page.route(presencePattern,holdPresence);
+        try {
+          await Promise.race([held,new Promise((_,reject)=>setTimeout(()=>reject(Error("No call presence poll to hold")),10000))]);
+          await clickVisible(page,dialog.getByRole("button",{name:"拒接",exact:true}));
+          await dialog.waitFor({state:"detached"});
+          releasePresence();
+          await settle(page,800);
+          if(await dialog.count()) throw Error("A late presence response reopened the declined call");
+          await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/calls")).json()).calls.some(c=>c.state==="rejected"));
+        } finally {releasePresence();await page.unroute(presencePattern,holdPresence);}
+      } finally {
+        await clear();
+        await page.request.post(`${api}/voice/stop`,{data:{}});
+        const policy=await (await page.request.get(`${api}/hubs/hub_studio/call-policy`)).json();
+        await page.request.put(`${api}/hubs/hub_studio/call-policy`,{data:{...policy,enabled:false,grants:[]}});
+      }
+    });
+
     await step("语音 · 和一个 agent 语音聊天", async () => {
       if (await page.locator(".app-topbar .vc-entry, .vc-overlay").count()) throw new Error("顶栏不该再有全局语音入口");
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");

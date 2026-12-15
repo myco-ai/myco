@@ -1640,6 +1640,19 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // like a receipt, not a line of its own (it is a message, not a state).
   // Gone once it starts; nothing is said while it works or after it stops.
   const receiptOf = (m: Message): { text: string; title?: string } | null => {
+    // One of its own wakes: whether it took it up. Closed as done with no
+    // reply and no steps reads as if the wake went unanswered; the work it
+    // set off may be in what it sent others (handoffs) or outside myco.
+    if (ownWake(m)) {
+      if (m.e2e || answerOf.has(m.id) || progressOf.get(m.id)?.length) return null;
+      if (m.status === "done") return { text: L("处理完了，没有回复这次唤醒", "Done, no reply to this wakeup"),
+        title: L("它把这次唤醒标成了完成，但没有回复它：做的事可能在它发给别人的消息（比如交接）里，也可能发去了 myco 以外的地方。",
+          "It marked this wakeup done without replying to it: what it did may be in what it sent others (handoffs, say), or outside myco.") };
+      const st = traceStatuses.get(m.id) || m.status;
+      if (isOpen(m.status) && st !== "acked" && st !== "held") return { text: L("还没开始处理", "Not picked up yet"),
+        title: L("这次唤醒已经送到它那里，它还没开始处理", "This wakeup reached it; it has not started on it yet") };
+      return null;
+    }
     // Closed as done without a word here (no answer, no progress, nothing
     // said after it): say so, else it reads as if nothing happened.
     if (m.type === "task" && !m.e2e && !observed && isMe(m.from, row?.hub) && m.status === "done" && !answerOf.has(m.id)
@@ -1688,10 +1701,14 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (i >= 0 && !shown.slice(i + 1).some((m) => m.type !== "progress")) return null;
     const stuck = isStuck(openTask);
     // (stuck: its own line, with stop and resend, is under the task)
+    // Which message it is about: the foot sits far below it, so a bare
+    // "not opened yet" would not say whose.
+    const receipt = !stuck && !runnerQueueText(rowOf(openTask.to)?.st.agent, openTask.id) ? receiptOf(openTask)?.text : undefined;
     const text = stuck ? L("它手上那件可能卡住了，没在动", "The task it is on may be stuck; nothing is moving")
-      : runnerQueueText(rowOf(openTask.to)?.st.agent, openTask.id) || receiptOf(openTask)?.text
+      : runnerQueueText(rowOf(openTask.to)?.st.agent, openTask.id) || receipt
         || L("还在做之前那件，暂时没有新动静", "Still on the earlier task, nothing new to show yet");
-    return { stuck, text, shownHere: i >= 0 };
+    const which = receipt ? L(E`你 ${clockTime(openTask.created_at)} 发的那条：`, E`Your message from ${clockTime(openTask.created_at)}:`) : "";
+    return { stuck, text, which, shownHere: i >= 0 };
   })();
 
   // Messages under the run at work (tasks it handed out, your supplements):
@@ -2334,9 +2351,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // progress of a task that ended without an answer here stands in for
   // all of it.
   // A task with its run shown under it (yours, or one another member gave
-  // the agent you are looking at): its progress is part of that run.
+  // the agent you are looking at, or its own wakeup): progress belongs to that run.
   const inRun = (task?: Message) => !!task && task.type === "task" && !task.e2e
-    && (isMe(task.from, row?.hub) || (alsoSet.has(task.from) && task.to === target.agent));
+    && (isMe(task.from, row?.hub) || (alsoSet.has(task.from) && task.to === target.agent) || ownWake(task));
   const byId = new Map((shown || []).map((m) => [m.id, m]));
   // A supplement is drawn inside the task it names, not as a turn of its
   // own (only one loading/status for the task remains).
@@ -2747,7 +2764,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           </div>
           {/* The time and copy stay out of the way until the pointer is on the
               message; a failure or an encryption mark is always shown. */}
-          <div className={cn("conv-msg-meta", !bySystem && (failedNote || receipt || m.automation || m.workflow) && "is-shown", !bySystem && m.status === "failed" && m.error !== STOPPED && "is-failed", !bySystem && (m.e2e || (row?.hub.e2e && !m.from.startsWith("@"))) && "is-shown")}>
+          <div className={cn("conv-msg-meta", (!bySystem && (failedNote || receipt || m.automation || m.workflow) || (wakeTask && receipt)) && "is-shown", !bySystem && m.status === "failed" && m.error !== STOPPED && "is-failed", !bySystem && (m.e2e || (row?.hub.e2e && !m.from.startsWith("@"))) && "is-shown")}>
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}
@@ -3212,14 +3229,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               </div>
             )}
             {idleFoot && openTask && (
-              <div className={cn("conv-stuck", !idleFoot.stuck && "is-left-open")} data-testid="open-task-foot">
+              <div className={cn("conv-stuck conv-stuck-foot", !idleFoot.stuck && "is-left-open")} data-testid="open-task-foot">
                 <span className={cn("dot", idleFoot.stuck ? "pending" : "idle")} aria-hidden />
-                <span className="conv-stuck-text">{idleFoot.text}</span>
+                <span className="conv-stuck-text">{idleFoot.which && <><span className="conv-stuck-which">{idleFoot.which}</span>{idleFoot.which.endsWith("：") ? "" : " "}</>}{idleFoot.text}</span>
                 {idleFoot.shownHere && (
-                  <span className="conv-stuck-actions">
-                    <button type="button" className="conv-steer-btn" onClick={() => jumpTo(openTask.id)}
-                      title={L("跳到它手上那条任务", "Jump to the task it is on")}>{L("看那条", "Show it")}</button>
-                  </span>
+                  <button type="button" className="conv-stuck-jump" onClick={() => jumpTo(openTask.id)}
+                    title={L("跳到它手上那条任务", "Jump to the task it is on")}>{L("跳过去", "Jump to it")}<ArrowUp aria-hidden /></button>
                 )}
               </div>
             )}

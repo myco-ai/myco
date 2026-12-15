@@ -7,6 +7,7 @@ import MycoFake
 /// A conversation stays fresh: what was said shows as soon as it comes,
 /// whatever else is slow, and the page says when the workspace is silent.
 @MainActor
+@Suite(.serialized)
 struct RefreshTests {
     static let agent = "studio-claude-c41f"
 

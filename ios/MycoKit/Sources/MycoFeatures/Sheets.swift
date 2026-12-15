@@ -507,9 +507,28 @@ struct SettingsScreen: View {
             } header: {
                 Text(L("通知", "Notifications"))
             } footer: {
-                Text(L("回复、没做成、agent 问你问题时通知；正在看的那个对话不通知。App 开着时马上通知；不在前台时由系统不定时唤醒它检查，可能迟到。单个对话可以在聊天列表里长按设为免打扰。",
-                       "For answers, failures and questions from an agent; never for the conversation on screen. At once while the app is open; when it is not in front the system wakes it now and then to check, so it can be late. A long press on a chat mutes that one."))
+                Text(L("回复、失败和提问会通知；正在看的对话和已静音的对话不通知。工作区配置远程通知后，App 不在前台也能收到；未配置时本地检查可能迟到。设置需同步到工作区才对远程通知生效。",
+                       "For answers, failures and questions; never for the visible or muted chat. With remote notifications configured on the workspace, alerts can arrive while the App is closed. Otherwise local checks may be late. Changes must sync to the workspace to affect remote alerts."))
+                if let id = app.session?.id, let status = app.pushStatus[id] {
+                    Text(status).font(.footnote)
+                }
             }
+            Section {
+                Toggle(L("允许 agent 来电", "Allow incoming agent calls"), isOn: Binding(
+                    get: { app.incomingEnabled },
+                    set: { on in Task { await app.setIncomingEnabled(on) } }))
+                    .tint(MycoColor.green)
+                    .accessibilityIdentifier("settings.incomingCalls")
+                if let problem = app.incomingProblem {
+                    Text(problem).font(.footnote).foregroundStyle(MycoColor.amber)
+                }
+            } header: {
+                Text(L("来电", "Incoming calls"))
+            } footer: {
+                Text(L("默认关闭，只允许自己的 agent。开启一次后，系统来电页会显示名字和原因，点接听即可通话；铃声、震动和专注模式遵循 iOS 设置。每天最多 3 通，同一事项 30 分钟一次，拒接不自动重拨；免打扰默认 22:00–08:00，紧急例外在桌面单独授权。关闭只停止这台手机。通话答复会记入原任务的咨询记录，不构成执行指令或审批；高风险操作仍回原任务确认。",
+                       "Off by default, for your own agents only. Enable once, then answer directly on the system call screen showing the caller and reason. Ringing, vibration and Focus follow iOS settings. Up to 3 calls daily, once per event in 30 minutes, with no automatic redial. Quiet hours default to 22:00–08:00; authorize urgent exceptions separately on desktop. Turning off stops this phone only. Spoken replies are saved as consultation notes in the original task, not instructions or approvals; confirm high-risk actions there."))
+            }
+            .task(id: app.session?.id) { await app.loadIncomingPolicy() }
             Section(L("外观", "Appearance")) {
                 Picker(L("主题", "Theme"), selection: $appearance) {
                     Text(L("跟随系统", "System")).tag("system")

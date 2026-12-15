@@ -20,6 +20,9 @@ import (
 // StartNotices follows every workspace's notices and shows them with p
 // until the app quits. It returns the watcher (the app stops it).
 func (b *Backend) StartNotices(p notices.Presenter) *notices.Watcher {
+	b.callPresenterMu.Lock()
+	b.callPresenter = p
+	b.callPresenterMu.Unlock()
 	state := ""
 	if b.Store != nil {
 		state = filepath.Join(filepath.Dir(b.Store.path), "console-notices.json")
@@ -35,6 +38,9 @@ func (b *Backend) StartNotices(p notices.Presenter) *notices.Watcher {
 	})
 	b.notices.Store(w)
 	w.Start()
+	if b.Voice != nil {
+		go b.followCalls(w.Done())
+	}
 	return w
 }
 

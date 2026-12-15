@@ -13,7 +13,9 @@ import (
 	"github.com/myco-ai/myco/internal/app"
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/domain"
 	"github.com/myco-ai/myco/internal/hubserver"
+	"github.com/myco-ai/myco/internal/infra/apns"
 	"github.com/myco-ai/myco/internal/infra/tunnel"
 	"github.com/myco-ai/myco/internal/logkeep"
 	"github.com/myco-ai/myco/internal/release"
@@ -121,7 +123,16 @@ func hubCommands() *Command {
 			if err != nil {
 				return err
 			}
+			push, err := apns.FromEnvironmentWith(in.Getenv)
+			if err != nil {
+				return err
+			}
+			var pushSender domain.PushSender
+			if push != nil {
+				pushSender = push
+			}
 			return hubserver.Run(ctx, hubserver.Options{
+				PushSender:      pushSender,
 				ConnectProvider: co.ConnectProvider, ConnectDomain: co.ConnectDomain, ConnectProxies: co.ConnectProxies,
 				PageAttachments: &pagePolicy,
 				ProjectStorage:  &storage,

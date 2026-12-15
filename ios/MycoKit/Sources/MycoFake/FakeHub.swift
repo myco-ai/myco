@@ -8,6 +8,66 @@ import MycoAPI
 /// few seconds later, so adding to a running task and stopping it can be
 /// tried by hand.
 public actor FakeHub: HubAPI {
+    private var callFixtures: [IncomingCall] = []
+    public private(set) var callPresence: [Bool] = []
+    public private(set) var callListWaiting = false
+    private var holdCallList = false
+    private var callListGate: CheckedContinuation<Void, Never>?
+    public func holdIncomingCallList() { holdCallList = true }
+    public func releaseIncomingCallList() { holdCallList = false; callListGate?.resume(); callListGate = nil }
+    public func incomingCallPresence(_ available: Bool) async throws { callPresence.append(available) }
+    public private(set) var callActions: [String] = []
+    public func seedIncomingCalls(_ calls: [IncomingCall]) { callFixtures = calls }
+    public func seedDemoIncomingCall() {
+        guard let task = messages.first(where: { $0.type == "task" && $0.from == Self.me && $0.to == "studio-claude-c41f" }) else { return }
+        callFixtures = [IncomingCall(id: "demo-call-" + UUID().uuidString, agent: task.to, taskId: task.id,
+                                     event: "question", reason: "A decision about this task", expiresAt: Date().addingTimeInterval(120))]
+    }
+    public func incomingCalls() async throws -> [IncomingCall] {
+        if holdCallList {
+            callListWaiting = true
+            await withCheckedContinuation { callListGate = $0 }
+        }
+        callListWaiting = false
+        return callFixtures
+    }
+    public func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall {
+        guard let at = callFixtures.firstIndex(where: { $0.id == id }), callFixtures[at].active else {
+            throw HubError(error: "invalid_state", message: "Call is no longer active")
+        }
+        callActions.append(action)
+        switch action {
+        case "approve": callFixtures[at].needsApproval = false
+        case "ring": callFixtures[at].state = "ringing"
+        case "accept": callFixtures[at].state = "connected"
+        case "reject": callFixtures[at].state = "rejected"
+        case "fail": callFixtures[at].state = "failed"
+        case "end": callFixtures[at].state = "ended"
+        default: break
+        }
+        return callFixtures[at]
+    }
+    public func connectedIncomingCall(_ id: String) async throws -> IncomingCall {
+        guard let call = callFixtures.first(where: { $0.id == id && $0.state == "connected" }) else {
+            throw HubError(error: "invalid_state", message: "Call is no longer connected")
+        }
+        return call
+    }
+    public func incomingCallContext(_ id: String) async throws -> IncomingCallContext {
+        let call = try await connectedIncomingCall(id)
+        let task = messages.first(where: { $0.id == call.taskId }) ?? Message(id: call.taskId, from: Self.me, to: call.agent, body: "Original task", status: "acked")
+        let agent = agents.first(where: { $0.agent.name == call.agent })?.agent
+        return IncomingCallContext(call: call, agentName: call.agent, agentDisplayName: agent?.displayName ?? call.agent, agentDescription: agent?.description, task: task, messages: messages.filter { $0.replyTo == task.id })
+    }
+    public private(set) var callRecords: [String: Message] = [:]
+    public func recordIncomingCall(_ id: String, entry: String, body: String) async throws -> Message {
+        let context = try await incomingCallContext(id)
+        let key = id + ":" + entry
+        if let previous = callRecords[key] { return previous }
+        let note = Message(id: "call-record-" + entry, from: Self.me, to: context.call.agent, threadId: context.task.threadId, replyTo: context.task.id, type: "note", body: body, status: "done", project: context.task.project)
+        messages.append(note); callRecords[key] = note
+        return note
+    }
     private var remoteHosts: [RemoteComputer] = []
     private var remoteCalls: [String: RemoteConnection] = [:]
     public private(set) var remoteOffers: [RemoteOffer] = []
@@ -1516,12 +1576,18 @@ public actor FakeHub: HubAPI {
 
     static let ackAfter: TimeInterval = 1.5
     static let replyAfter: TimeInterval = 9
+    private var automaticReplies = true
+
+    /// Tests that control a task's lifecycle must not complete it because
+    /// an overloaded runner spent longer than the interactive demo's delay.
+    public func setAutomaticReplies(_ enabled: Bool) { automaticReplies = enabled }
 
     /// Moves what the app sent along: taken on, then answered.
     private func advance() {
         let now = Date()
         arriveComputer()
         arriveTakeover()
+        guard automaticReplies else { return }
         for (id, sentAt) in simulated {
             guard let i = messages.firstIndex(where: { $0.id == id }) else { continue }
             // Put after a task that is still open: it waits, as on a hub.

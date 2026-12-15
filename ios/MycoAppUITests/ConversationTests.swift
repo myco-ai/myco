@@ -137,6 +137,36 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testIncomingCallWaitsForAnswerAndStopsInBackground() {
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
+        let offer = app.alerts["Agent calling"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.descendants(matching: .any)["voice.full"].exists, "an alert never opens the microphone")
+        XCTAssertTrue(offer.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "consultation only")).firstMatch.exists)
+        snap("incoming-call-consent")
+        offer.buttons["Answer"].tap()
+        let full = app.descendants(matching: .any)["voice.full"]
+        XCTAssertTrue(full.waitForExistence(timeout: 15), "explicit Answer starts voice in the original chat")
+        snap("incoming-call-answered")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.descendants(matching: .any)["composer.submit"].waitForExistence(timeout: 10))
+        XCTAssertFalse(full.exists, "backgrounding ends this foreground-only call")
+        XCTAssertFalse(offer.waitForExistence(timeout: 6), "the ended call cannot ring again")
+    }
+
+    @MainActor
+    func testDecliningIncomingCallDoesNotStartVoiceOrRedial() {
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
+        let offer = app.alerts["Agent calling"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 20))
+        offer.buttons["Decline"].tap()
+        XCTAssertFalse(offer.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.descendants(matching: .any)["voice.full"].exists)
+        XCTAssertFalse(app.buttons["voice.hangup"].exists)
+    }
+
+    @MainActor
     func testAVoiceChatHearsAnswersAndPassesOn() {
         // Nobody speaks to a simulator and there is no key: the microphone
         // hears a script, a scripted model answers, the voice is silent.
@@ -190,6 +220,17 @@ final class ConversationTests: XCTestCase {
         let mark = app.buttons["voice.mark"].firstMatch
         XCTAssertTrue(mark.waitForExistence(timeout: 10), "the message in the conversation carries the voice mark")
         XCTAssertTrue(app.staticTexts["顺便把标题也改短一点"].exists, "and reads as what was asked, without the note under it")
+        // The streamed reply can push its earlier voice mark above the navigation
+        // bar. Existence in the accessibility tree alone is not a tappable target.
+        let list = app.scrollViews.firstMatch
+        let navigationBottom = app.navigationBars.firstMatch.frame.maxY
+        for _ in 0..<4 {
+            if mark.isHittable && mark.frame.minY > navigationBottom { break }
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        }
+        XCTAssertTrue(mark.isHittable, "scroll the voice mark into the message viewport before tapping")
+        XCTAssertGreaterThan(mark.frame.minY, navigationBottom)
         snap("voice-passed-on")
         mark.tap()
         XCTAssertTrue(app.staticTexts["As said: 顺便把标题也改短一点"].waitForExistence(timeout: 3), "a tap shows the words as heard")
@@ -1166,6 +1207,7 @@ final class ConversationTests: XCTestCase {
         exit.tap()
         XCTAssertTrue(alert.buttons["Stay connected"].waitForExistence(timeout: 5))
         alert.buttons["Stay connected"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "the cancelled confirmation must finish dismissing before another exit tap")
         XCTAssertTrue(web.exists, "an accidental tap must not end the connection")
         XCTAssertTrue(web.staticTexts["Connected test session"].exists)
         XCTAssertEqual(draft.value as? String, "Unsent draft", "cancel preserves the local draft")

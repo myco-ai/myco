@@ -97,17 +97,29 @@ This is separate from terminals: a terminal lets agents run commands in a folder
 
 ## Skills
 
-Open **Skills** in a project to share instructions and text references. Anyone
-involved can propose a draft. The project owner or a human maintainer reviews the
-files and publishes an exact version; coordinator conversations cannot approve
-skills themselves. The owner chooses human maintainers in **Publishing permissions**.
+A project's skills are ways of working everyone in it should follow: how to
+review code, how to ship a release. Open the project's page (**Project notes**)
+and its **Skills** tab. Each skill is one row, with the version in use, a newer
+one in review, and how many conversations have it.
 
-Publishing does not install it everywhere. Each computer's owner first reviews
-the text and digest, then chooses **Allow this version**. All project conversations
-on that computer, including ones added later, receive its catalog on their next
-project task. The page shows who has received it and which computers need
-approval or an upgrade. A new version needs a new approval. **Provided** means
-instructions were offered with a successful task, not that they were read or run.
+**Add skill** opens a form: a name (lowercase letters, digits and hyphens), one
+line on what it is for (conversations decide when to use it from this), how to
+do it in Markdown, optional `.md`/`.txt` reference files, and where it comes
+from. **Save draft** keeps it as a draft; the project owner or a human maintainer
+can **Save and publish** at once. Click a skill to read it, switch between its
+versions, publish one in review, **Edit** it (which saves a new version; the
+current one stays in use until that is published), **Disable** it, or **Delete
+skill** (every version). Anyone involved can draft and submit; only the owner or a
+human maintainer publishes, and coordinator conversations cannot publish their
+own. The owner chooses maintainers under **Who can publish**.
+
+Publishing does not install it everywhere. In the skill, under **Computers it is
+used on**, each computer's owner reads the text, then chooses **Allow this
+version**. All project conversations on that computer, including ones added
+later, receive it on their next project task. **Conversations** on the tab shows
+who has it and which computers need approval or an upgrade. A new version needs
+a new approval. **Provided** means instructions went with a task, not that they
+were read or followed.
 
 Skills here contain only `SKILL.md` and Markdown/text references. Never include
 keys or credentials. Scripts, hooks and installation packages are not supported.

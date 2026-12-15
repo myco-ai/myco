@@ -64,7 +64,7 @@ export function takePendingCall(hubId: string, agent: string): boolean {
  * microphone and one voice session): calling someone else hangs up the
  * call before. Starts and stops go to the backend one after another.
  */
-export type VoiceCall = { key: number; hubId: string; agent: string; peer?: string; agentName: string; startedAt: number };
+export type VoiceCall = { resume?: boolean; taskId?: string; incomingId?: string; key: number; hubId: string; agent: string; peer?: string; agentName: string; startedAt: number };
 type Live = { lines: VoiceLine[]; state: VoiceState; muted: boolean; on: boolean; error: unknown; needsSetup: boolean };
 const quiet: Live = { lines: [], state: "idle", muted: false, on: false, error: null, needsSetup: false };
 let call: VoiceCall | null = null;
@@ -90,10 +90,11 @@ export function useVoiceCall() {
 }
 
 /** Calls this agent; a call with anyone else is hung up first. */
-export function startCall(c: { hubId: string; agent: string; peer?: string; agentName: string }) {
-  if (call && call.hubId === c.hubId && call.agent === c.agent && call.peer === c.peer) return;
-  if (call) void inTurn(() => appApi.voiceStop()).catch(() => undefined);
-  call = { ...c, key: (call?.key || 0) + 1, startedAt: Date.now() };
+export function startCall(c: { hubId: string; agent: string; peer?: string; agentName: string; incomingId?: string; taskId?: string; resume?: boolean; startedAt?: number }) {
+  if (c.incomingId) pendingCall = null;
+  if (call && call.hubId === c.hubId && call.agent === c.agent && call.peer === c.peer && call.incomingId === c.incomingId) return;
+  if (call) { const previous = call; void inTurn(() => appApi.voiceStop(previous.incomingId)).catch(() => undefined); }
+  call = { ...c, key: (call?.key || 0) + 1, startedAt: c.startedAt || Date.now() };
   live = quiet;
   expanded = true; // a call starts full screen, as in ChatGPT
   emit();
@@ -103,15 +104,16 @@ export function startCall(c: { hubId: string; agent: string; peer?: string; agen
 /** Hangs up. */
 export function endCall() {
   if (!call) return;
+  const previous = call;
   call = null;
   live = quiet;
   emit();
-  void inTurn(() => appApi.voiceStop()).catch(() => undefined);
+  void inTurn(() => appApi.voiceStop(previous.incomingId)).catch(() => undefined);
 }
 
 export function setCallMuted(muted: boolean) {
   const c = call;
-  appApi.voiceMute(muted).then((v) => { if (call === c) { live = { ...live, muted: v.session.muted }; emit(); } },
+  appApi.voiceMute(muted, c?.incomingId).then((v) => { if (call === c) { live = { ...live, muted: v.session.muted }; emit(); } },
     (e) => { if (call === c) { live = { ...live, error: e }; emit(); } });
 }
 
@@ -135,13 +137,19 @@ async function follow(c: VoiceCall) {
   });
   let after = 0;
   try {
+    if (c.resume) {
+      const info = await appApi.voice();
+      if (!info.session.on || info.session.call_id !== c.incomingId || info.session.hub_id !== c.hubId || info.session.agent !== c.agent) throw new Error("The incoming voice session has ended");
+    }
     const first = await appApi.voiceEvents(-1);
     after = first.seq;
-    await inTurn(async () => { if (mine()) await appApi.voiceStart(c.hubId, c.agent, c.peer, isChinese(lang()) ? "zh-CN" : "en-US"); });
+    await inTurn(async () => { if (mine() && !c.resume) await appApi.voiceStart(c.hubId, c.agent, c.peer, isChinese(lang()) ? "zh-CN" : "en-US", c.incomingId); });
     if (!mine()) return;
-    set({ on: true, state: "listening" });
+    if (c.resume) merge(first.events);
+    set({ on: true, state: c.resume ? first.state : "listening" });
   } catch (e) {
     set({ error: e, needsSetup: (e as { code?: string }).code === "not_configured" });
+    if (c.incomingId) { await appApi.callAction(c.hubId,c.incomingId,"fail").catch(() => undefined); if (mine()) endCall(); }
     return;
   }
   while (mine()) {
@@ -407,7 +415,7 @@ export function VoiceChip() {
   return (
     <div className="vc-chip" role="region" aria-label={L(E`和 ${c.agentName} 语音聊天`, E`Voice chat with ${c.agentName}`)}>
       <button type="button" className="vc-chip-main" title={back} aria-label={back}
-        onClick={() => window.dispatchEvent(new CustomEvent("myco-voice-open", { detail: { hubId: c.hubId, agent: c.agent } }))}>
+        onClick={() => window.dispatchEvent(new CustomEvent("myco-voice-open", { detail: { hubId: c.hubId, agent: c.agent, taskId: c.taskId } }))}>
         <VoiceMatrix state={matrixState(l)} on={l.on} cols={7} rows={5} pitch={3} className="vc-chip-matrix" />
         <span className="vc-chip-who">{c.agentName}</span>
         <span className="vc-chip-state" aria-live="polite">{l.error ? L("出错了", "Trouble") : stateText(l)}</span>

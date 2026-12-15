@@ -67,7 +67,9 @@ struct MycoApp: App {
             secrets: KeychainStore(),
             voice: Self.voice)
         let scenarios: [String: Scenario] = ["demo": .team, "empty": .empty, "long": .long, "waiting": .waiting, "session": .session, "remote": .remote, "links": .links, "media": .media, "rich": .rich, "cards": .cards]
-        _model = State(initialValue: AppModel(session: scenarios[start].map(Self.demo), doors: doors))
+        let appModel = AppModel(session: scenarios[start].map(Self.demo), doors: doors)
+        _model = State(initialValue: appModel)
+        if start.isEmpty { appModel.attachSystemIncoming() }
     }
 
     /// What hears speech: Apple's recognition, or with `-myco-dictation
@@ -139,6 +141,9 @@ struct MycoApp: App {
             let page = Page(id: "pg_dir", name: URL(fileURLWithPath: folder).lastPathComponent, publisher: FakeHub.me,
                             url: FakeHub.demoAddress.absoluteString + "/pages/pg_dir", createdAt: Date(), updatedAt: Date())
             Task { await hub.addPage(page, files: files) }
+        }
+        if UserDefaults.standard.string(forKey: "myco-incoming") == "pending" {
+            Task { await hub.seedDemoIncomingCall() }
         }
         let session = WorkspaceSession(id: AppModel.demoID, name: "演示工作区", hub: hub)
         // `-myco-attach <agent>`: the demo starts with a picture and a
@@ -248,6 +253,19 @@ actor DemoWorkspaces: WorkspaceBook {
 
 @MainActor
 final class MycoOrientationDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        _ = SystemIncomingCalls.shared
+        return true
+    }
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        PushRegistration.shared.received(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        // No token, identity, network URL or underlying credential is logged.
+        PushRegistration.shared.registrationFailed()
+    }
+
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         RemotePresentation.orientations
     }

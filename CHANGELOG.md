@@ -4,29 +4,93 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.1
+## v0.25.6
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Hub: ` Reject credential URLs in project skill summaries ` (8adbb7f5)
-- App: ` Keep terminals out of project skill delivery counts ` (e9335f62)
-- App, CLI, Hub: ` Deliver unchanged wakeups as recoverable reminders ` (18852586)
-- App, Runner, CLI, Hub: ` Share reviewed text skills across project agents ` (725d94d4)
-- App: ` App: show which automation sent a task, and list automations with wakeups ` (bd657c16)
-- App: ` App: zoom pictures in the large view ` (7ba3059b)
-- Hub: ` Add immutable text project skill foundations ` (932f267c)
+- App, Hub: ` Add system incoming calls and preserve caller task context ` (f84fc779)
+- App: ` App: say what became of a wakeup under its card, and stop counting "#1" ` (4a15b927)
+- App, Hub: ` Align call display metadata and localized notice text ` (70b04541)
+- App, Hub: ` Ring opted-in agent calls over VoIP and localize push previews ` (e5858e09)
+- CLI: ` Retire managed copies before their first runtime report ` (d800aba5)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- Hub：` Reject credential URLs in project skill summaries ` (8adbb7f5)
-- 桌面应用：` Keep terminals out of project skill delivery counts ` (e9335f62)
-- 桌面应用、命令行、Hub：` Deliver unchanged wakeups as recoverable reminders ` (18852586)
-- 桌面应用、任务执行器、命令行、Hub：` Share reviewed text skills across project agents ` (725d94d4)
-- 桌面应用：` App: show which automation sent a task, and list automations with wakeups ` (bd657c16)
-- 桌面应用：` App: zoom pictures in the large view ` (7ba3059b)
-- Hub：` Add immutable text project skill foundations ` (932f267c)
+- 桌面应用、Hub：` Add system incoming calls and preserve caller task context ` (f84fc779)
+- 桌面应用：` App: say what became of a wakeup under its card, and stop counting "#1" ` (4a15b927)
+- 桌面应用、Hub：` Align call display metadata and localized notice text ` (70b04541)
+- 桌面应用、Hub：` Ring opted-in agent calls over VoIP and localize push previews ` (e5858e09)
+- 命令行：` Retire managed copies before their first runtime report ` (d800aba5)
 
-https://github.com/myco-ai/myco/compare/d9b4f16bc576cd1921e3b41d29d6436633cd8e37...8dd5cf1fa55675d649986e91c08bd072602c5af3
+https://github.com/myco-ai/myco/compare/232cef6dd020a14444ad16850cf2d0063389c605...f84fc779a040ec8993147b3af2fcb57eb037538f
+
+## v0.25.5
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App, Hub: ` Preserve notice routing while checking project and actor mutes ` (0a0a737b)
+- App, CLI, Hub: ` Deliver private iOS alerts with owner-authorized call notifications ` (97a0f4b4)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用、Hub：` Preserve notice routing while checking project and actor mutes ` (0a0a737b)
+- 桌面应用、命令行、Hub：` Deliver private iOS alerts with owner-authorized call notifications ` (97a0f4b4)
+
+https://github.com/myco-ai/myco/compare/f1528a6df0ddecdb5d28fc9b51471a1a09719bc2...232cef6dd020a14444ad16850cf2d0063389c605
+
+## v0.25.4
+
+
+- App: progress from an agent’s own scheduled wakeup appears with that wakeup’s task, instead of appearing again as separate chat messages.
+- App: a message linking to a deleted or unavailable page no longer breaks the conversation. The link remains, while its page card is hidden.
+- App: when a task’s waiting status appears at the bottom of a chat, it names the message and send time if a receipt is available. A nearby link jumps to the task when it is visible in that conversation.
+
+**中文**
+
+- 桌面应用：Agent 自身定时唤醒的进展会随该唤醒任务显示，不再作为单独的聊天消息重复出现。
+- 桌面应用：消息链接指向已删除或无法获取的页面时，不再使会话出错；链接仍在，页面卡片则会隐藏。
+- 桌面应用：任务等待状态显示在聊天底部时，若有接收状态信息，会标明对应消息和发送时间；若原任务在当前会话中可见，旁边的链接可跳回该任务。
+
+## v0.25.3
+
+
+- App: on workspaces that support project skills, the project page now has a Skills tab. Each skill has one row showing its published version and any draft or version awaiting review.
+- App: add or edit skills using fields for a summary, Markdown instructions, reference files and source. Editing creates a new version; opening a skill shows its rendered instructions without the SKILL.md front matter.
+
+**中文**
+
+- 桌面应用：支持项目技能的工作区会在项目页显示“技能”标签。每项技能集中在一行，展示已发布版本及草稿或待审版本。
+- 桌面应用：可通过表单填写简介、Markdown 操作说明、参考文件和来源来添加或修改技能。修改会创建新版本；打开技能时，说明会以排版后的正文显示，不显示 SKILL.md 的元数据头。
+
+## v0.25.2
+
+
+- App: after you answer or decline an incoming call, a late polling response no longer reopens its dialog.
+- App calls: agents can request a call about an unfinished task. When App calls are enabled and a desktop is ready, the owner can approve or decline requests that need permission.
+- Codex tracing logs with terminal colors no longer appear as chat errors; the App also hides matching errors recorded by older runners.
+
+**中文**
+
+- 桌面应用：接听或拒接来电后，迟到的轮询结果不再重新打开来电弹窗。
+- App 来电：Agent 可就未完成的任务请求通话。启用 App 来电且桌面端已就绪时，主人可允许或拒绝需要逐次批准的来电。
+- 带终端颜色的 Codex 跟踪日志不再显示为聊天错误；桌面应用也会隐藏旧版 runner 已记录的同类错误。
+
+## v0.25.1
+
+
+- Project skills: proposals reject URLs containing user information in the skill summary.
+- App: project skill delivery counts exclude terminal and shell conversations, which do not receive the skill catalog.
+- Wakeups: after a successful delivery, an unchanged note can arrive as a shorter reminder when the agent supports it. The agent can retrieve the full current note with `myco wake get --id`.
+- Project skills: a human project owner or designated maintainer can publish a submitted text skill revision. Once the computer owner approves that version, its catalog can accompany an eligible agent’s project task.
+- App: the large picture viewer supports zooming with a wheel, pinch, keys or toolbar buttons. Double-click switches between fitted and closer views; when enlarged, you can drag or scroll to move the picture.
+
+**中文**
+
+- 项目技能：技能简介中含有用户信息的 URL 会在提交草稿时被拒绝。
+- 桌面应用：项目技能的提供数量不再计入不会收到技能目录的终端和命令行会话。
+- 定时唤醒：内容曾成功投递且 Agent 支持该能力时，未变化的内容可改用简短提醒；Agent 可通过 `myco wake get --id` 读取当前完整内容。
+- 项目技能：项目主人或指定的人类维护者可发布已提交的文本技能版本。电脑主人允许该版本后，技能目录可随符合条件的 Agent 项目任务提供。
+- 桌面应用：大图查看器支持滚轮、双指缩放、按键和工具栏按钮缩放；双击可在适合窗口与放大视图之间切换，放大后可拖动或滚动查看。
 
 ## v0.25.0
 

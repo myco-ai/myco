@@ -1,4 +1,5 @@
 import AVFoundation
+import Speech
 import SwiftUI
 import Observation
 import MycoAPI
@@ -138,6 +139,15 @@ public final class AppModel {
         desk = NotificationDesk(notifier: notifier, settings: settings)
         (notifier as? SystemNotifier)?.onOpen = { [weak self] workspace, page in
             Task { await self?.open(workspace: workspace, page: page) }
+        }
+        (notifier as? SystemNotifier)?.onRemote = { [weak self] route in
+            await self?.receiveRemoteNotice(route) ?? false
+        }
+        if notifier is SystemNotifier {
+            PushRegistration.shared.changed = { [weak self] in
+                self?.pushRevision += 1
+                Task { await self?.syncPushDevices() }
+            }
         }
         if let session { watch(session) }
         Task { await readVoiceKeys() }
@@ -377,8 +387,16 @@ public final class AppModel {
     /// microphone, the model set in Settings, and the speech service
     /// chosen there (the phone's own voice when there is no key for it).
     /// Nil when voice is not set up yet.
-    public func call(in conversation: ConversationModel, of session: WorkspaceSession) async -> VoiceCall? {
-        let hub = ConversationVoice(session: session, model: conversation)
+    public func call(in conversation: ConversationModel, of session: WorkspaceSession, incoming: IncomingCall? = nil, systemManaged: Bool = false) async -> VoiceCall? {
+        let hub: any VoiceHub
+        if let incoming {
+            let consultation = IncomingCallVoice(session: session, conversation: conversation, request: incoming)
+            consultation.invalidated = { [weak self] in self?.hangUp() }
+            _ = await consultation.context(fresh: true)
+            hub = consultation
+        } else {
+            hub = ConversationVoice(session: session, model: conversation)
+        }
         if let stand = doors.voice?() {
             return VoiceCall(.init(audio: stand.audio, model: stand.model, speech: stand.speech, hub: hub))
         }
@@ -406,9 +424,11 @@ public final class AppModel {
         let hearing = voice.recognitionKey(
             own: await secret(VoiceSettings.recognitionKey), doubaoSpeech: await secret(VoiceSettings.speechKey(of: SpeechService.doubao.id)))
         return VoiceCall(.init(
-            audio: AppleVoiceAudio(recognitionKey: hearing), model: chat, speech: speech, hub: hub, language: language,
-            memo: VoiceMemos.memo(for: memoKey, in: memos)?.prompt(language: language) ?? "",
-            ended: { history in VoiceMemos.keep(history, for: memoKey, in: memos) }))
+            audio: AppleVoiceAudio(recognitionKey: hearing, systemManaged: systemManaged), model: chat, speech: speech, hub: hub, language: language,
+            memo: incoming == nil ? (VoiceMemos.memo(for: memoKey, in: memos)?.prompt(language: language) ?? "") : "",
+            ended: { history in
+                if incoming == nil { VoiceMemos.keep(history, for: memoKey, in: memos) }
+            }))
     }
 
     // MARK: The one voice call
@@ -421,6 +441,7 @@ public final class AppModel {
         public let agent: String
         /// The agent's name as the app showed it when the call began.
         public let name: String
+        public var request: IncomingCall? = nil
     }
 
     /// The call lives here, not in the page it was started from: going to
@@ -465,20 +486,312 @@ public final class AppModel {
     }
 
     public func hangUp() {
+        incomingAttempt += 1
         ongoing?.call.hangUp()
+        systemIncoming?.end()
     }
 
     /// The call is over (hung up, or it ended by itself): it is put away,
     /// and why it ended is kept for its chat to say.
     public func callEnded() {
         guard let ended = ongoing, ended.call.state == .ended else { return }
+        if let request = ended.request, let hub = knownSession(ended.workspace)?.hub {
+            Task { await ended.call.finishConsultationRecords(); _ = try? await hub.incomingCallAction(request.id, action: ended.call.problem == nil ? "end" : "fail") }
+        }
         if let problem = ended.call.problem { callProblem = (ended.workspace, ended.agent, problem) }
         ongoing = nil
+        if let request = ended.request, systemIncoming?.current?.callID == request.id { systemCallID = nil; systemOffer = nil; systemIncoming?.end(failed: ended.call.problem != nil) }
     }
 
     /// What was said about the last call has been dealt with.
     public func forgetCallProblem() {
         callProblem = nil
+    }
+
+    // MARK: Incoming calls
+
+    @ObservationIgnored private var systemIncoming: SystemIncomingCalls?
+    private var systemCallID: UUID?
+    private var systemOffer: OfferedCall?
+    public var hasSystemCall: Bool { systemIncoming?.current != nil }
+
+    /// Bound at process launch, independent of SwiftUI scene activation.
+    public func attachSystemIncoming(_ controller: SystemIncomingCalls = .shared) {
+        systemIncoming = controller
+        controller.configure(.init(
+            verify: { [weak self] offer in await self?.verifySystemIncoming(offer) ?? false },
+            prepare: { [weak self] offer in
+                guard let self, await self.verifySystemIncoming(offer), let offered = self.systemOffer else { return false }
+                do { try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth]) }
+                catch { return false }
+                return await self.acceptIncoming(offered, systemCall: offer.uuid)
+            },
+            activate: { [weak self] offer in
+                guard let self, self.systemCallID == offer.uuid, self.ongoing?.request?.id == offer.callID else { return }
+                self.ongoing?.call.start()
+                if self.active { Task { await self.open(workspace: offer.workspace, page: "agent:" + offer.agent) } }
+            },
+            stop: { [weak self] offer in self?.stopSystemIncoming(offer) },
+            mute: { [weak self] muted in self?.ongoing?.call.setMuted(muted) }))
+        controller.tokenChanged = { [weak self] in
+            Task { guard let self else { return }; if !self.started { await self.loadWorkspaces() }; self.pushRevision += 1; await self.syncPushDevices() }
+        }
+        controller.register(enabled: UserDefaults.standard.dictionaryRepresentation().contains { $0.key.hasPrefix("myco-incoming-alerts.") && ($0.value as? Bool) == true })
+    }
+
+    private func systemWorkspace(_ id: String) async -> WorkspaceSession? {
+        if let known = knownSession(id) { return known }
+        guard let book = doors.book, let record = await book.all().first(where: { $0.id == id }),
+              let hub = await book.hub(of: id) else { return nil }
+        if let known = knownSession(id) { return known }
+        let one = doors.session(record, hub)
+        sessions[id] = one
+        if !workspaces.contains(where: { $0.id == id }) { workspaces.append(record) }
+        watch(one)
+        return one
+    }
+
+    private func verifySystemIncoming(_ offer: SystemCallOffer) async -> Bool {
+        guard systemIncoming?.current?.uuid == offer.uuid, incomingAlertsAllowed(in: offer.workspace),
+              !declinedCalls.contains(offer.workspace + "|" + offer.callID),
+              let one = await systemWorkspace(offer.workspace), !isMuted(offer.agent, in: one.id) else { return false }
+        if let ongoing {
+            guard ongoing.request?.id == offer.callID, ongoing.workspace == offer.workspace, ongoing.call.state != .ended else { return false }
+        }
+        do {
+            try await one.hub.incomingCallPresence(true)
+            let calls = try await one.hub.incomingCalls()
+            guard systemIncoming?.current?.uuid == offer.uuid,
+                  let request = calls.first(where: { $0.id == offer.callID }), request.agent == offer.agent,
+                  request.channel == "app_call", !request.needsApproval,
+                  request.state == "connected" || request.pending && request.expiresAt > Date() else { return false }
+            if request.state == "connected" { _ = try await one.hub.connectedIncomingCall(request.id) }
+            systemOffer = OfferedCall(workspace: one.id, request: request)
+            return true
+        } catch { return false }
+    }
+
+    private func stopSystemIncoming(_ offer: SystemCallOffer) {
+        incomingAttempt += 1
+        systemCallID = nil
+        if ongoing?.request?.id == offer.callID { ongoing?.call.hangUp(); callEnded() }
+        else if let offered = systemOffer, let one = knownSession(offer.workspace) {
+            let action = offered.request.state == "connected" ? "end" : "reject"
+            Task { _ = try? await one.hub.incomingCallAction(offer.callID, action: action) }
+        }
+        declinedCalls.insert(offer.workspace + "|" + offer.callID)
+        UserDefaults.standard.set(Array(declinedCalls), forKey: "myco-declined-calls")
+        systemOffer = nil
+        incoming = nil
+    }
+
+    private func incomingPermissions() async -> Bool {
+        if doors.voice != nil { return true }
+        await readVoiceKeys()
+        if !voiceReady { await syncVoice(); await readVoiceKeys() }
+        guard voiceReady else { return false }
+        guard await AVAudioApplication.requestRecordPermission() else { return false }
+        let recognition = voice.recognitionKey(own: await secret(VoiceSettings.recognitionKey), doubaoSpeech: await secret(VoiceSettings.speechKey(of: SpeechService.doubao.id)))
+        if recognition != nil { return true }
+        return await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { status in continuation.resume(returning: status == .authorized) }
+        }
+    }
+
+
+    public struct OfferedCall: Identifiable {
+        public var id: String { workspace + "|" + request.id }
+        public var workspace: String
+        public var request: IncomingCall
+    }
+    public var incoming: OfferedCall?
+    public private(set) var incomingProblem: String?
+    public private(set) var incomingEnabled = false
+    private var acceptingCall = false
+    private var incomingAttempt = 0
+    private var incomingPolicyRequest = 0
+    private var declinedCalls = Set(UserDefaults.standard.stringArray(forKey: "myco-declined-calls") ?? [])
+
+    private func knownSession(_ id: String) -> WorkspaceSession? {
+        sessions[id] ?? (session?.id == id ? session : nil)
+    }
+
+    public func loadIncomingPolicy() async {
+        guard let session else { return }
+        incomingPolicyRequest += 1
+        let revision = incomingPolicyRequest
+        do {
+            let policy = try await session.hub.incomingCallPolicy()
+            guard self.session === session, incomingPolicyRequest == revision else { return }
+            incomingEnabled = policy.enabled && incomingAlertsAllowed(in: session.id)
+            incomingProblem = nil
+        } catch {
+            guard self.session === session, incomingPolicyRequest == revision else { return }
+            incomingEnabled = false
+            incomingProblem = L("工作区暂不支持来电，或连接失败。", "Incoming calls are unavailable or the workspace cannot be reached.")
+        }
+    }
+
+    private func incomingAlertsAllowed(in workspace: String) -> Bool {
+        UserDefaults.standard.bool(forKey: "myco-incoming-alerts." + workspace)
+    }
+
+    public func setIncomingEnabled(_ enabled: Bool) async {
+        guard let session else { return }
+        incomingPolicyRequest += 1
+        let revision = incomingPolicyRequest
+        if !enabled {
+            incomingAttempt += 1
+            UserDefaults.standard.set(false, forKey: "myco-incoming-alerts." + session.id)
+            incomingEnabled = false
+            if systemIncoming?.current?.workspace == session.id { systemIncoming?.end() }
+            if incoming?.workspace == session.id { incoming = nil }
+            if ongoing?.workspace == session.id, ongoing?.request != nil { hangUp() }
+            pushRevision += 1
+            await syncPushDevices()
+            return
+        }
+        guard await incomingPermissions() else {
+            incomingProblem = L("请先配置语音，并允许麦克风和语音识别，才能在锁屏接听。", "Set up voice and allow the microphone and speech recognition before answering on the lock screen.")
+            return
+        }
+        guard self.session === session, incomingPolicyRequest == revision else { return }
+        do {
+            var policy = try await session.hub.incomingCallPolicy()
+            guard self.session === session, incomingPolicyRequest == revision else { return }
+            if !policy.enabled {
+                policy.enabled = true
+                if policy.zone.isEmpty { policy.zone = TimeZone.current.identifier }
+                policy = try await session.hub.saveIncomingCallPolicy(policy)
+            }
+            guard self.session === session, incomingPolicyRequest == revision else { return }
+            UserDefaults.standard.set(policy.enabled, forKey: "myco-incoming-alerts." + session.id)
+            incomingEnabled = policy.enabled
+            incomingProblem = nil
+            systemIncoming?.register(enabled: policy.enabled)
+            pushRevision += 1
+            await syncPushDevices()
+        } catch {
+            guard self.session === session, incomingPolicyRequest == revision else { return }
+            incomingProblem = L("没能保存来电设置，请重试。", "Could not save incoming call settings. Try again.")
+        }
+    }
+
+    /// Refresh each workspace; a remote notification is only a hint, never authority.
+    private var incomingSessions: [WorkspaceSession] {
+        var all = Array(sessions.values)
+        if let current = session, sessions[current.id] == nil { all.append(current) }
+        return all
+    }
+
+    /// A dedicated foreground heartbeat. Loading voice keys or fetching the
+    /// message list must never withdraw an already-ringing phone's lease.
+    public func renewIncomingCallPresence() async {
+        guard active else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for one in incomingSessions {
+                let allowed = incomingAlertsAllowed(in: one.id) || doors.voice != nil
+                group.addTask { try? await one.hub.incomingCallPresence(allowed) }
+            }
+        }
+    }
+
+    public func refreshIncomingCalls() async {
+        guard active else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for one in incomingSessions {
+                group.addTask { [weak self, one] in await self?.refreshIncomingCalls(in: one) }
+            }
+        }
+    }
+
+    private func refreshIncomingCalls(in one: WorkspaceSession) async {
+        do {
+            let allowed = incomingAlertsAllowed(in: one.id) || doors.voice != nil
+            try await one.hub.incomingCallPresence(allowed)
+            let calls = try await one.hub.incomingCalls()
+            guard active, knownSession(one.id) === one else { return }
+            for request in calls where request.pending && declinedCalls.contains(one.id + "|" + request.id) {
+                _ = try? await one.hub.incomingCallAction(request.id, action: "reject")
+            }
+            if let ongoing, ongoing.workspace == one.id, let request = ongoing.request {
+                let checked = try await one.hub.connectedIncomingCall(request.id)
+                if checked.taskId != request.taskId || checked.agent != request.agent { hangUp() }
+            }
+            if let offered = incoming, offered.workspace == one.id,
+               !calls.contains(where: { $0.id == offered.request.id && $0.pending && $0.expiresAt > Date() }) { incoming = nil }
+            if (incomingAlertsAllowed(in: one.id) || doors.voice != nil), !acceptingCall, incoming == nil, ongoing == nil, systemIncoming?.current == nil,
+               let request = calls.first(where: { $0.channel == "app_call" && $0.pending && $0.expiresAt > Date() && !isMuted($0.agent, in: one.id) && !notifications.isQuiet(at: Date()) && !declinedCalls.contains(one.id + "|" + $0.id) }) {
+                if let systemIncoming {
+                    let fields = ["workspace_id": one.id, "call_id": request.id, "call_uuid": (request.callUuid.flatMap(UUID.init(uuidString:)) ?? SystemCallOffer.uuid(for: request.id)).uuidString, "agent": request.agent, "agent_display_name": one.displayName(of: request.agent), "reason": request.reason]
+                    if let offer = SystemCallOffer(fields: fields) { systemIncoming.receive(offer) }
+                } else { incoming = OfferedCall(workspace: one.id, request: request) }
+            }
+        } catch {
+            if ongoing?.workspace == one.id, ongoing?.request != nil { hangUp() }
+        }
+    }
+
+    public func declineIncoming(_ offered: OfferedCall) async {
+        declinedCalls.insert(offered.id)
+        if declinedCalls.count > 300 { declinedCalls = Set(declinedCalls.sorted().suffix(299)); declinedCalls.insert(offered.id) }
+        UserDefaults.standard.set(Array(declinedCalls), forKey: "myco-declined-calls")
+        incoming = nil
+        guard let one = knownSession(offered.workspace) else { return }
+        _ = try? await one.hub.incomingCallAction(offered.request.id, action: "reject")
+    }
+
+    @discardableResult
+    public func acceptIncoming(_ offered: OfferedCall, systemCall: UUID? = nil) async -> Bool {
+        func available() -> Bool { systemCall.map { systemIncoming?.current?.uuid == $0 } ?? active }
+        guard available(), !acceptingCall, ongoing == nil, !declinedCalls.contains(offered.id),
+              incomingAlertsAllowed(in: offered.workspace) || doors.voice != nil,
+              let one = knownSession(offered.workspace) else { return false }
+        if let systemCall { systemCallID = systemCall }
+        acceptingCall = true
+        incomingAttempt += 1
+        let attempt = incomingAttempt
+        incoming = nil
+        defer { acceptingCall = false }
+        do {
+            try await one.hub.incomingCallPresence(true)
+            guard var request = try await one.hub.incomingCalls().first(where: { $0.id == offered.request.id }),
+                  request.channel == "app_call", request.agent == offered.request.agent, request.taskId == offered.request.taskId,
+                  request.pending, request.expiresAt > Date(), available(), attempt == incomingAttempt else { return false }
+            guard !request.needsApproval else { return false }
+            if request.state == "requested" { request = try await one.hub.incomingCallAction(request.id, action: "ring") }
+            guard available(), attempt == incomingAttempt, request.state == "ringing" else { return false }
+            request = try await one.hub.incomingCallAction(request.id, action: "accept")
+            guard request.state == "connected" else { return false }
+            let conversation = one.conversation(with: request.agent)
+            if systemCall == nil { await conversation.reload() }
+            guard let voiceCall = await call(in: conversation, of: one, incoming: request, systemManaged: systemCall != nil), available() else {
+                _ = try? await one.hub.incomingCallAction(request.id, action: "fail")
+                incomingProblem = L("先在设置里配置语音聊天。", "Set up voice chat in Settings first.")
+                return false
+            }
+            // Recheck after model/key/microphone preparation; no stale start after hangup or cancellation.
+            _ = try await one.hub.connectedIncomingCall(request.id)
+            guard available(), attempt == incomingAttempt, ongoing == nil, knownSession(one.id) === one,
+                  incomingAlertsAllowed(in: one.id) || doors.voice != nil else {
+                _ = try? await one.hub.incomingCallAction(request.id, action: "end")
+                return false
+            }
+            ongoing = OngoingCall(call: voiceCall, workspace: one.id, agent: request.agent, name: one.displayName(of: request.agent), request: request)
+            callFull = true
+            if systemCall == nil { await open(workspace: one.id, page: "agent:" + request.agent) }
+            guard available(), attempt == incomingAttempt, ongoing?.call === voiceCall, incomingAlertsAllowed(in: one.id) || doors.voice != nil else {
+                voiceCall.hangUp()
+                _ = try? await one.hub.incomingCallAction(request.id, action: "end")
+                return false
+            }
+            if systemCall == nil { voiceCall.start() }
+            return true
+        } catch {
+            _ = try? await one.hub.incomingCallAction(offered.request.id, action: "fail")
+            incomingProblem = L("来电已结束、在别处接听，或暂时连不上。", "This call ended, was answered elsewhere, or cannot connect.")
+        }
+        return false
     }
 
     // MARK: Notifications
@@ -492,7 +805,13 @@ public final class AppModel {
     public private(set) var notificationsRefused = false
     /// The app is in front.
     public var active = true {
-        didSet { if !active, oldValue { doors.leftFront() } }
+        didSet {
+            if !active, oldValue { doors.leftFront() }
+            if active != oldValue {
+                pushRevision += 1
+                Task { await syncPushDevices() }
+            }
+        }
     }
     /// A notification tapped before the workspaces were read.
     private var pendingOpen: (workspace: String, page: String)?
@@ -511,6 +830,8 @@ public final class AppModel {
         change(&notifications)
         desk.settings = notifications
         UserDefaults.standard.set(try? JSONEncoder().encode(notifications), forKey: Self.notificationsKey)
+        pushRevision += 1
+        Task { await syncPushDevices() }
     }
 
     /// Turns notifications on (the system asks the person the first time)
@@ -564,7 +885,9 @@ public final class AppModel {
     private func announce(_ session: WorkspaceSession) async {
         desk.onScreen = onScreen
         desk.severalWorkspaces = workspaces.count > 1
-        await desk.check(session, active: active)
+        // A configured APNs channel owns delivery for this workspace, avoiding
+        // duplicate local banners when a background alert was already delivered.
+        if !remoteConfigured.contains(session.id) { await desk.check(session, active: active) }
         var unread = sessions.values.reduce(0) { $0 + $1.unreadCount }
         if let current = self.session, sessions[current.id] == nil { unread += current.unreadCount }
         await notifier.setBadge(notifications.enabled ? unread : 0)
@@ -580,6 +903,99 @@ public final class AppModel {
         if session?.id != workspace { await switchTo(workspace) }
         guard session?.id == workspace else { return }
         _ = router.open(spec: page)
+    }
+
+    public private(set) var pushStatus: [String: String] = [:]
+    private var remoteConfigured: Set<String> = []
+    private var pushRevoked: Set<String> = []
+    private var pushRevision = 0
+    private var syncingPush = false
+    private var pushSent: [String: (request: PushDeviceRequest, at: Date)] = [:]
+
+    /// Serial reconciliation retries failed registrations on foreground refresh.
+    /// Device tokens and credentials are never included in errors or UI.
+    public func syncPushDevices() async {
+        guard started, notifier is SystemNotifier, !syncingPush else { return }
+        syncingPush = true
+        let revision = pushRevision
+        defer {
+            syncingPush = false
+            if revision != pushRevision { Task { await syncPushDevices() } }
+        }
+        let allowed = await notifier.authorized(asking: false)
+        let wantsCalls = incomingSessions.contains { incomingAlertsAllowed(in: $0.id) }
+        systemIncoming?.register(enabled: wantsCalls)
+        if notifications.enabled && allowed, PushRegistration.shared.token == nil {
+            PushRegistration.shared.register()
+            for id in sessions.keys {
+                pushStatus[id] = PushRegistration.shared.failed
+                    ? L("远程通知注册失败，将重试。", "Remote notification registration failed; will retry.")
+                    : L("正在注册远程通知…", "Registering remote notifications…")
+            }
+            if systemIncoming?.token == nil { return }
+        }
+        for one in Array(sessions.values) where one.id != Self.demoID {
+            do {
+                let callsEnabled = incomingAlertsAllowed(in: one.id)
+                let voip = callsEnabled ? systemIncoming?.token ?? "" : ""
+                let alertEnabled = notifications.enabled && allowed
+                if !alertEnabled && voip.isEmpty {
+                    if pushRevoked.contains(one.id) { continue }
+                    do { try await one.hub.revokePushDevice() }
+                    catch let error as HubError where error.error == "not_found" { /* Old Hub or already removed. */ }
+                    pushRevoked.insert(one.id)
+                    remoteConfigured.remove(one.id)
+                    pushSent[one.id] = nil
+                    pushStatus[one.id] = nil
+                    continue
+                }
+                let token = alertEnabled ? PushRegistration.shared.token ?? "" : ""
+                guard !token.isEmpty || !voip.isEmpty else { continue }
+                pushRevoked.remove(one.id)
+                let prefix = one.id + "|"
+                let mutedAgents = Set(notifications.muted.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
+                var mutedTargets = Set(mutedAgents.map { "agent:" + $0 })
+                for project in one.projects {
+                    if let coordinator = one.coordinator(of: project), mutedAgents.contains(coordinator) {
+                        mutedTargets.insert("project:" + project.name)
+                    }
+                }
+                let request = PushDeviceRequest(
+                    workspaceId: one.id, environment: PushRegistration.environment, alertToken: token, voipToken: voip, locale: AppLanguage.current.rawValue,
+                    callMode: callsEnabled && !voip.isEmpty ? "voip" : "off",
+                    notificationPrefs: PushNotificationPreferences(
+                        enabled: alertEnabled, progressToo: notifications.progressToo, quietHours: notifications.quietHours,
+                        quietFrom: notifications.quietFrom, quietTo: notifications.quietTo, zone: TimeZone.current.identifier,
+                        mutedTargets: mutedTargets.sorted()))
+                if let previous = pushSent[one.id], previous.request == request, Date().timeIntervalSince(previous.at) < 24 * 60 * 60 { continue }
+                let result = try await one.hub.registerPushDevice(request)
+                guard sessions[one.id] === one else { continue }
+                pushSent[one.id] = (request, Date())
+                if result.supported && result.configured { remoteConfigured.insert(one.id) }
+                else { remoteConfigured.remove(one.id) }
+                pushStatus[one.id] = result.configured
+                    ? L("远程通知已就绪", "Remote notifications ready")
+                    : L("工作区尚未配置远程通知；暂用本地检查。", "Remote notifications are not configured; using local checks.")
+            } catch let error as HubError where error.error == "permission_denied" {
+                remoteConfigured.remove(one.id)
+                pushStatus[one.id] = L("请用本人的设备链接重新加入工作区，再开启通知。", "Rejoin with your personal device link, then enable notifications.")
+            } catch let error as HubError where error.error == "not_found" || error.error == "unsupported" {
+                remoteConfigured.remove(one.id)
+                pushStatus[one.id] = L("工作区需要升级才能接收远程通知；暂用本地检查。", "Update the workspace for remote notifications; using local checks.")
+            } catch {
+                // Preserve configured delivery ownership on a transient network failure.
+                pushStatus[one.id] = L("通知设置尚未同步，将重试。", "Notification settings have not synced; will retry.")
+            }
+        }
+    }
+
+    public func receiveRemoteNotice(_ route: RemoteNoticeRoute) async -> Bool {
+        guard let one = knownSession(route.workspace) else { return false }
+        if let call = route.callId, declinedCalls.contains(route.workspace + "|" + call) { return false }
+        desk.onScreen = onScreen
+        let show = await desk.receiveRemote(route, session: one, active: active)
+        if route.callId != nil { Task { await refreshIncomingCalls() } }
+        return show
     }
 
     /// What the system lets the app do now and then while it is not in
@@ -610,6 +1026,7 @@ public final class AppModel {
         started = true
         // What was set for voice on another device: here without asking.
         Task { await syncVoice() }
+        Task { await syncPushDevices() }
         if let pending = pendingOpen {
             pendingOpen = nil
             await open(workspace: pending.workspace, page: pending.page)
@@ -669,6 +1086,7 @@ public final class AppModel {
         watch(joined)
         workspaces = await book.all().filter { sessions[$0.id] != nil }
         await show(record.id)
+        await syncPushDevices()
     }
 
     /// Puts another workspace on screen.
@@ -701,6 +1119,11 @@ public final class AppModel {
             session = workspaces.first.flatMap { sessions[$0.id] }
             return
         }
+        // The console sign-out also revokes server devices if it is reachable.
+        if let hub = sessions[id]?.hub { try? await hub.revokePushDevice() }
+        remoteConfigured.remove(id)
+        pushRevoked.remove(id)
+        pushStatus[id] = nil
         await doors.book?.leave(id)
         await doors.forget(id)
         desk.forget(id)
@@ -800,6 +1223,12 @@ public struct AppRootView: View {
         }
         .environment(model)
         .environment(model.router)
+        .alert(L("Agent 来电", "Agent calling"), isPresented: Binding(get: { model.incoming != nil }, set: { if !$0 { model.incoming = nil } }), presenting: model.incoming) { offered in
+            Button(L("接听", "Answer")) { Task { await model.acceptIncoming(offered) } }
+            Button(L("拒接", "Decline"), role: .cancel) { Task { await model.declineIncoming(offered) } }
+        } message: { offered in
+            Text(L("\(offered.request.agent) 想讨论任务。通话仅供咨询；回答和审批请在 App 中确认。", "\(offered.request.agent) wants to discuss a task. This call is consultation only; answer or approve in the App."))
+        }
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         // Strings are picked when a view is built: rebuild on a new language.
         .id(language)
@@ -895,7 +1324,7 @@ struct RootView: View {
             if state == .ended { app.callEnded() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { app.hangUp() }
+            if phase == .background && !app.hasSystemCall { app.hangUp() }
         }
         // Refresh only while the app is in front.
         .task(id: scenePhase) {
@@ -905,6 +1334,27 @@ struct RootView: View {
         // when something new came there.
         .task(id: scenePhase) {
             if scenePhase == .active { await app.watchOthers() }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await app.renewIncomingCallPresence()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await app.refreshIncomingCalls()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await app.syncPushDevices()
+                try? await Task.sleep(for: .seconds(20))
+            }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // In front, what is on screen is seen and is not announced.

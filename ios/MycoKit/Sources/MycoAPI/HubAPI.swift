@@ -128,6 +128,17 @@ public struct JoinLink: Codable, Sendable, Hashable {
 /// the hub's `/v1/console/*` calls; nothing here caches, decrypts or knows
 /// about more than one workspace.
 public protocol HubAPI: Sendable {
+    func registerPushDevice(_ request: PushDeviceRequest) async throws -> PushDeviceResult
+    func pushDeviceStatus() async throws -> PushDeviceResult
+    func revokePushDevice() async throws
+    func incomingCalls() async throws -> [IncomingCall]
+    func incomingCallPolicy() async throws -> IncomingCallPolicy
+    func saveIncomingCallPolicy(_ policy: IncomingCallPolicy) async throws -> IncomingCallPolicy
+    func incomingCallPresence(_ available: Bool) async throws
+    func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall
+    func connectedIncomingCall(_ id: String) async throws -> IncomingCall
+    func incomingCallContext(_ id: String) async throws -> IncomingCallContext
+    func recordIncomingCall(_ id: String, entry: String, body: String) async throws -> Message
     /// `GET /v1/console/me`
     func whoami() async throws -> Whoami
     /// `GET /v1/overview`
@@ -369,4 +380,21 @@ extension HubAPI {
     public func connectRemote(machine: String, offer: RemoteOffer) async throws -> RemoteConnection { throw HubError(error: "not_found", message: "Remote Desktop is unavailable on this workspace.") }
     public func remoteConnection(_ id: String) async throws -> RemoteConnection { throw HubError(error: "not_found", message: "Remote Desktop is unavailable on this workspace.") }
     public func disconnectRemote(_ id: String) async throws { throw HubError(error: "not_found", message: "Remote Desktop is unavailable on this workspace.") }
+}
+
+extension HubAPI {
+    public func incomingCalls() async throws -> [IncomingCall] { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
+    public func incomingCallPolicy() async throws -> IncomingCallPolicy { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
+    public func saveIncomingCallPolicy(_ policy: IncomingCallPolicy) async throws -> IncomingCallPolicy { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
+    public func incomingCallPresence(_ available: Bool) async throws {}
+    public func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
+    public func connectedIncomingCall(_ id: String) async throws -> IncomingCall { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
+    public func incomingCallContext(_ id: String) async throws -> IncomingCallContext { throw HubError(error: "unsupported", message: "Upgrade the workspace for incoming call context.") }
+    public func recordIncomingCall(_ id: String, entry: String, body: String) async throws -> Message { throw HubError(error: "unsupported", message: "Upgrade the workspace to save consultation records.") }
+}
+
+extension HubAPI {
+    public func registerPushDevice(_ request: PushDeviceRequest) async throws -> PushDeviceResult { throw HubError(error: "not_found", message: "Remote notifications are unavailable.") }
+    public func pushDeviceStatus() async throws -> PushDeviceResult { throw HubError(error: "not_found", message: "Remote notifications are unavailable.") }
+    public func revokePushDevice() async throws {}
 }

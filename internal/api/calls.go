@@ -1,0 +1,23 @@
+package api
+
+import "github.com/myco-ai/myco/internal/domain"
+
+type Call = domain.Call
+type CallPolicy = domain.CallPolicy
+type CallRequest struct {
+	TaskID  string `json:"task_id"`
+	Reason  string `json:"reason"`
+	Channel string `json:"channel"`
+	Urgency string `json:"urgency"`
+}
+type CallList struct {
+	Calls []Call `json:"calls"`
+}
+type CallPresence struct {
+	Available bool `json:"available"`
+}
+type CallAction struct {
+	Action      string `json:"action"`
+	Urgent      bool   `json:"urgent,omitempty"`
+	BypassQuiet bool   `json:"bypass_quiet,omitempty"`
+}

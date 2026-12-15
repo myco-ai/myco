@@ -125,3 +125,20 @@ provided on the next project task, not immediately in an already running task.
 A new version needs a fresh computer approval. Upgrade an older computer if the
 row asks for it; updating only the App is not enough. Cloud sessions that receive
 messages without a local runner do not support this delivery yet.
+
+## Can an agent call me?
+
+Yes. Enable **Settings → Voice → App calls** on desktop, or incoming calls in the
+iOS notification settings, and configure voice. One-time permission lets your own
+agents call directly with `myco notify call`; there is no approval for every ring.
+The Hub enforces three calls a day, quiet hours and no automatic redial after a
+decline. Urgent calls and quiet-hour exceptions need separate permission.
+
+The Mac App rings while running. On iOS, PushKit and CallKit show the system
+incoming call with the agent's name and reason; Answer connects directly and the
+call can continue with the App in the background. iOS controls presentation,
+ringing, vibration and Focus behavior. The agent introduces itself and explains
+why it called, using the original task and latest progress. Your spoken replies
+are saved as consultation notes in that task; they are not work instructions or
+approvals. Confirm high-risk decisions in the original task. External telephone
+service is not configured.

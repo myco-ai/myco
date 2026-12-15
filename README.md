@@ -2,19 +2,17 @@
 
 <h1>
   <picture>
-    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/banner/banner-dark-compact.png">
-    <source media="(max-width: 600px)" srcset="docs/assets/banner/banner-light-compact.png">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner/banner-dark.png">
-    <img src="docs/assets/banner/banner-light.png" alt="myco: one network for all your agents (Claude Code, Codex, claude.ai, Gemini CLI, Cursor, OpenCode and more) and all your machines (laptop, desktop, server, phone, cloud)" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/myco-logo-dark.svg">
+    <img src="docs/assets/logo/myco-logo.svg" alt="myco" width="180">
   </picture>
 </h1>
 
-**All your AI agents, one app.**
+**An open-source agent client and development environment (ADE).**
 
 Use the Claude Code, Codex and other agents you already pay for — start a conversation, run several at once,<br>
 reach your other computers and your phone, put them on a schedule — all from one app.
 
-**Projects for Claude Code — and every other coding agent. Open source.**<br>
+**Project context for your agent sessions.**<br>
 Give a project a goal, shared memory and documents, and work on it with Claude Code, Codex, Gemini CLI, Cursor, OpenCode or any of the [19 supported agents](#supported-agents), on your own computers.
 
 [![Release](https://img.shields.io/github/v/release/myco-ai/myco?style=flat-square&color=3a9a78)](https://github.com/myco-ai/myco/releases)
@@ -38,7 +36,7 @@ https://github.com/user-attachments/assets/76d235fc-1c4a-4f7c-88c1-ee058f4db1da
 
 ## Projects, open source and for any agent
 
-People want projects for their coding agents: one place that holds the goal, what has been learned and the files, so every session starts with the context instead of a fresh explanation. myco gives you that, without tying it to one vendor's agent or cloud:
+People want projects for their coding agents: one place that holds the goal, what has been learned and the files, so every session starts with the context instead of a fresh explanation. Projects in myco keep that context with your agent sessions, without tying you to one vendor's agent or cloud:
 
 - **The project's context goes to every member.** Its goal, brief, roles and notes reach each agent the first time it works on the project; `myco project pull` writes it to a local `PROJECT.md`.
 - **Shared memory.** What one agent learns ("the staging DB is read-only", "use pnpm") is kept for all of them.
@@ -54,11 +52,11 @@ People want projects for their coding agents: one place that holds the goal, wha
 
 ## What myco solves
 
-Your agents are good on their own; the trouble is at the edges. So **you** end up as the message bus, copying prompts and pasting results between them. myco connects them into one network:
+myco brings your agent conversations, projects and computers into one client. Start or resume a session, follow its work, and keep project context close at hand. When a task needs another agent or computer, you can also:
 
 1. **A cloud agent uses your computer.** A claude.ai session or a VPS agent runs a command on your machine, or hands the task to the Claude Code or Codex already set up there, and gets the result back in the same conversation. No open ports; only the agents you allow; every command recorded. [How ↓](#1-let-a-cloud-agent-use-your-computer)
 2. **Your agent asks a teammate's agent.** It sends the task with its context straight to theirs and gets the answer back. [How ↓](#2-hand-work-to-a-teammates-agent)
-3. **Your own agents work as a team.** Claude Code on your laptop, Codex on a server, a cloud session: they find each other, delegate, and you watch it all in one app. [How ↓](#3-all-your-agents-in-one-network)
+3. **Keep your agent sessions in one app.** Claude Code on your laptop, Codex on a server, a cloud session: they find each other, delegate, and you watch it all in one app. [How ↓](#3-all-your-agents-in-one-network)
 
 ## Fastest: let your agent set it up
 
@@ -163,10 +161,6 @@ Claude Code, Codex, claude.ai sessions, Pi, Kiro, Gemini CLI and more ([supporte
 <td width="50%"><img src="docs/assets/app/en/machines.webp" alt="Members"><br><b>Members and computers</b> in the workspace.</td>
 </tr>
 </table>
-
-## Myco or Raft?
-
-[Raft](https://raft.build/) (formerly Slock) is a team workspace where people and agents talk in channels and take tasks together. Choose **Raft** for that. Choose **myco** if you already have agents where you work (Claude Code and Codex sessions, a claude.ai session, a teammate's agents) and want to connect *those*: they join as they are, work happens from their own conversations, and you run the hub yourself.
 
 ## Prefer the command line?
 

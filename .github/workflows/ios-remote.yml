@@ -19,6 +19,10 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Apple setup automation safety checks
+        run: |
+          python3 ios/scripts/prepare-push.test.py
+          python3 ios/scripts/testflight.test.py
       - name: Select an available iPhone simulator
         run: |
           xcodebuild -version
@@ -36,13 +40,16 @@ jobs:
           # The documented timing-sensitive voice demo gets its own process;
           # all invocations keep every assertion and every test enabled.
           # Run-state grace periods also need an unloaded main actor.
-          xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -skip-testing:MycoCoreTests/VoiceCallTests -skip-testing:MycoCoreTests/RunStateAlignmentTests CODE_SIGNING_ALLOWED=NO
+          # Refresh probes retain their original timing budgets; run their
+          # serialized suite in its own process, away from parallel model loads.
+          xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -skip-testing:MycoCoreTests/VoiceCallTests -skip-testing:MycoCoreTests/RunStateAlignmentTests -skip-testing:MycoCoreTests/RefreshTests CODE_SIGNING_ALLOWED=NO
           xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -only-testing:MycoCoreTests/VoiceCallTests CODE_SIGNING_ALLOWED=NO
           xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -only-testing:MycoCoreTests/RunStateAlignmentTests CODE_SIGNING_ALLOWED=NO
+          xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -only-testing:MycoCoreTests/RefreshTests CODE_SIGNING_ALLOWED=NO
       - name: Native App pages, remote controller and voice UI
         working-directory: ios
         run: |
-          xcodebuild test -project Myco.xcodeproj -scheme Myco -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -only-testing:MycoAppUITests/ConversationTests/testRemoteControllerHasWebRTCNativeConsentAndDisconnectsInBackground -only-testing:MycoAppUITests/ConversationTests/testAPageAnAgentPublishedIsACardThatOpensInTheApp -only-testing:MycoAppUITests/WalkthroughTests/testAnAppMakesAPageThatTalksToTheWorkspace -only-testing:MycoAppUITests/ConversationTests/testAVoiceChatHearsAnswersAndPassesOn -only-testing:MycoAppUITests/ConversationTests/testAChineseVoiceGreetsAndTakesOnItsOwnWork -only-testing:MycoAppUITests/ConversationTests/testAVoiceChatGoesOnWhenItsChatIsLeft -only-testing:MycoAppUITests/WalkthroughTests/testAVoiceIsPickedFromTheListAndTried CODE_SIGNING_ALLOWED=NO
+          xcodebuild test -project Myco.xcodeproj -scheme Myco -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -only-testing:MycoAppUITests/ConversationTests/testRemoteControllerHasWebRTCNativeConsentAndDisconnectsInBackground -only-testing:MycoAppUITests/ConversationTests/testAPageAnAgentPublishedIsACardThatOpensInTheApp -only-testing:MycoAppUITests/WalkthroughTests/testAnAppMakesAPageThatTalksToTheWorkspace -only-testing:MycoAppUITests/ConversationTests/testIncomingCallWaitsForAnswerAndStopsInBackground -only-testing:MycoAppUITests/ConversationTests/testDecliningIncomingCallDoesNotStartVoiceOrRedial -only-testing:MycoAppUITests/ConversationTests/testAVoiceChatHearsAnswersAndPassesOn -only-testing:MycoAppUITests/ConversationTests/testAChineseVoiceGreetsAndTakesOnItsOwnWork -only-testing:MycoAppUITests/ConversationTests/testAVoiceChatGoesOnWhenItsChatIsLeft -only-testing:MycoAppUITests/WalkthroughTests/testAVoiceIsPickedFromTheListAndTried CODE_SIGNING_ALLOWED=NO
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:

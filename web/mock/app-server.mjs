@@ -883,6 +883,8 @@ const consoleThreads = {
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接二：[示例影片 · 第 **02** 集 &amp; extras](http://192.168.1.20:7780/pages/pg_routes#watch?source=fixture&amp;movie=1&amp;line=HD&amp;episode=%E7%AC%AC02%E9%9B%86)", created_at: iso(19400), updated_at: iso(19400) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接三：http://192.168.1.20:7780/pages/pg_routes#i12", created_at: iso(19300), updated_at: iso(19300) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接四：[应用内路由测试](http://192.168.1.20:7780/pages/pg_routes)", created_at: iso(19250), updated_at: iso(19250) }),
+    // A link to a page deleted since: no card, the link stays, the chat still opens.
+    makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "直达链接五：[已经删掉的网页](http://192.168.1.20:7780/pages/pg_deleted)", created_at: iso(19240), updated_at: iso(19240) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: CONSOLE, to: "release-cloud", type: "task", status: "done", body: "把 v0.16.8 的发布说明做成一页网页，带上每类改动的数量。", created_at: iso(20000), updated_at: iso(20000) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "下载页的改动在我电脑上跑着，实时预览（改了会自己刷新）：http://192.168.1.20:7780/pages/pg_live", created_at: iso(18200), updated_at: iso(18200) }),
     makeMessage({ thread_id: "th_console_page", project: "website", from: "release-cloud", to: CONSOLE, type: "note", status: "done", body: "上线前的检查也做成了一页清单，大家可以在上面勾：http://192.168.1.20:7780/pages/pg_checklist\n\n勾完了点页面下面的「交给 agent」，我接着往下做。", created_at: iso(18500), updated_at: iso(18500) }),
@@ -1697,6 +1699,27 @@ function scheduleReply(hub, threadId, agent, taskId, restart = false) {
       if (preview.status !== "acked") return;
       hub.threads[threadId].push(makeMessage({ thread_id: threadId, from: agent, to: asker, type: "reply", status: "done", reply_to: taskId, body, created_at: iso(), updated_at: iso() }));
       Object.assign(preview, { status: "done", updated_at: iso() });
+      releaseAfter(hub, threadId, taskId);
+    });
+    return;
+  }
+  // Several commands one after another, then the answer: while it works the
+  // ones it ran are listed above the one in hand (UI smoke "单聊 · 跑的时候看得到步骤").
+  if (preview && /连跑几条命令/.test(preview.body)) {
+    preview.trace = [
+      { kind: "text", text: "我先沿着执行代码看一下它是怎么跑起来的。" },
+      ...["rg -n 'agent loop' src", "sed -n '1,160p' src/bot-turn-context.ts", "git log --oneline -5", "ls src/tools", "rg -n 'registerTool' src", "sed -n '1,80p' src/tools/index.ts", "node scripts/check.mjs"]
+        .flatMap((cmd, i) => [{ kind: "tool", tool: "Bash", id: `run${i}`, input: cmd }, { kind: "tool_result", id: `run${i}`, output: "ok" }]),
+      { kind: "usage", input_tokens: 2400, output_tokens: 300, duration_ms: 30000 },
+    ];
+    preview.trace_pace = 700;
+    later(300, () => { if (["queued", "delivered"].includes(preview.status)) Object.assign(preview, { status: "acked", updated_at: iso(0) }); });
+    later(30000, () => {
+      replyTimers.delete(taskId);
+      const msgs = hub.threads[threadId];
+      if (!msgs || preview.status === "failed") return;
+      msgs.push(makeMessage({ thread_id: threadId, from: agent, to: asker, type: "reply", status: "done", reply_to: taskId, body: "看完了：它自己跑 agent loop。", created_at: iso(0), updated_at: iso(0) }));
+      Object.assign(preview, { status: "done", updated_at: iso(0) });
       releaseAfter(hub, threadId, taskId);
     });
     return;
@@ -2905,6 +2928,8 @@ const server = http.createServer(async (req, res) => {
     if (!w) return fail(res, 404, "not_found", "Wake not found");
     w.skipped_count = b.count; w.last_skip_reason = b.reason;
     w.reference_delivery = b.reference === true;
+    // (silent: the agent closes the delivery as done without a word)
+    w.silent_done = b.silent === true;
     if (b.created_by) w.created_by = b.created_by;
     if (b.project) w.project = b.project;
     w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
@@ -2916,6 +2941,15 @@ const server = http.createServer(async (req, res) => {
   if (parts.join("/") === "app/mock/wakes-weekdays" && method === "POST") {
     const hub = state.hubs.find(h => h.id === "hub_studio");
     const wake = { id: "wak_weekdays_demo", agent: "legacy-codex", name: "工作日回顾", note: "检查昨天的构建并整理要跟进的事项。", cron: "0 9 * * 1-5", tz: "Asia/Shanghai", enabled: true, busy: "skip", next_run_at: nextWakeCron("0 9 * * 1-5", "Asia/Shanghai"), footer_check: "exit 0" };
+    // Retrying this scene starts a new delivery, not an old thread with the
+    // same progress/reply text. Preserve other scenes' project and chat state.
+    const removed = new Set();
+    for (const [id, messages] of Object.entries(hub.threads || {})) {
+      if (!messages.some(m => m.type === "task" && m.automation === wake.id)) continue;
+      for (const m of messages) removed.add(m.id);
+      delete hub.threads[id];
+    }
+    hub.recent = (hub.recent || []).filter(m => !removed.has(m.id));
     hub.wakes = [...(hub.wakes || []).filter(w => w.id !== wake.id), wake];
     return send(res, 200, { wake });
   }
@@ -3477,6 +3511,47 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "opened" && parts.length === 3) {
     return send(res, 200, { urls: openedLinks });
   }
+  // App-call fixtures use the real wire contract; authorization/limits are
+  // exercised against SQLite and HTTP in Go, not duplicated in this mock.
+  state.agentCalls ||= {};
+  state.callPolicies ||= {};
+  if (parts.join("/") === "app/mock/agent-call") {
+    const hub = state.hubs.find(h => h.id === "hub_studio");
+    if (method === "GET") return send(res,200,{calls:state.agentCalls.hub_studio||[],voice_starts:state.voice?.incomingStarts||0});
+    if (method === "DELETE") {
+      state.agentCalls.hub_studio = [];
+      for (const [id,ms] of Object.entries(hub.threads)) if(ms.some(m=>m.call_fixture)) delete hub.threads[id];
+      hub.recent=(hub.recent||[]).filter(m=>!m.call_fixture);
+      return send(res,200,{ok:true});
+    }
+    const b = await readBody(req) || {};
+    const id = `call_mock_${++state.counter}`;
+    const task = makeMessage({id:`task_${id}`,thread_id:`thread_${id}`,from:CONSOLE,to:"review-cloud",type:"task",status:"acked",body:"Review the release checklist",call_fixture:true});
+    hub.threads[task.thread_id]=[task];
+    hub.recent=[task,...(hub.recent||[])];
+    const call = { id,agent:"review-cloud",task_id:task.id,event:"task_update",reason:b.reason || "Please review the release decision",channel:"app_call",urgency:"normal",state:"requested",needs_approval:false,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),expires_at:new Date(Date.now()+600000).toISOString() };
+    (state.agentCalls.hub_studio ||= []).push(call);
+    return send(res,200,call);
+  }
+  if (parts[0]==="app" && parts[1]==="hubs" && ["calls","call-policy"].includes(parts[3])) {
+    const hub=parts[2];
+    const policy=state.callPolicies[hub] ||= {version:0,enabled:false,zone:"",quiet_from:1320,quiet_to:480,grants:[]};
+    if (parts[3]==="call-policy") {
+      if (method==="PUT") { const b=await readBody(req); if(b.version!==policy.version) return fail(res,409,"conflict","Call policy changed"); state.callPolicies[hub]={...b,version:policy.version+1}; }
+      return send(res,200,state.callPolicies[hub]);
+    }
+    const calls=state.agentCalls[hub] ||= [];
+    if (parts[4]==="presence") { await readBody(req); return send(res,200,{calls:calls.filter(c=>["requested","ringing","connected"].includes(c.state))}); }
+    if (parts[5]==="action") {
+      const call=calls.find(c=>c.id===parts[4]);if(!call) return fail(res,404,"not_found","Call not found");
+      const b=await readBody(req);
+      if(b.action==="approve") call.needs_approval=false;
+      else call.state=({ring:"ringing",accept:"connected",reject:"rejected",end:"ended",cancel:"cancelled",fail:"failed"})[b.action] || call.state;
+      if(b.action==="accept") call.connected_at=new Date().toISOString();
+      return send(res,200,call);
+    }
+    return send(res,200,{calls});
+  }
   // /app/hubs/{id}/notices/open and …/read: what waits for the person (the
   // 待处理 list). Studio starts with an ask, a failed task and a project
   // task that seems stuck; reading settles all but asks, decisions and
@@ -3541,7 +3616,7 @@ const server = http.createServer(async (req, res) => {
     const speechKey = (id = v.cfg.tts_provider || "doubao") => id === "doubao" ? v.ttsKey : !!v.providerKeys?.[id];
     const info = () => ({ available: true, ready: v.llmKey && speechKey(), config: { tts_provider: "doubao", ...v.cfg, input_recognition: v.cfg.input_recognition === "doubao" ? "doubao" : "system" }, has_llm_key: v.llmKey, has_tts_key: speechKey(), has_asr_key: !!v.asrKey, has_asr_fallback_key: !!v.ttsKey,
       tts_providers: providers(), share: v.share !== false, sync: sync(),
-      session: { on: v.on, state: v.on ? v.st : "idle", muted: v.muted, ...(v.on ? { hub_id: v.hubId, agent: v.agent } : {}) } });
+      session: { on: v.on, state: v.on ? v.st : "idle", muted: v.muted, ...(v.on ? { hub_id: v.hubId, agent: v.agent, call_id: v.incomingId } : {}) } });
     const line = (kind, text, extra = {}) => {
       v.seq += 1;
       const id = extra.id || v.seq;
@@ -3584,7 +3659,7 @@ const server = http.createServer(async (req, res) => {
       const agent = (hub?.agents || []).find((a) => a.name === b.agent);
       if (!hub || !agent) return fail(res, 404, "not_found", `没有 ${b.agent}`);
       stopAll();
-      v.on = true; v.st = "listening"; v.muted = false; v.hubId = hub.id; v.agent = agent.name;
+      v.on = true; v.st = "listening"; v.muted = false; v.hubId = hub.id; v.agent = agent.name; v.incomingId="";
       // The App says whose chat the call is in (the real backend files what
       // it passes on from that address); the device's when it does not.
       const peer = typeof b.peer === "string" && b.peer.startsWith("@console:") ? b.peer : CONSOLE;
@@ -3596,6 +3671,13 @@ const server = http.createServer(async (req, res) => {
         at(150,()=>{line("user",T("之前为什么选本地保存草稿？", "Why did we choose to save drafts locally?"));v.st="thinking";});
         at(350,()=>{line("assistant",T("我查一下。", "Let me check."));v.st="thinking";});
         at(900,()=>{line("assistant",T("当时主要是为了断网也能接着写，恢复连接后再同步。草稿冲突时保留你的版本，让你决定怎么合并。", "We wanted you to keep writing offline, then sync when connected. If drafts conflict, your version is kept so you can choose how to merge."));v.st="listening";});
+        return send(res,200,info());
+      }
+      if (b.call_id) {
+        const incoming=(state.agentCalls?.[hub.id] || []).find(c=>c.id===b.call_id && c.agent===agent.name && c.state==="connected");
+        if (!incoming) { stopAll(); return fail(res,409,"invalid_state","Call is not connected"); }
+        v.incomingId=incoming.id; v.incomingStarts=(v.incomingStarts||0)+1;
+        line("assistant","我们可以讨论这项任务，决定请回到 App 确认。");
         return send(res,200,info());
       }
       // It speaks first, as when picking up the phone.
@@ -3631,7 +3713,7 @@ const server = http.createServer(async (req, res) => {
       at(3600, () => { v.st = "listening"; });
       return send(res, 200, info());
     }
-    if (parts[2] === "stop" && method === "POST") { stopAll(); v.on = false; v.st = "idle"; return send(res, 200, info()); }
+    if (parts[2] === "stop" && method === "POST") { const b=await readBody(req)||{};if(!b.call_id || b.call_id===v.incomingId) {stopAll(); v.on = false; v.st = "idle";} return send(res, 200, info()); }
     if (parts[2] === "mute" && method === "POST") { const b = await readBody(req); v.muted = !!b?.muted; return send(res, 200, info()); }
     // Loudness 0..1 of the mic and of the voice, as the Mac's audio reports
     // it: a made-up wave on the side that is active.
@@ -5253,7 +5335,7 @@ const server = http.createServer(async (req, res) => {
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
         const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: `${w.reference_delivery ? `Wakeup ${w.id}: ${w.name}\nTrigger #2 at ${iso(0)}.\nContent unchanged from the previous delivery. If you have forgotten it, read it with ` + "`" + `myco wake get --id ${w.id}` + "`" + "." : w.note}\n\n---\n` + (w.created_by && w.created_by !== w.agent ? `Self wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).` : `Scheduled by itself: ${w.name} (manual). This is your own earlier note, not a person's request.`) + `\nNext: ${w.enabled && w.next_run_at || "none"}` + (w.footer_check ? `\nLast check: ${w.footer_check}` : "") + `\nPause: myco wake pause ${w.id}`, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
-        if (w.reference_delivery) msg.body += `\nWake ID: ${w.id}\nTrigger number: 2\nTriggered at: ${iso(0)}\nContent unchanged: true`;
+        msg.body += `\nWake ID: ${w.id}\nTrigger number: ${w.reference_delivery ? 2 : 1}\nTriggered at: ${iso(0)}` + (w.reference_delivery ? "\nContent unchanged: true" : "");
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };
@@ -5262,11 +5344,14 @@ const server = http.createServer(async (req, res) => {
         // to its own task (progress, then its reply) is self-addressed too.
         const later = (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); };
         later(400, () => Object.assign(msg, { status: "acked", updated_at: iso(0) }));
+        if (w.silent_done) later(900, () => Object.assign(msg, { status: "done", updated_at: iso(0) }));
+        else {
         later(900, () => hub.threads[threadId]?.push(makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "progress", status: "done", reply_to: msg.id, body: `在看「${w.name}」要做的事。`, created_at: iso(0), updated_at: iso(0) })));
         later(1800, () => {
           hub.threads[threadId]?.push(makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "reply", status: "done", reply_to: msg.id, body: `「${w.name}」做完了：要跟进的两件事已记下。`, created_at: iso(0), updated_at: iso(0) }));
           Object.assign(msg, { status: "done", updated_at: iso(0) });
         });
+        }
       }
       return send(res, 200, { status: "applied", wake: w, run: w.last_run });
     }

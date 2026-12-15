@@ -2,12 +2,15 @@ package console
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
+
+	"github.com/myco-ai/myco/internal/client"
 )
 
 // A voice call: what the person says goes to the model; what the model says
@@ -53,7 +56,12 @@ type voiceDeps struct {
 	backchannels bool
 }
 
+type voiceRecord struct{ id, text string }
+
 type voiceCall struct {
+	records      chan voiceRecord
+	recordDone   chan struct{}
+	ready        atomic.Bool
 	v            *voice
 	d            voiceDeps
 	privateAside atomic.Bool
@@ -143,8 +151,48 @@ func newVoiceCall(v *voice, d voiceDeps) *voiceCall {
 	return &voiceCall{v: v, d: d, ctx: ctx, stop: stop, in: make(chan func(), 64), watched: map[string]*watchedTask{}, cues: map[string]voiceCue{}}
 }
 
+// startAudio and hangUp share one lifecycle lock: a late OS permission
+// response cannot reopen a microphone after Stop has already completed.
+func (c *voiceCall) startAudio(lang string) error {
+	c.audioMu.Lock()
+	defer c.audioMu.Unlock()
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	return c.d.audio.Start(lang, c)
+}
+
 // begin starts the loop and the watcher; the microphone is already on.
 func (c *voiceCall) begin() {
+	if c.ctx.Err() != nil {
+		return
+	}
+	if h, ok := c.d.hub.(*incomingVoiceHub); ok {
+		c.records = make(chan voiceRecord, 128)
+		c.recordDone = make(chan struct{})
+		go func() {
+			defer close(c.recordDone)
+			for record := range c.records {
+				ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+				err := h.Record(ctx, record.id, record.text)
+				if err != nil && ctx.Err() == nil {
+					// The exact same entry is safe to retry after a lost reply.
+					if e, ok := client.AsError(err); !ok || e.Retryable {
+						err = h.Record(ctx, record.id, record.text)
+					}
+				}
+				cancel()
+				if err != nil {
+					c.do(func() {
+						c.v.mu.Lock()
+						c.v.add(VoiceEvent{Kind: vNotice, Text: "Could not save the consultation record. Confirm your decision in the task. / 没能保存咨询记录，请在原任务确认决定。"})
+						c.v.mu.Unlock()
+					})
+				}
+			}
+		}()
+	}
+	c.ready.Store(true)
 	c.v.setState(stListening)
 	go c.loop()
 	go c.watch()
@@ -170,6 +218,9 @@ func (c *voiceCall) do(f func()) {
 }
 
 func (c *voiceCall) loop() {
+	if c.records != nil {
+		defer close(c.records)
+	}
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -453,6 +504,7 @@ func (c *voiceCall) finishUtterance() {
 				}
 			}
 			c.committed, c.committedAt = text, time.Now()
+			c.recordUtterance(text)
 			c.startTurn()
 			c.polishLine(id, text)
 			return
@@ -474,6 +526,7 @@ func (c *voiceCall) finishUtterance() {
 	c.committedAt = time.Now()
 	c.committedID = line.ID
 	c.history = append(c.history, chatMsg{Role: "user", Content: text, Private: c.privateAside.Load()})
+	c.recordUtterance(text)
 	c.startTurn()
 	c.polishLine(line.ID, text)
 }
@@ -488,6 +541,9 @@ func (c *voiceCall) greetTurn() {
 	lead := "（系统消息，不是对方说的）电话刚接通，你先开口：用一句很短的话打招呼，像接起电话那样，用第一人称（比如「我在，有什么要我做的？」）。你手上有活在做、或者在等对方回答，就顺带用半句话提一下；没有就不提。别说你是语音助手，别念对话原文。"
 	if c.en() {
 		lead = "(System message, not said by the person.) The call has just connected and you speak first: one short sentence of hello, as when picking up the phone, in the first person (e.g. \"Hi, I'm here. What can I do for you?\"). If you have work in progress or are waiting on their answer, mention it in half a sentence; otherwise do not. Do not call yourself a voice assistant, and do not read out the chat."
+	}
+	if h, ok := c.d.hub.(*incomingVoiceHub); ok {
+		lead = h.Opening(c.d.lang)
 	}
 	c.history = append(c.history, chatMsg{Role: "system", Content: lead})
 	c.startTurn()
@@ -576,7 +632,11 @@ func (c *voiceCall) runTurn(ctx context.Context, t *voiceTurn, history []chatMsg
 	defer close(t.done)
 	// The conversation with the agent as it is now (it moves on its own).
 	convo := c.conversation(ctx)
-	msgs := append([]chatMsg{{Role: "system", Content: voiceSystemPrompt(c.d.lang, c.d.hub.Name(), convo) + c.d.memo}}, history...)
+	prompt := voiceSystemPrompt(c.d.lang, c.d.hub.Name(), convo) + c.d.memo
+	if h, ok := c.d.hub.(*incomingVoiceHub); ok {
+		prompt = h.Prompt(c.d.lang, convo)
+	}
+	msgs := append([]chatMsg{{Role: "system", Content: prompt}}, history...)
 	sentences := make(chan string, 16)
 	spoke := make(chan struct{})
 	go func() {
@@ -817,8 +877,12 @@ func (c *voiceCall) watch() {
 				case st.Question != "" && st.Question != w.asked:
 					w.asked = st.Question
 					w.toldAt = time.Now()
-					c.notices = append(c.notices, fmt.Sprintf(c.say("你做%s时有个问题要问对方：%s（你在等对方回答；对方回答了就用 do_work 记下来）",
-						"While working on%s you need to ask them: %s (you are waiting for the answer; when they answer, record it with do_work)"), what, st.Question))
+					if _, incoming := c.d.hub.(*incomingVoiceHub); incoming {
+						c.notices = append(c.notices, c.say("你在等主人讨论：", "You are waiting to discuss: ")+st.Question+c.say("（口头答复只作咨询记录，高风险决定回原任务确认）", " (spoken replies are consultation records only; confirm high-risk decisions in the original task)"))
+					} else {
+						c.notices = append(c.notices, fmt.Sprintf(c.say("你做%s时有个问题要问对方：%s（你在等对方回答；对方回答了就用 do_work 记下来）",
+							"While working on%s you need to ask them: %s (you are waiting for the answer; when they answer, record it with do_work)"), what, st.Question))
+					}
 				case st.Question == "" && c.stillWorkingDue(w):
 					w.toldAt = time.Now()
 					c.notices = append(c.notices, c.stillWorking(what, w, st))
@@ -949,4 +1013,18 @@ func (c *voiceCall) stillWorking(what string, w *watchedTask, st taskNews) strin
 	b.WriteString(c.say("。用一句很短的话、用「我」告诉对方你还在做（可以带上在做什么），别说做完了，也不用问对方要不要等。",
 		". In one short sentence, in the first person, tell them you are still on it (you can say what you are doing); do not say it is done, and do not ask whether they want to wait."))
 	return b.String()
+}
+
+// Save actual recognized speech, not a model-invented paraphrase or tool call.
+func (c *voiceCall) recordUtterance(text string) {
+	if c.records == nil {
+		return
+	}
+	select {
+	case c.records <- voiceRecord{id: rand.Text(), text: text}:
+	default:
+		c.v.mu.Lock()
+		c.v.add(VoiceEvent{Kind: vNotice, Text: "Consultation record queue is full. Confirm your decision in the task. / 咨询记录待保存过多，请在原任务确认决定。"})
+		c.v.mu.Unlock()
+	}
 }
