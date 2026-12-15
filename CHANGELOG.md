@@ -4,21 +4,28 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.7
+## v0.25.8
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Register calls at launch, connect answered calls at once, and show today's calls ` (88e63471)
-- App, Hub: ` Let owners configure their daily call limit ` (5bfd6a74)
-- App, Hub: ` Ring the VoIP phone first and keep calls ringing when its token is refused ` (1a7cbb62)
+- App, Hub: ` Keep execution-node messages out of human notifications ` (1f923806)
+- Hub: ` Ask an agent to report what it did with each wakeup ` (eebdb8ba)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Register calls at launch, connect answered calls at once, and show today's calls ` (88e63471)
-- 桌面应用、Hub：` Let owners configure their daily call limit ` (5bfd6a74)
-- 桌面应用、Hub：` Ring the VoIP phone first and keep calls ringing when its token is refused ` (1a7cbb62)
+- 桌面应用、Hub：` Keep execution-node messages out of human notifications ` (1f923806)
+- Hub：` Ask an agent to report what it did with each wakeup ` (eebdb8ba)
 
-https://github.com/myco-ai/myco/compare/f84fc779a040ec8993147b3af2fcb57eb037538f...88e634712d64d6f9ce419662aa8e95e591cdb4cf
+https://github.com/myco-ai/myco/compare/88e634712d64d6f9ce419662aa8e95e591cdb4cf...de5b370d8ab4656398127559b9a4e38b4b404739
+
+## v0.25.7
+
+
+- Hub: the call policy API accepts a daily ringing limit of 1–100, defaulting to 3. It reports how many calls rang today in the policy’s time zone, and prevents further calls from ringing at the limit.
+
+**中文**
+
+- Hub：来电策略接口支持将每日响铃上限设为 1–100 次，默认 3 次。接口按策略时区返回今日已响铃次数；达到上限后，后续来电不会再响铃。
 
 ## v0.25.6
 
