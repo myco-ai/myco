@@ -289,8 +289,9 @@ struct SessionTests {
         #expect(session.chatRows.isEmpty)
     }
 
-    @Test func sendingThenAddingThenStopping() async {
-        let (session, _) = await makeSession()
+    @Test func sendingThenAddingThenStopping() async throws {
+        let (session, hub) = await makeSession()
+        await hub.setAutomaticReplies(false)
         let model = ConversationModel(session: session, agent: "studio-codex-e07b")
         await model.reload()
         #expect(model.loaded)
@@ -326,7 +327,7 @@ struct SessionTests {
         model.draft = "and the license"
         await model.queueNext()
         #expect(model.waiting.count == 2)
-        let second = try! #require(model.waiting.last)
+        let second = try #require(model.waiting.last)
         await model.withdraw(second, edit: true)
         #expect(model.waiting.map(\.body) == ["then the changelog"])
         #expect(model.draft == "and the license")

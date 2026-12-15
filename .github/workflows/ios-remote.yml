@@ -40,9 +40,12 @@ jobs:
           # The documented timing-sensitive voice demo gets its own process;
           # all invocations keep every assertion and every test enabled.
           # Run-state grace periods also need an unloaded main actor.
-          xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -skip-testing:MycoCoreTests/VoiceCallTests -skip-testing:MycoCoreTests/RunStateAlignmentTests CODE_SIGNING_ALLOWED=NO
+          # Refresh probes retain their original timing budgets; run their
+          # serialized suite in its own process, away from parallel model loads.
+          xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -skip-testing:MycoCoreTests/VoiceCallTests -skip-testing:MycoCoreTests/RunStateAlignmentTests -skip-testing:MycoCoreTests/RefreshTests CODE_SIGNING_ALLOWED=NO
           xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -only-testing:MycoCoreTests/VoiceCallTests CODE_SIGNING_ALLOWED=NO
           xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -only-testing:MycoCoreTests/RunStateAlignmentTests CODE_SIGNING_ALLOWED=NO
+          xcodebuild test -scheme MycoKit-Package -destination "platform=iOS Simulator,id=$MYCO_SIMULATOR" -derivedDataPath "$RUNNER_TEMP/myco-ios-derived" -only-testing:MycoCoreTests/RefreshTests CODE_SIGNING_ALLOWED=NO
       - name: Native App pages, remote controller and voice UI
         working-directory: ios
         run: |

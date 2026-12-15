@@ -1561,12 +1561,18 @@ public actor FakeHub: HubAPI {
 
     static let ackAfter: TimeInterval = 1.5
     static let replyAfter: TimeInterval = 9
+    private var automaticReplies = true
+
+    /// Tests that control a task's lifecycle must not complete it because
+    /// an overloaded runner spent longer than the interactive demo's delay.
+    public func setAutomaticReplies(_ enabled: Bool) { automaticReplies = enabled }
 
     /// Moves what the app sent along: taken on, then answered.
     private func advance() {
         let now = Date()
         arriveComputer()
         arriveTakeover()
+        guard automaticReplies else { return }
         for (id, sentAt) in simulated {
             guard let i = messages.firstIndex(where: { $0.id == id }) else { continue }
             // Put after a task that is still open: it waits, as on a hub.
