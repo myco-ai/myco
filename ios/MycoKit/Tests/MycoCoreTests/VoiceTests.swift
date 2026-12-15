@@ -487,9 +487,9 @@ struct VoiceCallTests {
         setup.call.start()
         await until { said(setup).hasPrefix(line) }
         #expect(setup.hub.contexts == 0, "the opening line waited for the context")
-        #expect(setup.audio.queued > 0)
         await until { said(setup) == line + "我写了两版，你选一个。" && setup.call.state == .listening }
         #expect(said(setup) == line + "我写了两版，你选一个。")
+        #expect(setup.audio.queued > 0)
         #expect(setup.call.lines.filter { $0.kind == .assistant }.count == 1)
         let asked = await setup.model.asked
         #expect(asked.count == 1)
