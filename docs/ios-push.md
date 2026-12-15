@@ -17,15 +17,22 @@ disables APNs. Device tokens and database backups must also stay private.
 existing SSH connection. Its private JSON input contains `host`, `key_file`,
 `key_id`, `team_id`, `topic`, and optionally `service` and `health_url`. Defaults
 are the `myco-hub.service` unit and its loopback health endpoint. A root SSH
-session or noninteractive sudo permission is required. This installer restarts
-that service; choose an authorized deployment window before running it.
+session or noninteractive sudo permission and systemd 251 or later are required.
+This installer restarts that service; choose an authorized deployment window
+before running it.
 
 Select the private input file with `MYCO_APNS_INSTALL_CONFIG_FILE`, then run
 `python3 scripts/install-apns.py --dry-run` to validate locally. Omit `--dry-run`
 to install. Private values travel only over SSH standard input. The script
 restricts downloaded file permissions, atomically installs a private key and env
-file, adds a systemd EnvironmentFile drop-in, restarts, and checks service health
-and push configuration. Failure restores previous files and restarts again.
+file, adds a systemd drop-in, restarts, and checks service health and push
+configuration. The source directory is root-owned with mode 0700 and its key
+has mode 0600. `LoadCredential` gives the service a private read-only key copy;
+`MYCO_APNS_KEY_FILE` points into that credential directory through systemd's
+`%d` specifier. This works with `DynamicUser` without persisting a temporary
+service UID/GID in key ownership. The provider identifiers stay in the root-only
+environment file, not in the drop-in or command arguments. Failure restores
+previous files and directory permissions before restarting again.
 Unconfirmed SSH results require checking the service before retrying. It never
 prints private inputs, raw SSH output, or provider identifiers. Installation
 checks configuration readiness, not delivery to a real iPhone.

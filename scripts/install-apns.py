@@ -15,7 +15,7 @@ import sys
 
 
 REMOTE = r'''
-import base64,fcntl,json,os,pathlib,pwd,re,subprocess,sys,tempfile,time,urllib.request
+import base64,fcntl,json,os,pathlib,re,subprocess,sys,tempfile,time,urllib.request
 
 def main():
     data=json.load(sys.stdin)
@@ -29,62 +29,79 @@ def main():
     initial=read_health()
     if not initial.get('ios_push'):
         raise RuntimeError('upgrade_required')
-    lock=open('/run/lock/myco-apns-install.lock','a')
-    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    user=subprocess.check_output(['systemctl','show',service,'--property=User','--value'],text=True).strip() or 'root'
-    account=pwd.getpwnam(user)
-    directory=pathlib.Path('/etc/myco/apns')
-    if directory.is_symlink():
-        raise RuntimeError('unsafe_path')
-    directory.mkdir(parents=True,exist_ok=True)
-    os.chown(directory,0,account.pw_gid);os.chmod(directory,0o750)
-    dropdir=pathlib.Path('/etc/systemd/system')/(service+'.d')
-    dropdir.mkdir(mode=0o755,exist_ok=True)
-    paths=[directory/'auth.p8',directory/'provider.env',dropdir/'50-apns.conf']
-    before={}
-    for p in paths:
-        if p.is_symlink():raise RuntimeError('unsafe_path')
-        if p.exists():
-            st=p.stat();before[p]=(p.read_bytes(),st.st_mode&0o777,st.st_uid,st.st_gid)
-        else:before[p]=None
-    def write(p,body,mode,uid=0,gid=0):
-        fd,name=tempfile.mkstemp(prefix='.apns-',dir=p.parent)
-        try:
-            os.fchmod(fd,mode);os.fchown(fd,uid,gid)
-            with os.fdopen(fd,'wb') as f:
-                f.write(body);f.flush();os.fsync(f.fileno())
-            os.replace(name,p)
-        finally:
-            if os.path.exists(name):os.unlink(name)
-    def restart():
-        subprocess.run(['systemctl','daemon-reload'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
-        subprocess.run(['systemctl','restart',service],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=90)
-    try:
-        write(paths[0],base64.b64decode(data['key'],validate=True),0o600,account.pw_uid,account.pw_gid)
-        env=('MYCO_APNS_KEY_ID='+data['key_id']+'\nMYCO_APNS_TEAM_ID='+data['team_id']+'\nMYCO_APNS_TOPIC='+data['topic']+'\nMYCO_APNS_KEY_FILE='+str(paths[0])+'\n').encode()
-        write(paths[1],env,0o600)
-        write(paths[2],('[Service]\nEnvironmentFile='+str(paths[1])+'\n').encode(),0o644)
-        restart()
-        for _ in range(20):
+    with open('/run/lock/myco-apns-install.lock','a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        version=subprocess.check_output(['systemctl','--version'],text=True,stderr=subprocess.DEVNULL)
+        match=re.match(r'systemd (\d+)',version)
+        if not match or int(match.group(1))<251:
+            raise RuntimeError('systemd_credentials_required')
+        directory=pathlib.Path('/etc/myco/apns')
+        dropdir=pathlib.Path('/etc/systemd/system')/(service+'.d')
+        if directory.is_symlink() or dropdir.is_symlink():
+            raise RuntimeError('unsafe_path')
+        previous_directory=None
+        if directory.exists():
+            st=directory.stat();previous_directory=(st.st_mode&0o777,st.st_uid,st.st_gid)
+        dropdir_existed=dropdir.exists()
+        paths=[directory/'auth.p8',directory/'provider.env',dropdir/'50-apns.conf']
+        before={}
+        for p in paths:
+            if p.is_symlink():raise RuntimeError('unsafe_path')
+            if p.exists():
+                st=p.stat();before[p]=(p.read_bytes(),st.st_mode&0o777,st.st_uid,st.st_gid)
+            else:before[p]=None
+        def write(p,body,mode,uid=0,gid=0):
+            fd,name=tempfile.mkstemp(prefix='.apns-',dir=p.parent)
             try:
-                h=read_health()
-                active=subprocess.run(['systemctl','is-active','--quiet',service],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
-                if active and h.get('ok') and h.get('ios_push') and h.get('push_configured'):
-                    print(json.dumps({'installed':True,'service_active':True,'push_configured':True}))
-                    return
-            except Exception:pass
-            time.sleep(1)
-        raise RuntimeError('health_failed')
-    except Exception:
-        restored=True
+                os.fchmod(fd,mode);os.fchown(fd,uid,gid)
+                with os.fdopen(fd,'wb') as f:
+                    f.write(body);f.flush();os.fsync(f.fileno())
+                os.replace(name,p)
+            finally:
+                if os.path.exists(name):os.unlink(name)
+        def restart():
+            subprocess.run(['systemctl','daemon-reload'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+            subprocess.run(['systemctl','restart',service],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=90)
         try:
-            for p,old in before.items():
-                if old is None:p.unlink(missing_ok=True)
-                else:write(p,*old)
+            directory.mkdir(parents=True,exist_ok=True)
+            os.chown(directory,0,0);os.chmod(directory,0o700)
+            dropdir.mkdir(mode=0o755,exist_ok=True)
+            # PID 1 reads the root-only source and gives the service its own
+            # read-only copy. No dynamic UID/GID is persisted in file ownership.
+            write(paths[0],base64.b64decode(data['key'],validate=True),0o600)
+            env=('MYCO_APNS_KEY_ID='+data['key_id']+'\nMYCO_APNS_TEAM_ID='+data['team_id']+'\nMYCO_APNS_TOPIC='+data['topic']+'\n').encode()
+            write(paths[1],env,0o600)
+            write(paths[2],('[Service]\nEnvironmentFile='+str(paths[1])+'\nLoadCredential=apns.p8:'+str(paths[0])+'\nEnvironment=MYCO_APNS_KEY_FILE=%d/apns.p8\n').encode(),0o644)
             restart()
-        except Exception:restored=False
-        print(json.dumps({'installed':False,'rolled_back':restored}))
-        sys.exit(1)
+            for _ in range(20):
+                try:
+                    h=read_health()
+                    active=subprocess.run(['systemctl','is-active','--quiet',service],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+                    if active and h.get('ok') and h.get('ios_push') and h.get('push_configured'):
+                        print(json.dumps({'installed':True,'service_active':True,'push_configured':True}))
+                        return
+                except Exception:pass
+                time.sleep(1)
+            raise RuntimeError('health_failed')
+        except Exception:
+            restored=True
+            try:
+                for p,old in before.items():
+                    if old is None:p.unlink(missing_ok=True)
+                    else:write(p,*old)
+                if previous_directory is not None:
+                    mode,uid,gid=previous_directory
+                    os.chown(directory,uid,gid);os.chmod(directory,mode)
+                else:
+                    try:directory.rmdir()
+                    except OSError:pass
+                if not dropdir_existed:
+                    try:dropdir.rmdir()
+                    except OSError:pass
+                restart()
+            except Exception:restored=False
+            print(json.dumps({'installed':False,'rolled_back':restored}))
+            sys.exit(1)
 try:main()
 except Exception:
     print(json.dumps({'installed':False,'error':'preflight_or_install_failed'}))
@@ -149,9 +166,9 @@ def main():
     python = "python3 -c " + shlex.quote(REMOTE)
     command = 'if [ "$(id -u)" = 0 ]; then exec ' + python + "; else exec sudo -n " + python + "; fi"
     try:
-        result = subprocess.run(["ssh", "-o", "BatchMode=yes", "--", host, command],
+        result = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host, command],
                                 input=json.dumps(cfg).encode(), stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, timeout=240)
+                                stderr=subprocess.PIPE, timeout=420)
         status = json.loads(result.stdout)
     except Exception:
         print("Installation status is unconfirmed; check the Hub before retrying. No private output was printed.", file=sys.stderr)
