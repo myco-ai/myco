@@ -4,25 +4,34 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.6
+## v0.25.7
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Add system incoming calls and preserve caller task context ` (f84fc779)
-- App: ` App: say what became of a wakeup under its card, and stop counting "#1" ` (4a15b927)
-- App, Hub: ` Align call display metadata and localized notice text ` (70b04541)
-- App, Hub: ` Ring opted-in agent calls over VoIP and localize push previews ` (e5858e09)
-- CLI: ` Retire managed copies before their first runtime report ` (d800aba5)
+- App, Hub: ` Register calls at launch, connect answered calls at once, and show today's calls ` (88e63471)
+- App, Hub: ` Let owners configure their daily call limit ` (5bfd6a74)
+- App, Hub: ` Ring the VoIP phone first and keep calls ringing when its token is refused ` (1a7cbb62)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Add system incoming calls and preserve caller task context ` (f84fc779)
-- 桌面应用：` App: say what became of a wakeup under its card, and stop counting "#1" ` (4a15b927)
-- 桌面应用、Hub：` Align call display metadata and localized notice text ` (70b04541)
-- 桌面应用、Hub：` Ring opted-in agent calls over VoIP and localize push previews ` (e5858e09)
-- 命令行：` Retire managed copies before their first runtime report ` (d800aba5)
+- 桌面应用、Hub：` Register calls at launch, connect answered calls at once, and show today's calls ` (88e63471)
+- 桌面应用、Hub：` Let owners configure their daily call limit ` (5bfd6a74)
+- 桌面应用、Hub：` Ring the VoIP phone first and keep calls ringing when its token is refused ` (1a7cbb62)
 
-https://github.com/myco-ai/myco/compare/232cef6dd020a14444ad16850cf2d0063389c605...f84fc779a040ec8993147b3af2fcb57eb037538f
+https://github.com/myco-ai/myco/compare/f84fc779a040ec8993147b3af2fcb57eb037538f...88e634712d64d6f9ce419662aa8e95e591cdb4cf
+
+## v0.25.6
+
+
+- App: on a desktop ready for App calls, an incoming agent call can ring through a system notification. Answering opens a voice call with the original task as its context.
+- App: a wakeup marked done without a reply or progress now shows a receipt beneath its card; one not yet picked up says so. The first delivery shows when it triggered instead of “Trigger #1”.
+- Hub: when App calls are enabled and an eligible device is ready, normal agent call requests can ring without separate approval. Urgent status and quiet-hours bypass still require their own authorization.
+
+**中文**
+
+- 桌面应用：桌面端已准备好接听 App 来电时，Agent 来电可通过系统通知响铃；接听后，语音通话会以原任务为上下文。
+- 桌面应用：唤醒任务标记完成但没有回复或进展时，卡片下方会显示处理结果提示；尚未接手的唤醒也会注明。首次投递会显示触发时间，不再写“第 1 次触发”。
+- Hub：启用 App 来电且有符合条件的设备就绪时，Agent 的普通来电请求可无需逐次批准而响铃；紧急级别和免打扰例外仍需分别授权。
 
 ## v0.25.5
 
