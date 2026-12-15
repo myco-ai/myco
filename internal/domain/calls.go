@@ -6,6 +6,7 @@ import (
 )
 
 // Call contains routing metadata only; it never grants task or tool authority.
+// NeedsApproval remains for older clients; enabled App calls no longer require individual approval.
 type Call struct {
 	ID              string    `json:"id"`
 	Owner           string    `json:"-"`

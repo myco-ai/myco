@@ -21,12 +21,15 @@ type CallService struct {
 	ids         IDGenerator
 	clock       Clock
 	bus         *EventBus
+	audit       *AuditService
 	pushDevices func(context.Context, string) ([]string, error)
 }
 
 func NewCallService(r domain.CallRepository, a domain.AgentRepository, m domain.MessageRepository, ids IDGenerator, clock Clock, bus *EventBus) *CallService {
 	return &CallService{repo: r, agents: a, messages: m, ids: ids, clock: clock, bus: bus}
 }
+
+func (s *CallService) SetAudit(a *AuditService) { s.audit = a }
 
 // SetPushDevices supplies authenticated, registered VoIP devices. It is wired
 // before serving; registration does not bypass the person's call policy.
@@ -102,6 +105,7 @@ func (s *CallService) change(ctx context.Context, owner string, dry bool, fn fun
 		}
 		for _, c := range v.Calls {
 			if before[c.ID] != c.State+fmt.Sprint(c.NeedsApproval) {
+				s.audit.Record(ctx, Actor{}, "call.state", c.ID, fmt.Sprintf("state=%s channel=%s urgency=%s", c.State, c.Channel, c.Urgency))
 				s.bus.Publish(ctx, domain.CallChanged{Call: c})
 			}
 		}
@@ -136,10 +140,12 @@ func (s *CallService) reconcile(ctx context.Context, v *domain.CallStore, owner 
 		} else if string(m.To) != c.Agent || c.QuestionID != "" && m.Asking != c.QuestionID || !c.InitialTerminal && terminal(m) || c.Event == "task_failed" && m.Status != domain.StatusFailed {
 			state, detail = "cancelled", "task_settled"
 		}
+		// Enabling calls is durable consent for ordinary calls, including old
+		// pending requests created before this policy replaced per-call approval.
+		c.NeedsApproval = false
 		g := callGrant(v.Policy, *c)
-		if state == "" && !c.HumanApproved && !c.NeedsApproval && (g == nil || c.Urgency == "urgent" && !g.Urgent || c.Detail == "quiet_hours_override" && !g.BypassQuiet) {
+		if state == "" && !c.HumanApproved && (c.Urgency == "urgent" && (g == nil || !g.Urgent) || c.Detail == "quiet_hours_override" && (g == nil || !g.BypassQuiet)) {
 			if c.State == "requested" {
-				c.NeedsApproval = true
 				c.Urgency = "normal"
 			} else {
 				state, detail = "cancelled", "authorization_revoked"
@@ -342,7 +348,6 @@ func (s *CallService) Request(ctx context.Context, by *domain.Agent, in api.Call
 			out.Detail = "queue_full"
 		default:
 			g := callGrant(v.Policy, out)
-			out.NeedsApproval = g == nil
 			if in.Urgency == "urgent" && g != nil && g.Urgent {
 				out.Urgency = "urgent"
 			}
@@ -408,6 +413,7 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 	if e != nil {
 		return nil, e
 	}
+	s.audit.Record(ctx, Actor{}, "call.policy", owner, fmt.Sprintf("enabled=%t version=%d", v.Policy.Enabled, v.Policy.Version))
 	return &v.Policy, nil
 }
 func (s *CallService) Presence(ctx context.Context, owner, device string, available bool) (*api.CallList, error) {

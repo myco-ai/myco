@@ -110,16 +110,13 @@ func TestCallsConsentOwnershipAndPhone(t *testing.T) {
 	r.policy(t, false, false, false)
 	r.task(t, "approval", "q3")
 	c = r.request(t, "approval")
-	if !c.NeedsApproval || c.Urgency != "normal" {
+	if c.NeedsApproval || c.Urgency != "normal" {
 		t.Fatalf("agent elevated priority: %+v", c)
 	}
 	if _, e = r.s.Action(r.ctx, "other-owner", "desktop", c.ID, api.CallAction{Action: "approve"}); !domain.IsCode(e, domain.CodeNotFound) {
 		t.Fatalf("cross-owner: %v", e)
 	}
-	if _, e = r.s.Action(r.ctx, "owner", "desktop", c.ID, api.CallAction{Action: "ring"}); !domain.IsCode(e, domain.CodePermissionDenied) {
-		t.Fatalf("unapproved: %v", e)
-	}
-	r.action(t, c.ID, "approve")
+	// Enabling calls once is durable consent; there is no per-call approval.
 	if c = r.action(t, c.ID, "ring"); c.State != "ringing" {
 		t.Fatal(c.State)
 	}
@@ -232,7 +229,7 @@ func TestCallsQuestionCancellationQuietHoursAndRevocation(t *testing.T) {
 	c = r.request(t, "revoke")
 	r.action(t, c.ID, "ring")
 	p, _ := r.s.Policy(r.ctx, "owner", nil)
-	p.Grants = nil
+	p.Enabled = false
 	if _, e := r.s.Policy(r.ctx, "owner", p); e != nil {
 		t.Fatal(e)
 	}
@@ -327,5 +324,47 @@ func TestCallsCooldownFollowsRingingAndQuestionChanges(t *testing.T) {
 	}
 	if again := r.request(t, "task"); again.ID != c.ID {
 		t.Fatal("a new question bypassed task ringing cooldown")
+	}
+}
+
+func TestCallsDurableConsentClearsLegacyApprovalAndKeepsUrgentRevocation(t *testing.T) {
+	r := newCalls(t)
+	r.policy(t, false, false, false)
+	r.task(t, "legacy", "q")
+	c := r.request(t, "legacy")
+	store, err := r.r.Get(r.ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Calls[0].NeedsApproval = true
+	if err := r.r.Save(r.ctx, "owner", store, store.Generation); err != nil {
+		t.Fatal(err)
+	}
+	list, err := r.s.List(r.ctx, "owner")
+	if err != nil || list.Calls[0].NeedsApproval {
+		t.Fatal("legacy approval gate remains", err)
+	}
+	r.action(t, c.ID, "ring")
+	r.action(t, c.ID, "reject")
+	r.policy(t, true, true, false)
+	r.task(t, "urgent-revoke", "q2")
+	c = r.request(t, "urgent-revoke")
+	r.action(t, c.ID, "ring")
+	p, err := r.s.Policy(r.ctx, "owner", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Grants = nil
+	if _, err := r.s.Policy(r.ctx, "owner", p); err != nil {
+		t.Fatal(err)
+	}
+	list, err = r.s.List(r.ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range list.Calls {
+		if call.ID == c.ID && (call.State != "cancelled" || call.Detail != "authorization_revoked") {
+			t.Fatal("urgent grant revocation no longer applies", call)
+		}
 	}
 }

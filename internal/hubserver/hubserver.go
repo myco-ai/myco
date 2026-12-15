@@ -413,6 +413,7 @@ func Build(o Options) (*Hub, error) {
 	}
 	notices := app.NewNoticeService(sqlite.NewNoticeRepo(db), sqlite.NewSettingRepo(db), notify.NewMemory(), ids, clock, o.Log)
 	calls := app.NewCallService(sqlite.NewCallRepo(db), agentsRepo, msgRepo, ids, clock, bus)
+	calls.SetAudit(audit)
 	push := app.NewPushService(sqlite.NewPushRepo(db), o.PushSender, calls, ids, clock, audit)
 	push.SetNoticeCheck(notices.MayPush)
 	calls.SetPushDevices(push.CallDevices)

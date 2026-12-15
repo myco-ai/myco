@@ -32,12 +32,18 @@ CREATE INDEX IF NOT EXISTS idx_push_jobs_owner ON push_jobs(owner,created_at);
 
 type PushRepo struct{ db *sql.DB }
 
+// Additive preferences JSON stays readable by older Hubs without a table migration.
+type pushStoredPreferences struct {
+	domain.PushPreferences
+	Locale string `json:"locale,omitempty"`
+}
+
 func NewPushRepo(db *sql.DB) *PushRepo { return &PushRepo{db} }
 
 func (r *PushRepo) PutDevice(ctx context.Context, d domain.PushDevice) error {
 	// The same credential is stable across token rotations. Bound registrations
 	// per person; stale/revoked devices are not counted as active registrations.
-	prefs, err := json.Marshal(d.Preferences)
+	prefs, err := json.Marshal(pushStoredPreferences{d.Preferences, d.Locale})
 	if err != nil {
 		return internal(err)
 	}
@@ -73,9 +79,11 @@ func (r *PushRepo) Devices(ctx context.Context, owner string) ([]domain.PushDevi
 		}
 		d.UpdatedAt = fromMS(at)
 		d.ExpiresAt = fromMS(expires)
-		if err = json.Unmarshal([]byte(prefs), &d.Preferences); err != nil {
+		var stored pushStoredPreferences
+		if err = json.Unmarshal([]byte(prefs), &stored); err != nil {
 			return nil, internal(err)
 		}
+		d.Preferences, d.Locale = stored.PushPreferences, stored.Locale
 		out = append(out, d)
 	}
 	return out, internal(rows.Err())

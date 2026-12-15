@@ -9,14 +9,16 @@ export interface PushNotificationPrefs {
   muted_targets: string[]
 }
 export interface PushDeviceRegistration {
+  locale?: string
   workspace_id: string
   environment: 'sandbox' | 'production'
   alert_token?: string
   voip_token?: string
-  call_mode?: 'off' | 'time_sensitive'
+  call_mode?: 'off' | 'time_sensitive' | 'voip'
   notification_prefs: PushNotificationPrefs
 }
 export interface PushDeviceStatus {
+  voip?: boolean
   supported: boolean
   configured: boolean
 }
@@ -29,6 +31,9 @@ export interface PushHealth {
 // APNs routing metadata. Project membership is an additional mute scope;
 // page/target always keep the notice's canonical conversation.
 export interface PushNoticeMetadata {
+  agent_name?: string
+  notice_type?: string
+  summary?: string
   kind: 'notice'
   workspace_id: string
   workspace: string
@@ -38,4 +43,21 @@ export interface PushNoticeMetadata {
   message_id: string
   actor?: string
   project?: string
+}
+
+export interface PushCallMetadata {
+  kind: 'call'
+  call_id: string
+  call_uuid: string
+  agent: string
+  agent_name: string
+  reason?: string
+  title_zh: string
+  title_en: string
+  body_zh: string
+  body_en: string
+  workspace_id: string
+  workspace: string
+  target: string
+  page: string
 }

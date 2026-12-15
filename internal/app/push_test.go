@@ -36,6 +36,7 @@ type pushRig struct {
 	messages *sqlite.MessageRepo
 	agent    *domain.Agent
 	ctx      context.Context
+	agents   *sqlite.AgentRepo
 }
 
 func newPush(t *testing.T) *pushRig {
@@ -70,11 +71,11 @@ func newPush(t *testing.T) *pushRig {
 	if _, e = s.Register(ctx, "owner", "phone", api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", CallMode: "time_sensitive", NotificationPrefs: domain.PushPreferences{Enabled: true, Zone: "UTC"}, Environment: "sandbox", AlertToken: "aabb", VoIPToken: "ccdd"}); e != nil {
 		t.Fatal(e)
 	}
-	return &pushRig{s, calls, sender, clock, repo, callRepo, messages, agent, ctx}
+	return &pushRig{s, calls, sender, clock, repo, callRepo, messages, agent, ctx, agents}
 }
 func TestPushNoticePreferencesAndRevocation(t *testing.T) {
 	r := newPush(t)
-	n := &domain.Notice{ID: "notice", Seq: 1, Recipient: "owner", Target: "agent:worker", Actor: "worker", Announce: false, Subject: "private question"}
+	n := &domain.Notice{ID: "notice", Seq: 1, Recipient: "owner", Target: "agent:worker", Actor: "worker", Announce: false, Subject: "Review deployment"}
 	r.s.Deliver(r.ctx, n)
 	if r.s.DeliverOne(r.ctx) {
 		t.Fatal("muted notice queued")
@@ -86,7 +87,7 @@ func TestPushNoticePreferencesAndRevocation(t *testing.T) {
 		t.Fatal("notice duplicated")
 	}
 	m := r.sender.messages[0]
-	if m.Kind != "alert" || strings.Contains(string(m.Payload), "private question") {
+	if m.Kind != "alert" || !strings.Contains(string(m.Payload), "Review deployment") {
 		t.Fatal("private content sent")
 	}
 	n.ID = "notice2"
@@ -121,7 +122,7 @@ func TestPushAlertRetryRechecksSettledAndRotation(t *testing.T) {
 		t.Fatal("old registration intent delivered to new registration")
 	}
 }
-func TestPushCallAlertRequiresConsentAndClaimsOnlyOneDevice(t *testing.T) {
+func TestPushCallAlertUsesDurableConsentAndClaimsOnlyOneDevice(t *testing.T) {
 	r := newPush(t)
 	now := r.clock.Now()
 	if e := r.messages.Create(r.ctx, &domain.Message{ID: "task", ThreadID: "task", Type: domain.TypeTask, From: "@console:owner", To: "worker", Status: domain.StatusAcked, Asking: "question", CreatedAt: now, UpdatedAt: now}); e != nil {
@@ -139,11 +140,8 @@ func TestPushCallAlertRequiresConsentAndClaimsOnlyOneDevice(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !c.NeedsApproval || c.State != "requested" || r.s.DeliverOne(r.ctx) {
-		t.Fatal("unauthorized call pushed")
-	}
-	if _, e = r.calls.Action(r.ctx, "owner", "phone", c.ID, api.CallAction{Action: "approve"}); e != nil {
-		t.Fatal(e)
+	if c.NeedsApproval || c.State != "requested" {
+		t.Fatal("enabled owner policy still requires per-call approval")
 	}
 	if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 1 {
 		t.Fatal("approved call not pushed")
@@ -255,7 +253,7 @@ func TestPushCallDailyLimitBeforeSending(t *testing.T) {
 
 func TestPushProjectReplyKeepsCanonicalAgentTarget(t *testing.T) {
 	r := newPush(t)
-	n := &domain.Notice{ID: "project-reply", Seq: 1, Recipient: "owner", Target: "agent:worker", Actor: "worker", Project: "team", Kind: domain.NoticeAnswered, MessageID: "reply-message", Subject: "private reply content", Announce: true}
+	n := &domain.Notice{ID: "project-reply", Seq: 1, Recipient: "owner", Target: "agent:worker", Actor: "worker", Project: "team", Kind: domain.NoticeAnswered, MessageID: "reply-message", Subject: "Deployment result", Announce: true}
 	r.s.Deliver(r.ctx, n)
 	if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 1 {
 		t.Fatal("project member reply was not delivered")
@@ -270,8 +268,8 @@ func TestPushProjectReplyKeepsCanonicalAgentTarget(t *testing.T) {
 	if payload["actor"] != n.Actor || payload["project"] != n.Project || payload["message_id"] != n.MessageID {
 		t.Fatal("routing/mute/deduplication metadata missing")
 	}
-	if strings.Contains(string(r.sender.messages[0].Payload), n.Subject) {
-		t.Fatal("private content in project reply push")
+	if !strings.Contains(string(r.sender.messages[0].Payload), n.Subject) {
+		t.Fatal("bounded title missing from project reply push")
 	}
 }
 
@@ -337,5 +335,269 @@ func TestPushLegacyProjectIntentUsesQueuedActorForMute(t *testing.T) {
 	}
 	if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 0 {
 		t.Fatal("legacy project intent bypassed actor mute")
+	}
+}
+
+func TestVoIPCallOptInPolicyAndDelivery(t *testing.T) {
+	for _, mode := range []string{"enabled", "disabled", "quiet", "muted", "quota", "revoked", "pending_mute", "mode_changed", "policy_revoked", "device_quiet", "expired"} {
+		t.Run(mode, func(t *testing.T) {
+			r := newPush(t)
+			registration := api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", VoIPToken: "ccdd", CallMode: "voip", Locale: "zh-CN", NotificationPrefs: domain.PushPreferences{Zone: "UTC"}}
+			if mode == "device_quiet" {
+				registration.NotificationPrefs.QuietHours = true
+				registration.NotificationPrefs.QuietFrom = 11 * 60
+				registration.NotificationPrefs.QuietTo = 13 * 60
+			}
+			if mode == "muted" {
+				registration.NotificationPrefs.MutedTargets = []string{"agent:worker"}
+			}
+			if _, err := r.s.Register(r.ctx, "owner", "phone", registration); err != nil {
+				t.Fatal(err)
+			}
+			devices, err := r.repo.Devices(r.ctx, "owner")
+			if err != nil || len(devices) != 1 || devices[0].Locale != "zh-CN" {
+				t.Fatal("locale was not persisted", err)
+			}
+			if err := r.messages.Create(r.ctx, &domain.Message{ID: "voip-task", ThreadID: "voip-task", Type: domain.TypeTask, From: "@console:owner", To: "worker", Body: "Full private task body must stay off APNs", Status: domain.StatusAcked, CreatedAt: r.clock.Now(), UpdatedAt: r.clock.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			p := domain.DefaultCallPolicy()
+			p.Enabled = mode != "disabled"
+			p.Zone = "UTC"
+			p.QuietFrom = 0
+			p.QuietTo = 0
+			if mode == "quiet" {
+				p.QuietFrom = 11 * 60
+				p.QuietTo = 13 * 60
+			}
+			if _, err := r.calls.Policy(r.ctx, "owner", &p); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "quota" {
+				store, err := r.callRepo.Get(r.ctx, "owner")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i := 0; i < 3; i++ {
+					store.Calls = append(store.Calls, domain.Call{ID: fmt.Sprint("old", i), State: "ended", RangAt: r.clock.Now(), CreatedAt: r.clock.Now()})
+				}
+				if err := r.callRepo.Save(r.ctx, "owner", store, store.Generation); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "expired" {
+				r.clock.now = r.clock.now.Add(31 * 24 * time.Hour)
+			}
+			call, err := r.calls.Request(r.ctx, r.agent, api.CallRequest{TaskID: "voip-task", Reason: "请看部署结果"}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if call.NeedsApproval {
+				t.Fatal("VoIP call requires per-call approval")
+			}
+			if mode == "policy_revoked" {
+				p, err := r.calls.Policy(r.ctx, "owner", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.Enabled = false
+				if _, err := r.calls.Policy(r.ctx, "owner", p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "revoked" {
+				if err := r.s.Revoke(r.ctx, "owner", "phone"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "pending_mute" || mode == "mode_changed" {
+				if mode == "pending_mute" {
+					registration.NotificationPrefs.MutedTargets = []string{"agent:worker"}
+				} else {
+					registration.CallMode = "off"
+				}
+				if _, err := r.s.Register(r.ctx, "owner", "phone", registration); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.s.DeliverOne(r.ctx)
+			if mode != "enabled" {
+				if len(r.sender.messages) != 0 {
+					t.Fatal("policy allowed an ineligible VoIP push")
+				}
+				list, err := r.calls.List(r.ctx, "owner")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, current := range list.Calls {
+					if current.ID == call.ID {
+						if !current.RangAt.IsZero() {
+							t.Fatal("ineligible call consumed ringing quota")
+						}
+						if mode == "quiet" && current.Detail != "quiet_hours" || mode == "quota" && current.Detail != "daily_limit" {
+							t.Fatal("wrong pre-push refusal", current.Detail)
+						}
+					}
+				}
+				return
+			}
+			if len(r.sender.messages) != 1 {
+				t.Fatal("VoIP call did not deliver independently of ordinary alert permission")
+			}
+			m := r.sender.messages[0]
+			var payload struct {
+				APS map[string]any `json:"aps"`
+				api.PushCallMetadata
+			}
+			if err := json.Unmarshal(m.Payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if m.Kind != "voip" || payload.CallID != call.ID || payload.CallUUID == "" || payload.AgentName != "worker" || payload.Reason != "请看部署结果" || payload.TitleZH != "worker 来电" || payload.APS["alert"] != nil || strings.Contains(string(m.Payload), "Full private task body") {
+				t.Fatal("incorrect VoIP caller metadata")
+			}
+			list, err := r.calls.List(r.ctx, "owner")
+			if err != nil || list.Calls[0].State != "ringing" {
+				t.Fatal("VoIP push was not claimed before sending", err)
+			}
+			if _, err := r.calls.Action(r.ctx, "owner", "phone", call.ID, api.CallAction{Action: "accept"}); err != nil {
+				t.Fatal("cannot answer without approval", err)
+			}
+			if r.s.DeliverOne(r.ctx) {
+				t.Fatal("VoIP push duplicated")
+			}
+		})
+	}
+}
+
+func TestPushLocalizedNoticeTitleAndBoundedTaskSummary(t *testing.T) {
+	for _, locale := range []string{"zh-CN", "zh-Hant", "en-US", ""} {
+		for _, kind := range []domain.NoticeKind{domain.NoticeAnswered, domain.NoticeAsking, domain.NoticeFailed, domain.NoticeProgress} {
+			t.Run(locale+"/"+string(kind), func(t *testing.T) {
+				r := newPush(t)
+				r.agent.DisplayName = "发布助手"
+				if err := r.agents.Save(r.ctx, r.agent); err != nil {
+					t.Fatal(err)
+				}
+				ds, err := r.repo.Devices(r.ctx, "owner")
+				if err != nil {
+					t.Fatal(err)
+				}
+				d := ds[0]
+				d.Locale = locale
+				d.Preferences.ProgressToo = true
+				if err := r.repo.PutDevice(r.ctx, d); err != nil {
+					t.Fatal(err)
+				}
+				n := &domain.Notice{ID: "localized", Seq: 88, Recipient: "owner", Actor: "worker", Target: "agent:worker", Kind: kind, Announce: true, Subject: "部署网站 " + strings.Repeat("字", 120) + "\nDO NOT UPLOAD THIS BODY"}
+				r.s.Deliver(r.ctx, n)
+				r.s.DeliverOne(r.ctx)
+				if len(r.sender.messages) != 1 {
+					t.Fatal("notice not sent")
+				}
+				var payload struct {
+					APS struct {
+						Alert struct{ Title, Body string } `json:"alert"`
+					} `json:"aps"`
+					api.PushNoticeMetadata
+				}
+				if err := json.Unmarshal(r.sender.messages[0].Payload, &payload); err != nil {
+					t.Fatal(err)
+				}
+				if payload.AgentName != "发布助手" || payload.NoticeType != string(kind) || len([]rune(payload.Summary)) > 101 || strings.Contains(string(r.sender.messages[0].Payload), "DO NOT UPLOAD") {
+					t.Fatal("missing metadata or full body leaked")
+				}
+				if strings.HasPrefix(locale, "zh") && (strings.Contains(payload.APS.Alert.Title, "Reply") || !strings.Contains(payload.APS.Alert.Body, "部署网站")) {
+					t.Fatal("Chinese localization missing")
+				}
+				if !strings.HasPrefix(locale, "zh") && !strings.Contains(payload.APS.Alert.Title, map[domain.NoticeKind]string{domain.NoticeAnswered: "Reply", domain.NoticeAsking: "Question", domain.NoticeFailed: "Task failed", domain.NoticeProgress: "Progress"}[kind]) {
+					t.Fatal("English localization missing")
+				}
+			})
+		}
+	}
+}
+
+func TestPushTaskTitleDoesNotCopyReplyOrSealedContent(t *testing.T) {
+	for _, sealed := range []bool{false, true} {
+		t.Run(fmt.Sprint(sealed), func(t *testing.T) {
+			r := newPush(t)
+			body := "Deploy the web app\nFULL TASK PRIVATE DETAILS"
+			if sealed {
+				body = domain.SealedPrefix + "sealed-private-body"
+			}
+			for _, m := range []*domain.Message{
+				{ID: "title-task", ThreadID: "title-task", Type: domain.TypeTask, From: "@console:owner", To: "worker", Body: body},
+				{ID: "title-reply", ThreadID: "title-task", ReplyTo: "title-task", Type: domain.TypeReply, From: "worker", To: "@console:owner", Body: "FULL ANSWER PRIVATE DETAILS"},
+			} {
+				m.Status = domain.StatusDone
+				m.CreatedAt = r.clock.Now()
+				m.UpdatedAt = r.clock.Now()
+				if err := r.messages.Create(r.ctx, m); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.s.Deliver(r.ctx, &domain.Notice{ID: "title-notice", Seq: 7, Recipient: "owner", Actor: "worker", Target: "agent:worker", MessageID: "title-reply", Kind: domain.NoticeAnswered, Announce: true})
+			r.s.DeliverOne(r.ctx)
+			if len(r.sender.messages) != 1 {
+				t.Fatal("notice not sent")
+			}
+			text := string(r.sender.messages[0].Payload)
+			if strings.Contains(text, "PRIVATE DETAILS") || strings.Contains(text, "sealed-private-body") {
+				t.Fatal("private body included")
+			}
+			if !sealed && !strings.Contains(text, "Deploy the web app") {
+				t.Fatal("task title not included")
+			}
+		})
+	}
+}
+
+func TestVoIPPayloadBoundsAndAuditExcludesContent(t *testing.T) {
+	r := newPush(t)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "audit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	audits := sqlite.NewAuditRepo(db)
+	r.calls.SetAudit(app.NewAuditService(audits, security.IDs{}, r.clock, nil))
+	r.agent.DisplayName = strings.Repeat("字", 80)
+	if err := r.agents.Save(r.ctx, r.agent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.Register(r.ctx, "owner", "phone", api.PushDeviceRegistration{WorkspaceID: strings.Repeat("w", 128), Environment: "production", CallMode: "voip", VoIPToken: "ccdd", Locale: "zh-CN", NotificationPrefs: domain.PushPreferences{Zone: "UTC"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.messages.Create(r.ctx, &domain.Message{ID: "bounded-call", ThreadID: "bounded-call", Type: domain.TypeTask, From: "@console:owner", To: "worker", Body: "private task body", Status: domain.StatusAcked, CreatedAt: r.clock.Now(), UpdatedAt: r.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	p := domain.DefaultCallPolicy()
+	p.Enabled = true
+	p.Zone = "UTC"
+	p.QuietFrom = 0
+	p.QuietTo = 0
+	if _, err := r.calls.Policy(r.ctx, "owner", &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.calls.Request(r.ctx, r.agent, api.CallRequest{TaskID: "bounded-call", Reason: strings.Repeat("原", 500)}, false); err != nil {
+		t.Fatal(err)
+	}
+	r.s.DeliverOne(r.ctx)
+	if len(r.sender.messages) != 1 || len(r.sender.messages[0].Payload) > 4096 {
+		t.Fatal("bounded metadata exceeds APNs budget")
+	}
+	entries, err := audits.List(r.ctx, domain.AuditFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := map[string]bool{}
+	for _, e := range entries {
+		actions[e.Action] = true
+		if strings.Contains(e.Detail, "原") || strings.Contains(e.Detail, "private task") {
+			t.Fatal("call content leaked to audit")
+		}
+	}
+	if !actions["call.policy"] || !actions["call.state"] {
+		t.Fatal("call policy or state audit missing")
 	}
 }

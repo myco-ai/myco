@@ -10,7 +10,7 @@ import (
 // Tokens are private routing data and must not appear in responses or audits.
 type PushDevice struct {
 	Owner, ID, Environment, Generation string
-	WorkspaceID, CallMode              string
+	WorkspaceID, CallMode, Locale      string
 	Preferences                        PushPreferences
 	AlertToken, VoIPToken              string
 	UpdatedAt, ExpiresAt               time.Time

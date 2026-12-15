@@ -42,11 +42,11 @@ func TestCallHTTPHumanConsentAndAgentIsolation(t *testing.T) {
 	if r.body["state"] != "failed" {
 		t.Fatal("terminal call restarted")
 	}
-	h.do("PUT", "/v1/console/call-policy", ownerToken, map[string]any{"version": 0, "enabled": true, "zone": "UTC", "quiet_from": 0, "quiet_to": 0, "grants": []any{map[string]any{"agent": "worker", "event": "task_update"}}}).want(t, 200)
+	h.do("PUT", "/v1/console/call-policy", ownerToken, map[string]any{"version": 0, "enabled": true, "zone": "UTC", "quiet_from": 0, "quiet_to": 0, "grants": []any{}}).want(t, 200)
 	h.do("PUT", "/v1/console/calls/presence", ownerToken, map[string]any{"available": true}).want(t, 200)
 	next := h.do("POST", "/v1/notify/call", a, map[string]any{"task_id": task, "reason": "Please check"}).want(t, 200)
 	nextID := str(next.body, "id")
-	if nextID == id || next.body["state"] != "requested" {
+	if nextID == id || next.body["state"] != "requested" || next.body["needs_approval"] != false {
 		t.Fatal("disabled request could not be retried after enabling calls")
 	}
 	h.do("POST", "/v1/console/calls/"+nextID+"/action", ownerToken, map[string]any{"action": "ring"}).want(t, 200)

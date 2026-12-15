@@ -26,11 +26,12 @@ fails: the agent decides whether to request one.
 
 In **Settings → Voice → App calls**, enable calls for each workspace. Calls are
 off by default. Choose your local IANA time zone and quiet hours (initially
-22:00–08:00). Preapprove particular agents and events: a pending question, task
-failure, or other task update. Grants are explicitly scoped to `app_call` and cannot
-authorize the future `phone` channel. Other requests need your one-time approval in the
-App. Agent grants use immutable identities, so reusing a deleted name does not
-inherit consent.
+22:00–08:00). Enabling calls once is durable permission for your own agents to
+call about pending questions, task failures or updates. Desktop and iOS calls
+ring directly; answering does not require another approval. Turning calls off
+revokes this permission. Urgent/quiet-hour exception grants remain scoped to
+`app_call` and immutable agent identities, and cannot authorize a future
+`phone` channel or a replacement agent reusing an old name.
 
 Urgent priority and permission to bypass quiet hours are separate human choices.
 An agent can request urgent delivery but cannot grant itself that priority.
@@ -38,7 +39,8 @@ The Hub enforces at most **3 ringing calls per local calendar day**, one request
 per task/channel per 30 minutes after a ring, and no automatic redial of a declined event while its
 task remains open. Rings consume quota even if declined or unanswered. Policy
 changes, claims and limits are atomic across desktops. Disabling calls or
-revoking the applicable preapproval cancels calls that relied on that permission.
+revoking an urgent/quiet-hour exception cancels calls that relied on that exception.
+Policy changes and call state transitions are audited without the call reason or task body.
 
 ## Desktop delivery and conversation
 
@@ -72,8 +74,12 @@ voice/notification refusal, timeout or failed delivery falls back to an ordinary
 notice; ordinary notice preferences and OS permissions still apply. System-level Focus
 and notification settings remain under the user’s control.
 
-This phase does not wake a closed/suspended App or implement iOS VoIP push,
-Android incoming-call UI, external IM calls or telephone providers. If the
+iOS clients with PushKit and CallKit explicitly register `call_mode: voip` to
+receive the system incoming-call interface, ringing and vibration. Older clients
+retain their time-sensitive alert fallback. The operating system controls the
+actual presentation and sound/Focus behavior. Desktop delivery still requires
+the App to be running. Android incoming-call UI, external IM calls and telephone
+providers are not implemented. If the
 renderer/network stops renewing its lease, the call fails rather than being
 replayed after a reconnect. Upgrade both the Hub and desktop App to use this
 channel. Older clients continue to receive ordinary task notifications.

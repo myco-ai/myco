@@ -16,7 +16,7 @@ func TestPushHTTPPersonalDeviceOnlyAndNoTokenResponse(t *testing.T) {
 	personal := str(h.do("POST", "/v1/console/tokens", adminToken, map[string]any{"name": "phone"}).want(t, 201).body, "token")
 	h.do("PUT", "/v1/console/push-device", personal, map[string]any{"workspace_id": "workspace-fixture", "environment": "sandbox", "alert_token": "aabb", "owner": "somebody-else"}).wantErr(t, 400, "invalid_argument")
 	r := h.do("PUT", "/v1/console/push-device", personal, map[string]any{"workspace_id": "workspace-fixture", "environment": "sandbox", "alert_token": "aabb", "voip_token": "ccdd"}).want(t, 200)
-	if len(r.body) != 2 || r.body["supported"] != true || r.body["configured"] != false {
+	if len(r.body) != 3 || r.body["supported"] != true || r.body["configured"] != false || r.body["voip"] != true {
 		t.Fatal("registration status", string(r.raw))
 	}
 	if strings.Contains(string(r.raw), "aabb") || strings.Contains(string(r.raw), "ccdd") {
@@ -26,7 +26,18 @@ func TestPushHTTPPersonalDeviceOnlyAndNoTokenResponse(t *testing.T) {
 	h.do("PUT", "/v1/console/push-device", personal, map[string]any{"workspace_id": "workspace-fixture", "environment": "sandbox", "alert_token": "invalid"}).wantErr(t, 400, "invalid_argument")
 	h.do("DELETE", "/v1/console/push-device", personal, nil).want(t, 200)
 	r = h.do("GET", "/v1/console/push-device", personal, nil).want(t, 200)
-	if len(r.body) != 2 {
+	if len(r.body) != 3 {
 		t.Fatal("revoke failed")
+	}
+}
+
+func TestPushHTTPVoIPCapabilityLocaleAndTokenRequirements(t *testing.T) {
+	h := newHub(t, app.DefaultMessagePolicy())
+	personal := str(h.do("POST", "/v1/console/tokens", adminToken, map[string]any{"name": "voip-phone"}).want(t, 201).body, "token")
+	h.do("PUT", "/v1/console/push-device", personal, map[string]any{"workspace_id": "local", "environment": "production", "call_mode": "voip", "locale": "zh-CN"}).wantErr(t, 400, "invalid_argument")
+	h.do("PUT", "/v1/console/push-device", personal, map[string]any{"workspace_id": "local", "environment": "production", "call_mode": "voip", "voip_token": "ccdd", "locale": "zh\nBAD"}).wantErr(t, 400, "invalid_argument")
+	out := h.do("PUT", "/v1/console/push-device", personal, map[string]any{"workspace_id": "local", "environment": "production", "call_mode": "voip", "voip_token": "ccdd", "locale": "zh-CN"}).want(t, 200)
+	if out.body["voip"] != true || strings.Contains(string(out.raw), "ccdd") {
+		t.Fatal("VoIP capability missing or token exposed")
 	}
 }

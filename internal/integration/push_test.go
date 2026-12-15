@@ -23,11 +23,11 @@ func TestPushRegistrationClientLifecycleAndCredentialRevocation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	out, e := phone.RegisterPushDevice(c, api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", AlertToken: "aabb", VoIPToken: "ccdd"})
+	out, e := phone.RegisterPushDevice(c, api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", AlertToken: "aabb", VoIPToken: "ccdd", CallMode: "voip", Locale: "zh-CN"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !out.Supported || out.Configured {
+	if !out.Supported || !out.VoIP || out.Configured {
 		t.Fatalf("status: %+v", out)
 	}
 	b, _ := json.Marshal(out)

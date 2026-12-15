@@ -275,16 +275,19 @@ Master Hub tokens, agents and delegated superagents cannot register a phone.
 
 | Route | Result |
 | --- | --- |
-| `GET /v1/console/push-device` | `{supported: true, configured: boolean}`. No tokens or account identifiers are returned. |
+| `GET /v1/console/push-device` | `{supported: true, configured: boolean, voip: true}`. The optional `voip` flag advertises CallKit-ready registration support. No tokens or account identifiers are returned. |
 | `PUT /v1/console/push-device` | Fully replace this credential's registration; returns the same capability status. |
 | `DELETE /v1/console/push-device` | Revoke both channels and suppress queued deliveries; returns the same status. |
 
-The PUT body is `{workspace_id, environment, alert_token?, voip_token?, call_mode?,
+The PUT body is `{workspace_id, environment, locale?, alert_token?, voip_token?, call_mode?,
 notification_prefs}`. `workspace_id` is the device's local workspace record ID
 (1–128 ASCII letters, digits, `.`, `_`, `-`), echoed only for client-side routing.
 `environment` is `sandbox` or `production`. Empty tokens disable their channels.
-`call_mode` is `off` (default) or `time_sensitive`; VoIP delivery is reserved and
-not enabled in this first client release. No owner, device ID, topic, endpoint or
+`call_mode` is `off` (default), `time_sensitive` (legacy alert calls), or `voip`
+(PushKit/CallKit-ready clients, requires `voip_token`). Merely storing a VoIP token
+does not opt in. `locale` is a bounded language tag; `zh` variants use Chinese,
+other/absent values use English. Old Hubs omit `voip`; clients keep their legacy
+registration shape and alert-call fallback on those Hubs. No owner, device ID, topic, endpoint or
 provider credentials are accepted.
 
 `notification_prefs` is `{enabled, progress_too, quiet_hours, quiet_from, quiet_to,
@@ -293,8 +296,10 @@ are minutes after midnight, `zone` is an IANA time zone, and `muted_targets` is 
 bounded list of `agent:<name>` or `project:<name>` targets for this workspace.
 Device preferences and explicit Hub notification preferences are both enforced
 before sending. Device opt-in enables default result announcements; an explicit
-Hub tier-off setting still wins. The first call channel uses time-sensitive alert
-notifications, with consent, quota and quiet-hour checks before push delivery.
+Hub tier-off setting still wins for notices. Explicit VoIP call opt-in is independent
+of ordinary alert notification permission; device mutes, quiet hours and expiration
+still apply. Owner call policy, quota and atomic claim are checked before either
+VoIP or legacy time-sensitive call pushes are sent.
 
 Registrations expire after 30 days; clients renew after token/preference changes,
 foreground entry, and permitted background refresh. Console credential revocation
@@ -302,6 +307,12 @@ or member removal immediately makes registration ineligible. Old Hubs return an
 unsupported route: clients retain local notifications and offer an upgrade.
 `configured: false` means no APNs provider is configured on this Hub.
 See [iOS push delivery](ios-push.md) for payloads, installation and delivery limits.
+
+Notice payloads additionally include `agent_name`, original `notice_type`
+(`answered`, `asking`, `failed`, `progress`, etc.) and a `summary` capped at
+100 Unicode characters plus an ellipsis. The summary is a task/step title or
+first line, never a complete answer/question; sealed content is not extracted.
+`aps.alert.title/body` are generated in the registered language.
 
 Notice payload `page` and `target` retain the source Notice's canonical target.
 Having `project` metadata never rewrites an agent conversation to a project
@@ -2753,12 +2764,16 @@ accepts a telephone number or an arbitrary recipient.
 - `GET|PUT /v1/console/call-policy`: `{version, enabled, zone, quiet_from, quiet_to,
   grants: [{channel: "app_call", agent, agent_id?, event, urgent, bypass_quiet}]}`. `zone` is IANA;
   quiet bounds are minutes since midnight, equal bounds mean no quiet interval.
-  Defaults: disabled, local time zone chosen by App, 1320–480. Grants apply only
-  to the person's own immutable agent identities. Save the returned `version`;
+  Defaults: disabled, local time zone chosen by App, 1320–480. Enabling this policy
+  is durable consent for ordinary calls from the person’s own agents on desktop
+  and iOS; no individual approval is needed (`needs_approval` remains false for
+  compatibility). Old pending approval requests use this same consent. Grants apply only
+  to the person's own immutable agent identities and control urgent/quiet-hour
+  exceptions. Save the returned `version`;
   stale policy edits are rejected. Events are `question`,
   `task_failed`, `task_update`. `bypass_quiet` requires `urgent`.
 - `POST /v1/console/calls/{id}/action`: `{action, urgent?, bypass_quiet?}`.
-  Actions: `approve` (one-time human consent), `ring`, `accept`, `reject`,
+  Actions: `approve` (legacy compatibility; ordinary calls do not require it), `ring`, `accept`, `reject`,
   `cancel`, `end`, `fail`. The Hub checks policy, live device presence, quiet
   hours and its 3/day quota before ringing. Claim/accept callbacks are bound to
   the console token ID. A callback on a terminal call returns its final state.

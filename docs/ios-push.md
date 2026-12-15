@@ -54,14 +54,18 @@ are renewed when the client next runs; they do not require continuous heartbeats
 The client includes its local workspace ID, enabled/progress preferences, quiet
 hours and muted targets for that workspace. The Hub filters before delivery and
 again before delayed retries. Device opt-in enables default result announcements;
-explicit Hub tier-off, off, quiet hours and mutes remain authoritative. No task
-body or question is sent to APNs. At most 32 devices are registered per person;
+explicit Hub tier-off, off, quiet hours and mutes remain authoritative. No complete task
+body, answer or question is sent to APNs. Notices include only a bounded task
+title/first line (up to 100 characters plus an ellipsis), agent display name and
+notice type. End-to-end sealed content is never extracted; those notices use
+localized generic wording. Device `locale` selects Chinese (`zh` variants) or
+English (other/absent tags). At most 32 devices are registered per person;
 delivery intents are limited to 120 per person and 40 per agent/person per minute,
 including completed intents. These limits do not consume another person's quota.
 
 ## Payloads and calls
 
-Alerts contain generic text plus `kind: "notice"`, `workspace_id`, `notice_id`,
+Alerts contain localized caller/type text and a bounded task title plus `kind: "notice"`, `workspace_id`, `notice_id`,
 `message_id` and `target`. `workspace` and `page` alias the local workspace ID and
 target for existing tap routing. `message_id` matches local notifications for
 deduplication; when absent use `notice_id`. Authenticated APIs fetch current details.
@@ -74,7 +78,7 @@ included in these fields.
 Alert intents survive restarts, expire after five minutes and retry up to three
 attempts with bounded backoff. APNs acceptance does not prove a person saw it.
 
-First-release calls use **alert** pushes with `interruption-level: time-sensitive`
+Legacy call registrations use **alert** pushes with `interruption-level: time-sensitive`
 and category `MYCO_CALL`, plus `kind: "call"`, `workspace_id`, `call_id`, stable
 `call_uuid`, `agent` and the same routing aliases. They do not contain call reasons
 or questions. Before sending, the Hub enforces the owner's existing explicit
@@ -90,10 +94,25 @@ ring the same call twice. Provider rejection fails the claimed call; uncertainty
 uses the ordinary timeout/notice fallback. Token invalidation compares the
 registration generation so an old response cannot disable a rotated token.
 
-The APNs transport also supports VoIP headers, but registered clients cannot
-enable VoIP delivery yet. Enable it only after the complete PushKit/CallKit
-lifecycle is ready. A genuine VoIP push must immediately be reported to CallKit;
-cancellation uses the authenticated connection, never another VoIP push.
+PushKit/CallKit-ready clients explicitly register `call_mode: "voip"` with a
+`voip_token`. The optional `voip: true` registration status advertises this
+capability; older Hubs/clients retain their alert-call fallback. The provider
+uses the same private token-authentication key, fixed bundle topic plus `.voip`,
+`apns-push-type: voip`, priority 10, and expiration zero. These pushes contain
+`aps: {"content-available": 1}`, the existing call/routing fields, `agent_name`,
+`reason` (at most 160 characters plus an ellipsis), and `title_zh`, `title_en`,
+`body_zh`, `body_en`. The reason is an explicit brief call reason, never copied
+from task content. Legacy alert-call payloads omit this reason.
+
+VoIP opt-in is independent of ordinary alert notification permission; device
+quiet hours, conversation mutes, expiry and console credential revocation remain
+authoritative. The owner enables App calls once for durable normal-call consent,
+without approving each incoming call. Daily quota, urgent/quiet-hour exceptions,
+owner checks, one-device claims and audits still apply before push delivery.
+A genuine VoIP push must immediately be reported to CallKit; cancellation and
+updates use the authenticated connection, never another VoIP push. The iOS
+client must complete the real audio lifecycle before reporting an answered call
+as connected. System presentation, sound, vibration and Focus remain OS choices.
 
 Delivery history retains outcomes for seven days. Administrative audits record
 registration/revocation and delivery outcomes, never raw tokens, provider response
