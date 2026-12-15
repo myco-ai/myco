@@ -4355,5 +4355,10 @@
   "Written by {0} in the myco App": "Escrita por {0} en la App de myco",
   "Written in the myco App": "Escrita en la App de myco",
   "Jump to it": "Ir a él",
-  "Your message from {0}:": "Tu mensaje de las {0}:"
+  "Your message from {0}:": "Tu mensaje de las {0}:",
+  "Done, no reply to this wakeup": "Hecho, sin respuesta a este despertar",
+  "It marked this wakeup done without replying to it: what it did may be in what it sent others (handoffs, say), or outside myco.": "Marcó este despertar como hecho sin responderlo: lo que hizo puede estar en lo que envió a otros (traspasos, por ejemplo) o fuera de myco.",
+  "Not picked up yet": "Aún sin empezar",
+  "This wakeup reached it; it has not started on it yet": "Este despertar le llegó; aún no ha empezado con él",
+  "Triggered {0}": "Activado {0}"
 }

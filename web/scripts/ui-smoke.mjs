@@ -7620,6 +7620,9 @@ async function runMatrix(browser, size, scheme) {
         const card = task.getByTestId('wake-task');
         await card.locator('.wfn-where', { hasText: '定时唤醒 · 工作日回顾 · 手动' }).waitFor();
         await card.getByText('检查昨天的构建并整理要跟进的事项。', { exact: true }).waitFor();
+        // Its first delivery is not counted ("#1" read as a stuck count).
+        await card.getByText(/^触发于 /).waitFor();
+        if (/第 1 次触发/.test(await card.innerText())) throw Error('a first wake delivery should not say 第 1 次触发');
         if (!(await task.evaluate((el) => el.classList.contains('is-system')))) throw Error('a wake delivery should be a system card');
         for (const t of ['Scheduled by itself', 'myco wake pause']) if ((await task.innerText()).includes(t)) throw Error(`wake footer shown before it is opened: ${t}`);
         // Its last check is plain information: grey, and the card is not framed in red like a failure.
@@ -7675,6 +7678,17 @@ async function runMatrix(browser, size, scheme) {
         await repeatCard.getByText(/第 2 次触发/).waitFor();
         if ((await repeatCard.innerText()).includes('检查昨天的构建')) throw Error('Repeated wake reinserted the original note');
         await settle(page, 300); await shot(page, size, scheme, 'wake-reference');
+        // Closed as done without a reply or a step: said under its card,
+        // not left looking as if nothing happened.
+        await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason: '', silent: true } });
+        const silentId = (await (await page.request.post(`${r.base}/app/hubs/hub_studio/wakes/${id}/run`)).json()).run.message_id;
+        const silent = page.locator(`[data-msg="${silentId}"]`);
+        const silentNote = silent.locator('.conv-msg-meta.is-shown .conv-receipt', { hasText: '处理完了，没有回复这次唤醒' });
+        await silentNote.waitFor({ timeout: 15_000 });
+        if (!/交接/.test(await silentNote.getAttribute('title') || '')) throw Error('the silent wake note should say where the work may be');
+        if (await page.locator('.conv-detail .conv-msg-meta.is-shown .conv-receipt', { hasText: '处理完了，没有回复这次唤醒' }).count() !== 1) throw Error('answered wakes must not say they went unanswered');
+        await silentNote.scrollIntoViewIfNeeded(); await settle(page, 300); await shot(page, size, scheme, 'wake-done-silent');
+        await page.request.post(`${r.base}/app/mock/wake-deferral`, { data: { id, reason: '' } });
         await repeatCard.getByTestId('wake-task-open').click();
         const repeatedRow = page.locator('.wake-manager .wake-row', { hasText: '工作日回顾' });
         await repeatedRow.getByRole('button', { name: '唤醒操作', exact: true }).click();

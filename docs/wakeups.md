@@ -42,6 +42,14 @@ ran, and the note. Below it goes what the agent did with it, as for any task:
 its steps and progress while it works, then its reply, which quotes the
 wakeup's name and note. Hubs before v0.24.22 send only the card.
 
+The card says when the wakeup fired. From the second delivery of the same
+wakeup on it also counts them ("Trigger #3"); a one-shot wakeup fires once, so
+an agent that sets a new one each time shows no count. If the agent closes a
+delivery as done with no reply and no progress, a grey note under the card
+says so ("Done, no reply to this wakeup"): what it did may be in messages it
+sent others, such as handoffs, or outside myco. A delivery it has not picked
+up yet says "Not picked up yet".
+
 The first delivery carries the full note. With a runner advertising
 `wake_reference_v1`, subsequent deliveries of the same SHA-256 note contain only
 the wake ID, name, trigger number, time and a reminder to use

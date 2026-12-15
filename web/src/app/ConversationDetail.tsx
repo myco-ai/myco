@@ -1640,6 +1640,19 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // like a receipt, not a line of its own (it is a message, not a state).
   // Gone once it starts; nothing is said while it works or after it stops.
   const receiptOf = (m: Message): { text: string; title?: string } | null => {
+    // One of its own wakes: whether it took it up. Closed as done with no
+    // reply and no steps reads as if the wake went unanswered; the work it
+    // set off may be in what it sent others (handoffs) or outside myco.
+    if (ownWake(m)) {
+      if (m.e2e || answerOf.has(m.id) || progressOf.get(m.id)?.length) return null;
+      if (m.status === "done") return { text: L("处理完了，没有回复这次唤醒", "Done, no reply to this wakeup"),
+        title: L("它把这次唤醒标成了完成，但没有回复它：做的事可能在它发给别人的消息（比如交接）里，也可能发去了 myco 以外的地方。",
+          "It marked this wakeup done without replying to it: what it did may be in what it sent others (handoffs, say), or outside myco.") };
+      const st = traceStatuses.get(m.id) || m.status;
+      if (isOpen(m.status) && st !== "acked" && st !== "held") return { text: L("还没开始处理", "Not picked up yet"),
+        title: L("这次唤醒已经送到它那里，它还没开始处理", "This wakeup reached it; it has not started on it yet") };
+      return null;
+    }
     // Closed as done without a word here (no answer, no progress, nothing
     // said after it): say so, else it reads as if nothing happened.
     if (m.type === "task" && !m.e2e && !observed && isMe(m.from, row?.hub) && m.status === "done" && !answerOf.has(m.id)
@@ -2751,7 +2764,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           </div>
           {/* The time and copy stay out of the way until the pointer is on the
               message; a failure or an encryption mark is always shown. */}
-          <div className={cn("conv-msg-meta", !bySystem && (failedNote || receipt || m.automation || m.workflow) && "is-shown", !bySystem && m.status === "failed" && m.error !== STOPPED && "is-failed", !bySystem && (m.e2e || (row?.hub.e2e && !m.from.startsWith("@"))) && "is-shown")}>
+          <div className={cn("conv-msg-meta", (!bySystem && (failedNote || receipt || m.automation || m.workflow) || (wakeTask && receipt)) && "is-shown", !bySystem && m.status === "failed" && m.error !== STOPPED && "is-failed", !bySystem && (m.e2e || (row?.hub.e2e && !m.from.startsWith("@"))) && "is-shown")}>
             {m.e2e && <Lock className="conv-lock" aria-label={L("端到端加密", "End-to-end encrypted")} />}
             {!m.e2e && row?.hub.e2e && !m.from.startsWith("@") && <span className="conv-plain">{L("未加密", "Unencrypted")}</span>}
             {usage && <span className="conv-usage">{usage}</span>}

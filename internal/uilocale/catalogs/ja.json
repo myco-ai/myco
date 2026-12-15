@@ -4355,5 +4355,10 @@
   "Written by {0} in the myco App": "{0} が myco App で作成",
   "Written in the myco App": "myco App で作成",
   "Jump to it": "そこへ移動",
-  "Your message from {0}:": "{0} に送ったメッセージ："
+  "Your message from {0}:": "{0} に送ったメッセージ：",
+  "Done, no reply to this wakeup": "完了済み、このウェイクへの返信なし",
+  "It marked this wakeup done without replying to it: what it did may be in what it sent others (handoffs, say), or outside myco.": "このウェイクを返信せずに完了にしました。行った作業は他の相手に送ったメッセージ（引き継ぎなど）にあるか、myco の外にあるかもしれません。",
+  "Not picked up yet": "まだ着手していません",
+  "This wakeup reached it; it has not started on it yet": "このウェイクは届いていますが、まだ着手していません",
+  "Triggered {0}": "{0} に発動"
 }

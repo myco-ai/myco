@@ -2928,6 +2928,8 @@ const server = http.createServer(async (req, res) => {
     if (!w) return fail(res, 404, "not_found", "Wake not found");
     w.skipped_count = b.count; w.last_skip_reason = b.reason;
     w.reference_delivery = b.reference === true;
+    // (silent: the agent closes the delivery as done without a word)
+    w.silent_done = b.silent === true;
     if (b.created_by) w.created_by = b.created_by;
     if (b.project) w.project = b.project;
     w.last_run = { id: "arun_deferred", automation_id: w.id, at: iso(0), trigger: "schedule", outcome: "skipped", error: "skipped: " + b.reason };
@@ -5333,7 +5335,7 @@ const server = http.createServer(async (req, res) => {
       if (parts[5] === "run") {
         const threadId = `th_wake_${++state.counter}`;
         const msg = makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "task", status: "queued", body: `${w.reference_delivery ? `Wakeup ${w.id}: ${w.name}\nTrigger #2 at ${iso(0)}.\nContent unchanged from the previous delivery. If you have forgotten it, read it with ` + "`" + `myco wake get --id ${w.id}` + "`" + "." : w.note}\n\n---\n` + (w.created_by && w.created_by !== w.agent ? `Self wakeup: ${w.name} (manual). Set up for you by coordinator ${w.created_by} (project ${w.project || "website"}).` : `Scheduled by itself: ${w.name} (manual). This is your own earlier note, not a person's request.`) + `\nNext: ${w.enabled && w.next_run_at || "none"}` + (w.footer_check ? `\nLast check: ${w.footer_check}` : "") + `\nPause: myco wake pause ${w.id}`, project: w.project, automation: w.id, created_at: iso(0), updated_at: iso(0) });
-        if (w.reference_delivery) msg.body += `\nWake ID: ${w.id}\nTrigger number: 2\nTriggered at: ${iso(0)}\nContent unchanged: true`;
+        msg.body += `\nWake ID: ${w.id}\nTrigger number: ${w.reference_delivery ? 2 : 1}\nTriggered at: ${iso(0)}` + (w.reference_delivery ? "\nContent unchanged: true" : "");
         (hub.threads ||= {})[threadId] = [msg];
         hub.recent = [msg, ...(hub.recent || [])].slice(0, 20);
         w.last_run = { id: `arun_${state.counter}`, automation_id: w.id, message_id: msg.id, at: new Date().toISOString(), trigger: "manual", outcome: "sent" };
@@ -5342,11 +5344,14 @@ const server = http.createServer(async (req, res) => {
         // to its own task (progress, then its reply) is self-addressed too.
         const later = (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); };
         later(400, () => Object.assign(msg, { status: "acked", updated_at: iso(0) }));
+        if (w.silent_done) later(900, () => Object.assign(msg, { status: "done", updated_at: iso(0) }));
+        else {
         later(900, () => hub.threads[threadId]?.push(makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "progress", status: "done", reply_to: msg.id, body: `在看「${w.name}」要做的事。`, created_at: iso(0), updated_at: iso(0) })));
         later(1800, () => {
           hub.threads[threadId]?.push(makeMessage({ thread_id: threadId, from: w.agent, to: w.agent, type: "reply", status: "done", reply_to: msg.id, body: `「${w.name}」做完了：要跟进的两件事已记下。`, created_at: iso(0), updated_at: iso(0) }));
           Object.assign(msg, { status: "done", updated_at: iso(0) });
         });
+        }
       }
       return send(res, 200, { status: "applied", wake: w, run: w.last_run });
     }
