@@ -229,6 +229,11 @@ struct HubClientTests {
         await #expect(throws: HubError.self) { _ = try await hub.registerPushDevice(voipOnly) }
         #expect(Stub.seen.map { $0.httpMethod } == ["GET", "DELETE"], "an old alert token is revoked when ordinary notifications are off")
         Stub.seen = []
+        var pendingAlert = voipOnly
+        pendingAlert.notificationPrefs.enabled = true
+        await #expect(throws: HubError.self) { _ = try await hub.registerPushDevice(pendingAlert) }
+        #expect(Stub.seen.map { $0.httpMethod } == ["GET"], "an alert token still registering must not revoke enabled alerts")
+        Stub.seen = []
         Stub.handler = { _ in (200, Data(#"{"supported":true,"configured":true,"voip":true}"#.utf8)) }
         _ = try await hub.registerPushDevice(voipOnly)
         #expect(Stub.seen.map { $0.httpMethod } == ["GET", "PUT"], "modern VoIP needs no ordinary alert token")

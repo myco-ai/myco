@@ -50,7 +50,8 @@ public struct HubClient: HubAPI {
             if registration.alertToken.isEmpty {
                 // Ordinary notifications were disabled: remove any previous
                 // legacy alert registration instead of leaving it enabled.
-                try await revokePushDevice()
+                // A token still registering must not withdraw enabled alerts.
+                if !registration.notificationPrefs.enabled { try await revokePushDevice() }
                 throw HubError(error: "unsupported", message: "Update the workspace for system incoming calls.", retryable: false)
             }
         }
