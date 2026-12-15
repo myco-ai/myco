@@ -109,7 +109,8 @@ type Notice struct {
 	Subject   string
 	MessageID string
 	// Announce is whether it is announced (banner, sound, push); Quiet,
-	// when not, says why ("tier", "muted", "paused", "quiet_hours", "off").
+	// when not, says why ("tier", "muted", "paused", "quiet_hours", "off",
+	// or "node_type" for execution-node messages in a catch-up feed).
 	Announce  bool
 	Quiet     string
 	CreatedAt time.Time

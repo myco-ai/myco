@@ -2996,6 +2996,8 @@ type RemoteDescription = remotedesktop.Description
 // answer. Announce says whether devices announce it (a banner, a sound, a
 // push), decided once by the hub from the person's preferences; Quiet says
 // why not ("tier", "muted", "paused", "quiet_hours", "off").
+// Notice.Quiet may be "node_type" for historical exec/shell messages in a
+// catch-up feed; those messages must not announce.
 type Notice struct {
 	Seq  int64  `json:"seq"`
 	ID   string `json:"id"`
