@@ -2767,9 +2767,14 @@ accepts a telephone number or an arbitrary recipient.
   authenticated personal console device's 25-second desktop lease and returns its active
   calls as `{calls: [...]}`. Poll about every 5 seconds. No device ID supplied
   in a body can override the authenticated device identity.
-- `GET|PUT /v1/console/call-policy`: `{version, enabled, zone, quiet_from, quiet_to,
+- `GET|PUT /v1/console/call-policy`: `{version, enabled, daily_limit?, zone, quiet_from, quiet_to,
   grants: [{channel: "app_call", agent, agent_id?, event, urgent, bypass_quiet}]}`. `zone` is IANA;
   quiet bounds are minutes since midnight, equal bounds mean no quiet interval.
+  `daily_limit` accepts 1–100 ringing calls per local calendar day, default 3.
+  GET returns the effective limit. On PUT, an omitted or zero limit preserves
+  the current limit (3 for a previously unset policy), so older clients can
+  save unrelated settings safely. Limit changes retain call history, use the
+  same version check and human-only authorization, and audit the old/new limits.
   Defaults: disabled, local time zone chosen by App, 1320–480. Enabling this policy
   is durable consent for ordinary calls from the person’s own agents on desktop
   and iOS; no individual approval is needed (`needs_approval` remains false for
@@ -2781,7 +2786,7 @@ accepts a telephone number or an arbitrary recipient.
 - `POST /v1/console/calls/{id}/action`: `{action, urgent?, bypass_quiet?}`.
   Actions: `approve` (legacy compatibility; ordinary calls do not require it), `ring`, `accept`, `reject`,
   `cancel`, `end`, `fail`. The Hub checks policy, live device presence, quiet
-  hours and its 3/day quota before ringing. Claim/accept callbacks are bound to
+  hours and the person's daily quota (default 3) before ringing. Claim/accept callbacks are bound to
   the console token ID. A callback on a terminal call returns its final state.
 - `GET /v1/console/calls/{id}/connected`: returns the call only while connected
   on this authenticated console device; used by the desktop voice bridge.

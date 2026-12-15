@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -291,6 +292,108 @@ func TestCallsPolicyStaleDraftCannotRestoreRevokedConsent(t *testing.T) {
 	}
 	if _, e = r.s.Policy(r.ctx, "owner", old); !domain.IsCode(e, domain.CodeConflict) {
 		t.Fatal("stale policy restored consent", e)
+	}
+}
+
+func TestCallsOwnerDailyLimitPreservesHistoryAcrossRestart(t *testing.T) {
+	r := newCalls(t)
+	r.policy(t, false, false, false)
+	p, err := r.s.Policy(r.ctx, "owner", nil)
+	if err != nil || p.DailyLimit != 3 {
+		t.Fatalf("old policy default: %+v %v", p, err)
+	}
+	p.DailyLimit = 10
+	if _, err := r.s.Policy(r.ctx, "owner", p); err != nil {
+		t.Fatal(err)
+	}
+	// A restarted service must enforce the persisted setting on both desktop
+	// and push claims, which share the same Action quota check.
+	r.s = app.NewCallService(r.r, r.a, r.m, security.IDs{}, r.clock, app.NewEventBus())
+	for i := 1; i <= 11; i++ {
+		id := fmt.Sprintf("quota-%d", i)
+		r.task(t, id, id)
+		c := r.action(t, r.request(t, id).ID, "ring")
+		if i <= 10 {
+			if c.State != "ringing" {
+				t.Fatalf("call %d blocked before configured limit: %+v", i, c)
+			}
+			r.action(t, c.ID, "reject")
+		} else if c.State != "failed" || c.Detail != "daily_limit" {
+			t.Fatalf("eleventh call escaped quota: %+v", c)
+		}
+	}
+	p, err = r.s.Policy(r.ctx, "owner", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.DailyLimit = 2
+	if _, err := r.s.Policy(r.ctx, "owner", p); err != nil {
+		t.Fatal(err)
+	}
+	r.task(t, "lowered", "lowered")
+	c := r.action(t, r.request(t, "lowered").ID, "ring")
+	if c.Detail != "daily_limit" {
+		t.Fatal("lowering quota forgot consumed calls", c)
+	}
+	stored, err := r.r.Get(r.ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rings := 0
+	for _, c := range stored.Calls {
+		if !c.RangAt.IsZero() {
+			rings++
+		}
+	}
+	if rings != 10 {
+		t.Fatalf("policy changes rewrote call history: %d", rings)
+	}
+}
+
+func TestCallsDailyLimitLegacySaveValidationAndAudit(t *testing.T) {
+	r := newCalls(t)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "audit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	audits := sqlite.NewAuditRepo(db)
+	r.s.SetAudit(app.NewAuditService(audits, security.IDs{}, r.clock, nil))
+	p, err := r.s.Policy(r.ctx, "owner", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.DailyLimit = 10
+	updated, err := r.s.Policy(r.ctx, "owner", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.Policy(r.ctx, "owner", p); !domain.IsCode(err, domain.CodeConflict) {
+		t.Fatal("stale quota edit accepted", err)
+	}
+	for _, n := range []int{-1, 101} {
+		next := *updated
+		next.DailyLimit = n
+		if _, err := r.s.Policy(r.ctx, "owner", &next); !domain.IsCode(err, domain.CodeInvalidArgument) {
+			t.Fatalf("invalid quota %d: %v", n, err)
+		}
+	}
+	// Older clients know only consent/quiet-hour fields. Their saves must not
+	// reset a quota configured by a newer client.
+	next := *updated
+	next.DailyLimit = 0
+	next.QuietFrom = 1200
+	updated, err = r.s.Policy(r.ctx, "owner", &next)
+	if err != nil || updated.DailyLimit != 10 {
+		t.Fatalf("legacy save reset quota: %+v %v", updated, err)
+	}
+	entries, err := audits.List(r.ctx, domain.AuditFilter{Target: "owner"})
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("failed edits changed audit: %+v %v", entries, err)
+	}
+	if !strings.Contains(entries[1].Detail, "daily_limit_before=3 daily_limit_after=10") ||
+		!strings.Contains(entries[0].Detail, "daily_limit_before=10 daily_limit_after=10") {
+		t.Fatalf("audit missing old/new quotas: %+v %+v", entries[0], entries[1])
 	}
 }
 
