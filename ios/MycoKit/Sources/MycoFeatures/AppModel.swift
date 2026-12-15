@@ -18,6 +18,11 @@ public final class AppModel {
     public private(set) var workspaces: [WorkspaceRecord] = []
     /// False until the app has looked for workspaces joined earlier.
     public private(set) var started = false
+    /// The workspaces joined have been read: by `start`, or when the system
+    /// woke the app without its UI (a VoIP token, a background refresh).
+    /// Push devices are kept in step from then on; `started` stays the UI's.
+    public private(set) var workspacesLoaded = false
+    private var loadingWithoutUI: Task<Void, Never>?
     public let router = Router()
 
     /// A session per workspace joined, kept while the app runs: switching
@@ -132,6 +137,7 @@ public final class AppModel {
         self.session = session
         self.doors = doors
         started = session != nil
+        workspacesLoaded = session != nil
         let notifier = doors.notifier()
         self.notifier = notifier
         let settings = Self.savedNotifications()
@@ -534,7 +540,7 @@ public final class AppModel {
             stop: { [weak self] offer in self?.stopSystemIncoming(offer) },
             mute: { [weak self] muted in self?.ongoing?.call.setMuted(muted) }))
         controller.tokenChanged = { [weak self] in
-            Task { guard let self else { return }; if !self.started { await self.loadWorkspaces() }; self.pushRevision += 1; await self.syncPushDevices() }
+            Task { guard let self else { return }; await self.loadWithoutUI(); self.pushRevision += 1; await self.syncPushDevices() }
         }
         // Always: whether calls ring is this phone's call_mode at the Hub.
         controller.register(enabled: true)
@@ -610,7 +616,16 @@ public final class AppModel {
     public private(set) var incomingEnabled = false
     /// The workspace's call policy as last read: its daily limit and how
     /// many calls have rung today (absent on older Hubs).
-    public private(set) var incomingPolicy: IncomingCallPolicy?
+    public var incomingPolicy: IncomingCallPolicy? {
+        var policy = savedIncomingPolicy
+        if let pendingDailyLimit { policy?.dailyLimit = pendingDailyLimit }
+        return policy
+    }
+    /// The policy as the Hub last said it is.
+    private var savedIncomingPolicy: IncomingCallPolicy?
+    /// A daily limit chosen but not saved yet: shown at once, and dropped
+    /// again when saving it fails.
+    private var pendingDailyLimit: Int?
     /// Whether the Hub has this phone down for full-screen (VoIP) calls, by
     /// workspace. Calls are not shown as ready until it has.
     public private(set) var incomingReady: [String: Bool] = [:]
@@ -631,10 +646,12 @@ public final class AppModel {
             let policy = try await session.hub.incomingCallPolicy()
             guard self.session === session, incomingPolicyRequest == revision else { return }
             incomingEnabled = policy.enabled && incomingAlertsAllowed(in: session.id)
-            incomingPolicy = policy
+            savedIncomingPolicy = policy
+            pendingDailyLimit = nil
             incomingProblem = nil
         } catch {
             guard self.session === session, incomingPolicyRequest == revision else { return }
+            pendingDailyLimit = nil
             incomingEnabled = false
             incomingProblem = L("工作区暂不支持来电，或连接失败。", "Incoming calls are unavailable or the workspace cannot be reached.")
         }
@@ -645,18 +662,22 @@ public final class AppModel {
         guard let session, (1...100).contains(limit) else { return }
         incomingPolicyRequest += 1
         let revision = incomingPolicyRequest
-        incomingPolicy?.dailyLimit = limit // Shown at once; quick taps build on it.
+        pendingDailyLimit = limit // Shown at once; quick taps build on it.
         do {
             var policy = try await session.hub.incomingCallPolicy()
             guard self.session === session, incomingPolicyRequest == revision else { return }
+            savedIncomingPolicy = policy
             policy.dailyLimit = limit
             policy.usedToday = nil
             policy = try await session.hub.saveIncomingCallPolicy(policy)
             guard self.session === session, incomingPolicyRequest == revision else { return }
-            incomingPolicy = policy
+            savedIncomingPolicy = policy
+            pendingDailyLimit = nil
             incomingProblem = nil
         } catch {
             guard self.session === session, incomingPolicyRequest == revision else { return }
+            // Not saved: the limit the Hub has is shown again.
+            pendingDailyLimit = nil
             incomingProblem = L("没能保存每日来电上限，请重试。", "Could not save the daily call limit. Try again.")
         }
     }
@@ -696,7 +717,8 @@ public final class AppModel {
             guard self.session === session, incomingPolicyRequest == revision else { return }
             UserDefaults.standard.set(policy.enabled, forKey: "myco-incoming-alerts." + session.id)
             incomingEnabled = policy.enabled
-            incomingPolicy = policy
+            savedIncomingPolicy = policy
+            pendingDailyLimit = nil
             incomingProblem = nil
             pushRevision += 1
             await syncPushDevices()
@@ -944,7 +966,7 @@ public final class AppModel {
     /// Serial reconciliation retries failed registrations on foreground refresh.
     /// Device tokens and credentials are never included in errors or UI.
     public func syncPushDevices() async {
-        guard started, notifier is SystemNotifier, !syncingPush else { return }
+        guard workspacesLoaded, notifier is SystemNotifier, !syncingPush else { return }
         syncingPush = true
         let revision = pushRevision
         defer {
@@ -999,10 +1021,7 @@ public final class AppModel {
                 let result = try await one.hub.registerPushDevice(request)
                 guard sessions[one.id] === one else { continue }
                 pushSent[one.id] = (request, Date())
-                // Ready once the Hub rings this phone over VoIP; an older Hub
-                // says nothing, so its acceptance of call_mode voip counts.
-                incomingReady[one.id] = request.callMode == "voip" && result.voip == true
-                    && (result.callDelivery ?? "voip") == "voip" && result.callReregister != true
+                incomingReady[one.id] = Self.callsReady(request, result)
                 if result.callReregister == true { pushSent[one.id] = nil }
                 if result.supported && result.configured { remoteConfigured.insert(one.id) }
                 else { remoteConfigured.remove(one.id) }
@@ -1022,6 +1041,14 @@ public final class AppModel {
         }
     }
 
+    /// Whether a registration leaves this phone ringing over VoIP: the Hub
+    /// took call_mode voip and can send pushes (APNs configured). An older
+    /// Hub says nothing of how calls go, so its acceptance of voip counts.
+    nonisolated static func callsReady(_ request: PushDeviceRequest, _ result: PushDeviceResult) -> Bool {
+        request.callMode == "voip" && result.voip == true && result.supported && result.configured
+            && (result.callDelivery ?? "voip") == "voip" && result.callReregister != true
+    }
+
     public func receiveRemoteNotice(_ route: RemoteNoticeRoute) async -> Bool {
         guard let one = knownSession(route.workspace) else { return false }
         if let call = route.callId, declinedCalls.contains(route.workspace + "|" + call) { return false }
@@ -1036,10 +1063,7 @@ public final class AppModel {
     public func refreshInBackground() async {
         // Started by the system for this: the proxy set in Settings is in
         // force before anything is asked here too.
-        if !started {
-            await applyProxy()
-            await loadWorkspaces()
-        }
+        await loadWithoutUI()
         var all = Array(sessions.values)
         if let current = session, sessions[current.id] == nil { all.append(current) }
         for one in all {
@@ -1047,6 +1071,24 @@ public final class AppModel {
             await one.refresh()
             await announce(one)
         }
+        // A token that changed while nothing was on screen reaches the Hub.
+        await syncPushDevices()
+    }
+
+    /// Reads the workspaces once when the system runs the app without its
+    /// UI, with the proxy set in Settings in force first. Calls that come
+    /// meanwhile wait for the same read.
+    func loadWithoutUI() async {
+        guard !workspacesLoaded else { return }
+        if let loading = loadingWithoutUI { return await loading.value }
+        let loading = Task {
+            await applyProxy()
+            await loadWorkspaces()
+            workspacesLoaded = true
+        }
+        loadingWithoutUI = loading
+        await loading.value
+        loadingWithoutUI = nil
     }
 
     /// Opens the workspace that was on screen last, or leaves the welcome
@@ -1055,8 +1097,12 @@ public final class AppModel {
         guard !started else { return }
         // The proxy set in Settings is in force before anything is asked.
         await applyProxy()
+        // A read begun while the app was woken in the background finishes
+        // first, so the two do not make a workspace's session twice.
+        if let loading = loadingWithoutUI { await loading.value }
         if restoring { await loadWorkspaces() }
         started = true
+        workspacesLoaded = true
         // What was set for voice on another device: here without asking.
         Task { await syncVoice() }
         Task { await syncPushDevices() }

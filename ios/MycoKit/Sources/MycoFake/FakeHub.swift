@@ -17,6 +17,26 @@ public actor FakeHub: HubAPI {
     public func releaseIncomingCallList() { holdCallList = false; callListGate?.resume(); callListGate = nil }
     public func incomingCallPresence(_ available: Bool) async throws { callPresence.append(available) }
     public private(set) var callActions: [String] = []
+    private var callPolicy: IncomingCallPolicy?
+    private var refuseCallPolicySave = false
+    /// A call policy to read and save; nil (the default) answers like a Hub
+    /// without incoming calls. `refuseSave` makes every save fail.
+    public func seedIncomingCallPolicy(_ policy: IncomingCallPolicy?, refuseSave: Bool = false) {
+        callPolicy = policy
+        refuseCallPolicySave = refuseSave
+    }
+    public func incomingCallPolicy() async throws -> IncomingCallPolicy {
+        guard let callPolicy else { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
+        return callPolicy
+    }
+    public func saveIncomingCallPolicy(_ policy: IncomingCallPolicy) async throws -> IncomingCallPolicy {
+        guard let current = callPolicy else { throw HubError(error: "not_found", message: "Incoming calls are unavailable.") }
+        if refuseCallPolicySave { throw HubError(error: "internal", message: "The policy could not be saved.") }
+        var saved = policy
+        saved.version = current.version + 1
+        callPolicy = saved
+        return saved
+    }
     public func seedIncomingCalls(_ calls: [IncomingCall]) { callFixtures = calls }
     public func seedDemoIncomingCall() {
         guard let task = messages.first(where: { $0.type == "task" && $0.from == Self.me && $0.to == "studio-claude-c41f" }) else { return }
