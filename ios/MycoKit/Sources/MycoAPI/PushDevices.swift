@@ -27,7 +27,7 @@ public struct PushDeviceRequest: Codable, Sendable, Hashable {
     public var environment: String
     public var alertToken: String
     public var voipToken: String
-    public var locale: String
+    public var locale: String?
     public var callMode: String
     public var notificationPrefs: PushNotificationPreferences
 

@@ -39,7 +39,22 @@ public struct HubClient: HubAPI {
     }
 
     public func registerPushDevice(_ request: PushDeviceRequest) async throws -> PushDeviceResult {
-        try Self.decode(PushDeviceResult.self, from: try await call("PUT", "/v1/console/push-device", body: HubJSON.encoder().encode(request)))
+        let capability = try await pushDeviceStatus()
+        var registration = request
+        if capability.voip != true {
+            // Older Hubs reject unknown fields and call modes. Keep their
+            // ordinary alerts working without claiming CallKit support.
+            registration.locale = nil
+            registration.voipToken = ""
+            if registration.callMode == "voip" { registration.callMode = "time_sensitive" }
+            if registration.alertToken.isEmpty {
+                // Ordinary notifications were disabled: remove any previous
+                // legacy alert registration instead of leaving it enabled.
+                try await revokePushDevice()
+                throw HubError(error: "unsupported", message: "Update the workspace for system incoming calls.", retryable: false)
+            }
+        }
+        return try Self.decode(PushDeviceResult.self, from: try await call("PUT", "/v1/console/push-device", body: HubJSON.encoder().encode(registration)))
     }
 
     public func pushDeviceStatus() async throws -> PushDeviceResult {

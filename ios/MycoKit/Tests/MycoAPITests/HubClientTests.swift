@@ -114,8 +114,20 @@ struct HubClientTests {
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
-            Stub.seen.append(request)
-            let (status, data) = Stub.handler?(request) ?? (500, Data())
+            var recorded = request
+            if recorded.httpBody == nil, let stream = recorded.httpBodyStream {
+                stream.open()
+                var body = Data(), bytes = [UInt8](repeating: 0, count: 4096)
+                while true {
+                    let count = stream.read(&bytes, maxLength: bytes.count)
+                    if count <= 0 { break }
+                    body.append(contentsOf: bytes.prefix(count))
+                }
+                stream.close()
+                recorded.httpBody = body
+            }
+            Stub.seen.append(recorded)
+            let (status, data) = Stub.handler?(recorded) ?? (500, Data())
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
@@ -169,13 +181,13 @@ struct HubClientTests {
         try await hub.incomingCallPresence(true)
         #expect(try await hub.incomingCallAction("call_one", action: "accept").state == "connected")
         #expect(try await hub.connectedIncomingCall("call_one").taskId == "task_original")
-        #expect(Stub.seen.map { $0.httpMethod } == ["PUT", "GET", "DELETE", "GET", "PUT", "POST", "GET"])
+        #expect(Stub.seen.map { $0.httpMethod } == ["GET", "PUT", "GET", "DELETE", "GET", "PUT", "POST", "GET"])
         #expect(Stub.seen.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer tok" })
         #expect(Stub.seen.allSatisfy { !($0.url?.absoluteString.contains("aabbccdd") ?? true) })
         #expect(Stub.seen[0].url?.path == "/base/v1/console/push-device")
         // Each heartbeat/check leaves room inside the Hub's 25-second lease.
-        #expect(Stub.seen[4].timeoutInterval < 10)
-        #expect(Stub.seen[6].timeoutInterval < 10)
+        #expect(Stub.seen[5].timeoutInterval < 10)
+        #expect(Stub.seen[7].timeoutInterval < 10)
         let encoded = try #require(JSONSerialization.jsonObject(with: HubJSON.encoder().encode(request)) as? [String: Any])
         #expect(encoded["alert_token"] as? String == "aabbccdd")
         #expect(encoded["voip_token"] as? String == "")
@@ -186,6 +198,40 @@ struct HubClientTests {
         #expect(prefs["quiet_from"] as? Int == 1320)
         #expect(prefs["muted_targets"] as? [String] == ["agent:muted-agent"])
         #expect(encoded["owner"] == nil && encoded["recipient"] == nil)
+    }
+
+    @Test func pushRegistrationNegotiatesLegacyAndVoipWithoutEnablingOrdinaryNotifications() async throws {
+        let hub = client()
+        let prefs = PushNotificationPreferences(enabled: false, progressToo: false, quietHours: true, quietFrom: 1320, quietTo: 480, zone: "UTC", mutedTargets: ["agent:muted"])
+        let request = PushDeviceRequest(workspaceId: "joined", environment: "production", alertToken: "test-alert", voipToken: "test-voip", locale: "zh", callMode: "voip", notificationPrefs: prefs)
+        for supportsVoip in [false, true] {
+            Stub.seen = []
+            Stub.handler = { _ in
+                (200, Data((supportsVoip ? #"{"supported":true,"configured":true,"voip":true}"# : #"{"supported":true,"configured":true}"#).utf8))
+            }
+            _ = try await hub.registerPushDevice(request)
+            #expect(Stub.seen.map { $0.httpMethod } == ["GET", "PUT"])
+            let sent = try #require(Stub.seen.last)
+            let bytes = try #require(sent.httpBody)
+            let body = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            #expect(body["call_mode"] as? String == (supportsVoip ? "voip" : "time_sensitive"))
+            #expect(body["voip_token"] as? String == (supportsVoip ? "test-voip" : ""))
+            #expect(body["locale"] as? String == (supportsVoip ? "zh" : nil))
+            if !supportsVoip { #expect(body["locale"] == nil, "legacy strict decoding requires the field to be absent, not null") }
+            let savedPrefs = try #require(body["notification_prefs"] as? [String: Any])
+            #expect(savedPrefs["enabled"] as? Bool == false, "call consent never enables ordinary notifications")
+            #expect(savedPrefs["muted_targets"] as? [String] == ["agent:muted"])
+        }
+        Stub.seen = []
+        Stub.handler = { _ in (200, Data(#"{"supported":true,"configured":true}"#.utf8)) }
+        var voipOnly = request
+        voipOnly.alertToken = ""
+        await #expect(throws: HubError.self) { _ = try await hub.registerPushDevice(voipOnly) }
+        #expect(Stub.seen.map { $0.httpMethod } == ["GET", "DELETE"], "an old alert token is revoked when ordinary notifications are off")
+        Stub.seen = []
+        Stub.handler = { _ in (200, Data(#"{"supported":true,"configured":true,"voip":true}"#.utf8)) }
+        _ = try await hub.registerPushDevice(voipOnly)
+        #expect(Stub.seen.map { $0.httpMethod } == ["GET", "PUT"], "modern VoIP needs no ordinary alert token")
     }
 
     @Test func asksForMyPairsWithTheToken() async throws {
