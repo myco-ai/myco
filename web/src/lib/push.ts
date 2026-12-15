@@ -25,3 +25,17 @@ export interface PushHealth {
   ios_push?: boolean
   push_configured?: boolean
 }
+
+// APNs routing metadata. Project membership is an additional mute scope;
+// page/target always keep the notice's canonical conversation.
+export interface PushNoticeMetadata {
+  kind: 'notice'
+  workspace_id: string
+  workspace: string
+  page: string
+  target: string
+  notice_id: string
+  message_id: string
+  actor?: string
+  project?: string
+}

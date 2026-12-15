@@ -303,6 +303,13 @@ unsupported route: clients retain local notifications and offer an upgrade.
 `configured: false` means no APNs provider is configured on this Hub.
 See [iOS push delivery](ios-push.md) for payloads, installation and delivery limits.
 
+Notice payload `page` and `target` retain the source Notice's canonical target.
+Having `project` metadata never rewrites an agent conversation to a project
+conversation. Optional `actor` and `project` contain names only, without message
+content. Device mutes check the canonical target, `agent:<actor>` and
+`project:<project>` before enqueueing and again before sending queued/retried
+alerts. Older queued intents also retain the actor in the queue record.
+
 ## Notices
 
 What each person should hear about (hub v0.21.21+): an agent asking them, a workflow waiting on their decision, their superagent asking for their OK, a task of theirs that failed, an answer, an update. The hub works them out from its own events and decides once, from the person's preferences, whether each is announced (a banner, a sound, a push), so every device agrees. They are a person's: a console credential reads the notices of the member behind it (the hub's admin token reads the owner's); agents and superagents cannot. Kept 30 days.

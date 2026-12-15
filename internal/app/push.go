@@ -120,6 +120,15 @@ func pushDeviceAllows(d domain.PushDevice, target string, now time.Time) bool {
 	p := d.Preferences
 	return now.Before(d.ExpiresAt) && p.Enabled && !slices.Contains(p.MutedTargets, target) && (!p.QuietHours || !(&domain.QuietHours{From: p.QuietFrom, To: p.QuietTo, Zone: p.Zone}).Covers(now))
 }
+
+func pushDeviceAllowsNotice(d domain.PushDevice, n api.PushNoticeMetadata, now time.Time) bool {
+	if !pushDeviceAllows(d, n.Target, now) {
+		return false
+	}
+	mutes := d.Preferences.MutedTargets
+	return !(n.Actor != "" && slices.Contains(mutes, "agent:"+n.Actor) || n.Project != "" && slices.Contains(mutes, "project:"+n.Project))
+}
+
 func (s *PushService) Deliver(ctx context.Context, n *domain.Notice) {
 	if !s.Configured() {
 		return
@@ -130,12 +139,9 @@ func (s *PushService) Deliver(ctx context.Context, n *domain.Notice) {
 	}
 	// Never send a task body, question, reason or private agent profile to APNs.
 	now := s.clock.Now()
-	target := n.Target
-	if n.Project != "" && strings.HasPrefix(target, "agent:") {
-		target = "project:" + n.Project
-	}
+	metadata := api.PushNoticeMetadata{Kind: "notice", Page: n.Target, Target: n.Target, NoticeID: n.ID, MessageID: n.MessageID, Actor: n.Actor, Project: n.Project}
 	for _, d := range ds {
-		if d.AlertToken == "" || !pushDeviceAllows(d, target, now) || n.Kind == domain.NoticeProgress && !d.Preferences.ProgressToo {
+		if d.AlertToken == "" || !pushDeviceAllowsNotice(d, metadata, now) || n.Kind == domain.NoticeProgress && !d.Preferences.ProgressToo {
 			continue
 		}
 		if s.noticeEligible != nil {
@@ -145,7 +151,11 @@ func (s *PushService) Deliver(ctx context.Context, n *domain.Notice) {
 		} else if !n.Announce || n.Quiet != "" {
 			continue
 		}
-		payload, _ := json.Marshal(map[string]any{"aps": map[string]any{"alert": map[string]string{"title": "myco", "body": "An agent has an update for you."}, "sound": "default"}, "kind": "notice", "workspace_id": d.WorkspaceID, "workspace": d.WorkspaceID, "page": target, "notice_id": n.ID, "message_id": n.MessageID, "target": target})
+		metadata.WorkspaceID, metadata.Workspace = d.WorkspaceID, d.WorkspaceID
+		payload, _ := json.Marshal(struct {
+			APS map[string]any `json:"aps"`
+			api.PushNoticeMetadata
+		}{map[string]any{"alert": map[string]string{"title": "myco", "body": "An agent has an update for you."}, "sound": "default"}, metadata})
 		s.enqueue(ctx, d, "alert", fmt.Sprint(n.Seq), n.Actor, payload, now.Add(5*time.Minute))
 	}
 }
@@ -242,11 +252,13 @@ func (s *PushService) DeliverOne(ctx context.Context) bool {
 		finish("revoked", now)
 		return true
 	}
-	var payload struct {
-		Target string `json:"target"`
-	}
+	var payload api.PushNoticeMetadata
 	_ = json.Unmarshal(j.Payload, &payload)
-	if !pushDeviceAllows(*device, payload.Target, now) || j.Kind == "call_alert" && device.CallMode != "time_sensitive" {
+	if payload.Actor == "" {
+		// Older persisted intents already have the actor in the queue record.
+		payload.Actor = j.Agent
+	}
+	if !pushDeviceAllowsNotice(*device, payload, now) || j.Kind == "call_alert" && device.CallMode != "time_sensitive" {
 		finish("muted_or_expired", now)
 		return true
 	}

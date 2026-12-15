@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -249,5 +250,92 @@ func TestPushCallDailyLimitBeforeSending(t *testing.T) {
 	}
 	if len(r.sender.messages) != 3 {
 		t.Fatalf("daily call cap checked after push: got %d", len(r.sender.messages))
+	}
+}
+
+func TestPushProjectReplyKeepsCanonicalAgentTarget(t *testing.T) {
+	r := newPush(t)
+	n := &domain.Notice{ID: "project-reply", Seq: 1, Recipient: "owner", Target: "agent:worker", Actor: "worker", Project: "team", Kind: domain.NoticeAnswered, MessageID: "reply-message", Subject: "private reply content", Announce: true}
+	r.s.Deliver(r.ctx, n)
+	if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 1 {
+		t.Fatal("project member reply was not delivered")
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(r.sender.messages[0].Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["target"] != n.Target || payload["page"] != n.Target {
+		t.Fatalf("project membership changed canonical navigation: target=%v page=%v", payload["target"], payload["page"])
+	}
+	if payload["actor"] != n.Actor || payload["project"] != n.Project || payload["message_id"] != n.MessageID {
+		t.Fatal("routing/mute/deduplication metadata missing")
+	}
+	if strings.Contains(string(r.sender.messages[0].Payload), n.Subject) {
+		t.Fatal("private content in project reply push")
+	}
+}
+
+func TestPushProjectNoticeMutesBeforeQueueAndBeforeSend(t *testing.T) {
+	for _, target := range []string{"agent:worker", "project:team"} {
+		for _, mute := range []string{"agent:worker", "project:team"} {
+			for _, phase := range []string{"before_queue", "while_queued", "before_retry"} {
+				t.Run(target+"/"+mute+"/"+phase, func(t *testing.T) {
+					r := newPush(t)
+					n := &domain.Notice{ID: "project-notice", Seq: 1, Recipient: "owner", Target: target, Actor: "worker", Project: "team", Kind: domain.NoticeAnswered, Announce: true}
+					muted := api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", AlertToken: "aabb", VoIPToken: "ccdd", CallMode: "time_sensitive", NotificationPrefs: domain.PushPreferences{Enabled: true, Zone: "UTC", MutedTargets: []string{mute}}}
+					if phase == "before_queue" {
+						if _, err := r.s.Register(r.ctx, "owner", "phone", muted); err != nil {
+							t.Fatal(err)
+						}
+					}
+					r.s.Deliver(r.ctx, n)
+					before := 0
+					if phase == "before_retry" {
+						r.sender.result = domain.PushResult{Status: 503, Reason: "ServiceUnavailable"}
+						if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 1 {
+							t.Fatal("initial attempt did not reach provider")
+						}
+						before = 1
+						r.clock.now = r.clock.now.Add(6 * time.Second)
+					}
+					if phase != "before_queue" {
+						if _, err := r.s.Register(r.ctx, "owner", "phone", muted); err != nil {
+							t.Fatal(err)
+						}
+					}
+					consumed := r.s.DeliverOne(r.ctx)
+					if phase == "before_queue" && consumed {
+						t.Fatal("muted project notice entered delivery queue")
+					}
+					if phase != "before_queue" && !consumed {
+						t.Fatal("pending intent was not rechecked")
+					}
+					if len(r.sender.messages) != before {
+						t.Fatalf("%s mute ignored %s for %s", mute, phase, target)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestPushLegacyProjectIntentUsesQueuedActorForMute(t *testing.T) {
+	r := newPush(t)
+	devices, err := r.repo.Devices(r.ctx, "owner")
+	if err != nil || len(devices) != 1 {
+		t.Fatal("device fixture", err)
+	}
+	d := devices[0]
+	now := r.clock.Now()
+	// The previous producer rewrote project targets and omitted actor/project
+	// metadata. Its durable queue record still preserves the actual actor.
+	if err = r.repo.Enqueue(r.ctx, domain.PushJob{ID: "legacy", Owner: "owner", DeviceID: d.ID, Generation: d.Generation, Kind: "alert", Agent: "worker", Payload: []byte(`{"aps":{},"kind":"notice","page":"project:team","target":"project:team"}`), CreatedAt: now, DueAt: now, ExpiresAt: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.s.Register(r.ctx, "owner", "phone", api.PushDeviceRegistration{WorkspaceID: "workspace-fixture", Environment: "sandbox", AlertToken: "aabb", VoIPToken: "ccdd", CallMode: "time_sensitive", NotificationPrefs: domain.PushPreferences{Enabled: true, Zone: "UTC", MutedTargets: []string{"agent:worker"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.s.DeliverOne(r.ctx) || len(r.sender.messages) != 0 {
+		t.Fatal("legacy project intent bypassed actor mute")
 	}
 }

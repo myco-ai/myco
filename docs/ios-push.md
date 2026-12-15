@@ -58,6 +58,12 @@ Alerts contain generic text plus `kind: "notice"`, `workspace_id`, `notice_id`,
 `message_id` and `target`. `workspace` and `page` alias the local workspace ID and
 target for existing tap routing. `message_id` matches local notifications for
 deduplication; when absent use `notice_id`. Authenticated APIs fetch current details.
+The canonical target is preserved even when a message belongs to a project:
+a regular member's direct conversation stays `agent:<name>`. Optional `actor`
+and `project` metadata add mute scopes without changing navigation. Muting the
+canonical target, the actor's agent, or the project suppresses delivery, including
+when the mute is added after enqueueing or before a retry. No message content is
+included in these fields.
 Alert intents survive restarts, expire after five minutes and retry up to three
 attempts with bounded backoff. APNs acceptance does not prove a person saw it.
 
