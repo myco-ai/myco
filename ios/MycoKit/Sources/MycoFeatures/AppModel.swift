@@ -137,7 +137,7 @@ public final class AppModel {
         self.session = session
         self.doors = doors
         started = session != nil
-        workspacesLoaded = started
+        workspacesLoaded = session != nil
         let notifier = doors.notifier()
         self.notifier = notifier
         let settings = Self.savedNotifications()
