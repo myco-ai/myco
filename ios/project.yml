@@ -19,6 +19,7 @@ targets:
       path: Myco/Info.plist
       properties:
         CFBundleDisplayName: myco
+        MycoAPNSEnvironment: $(MYCO_APNS_ENVIRONMENT)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -48,6 +49,11 @@ targets:
         # the keychain, both the system's, which is exempt. Change this the
         # day the app does its own encryption (end-to-end messages).
         ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: Myco/Myco.entitlements
+      properties:
+        aps-environment: $(APS_ENVIRONMENT)
+        com.apple.developer.usernotifications.time-sensitive: true
     dependencies:
       - package: MycoKit
         product: MycoFeatures
@@ -70,6 +76,13 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
+      configs:
+        Debug:
+          APS_ENVIRONMENT: development
+          MYCO_APNS_ENVIRONMENT: sandbox
+        Release:
+          APS_ENVIRONMENT: production
+          MYCO_APNS_ENVIRONMENT: production
   # Walks the app in a simulator, on the demo workspace.
   MycoAppUITests:
     type: bundle.ui-testing

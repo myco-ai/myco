@@ -164,6 +164,27 @@ public final class NotificationDesk {
         return !settings.isQuiet(at: now())
     }
 
+    /// Shares message deduplication with APNs, including a launch from an alert.
+    public func receiveRemote(_ route: RemoteNoticeRoute, session: WorkspaceSession, active: Bool) async -> Bool {
+        let loaded = told[session.id] == nil ? await load(session) : nil
+        var seen = told[session.id] ?? loaded ?? []
+        let key = route.messageId ?? route.noticeId
+        guard !seen.contains(key) else { return false }
+        seen.insert(key)
+        if seen.count > Self.remembered { seen = Set(seen.sorted().suffix(Self.remembered)); seen.insert(key) }
+        told[session.id] = seen
+        await save(session)
+        guard settings.enabled, !settings.isQuiet(at: now()) else { return false }
+        if route.kind == "progress", !settings.progressToo { return false }
+        let projectParty = route.page.hasPrefix("project:")
+            ? session.project(String(route.page.dropFirst(8))).flatMap { session.coordinator(of: $0) } : nil
+        if let party = route.party ?? projectParty {
+            if settings.muted.contains(NotificationSettings.muteKey(workspace: route.workspace, party: party)) { return false }
+            if active, let onScreen, onScreen.workspace == route.workspace, onScreen.party == party { return false }
+        }
+        return true
+    }
+
     /// Forgets a workspace that was left.
     public func forget(_ workspace: String) {
         told[workspace] = nil

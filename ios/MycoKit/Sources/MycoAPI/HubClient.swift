@@ -38,6 +38,46 @@ public struct HubClient: HubAPI {
         _ = try await call("DELETE", "/v1/remote/sessions/\(Self.segment(id))")
     }
 
+    public func registerPushDevice(_ request: PushDeviceRequest) async throws -> PushDeviceResult {
+        try Self.decode(PushDeviceResult.self, from: try await call("PUT", "/v1/console/push-device", body: HubJSON.encoder().encode(request)))
+    }
+
+    public func pushDeviceStatus() async throws -> PushDeviceResult {
+        try await get("/v1/console/push-device")
+    }
+
+    public func revokePushDevice() async throws {
+        _ = try await call("DELETE", "/v1/console/push-device")
+    }
+
+    public func incomingCalls() async throws -> [IncomingCall] {
+        struct Envelope: Decodable { var calls: [IncomingCall] }
+        let envelope: Envelope = try await get("/v1/console/calls")
+        return envelope.calls
+    }
+
+    public func incomingCallPolicy() async throws -> IncomingCallPolicy {
+        try await get("/v1/console/call-policy")
+    }
+
+    public func saveIncomingCallPolicy(_ policy: IncomingCallPolicy) async throws -> IncomingCallPolicy {
+        try Self.decode(IncomingCallPolicy.self, from: try await call("PUT", "/v1/console/call-policy", body: HubJSON.encoder().encode(policy)))
+    }
+
+    public func incomingCallPresence(_ available: Bool) async throws {
+        struct Body: Encodable { var available: Bool }
+        _ = try await call("PUT", "/v1/console/calls/presence", body: HubJSON.encoder().encode(Body(available: available)))
+    }
+
+    public func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall {
+        struct Body: Encodable { var action: String }
+        return try Self.decode(IncomingCall.self, from: try await call("POST", "/v1/console/calls/\(Self.segment(id))/action", body: HubJSON.encoder().encode(Body(action: action))))
+    }
+
+    public func connectedIncomingCall(_ id: String) async throws -> IncomingCall {
+        try await get("/v1/console/calls/\(Self.segment(id))/connected")
+    }
+
     public func whoami() async throws -> Whoami {
         try await get("/v1/console/me")
     }

@@ -507,9 +507,28 @@ struct SettingsScreen: View {
             } header: {
                 Text(L("通知", "Notifications"))
             } footer: {
-                Text(L("回复、没做成、agent 问你问题时通知；正在看的那个对话不通知。App 开着时马上通知；不在前台时由系统不定时唤醒它检查，可能迟到。单个对话可以在聊天列表里长按设为免打扰。",
-                       "For answers, failures and questions from an agent; never for the conversation on screen. At once while the app is open; when it is not in front the system wakes it now and then to check, so it can be late. A long press on a chat mutes that one."))
+                Text(L("回复、失败和提问会通知；正在看的对话和已静音的对话不通知。工作区配置远程通知后，App 不在前台也能收到；未配置时本地检查可能迟到。设置需同步到工作区才对远程通知生效。",
+                       "For answers, failures and questions; never for the visible or muted chat. With remote notifications configured on the workspace, alerts can arrive while the App is closed. Otherwise local checks may be late. Changes must sync to the workspace to affect remote alerts."))
+                if let id = app.session?.id, let status = app.pushStatus[id] {
+                    Text(status).font(.footnote)
+                }
             }
+            Section {
+                Toggle(L("允许 agent 来电", "Allow incoming agent calls"), isOn: Binding(
+                    get: { app.incomingEnabled },
+                    set: { on in Task { await app.setIncomingEnabled(on) } }))
+                    .tint(MycoColor.green)
+                    .accessibilityIdentifier("settings.incomingCalls")
+                if let problem = app.incomingProblem {
+                    Text(problem).font(.footnote).foregroundStyle(MycoColor.amber)
+                }
+            } header: {
+                Text(L("来电", "Incoming calls"))
+            } footer: {
+                Text(L("仅允许自己的 agent 在这台手机来电，默认关闭。开启也会启用工作区已有的来电规则；关闭仅停止这台手机。未预授权的来电由你逐次接听。每天最多 3 次，同一事项 30 分钟内一次。免打扰默认 22:00–08:00，可在桌面 App 设置事件预授权。暂用普通来电提醒，需打开 App 接听；没有系统电话界面，不能保证绕过静音或专注。语音仅供咨询，审批回到原任务确认。",
+                       "Only your own agents, on this phone. Off by default. Turning on also enables the workspace's existing call rules; turning off stops this phone only. Answer each call without a preauthorization. At most 3 calls daily, once per event in 30 minutes. Quiet hours default to 22:00–08:00; configure event grants in the desktop App. This version uses an alert: open the App to answer. There is no system phone screen or guaranteed bypass of Silent/Focus. Calls are consultation only; confirm approvals in the original task."))
+            }
+            .task(id: app.session?.id) { await app.loadIncomingPolicy() }
             Section(L("外观", "Appearance")) {
                 Picker(L("主题", "Theme"), selection: $appearance) {
                     Text(L("跟随系统", "System")).tag("system")

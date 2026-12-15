@@ -151,6 +151,40 @@ struct HubClientTests {
         await #expect(throws: HubError.self) { _ = try await hub.remoteComputers() }
     }
 
+    @Test func pushRegistrationRevocationAndCallsUseOnlyThePersonalHeader() async throws {
+        let hub = client()
+        Stub.handler = { request in
+            let path = request.url!.path
+            if path.contains("push-device") { return (200, Data(#"{"supported":true,"configured":true}"#.utf8)) }
+            if path.hasSuffix("/presence") { return (200, Data("{}".utf8)) }
+            let call = #"{"id":"call_one","agent":"helper","task_id":"task_original","event":"question","reason":"Decision needed","channel":"app_call","urgency":"normal","state":"connected","needs_approval":false,"expires_at":"2099-01-01T00:00:00Z"}"#
+            return (200, Data((path.hasSuffix("/calls") ? "{\"calls\":[" + call + "]}" : call).utf8))
+        }
+        let request = PushDeviceRequest(workspaceId: "workspace-local", environment: "sandbox", alertToken: "aabbccdd", callMode: "time_sensitive",
+                                        notificationPrefs: PushNotificationPreferences(enabled: true, progressToo: false, quietHours: true, quietFrom: 1320, quietTo: 480, zone: "UTC", mutedTargets: ["agent:muted-agent"]))
+        #expect(try await hub.registerPushDevice(request).configured)
+        #expect(try await hub.pushDeviceStatus().supported)
+        try await hub.revokePushDevice()
+        #expect(try await hub.incomingCalls().first?.taskId == "task_original")
+        try await hub.incomingCallPresence(true)
+        #expect(try await hub.incomingCallAction("call_one", action: "accept").state == "connected")
+        #expect(try await hub.connectedIncomingCall("call_one").taskId == "task_original")
+        #expect(Stub.seen.map { $0.httpMethod } == ["PUT", "GET", "DELETE", "GET", "PUT", "POST", "GET"])
+        #expect(Stub.seen.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer tok" })
+        #expect(Stub.seen.allSatisfy { !($0.url?.absoluteString.contains("aabbccdd") ?? true) })
+        #expect(Stub.seen[0].url?.path == "/base/v1/console/push-device")
+        let encoded = try #require(JSONSerialization.jsonObject(with: HubJSON.encoder().encode(request)) as? [String: Any])
+        #expect(encoded["alert_token"] as? String == "aabbccdd")
+        #expect(encoded["voip_token"] as? String == "")
+        #expect(encoded["workspace_id"] as? String == "workspace-local")
+        #expect(encoded["call_mode"] as? String == "time_sensitive")
+        let prefs = try #require(encoded["notification_prefs"] as? [String: Any])
+        #expect(prefs["progress_too"] as? Bool == false)
+        #expect(prefs["quiet_from"] as? Int == 1320)
+        #expect(prefs["muted_targets"] as? [String] == ["agent:muted-agent"])
+        #expect(encoded["owner"] == nil && encoded["recipient"] == nil)
+    }
+
     @Test func asksForMyPairsWithTheToken() async throws {
         let hub = client()
         Stub.handler = { _ in (200, try! RealAnswersTests.fixture("recent-pairs")) }

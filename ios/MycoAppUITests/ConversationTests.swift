@@ -137,6 +137,36 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testIncomingCallWaitsForAnswerAndStopsInBackground() {
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
+        let offer = app.alerts["Agent calling"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.descendants(matching: .any)["voice.full"].exists, "an alert never opens the microphone")
+        XCTAssertTrue(offer.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "consultation only")).firstMatch.exists)
+        snap("incoming-call-consent")
+        offer.buttons["Answer"].tap()
+        let full = app.descendants(matching: .any)["voice.full"]
+        XCTAssertTrue(full.waitForExistence(timeout: 15), "explicit Answer starts voice in the original chat")
+        snap("incoming-call-answered")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.descendants(matching: .any)["composer.submit"].waitForExistence(timeout: 10))
+        XCTAssertFalse(full.exists, "backgrounding ends this foreground-only call")
+        XCTAssertFalse(offer.waitForExistence(timeout: 6), "the ended call cannot ring again")
+    }
+
+    @MainActor
+    func testDecliningIncomingCallDoesNotStartVoiceOrRedial() {
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
+        let offer = app.alerts["Agent calling"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 20))
+        offer.buttons["Decline"].tap()
+        XCTAssertFalse(offer.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.descendants(matching: .any)["voice.full"].exists)
+        XCTAssertFalse(app.buttons["voice.hangup"].exists)
+    }
+
+    @MainActor
     func testAVoiceChatHearsAnswersAndPassesOn() {
         // Nobody speaks to a simulator and there is no key: the microphone
         // hears a script, a scripted model answers, the voice is silent.

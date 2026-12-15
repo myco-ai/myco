@@ -2,7 +2,7 @@
 
 The phone app: follow and direct your agents. Native SwiftUI, iOS 17 and later, iPhone in portrait. No third-party dependencies.
 
-Status: the pages and the conversation, and joining a real workspace with a link (read and send). Checked in a simulator only, against a demo workspace and a throwaway local hub. Pictures and files go with a message and show in the ones that carry them; the microphone turns speech into text. Several workspaces can be joined at once. New messages are announced by local notifications (late while the app is not open). Not built yet: scanning a code, end-to-end encryption (sealed messages and their files show as encrypted), push through Apple's service.
+Status: the pages and the conversation, and joining a real workspace with a link (read and send). Checked in a simulator only, against a demo workspace and a throwaway local hub. Pictures and files go with a message and show in the ones that carry them; the microphone turns speech into text. Several workspaces can be joined at once. New messages can arrive through APNs when the workspace has configured it and the person enables notifications; older or unconfigured workspaces keep local checks (late while the app is not open). Incoming agent calls use a notification and an in-App Answer action, not a system phone screen. Not built yet: scanning a code, end-to-end encryption (sealed messages and their files show as encrypted), PushKit/CallKit background calling.
 
 ## Embedded app networking
 
@@ -102,7 +102,27 @@ What is installed from Xcode is a development build: it runs only on devices reg
 
 Once, in the developer account: register the bundle id (`PRODUCT_BUNDLE_IDENTIFIER` in `project.yml`) as an explicit App ID, and create the app in App Store Connect with it. The name there must be one no other app has; the name under the icon is `CFBundleDisplayName` and stays "myco".
 
-Then, for every build:
+For an existing signed-in Xcode account, the preparation helper selects the unique
+local iOS signing team without printing its identity and uses automatic provisioning
+to refresh App capabilities and profiles. It keeps Xcode output and export metadata
+in a private temporary build folder, outside the checkout:
+
+```bash
+python3 ios/scripts/prepare-push.py --check  # local readiness only; no Apple writes
+python3 ios/scripts/prepare-push.py          # signed archive only
+python3 ios/scripts/prepare-push.py --upload # archive and submit to TestFlight
+```
+
+An existing App Store Connect key can come from the existing `ASC_KEY_PATH`,
+`ASC_KEY_ID` and `ASC_ISSUER_ID` environment, or a mode-600 private
+`~/.myco/ios-signing.json` with those keys and optional `TEAM`. The helper enables
+Push through the public Apple API when such a key is available; otherwise it
+uses Xcode's signed-in account. Time Sensitive follows the target entitlement
+and Xcode automatic provisioning. It never creates or revokes an Apple account
+or private key, and never chooses arbitrarily between multiple matching teams.
+The usual developer-account permissions and Apple processing/review still apply.
+
+The lower-level flow remains available for an explicit private environment:
 
 ```bash
 TEAM=<Apple team id> ios/scripts/testflight.sh            # archive (Release), export, upload
@@ -124,6 +144,7 @@ The app opens the workspace joined earlier, or the welcome page: join with a lin
 | `-myco-route` | `tab:<chats\|projects\|members>`, `project:<name>`, `info:<project>`, `agent:<name>`, `member:<name>`, `sheet:<workspace\|add\|computer\|newProject\|import>`, `draft:` (a new conversation; `draft:<project>` in a project), `addTo:<project>`, `page:automations` |
 | `-myco-attach` | an agent's name: the demo starts with a picture and a file picked for that agent, to see the input with files without the system's pickers |
 | `-myco-dictation` | `scripted`: the microphone hears a script (nobody speaks to a simulator); `denied`: it is not allowed to listen |
+| `-myco-incoming` | `pending`: an incoming call in the demo workspace; pair with `-myco-voice scripted` to test Answer/Decline without audio or keys |
 | `-myco-proxy-target` | where Settings › Proxy's "Try it" sends its request (default: a workspace that is not on the local network, else GitHub); the proxy UI test sets it. That test needs `ios/scripts/test-proxies.py` running and is skipped without (see the script) |
 | `-myco-voice` | `scripted`: a voice chat is a script (the microphone hears a question and a request, a scripted model answers, the voice is silent), with no key and nobody speaking; `denied`: the microphone may not open; `probe`: opens a call's real microphone and speaker alone for a few seconds, plays a short tone, and writes what happened to the system's log (subsystem `dev.myco.ios`, category `voice`; never what was said), to see on a phone why a call would not start |
 | `-myco-trouble` | `links`: the demo's first join link fails as a gateway in front of the workspace would (502), to see what a failed request says |
@@ -216,9 +237,25 @@ A link adds a workspace; the ones joined before stay (`Workspaces`, behind `Work
 
 ## Notifications
 
-Local ones, for now: the phone has to learn of a message itself, so they are prompt while the app is open and late while it is not. A message from the other side of a conversation is announced once (`NotificationDesk`): an answer, a failure, a question from an agent, something it says on its own; interim updates only on request; never the conversation on screen while the app is in front, never a chat the person muted (a long press on it), never during quiet hours. A tap leads to the conversation, switching workspace if it must. The icon's number is the count of conversations with something unread. While the app is not in front, the system gives it a moment now and then (`BGAppRefreshTask`, `MycoApp.refreshTask`) to look at every workspace; when is the system's choice, minutes to hours.
+Remote notifications are optional and off until the person enables **Settings → Notifications**. The App asks Apple's permission, registers its APNs token with each joined workspace using that workspace's personal device credential, and syncs muted chats, interim-update preferences, quiet hours and the local time zone. Settings show whether remote delivery is ready, unconfigured or waiting to sync. A failed settings write is retried while the App is in front; it does not count as a successful revocation. Leaving a workspace also requests removal before signing that device out.
 
-Push that arrives the moment a task is done needs Apple's push service: the hub has to know the phone's push token and send through APNs. That is not built.
+With APNs configured, the workspace owns notification delivery for that device; local polling does not add a second banner. Foreground alerts share message deduplication with `NotificationDesk` and suppress the visible or muted conversation and quiet hours. A tap can open only an already-joined workspace and an agent/project conversation; a push cannot join a workspace, supply credentials or authorize an action. Unconfigured and older workspaces retain local notifications and `BGAppRefreshTask`; background checks remain opportunistic, minutes to hours. APNs also does not guarantee delivery or bypass the person's system notification preferences.
+
+### Incoming agent calls: first version
+
+Enable **Settings → Incoming calls** for this phone in the current workspace, and enable notifications for background alerts. Turning this phone off does not revoke other devices' call permissions. Existing desktop controls manage per-agent/event preauthorizations. The Hub enforces owner-only routing, daily limits, event deduplication, quiet hours and any separately granted urgency. Without a preauthorization, the person approves each call by choosing Answer. The App re-reads the queue, validates expiry, claims and accepts that original call through the Hub; a notification never opens the microphone itself. Decline is terminal and never auto-redials. A cancelled, answered-elsewhere or expired call cannot start voice.
+
+The alert can use the Time Sensitive interruption level when authorized by the Hub and permitted by iOS. It is **an ordinary notification with a sound, not PushKit/CallKit or a telephone call**: open the App to answer. Silent mode, Focus settings and notification permissions can still suppress it; no Critical Alerts entitlement is requested. Calls end when the App backgrounds. While connected, the App renews the device lease and verifies that the original call is still valid. Existing voice settings supply ASR/TTS and the model; no provider key goes in a notification.
+
+Incoming voice is consultation only, pinned to the task referenced by the call. It exposes only the read-chat tool, and cannot send, stop or approve work. Answer questions and approve operations explicitly in the original App task. Existing user-initiated voice chats retain their original behavior.
+
+### Apple configuration and acceptance
+
+Run the preparation helper to enable **Push Notifications** (through an existing App Store Connect API key when available) and let Xcode automatic provisioning reconcile **Time Sensitive Notifications** and refresh profiles. If no APNs key exists, the one manual browser flow is Apple Developer → Certificates, Identifiers & Profiles → Keys → + → Apple Push Notification service → Configure → choose the intended environment/topic → Confirm → Download. Keep its original `AuthKey_*.p8` filename and place it in the private `~/.myco/apple-push/` directory; do not paste any value into a message. The private deployment helper can read the key identifier from that filename and the team from existing signing metadata. Use a key authorized for production and this App's topic for TestFlight; sandbox builds require an appropriately authorized key. Give the Hub the file and identifiers through protected deployment configuration; never put the actual key, team identifier or signing identity in source, documentation, issue comments or message bodies. The App contains no APNs signing key. Debug builds register in the sandbox environment; Release/TestFlight builds use production. The entitlement and `MycoAPNSEnvironment` build setting must agree with the provisioning profile.
+
+Before inviting testers, check on a real phone: registration after enabling notifications; one alert for an answer, failure and question with the App closed/phone locked; tap routing after a cold launch and across workspaces; muted/quiet-hour suppression; pending settings writes and token rotation; revoke/leave; owner-only calls; decline, expiry/cancel and another-device accept; microphone denial; and hangup/background stopping audio. Simulator fixtures and unsigned package builds cannot establish APNs delivery, signing, audible ringing or TestFlight availability. Internal TestFlight needs the normal signing/upload permission; outside testers may need Apple beta review.
+
+Apple references: [APNs registration](https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns), [notification interruption levels](https://developer.apple.com/documentation/usernotifications/unnotificationinterruptionlevel), and [PushKit call handling requirements](https://developer.apple.com/documentation/pushkit/responding-to-voip-notifications-from-pushkit).
 
 ## Loading
 

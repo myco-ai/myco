@@ -140,6 +140,9 @@ struct MycoApp: App {
                             url: FakeHub.demoAddress.absoluteString + "/pages/pg_dir", createdAt: Date(), updatedAt: Date())
             Task { await hub.addPage(page, files: files) }
         }
+        if UserDefaults.standard.string(forKey: "myco-incoming") == "pending" {
+            Task { await hub.seedDemoIncomingCall() }
+        }
         let session = WorkspaceSession(id: AppModel.demoID, name: "演示工作区", hub: hub)
         // `-myco-attach <agent>`: the demo starts with a picture and a
         // file picked for that agent, to see and test the input with files
@@ -248,6 +251,15 @@ actor DemoWorkspaces: WorkspaceBook {
 
 @MainActor
 final class MycoOrientationDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        PushRegistration.shared.received(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        // No token, identity, network URL or underlying credential is logged.
+        PushRegistration.shared.registrationFailed()
+    }
+
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         RemotePresentation.orientations
     }

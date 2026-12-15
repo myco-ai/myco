@@ -37,6 +37,7 @@
 		24A5FD33A357ADE84D32FFC7 /* WalkthroughTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughTests.swift; sourceTree = "<group>"; };
 		49AA4339FCD427180BB2B4E3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4D0FBB181679672E5351419A /* MycoAppUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MycoAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		65571760B7CCB34D232D0809 /* Myco.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Myco.entitlements; sourceTree = "<group>"; };
 		886FD6187A4B3C8B0BD050C3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CB46834E6F9C7052F7503569 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -89,6 +90,7 @@
 			children = (
 				886FD6187A4B3C8B0BD050C3 /* Assets.xcassets */,
 				CB46834E6F9C7052F7503569 /* Info.plist */,
+				65571760B7CCB34D232D0809 /* Myco.entitlements */,
 				18020A27DDD396B1B7EE0BDB /* MycoApp.swift */,
 				49AA4339FCD427180BB2B4E3 /* PrivacyInfo.xcprivacy */,
 			);
@@ -314,7 +316,9 @@
 		54B3A4CDDF7FA6DAF9C5FC2B /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Myco/Myco.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -324,6 +328,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				MYCO_APNS_ENVIRONMENT = production;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.myco.ios;
 				PRODUCT_NAME = Myco;
 				SDKROOT = iphoneos;
@@ -391,7 +396,9 @@
 		C1D3F4DD22C69809DCD46A7E /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Myco/Myco.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -401,6 +408,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				MYCO_APNS_ENVIRONMENT = sandbox;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.myco.ios;
 				PRODUCT_NAME = Myco;
 				SDKROOT = iphoneos;

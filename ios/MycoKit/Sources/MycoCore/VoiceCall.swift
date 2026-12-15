@@ -605,7 +605,7 @@ public final class VoiceCall {
         guard self.turn === turn else { return }
         var messages = [ChatMessage(
             role: "system",
-            content: VoicePrompt.system(language: parts.language, agent: parts.hub.name, conversation: conversation) + parts.memo)]
+            content: parts.hub.prompt(conversation: conversation, language: parts.language) + parts.memo)]
         messages += history
         let (sentences, feed) = AsyncStream<String>.makeStream()
         let speech = parts.speech
@@ -636,7 +636,7 @@ public final class VoiceCall {
             let reply: ChatMessage
             do {
                 let language = parts.language
-                reply = try await parts.model.stream(messages, tools: VoiceTools.all, onText: { [weak self] delta in
+                reply = try await parts.model.stream(messages, tools: parts.hub.tools, onText: { [weak self] delta in
                     guard let self, self.turn === turn else { return }
                     for sentence in turn.splitter.add(delta) { self.say(sentence, in: turn, to: feed) }
                 }, onTool: { [weak self] name in

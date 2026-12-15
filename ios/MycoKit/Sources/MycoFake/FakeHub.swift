@@ -8,6 +8,37 @@ import MycoAPI
 /// few seconds later, so adding to a running task and stopping it can be
 /// tried by hand.
 public actor FakeHub: HubAPI {
+    private var callFixtures: [IncomingCall] = []
+    public private(set) var callActions: [String] = []
+    public func seedIncomingCalls(_ calls: [IncomingCall]) { callFixtures = calls }
+    public func seedDemoIncomingCall() {
+        guard let task = messages.first(where: { $0.type == "task" && $0.from == Self.me && $0.to == "studio-claude-c41f" }) else { return }
+        callFixtures = [IncomingCall(id: "demo-call-" + UUID().uuidString, agent: task.to, taskId: task.id,
+                                     event: "question", reason: "A decision about this task", expiresAt: Date().addingTimeInterval(120))]
+    }
+    public func incomingCalls() async throws -> [IncomingCall] { callFixtures }
+    public func incomingCallAction(_ id: String, action: String) async throws -> IncomingCall {
+        guard let at = callFixtures.firstIndex(where: { $0.id == id }), callFixtures[at].active else {
+            throw HubError(error: "invalid_state", message: "Call is no longer active")
+        }
+        callActions.append(action)
+        switch action {
+        case "approve": callFixtures[at].needsApproval = false
+        case "ring": callFixtures[at].state = "ringing"
+        case "accept": callFixtures[at].state = "connected"
+        case "reject": callFixtures[at].state = "rejected"
+        case "fail": callFixtures[at].state = "failed"
+        case "end": callFixtures[at].state = "ended"
+        default: break
+        }
+        return callFixtures[at]
+    }
+    public func connectedIncomingCall(_ id: String) async throws -> IncomingCall {
+        guard let call = callFixtures.first(where: { $0.id == id && $0.state == "connected" }) else {
+            throw HubError(error: "invalid_state", message: "Call is no longer connected")
+        }
+        return call
+    }
     private var remoteHosts: [RemoteComputer] = []
     private var remoteCalls: [String: RemoteConnection] = [:]
     public private(set) var remoteOffers: [RemoteOffer] = []
