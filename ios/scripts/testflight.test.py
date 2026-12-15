@@ -28,6 +28,8 @@ print("DEVELOPMENT_TEAM = AAAAAAAAAA", flush=True)
 print("Signing Identity: Apple Distribution: Private Fixture", flush=True)
 print("    private fixture continuation", flush=True)
 print("Build step", flush=True)
+print("DVTDeveloperAccountManager: Failed to load credentials for 12345678-abcd-1234-abcd-123456789012", flush=True)
+print("diagnostic reference 12345678-abcd-1234-abcd-123456789012", flush=True)
 sys.stdout.write("issue for AAA"); sys.stdout.flush()
 sys.stdout.write("AAAAAAA and owner@example.invalid\\n"); sys.stdout.flush()
 print("-----BEGIN PRIVATE KEY-----\\nfixture-private-bytes\\n-----END PRIVATE KEY-----", flush=True)
@@ -62,13 +64,16 @@ sys.exit(int(os.environ.get("TEST_FAIL") or "0"))
                 self.assertIn("DEVELOPMENT_TEAM = AAAAAAAAAA", captures[0]["config"])
                 self.assertEqual(captures[1]["options"]["teamID"], "AAAAAAAAAA")
                 self.assertEqual(captures[0]["private_dir"], 0o700)
+                for flag in ("-derivedDataPath", "-clonedSourcePackagesDirPath", "-packageCachePath"):
+                    cache_path = Path(captures[0]["args"][captures[0]["args"].index(flag) + 1])
+                    self.assertTrue(cache_path.is_relative_to((Path(folder) / "output").resolve()))
                 for call in captures:
                     self.assertEqual(call["mode"], 0o600)
                     self.assertEqual(call["leaked_environment"], [])
                     self.assertNotIn("AAAAAAAAAA", " ".join(call["args"]))
                     self.assertFalse(any(value.startswith("DEVELOPMENT_TEAM=") for value in call["args"]))
                 logs = result.stdout + result.stderr
-                for private in ("AAAAAAAAAA", "Private Fixture", "private fixture continuation", "owner@example.invalid", "fixture-private-bytes", "fixture-task-secret", "fixture-provider-secret"):
+                for private in ("AAAAAAAAAA", "Private Fixture", "private fixture continuation", "owner@example.invalid", "fixture-private-bytes", "fixture-task-secret", "fixture-provider-secret", "12345678-abcd-1234-abcd-123456789012"):
                     self.assertNotIn(private, logs)
                 config = Path(captures[0]["args"][captures[0]["args"].index("-xcconfig") + 1])
                 self.assertFalse(config.exists())

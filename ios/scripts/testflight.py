@@ -20,7 +20,8 @@ class XcodeOutput:
     metadata = re.compile(
         r"signing identity|signing certificate|provisioning profile|team ?identifier|"
         r"development.?team|codesign|Apple (?:Development|Distribution):|"
-        r"iPhone (?:Developer|Distribution):|Developer ID (?:Application|Installer):",
+        r"iPhone (?:Developer|Distribution):|Developer ID (?:Application|Installer):|"
+        r"developer.?account|credentials|username|keychain|issuer",
         re.IGNORECASE,
     )
 
@@ -46,6 +47,7 @@ class XcodeOutput:
         self.metadata_continuation = False
         for private in self.private_values:
             value = value.replace(private, "[private Apple identifier]")
+        value = re.sub(r"\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b", "[private Apple reference]", value)
         value = re.sub(r"\b[A-Z0-9]{10}\b|\b[0-9A-Fa-f]{40,64}\b", "[private Apple identifier]", value)
         value = re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[private account]", value)
         return value
@@ -103,9 +105,13 @@ def main():
             settings.append("MARKETING_VERSION = " + version)
         config.write_text("\n".join(settings) + "\n")
         config.chmod(0o600)
+        # Keep build products and Swift package caches with this private output,
+        # so a read-only developer cache never blocks the archive before signing.
         result = run_xcode(["archive", "-project", "Myco.xcodeproj", "-scheme", "Myco",
                             "-configuration", "Release", "-destination", "generic/platform=iOS",
-                            "-archivePath", str(archive), "-allowProvisioningUpdates", *auth,
+                            "-archivePath", str(archive), "-derivedDataPath", str(destination / "DerivedData"),
+                            "-clonedSourcePackagesDirPath", str(destination / "SourcePackages"),
+                            "-packageCachePath", str(destination / "PackageCache"), "-allowProvisioningUpdates", *auth,
                             "-xcconfig", str(config)], env, output)
         if result:
             return result

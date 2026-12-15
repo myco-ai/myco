@@ -106,6 +106,9 @@ For an existing signed-in Xcode account, the preparation helper selects the uniq
 local iOS signing team without printing its identity and uses automatic provisioning
 to refresh App capabilities and profiles. It filters Apple signing details before
 saving Xcode output in a private temporary build folder, outside the checkout.
+Build products and package caches also use that private folder. Xcode still needs
+normal access to its user manifest cache and signed-in account; a restricted
+automation session must report that limitation instead of claiming an upload.
 The signing team is passed through a mode-600 temporary xcconfig and export plist,
 never a command-line build setting. Those configuration files are removed on exit:
 
