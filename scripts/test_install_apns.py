@@ -63,6 +63,14 @@ class InstallAPNsTest(unittest.TestCase):
     def test_remote_script_compiles(self):
         compile(installer.REMOTE, "remote-apns-installer", "exec")
 
+    def test_permission_error_does_not_print_private_filename(self):
+        with tempfile.TemporaryDirectory() as d:
+            config, _ = self.fixture(Path(d))
+            output = io.StringIO()
+            with patch.dict(os.environ, {"MYCO_APNS_INSTALL_CONFIG_FILE": str(config)}), patch("sys.argv", ["installer"]), patch.object(os, "chmod", side_effect=PermissionError("private-key-identity")), contextlib.redirect_stderr(output):
+                self.assertEqual(installer.main(), 2)
+            self.assertNotIn("private-key-identity", output.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

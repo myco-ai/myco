@@ -134,8 +134,14 @@ def main():
         print("Private inputs validated. No connection, installation, or restart performed.")
         return 0
     # Tighten the downloaded files automatically, without an extra manual step.
-    os.chmod(path, 0o600)
-    os.chmod(key_path, 0o600)
+    try:
+        os.chmod(path, 0o600)
+        os.chmod(key_path, 0o600)
+    except Exception:
+        # Downloaded key filenames may themselves contain an account key ID.
+        # Do not allow a filesystem traceback to reveal that identifier.
+        print("Cannot secure private input files; nothing was installed.", file=sys.stderr)
+        return 2
     host = cfg.pop("host")
     # Remote Python code is public and static; all private data travels over
     # SSH stdin. Neither p8 bytes nor account identifiers enter process argv.
