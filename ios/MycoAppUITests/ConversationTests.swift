@@ -936,6 +936,27 @@ final class ConversationTests: XCTestCase {
         snap("project-handoffs")
     }
     @MainActor
+    func testAnOpenPlanFoldsAgainAndLeavesTheChatInSight() {
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-forget-closed-plans", "YES"])
+        let plan = app.buttons["work.plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 20))
+        let steps = app.descendants(matching: .any)["work.plan.items"]
+        XCTAssertFalse(steps.exists)
+        plan.tap()
+        XCTAssertTrue(steps.waitForExistence(timeout: 5), "a tap shows every step")
+        XCTAssertLessThanOrEqual(steps.frame.height, 221, "the open plan grew past its height")
+        XCTAssertLessThan(steps.frame.maxY, app.windows.firstMatch.frame.height / 2, "the open plan covers the chat")
+        snap("plan-open")
+        plan.tap()
+        XCTAssertTrue(steps.waitForNonExistence(timeout: 5), "a second tap on the bar folds it")
+        plan.tap()
+        XCTAssertTrue(steps.waitForExistence(timeout: 5))
+        steps.tap()
+        XCTAssertTrue(steps.waitForNonExistence(timeout: 5), "a tap on the steps folds it")
+        XCTAssertTrue(plan.exists, "folding is not hiding")
+    }
+
+    @MainActor
     func testAClosedPlanStaysClosedWhenTheChatIsOpenedAgain() {
         // The notes helper's plan is still going: pinned above the chat.
         let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-forget-closed-plans", "YES"])
