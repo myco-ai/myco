@@ -416,6 +416,7 @@ struct PlanBar: View {
                 .frame(maxHeight: Self.openHeight, alignment: .top)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: toggle)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("work.plan.items")
             }
         }
