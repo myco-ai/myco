@@ -67,3 +67,20 @@ only checks its data directory; no profile documents or credentials are read.
 Use **A session already there** for Claude Code / Codex sessions that are already
 available to your local CLI. `myco session import --from orca --list` returns a
 structured `unsupported_source` error with that guidance.
+
+## Local Codex desktop conversations
+
+**New conversation → A session already there** also lists local conversations
+created in the Codex desktop app. Discovery checks the configured `CODEX_HOME`
+and `~/.codex`. New Codex versions keep titles and activity in `state_*.sqlite`
+and may compress history as `.jsonl.zst`; myco reads a private, read-only snapshot
+of that metadata without decompressing the conversation. A user-assigned `name`
+takes precedence over the generated `title`. Older installations still use
+rollout JSONL and `session_index.jsonl`.
+
+Each opening refreshes the list. Search matches the displayed title, working
+folder and CLI name. Discovery retains its limits: the last 180 days, up to
+4,000 candidates, 200 conversations and 100 unjoined automated sessions.
+Archived entries and records whose local history is missing are not offered
+by the metadata reader. Importing a copy still uses Codex's native fork by
+session ID; myco does not rewrite or decompress the source history.

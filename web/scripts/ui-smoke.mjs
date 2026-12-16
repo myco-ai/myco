@@ -4608,6 +4608,9 @@ async function runMatrix(browser, size, scheme) {
       const line = run.locator(".trace-group.is-live > button.trace-head");
       const order = await line.evaluate((b) => { const l = b.parentElement.querySelector("[data-testid=trace-live-steps]"); return !!l && l.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1; });
       if (!order) throw new Error("正在做的那一步应在已做的步骤下面");
+      // The loading line stands apart: the mushroom clear of the last step.
+      const gap = await line.evaluate((b) => { const l = b.parentElement.querySelector("[data-testid=trace-live-steps]"); const m = b.querySelector("svg.work-sprite") || b; return m.getBoundingClientRect().top - l.getBoundingClientRect().bottom; });
+      if (gap < 4) throw new Error(`加载行应和上面的步骤分开，蘑菇不能挨着最后一步：间距 ${gap}px`);
       await settle(page, 200);
       await shot(page, size, scheme, "chat-live-steps");
       // More than five done: the earlier ones behind one line, which opens them.

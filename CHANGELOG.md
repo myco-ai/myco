@@ -4,21 +4,46 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.7
+## v0.25.10
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, Hub: ` Register calls at launch, connect answered calls at once, and show today's calls ` (88e63471)
-- App, Hub: ` Let owners configure their daily call limit ` (5bfd6a74)
-- App, Hub: ` Ring the VoIP phone first and keep calls ringing when its token is refused ` (1a7cbb62)
+- App: ` App: keep the loading line apart from the steps listed above it ` (e023e817)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、Hub：` Register calls at launch, connect answered calls at once, and show today's calls ` (88e63471)
-- 桌面应用、Hub：` Let owners configure their daily call limit ` (5bfd6a74)
-- 桌面应用、Hub：` Ring the VoIP phone first and keep calls ringing when its token is refused ` (1a7cbb62)
+- 桌面应用：` App: keep the loading line apart from the steps listed above it ` (e023e817)
 
-https://github.com/myco-ai/myco/compare/f84fc779a040ec8993147b3af2fcb57eb037538f...88e634712d64d6f9ce419662aa8e95e591cdb4cf
+https://github.com/myco-ai/myco/compare/7b2e29d840528f6123dbb49a0acbcf2c4fe79a95...e023e81732fb842019034eec3506d619414a5471
+
+## v0.25.9
+
+
+- App: the local session picker can now find recent, unarchived Codex sessions through Codex’s native index and show their saved titles and last activity. Legacy JSONL discovery remains available.
+
+**中文**
+
+- 桌面应用：本机会话选择列表现可通过 Codex 原生索引找到近期未归档的会话，并显示保存的标题和最近活动时间；旧版 JSONL 记录仍可用于发现会话。
+
+## v0.25.8
+
+
+- Hub: messages from registered exec or shell nodes to people no longer create new human notifications.
+- Hub: each delivered wakeup now asks the agent to reply with what it did and found, including when nothing needed doing.
+
+**中文**
+
+- Hub：已登记的 exec 或 shell 执行节点发给人的消息，不再产生新的人类通知。
+- Hub：每次投递唤醒时，任务都会请 Agent 回复做了什么、发现了什么；无需处理时也请说明。
+
+## v0.25.7
+
+
+- Hub: the call policy API accepts a daily ringing limit of 1–100, defaulting to 3. It reports how many calls rang today in the policy’s time zone, and prevents further calls from ringing at the limit.
+
+**中文**
+
+- Hub：来电策略接口支持将每日响铃上限设为 1–100 次，默认 3 次。接口按策略时区返回今日已响铃次数；达到上限后，后续来电不会再响铃。
 
 ## v0.25.6
 

@@ -107,7 +107,7 @@ func (l *Local) codexDirs() []string {
 }
 
 // LocalSessions lists the most recent Claude Code and Codex sessions on
-// this computer (newest first), from their transcripts:
+// this computer (newest first), from Codex metadata and legacy transcripts:
 // <claude dir>/projects/<dir>/<session>.jsonl and
 // <codex dir>/sessions/YYYY/MM/DD/rollout-*.jsonl.
 //
@@ -121,16 +121,18 @@ func (l *Local) LocalSessions(now time.Time) []LocalSession {
 	type file struct {
 		path, cli string
 		mod       time.Time
+		stored    *LocalSession
 	}
 	var files []file
+	storedPaths := map[string]bool{}
 	add := func(pattern, cli string, keep func(string) bool) {
 		paths, _ := filepath.Glob(pattern)
 		for _, p := range paths {
-			if !keep(filepath.Base(p)) {
+			if storedPaths[filepath.Clean(p)] || !keep(filepath.Base(p)) {
 				continue
 			}
 			if st, err := os.Stat(p); err == nil && now.Sub(st.ModTime()) < sessionsMaxAge {
-				files = append(files, file{p, cli, st.ModTime()})
+				files = append(files, file{path: p, cli: cli, mod: st.ModTime()})
 			}
 		}
 	}
@@ -138,6 +140,14 @@ func (l *Local) LocalSessions(now time.Time) []LocalSession {
 		add(filepath.Join(d, "projects", "*", "*.jsonl"), "claude", claudeSessionFile.MatchString)
 	}
 	for _, d := range codexDirs {
+		for _, stored := range codexStoredSessions(d) {
+			if now.Sub(stored.session.LastActive) >= sessionsMaxAge {
+				continue
+			}
+			session := stored.session
+			files = append(files, file{path: stored.path, cli: "codex", mod: session.LastActive, stored: &session})
+			storedPaths[filepath.Clean(stored.path)] = true
+		}
 		add(filepath.Join(d, "sessions", "*", "*", "*", "rollout-*.jsonl"), "codex", func(string) bool { return true })
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
@@ -161,7 +171,12 @@ func (l *Local) LocalSessions(now time.Time) []LocalSession {
 		var s LocalSession
 		var first string
 		var ok bool
-		if f.cli == "claude" {
+		if f.stored != nil {
+			s, ok = *f.stored, true
+			if s.Title == "" {
+				s.Title = shorten(threadNames[s.SessionID])
+			}
+		} else if f.cli == "claude" {
 			s, first, ok = readClaudeSession(f.path)
 			if t := shorten(claudeTitle(f.path)); ok && t != "" {
 				s.Title = t
