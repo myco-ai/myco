@@ -136,6 +136,38 @@ final class ConversationTests: XCTestCase {
         snap("dictation-denied")
     }
 
+    /// How long a long conversation takes to open from the chats list,
+    /// the first time and again (its model is kept). Prints the times; the
+    /// app logs each stage under dev.myco.ios / open.
+    @MainActor
+    func testALongConversationOpensQuicklyFromTheList() {
+        let app = launch(["-myco-start", "long"])
+        let row = app.buttons["chat.agent:studio-claude-c41f"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        let last = app.staticTexts["这是最后一条回复。"]
+        var times: [Double] = []
+        for _ in 0..<3 {
+            let began = Date()
+            row.tap()
+            XCTAssertTrue(last.waitForExistence(timeout: 15), "the newest message shows")
+            times.append(Date().timeIntervalSince(began))
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+        }
+        // And another conversation, opened for the first time.
+        let other = app.buttons["chat.agent:studio-codex-e07b"]
+        if other.exists {
+            let began = Date()
+            other.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["composer.input"].waitForExistence(timeout: 15))
+            times.append(Date().timeIntervalSince(began))
+        }
+        print("open-times: " + times.map { String(format: "%.2fs", $0) }.joined(separator: " "))
+        // (The test's own waiting is most of these times: the app's log
+        // has the real ones. This only catches an opening gone slow.)
+        XCTAssertLessThan(times.max() ?? 0, 4.0, "opening is quick")
+    }
+
     @MainActor
     func testIncomingCallWaitsForAnswerAndStopsInBackground() {
         let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
@@ -580,6 +612,23 @@ final class ConversationTests: XCTestCase {
         let mine = app.staticTexts["One more question"]
         XCTAssertTrue(mine.waitForExistence(timeout: 5), "what I said shows")
         XCTAssertTrue(mine.isHittable, "and the conversation is back at its end")
+    }
+
+    /// Ops took a task two hours ago and has been quiet since: the line
+    /// under it has one link and the rest behind ⋯, and the input is the
+    /// ordinary one (nothing running to stop or add to).
+    @MainActor
+    func testAQuietTaskHasOneLinkAndThePlainInput() {
+        let app = launch(["-myco-route", "agent:vps-codex-90aa"])
+        let more = app.buttons["notice.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 20), "the quiet task's line has ⋯")
+        XCTAssertTrue(app.buttons["Nudge"].exists, "and one link: nudge")
+        let submit = app.buttons["composer.submit"]
+        XCTAssertEqual(submit.label, "Send", "the input is the plain one: no stop")
+        snap("quiet-task-line")
+        more.tap()
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 3), "stop is behind ⋯")
+        snap("quiet-task-more")
     }
 
     @MainActor
@@ -1035,6 +1084,11 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "attachment.picture").count, 0)
         app.swipeUp()
         snap("rich-code")
+        // A video is a tile with its first frame, not a file row.
+        let video = app.buttons["attachment.video"]
+        for _ in 0..<4 where !video.isHittable { app.swipeUp() }
+        XCTAssertTrue(video.exists, "the video is shown in place")
+        snap("rich-video")
         // The block's button puts its words in the input.
         for _ in 0..<4 where !app.buttons.matching(identifier: "uiblock.button").firstMatch.isHittable { app.swipeDown() }
         let ship = app.buttons.matching(identifier: "uiblock.button").firstMatch

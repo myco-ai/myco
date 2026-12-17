@@ -13,6 +13,12 @@ struct FilesTests {
 
     func chat(_ agent: String = "studio-claude-c41f") async -> (ConversationModel, FakeHub, WorkspaceSession) {
         let hub = FakeHub()
+        // Ops is at its task (taken two hours ago) right now: a step a
+        // moment ago. (Quiet since, it would read as possibly stuck, and
+        // what is typed would be a new message.)
+        await hub.setTrace(of: "o1", [
+            TraceEvent(seq: 1, kind: "tool", data: TraceStep(tool: "Bash", input: "df -h"), at: Date().addingTimeInterval(-20)),
+        ])
         let session = WorkspaceSession(id: "files", name: "Demo", hub: hub, files: Self.folder())
         await session.refresh()
         let model = session.conversation(with: agent)
@@ -82,7 +88,7 @@ struct FilesTests {
     }
 
     @Test func filesAddToATaskBeingWorkedOn() async throws {
-        // Ops took a task two hours ago: what I send now adds to it.
+        // Ops took a task two hours ago and is at it: what I send now adds to it.
         let (model, hub, _) = await chat("vps-codex-90aa")
         #expect(model.openTask != nil)
         #expect(model.action == .stop)

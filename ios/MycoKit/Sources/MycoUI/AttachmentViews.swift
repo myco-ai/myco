@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import ImageIO
 import QuickLook
+import AVFoundation
 
 /// A file of a message, as a page shows it.
 public struct MessageFile: Identifiable, Hashable, Sendable {
@@ -10,12 +11,18 @@ public struct MessageFile: Identifiable, Hashable, Sendable {
     /// How large it is ("3.4 KB").
     public var detail: String
     public var isPicture: Bool
+    /// A video the phone plays: shown by its first frame, played on a tap.
+    public var isVideo: Bool
+    /// Its size in bytes (0: not known).
+    public var bytes: Int64
 
-    public init(id: String, name: String, detail: String, isPicture: Bool) {
+    public init(id: String, name: String, detail: String, isPicture: Bool, isVideo: Bool = false, bytes: Int64 = 0) {
         self.id = id
         self.name = name
         self.detail = detail
         self.isPicture = isPicture
+        self.isVideo = isVideo
+        self.bytes = bytes
     }
 }
 
@@ -54,7 +61,8 @@ public struct MessageFiles: View {
     }
 
     private var pictures: [MessageFile] { files.filter { $0.isPicture && !broken.contains($0.id) } }
-    private var others: [MessageFile] { files.filter { !$0.isPicture || broken.contains($0.id) } }
+    private var videos: [MessageFile] { files.filter { !$0.isPicture && $0.isVideo && !broken.contains($0.id) } }
+    private var others: [MessageFile] { files.filter { (!$0.isPicture && !$0.isVideo) || broken.contains($0.id) } }
 
     public var body: some View {
         VStack(alignment: trailing ? .trailing : .leading, spacing: Space.s) {
@@ -69,6 +77,13 @@ public struct MessageFiles: View {
                             }
                         }
                     }
+                }
+            }
+            // A video, as the desktop shows it: in place, a tap plays it.
+            ForEach(videos) { video in
+                VideoTile(file: video, load: load, onBroken: { broken.insert(video.id) }) { url in
+                    previewList = [url]
+                    preview = url
                 }
             }
             ForEach(others) { file in
@@ -175,6 +190,93 @@ private struct PictureTile: View {
     }
 }
 
+/// A video of a message: its first frame, with a play mark and its name
+/// and size under it. A tap opens the system's player (in the preview,
+/// which shares or saves it too). One whose frame cannot be read falls
+/// back to a file row.
+private struct VideoTile: View {
+    let file: MessageFile
+    let load: @MainActor (String) async throws -> URL
+    let onBroken: () -> Void
+    let onOpen: (URL) -> Void
+    @State private var frame: UIImage?
+    @State private var loading = false
+
+    static let width: CGFloat = 232
+    static let height: CGFloat = 132
+    static let fetchUnasked: Int64 = 24 << 20
+
+    init(file: MessageFile, load: @escaping @MainActor (String) async throws -> URL, onBroken: @escaping () -> Void, onOpen: @escaping (URL) -> Void) {
+        self.file = file
+        self.load = load
+        self.onBroken = onBroken
+        self.onOpen = onOpen
+        _frame = State(initialValue: Thumbnails.shared.cached(Self.key(file.id)))
+    }
+
+    private static func key(_ id: String) -> String { "\(id)@video" }
+
+    var body: some View {
+        Button {
+            guard !loading else { return }
+            loading = true
+            Task {
+                defer { loading = false }
+                if let url = try? await load(file.id) { onOpen(url) } else { onBroken() }
+            }
+        } label: {
+            ZStack(alignment: .bottomLeading) {
+                ZStack {
+                    Color.black.opacity(0.85)
+                    if let frame {
+                        Image(uiImage: frame).resizable().scaledToFill()
+                            .frame(width: Self.width, height: Self.height)
+                            .transition(.opacity)
+                    }
+                    if loading {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 40))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, .black.opacity(0.45))
+                    }
+                }
+                .frame(width: Self.width, height: Self.height)
+                Text(file.name + " · " + file.detail)
+                    .font(.caption2.weight(.medium)).foregroundStyle(.white)
+                    .lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom))
+            }
+            .frame(width: Self.width, height: Self.height)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MycoColor.line, lineWidth: 0.5) }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel(file.name + ", " + file.detail)
+        .accessibilityIdentifier("attachment.video")
+        .task(id: file.id) {
+            // Its frame is fetched only for a video small enough to fetch
+            // unasked; a larger one waits for its tap.
+            guard frame == nil, file.bytes > 0, file.bytes <= Self.fetchUnasked else { return }
+            guard let url = try? await load(file.id) else {
+                if !Task.isCancelled { onBroken() }
+                return
+            }
+            let made = await Thumbnails.shared.videoFrame(at: url, key: Self.key(file.id), longestSide: Self.width)
+            guard !Task.isCancelled else { return }
+            if let made {
+                withAnimation(.easeOut(duration: 0.18)) { frame = made }
+            } else {
+                onBroken()
+            }
+        }
+    }
+}
+
 /// A file that is not a picture: its kind, name and size. A tap fetches it
 /// and opens the system's preview, where it can be shared or saved.
 private struct FileRow: View {
@@ -268,6 +370,20 @@ final class Thumbnails {
         let pixels = Int(side * 3)
         let made = await Task.detached(priority: .userInitiated) { Self.downsample(url, longestSide: pixels) }.value
         if let made { cache.setObject(made, forKey: key as NSString) }
+        return made
+    }
+
+    /// A video's first frame (a moment in, past a black first frame), made small.
+    func videoFrame(at url: URL, key: String, longestSide: CGFloat) async -> UIImage? {
+        if let known = cached(key) { return known }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        let pixels = longestSide * 3
+        generator.maximumSize = CGSize(width: pixels, height: pixels)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+        guard let (image, _) = try? await generator.image(at: CMTime(seconds: 0.1, preferredTimescale: 600)) else { return nil }
+        let made = UIImage(cgImage: image)
+        cache.setObject(made, forKey: key as NSString)
         return made
     }
 

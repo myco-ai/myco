@@ -390,6 +390,7 @@ public enum Scenario: Sendable {
         if self == .rich {
             let screen = file("f_screen", "首页.png", "image/png", SamplePicture.png(hue: 0.52, width: 750, height: 1000))
             let log = file("f_log", "build.log", "text/plain", Data("ok\n".utf8))
+            let clip = file("f_clip", "录屏.mp4", "video/mp4", SampleVideo.mp4)
             let block = """
             {"type": "Card", "props": {"title": "发版检查", "tone": "success"}, "children": [
               {"type": "Grid", "props": {"columns": 3}, "children": [
@@ -424,7 +425,7 @@ public enum Scenario: Sendable {
 
                 ![首页截图](attachment:首页.png)
                 """,
-                status: "done", createdAt: ago(40), attachments: [screen, log]))
+                status: "done", createdAt: ago(40), attachments: [screen, log, clip]))
         }
         if self == .long {
             // Four hundred messages with the notes helper, oldest first,

@@ -214,7 +214,9 @@ struct ConversationHost: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let _ = CallTimeline.opening?.mark("host")
         let model = session.conversation(with: agent, project: project)
+        let _ = CallTimeline.opening?.mark("model")
         // The app in the background asks for nothing.
         let front = scenePhase != .background
         ZStack {
@@ -227,8 +229,10 @@ struct ConversationHost: View {
         // asked before it left may never be answered, and the page must
         // not wait for it.
         .task(id: session.me + (front ? "|front" : "|away")) {
+            CallTimeline.opening?.mark("task")
             if front { await model.run() }
         }
+        .onAppear { CallTimeline.opening?.mark("appear") }
         // On screen, and whenever something new arrives while it is: read.
         .onChange(of: model.items.last?.id, initial: true) { session.markRead(agent) }
         .onDisappear { session.markRead(agent) }
@@ -306,6 +310,16 @@ struct ConversationBody: View {
     @State private var revealed = false
     /// Opening is taking long enough to say so: its shape is drawn meanwhile.
     @State private var waiting = false
+    /// The first row drawn. Until the conversation lands, the newest
+    /// few screens' worth; from then on a row kept by its id, so neither
+    /// what arrives below nor an older page coming in above moves it.
+    /// Scrolling up draws more.
+    @State private var shownFrom: String?
+    @State private var widening = false
+    /// The row that asks for more is in view (or nearly).
+    @State private var earlierNear = false
+    private static let firstRows = 24
+    private static let shownStep = 40
 
     private static let bottomID = "conversation.bottom"
     /// How far past its end the conversation is pulled to refresh it.
@@ -324,6 +338,7 @@ struct ConversationBody: View {
     }
 
     var body: some View {
+        let _ = CallTimeline.opening?.mark("body")
         ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy, on purpose. A conversation comes a page at a
@@ -333,20 +348,25 @@ struct ConversationBody: View {
                 // (with rows as tall as an agent's run) could not promise.
                 VStack(alignment: .leading, spacing: 0) {
                     // Older messages exist: coming near this row loads them.
-                    if model.hasEarlier {
+                    // Only the newest rows are drawn at first: laying out a
+                    // long conversation whole held up the page sliding in.
+                    // Coming near the top draws more, then asks the workspace.
+                    let start = firstShown
+                    if start > 0 || model.hasEarlier {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, Space.l)
                             .onGeometryChange(for: Bool.self) { proxy in
                                 proxy.frame(in: .named(Self.space)).maxY > -240
                             } action: { near in
+                                earlierNear = near
                                 if near { loadEarlier(proxy) }
                             }
                             .accessibilityIdentifier("conversation.earlier")
                     }
                     let found = model.finding ? ConversationSearch.hits(in: model.items, query: model.findText) : []
                     let current = found.isEmpty ? nil : found[min(findIndex ?? found.count - 1, found.count - 1)]
-                    ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(model.items.enumerated().dropFirst(start)), id: \.element.id) { index, item in
                         row(item, at: index)
                             // Its pictures, for those its text places.
                             .environment(\.messagePictures, pictures(item.files))
@@ -521,11 +541,21 @@ struct ConversationBody: View {
                 // real heights.
                 guard loaded, !landed else { return }
                 landed = true
+                if !model.items.isEmpty { shownFrom = model.items[firstShown].id }
+                CallTimeline.opening?.mark("loaded")
                 let target = focus.flatMap { focus in model.items.first { $0.id == focus }?.id }
                 if let target {
-                    proxy.scrollTo(target, anchor: .center)
-                    withAnimation(.easeOut(duration: 0.22)) { revealed = true }
-                    settled = true
+                    show(target)
+                    Task {
+                        // (an older row drawn just now is laid out first)
+                        await Task.yield()
+                        proxy.scrollTo(target, anchor: .center)
+                        withAnimation(.easeOut(duration: 0.22)) { revealed = true }
+                        CallTimeline.opening?.finish("revealed")
+                        CallTimeline.opening = nil
+                        settled = true
+                        if earlierNear { loadEarlier(proxy) }
+                    }
                     return
                 }
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
@@ -534,15 +564,24 @@ struct ConversationBody: View {
                     proxy.scrollTo(Self.bottomID, anchor: .bottom)
                     // In place: now it fades in, whole.
                     withAnimation(.easeOut(duration: 0.22)) { revealed = true }
+                    CallTimeline.opening?.finish("revealed")
+                    CallTimeline.opening = nil
                     try? await Task.sleep(for: .milliseconds(400))
                     settled = true
+                    if earlierNear { loadEarlier(proxy) }
                 }
             }
             // A pinned message: scrolled to, in the middle.
             .onChange(of: jumpTo) { _, target in
                 guard let target else { return }
                 jumpTo = nil
-                withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(target, anchor: .center) }
+                let drawn = model.items.firstIndex { $0.id == target }.map { $0 >= firstShown } ?? true
+                show(target)
+                Task {
+                    // (a row drawn just now is laid out before it is gone to)
+                    if !drawn { await Task.yield() }
+                    withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(target, anchor: .center) }
+                }
             }
         }
         // Still on its way after a moment: the shape of a conversation
@@ -929,7 +968,7 @@ struct ConversationBody: View {
     @ViewBuilder private func files(_ attachments: [Attachment], trailing: Bool) -> some View {
         if !attachments.isEmpty {
             MessageFiles(
-                attachments.map { MessageFile(id: $0.fileId, name: $0.name, detail: byteCount($0.size), isPicture: $0.isPicture) },
+                attachments.map { MessageFile(id: $0.fileId, name: $0.name, detail: byteCount($0.size), isPicture: $0.isPicture, isVideo: $0.isVideo, bytes: Int64($0.size)) },
                 trailing: trailing,
                 failedText: L("拿不到了：可能已过期", "Not available: it may have expired")
             ) { id in
@@ -943,11 +982,47 @@ struct ConversationBody: View {
     /// the screen where it was: the new rows go in above it.
     private func loadEarlier(_ proxy: ScrollViewProxy) {
         guard settled else { return }
-        let anchor = model.items.first?.id
-        Task {
-            guard await model.loadEarlier(), let anchor else { return }
-            proxy.scrollTo(anchor, anchor: .top)
+        // Rows already here but not drawn yet come first.
+        guard !widening else { return }
+        let first = firstShown
+        if first > 0 {
+            widening = true
+            let anchor = model.items[first].id
+            shownFrom = model.items[max(0, first - Self.shownStep)].id
+            Task {
+                await Task.yield()
+                proxy.scrollTo(anchor, anchor: .top)
+                widening = false
+                // Still at the top (a fast flick): more again.
+                if earlierNear { loadEarlier(proxy) }
+            }
+            return
         }
+        guard let anchor = model.items.first?.id else { return }
+        widening = true
+        Task {
+            let more = await model.loadEarlier()
+            if more, let at = model.items.firstIndex(where: { $0.id == anchor }) {
+                // The page that came is drawn too, up to a step of it.
+                shownFrom = model.items[max(0, at - Self.shownStep)].id
+                await Task.yield()
+                proxy.scrollTo(anchor, anchor: .top)
+            }
+            widening = false
+            if more, earlierNear { loadEarlier(proxy) }
+        }
+    }
+
+    /// The first of the conversation's rows that is drawn.
+    private var firstShown: Int {
+        if let shownFrom, let index = model.items.firstIndex(where: { $0.id == shownFrom }) { return index }
+        return max(0, model.items.count - Self.firstRows)
+    }
+
+    /// Makes sure a row is drawn, to scroll to it.
+    private func show(_ id: String) {
+        guard let index = model.items.firstIndex(where: { $0.id == id }), index < firstShown else { return }
+        shownFrom = model.items[max(0, index - 4)].id
     }
 
     static func dismissKeyboard() {
@@ -1255,7 +1330,7 @@ struct ConversationBody: View {
                 offline
                     ? L("\(quiet)没有动静，它也不在线：这条任务没收尾", "No activity for \(quiet) and it is offline: this task was left open")
                     : L("\(quiet)没有动静：可能做完了没收尾，也可能卡住了", "No activity for \(quiet): it may be done but left open, or stuck"),
-                actions: stuckActions(taskID))
+                actions: [nudgeAction(taskID)], more: stuckMore(taskID))
         case .done, .stopped, .failed:
             EmptyView()
         }
@@ -1275,17 +1350,21 @@ struct ConversationBody: View {
     }
 
     /// What can be done about a task that may be stuck, as on the desktop:
-    /// it was done (close it), ask where it stands, or stop it.
-    private func stuckActions(_ taskID: String) -> [NoticeLine.Action] {
-        var actions: [NoticeLine.Action] = []
-        if model.canMarkDone {
-            actions.append(.init(L("标记完成", "Mark done")) { Task { await model.markDone(taskID) } })
-        }
-        actions.append(.init(model.nudged.contains(taskID) ? L("已经催了", "Asked") : L("再催一下", "Nudge")) {
+    /// ask where it stands (the one link), and behind ⋯ close it as done
+    /// or stop it.
+    private func nudgeAction(_ taskID: String) -> NoticeLine.Action {
+        .init(model.nudged.contains(taskID) ? L("已经催了", "Asked") : L("催一下", "Nudge")) {
             Task { await model.nudge(taskID) }
-        })
-        actions.append(.init(L("停止", "Stop")) { Task { await model.submitStop(taskID) } })
-        return actions
+        }
+    }
+
+    private func stuckMore(_ taskID: String) -> [NoticeLine.Action] {
+        var more: [NoticeLine.Action] = []
+        if model.canMarkDone {
+            more.append(.init(L("标记完成", "Mark done")) { Task { await model.markDone(taskID) } })
+        }
+        more.append(.init(L("停止", "Stop")) { Task { await model.submitStop(taskID) } })
+        return more
     }
 
     private var bottom: some View {
@@ -1408,7 +1487,7 @@ struct ConversationBody: View {
             }
             ComposerView(
                 text: $model.draft,
-                placeholder: model.openTask == nil ? L("发给 \(name)", "Message \(name)") : L("补充给 \(name)", "Add to what \(name) is doing"),
+                placeholder: model.steerTask == nil ? L("发给 \(name)", "Message \(name)") : L("补充给 \(name)", "Add to what \(name) is doing"),
                 mode: mode, enabled: canCall || model.canSubmit, submitLabel: submitLabel,
                 queueTitle: L("排到下一条", "Send after this one"),
                 files: trayFiles, fileNote: fileNote,
