@@ -4,17 +4,26 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.10
+## v0.25.11
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: keep the loading line apart from the steps listed above it ` (e023e817)
+- App: ` App: quieter lines for a task that went quiet ` (143bd352)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: keep the loading line apart from the steps listed above it ` (e023e817)
+- 桌面应用：` App: quieter lines for a task that went quiet ` (143bd352)
 
-https://github.com/myco-ai/myco/compare/7b2e29d840528f6123dbb49a0acbcf2c4fe79a95...e023e81732fb842019034eec3506d619414a5471
+https://github.com/myco-ai/myco/compare/e023e81732fb842019034eec3506d619414a5471...143bd352f5d3dec325117e6c0813ae2bad6ba127
+
+## v0.25.10
+
+
+- App: while an agent works, its current step sits farther below the steps already shown above it, making the two easier to tell apart.
+
+**中文**
+
+- 桌面应用：Agent 工作时，当前步骤与上方已显示的步骤之间增加了间距，更容易区分。
 
 ## v0.25.9
 
