@@ -26,15 +26,32 @@ export function isPicture(a: Attachment): boolean {
   return a.content_type ? PICTURE.test(a.content_type.split(";")[0].trim()) : PICTURE_EXT.test(a.name);
 }
 
+// A video the system web view plays itself (WebKit on macOS, WebView2 on
+// Windows): no player library, the page's own <video>.
+const VIDEO = /^video\/(mp4|webm|quicktime)$/;
+const VIDEO_EXT = /\.(mp4|m4v|webm|mov)$/i;
+
+export function isVideo(a: Attachment): boolean {
+  const t = (a.content_type || "").split(";")[0].trim();
+  return VIDEO.test(t) || ((!t || t === "application/octet-stream") && VIDEO_EXT.test(a.name));
+}
+
 export function MessageAttachments({ hubId, items }: { hubId: string; items: Attachment[] }) {
-  // Pictures that would not load: shown as rows instead.
+  // Pictures and videos that would not load (an older workspace, a codec
+  // the system cannot play): shown as rows instead.
   const [broken, setBroken] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<number | null>(null);
   const pictures = items.filter((a) => isPicture(a) && !broken.has(a.file_id));
-  const files = items.filter((a) => !isPicture(a) || broken.has(a.file_id));
+  const videos = items.filter((a) => !isPicture(a) && isVideo(a) && !broken.has(a.file_id));
+  const files = items.filter((a) => broken.has(a.file_id) || (!isPicture(a) && !isVideo(a)));
   const fail = (id: string) => setBroken((b) => new Set(b).add(id));
   return (
     <>
+      {videos.length > 0 && (
+        <div className="conv-videos">
+          {videos.map((a) => <VideoAttachment key={a.file_id} hubId={hubId} a={a} onFail={() => fail(a.file_id)} />)}
+        </div>
+      )}
       {pictures.length > 0 && (
         <div className={cn("conv-shots", pictures.length === 1 && "is-one")}>
           {pictures.map((a, i) => (
@@ -92,8 +109,24 @@ export function FileRow({ hubId, a }: { hubId: string; a: Attachment }) {
   return <SaveRow hubId={hubId} a={a} version={version} />;
 }
 
+/** A video, played in place: the system's own controls (play, seek, sound,
+ *  full screen); only what it needs to start is read until you play it.
+ *  Under it, its name and size, and saving it to Downloads. */
+function VideoAttachment({ hubId, a, onFail }: { hubId: string; a: Attachment; onFail: () => void }) {
+  const version = useVersion(a.file_id);
+  return (
+    <figure className="conv-video" data-file={a.file_id}>
+      <video src={appApi.attachmentUrl(hubId, a.file_id)} controls preload="metadata" playsInline onError={onFail}
+        aria-label={a.name} />
+      <figcaption>
+        <SaveRow hubId={hubId} a={a} version={version} plain />
+      </figcaption>
+    </figure>
+  );
+}
+
 /** A file that is not text: click to save it to Downloads. */
-function SaveRow({ hubId, a, version }: { hubId: string; a: Attachment; version?: Version }) {
+function SaveRow({ hubId, a, version, plain }: { hubId: string; a: Attachment; version?: Version; plain?: boolean }) {
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = useState("");
   const save = async () => {
@@ -112,9 +145,9 @@ function SaveRow({ hubId, a, version }: { hubId: string; a: Attachment; version?
     }
   };
   return (
-    <button type="button" className={cn("conv-attach", state === "error" && "is-error")} onClick={() => void save()}
+    <button type="button" className={cn("conv-attach", plain && "is-caption", state === "error" && "is-error")} onClick={() => void save()}
       title={state === "error" ? error : L("存到「下载」文件夹", "Save to Downloads")}>
-      <FileText />
+      {!plain && <FileText />}
       <span className="conv-attach-name">{a.name}</span>
       {version && version.n > 1 && <span className="conv-attach-version">{L(E`第 ${version.n} 版`, E`v${version.n}`)}</span>}
       <span className="conv-attach-size">

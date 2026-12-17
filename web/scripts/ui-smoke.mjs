@@ -5341,6 +5341,25 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "message-picture-open");
       await page.keyboard.press("Escape");
       await page.locator(".lightbox").waitFor({ state: "hidden", timeout: 5_000 });
+      // A video plays in place, in the system's own player (no library):
+      // controls, its first frame read, not listed again as a file row;
+      // its name and saving it under it.
+      const clip = page.locator(".conv-detail .conv-video").last();
+      await clip.waitFor({ timeout: 10_000 });
+      const video = clip.locator("video");
+      if (!(await video.evaluate((v) => v.controls))) throw new Error("视频应带播放控件");
+      await page.waitForFunction((el) => el.readyState >= 1 && el.duration > 0, await video.elementHandle(), { timeout: 10_000 })
+        .catch(() => { throw new Error("视频附件应能在 App 里读出来（播放器拿到时长）"); });
+      await clip.getByRole("button", { name: /演示录屏\.webm/ }).waitFor({ timeout: 5_000 });
+      if (await page.locator(".conv-detail .conv-attach-list .conv-attach", { hasText: "演示录屏.webm" }).count()) throw new Error("视频不该再作为文件行列一次");
+      const vbox = await video.evaluate((v) => { const r = v.getBoundingClientRect(); const m = v.closest(".conv-msg")?.getBoundingClientRect(); return { w: r.width, inside: !!m && r.right <= m.right + 1 }; });
+      if (!vbox.inside) throw new Error("视频不该超出消息宽度");
+      await video.evaluate((v) => { v.currentTime = 0.5; });
+      await page.waitForFunction((el) => !el.seeking && el.currentTime > 0.4, await video.elementHandle(), { timeout: 10_000 })
+        .catch(() => { throw new Error("视频应能拖动进度（按字节范围读取）"); });
+      await clip.scrollIntoViewIfNeeded();
+      await settle(page, 300);
+      await shot(page, size, scheme, "message-video");
       // A Markdown file opens to read in the App, rendered; Save is there.
       await page.locator(".conv-detail button.conv-attach:not(.is-image)", { hasText: "发布说明.md" }).last().click();
       // It opens as a panel from the right at its full height: it does
