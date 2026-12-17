@@ -308,6 +308,11 @@ struct ConversationBody: View {
     @State private var revealed = false
     /// Opening is taking long enough to say so: its shape is drawn meanwhile.
     @State private var waiting = false
+    /// How many of the newest rows are drawn: a few screens' worth at first,
+    /// more as the conversation is scrolled up.
+    @State private var shownCount = Self.shownStep
+    @State private var widening = false
+    private static let shownStep = 40
 
     private static let bottomID = "conversation.bottom"
     /// How far past its end the conversation is pulled to refresh it.
@@ -336,7 +341,11 @@ struct ConversationBody: View {
                 // (with rows as tall as an agent's run) could not promise.
                 VStack(alignment: .leading, spacing: 0) {
                     // Older messages exist: coming near this row loads them.
-                    if model.hasEarlier {
+                    // Only the newest rows are drawn at first: laying out a
+                    // long conversation whole held up the page sliding in.
+                    // Coming near the top draws more, then asks the workspace.
+                    let start = firstShown
+                    if start > 0 || model.hasEarlier {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, Space.l)
@@ -349,7 +358,7 @@ struct ConversationBody: View {
                     }
                     let found = model.finding ? ConversationSearch.hits(in: model.items, query: model.findText) : []
                     let current = found.isEmpty ? nil : found[min(findIndex ?? found.count - 1, found.count - 1)]
-                    ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(model.items.enumerated().dropFirst(start)), id: \.element.id) { index, item in
                         row(item, at: index)
                             // Its pictures, for those its text places.
                             .environment(\.messagePictures, pictures(item.files))
@@ -527,11 +536,16 @@ struct ConversationBody: View {
                 CallTimeline.opening?.mark("loaded")
                 let target = focus.flatMap { focus in model.items.first { $0.id == focus }?.id }
                 if let target {
-                    proxy.scrollTo(target, anchor: .center)
-                    withAnimation(.easeOut(duration: 0.22)) { revealed = true }
-                    CallTimeline.opening?.finish("revealed")
-                    CallTimeline.opening = nil
-                    settled = true
+                    show(target)
+                    Task {
+                        // (an older row drawn just now is laid out first)
+                        await Task.yield()
+                        proxy.scrollTo(target, anchor: .center)
+                        withAnimation(.easeOut(duration: 0.22)) { revealed = true }
+                        CallTimeline.opening?.finish("revealed")
+                        CallTimeline.opening = nil
+                        settled = true
+                    }
                     return
                 }
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
@@ -550,7 +564,13 @@ struct ConversationBody: View {
             .onChange(of: jumpTo) { _, target in
                 guard let target else { return }
                 jumpTo = nil
-                withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(target, anchor: .center) }
+                let drawn = model.items.firstIndex { $0.id == target }.map { $0 >= firstShown } ?? true
+                show(target)
+                Task {
+                    // (a row drawn just now is laid out before it is gone to)
+                    if !drawn { await Task.yield() }
+                    withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(target, anchor: .center) }
+                }
             }
         }
         // Still on its way after a moment: the shape of a conversation
@@ -951,11 +971,33 @@ struct ConversationBody: View {
     /// the screen where it was: the new rows go in above it.
     private func loadEarlier(_ proxy: ScrollViewProxy) {
         guard settled else { return }
+        // Rows already here but not drawn yet come first.
+        if firstShown > 0 {
+            guard !widening else { return }
+            widening = true
+            let anchor = model.items[firstShown].id
+            shownCount += Self.shownStep
+            Task {
+                await Task.yield()
+                proxy.scrollTo(anchor, anchor: .top)
+                widening = false
+            }
+            return
+        }
         let anchor = model.items.first?.id
         Task {
             guard await model.loadEarlier(), let anchor else { return }
             proxy.scrollTo(anchor, anchor: .top)
         }
+    }
+
+    /// The first of the conversation's rows that is drawn.
+    private var firstShown: Int { max(0, model.items.count - shownCount) }
+
+    /// Makes sure a row is drawn, to scroll to it.
+    private func show(_ id: String) {
+        guard let index = model.items.firstIndex(where: { $0.id == id }), index < firstShown else { return }
+        shownCount = model.items.count - index + 4
     }
 
     static func dismissKeyboard() {
