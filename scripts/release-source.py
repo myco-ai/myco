@@ -8,6 +8,8 @@ import subprocess
 from pathlib import Path
 
 REQUIRED = {"go", "windows", "web", "app-macos"}
+RACE_SHARDED = {f"go-race ({part}/3)" for part in (1, 2, 3)}
+FULL_REQUIRED = REQUIRED | {"app-contract"} | RACE_SHARDED
 UI_COMBOS = ("1200-light", "1200-dark", "760-light", "760-dark")
 UI_LEGACY = {f"ui ({combo})" for combo in UI_COMBOS}
 UI_SINGLE = {f"ui ({combo} 1/1)" for combo in UI_COMBOS}
@@ -25,21 +27,27 @@ def github(repo, path):
 def green(jobs, *, full=False):
     # The latest result per job matters. Missing, skipped and cancelled are not passes.
     by_name = {job["name"]: job for job in sorted(jobs, key=lambda j: j["id"])}
-    required = REQUIRED | ({"app-contract"} if full else set())
+    required = FULL_REQUIRED if full else REQUIRED
     if not all(by_name.get(name, {}).get("conclusion") == "success" for name in required):
         return False
     if full:
         ui = {name for name in by_name if name.startswith("ui (")}
-        if ui not in (UI_LEGACY, UI_SINGLE, UI_SHARDED):
+        # A historical four-window run is not proof of today's full UI12 gate.
+        # Older sources can still run their compatible matrix via qualification.
+        if ui != UI_SHARDED:
             return False
-        return all(by_name[name].get("conclusion") == "success" for name in ui)
+        return all(by_name[name].get("status") == "completed" and
+                   by_name[name].get("conclusion") == "success" for name in required | ui)
     return True
 
 
 def green_run(repo, sha, *, full=False):
+    if full and not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return None
     page = 1
     while True:
-        runs = github(repo, f"actions/workflows/ci.yml/runs?head_sha={sha}&branch=main&event=push&per_page=100&page={page}")["workflow_runs"]
+        query = f"actions/workflows/ci.yml/runs?head_sha={sha}&branch=main&event=push&per_page=100"
+        runs = github(repo, f"{query}&page={page}")["workflow_runs"]
         for run in runs:
             if full:
                 if run.get("head_sha") != sha or run.get("head_branch") != "main" or run.get("event") != "push":
@@ -48,15 +56,38 @@ def green_run(repo, sha, *, full=False):
                 # success for the same SHA to a new publication.
                 if run.get("status") != "completed" or run.get("conclusion") != "success":
                     return None
+                attempt = run.get("run_attempt")
+                if type(attempt) is not int or attempt < 1:
+                    return None
             jobs = []
             n = 1
             while True:
-                batch = github(repo, f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100&page={n}")["jobs"]
+                # Pin the attempt across pages. filter=latest can mix attempts
+                # if a rerun starts while this proof is being read.
+                endpoint = (f"actions/runs/{run['id']}/attempts/{attempt}/jobs" if full
+                            else f"actions/runs/{run['id']}/jobs?filter=latest")
+                separator = "?" if full else "&"
+                batch = github(repo, f"{endpoint}{separator}per_page=100&page={n}")["jobs"]
                 jobs.extend(batch)
                 if len(batch) < 100:
                     break
                 n += 1
             if green(jobs, full=full):
+                if full:
+                    if any(job.get("run_attempt") != attempt for job in jobs
+                           if job["name"] in FULL_REQUIRED | UI_SHARDED):
+                        return None
+                    latest = github(repo, f"actions/runs/{run['id']}")
+                    fields = ("id", "head_sha", "head_branch", "event", "run_attempt", "status", "conclusion")
+                    if any(latest.get(key) != run.get(key) for key in fields):
+                        return None
+                    # A new main push run for the same SHA must not be hidden
+                    # by the older run we began inspecting.
+                    recent = github(repo, f"{query}&page=1")["workflow_runs"]
+                    latest = next((r for r in recent if r.get("head_sha") == sha and
+                                   r.get("head_branch") == "main" and r.get("event") == "push"), {})
+                    if any(latest.get(key) != run.get(key) for key in fields):
+                        return None
                 return run
             if full:
                 return None
