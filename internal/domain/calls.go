@@ -55,7 +55,8 @@ type CallQuietEditor struct {
 }
 
 type CallPolicy struct {
-	QuietEditors []CallQuietEditor `json:"quiet_editors"`
+	// Omit nil for older Hubs, but retain [] as an explicit owner revocation.
+	QuietEditors []CallQuietEditor `json:"quiet_editors,omitzero"`
 	Version      int64             `json:"version"`
 	Enabled      bool              `json:"enabled"`
 	DailyLimit   int               `json:"daily_limit,omitempty"`
