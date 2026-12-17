@@ -36,11 +36,15 @@ import http from "node:http";
 import ts from "typescript";
 import { appsPath } from "../apps-paths.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setTimeout as delay } from "node:timers/promises";
 import { mkdir, access, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
+import { smokeSteps, shardCuts } from "./ui-smoke-shards.mjs";
+
+execFileSync(process.execPath,[fileURLToPath(new URL("./ui-smoke-shards.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -374,32 +378,18 @@ async function staysIdle(page, what, ms = 2000) {
 // them). Part k ends at the first such step at or after k/n of the steps,
 // so the parts keep their runs of steps in order.
 const SOURCE = await readFile(fileURLToPath(import.meta.url), "utf8");
-const STEP_LABELS = [...SOURCE.matchAll(/await step\("([^"]+)"/g)].map((m) => m[1]);
-const STARTS_ITSELF = new Set([...SOURCE.matchAll(/await step\("([^"]+)", async \(\) => \{\n\s*await (?:go|page\.goto|openMember)\(/g)].map((m) => m[1]));
+const { labels: STEP_LABELS, independent: STARTS_ITSELF } = smokeSteps(SOURCE);
 const STEPS = STEP_LABELS.length;
 // How long each step took (scripts/ui-smoke-weights.json, seconds, from a
 // run's ui-smoke/timings.json; refresh with --write-weights): the parts are
 // cut so that each gets about the same time. Steps not listed count 3 s.
+// Current weights use each scenario's slowest observed matrix in public run
+// 50042285829 (all 216 scenarios, four width/theme combinations); retain three shards.
 const WEIGHTS = await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "ui-smoke-weights.json"), "utf8")
   .then((t) => JSON.parse(t)).catch(() => ({}));
+const SHARD_CUTS = shardCuts(STEP_LABELS, STARTS_ITSELF, WEIGHTS, SHARD?.n || 1);
 function shardBounds() {
-  const w = STEP_LABELS.map((l) => WEIGHTS[l] ?? 3);
-  const before = [0];
-  for (const x of w) before.push(before[before.length - 1] + x);
-  const total = before[STEPS];
-  const cuts = [0];
-  for (let k = 1; k < SHARD.n; k++) {
-    // The step that starts by itself nearest to k/n of the time.
-    const want = (k * total) / SHARD.n;
-    let best = -1;
-    for (let at = cuts[k - 1] + 1; at < STEPS; at++) {
-      if (!STARTS_ITSELF.has(STEP_LABELS[at])) continue;
-      if (best < 0 || Math.abs(before[at] - want) < Math.abs(before[best] - want)) best = at;
-    }
-    cuts.push(best < 0 ? STEPS : best);
-  }
-  cuts.push(STEPS);
-  return { from: cuts[SHARD.i - 1], to: cuts[SHARD.i] };
+  return { from: SHARD_CUTS[SHARD.i - 1], to: SHARD_CUTS[SHARD.i] };
 }
 function shardRange() { return shardBounds(); }
 function inShard(label) {
@@ -628,6 +618,15 @@ async function closeDialog(page) {
 
 async function runMatrix(browser, size, scheme) {
   const r = run();
+  const beginLanguagePhase = (phase, language = "") => {
+    const started = Date.now();
+    let recorded = false;
+    return () => {
+      if (recorded) return;
+      recorded = true;
+      r.languageTimings.push({ phase, language, ms: Date.now() - started });
+    };
+  };
   log(`\n▶ ${r.matrix}`);
   // The stuck-task step stops and resends the demo task; the mock keeps
   // running, so put it back before each width and theme.
@@ -668,6 +667,9 @@ async function runMatrix(browser, size, scheme) {
 
   const page = await context.newPage();
   watchPage(page, size, scheme);
+  // The language scenarios own their preview contexts. Retire this unused
+  // Page/WebProcess, rather than keeping four idle dashboards beside them.
+  if (LANGUAGE_GATE) await context.close();
   const narrow = size.width < 860;
   let stepNo = 0;
   const step = async (label, fn) => {
@@ -700,21 +702,26 @@ async function runMatrix(browser, size, scheme) {
       r.flakes.push({ matrix: r.matrix, step: label, error: String(first?.message || first).split("\n")[0], where: where.replace(/^.*\//, "") });
       log(`    ✓ 第二次通过（记为偶发）`);
     }
-    await page.waitForTimeout(250);
+    if (LANGUAGE_GATE) await delay(250);
+    else await page.waitForTimeout(250);
     r.timings.push({ label, ms: Date.now() - t0 });
   };
 
   try {
     r.step = "启动";
-    await page.goto(`${r.base}/?lang=zh`, { waitUntil: "domcontentloaded" });
-    await page.locator(".app-shell").waitFor();
-    await page.locator(".sp-home, .sp-group, .sp-first").first().waitFor({ timeout: 20_000 });
-    await settle(page);
+    // Language scenarios perform these startup checks on their exercised Page.
+    if (!LANGUAGE_GATE) {
+      await page.goto(`${r.base}/?lang=zh`, { waitUntil: "domcontentloaded" });
+      await page.locator(".app-shell").waitFor();
+      await page.locator(".sp-home, .sp-group, .sp-first").first().waitFor({ timeout: 20_000 });
+      await settle(page);
+    }
 
     await step("七种语言 · 首次使用和连接", async () => {
       const languages=["zh","zh-Hant","en","ja","ko","es","pt-BR"];
       const names={zh:"在这台电脑上开始","zh-Hant":"在這臺電腦上開始",en:"Start on this computer"};
       for(const language of languages) {
+        const finishPhase = beginLanguagePhase("welcome", language);
         const preview=await browser.newContext({viewport:size,colorScheme:scheme,deviceScaleFactor:Number(process.env.UI_SMOKE_SCALE)||1});
         const check=await preview.newPage();const errors=[];
         check.on("pageerror",error=>errors.push(error.stack||String(error)));
@@ -751,13 +758,18 @@ async function runMatrix(browser, size, scheme) {
         } catch (error) {
           await check.screenshot({path:path.join(OUT,`failed-${size.width}x${size.height}-${scheme}-language-${language}.png`)}).catch(()=>undefined);
           throw error;
-        } finally {await preview.close();}
+        } finally {await preview.close();finishPhase();}
       }
     });
 
     await step("设置 · 七种语言核心流程", async () => {
       const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "ja-JP", deviceScaleFactor: Number(process.env.UI_SMOKE_SCALE) || 1 });
       let check = await preview.newPage();
+      let finishPhase = beginLanguagePhase("settings-startup");
+      const nextPhase = (phase, language = "") => {
+        finishPhase();
+        finishPhase = beginLanguagePhase(phase, language);
+      };
       const errors = [], nativeLanguages = [], outbound = [];
       const durable = {"myco-lang":"zh", "myco-theme":scheme};
       const hostWrites = new Set();
@@ -839,9 +851,16 @@ async function runMatrix(browser, size, scheme) {
       const expected = {zh:"外观", "zh-Hant":"外觀", en:"Appearance", ja:"外観", ko:"모양", es:"Apariencia", "pt-BR":"Aparência"};
       try {
         await check.goto(r.base); await check.locator(".app-shell").waitFor();
+        if (LANGUAGE_GATE) {
+          // Preserve the startup checks on this exercised Page instead of
+          // loading an otherwise unused dashboard just for those checks.
+          await check.locator(".sp-home, .sp-group, .sp-first").first().waitFor({ timeout: 20_000 });
+          await settle(check);
+        }
         await go(check,"官网改版",narrow);
         const original = await check.locator(".conv-detail .md").first().innerText();
         for (const language of ["zh-Hant","en","ja","ko","es","pt-BR","zh"]) {
+          nextPhase("settings-roundtrip", language);
           // Start from Chinese navigation, then retain the open settings section.
           await go(check,"设置",narrow);
           await clickVisible(check,check.locator(".app-settings-tab",{hasText:"外观"}));
@@ -897,6 +916,7 @@ async function runMatrix(browser, size, scheme) {
           await reloadSavedPage();
           if(await check.locator("html").getAttribute("lang")!=="zh-CN")throw Error("Returning to Chinese was not saved");
         }
+        nextPhase("settings-pack-retry", "ko");
         let failPack = true;
         await check.route(/\/assets\/ko-[^/]+\.json$/, async route => {
           if(failPack) await route.fulfill({status:503,body:"unavailable"}); else await route.continue();
@@ -912,6 +932,7 @@ async function runMatrix(browser, size, scheme) {
         await saved("ko");
         durable["myco-lang"]="zh";
         await reloadSavedPage();
+        nextPhase("settings-system", "system");
         await go(check,"设置",narrow);
         await clickVisible(check,check.locator(".app-settings-tab",{hasText:"外观"}));
         await selectLanguage(check,"system");
@@ -926,7 +947,7 @@ async function runMatrix(browser, size, scheme) {
       } catch (error) {
         await check.screenshot({path:path.join(OUT,`failed-${size.width}x${size.height}-${scheme}-language-settings.png`)}).catch(()=>undefined);
         throw error;
-      } finally {pageLife.retiring=true;await preview.close();}
+      } finally {pageLife.retiring=true;await preview.close();finishPhase();}
     });
 
     // Acked work left behind an inbox wait is unfinished, not active.
@@ -13477,7 +13498,7 @@ async function main() {
 
     const go = (c, i) => {
       const r = {
-        matrix: `${c.size.width}×${c.size.height} ${c.scheme}`, step: "启动", lines: [], timings: [], flakes: [], reloadCancellations: [],
+        matrix: `${c.size.width}×${c.size.height} ${c.scheme}`, step: "启动", lines: [], timings: [], languageTimings: [], flakes: [], reloadCancellations: [],
         mockPort: MOCK_PORT + i, base: `http://${HOST}:${APP_PORT + i}`, ok: false, error: null, ms: 0,
       };
       runs.push(r);
@@ -13509,7 +13530,7 @@ async function main() {
       source_sha:execFileSync("git",["rev-parse","HEAD"],{cwd:WEB,encoding:"utf8"}).trim(),
       ok:complete && problems.length === 0, languages:["zh","zh-Hant","en","ja","ko","es","pt-BR"],
       expected_reload_cancellations:runs.reduce((n,r)=>n+r.reloadCancellations.length,0),
-      matrices:runs.map(r=>({matrix:r.matrix,ok:r.ok,steps:r.timings.map(t=>t.label),reload_cancellations:r.reloadCancellations})) };
+      matrices:runs.map(r=>({matrix:r.matrix,ok:r.ok,steps:r.timings.map(t=>t.label),reload_cancellations:r.reloadCancellations,phase_timings:r.languageTimings})) };
     const { writeFile } = await import("node:fs/promises");
     await writeFile(path.join(OUT,"language-gate.json"),JSON.stringify(report,null,2)+"\n");
     if(!complete) { process.exitCode=1; log("Language gate failed or did not cover every required matrix/step"); }
