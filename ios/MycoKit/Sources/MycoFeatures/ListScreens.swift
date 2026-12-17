@@ -42,6 +42,7 @@ struct ChatsScreen: View {
                 // The row stays lit while its conversation opens, and fades
                 // when it is come back to: the tap is seen, however quick.
                 opening = row.id
+                CallTimeline.beginOpening()
                 switch row.target {
                 case .project(let name): router.push(.project(name))
                 case .agent(let name): router.push(.agent(name, focus: nil))

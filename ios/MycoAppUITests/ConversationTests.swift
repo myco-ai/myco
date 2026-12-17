@@ -136,6 +136,28 @@ final class ConversationTests: XCTestCase {
         snap("dictation-denied")
     }
 
+    /// How long a long conversation takes to open from the chats list,
+    /// the first time and again (its model is kept). Prints the times; the
+    /// app logs each stage under dev.myco.ios / open.
+    @MainActor
+    func testALongConversationOpensQuicklyFromTheList() {
+        let app = launch(["-myco-start", "long"])
+        let row = app.buttons["chat.agent:studio-claude-c41f"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        let last = app.staticTexts["这是最后一条回复。"]
+        var times: [Double] = []
+        for _ in 0..<3 {
+            let began = Date()
+            row.tap()
+            XCTAssertTrue(last.waitForExistence(timeout: 15), "the newest message shows")
+            times.append(Date().timeIntervalSince(began))
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+        }
+        print("open-times: " + times.map { String(format: "%.2fs", $0) }.joined(separator: " "))
+        XCTAssertLessThan(times.dropFirst().max() ?? 0, 2.0, "opening again is quick")
+    }
+
     @MainActor
     func testIncomingCallWaitsForAnswerAndStopsInBackground() {
         let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])

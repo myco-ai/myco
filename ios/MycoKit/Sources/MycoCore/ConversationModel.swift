@@ -348,9 +348,12 @@ public final class ConversationModel {
     public func restore() async {
         guard !restored, !loaded else { return }
         restored = true
-        guard let data = await session.snapshots?.snapshot(of: session.id, name: snapshotName),
-              let snapshot = try? HubJSON.decoder().decode(Snapshot.self, from: data), !loaded
-        else { return }
+        CallTimeline.opening?.mark("restore")
+        guard let data = await session.snapshots?.snapshot(of: session.id, name: snapshotName) else { return }
+        CallTimeline.opening?.mark("read")
+        guard let snapshot = try? HubJSON.decoder().decode(Snapshot.self, from: data), !loaded else { return }
+        CallTimeline.opening?.mark("decoded")
+        defer { CallTimeline.opening?.mark("restored") }
         for message in snapshot.messages { known[message.id] = message }
         for message in snapshot.colleagues ?? [] { colleagueMessages[message.id] = message }
         traces = snapshot.traces
@@ -403,6 +406,7 @@ public final class ConversationModel {
         guard !me.isEmpty else { return }
         do {
             let page = try await session.hub.exchanges(between: me, and: agent, before: nil)
+            CallTimeline.opening?.mark("fetched")
             failures = 0
             answeredAt = Date()
             unreachable = nil

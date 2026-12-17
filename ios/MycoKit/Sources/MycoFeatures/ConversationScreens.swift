@@ -214,7 +214,9 @@ struct ConversationHost: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let _ = CallTimeline.opening?.mark("host")
         let model = session.conversation(with: agent, project: project)
+        let _ = CallTimeline.opening?.mark("model")
         // The app in the background asks for nothing.
         let front = scenePhase != .background
         ZStack {
@@ -324,6 +326,7 @@ struct ConversationBody: View {
     }
 
     var body: some View {
+        let _ = CallTimeline.opening?.mark("body")
         ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy, on purpose. A conversation comes a page at a
@@ -521,10 +524,13 @@ struct ConversationBody: View {
                 // real heights.
                 guard loaded, !landed else { return }
                 landed = true
+                CallTimeline.opening?.mark("loaded")
                 let target = focus.flatMap { focus in model.items.first { $0.id == focus }?.id }
                 if let target {
                     proxy.scrollTo(target, anchor: .center)
                     withAnimation(.easeOut(duration: 0.22)) { revealed = true }
+                    CallTimeline.opening?.finish("revealed")
+                    CallTimeline.opening = nil
                     settled = true
                     return
                 }
@@ -534,6 +540,8 @@ struct ConversationBody: View {
                     proxy.scrollTo(Self.bottomID, anchor: .bottom)
                     // In place: now it fades in, whole.
                     withAnimation(.easeOut(duration: 0.22)) { revealed = true }
+                    CallTimeline.opening?.finish("revealed")
+                    CallTimeline.opening = nil
                     try? await Task.sleep(for: .milliseconds(400))
                     settled = true
                 }
