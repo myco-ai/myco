@@ -450,6 +450,140 @@ struct WorkspaceSheet: View {
     }
 }
 
+/// The call quiet hours: on or off, from and to, and the time zone they
+/// follow. Read from and saved to the workspace's call policy, the one the
+/// desktop edits too; the phone keeps no copy.
+struct CallQuietHours: View {
+    let policy: IncomingCallPolicy
+    @Environment(AppModel.self) private var app
+
+    private var on: Bool { policy.quietFrom != policy.quietTo }
+
+    private func time(_ minutes: Int) -> Date {
+        Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+    }
+
+    private func minutes(_ date: Date) -> Int {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+
+    var body: some View {
+        Toggle(L("来电免打扰", "Call quiet hours"), isOn: Binding(
+            get: { on },
+            set: { wanted in
+                Task {
+                    if wanted {
+                        await app.setIncomingQuietHours(from: CallRecords.defaultQuiet.from, to: CallRecords.defaultQuiet.to)
+                    } else {
+                        // Equal bounds are how the workspace says "none".
+                        await app.setIncomingQuietHours(from: policy.quietFrom, to: policy.quietFrom)
+                    }
+                }
+            }))
+            .tint(MycoColor.green)
+            .accessibilityIdentifier("settings.callQuiet")
+        if on {
+            DatePicker(L("从", "From"), selection: Binding(
+                get: { time(policy.quietFrom) },
+                set: { date in Task { await app.setIncomingQuietHours(from: minutes(date), to: policy.quietTo) } }),
+                       displayedComponents: .hourAndMinute)
+                .accessibilityIdentifier("settings.callQuietFrom")
+            DatePicker(L("到", "To"), selection: Binding(
+                get: { time(policy.quietTo) },
+                set: { date in Task { await app.setIncomingQuietHours(from: policy.quietFrom, to: minutes(date)) } }),
+                       displayedComponents: .hourAndMinute)
+                .accessibilityIdentifier("settings.callQuietTo")
+        }
+        NavigationLink {
+            CallZonePicker(current: policy.zone)
+        } label: {
+            LabeledContent(L("时区", "Time zone"), value: policy.zone.isEmpty ? L("未设置", "Not set") : policy.zone)
+        }
+        .accessibilityIdentifier("settings.callZone")
+        if let span = CallRecords.quietHours(policy) {
+            Text(L("\(span) 内 agent 来电不响铃。", "Agent calls do not ring during \(span)."))
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("settings.callQuietSummary")
+        }
+        if !policy.zone.isEmpty, policy.zone != TimeZone.current.identifier {
+            Text(L("这台手机现在的时区是 \(TimeZone.current.identifier)，免打扰按 \(policy.zone) 的时间算。",
+                   "This phone is in \(TimeZone.current.identifier); quiet hours follow the time in \(policy.zone)."))
+                .font(.footnote).foregroundStyle(MycoColor.amber)
+        }
+    }
+}
+
+/// Picks the time zone of the call policy. This phone's own zone comes first.
+struct CallZonePicker: View {
+    let current: String
+    @State private var query = ""
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    private var zones: [String] {
+        let here = TimeZone.current.identifier
+        let all = TimeZone.knownTimeZoneIdentifiers.filter { $0 != here }
+        let found = query.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(query) }
+        return (query.isEmpty || here.localizedCaseInsensitiveContains(query) ? [here] : []) + found
+    }
+
+    var body: some View {
+        List(zones, id: \.self) { zone in
+            Button {
+                Task { await app.setIncomingQuietZone(zone) }
+                dismiss()
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(zone).foregroundStyle(MycoColor.fg)
+                        if zone == TimeZone.current.identifier {
+                            Text(L("这台手机的时区", "This phone's time zone")).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if zone == current {
+                        Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(MycoColor.fg2)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .searchable(text: $query, prompt: L("搜索时区", "Search time zones"))
+        .navigationTitle(L("来电时区", "Call time zone"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// One call in Settings' recent calls: who, why, when, and how it ended.
+struct RecentCallRow: View {
+    let call: IncomingCall
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let outcome = CallRecords.outcome(of: call)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.session?.displayName(of: call.agent) ?? call.agent).lineLimit(1)
+                if !call.reason.isEmpty {
+                    Text(call.reason).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(outcome.word).font(.footnote.weight(outcome.heldBack ? .medium : .regular))
+                    .foregroundStyle(outcome.heldBack ? MycoColor.amber : .secondary)
+                if let at = call.createdAt {
+                    Text(CallRecords.when(at)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.recentCall")
+    }
+}
+
 struct SettingsScreen: View {
     @AppStorage("myco-appearance") private var appearance = "system"
     @AppStorage(AppLanguage.defaultsKey) private var language = "system"
@@ -543,6 +677,15 @@ struct SettingsScreen: View {
                                 .accessibilityIdentifier("settings.callsUsedToday")
                         }
                     }
+                    if let policy = app.incomingPolicy {
+                        CallQuietHours(policy: policy)
+                    }
+                    if !app.notifications.enabled || app.notificationsRefused {
+                        Text(L("打开上面的「新消息通知」可作为来电兜底：万一来电推送被系统拒绝，会改为一条提醒。",
+                               "Turn on notifications above as a fallback for calls: if the system refuses a call push, it comes as an alert instead."))
+                            .font(.footnote).foregroundStyle(MycoColor.amber)
+                            .accessibilityIdentifier("settings.callAlertFallback")
+                    }
                 }
                 if let problem = app.incomingProblem {
                     Text(problem).font(.footnote).foregroundStyle(MycoColor.amber)
@@ -550,10 +693,24 @@ struct SettingsScreen: View {
             } header: {
                 Text(L("来电", "Incoming calls"))
             } footer: {
-                Text(L("默认关闭，只允许自己的 agent。开启一次后，系统来电页会显示名字和原因，点接听即可通话；铃声、震动和专注模式遵循 iOS 设置。每天响铃次数有上限（默认 3 通，开启后可在上方调整），同一事项 30 分钟一次，拒接不自动重拨；免打扰默认 22:00–08:00，紧急例外在桌面单独授权。关闭只停止这台手机。通话答复会记入原任务的咨询记录，不构成执行指令或审批；高风险操作仍回原任务确认。",
-                       "Off by default, for your own agents only. Enable once, then answer directly on the system call screen showing the caller and reason. Ringing, vibration and Focus follow iOS settings. A daily limit on calls (3 by default; adjust it above once on), once per event in 30 minutes, with no automatic redial. Quiet hours default to 22:00–08:00; authorize urgent exceptions separately on desktop. Turning off stops this phone only. Spoken replies are saved as consultation notes in the original task, not instructions or approvals; confirm high-risk actions there."))
+                Text(L("默认关闭，只允许自己的 agent。开启一次后，系统来电页会显示名字和原因，点接听即可通话；铃声、震动和专注模式遵循 iOS 设置。每天响铃次数有上限（默认 3 通，开启后可在上方调整），同一事项 30 分钟一次，拒接不自动重拨；免打扰默认 22:00–08:00，可在上方修改，桌面和手机用同一份设置；免打扰时 agent 的来电不响铃，记在「最近来电」里；紧急例外在桌面单独授权。关闭只停止这台手机。通话答复会记入原任务的咨询记录，不构成执行指令或审批；高风险操作仍回原任务确认。",
+                       "Off by default, for your own agents only. Enable once, then answer directly on the system call screen showing the caller and reason. Ringing, vibration and Focus follow iOS settings. A daily limit on calls (3 by default; adjust it above once on), once per event in 30 minutes, with no automatic redial. Quiet hours default to 22:00–08:00; change them above (the desktop shares the same setting). Calls during quiet hours do not ring and are listed under Recent calls. Authorize urgent exceptions separately on desktop. Turning off stops this phone only. Spoken replies are saved as consultation notes in the original task, not instructions or approvals; confirm high-risk actions there."))
             }
-            .task(id: app.session?.id) { await app.loadIncomingPolicy() }
+            .task(id: app.session?.id) {
+                await app.loadIncomingPolicy()
+                await app.loadRecentCalls()
+            }
+            if !app.recentCalls.isEmpty {
+                Section {
+                    ForEach(app.recentCalls) { call in
+                        RecentCallRow(call: call)
+                    }
+                } header: {
+                    Text(L("最近来电", "Recent calls"))
+                } footer: {
+                    Text(L("最近 7 天。标为「免打扰」或「超出每日上限」的来电没有响铃。", "The last 7 days. Calls marked Quiet hours or Daily limit reached did not ring."))
+                }
+            }
             Section(L("外观", "Appearance")) {
                 Picker(L("主题", "Theme"), selection: $appearance) {
                     Text(L("跟随系统", "System")).tag("system")

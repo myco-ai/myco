@@ -39,6 +39,13 @@ revokes this permission. Urgent/quiet-hour exception grants remain scoped to
 `app_call` and immutable agent identities, and cannot authorize a future
 `phone` channel or a replacement agent reusing an old name.
 
+A call during quiet hours does not ring and sends no push: the Hub ends it as
+`failed` with `detail: quiet_hours`. On iOS, **Settings → Incoming calls**
+shows and changes the same quiet hours (on/off, from, to, time zone) through
+`GET`/`PUT /v1/console/call-policy`; equal bounds mean none. Its **Recent
+calls** list the last week's calls with how each ended, so a call held back by
+quiet hours or the daily limit is still visible.
+
 Urgent priority and permission to bypass quiet hours are separate human choices.
 An agent can request urgent delivery but cannot grant itself that priority.
 The Hub defaults to **3 ringing calls per local calendar day**. The owner can

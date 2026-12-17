@@ -38,6 +38,22 @@ public actor FakeHub: HubAPI {
         return saved
     }
     public func seedIncomingCalls(_ calls: [IncomingCall]) { callFixtures = calls }
+    /// The demo's call settings, to look at: calls on, quiet hours at night
+    /// in Shanghai, and a week with one call answered and one held back.
+    public func seedDemoCallSettings() {
+        let raw = #"{"version":1,"enabled":true,"daily_limit":10,"used_today":1,"zone":"Asia/Shanghai","quiet_from":1320,"quiet_to":480,"grants":[]}"#
+        callPolicy = try? HubJSON.decoder().decode(IncomingCallPolicy.self, from: Data(raw.utf8))
+        guard let task = messages.first(where: { $0.type == "task" && $0.from == Self.me && $0.to == "studio-claude-c41f" }) else { return }
+        let now = Date()
+        var held = IncomingCall(id: "demo-call-quiet", agent: task.to, taskId: task.id, event: "question",
+                                reason: "A decision about this task", state: "failed", expiresAt: now)
+        held.detail = "quiet_hours"
+        held.createdAt = now.addingTimeInterval(-25 * 60)
+        var answered = IncomingCall(id: "demo-call-answered", agent: task.to, taskId: task.id, event: "task_update",
+                                    reason: "The build is ready", state: "ended", expiresAt: now)
+        answered.createdAt = now.addingTimeInterval(-7 * 3600)
+        callFixtures = [held, answered]
+    }
     public func seedDemoIncomingCall() {
         guard let task = messages.first(where: { $0.type == "task" && $0.from == Self.me && $0.to == "studio-claude-c41f" }) else { return }
         callFixtures = [IncomingCall(id: "demo-call-" + UUID().uuidString, agent: task.to, taskId: task.id,
