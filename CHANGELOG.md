@@ -4,21 +4,28 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.12
+## v0.25.13
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: fetch a video once, and play it even when its piecewise reads stall ` (a5545641)
-- App: ` App: play videos in the chat ` (c7246af9)
-- App: ` App: no working line once a session is back waiting for messages ` (82a32b7c)
+- App: ` App: a plain input box when nobody is working on the open task ` (e3ecdb77)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: fetch a video once, and play it even when its piecewise reads stall ` (a5545641)
-- 桌面应用：` App: play videos in the chat ` (c7246af9)
-- 桌面应用：` App: no working line once a session is back waiting for messages ` (82a32b7c)
+- 桌面应用：` App: a plain input box when nobody is working on the open task ` (e3ecdb77)
 
-https://github.com/myco-ai/myco/compare/143bd352f5d3dec325117e6c0813ae2bad6ba127...a5545641e82aec4cc0e49c6b3f3c7adc585f9114
+https://github.com/myco-ai/myco/compare/a5545641e82aec4cc0e49c6b3f3c7adc585f9114...96f0c997efd2a149fff62b5fc48982d35779806f
+
+## v0.25.12
+
+
+- App: supported MP4/M4V, WebM and MOV attachments can now play in chat with the system video controls. The filename still saves the file to Downloads; an unplayable video returns to a file row.
+- App: for video attachments up to 128 MiB, byte-range requests can reuse a recent file fetch. If playback is still not ready six seconds after Play, the App tries a full-file copy.
+
+**中文**
+
+- 桌面应用：受系统支持的 MP4/M4V、WebM 和 MOV 附件现可在聊天中使用系统视频控件播放。点击文件名仍可存到“下载”；无法播放时会改为文件行。
+- 桌面应用：不超过 128 MiB 的视频附件，其分段读取请求可复用最近获取的文件。点击播放六秒后若仍未就绪，应用会尝试读取完整文件副本。
 
 ## v0.25.11
 
