@@ -4204,6 +4204,42 @@ button.conv-attach:hover .conv-attach-go {
     max-width: calc(100vw - 96px);
   }
 }
+/* A video plays in place, in the system's own player, as wide as a single
+   picture may be; its name, size and saving it to Downloads under it. */
+.conv-videos {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+.conv-video {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(420px, 100%);
+  margin: 0;
+}
+.conv-video video {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  border-radius: 10px;
+  background: #000;
+}
+.conv-attach.is-caption,
+.dark .conv-attach.is-caption {
+  max-width: none;
+  padding: 2px 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+button.conv-attach.is-caption:hover,
+.dark button.conv-attach.is-caption:hover {
+  background: none;
+  color: var(--fg-2);
+}
 .conv-attach.is-image:hover img {
   transform: scale(1.02);
 }
@@ -7723,6 +7759,51 @@ body.is-resizing {
   align-items: center;
   gap: 6px;
   flex: none;
+}
+/* What to do about it: quiet words, not pills (a row of pills over the chat
+   read like an ad), the rarer things behind ⋯. */
+.conv-stuck-act {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  cursor: pointer;
+}
+.conv-stuck-act:hover:not(:disabled) {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.conv-stuck-act:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.conv-stuck-actions:has(.conv-stuck-act) {
+  gap: 10px;
+}
+.conv-stuck-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.conv-stuck-more:hover:not(:disabled) {
+  background: var(--nav-hover);
+  color: var(--fg-2);
+}
+.conv-stuck-more svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* Commands other nodes sent to a computer that may be stuck: the terminal

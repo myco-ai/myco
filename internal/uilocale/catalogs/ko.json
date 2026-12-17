@@ -4365,5 +4365,7 @@
   "Once enabled, your agents can call directly. Urgent calls and quiet-hours overrides still need your separate permission.": "활성화하면 내 에이전트가 바로 전화를 걸 수 있습니다. 긴급 통화와 방해 금지 시간 예외는 별도 허가가 필요합니다.",
   "Authorize urgent calls": "긴급 통화 허가",
   "Calling: ": "전화: ",
-  "Spoken replies are saved as consultation notes in the original task.": "통화 중 답변은 원래 작업에 상담 기록으로 저장됩니다."
+  "Spoken replies are saved as consultation notes in the original task.": "통화 중 답변은 원래 작업에 상담 기록으로 저장됩니다.",
+  "More for this task": "이 작업의 다른 동작",
+  "Mark done, stop or resend": "완료로 표시, 중지 또는 다시 보내기"
 }

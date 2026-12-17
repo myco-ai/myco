@@ -4,17 +4,46 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.10
+## v0.25.13
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: keep the loading line apart from the steps listed above it ` (e023e817)
+- App: ` App: a plain input box when nobody is working on the open task ` (e3ecdb77)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: keep the loading line apart from the steps listed above it ` (e023e817)
+- 桌面应用：` App: a plain input box when nobody is working on the open task ` (e3ecdb77)
 
-https://github.com/myco-ai/myco/compare/7b2e29d840528f6123dbb49a0acbcf2c4fe79a95...e023e81732fb842019034eec3506d619414a5471
+https://github.com/myco-ai/myco/compare/a5545641e82aec4cc0e49c6b3f3c7adc585f9114...96f0c997efd2a149fff62b5fc48982d35779806f
+
+## v0.25.12
+
+
+- App: supported MP4/M4V, WebM and MOV attachments can now play in chat with the system video controls. The filename still saves the file to Downloads; an unplayable video returns to a file row.
+- App: for video attachments up to 128 MiB, byte-range requests can reuse a recent file fetch. If playback is still not ready six seconds after Play, the App tries a full-file copy.
+
+**中文**
+
+- 桌面应用：受系统支持的 MP4/M4V、WebM 和 MOV 附件现可在聊天中使用系统视频控件播放。点击文件名仍可存到“下载”；无法播放时会改为文件行。
+- 桌面应用：不超过 128 MiB 的视频附件，其分段读取请求可复用最近获取的文件。点击播放六秒后若仍未就绪，应用会尝试读取完整文件副本。
+
+## v0.25.11
+
+
+- App: when a task you sent goes quiet, its status line offers a text link to nudge the agent, with other actions under ⋯. If the task is visible in the chat, the warning is no longer repeated above the message box.
+
+**中文**
+
+- 桌面应用：你发出的任务久无动静时，状态行会以文字链接提供催促操作，其他操作收进 ⋯ 菜单。若该任务在聊天中可见，输入框上方不再重复显示提醒。
+
+## v0.25.10
+
+
+- App: while an agent works, its current step sits farther below the steps already shown above it, making the two easier to tell apart.
+
+**中文**
+
+- 桌面应用：Agent 工作时，当前步骤与上方已显示的步骤之间增加了间距，更容易区分。
 
 ## v0.25.9
 

@@ -40,7 +40,7 @@ Messages here have not updated for a while. It is the network **between this com
 
 ### A task has gone quiet ("May be stuck")
 
-The chat says how long it has been quiet and offers a few things:
+The chat says how long it has been quiet, with **Nudge** beside it and the other things to do behind **⋯**:
 
 - **Mark done**: it is actually finished, just not wrapped up. Agents often finish without closing the task, so read what it said last first.
 - **Nudge**: ask it where the task stands.

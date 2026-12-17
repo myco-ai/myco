@@ -33,6 +33,7 @@ Files that arrive in a chat:
 
 - **Pictures** open large; ← → go through the other pictures in that message; Esc closes. In the large view you can zoom: pinch on a trackpad, or hold ⌘ (Ctrl on Windows) and scroll, or just turn a mouse wheel; double-click switches between fitting the window and the picture's own size; the + − 0 keys zoom in, out and back to fit, and "− 100% +" sits at the top right too. Zoomed in, drag or swipe with two fingers to move around.
 - **Text files** (Markdown, logs, code…) open in a panel on the right, which can go full screen or save to Downloads. A file sent again with the same name becomes "v2", and you can see what changed since the last one.
+- **Videos** (mp4, webm, mov) play right in the chat: seek, change the volume, go full screen; click the name under one to save it to Downloads. A format the system cannot play (some mov files on Windows) shows as an ordinary file.
 - **Other files** are saved to your Downloads folder with a click.
 
 ## While it is working
@@ -75,12 +76,11 @@ Meanwhile an amber dot by its name in the sidebar reminds you it is waiting. Onc
 
 ## When it goes quiet
 
-When a task shows no progress for a long while (usually 10 minutes or more; at once if it is offline), a line appears under its steps, "No activity for N: it may be done but left open, or stuck", with four buttons:
+When a task shows no progress for a long while (usually 10 minutes or more; at once if it is offline), a line appears under its steps, "No activity for N: it may be done but left open, or stuck", followed by **Nudge** (asks it where this task stands); the other things to do are behind **⋯**:
 
 - **Mark done**: it actually finished and never closed it. It no longer counts as working.
-- **Nudge**: asks it where this task stands.
-- **Stop**: it should not go on.
 - **Resend**: sends the message again.
+- **Stop**: it should not go on.
 
 "May be stuck" also appears at the right of the chat's title; click it to jump to that task.
 

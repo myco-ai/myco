@@ -485,6 +485,38 @@ func TestAttachFromTheApp(t *testing.T) {
 	if resp2, _ = get(img.ID, "?as=text"); resp2.StatusCode != http.StatusUnsupportedMediaType {
 		t.Fatalf("a picture as text: %d", resp2.StatusCode)
 	}
+	// A video plays in the app's own player: inline under its video type
+	// (named .mp4, sent without a type), and in byte ranges (WebKit plays
+	// an mp4 only so, and seeks so); asked for as a download, a download.
+	clip := "0123456789abcdefghij"
+	req, _ = http.NewRequest("POST", r.app.URL+"/app/hubs/"+id+"/files?name=G2.mp4", strings.NewReader(clip))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vid api.File
+	_ = json.NewDecoder(resp.Body).Decode(&vid)
+	resp.Body.Close()
+	resp2, body = get(vid.ID, "")
+	if resp2.StatusCode != 200 || body != clip || resp2.Header.Get("Content-Type") != "video/mp4" ||
+		!strings.HasPrefix(resp2.Header.Get("Content-Disposition"), "inline") || resp2.Header.Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("app read of a video: %d %q %v", resp2.StatusCode, body, resp2.Header)
+	}
+	req, _ = http.NewRequest("GET", r.app.URL+"/app/hubs/"+id+"/files/"+vid.ID, nil)
+	req.Header.Set("Range", "bytes=10-14")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent || string(part) != "abcde" || resp.Header.Get("Content-Range") != "bytes 10-14/20" {
+		t.Fatalf("a range of a video: %d %q %v", resp.StatusCode, part, resp.Header)
+	}
+	if resp2, _ = get(vid.ID, "?download=1"); resp2.Header.Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(resp2.Header.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("a video asked for as a download: %v", resp2.Header)
+	}
 	if resp2, _ = get("f_nope", ""); resp2.StatusCode != 404 {
 		t.Fatalf("unknown file: %d", resp2.StatusCode)
 	}

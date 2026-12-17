@@ -32,25 +32,29 @@ class Gates(unittest.TestCase):
         self.assertTrue(source.green([{**jobs[0], "id": -1, "conclusion": "failure"}] + jobs))
 
     def full_jobs(self, ui=source.UI_SHARDED):
-        return [{"id": n, "name": name, "conclusion": "success"}
-                for n, name in enumerate(sorted(source.REQUIRED | {"app-contract"} | ui))]
+        race = {f"go-race ({part}/3)" for part in (1, 2, 3)}
+        return [{"id": n, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1}
+                for n, name in enumerate(sorted(source.REQUIRED | {"app-contract"} | race | ui))]
 
-    def test_complete_legacy_and_sharded_matrices(self):
+    def test_only_complete_ui12_is_reusable_full_proof(self):
         self.assertTrue(source.green(self.full_jobs(), full=True))
-        self.assertTrue(source.green(self.full_jobs(source.UI_LEGACY), full=True))
-        self.assertTrue(source.green(self.full_jobs(source.UI_SINGLE), full=True))
+        self.assertFalse(source.green(self.full_jobs(source.UI_LEGACY), full=True))
+        self.assertFalse(source.green(self.full_jobs(source.UI_SINGLE), full=True))
 
     def test_code_only_success_is_not_full_proof(self):
         self.assertFalse(source.green(self.jobs(), full=True))
         self.assertFalse(source.green(self.full_jobs(set()), full=True))
 
-    def test_each_ui_shard_and_contract_must_pass(self):
+    def test_every_required_full_job_must_finish_and_pass(self):
         jobs = self.full_jobs()
-        for name in source.UI_SHARDED | {"app-contract"}:
+        for name in {job["name"] for job in jobs}:
             with self.subTest(name=name):
                 self.assertFalse(source.green([j for j in jobs if j["name"] != name], full=True))
                 for conclusion in ("skipped", "cancelled", "failure", None):
                     changed = [{**j, "conclusion": conclusion} if j["name"] == name else j for j in jobs]
+                    self.assertFalse(source.green(changed, full=True))
+                for status in ("queued", "in_progress", None):
+                    changed = [{**j, "status": status} if j["name"] == name else j for j in jobs]
                     self.assertFalse(source.green(changed, full=True))
 
     def test_unknown_ui_matrix_cannot_count_as_complete(self):
@@ -68,13 +72,90 @@ class CompleteRunProof(unittest.TestCase):
 
     def run_record(self, **fields):
         return {"id": 42, "head_sha": "a" * 40, "head_branch": "main", "event": "push",
-                "status": "completed", "conclusion": "success", **fields}
+                "run_attempt": 1, "status": "completed", "conclusion": "success", **fields}
+
+    def api(self, repo, path):
+        if "workflows/" in path:
+            return {"workflow_runs": [self.run_record()]}
+        if path.startswith(("actions/runs/42/attempts/1/jobs?", "actions/runs/42/jobs?")):
+            return {"jobs": self.full_jobs()}
+        if path == "actions/runs/42":
+            return self.run_record()
+        raise AssertionError(path)
 
     def test_exact_source_with_complete_matrix(self):
+        with patch.object(source, "github", side_effect=self.api):
+            self.assertEqual(source.green_run("example/repo", "a" * 40, full=True)["id"], 42)
+
+    def test_latest_attempt_is_pinned_across_job_pages(self):
+        filler = [{"id": n + 1000, "name": f"optional-{n}", "run_attempt": 1} for n in range(100)]
         def api(repo, path):
-            return {"workflow_runs": [self.run_record()]} if "workflows/" in path else {"jobs": self.full_jobs()}
+            if path.endswith("jobs?per_page=100&page=1"):
+                return {"jobs": filler}
+            if path.endswith("jobs?per_page=100&page=2"):
+                return {"jobs": self.full_jobs()}
+            return self.api(repo, path)
+        with patch.object(source, "github", side_effect=api) as mock:
+            self.assertEqual(source.green_run("example/repo", "a" * 40, full=True)["id"], 42)
+        self.assertTrue(all("/attempts/1/" in call.args[1] for call in mock.call_args_list if "jobs?" in call.args[1]))
+
+    def test_complete_successful_later_attempt_is_reusable(self):
+        def api(repo, path):
+            if "workflows/" in path:
+                return {"workflow_runs": [self.run_record(run_attempt=2)]}
+            if path.startswith("actions/runs/42/attempts/2/jobs?"):
+                return {"jobs": [{**job, "run_attempt": 2} for job in self.full_jobs()]}
+            if path == "actions/runs/42":
+                return self.run_record(run_attempt=2)
+            raise AssertionError(path)
+        with patch.object(source, "github", side_effect=api):
+            self.assertEqual(source.green_run("example/repo", "a" * 40, full=True)["run_attempt"], 2)
+
+    def test_missing_attempt_or_non_exact_sha_is_not_proof(self):
+        for attempt in (None, 0, "1", True):
+            with self.subTest(attempt=attempt), patch.object(source, "github", return_value={
+                    "workflow_runs": [self.run_record(run_attempt=attempt)]}):
+                self.assertIsNone(source.green_run("example/repo", "a" * 40, full=True))
+        with patch.object(source, "github") as api:
+            self.assertIsNone(source.green_run("example/repo", "a5545641e", full=True))
+            api.assert_not_called()
+
+    def test_rerun_during_lookup_invalidates_proof(self):
+        for change in ({"run_attempt": 2}, {"status": "in_progress", "conclusion": None},
+                       {"conclusion": "cancelled"}, {"head_sha": "b" * 40}):
+            def api(repo, path):
+                return self.run_record(**change) if path == "actions/runs/42" else self.api(repo, path)
+            with self.subTest(change=change), patch.object(source, "github", side_effect=api):
+                self.assertIsNone(source.green_run("example/repo", "a" * 40, full=True))
+
+    def test_job_from_another_attempt_is_not_proof(self):
+        def api(repo, path):
+            if "/jobs?" in path:
+                jobs = self.full_jobs()
+                return {"jobs": [{**jobs[0], "run_attempt": 2}] + jobs[1:]}
+            return self.api(repo, path)
+        with patch.object(source, "github", side_effect=api):
+            self.assertIsNone(source.green_run("example/repo", "a" * 40, full=True))
+
+    def test_unrelated_optional_skips_do_not_require_requalification(self):
+        def api(repo, path):
+            if "/jobs?" in path:
+                return {"jobs": self.full_jobs() + [{"id": 999, "name": "integration-repeat", "conclusion": "skipped"}]}
+            return self.api(repo, path)
         with patch.object(source, "github", side_effect=api):
             self.assertEqual(source.green_run("example/repo", "a" * 40, full=True)["id"], 42)
+
+    def test_new_matching_run_during_lookup_invalidates_proof(self):
+        lists = 0
+        def api(repo, path):
+            nonlocal lists
+            if "workflows/" in path:
+                lists += 1
+                if lists > 1:
+                    return {"workflow_runs": [self.run_record(id=43, status="queued", conclusion=None), self.run_record()]}
+            return self.api(repo, path)
+        with patch.object(source, "github", side_effect=api):
+            self.assertIsNone(source.green_run("example/repo", "a" * 40, full=True))
 
     def test_failed_or_pending_latest_run_cannot_borrow_old_proof(self):
         for change in ({"conclusion": "cancelled"}, {"conclusion": "failure"}, {"status": "in_progress"}):

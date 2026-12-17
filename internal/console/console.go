@@ -160,6 +160,7 @@ func randomHex(n int) string {
 // Backend serves the /app/ API.
 type Backend struct {
 	preferenceMu  sync.Mutex
+	files         fileMemo  // message files fetched lately (filememo.go)
 	backupLoop    sync.Once // the hourly copy of backups to this computer
 	remoteDesktop remoteDesktop
 	browser       browserState
@@ -794,6 +795,11 @@ func (b *Backend) Handler() http.Handler {
 		if inlineImage(f.ContentType) && r.URL.Query().Get("download") == "" {
 			ct, disp = f.ContentType, "inline"
 		}
+		// A plain video, for the app's own player (the system web view's
+		// <video>): no plugin, no page; anything else stays a download.
+		if v := inlineVideo(f.ContentType, f.Name); v != "" && r.URL.Query().Get("download") == "" {
+			ct, disp = v, "inline"
+		}
 		// ?as=text: a text file (Markdown, a log, code) for the app to show
 		// as text, never as a page. Anything that is not text says so.
 		if r.URL.Query().Get("as") == "text" {
@@ -804,13 +810,17 @@ func (b *Backend) Handler() http.Handler {
 			ct, disp = "text/plain; charset=utf-8", "inline"
 		}
 		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 		w.Header().Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": f.Name}))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; sandbox")
 		// A file id never names other content: the app may keep it.
 		w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
-		_, _ = w.Write(data)
+		if f.ID != "" && !strings.ContainsAny(f.ID, "\"\r\n") {
+			w.Header().Set("ETag", `"`+f.ID+`"`)
+		}
+		// With byte ranges: WebKit plays an mp4 only from a server that
+		// answers them (206), and seeking asks for them too.
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 	}))
 	// An agent's picture face. The app asks with ?v=<its avatar word>, which
 	// changes with the picture, so the answer may be kept.
@@ -1701,6 +1711,7 @@ func (s *statusRecorder) Flush() {
 }
 
 func (b *Backend) forgetCache(hubID string) {
+	b.files.forgetHub(hubID)
 	if b.Cache != nil {
 		if err := b.Cache.ForgetHub(hubID); err != nil {
 			log.Printf("app cache: forget hub: %v", err)
@@ -2125,6 +2136,28 @@ var revealExport = revealFile
 // maxExport bounds a conversation export the app saves (rendered by it).
 const maxExport = 64 << 20
 
+// inlineVideo is the type to play a message's video under in the app, or
+// "" when it is not one: the plain types the system web views play (WebKit
+// on macOS, WebView2 on Windows), by its type or, sent without one, by its
+// name.
+func inlineVideo(contentType, name string) string {
+	t, _, _ := mime.ParseMediaType(contentType)
+	switch t {
+	case "video/mp4", "video/webm", "video/quicktime":
+		return t
+	case "", "application/octet-stream", "binary/octet-stream":
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".mp4", ".m4v":
+			return "video/mp4"
+		case ".webm":
+			return "video/webm"
+		case ".mov":
+			return "video/quicktime"
+		}
+	}
+	return ""
+}
+
 func inlineImage(contentType string) bool {
 	t, _, _ := mime.ParseMediaType(contentType)
 	switch t {
@@ -2140,5 +2173,8 @@ func (b *Backend) attachment(r *http.Request, c *client.Client) (*api.File, []by
 	if name, ct, data, ok := b.Cache.Sent(r.PathValue("id"), r.PathValue("fid")); ok {
 		return &api.File{ID: r.PathValue("fid"), Name: name, Size: int64(len(data)), ContentType: ct}, data, nil
 	}
-	return c.ConsoleDownload(r.Context(), r.PathValue("fid"))
+	fid := r.PathValue("fid")
+	return b.files.get(r.Context(), r.PathValue("id"), fid, 5*time.Minute, func(ctx context.Context) (*api.File, []byte, error) {
+		return c.ConsoleDownload(ctx, fid)
+	})
 }

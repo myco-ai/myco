@@ -135,6 +135,9 @@ function demoPng(w = 640, h = 400) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 const DEMO_PNG = demoPng();
+// A one-second clip (VP8 WebM: the test browser plays it without the
+// proprietary codecs an mp4 needs).
+const DEMO_WEBM = readFileSync(new URL("./demo.webm", import.meta.url));
 function makeMessage(over) {
   msgSeq += 1;
   const base = {
@@ -1452,6 +1455,7 @@ function consoleReply() {
       { file_id: `f_demo_${replySeq}`, name: "build.log", size: 20480, sha256: "demo", content_type: "text/plain" },
       { file_id: `f_demo_md_${(notesSeq += 1)}`, name: "发布说明.md", size: 640, sha256: "demo", content_type: "text/markdown" },
       { file_id: `f_demo_html_${replySeq}`, name: "首页.html", size: 420, sha256: "demo", content_type: "text/html" },
+      { file_id: `f_demo_video_${replySeq}`, name: "演示录屏.webm", size: DEMO_WEBM.length, sha256: "demo", content_type: "video/webm" },
     ],
   };
 }
@@ -2971,14 +2975,28 @@ const server = http.createServer(async (req, res) => {
     const hub = state.hubs.find((h) => h.id === "hub_studio");
     const agent = "review-cloud";
     const t = "th_left_open";
+    // (just: the same a minute ago, and it also wrote to you, not as the
+    // task's reply, then went straight back to its inbox: not quiet long
+    // enough to be left open, and not at work either. close: that task done.)
+    const b = await readBody(req).catch(() => ({}));
+    if (b?.close) {
+      for (const m of hub.threads[t] || []) if (m.type === "task") Object.assign(m, { status: "done", updated_at: iso(0) });
+      return send(res, 200, {});
+    }
+    const ago = b?.just ? 1 / 10 : 1;
     const task = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
-      body: "把设置页的改动审一遍，有问题直接指出来", created_at: iso(50 * 60), updated_at: iso(40 * 60) });
-    task.active_at = iso(40 * 60);
+      body: "把设置页的改动审一遍，有问题直接指出来", created_at: iso(50 * 60 * ago), updated_at: iso(40 * 60 * ago) });
+    task.active_at = iso(40 * 60 * ago);
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id,
-      body: "审完了，两处小问题已经在 PR 里评论了。", created_at: iso(40 * 60), updated_at: iso(40 * 60) });
+      body: "审完了，两处小问题已经在 PR 里评论了。", created_at: iso(40 * 60 * ago), updated_at: iso(40 * 60 * ago) });
     hub.threads[t] = [task, said];
+    if (b?.just) {
+      hub.threads[t].push(makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "note", status: "done",
+        body: "顺便说一句：PR 里的评论我都标了优先级。", created_at: iso(60), updated_at: iso(60) }));
+      task.active_at = iso(60);
+    }
     const a = hub.agents.find((x) => x.name === agent);
-    if (a) Object.assign(a, { inbox_wait: "open", inbox_wait_at: iso(20 * 60) });
+    if (a) Object.assign(a, { inbox_wait: "open", inbox_wait_at: iso(b?.just ? 30 : 20 * 60) });
     return send(res, 200, { task: task.id });
   }
 
@@ -4238,6 +4256,7 @@ const server = http.createServer(async (req, res) => {
       let data = uploadBytes.get(fid);
       let meta = uploads.get(fid);
       if (!data && fid.startsWith("f_demo_shot_")) { data = DEMO_PNG; meta = { name: "首页截图.png", content_type: "image/png" }; }
+      if (!data && fid.startsWith("f_demo_video_")) { data = DEMO_WEBM; meta = { name: "演示录屏.webm", content_type: "video/webm" }; }
       if (!data && fid.startsWith("f_demo_html_")) {
         data = Buffer.from('<h1>新版首页</h1><p>把 <b>myco</b> 装上，<a href="https://example.com">看文档</a>。</p><script>document.title = "ran"</script>');
         meta = { name: "首页.html", content_type: "text/html" };
@@ -4250,13 +4269,23 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Content-Length": data.length });
         return res.end(data);
       }
-      const inline = /^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(meta.content_type || "") && !url.searchParams.get("download");
-      res.writeHead(200, {
+      const inline = /^(image\/(png|jpeg|gif|webp|avif|bmp)|video\/(mp4|webm|quicktime))$/.test(meta.content_type || "") && !url.searchParams.get("download");
+      const head = {
         "Content-Type": inline ? meta.content_type : "application/octet-stream",
         "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
-        "Content-Length": data.length,
+        "Accept-Ranges": "bytes",
         "Cache-Control": "private, max-age=86400, immutable",
-      });
+      };
+      // (byte ranges, as the App's backend answers them: a video seeks so)
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+      if (range && (range[1] || range[2])) {
+        const start = range[1] ? Number(range[1]) : Math.max(0, data.length - Number(range[2]));
+        const end = range[1] && range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+        if (start > end || start >= data.length) { res.writeHead(416, { "Content-Range": `bytes */${data.length}` }); return res.end(); }
+        res.writeHead(206, { ...head, "Content-Range": `bytes ${start}-${end}/${data.length}`, "Content-Length": end - start + 1 });
+        return res.end(data.subarray(start, end + 1));
+      }
+      res.writeHead(200, { ...head, "Content-Length": data.length });
       return res.end(data);
     }
     // /app/hubs/{id}/files/{fid}/save — "saved to Downloads".

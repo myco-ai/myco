@@ -36,11 +36,15 @@ import http from "node:http";
 import ts from "typescript";
 import { appsPath } from "../apps-paths.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setTimeout as delay } from "node:timers/promises";
 import { mkdir, access, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { reloadCancellation } from "./language-gate-reload.mjs";
+import { smokeSteps, shardCuts } from "./ui-smoke-shards.mjs";
+
+execFileSync(process.execPath,[fileURLToPath(new URL("./ui-smoke-shards.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -374,32 +378,18 @@ async function staysIdle(page, what, ms = 2000) {
 // them). Part k ends at the first such step at or after k/n of the steps,
 // so the parts keep their runs of steps in order.
 const SOURCE = await readFile(fileURLToPath(import.meta.url), "utf8");
-const STEP_LABELS = [...SOURCE.matchAll(/await step\("([^"]+)"/g)].map((m) => m[1]);
-const STARTS_ITSELF = new Set([...SOURCE.matchAll(/await step\("([^"]+)", async \(\) => \{\n\s*await (?:go|page\.goto|openMember)\(/g)].map((m) => m[1]));
+const { labels: STEP_LABELS, independent: STARTS_ITSELF } = smokeSteps(SOURCE);
 const STEPS = STEP_LABELS.length;
 // How long each step took (scripts/ui-smoke-weights.json, seconds, from a
 // run's ui-smoke/timings.json; refresh with --write-weights): the parts are
 // cut so that each gets about the same time. Steps not listed count 3 s.
+// Current weights use each scenario's slowest observed matrix in public run
+// 50042285829 (all 216 scenarios, four width/theme combinations); retain three shards.
 const WEIGHTS = await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "ui-smoke-weights.json"), "utf8")
   .then((t) => JSON.parse(t)).catch(() => ({}));
+const SHARD_CUTS = shardCuts(STEP_LABELS, STARTS_ITSELF, WEIGHTS, SHARD?.n || 1);
 function shardBounds() {
-  const w = STEP_LABELS.map((l) => WEIGHTS[l] ?? 3);
-  const before = [0];
-  for (const x of w) before.push(before[before.length - 1] + x);
-  const total = before[STEPS];
-  const cuts = [0];
-  for (let k = 1; k < SHARD.n; k++) {
-    // The step that starts by itself nearest to k/n of the time.
-    const want = (k * total) / SHARD.n;
-    let best = -1;
-    for (let at = cuts[k - 1] + 1; at < STEPS; at++) {
-      if (!STARTS_ITSELF.has(STEP_LABELS[at])) continue;
-      if (best < 0 || Math.abs(before[at] - want) < Math.abs(before[best] - want)) best = at;
-    }
-    cuts.push(best < 0 ? STEPS : best);
-  }
-  cuts.push(STEPS);
-  return { from: cuts[SHARD.i - 1], to: cuts[SHARD.i] };
+  return { from: SHARD_CUTS[SHARD.i - 1], to: SHARD_CUTS[SHARD.i] };
 }
 function shardRange() { return shardBounds(); }
 function inShard(label) {
@@ -628,6 +618,15 @@ async function closeDialog(page) {
 
 async function runMatrix(browser, size, scheme) {
   const r = run();
+  const beginLanguagePhase = (phase, language = "") => {
+    const started = Date.now();
+    let recorded = false;
+    return () => {
+      if (recorded) return;
+      recorded = true;
+      r.languageTimings.push({ phase, language, ms: Date.now() - started });
+    };
+  };
   log(`\n▶ ${r.matrix}`);
   // The stuck-task step stops and resends the demo task; the mock keeps
   // running, so put it back before each width and theme.
@@ -668,6 +667,9 @@ async function runMatrix(browser, size, scheme) {
 
   const page = await context.newPage();
   watchPage(page, size, scheme);
+  // The language scenarios own their preview contexts. Retire this unused
+  // Page/WebProcess, rather than keeping four idle dashboards beside them.
+  if (LANGUAGE_GATE) await context.close();
   const narrow = size.width < 860;
   let stepNo = 0;
   const step = async (label, fn) => {
@@ -700,21 +702,26 @@ async function runMatrix(browser, size, scheme) {
       r.flakes.push({ matrix: r.matrix, step: label, error: String(first?.message || first).split("\n")[0], where: where.replace(/^.*\//, "") });
       log(`    ✓ 第二次通过（记为偶发）`);
     }
-    await page.waitForTimeout(250);
+    if (LANGUAGE_GATE) await delay(250);
+    else await page.waitForTimeout(250);
     r.timings.push({ label, ms: Date.now() - t0 });
   };
 
   try {
     r.step = "启动";
-    await page.goto(`${r.base}/?lang=zh`, { waitUntil: "domcontentloaded" });
-    await page.locator(".app-shell").waitFor();
-    await page.locator(".sp-home, .sp-group, .sp-first").first().waitFor({ timeout: 20_000 });
-    await settle(page);
+    // Language scenarios perform these startup checks on their exercised Page.
+    if (!LANGUAGE_GATE) {
+      await page.goto(`${r.base}/?lang=zh`, { waitUntil: "domcontentloaded" });
+      await page.locator(".app-shell").waitFor();
+      await page.locator(".sp-home, .sp-group, .sp-first").first().waitFor({ timeout: 20_000 });
+      await settle(page);
+    }
 
     await step("七种语言 · 首次使用和连接", async () => {
       const languages=["zh","zh-Hant","en","ja","ko","es","pt-BR"];
       const names={zh:"在这台电脑上开始","zh-Hant":"在這臺電腦上開始",en:"Start on this computer"};
       for(const language of languages) {
+        const finishPhase = beginLanguagePhase("welcome", language);
         const preview=await browser.newContext({viewport:size,colorScheme:scheme,deviceScaleFactor:Number(process.env.UI_SMOKE_SCALE)||1});
         const check=await preview.newPage();const errors=[];
         check.on("pageerror",error=>errors.push(error.stack||String(error)));
@@ -751,13 +758,18 @@ async function runMatrix(browser, size, scheme) {
         } catch (error) {
           await check.screenshot({path:path.join(OUT,`failed-${size.width}x${size.height}-${scheme}-language-${language}.png`)}).catch(()=>undefined);
           throw error;
-        } finally {await preview.close();}
+        } finally {await preview.close();finishPhase();}
       }
     });
 
     await step("设置 · 七种语言核心流程", async () => {
       const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "ja-JP", deviceScaleFactor: Number(process.env.UI_SMOKE_SCALE) || 1 });
       let check = await preview.newPage();
+      let finishPhase = beginLanguagePhase("settings-startup");
+      const nextPhase = (phase, language = "") => {
+        finishPhase();
+        finishPhase = beginLanguagePhase(phase, language);
+      };
       const errors = [], nativeLanguages = [], outbound = [];
       const durable = {"myco-lang":"zh", "myco-theme":scheme};
       const hostWrites = new Set();
@@ -839,9 +851,16 @@ async function runMatrix(browser, size, scheme) {
       const expected = {zh:"外观", "zh-Hant":"外觀", en:"Appearance", ja:"外観", ko:"모양", es:"Apariencia", "pt-BR":"Aparência"};
       try {
         await check.goto(r.base); await check.locator(".app-shell").waitFor();
+        if (LANGUAGE_GATE) {
+          // Preserve the startup checks on this exercised Page instead of
+          // loading an otherwise unused dashboard just for those checks.
+          await check.locator(".sp-home, .sp-group, .sp-first").first().waitFor({ timeout: 20_000 });
+          await settle(check);
+        }
         await go(check,"官网改版",narrow);
         const original = await check.locator(".conv-detail .md").first().innerText();
         for (const language of ["zh-Hant","en","ja","ko","es","pt-BR","zh"]) {
+          nextPhase("settings-roundtrip", language);
           // Start from Chinese navigation, then retain the open settings section.
           await go(check,"设置",narrow);
           await clickVisible(check,check.locator(".app-settings-tab",{hasText:"外观"}));
@@ -897,6 +916,7 @@ async function runMatrix(browser, size, scheme) {
           await reloadSavedPage();
           if(await check.locator("html").getAttribute("lang")!=="zh-CN")throw Error("Returning to Chinese was not saved");
         }
+        nextPhase("settings-pack-retry", "ko");
         let failPack = true;
         await check.route(/\/assets\/ko-[^/]+\.json$/, async route => {
           if(failPack) await route.fulfill({status:503,body:"unavailable"}); else await route.continue();
@@ -912,6 +932,7 @@ async function runMatrix(browser, size, scheme) {
         await saved("ko");
         durable["myco-lang"]="zh";
         await reloadSavedPage();
+        nextPhase("settings-system", "system");
         await go(check,"设置",narrow);
         await clickVisible(check,check.locator(".app-settings-tab",{hasText:"外观"}));
         await selectLanguage(check,"system");
@@ -926,7 +947,7 @@ async function runMatrix(browser, size, scheme) {
       } catch (error) {
         await check.screenshot({path:path.join(OUT,`failed-${size.width}x${size.height}-${scheme}-language-settings.png`)}).catch(()=>undefined);
         throw error;
-      } finally {pageLife.retiring=true;await preview.close();}
+      } finally {pageLife.retiring=true;await preview.close();finishPhase();}
     });
 
     // Acked work left behind an inbox wait is unfinished, not active.
@@ -4479,22 +4500,33 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page,page.locator(".conv-head button").first());
     });
 
-    // A session that reads its own inbox, off doing something else: what
-    // you sent waits, and the receipt says why (not a bare 还没开始看).
-    // A session that said its piece in a message of its own and went back
-    // to its inbox, the task still open: the line at the foot says so (and
-    // stands still), not a playful verb for minutes.
+    // A session that said its piece and returned to inbox wait is idle,
+    // even while its task remains open. Observe that task's inbox snapshot
+    // before asserting absence, so an unloaded chat cannot pass this check.
     await step("单聊 · 说完回收件箱", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await noRound(page);
       const box = page.locator(".conv-detail .conv-compose-input");
-      await box.fill("说完回收件箱的一条");
-      await box.press("Enter");
+      const text = "说完回收件箱的一条";
+      await box.fill(text);
+      const [sent] = await Promise.all([
+        page.waitForResponse((response) => response.request().method() === "POST" && /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.request().postDataJSON()?.body === text),
+        box.press("Enter"),
+      ]);
+      const task = await sent.json();
+      const inbox = page.waitForResponse(async (response) => {
+        if (new URL(response.url()).pathname !== "/app/overview" || response.status() !== 200) return false;
+        const hub = (await response.json()).hubs.find((h) => h.id === "hub_studio");
+        const st = hub?.overview?.agents.find((x) => x.agent.name === task.to);
+        return st?.receiving === "session" && st.inbox_wait === "open"
+          && new Date(st.inbox_wait_at).getTime() >= new Date(task.created_at).getTime();
+      }, { timeout: 15_000 });
+      await page.locator(`.conv-detail [data-msg="${task.id}"]`).waitFor();
       await page.locator(".conv-detail .conv-msg", { hasText: "思路先说一下" }).waitFor({ timeout: 15_000 });
-      const line = page.locator(".conv-detail .work-line");
-      await page.waitForFunction(() => (document.querySelector(".conv-detail .work-line")?.textContent || "").includes("回到收件箱"), null, { timeout: 15_000 })
-        .catch(async () => { throw new Error(`会话回到收件箱后，底部应说它在等新消息、这条可能没关，实际「${compactText(await line.innerText().catch(() => ""))}」`); });
-      if (!(await line.locator(".work-sprite.is-idle").count())) throw new Error("回到收件箱等消息时，小蘑菇应站着不动");
+      await inbox;
+      const thread = await (await page.request.get(`${run().base}/app/hubs/hub_studio/threads/${task.thread_id}`)).json();
+      if (thread.messages.find((m) => m.id === task.id)?.status !== "acked") throw new Error("回到收件箱的夹具必须仍保留本次未关闭任务");
+      await page.locator(".conv-detail .work-line").waitFor({ state: "detached", timeout: 15_000 });
       // Only minutes quiet: no "probably done, not closed" line with its
       // buttons yet (that waits for half an hour without a word).
       if (await page.locator(".conv-detail [data-testid=task-left-open]").count()) throw new Error("刚回到收件箱几分钟，不该就提示「这条大概做完了，只是没关」");
@@ -5341,6 +5373,36 @@ async function runMatrix(browser, size, scheme) {
       await shot(page, size, scheme, "message-picture-open");
       await page.keyboard.press("Escape");
       await page.locator(".lightbox").waitFor({ state: "hidden", timeout: 5_000 });
+      // A video plays in place, in the system's own player (no library):
+      // controls, its first frame read, not listed again as a file row;
+      // its name and saving it under it.
+      const clip = page.locator(".conv-detail .conv-video").last();
+      await clip.waitFor({ timeout: 10_000 });
+      const video = clip.locator("video");
+      if (!(await video.evaluate((v) => v.controls))) throw new Error("视频应带播放控件");
+      await page.waitForFunction((el) => el.readyState >= 1 && el.duration > 0, await video.elementHandle(), { timeout: 10_000 })
+        .catch(() => { throw new Error("视频附件应能在 App 里读出来（播放器拿到时长）"); });
+      await clip.getByRole("button", { name: /演示录屏\.webm/ }).waitFor({ timeout: 5_000 });
+      if (await page.locator(".conv-detail .conv-attach-list .conv-attach", { hasText: "演示录屏.webm" }).count()) throw new Error("视频不该再作为文件行列一次");
+      const vbox = await video.evaluate((v) => { const r = v.getBoundingClientRect(); const m = v.closest(".conv-msg")?.getBoundingClientRect(); return { w: r.width, inside: !!m && r.right <= m.right + 1 }; });
+      if (!vbox.inside) throw new Error("视频不该超出消息宽度");
+      await video.evaluate((v) => { v.currentTime = 0.5; });
+      await page.waitForFunction((el) => !el.seeking && el.currentTime > 0.4, await video.elementHandle(), { timeout: 10_000 })
+        .catch(() => { throw new Error("视频应能拖动进度（按字节范围读取）"); });
+      await clip.scrollIntoViewIfNeeded();
+      await settle(page, 300);
+      await shot(page, size, scheme, "message-video");
+      // Should the player's piecewise reads hang (the Mac's web view has
+      // sat spinning so), Play reads the file whole and plays that.
+      const hung = [];
+      const stall = (route) => { if (!route.request().headers().range) return route.continue(); hung.push(route); };
+      await page.route(/\/files\/f_demo_video_[^/?]*(\?|$)/, stall);
+      await video.evaluate((v) => { v.muted = true; v.load(); void v.play().catch(() => {}); });
+      await page.waitForFunction((el) => el.src.startsWith("blob:") && el.readyState >= 2 && !el.paused, await video.elementHandle(), { timeout: 15_000 })
+        .catch(() => { throw new Error("视频一直读不出来时，点播放应改为整份读下来再播"); });
+      await video.evaluate((v) => v.pause());
+      await page.unroute(/\/files\/f_demo_video_[^/?]*(\?|$)/, stall);
+      for (const route of hung) await route.abort().catch(() => {});
       // A Markdown file opens to read in the App, rendered; Save is there.
       await page.locator(".conv-detail button.conv-attach:not(.is-image)", { hasText: "发布说明.md" }).last().click();
       // It opens as a panel from the right at its full height: it does
@@ -8059,7 +8121,7 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".ms-close"));
       await page.locator(".ms-scrim").waitFor({ state: "detached", timeout: 10_000 });
       // 查看并处理: settled here, in a small dialog, not on its profile.
-      await clickVisible(page, note.getByRole("button", { name: "查看并处理" }));
+      await clickVisible(page, note.getByRole("button", { name: "查看", exact: true }));
       const list = page.locator("[data-testid=elsewhere-list]");
       await list.waitFor({ timeout: 10_000 });
       if (await page.locator(".ms").count()) throw new Error("查看并处理应在会话里打开，不该跳到资料页");
@@ -8125,14 +8187,27 @@ async function runMatrix(browser, size, scheme) {
         return !!r && r.getBoundingClientRect().bottom <= el.getBoundingClientRect().top + 1;
       }, "整理到一半");
       if (!below) throw new Error("「可能卡住」那一行应在它的过程下面");
-      // Left open or stuck: close it as done, ask where it stands, stop or resend.
-      await note.getByRole("button", { name: "标记完成" }).waitFor({ timeout: 10_000 });
+      // Left open or stuck: ask where it stands (a quiet link), or close it
+      // as done, resend or stop it (behind ⋯). No row of pills, and not the
+      // same news again over the box.
+      await note.getByRole("button", { name: "再催一下" }).waitFor({ timeout: 10_000 });
+      if (await note.locator(".conv-steer-btn").count()) throw new Error("「可能卡住」那行不该再是一排胶囊按钮");
+      if (await page.locator(".conv-detail [data-testid=open-task-foot]", { hasText: "可能卡住" }).count()) throw new Error("输入框上面不该再说一遍「可能卡住」");
+      // Nothing runs: the box is the ordinary one (a new message), with no
+      // stop button where Send goes.
+      await page.waitForFunction(() => (document.querySelector(".conv-detail .conv-compose-input")?.getAttribute("placeholder") || "").startsWith("发给"), null, { timeout: 10_000 })
+        .catch(async () => { throw new Error(`没人在做的任务不该让输入框变成「补充给…」，实际「${await page.locator(".conv-detail .conv-compose-input").getAttribute("placeholder")}」`); });
+      if (await page.locator(".conv-detail .conv-send.is-stop").count()) throw new Error("没人在做的任务，输入框里不该是停止按钮");
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-stuck");
       await clickVisible(page, note.getByRole("button", { name: "再催一下" }));
       await note.getByRole("button", { name: "已经催了" }).waitFor({ timeout: 10_000 });
       const body = "把旧版 runner 的日志整理到 docs/legacy.md。";
-      await clickVisible(page, note.getByRole("button", { name: "重发" }));
+      await note.getByRole("button", { name: "这条任务的其他操作" }).click();
+      for (const item of ["标记完成", "停止"]) await page.getByRole("menuitem", { name: item, exact: true }).waitFor({ timeout: 5_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "conversation-stuck-menu");
+      await page.getByRole("menuitem", { name: "重发", exact: true }).click();
       await page.waitForFunction((t) => ![...document.querySelectorAll(".conv-stuck")].some((e) => (e.textContent || "").includes(t)), "分钟没有动静", { timeout: 10_000 });
       await page.waitForFunction(
         () => (document.querySelector(".conv-detail")?.textContent || "").includes("已停止"),
@@ -8163,11 +8238,28 @@ async function runMatrix(browser, size, scheme) {
       if (!text.includes("回到收件箱") || !text.includes("大概做完了") || text.includes("卡住")) throw new Error(`没关的任务应说它回到收件箱、大概做完了，不说卡住，实际「${text}」`);
       if (await page.locator(".conv-detail .conv-stuck:not(.is-left-open)").count()) throw new Error("回到收件箱的会话不该再显示「可能卡住」");
       if (await note.locator(".dot.pending").count()) throw new Error("没关的任务用中性的点，不用琥珀色");
+
       await note.scrollIntoViewIfNeeded();
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-left-open");
+      if ((await page.locator(".conv-detail .conv-compose-input").getAttribute("placeholder") || "").startsWith("补充给")) throw new Error("做完了没关的任务不该让输入框变成「补充给…」");
+      if (await page.locator(".conv-detail .conv-send.is-stop").count()) throw new Error("做完了没关的任务，输入框里不该是停止按钮");
       await clickVisible(page, note.getByRole("button", { name: "标记完成" }));
       await note.waitFor({ state: "detached", timeout: 10_000 });
+      // It wrote something after the task (not its reply), then went back to
+      // waiting: it is not at work, so no mushroom line with a clock at the
+      // foot (it read as if it were still working).
+      const leftOpen = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/left-open`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      await leftOpen({ just: true });
+      try {
+        await page.locator(".conv-detail .conv-msg", { hasText: "顺便说一句：PR 里的评论我都标了优先级。" }).waitFor({ timeout: 10_000 });
+        // (once the App has read that it is back in its inbox)
+        await page.waitForFunction(() => !document.querySelector(".conv-detail .work-line"), null, { timeout: 15_000 })
+          .catch(async () => { throw new Error("回到收件箱等消息时不该再显示「在干活」那行（蘑菇和计时）：" + compactText(await page.locator(".conv-detail .work-line").first().innerText())); });
+        await shot(page, size, scheme, "conversation-back-in-inbox");
+      } finally {
+        await leftOpen({ close: true });
+      }
     });
 
     // An older task can be the stuck one after a newer task was stopped:
@@ -8196,12 +8288,12 @@ async function runMatrix(browser, size, scheme) {
       if (!noteText.includes("19 小时没有动静") || !noteText.includes("可能卡住")) {
         throw new Error(`更早的卡住任务应说明它 19 小时没有动静，实际是「${noteText}」`);
       }
-      await note.getByRole("button", { name: "停止" }).waitFor({ timeout: 10_000 });
-      await note.getByRole("button", { name: "重发" }).waitFor({ timeout: 10_000 });
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-stuck-older");
       const body = "把旧版 runner 的配置文件检查一遍。";
-      await clickVisible(page, note.getByRole("button", { name: "重发" }));
+      await note.getByRole("button", { name: "这条任务的其他操作" }).click();
+      await page.getByRole("menuitem", { name: "停止", exact: true }).waitFor({ timeout: 5_000 });
+      await page.getByRole("menuitem", { name: "重发", exact: true }).click();
       await page.waitForFunction((t) => ![...document.querySelectorAll(".conv-stuck")].some((e) => (e.textContent || "").includes(t)), "小时没有动静", { timeout: 10_000 });
       await page.waitForFunction(
         () => (document.querySelector(".conv-detail")?.textContent || "").includes("已停止"),
@@ -13406,7 +13498,7 @@ async function main() {
 
     const go = (c, i) => {
       const r = {
-        matrix: `${c.size.width}×${c.size.height} ${c.scheme}`, step: "启动", lines: [], timings: [], flakes: [], reloadCancellations: [],
+        matrix: `${c.size.width}×${c.size.height} ${c.scheme}`, step: "启动", lines: [], timings: [], languageTimings: [], flakes: [], reloadCancellations: [],
         mockPort: MOCK_PORT + i, base: `http://${HOST}:${APP_PORT + i}`, ok: false, error: null, ms: 0,
       };
       runs.push(r);
@@ -13438,7 +13530,7 @@ async function main() {
       source_sha:execFileSync("git",["rev-parse","HEAD"],{cwd:WEB,encoding:"utf8"}).trim(),
       ok:complete && problems.length === 0, languages:["zh","zh-Hant","en","ja","ko","es","pt-BR"],
       expected_reload_cancellations:runs.reduce((n,r)=>n+r.reloadCancellations.length,0),
-      matrices:runs.map(r=>({matrix:r.matrix,ok:r.ok,steps:r.timings.map(t=>t.label),reload_cancellations:r.reloadCancellations})) };
+      matrices:runs.map(r=>({matrix:r.matrix,ok:r.ok,steps:r.timings.map(t=>t.label),reload_cancellations:r.reloadCancellations,phase_timings:r.languageTimings})) };
     const { writeFile } = await import("node:fs/promises");
     await writeFile(path.join(OUT,"language-gate.json"),JSON.stringify(report,null,2)+"\n");
     if(!complete) { process.exitCode=1; log("Language gate failed or did not cover every required matrix/step"); }

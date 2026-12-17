@@ -432,6 +432,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const [filesOpen, setFilesOpen] = useState(false);
   const [bgOpen, setBgOpen] = useState(false);
   const headMenu = useContextMenu();
+  // (the rarer things to do with a task that went quiet: one ⋯, not a row of pills)
+  const stuckMenu = useContextMenu();
   // (a reply done growing in shows its attachments: one more render)
   const [, setRevealedTick] = useState(0);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -1329,7 +1331,14 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // message knows what it waits for); older hubs get the text as a steer,
   // and the queue is kept in the App until the round ends.
   const queueOnHub = hubAtLeast(row?.hub.hub_version, "0.19.2");
-  const supplementing = !shellMode && !!openTask;
+  // A task nobody works on right now (its node is offline, or it went
+  // quiet: the chat says so under it, with ways to close it) takes nothing
+  // you type and has nothing running to stop: the box is the ordinary one,
+  // and what you type is a new message. A question to you still takes the
+  // answer.
+  const dormant = !!openTask && !openTask.asking && (offline || isStuck(openTask) || isLeftOpen(openTask));
+  const steerTask = dormant ? null : openTask;
+  const supplementing = !shellMode && !!steerTask;
   const mod = modKey();
   // Either way (typing at it, or reading what other nodes ran on it) the
   // pane is a terminal.
@@ -1700,7 +1709,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     const i = shown.findIndex((m) => m.id === openTask.id);
     if (i >= 0 && !shown.slice(i + 1).some((m) => m.type !== "progress")) return null;
     const stuck = isStuck(openTask);
-    // (stuck: its own line, with stop and resend, is under the task)
+    // (stuck: its own line, with stop and resend, is under the task, and
+    // the header's 可能卡住 takes you there; said again over the box it
+    // was the same news twice)
+    if (stuck && i >= 0) return null;
     // Which message it is about: the foot sits far below it, so a bare
     // "not opened yet" would not say whose.
     const receipt = !stuck && !runnerQueueText(rowOf(openTask.to)?.st.agent, openTask.id) ? receiptOf(openTask)?.text : undefined;
@@ -2007,7 +2019,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     e.preventDefault();
     // Enter adds to the running task; ⌘/Ctrl+Enter puts the next one behind
     // it. In a terminal both just send the command, as before.
-    if (!shellMode && openTask && (e.metaKey || e.ctrlKey)) void send("next");
+    if (!shellMode && steerTask && (e.metaKey || e.ctrlKey)) void send("next");
     else void send("now");
   };
 
@@ -2841,12 +2853,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             <span className="conv-stuck-text">{leftOpenLine(m)}</span>
             <span className="conv-stuck-actions">
               {canClose && (
-                <button type="button" className="conv-steer-btn" disabled={resending === m.id} onClick={() => void markDone(m)}
+                <button type="button" className="conv-stuck-act" disabled={resending === m.id} onClick={() => void markDone(m)}
                   title={L("已经做完了：关掉这条任务，不再算在干活", "It is done: close this task so it no longer counts as work")}>
                   {L("标记完成", "Mark done")}
                 </button>
               )}
-              <button type="button" className="conv-steer-btn" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
+              <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
                 title={L("问它这条做完了没有：做完了它会回复结果", "Ask whether it is done: it replies with the result if so")}>
                 {nudged.has(m.id) ? L("已经问了", "Asked") : L("问一下", "Ask")}
               </button>
@@ -2855,22 +2867,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
             <span className="dot pending" aria-hidden />
             <span className="conv-stuck-text">{stuckLine(m)}</span>
+            {/* One quiet link for the usual next step (ask where it
+                stands); closing, stopping and resending behind ⋯: a row
+                of pills read like an ad pinned over the chat. */}
             <span className="conv-stuck-actions">
-              {canClose && (
-                <button type="button" className="conv-steer-btn" disabled={resending === m.id} onClick={() => void markDone(m)}
-                  title={L("已经做完了：关掉这条任务，不再算在干活", "It is done: close this task so it no longer counts as work")}>
-                  {L("标记完成", "Mark done")}
-                </button>
-              )}
-              <button type="button" className="conv-steer-btn" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
+              <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
                 title={L("问它这条任务怎么样了", "Ask it where this task stands")}>
-                {nudged.has(m.id) ? L("已经催了", "Asked") : L("再催一下", "Nudge")}
+                {resending === m.id ? L("正在重发…", "Resending…") : nudged.has(m.id) ? L("已经催了", "Asked") : L("再催一下", "Nudge")}
               </button>
-              <button type="button" className="conv-steer-btn" disabled={resending === m.id} onClick={() => void stop(m)}>
-                {L("停止", "Stop")}
-              </button>
-              <button type="button" className="conv-steer-btn" disabled={resending === m.id} onClick={() => void resend(m)}>
-                {resending === m.id ? L("正在重发…", "Resending…") : L("重发", "Resend")}
+              <button type="button" className="conv-stuck-more" disabled={resending === m.id} aria-haspopup="menu"
+                aria-label={L("这条任务的其他操作", "More for this task")} title={L("标记完成、停止或重发", "Mark done, stop or resend")}
+                onClick={(e) => stuckMenu.openUnder(e.currentTarget, [
+                  ...(canClose ? [{ label: L("标记完成", "Mark done"), icon: Check, onSelect: () => void markDone(m) }] : []),
+                  { label: L("重发", "Resend"), icon: ArrowUpRight, onSelect: () => void resend(m) },
+                  { label: L("停止", "Stop"), icon: Square, onSelect: () => void stop(m), danger: true },
+                ])}>
+                <MoreHorizontal />
               </button>
             </span>
           </div>)}
@@ -3049,6 +3061,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       </div>
       {pinMenu.element}
       {headMenu.element}
+      {stuckMenu.element}
       <WakeDialog open={wakeOpen} onOpenChange={setWakeOpen} hubId={target.hubId} agent={target.agent} project={target.project} onAdded={wakes.refresh} wakes={wakes.list} automations={automationsHere} onJump={(id) => setSeek({ id, tries: 0 })} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} hubId={target.hubId} agent={target.agent} name={agentName}
         project={target.project} onStarted={goals.put} />
@@ -3260,12 +3273,16 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               const inSession = !!st && (st.receiving === "session" || isInbox(st.agent));
               const waitAt = st?.inbox_wait_at ? new Date(st.inbox_wait_at).getTime() : 0;
               const backInInbox = inSession && st?.inbox_wait === "open" && waitAt >= new Date(since).getTime();
-              const sessionLine = !inSession || !st?.inbox_wait ? undefined
-                : backInInbox ? L("回到收件箱在等新消息了：这条可能做完了还没关，可以问一句", "Back in its inbox, waiting: this one may be done but not closed; ask it")
-                  : st.inbox_wait === "closed" ? L(E`在会话里忙（${timeAgo(st.inbox_wait_at, now)}离开收件箱），还没报进度`, E`Busy in its session (left its inbox ${timeAgo(st.inbox_wait_at, now)}), no progress yet`)
+              const sessionLine = !inSession || !st?.inbox_wait || backInInbox ? undefined
+                : st.inbox_wait === "closed" ? L(E`在会话里忙（${timeAgo(st.inbox_wait_at, now)}离开收件箱），还没报进度`, E`Busy in its session (left its inbox ${timeAgo(st.inbox_wait_at, now)}), no progress yet`)
                     : undefined;
               const status = currentWorkStatus(liveRun, reports, st?.agent, now, since) || runWaiting.get(liveRun.id) || sessionLine;
-              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" idle={backInInbox && status === sessionLine} />;
+              // Back in its inbox with nothing said since: it is not at
+              // work, and a mushroom with a clock read as if it were. No
+              // line; the task's own line says it was left open once it
+              // has been quiet a while.
+              if (backInInbox && !status) return null;
+              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" />;
             })()}
             {working && footLive && (
               <WorkingLine key={working.task.id} name={nameOf(working.task.to)} since={working.task.created_at}
@@ -3322,8 +3339,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 (askingOthers.length > 1 ? E`; ${askingOthers.length} wait on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question` : E`; ${askingOthers.length} waits on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question`))}
               {L("。", ".")}
             </span>
-            <button type="button" className="conv-steer-btn" onClick={() => setElsewhereOpen(true)} data-testid="open-elsewhere-handle">
-              {L("查看并处理", "See and handle")}
+            <button type="button" className="conv-stuck-act" onClick={() => setElsewhereOpen(true)} data-testid="open-elsewhere-handle">
+              {L("查看", "See")}
             </button>
           </div>
         )}
@@ -3489,12 +3506,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             </span>
             {/* Speaking instead of typing, beside Send (as in Codex and Claude). */}
             {!shellMode && <DictateButton input={inputRef} value={draft} onText={(t) => { writeDraft(t); chatHistory.reset(); }} disabled={busy} />}
-            {openTask && !draft.trim() && !att.items.length && !sending ? (
+            {steerTask && !draft.trim() && !att.items.length && !sending ? (
               // Nothing to send while it works: the same button stops it.
               <button
                 type="button"
                 className="conv-send is-stop"
-                onClick={(e) => { e.stopPropagation(); void stop(openTask); }}
+                onClick={(e) => { e.stopPropagation(); void stop(steerTask); }}
                 title={L("停止这个任务：agent 不再继续做", "Stop this task: the agent stops working on it")}
                 aria-label={L("停止", "Stop")}
               >

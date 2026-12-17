@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { knownSize, noteSize } from "@/app/imageSizes";
 import { retryImage } from "@/app/Markdown";
 import { Check, Download, Eye, FileText, Loader2 } from "lucide-react";
@@ -26,15 +26,32 @@ export function isPicture(a: Attachment): boolean {
   return a.content_type ? PICTURE.test(a.content_type.split(";")[0].trim()) : PICTURE_EXT.test(a.name);
 }
 
+// A video the system web view plays itself (WebKit on macOS, WebView2 on
+// Windows): no player library, the page's own <video>.
+const VIDEO = /^video\/(mp4|webm|quicktime)$/;
+const VIDEO_EXT = /\.(mp4|m4v|webm|mov)$/i;
+
+export function isVideo(a: Attachment): boolean {
+  const t = (a.content_type || "").split(";")[0].trim();
+  return VIDEO.test(t) || ((!t || t === "application/octet-stream") && VIDEO_EXT.test(a.name));
+}
+
 export function MessageAttachments({ hubId, items }: { hubId: string; items: Attachment[] }) {
-  // Pictures that would not load: shown as rows instead.
+  // Pictures and videos that would not load (an older workspace, a codec
+  // the system cannot play): shown as rows instead.
   const [broken, setBroken] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<number | null>(null);
   const pictures = items.filter((a) => isPicture(a) && !broken.has(a.file_id));
-  const files = items.filter((a) => !isPicture(a) || broken.has(a.file_id));
+  const videos = items.filter((a) => !isPicture(a) && isVideo(a) && !broken.has(a.file_id));
+  const files = items.filter((a) => broken.has(a.file_id) || (!isPicture(a) && !isVideo(a)));
   const fail = (id: string) => setBroken((b) => new Set(b).add(id));
   return (
     <>
+      {videos.length > 0 && (
+        <div className="conv-videos">
+          {videos.map((a) => <VideoAttachment key={a.file_id} hubId={hubId} a={a} onFail={() => fail(a.file_id)} />)}
+        </div>
+      )}
       {pictures.length > 0 && (
         <div className={cn("conv-shots", pictures.length === 1 && "is-one")}>
           {pictures.map((a, i) => (
@@ -92,8 +109,73 @@ export function FileRow({ hubId, a }: { hubId: string; a: Attachment }) {
   return <SaveRow hubId={hubId} a={a} version={version} />;
 }
 
+/** A video, played in place: the system's own controls (play, seek, sound,
+ *  full screen); only what it needs to start is read until you play it.
+ *  Under it, its name and size, and saving it to Downloads. */
+/** How long a video may sit loading after Play before it is read whole. */
+const VIDEO_STALL_MS = 6000;
+
+function VideoAttachment({ hubId, a, onFail }: { hubId: string; a: Attachment; onFail: () => void }) {
+  const version = useVersion(a.file_id);
+  const url = appApi.attachmentUrl(hubId, a.file_id);
+  const [src, setSrc] = useState(url);
+  const ref = useRef<HTMLVideoElement>(null);
+  const whole = useRef<"no" | "reading" | "done">("no");
+  const playAfter = useRef(false);
+  const timer = useRef(0);
+  const blobUrl = useRef("");
+  useEffect(() => () => {
+    window.clearTimeout(timer.current);
+    if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
+  }, []);
+  // The system player reads a video in pieces, through the app's own
+  // scheme; should it sit loading anyway, read the file whole (one request,
+  // as saving it does) and play that.
+  const readWhole = async (play: boolean) => {
+    if (whole.current !== "no") return;
+    whole.current = "reading";
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      blobUrl.current = URL.createObjectURL(blob);
+      playAfter.current = play;
+      whole.current = "done";
+      setSrc(blobUrl.current);
+    } catch {
+      whole.current = "done";
+      onFail();
+    }
+  };
+  const onPlay = () => {
+    window.clearTimeout(timer.current);
+    if (whole.current !== "no") return;
+    timer.current = window.setTimeout(() => {
+      const v = ref.current;
+      if (v && v.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) void readWhole(true);
+    }, VIDEO_STALL_MS);
+  };
+  const onReady = () => {
+    window.clearTimeout(timer.current);
+    if (playAfter.current) {
+      playAfter.current = false;
+      void ref.current?.play().catch(() => {});
+    }
+  };
+  return (
+    <figure className="conv-video" data-file={a.file_id}>
+      <video ref={ref} src={src} controls preload="metadata" playsInline aria-label={a.name}
+        onPlay={onPlay} onPlaying={onReady} onCanPlay={onReady}
+        onError={() => { if (whole.current === "no") void readWhole(false); else if (whole.current === "done") onFail(); }} />
+      <figcaption>
+        <SaveRow hubId={hubId} a={a} version={version} plain />
+      </figcaption>
+    </figure>
+  );
+}
+
 /** A file that is not text: click to save it to Downloads. */
-function SaveRow({ hubId, a, version }: { hubId: string; a: Attachment; version?: Version }) {
+function SaveRow({ hubId, a, version, plain }: { hubId: string; a: Attachment; version?: Version; plain?: boolean }) {
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = useState("");
   const save = async () => {
@@ -112,9 +194,9 @@ function SaveRow({ hubId, a, version }: { hubId: string; a: Attachment; version?
     }
   };
   return (
-    <button type="button" className={cn("conv-attach", state === "error" && "is-error")} onClick={() => void save()}
+    <button type="button" className={cn("conv-attach", plain && "is-caption", state === "error" && "is-error")} onClick={() => void save()}
       title={state === "error" ? error : L("存到「下载」文件夹", "Save to Downloads")}>
-      <FileText />
+      {!plain && <FileText />}
       <span className="conv-attach-name">{a.name}</span>
       {version && version.n > 1 && <span className="conv-attach-version">{L(E`第 ${version.n} 版`, E`v${version.n}`)}</span>}
       <span className="conv-attach-size">

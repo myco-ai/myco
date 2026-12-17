@@ -114,8 +114,8 @@ class ReleaseTests(unittest.TestCase):
             finally:os.chdir(cwd)
 
     def test_complete_ci_rejects_skipped_or_cancelled_ui(self):
-        names=o.source.REQUIRED|{'app-contract'}|o.source.UI_SHARDED
-        jobs=[{'id':i,'name':name,'conclusion':'success'} for i,name in enumerate(sorted(names))]
+        names=o.source.REQUIRED|{'app-contract'}|o.source.RACE_SHARDED|o.source.UI_SHARDED
+        jobs=[{'id':i,'name':name,'status':'completed','conclusion':'success'} for i,name in enumerate(sorted(names))]
         self.assertTrue(o.source.green(jobs,full=True))
         ui=next(j for j in jobs if j['name'].startswith('ui ('));ui['conclusion']='skipped'
         self.assertFalse(o.source.green(jobs,full=True))
