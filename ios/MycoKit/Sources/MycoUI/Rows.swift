@@ -14,13 +14,20 @@ public struct PersonRow: View {
     let unread: Bool
     /// Nothing from it is announced: a small crossed bell by its name.
     let muted: Bool
+    /// Kept at the top of its list: a small pin by its name.
+    let pinned: Bool
+    /// A word by the name saying what kind of row it is ("项目").
+    let tag: String?
 
     public init(
         face: AvatarView.Face, badge: AvatarView.Badge? = nil, title: String, subtitle: String,
-        trailing: String? = nil, tone: StatusTone? = nil, away: Bool = false, unread: Bool = false, muted: Bool = false
+        trailing: String? = nil, tone: StatusTone? = nil, away: Bool = false, unread: Bool = false, muted: Bool = false,
+        pinned: Bool = false, tag: String? = nil
     ) {
         self.unread = unread
         self.muted = muted
+        self.pinned = pinned
+        self.tag = tag
         self.face = face
         self.badge = badge
         self.title = title
@@ -36,6 +43,17 @@ public struct PersonRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     Text(title).font(.body.weight(.semibold)).foregroundStyle(MycoColor.fg).lineLimit(1)
+                    if let tag {
+                        Text(tag).font(.caption2.weight(.medium)).foregroundStyle(MycoColor.fg2)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(MycoColor.pill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .fixedSize()
+                            .accessibilityIdentifier("row.tag")
+                    }
+                    if pinned {
+                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(MycoColor.faint)
+                            .accessibilityIdentifier("row.pinned")
+                    }
                     if muted {
                         Image(systemName: "bell.slash.fill").font(.caption2).foregroundStyle(MycoColor.faint)
                             .accessibilityIdentifier("row.muted")

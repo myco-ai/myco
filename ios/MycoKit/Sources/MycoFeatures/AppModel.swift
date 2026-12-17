@@ -1235,7 +1235,33 @@ public final class AppModel {
         guard let next = sessions[id] else { return }
         router.reset()
         session = next
+        recentWorkspaces = WorkspaceOrder.used(id, in: recentWorkspaces)
+        UserDefaults.standard.set(recentWorkspaces, forKey: WorkspaceOrder.recentKey)
         await doors.book?.select(id)
+    }
+
+    /// The workspaces opened on this device, most recent first.
+    private var recentWorkspaces = UserDefaults.standard.stringArray(forKey: WorkspaceOrder.recentKey) ?? []
+
+    /// The other workspaces, to switch to in one tap from the top of the
+    /// lists: those with something new first, then the most recently used.
+    public func quickWorkspaces(limit: Int = 3) -> [WorkspaceRecord] {
+        let order = WorkspaceOrder.others(workspaces.map(\.id), current: session?.id, recent: recentWorkspaces) { unread(in: $0) > 0 }
+        let byID = Dictionary(workspaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return Array(order.compactMap { byID[$0] }.prefix(limit))
+    }
+
+    /// The Chats rows pinned to the top, per workspace (kept on this device).
+    private var pinnedChats: [String: [String]] = [:]
+
+    public func pinnedChats(in workspace: String) -> [String] {
+        pinnedChats[workspace] ?? ChatPins.load(workspace: workspace)
+    }
+
+    public func setPinned(_ pinned: Bool, chat id: String, in workspace: String) {
+        let next = ChatPins.setting(id, pinned: pinned, in: pinnedChats(in: workspace))
+        pinnedChats[workspace] = next
+        ChatPins.save(next, workspace: workspace)
     }
 
     /// Gives a workspace another name on this device.
@@ -1646,25 +1672,55 @@ struct WorkspaceButton: View {
     @Environment(WorkspaceSession.self) private var session
 
     var body: some View {
-        Button {
-            router.sheet = .workspace
-        } label: {
-            WorkspaceBadge(name: session.name, size: 28)
-                // Something new came in another workspace: a dot on the way there.
-                .overlay(alignment: .topTrailing) {
-                    if app.unreadElsewhere {
-                        Circle().fill(MycoColor.unread).frame(width: 9, height: 9)
-                            .overlay { Circle().stroke(MycoColor.bg, lineWidth: 1.5) }
-                            .offset(x: 3, y: -3)
-                            .accessibilityIdentifier("workspace.elsewhere")
-                    }
-                }
+        let quick = app.quickWorkspaces()
+        // Something new in a workspace not offered here: a dot on the way to the list.
+        let unreadUnseen = app.workspaces.contains { record in
+            record.id != session.id && app.unread(in: record.id) > 0 && !quick.contains { $0.id == record.id }
         }
-        .accessibilityLabel(
-            app.unreadElsewhere
-                ? L("工作区：\(session.name)，别的工作区有新消息", "Workspace: \(session.name). Something new in another workspace")
-                : L("工作区：\(session.name)", "Workspace: \(session.name)"))
-        .accessibilityIdentifier("workspace.button")
+        HStack(spacing: 10) {
+            Button {
+                router.sheet = .workspace
+            } label: {
+                WorkspaceBadge(name: session.name, size: 28)
+                    .overlay(alignment: .topTrailing) {
+                        if unreadUnseen {
+                            Circle().fill(MycoColor.unread).frame(width: 9, height: 9)
+                                .overlay { Circle().stroke(MycoColor.bg, lineWidth: 1.5) }
+                                .offset(x: 3, y: -3)
+                                .accessibilityIdentifier("workspace.elsewhere")
+                        }
+                    }
+            }
+            .accessibilityLabel(
+                app.unreadElsewhere
+                    ? L("工作区：\(session.name)，别的工作区有新消息", "Workspace: \(session.name). Something new in another workspace")
+                    : L("工作区：\(session.name)", "Workspace: \(session.name)"))
+            .accessibilityIdentifier("workspace.button")
+            // The others, one tap away: switching is frequent.
+            ForEach(quick) { record in
+                let name = app.name(of: record)
+                let unread = app.unread(in: record.id) > 0
+                Button {
+                    Task { await app.switchTo(record.id) }
+                } label: {
+                    WorkspaceBadge(name: name, size: 22)
+                        .opacity(0.8)
+                        .overlay(alignment: .topTrailing) {
+                            if unread {
+                                Circle().fill(MycoColor.unread).frame(width: 8, height: 8)
+                                    .overlay { Circle().stroke(MycoColor.bg, lineWidth: 1.5) }
+                                    .offset(x: 3, y: -3)
+                            }
+                        }
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleStyle())
+                .accessibilityLabel(unread ? L("切换到 \(name)，有新消息", "Switch to \(name), something new") : L("切换到 \(name)", "Switch to \(name)"))
+                .accessibilityIdentifier("workspace.quick")
+            }
+        }
+        .sensoryFeedback(.selection, trigger: session.id)
     }
 }
 
