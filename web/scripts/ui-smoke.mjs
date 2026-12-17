@@ -4479,22 +4479,33 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page,page.locator(".conv-head button").first());
     });
 
-    // A session that reads its own inbox, off doing something else: what
-    // you sent waits, and the receipt says why (not a bare 还没开始看).
-    // A session that said its piece in a message of its own and went back
-    // to its inbox, the task still open: the line at the foot says so (and
-    // stands still), not a playful verb for minutes.
+    // A session that said its piece and returned to inbox wait is idle,
+    // even while its task remains open. Observe that task's inbox snapshot
+    // before asserting absence, so an unloaded chat cannot pass this check.
     await step("单聊 · 说完回收件箱", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
       await noRound(page);
       const box = page.locator(".conv-detail .conv-compose-input");
-      await box.fill("说完回收件箱的一条");
-      await box.press("Enter");
+      const text = "说完回收件箱的一条";
+      await box.fill(text);
+      const [sent] = await Promise.all([
+        page.waitForResponse((response) => response.request().method() === "POST" && /\/app\/hubs\/[^/]+\/messages$/.test(new URL(response.url()).pathname) && response.request().postDataJSON()?.body === text),
+        box.press("Enter"),
+      ]);
+      const task = await sent.json();
+      const inbox = page.waitForResponse(async (response) => {
+        if (new URL(response.url()).pathname !== "/app/overview" || response.status() !== 200) return false;
+        const hub = (await response.json()).hubs.find((h) => h.id === "hub_studio");
+        const st = hub?.overview?.agents.find((x) => x.agent.name === task.to);
+        return st?.receiving === "session" && st.inbox_wait === "open"
+          && new Date(st.inbox_wait_at).getTime() >= new Date(task.created_at).getTime();
+      }, { timeout: 15_000 });
+      await page.locator(`.conv-detail [data-msg="${task.id}"]`).waitFor();
       await page.locator(".conv-detail .conv-msg", { hasText: "思路先说一下" }).waitFor({ timeout: 15_000 });
-      const line = page.locator(".conv-detail .work-line");
-      await page.waitForFunction(() => (document.querySelector(".conv-detail .work-line")?.textContent || "").includes("回到收件箱"), null, { timeout: 15_000 })
-        .catch(async () => { throw new Error(`会话回到收件箱后，底部应说它在等新消息、这条可能没关，实际「${compactText(await line.innerText().catch(() => ""))}」`); });
-      if (!(await line.locator(".work-sprite.is-idle").count())) throw new Error("回到收件箱等消息时，小蘑菇应站着不动");
+      await inbox;
+      const thread = await (await page.request.get(`${run().base}/app/hubs/hub_studio/threads/${task.thread_id}`)).json();
+      if (thread.messages.find((m) => m.id === task.id)?.status !== "acked") throw new Error("回到收件箱的夹具必须仍保留本次未关闭任务");
+      await page.locator(".conv-detail .work-line").waitFor({ state: "detached", timeout: 15_000 });
       // Only minutes quiet: no "probably done, not closed" line with its
       // buttons yet (that waits for half an hour without a word).
       if (await page.locator(".conv-detail [data-testid=task-left-open]").count()) throw new Error("刚回到收件箱几分钟，不该就提示「这条大概做完了，只是没关」");
