@@ -138,6 +138,36 @@ final class WalkthroughTests: XCTestCase {
         shot("voice-settings-share")
     }
 
+    @MainActor
+    func testCallQuietHoursAndHeldBackCallsAreInSettings() {
+        // A call in the quiet hours never rings: Settings shows the quiet
+        // hours (to change them) and the call they held back.
+        let app = launch(["-myco-incoming", "settings"])
+        XCTAssertTrue(app.buttons["workspace.button"].waitForExistence(timeout: 15))
+        app.buttons["workspace.button"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.switches["settings.notifications"].waitForExistence(timeout: 5))
+        let quiet = app.switches["settings.callQuiet"]
+        for _ in 0..<3 where !quiet.exists { app.swipeUp() }
+        XCTAssertTrue(quiet.waitForExistence(timeout: 5), "the call quiet hours are a switch")
+        XCTAssertEqual(quiet.value as? String, "1")
+        XCTAssertTrue(app.descendants(matching: .any)["settings.callQuietFrom"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["settings.callZone"].exists, "the time zone they follow")
+        XCTAssertTrue(app.staticTexts["Agent calls do not ring during 22:00–08:00 (Asia/Shanghai)."].exists)
+        shot("call-quiet-hours")
+        let held = app.descendants(matching: .any).matching(identifier: "settings.recentCall").firstMatch
+        for _ in 0..<3 where !held.isHittable { app.swipeUp() }
+        XCTAssertTrue(held.waitForExistence(timeout: 5), "recent calls are listed")
+        XCTAssertTrue(held.label.contains("Quiet hours"), "a held-back call says why: \(held.label)")
+        shot("recent-calls")
+        // Turned off here, the workspace's policy has no quiet hours.
+        for _ in 0..<3 where !quiet.isHittable { app.swipeDown() }
+        let knob = quiet.switches.firstMatch
+        (knob.exists ? knob : quiet).tap()
+        XCTAssertTrue(app.staticTexts["Agent calls do not ring during 22:00–08:00 (Asia/Shanghai)."].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["settings.callQuietFrom"].exists)
+    }
+
     /// Needs four forwarding proxies listening on this machine (HTTP,
     /// HTTP with the password me:pw, SOCKS5, SOCKS5 with me:pw, on
     /// consecutive ports from MYCO_PROXY_PORT) and an https address they

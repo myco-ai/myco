@@ -145,6 +145,12 @@ struct MycoApp: App {
         if UserDefaults.standard.string(forKey: "myco-incoming") == "pending" {
             Task { await hub.seedDemoIncomingCall() }
         }
+        // `-myco-incoming settings`: calls on, with quiet hours and recent
+        // calls, to see Settings' call section without a workspace.
+        if UserDefaults.standard.string(forKey: "myco-incoming") == "settings" {
+            UserDefaults.standard.set(true, forKey: "myco-incoming-alerts." + AppModel.demoID)
+            Task { await hub.seedDemoCallSettings() }
+        }
         let session = WorkspaceSession(id: AppModel.demoID, name: "演示工作区", hub: hub)
         // `-myco-attach <agent>`: the demo starts with a picture and a
         // file picked for that agent, to see and test the input with files
