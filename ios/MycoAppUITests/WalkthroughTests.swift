@@ -151,8 +151,10 @@ final class WalkthroughTests: XCTestCase {
         for _ in 0..<3 where !quiet.exists { app.swipeUp() }
         XCTAssertTrue(quiet.waitForExistence(timeout: 5), "the call quiet hours are a switch")
         XCTAssertEqual(quiet.value as? String, "1")
+        let zone = app.descendants(matching: .any)["settings.callZone"]
+        for _ in 0..<3 where !zone.isHittable { app.swipeUp() }
+        XCTAssertTrue(zone.waitForExistence(timeout: 5), "the time zone they follow")
         XCTAssertTrue(app.descendants(matching: .any)["settings.callQuietFrom"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["settings.callZone"].exists, "the time zone they follow")
         XCTAssertTrue(app.staticTexts["Agent calls do not ring during 22:00–08:00 (Asia/Shanghai)."].exists)
         shot("call-quiet-hours")
         let held = app.descendants(matching: .any).matching(identifier: "settings.recentCall").firstMatch
