@@ -4,6 +4,22 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.12
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` App: fetch a video once, and play it even when its piecewise reads stall ` (a5545641)
+- App: ` App: play videos in the chat ` (c7246af9)
+- App: ` App: no working line once a session is back waiting for messages ` (82a32b7c)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` App: fetch a video once, and play it even when its piecewise reads stall ` (a5545641)
+- 桌面应用：` App: play videos in the chat ` (c7246af9)
+- 桌面应用：` App: no working line once a session is back waiting for messages ` (82a32b7c)
+
+https://github.com/myco-ai/myco/compare/143bd352f5d3dec325117e6c0813ae2bad6ba127...a5545641e82aec4cc0e49c6b3f3c7adc585f9114
+
 ## v0.25.11
 
 Brief release notes, generated from commit titles. Formal notes will follow.
