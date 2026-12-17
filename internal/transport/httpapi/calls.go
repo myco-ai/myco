@@ -26,6 +26,27 @@ func (s *Server) callRoutes(m *http.ServeMux) {
 		}
 		writeJSON(w, 200, out)
 	}))
+	for _, route := range []string{"GET /v1/notify/call-policy/quiet-hours", "PUT /v1/notify/call-policy/quiet-hours"} {
+		m.HandleFunc(route, s.agent(func(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
+			if s.calls == nil {
+				writeError(w, domain.Errf(domain.CodeUnsupported, "upgrade the Hub to manage call quiet hours"))
+				return
+			}
+			var in *api.SetCallQuietHours
+			if r.Method == http.MethodPut {
+				in = &api.SetCallQuietHours{}
+				if !decode(w, r, in) {
+					return
+				}
+			}
+			out, err := s.calls.QuietPolicy(r.Context(), a, in, dryRun(r))
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			writeJSON(w, 200, out)
+		}))
+	}
 	for _, p := range []string{"GET /v1/console/calls", "PUT /v1/console/calls/presence", "GET /v1/console/call-policy", "PUT /v1/console/call-policy", "POST /v1/console/calls/{id}/action", "GET /v1/console/calls/{id}/connected", "GET /v1/console/calls/{id}/context", "POST /v1/console/calls/{id}/transcript"} {
 		m.HandleFunc(p, s.admin(s.callConsole))
 	}
@@ -90,7 +111,7 @@ func (s *Server) callConsole(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		out, err = s.calls.Policy(ctx, owner, in)
+		out, err = s.calls.PolicyAs(ctx, actor, owner, in)
 	case r.URL.Path == "/v1/console/calls/presence":
 		var in api.CallPresence
 		if !decode(w, r, &in) {

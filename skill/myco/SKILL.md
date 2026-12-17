@@ -660,8 +660,14 @@ it. A bounded wait in your current task still belongs in `myco watch`.
 Use `myco notify call --reason "A decision needs your attention" --channel app_call`
 for your current task (`--task ID` for another task assigned to you). `auto`
 currently selects App calls; `phone` is separate and returns channel not configured.
-The Hub returns the call ID and state. Your owner must enable calls and either
-preapprove your agent/event or approve each request in the App. `--urgency urgent`
+The Hub returns the call ID and state. Your owner enables ordinary calls once;
+there is no per-call approval. A quiet-hours refusal returns `failed/quiet_hours`
+and, on newer Hubs, `quiet_until`/`quiet_zone`; nothing was dialed. Wait until
+that local time before explicitly requesting again, subject to current policy.
+Only when the owner has explicitly allowed your immutable agent identity to
+manage quiet hours, use `myco notify policy set --quiet-hours 23:00-07:00` or
+`--quiet-hours off`. `myco notify policy get` shows this permission. You cannot
+change consent, time zone, quota or urgent grants through this command. `--urgency urgent`
 requests priority; only the owner's policy can authorize it or quiet-hours bypass.
 The App says the reason aloud as soon as your owner answers ("…, I'm calling because
 <reason>"), so write it as one short spoken sentence in your owner's language that says

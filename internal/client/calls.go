@@ -50,11 +50,26 @@ func (c *Client) ConnectedCall(ctx context.Context, id string) (*api.Call, error
 }
 
 func callClientError(err error) error {
-	if e, ok := AsError(err); ok && e.Status == 404 && (e.Code == "internal" || strings.Contains(e.Message, "404 page")) {
+	if e, ok := AsError(err); ok && e.Status == 404 && (e.Code == "internal" || strings.Contains(e.Message, "404 page") || e.Code == "not_found" && (strings.HasPrefix(e.Message, "no route for GET /v1/notify/call-policy/quiet-hours") || strings.HasPrefix(e.Message, "no route for PUT /v1/notify/call-policy/quiet-hours"))) {
 		e.Code = "unsupported"
 		e.Message = "this Hub does not support App calls"
 		e.Suggestion = "upgrade the Hub to use App calls"
 		e.Retryable = false
 	}
 	return err
+}
+
+func (c *Client) CallQuietPolicy(ctx context.Context) (*api.CallQuietPolicy, error) {
+	var out api.CallQuietPolicy
+	err := c.do(ctx, http.MethodGet, "/v1/notify/call-policy/quiet-hours", nil, nil, &out)
+	return &out, callClientError(err)
+}
+func (c *Client) SetCallQuietHours(ctx context.Context, in api.SetCallQuietHours, dry bool) (*api.CallQuietPolicy, error) {
+	var out api.CallQuietPolicy
+	q := url.Values{}
+	if dry {
+		q.Set("dry_run", "true")
+	}
+	err := c.do(ctx, http.MethodPut, "/v1/notify/call-policy/quiet-hours", q, in, &out)
+	return &out, callClientError(err)
 }

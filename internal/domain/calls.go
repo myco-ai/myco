@@ -20,6 +20,8 @@ type Call struct {
 	Urgency         string    `json:"urgency"`
 	State           string    `json:"state"`
 	Detail          string    `json:"detail,omitempty"`
+	QuietUntil      time.Time `json:"quiet_until,omitzero"`
+	QuietZone       string    `json:"quiet_zone,omitempty"`
 	NeedsApproval   bool      `json:"needs_approval"`
 	Device          string    `json:"-"`
 	CreatedAt       time.Time `json:"created_at"`
@@ -45,10 +47,19 @@ type CallGrant struct {
 	Urgent      bool   `json:"urgent"`
 	BypassQuiet bool   `json:"bypass_quiet"`
 }
+
+// CallQuietEditor can change only quiet hours; immutable AgentID prevents name reuse.
+type CallQuietEditor struct {
+	AgentID string `json:"agent_id"`
+	Agent   string `json:"agent"`
+}
+
 type CallPolicy struct {
-	Version    int64 `json:"version"`
-	Enabled    bool  `json:"enabled"`
-	DailyLimit int   `json:"daily_limit,omitempty"`
+	// Omit nil for older Hubs, but retain [] as an explicit owner revocation.
+	QuietEditors []CallQuietEditor `json:"quiet_editors,omitzero"`
+	Version      int64             `json:"version"`
+	Enabled      bool              `json:"enabled"`
+	DailyLimit   int               `json:"daily_limit,omitempty"`
 	// UsedToday is how many calls have rung today in Zone: filled in when the
 	// policy is read, never taken from a client.
 	UsedToday int         `json:"used_today,omitempty"`

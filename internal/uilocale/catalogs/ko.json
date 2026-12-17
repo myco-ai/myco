@@ -4367,5 +4367,7 @@
   "Calling: ": "전화: ",
   "Spoken replies are saved as consultation notes in the original task.": "통화 중 답변은 원래 작업에 상담 기록으로 저장됩니다.",
   "More for this task": "이 작업의 다른 동작",
-  "Mark done, stop or resend": "완료로 표시, 중지 또는 다시 보내기"
+  "Mark done, stop or resend": "완료로 표시, 중지 또는 다시 보내기",
+  "Quiet-hours management": "방해 금지 시간 관리",
+  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "선택한 agent는 방해 금지 시간만 변경할 수 있으며 시간대, 일일 한도 또는 긴급 전화 권한은 변경할 수 없습니다."
 }

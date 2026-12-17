@@ -116,3 +116,62 @@ func TestCallHTTPHumanConsentAndAgentIsolation(t *testing.T) {
 	}
 
 }
+
+func TestCallQuietPolicyDelegationPersonalConsoleAndFieldIsolation(t *testing.T) {
+	h := newHub(t, app.DefaultMessagePolicy())
+	agent := h.register("quiet-editor", nil)
+	owner := str(h.do("POST", "/v1/console/tokens", adminToken, map[string]any{"name": "ios-phone"}).want(t, 201).body, "token")
+	const human = "/v1/console/call-policy"
+	const delegated = "/v1/notify/call-policy/quiet-hours"
+	policy := h.do("GET", human, owner, nil).want(t, 200).body
+	input := map[string]any{"version": policy["version"], "quiet_from": 1380, "quiet_to": 420}
+	h.do("PUT", delegated, agent, input).wantErr(t, 403, "permission_denied")
+	link := str(h.do("POST", "/v1/members", adminToken, map[string]any{"name": "quiet-other-owner", "role": "admin"}).want(t, 201).body, "link")
+	other := str(h.do("POST", "/v1/console/pair", "", map[string]any{"code": link[strings.LastIndex(link, "/")+1:], "device": "other-phone"}).want(t, 201).body, "token")
+	foreign := h.do("GET", human, other, nil).want(t, 200).body
+	foreign["quiet_editors"] = []any{map[string]any{"agent": "quiet-editor"}}
+	h.do("PUT", human, other, foreign).wantErr(t, 403, "permission_denied")
+	policy["zone"] = "Asia/Shanghai"
+	policy["quiet_editors"] = []any{map[string]any{"agent": "quiet-editor"}}
+	policy = h.do("PUT", human, owner, policy).want(t, 200).body
+	input["version"] = policy["version"]
+	for _, forbidden := range []string{"daily_limit", "enabled", "grants", "quiet_editors", "zone"} {
+		bad := map[string]any{}
+		for k, v := range input {
+			bad[k] = v
+		}
+		bad[forbidden] = true
+		h.do("PUT", delegated, agent, bad).wantErr(t, 400, "invalid_argument")
+	}
+	h.do("PUT", human, agent, policy).wantErr(t, 403, "permission_denied")
+	h.do("PUT", delegated+"?dry_run=true", agent, input).want(t, 200)
+	if h.do("GET", human, owner, nil).want(t, 200).body["version"] != policy["version"] {
+		t.Fatal("dry wrote policy")
+	}
+	got := h.do("PUT", delegated, agent, input).want(t, 200).body
+	if got["can_edit"] != true || got["quiet_from"] != float64(1380) {
+		t.Fatal(got)
+	}
+	for _, field := range []string{"daily_limit", "enabled", "grants", "quiet_editors"} {
+		if _, ok := got[field]; ok {
+			t.Fatal("agent DTO exposes broader policy", field)
+		}
+	}
+	h.do("PUT", delegated, agent, input).wantErr(t, 409, "conflict")
+	policy = h.do("GET", human, owner, nil).want(t, 200).body
+	if policy["daily_limit"] != float64(3) || policy["enabled"] != false {
+		t.Fatal("delegated edit changed consent/quota")
+	}
+	// An older iOS client can still edit its owner's quiet hours, without
+	// losing a permission that its model does not know about.
+	delete(policy, "quiet_editors")
+	policy["quiet_from"] = 1200
+	policy = h.do("PUT", human, owner, policy).want(t, 200).body
+	if len(policy["quiet_editors"].([]any)) != 1 {
+		t.Fatal("old client erased delegation")
+	}
+	policy["quiet_editors"] = []any{}
+	policy = h.do("PUT", human, owner, policy).want(t, 200).body
+	input["version"] = policy["version"]
+	h.do("PUT", delegated, agent, input).wantErr(t, 403, "permission_denied")
+}

@@ -2766,16 +2766,33 @@ accepts a telephone number or an arbitrary recipient.
   a call, including `id`, `agent`, `task_id`, `question_id`, server-derived
   `event`, `reason`, effective `channel`/`urgency`, `state`, `detail`,
   `needs_approval`, and `created_at`/`expires_at`/`updated_at` timestamps.
+  Quiet hours without an authorized urgent override return `failed`/`quiet_hours`
+  immediately, with optional `quiet_until` (RFC3339 in the owner's UTC offset)
+  and `quiet_zone` (IANA). No ring or VoIP push is attempted. This is a snapshot;
+  ring time still rechecks policy. An unrung quiet-hours refusal can be explicitly
+  requested again once quiet hours end; no automatic retry is scheduled.
   `phone` returns `failed`/`channel_not_configured`; it never silently changes
   into an App call. Repeated requests deduplicate by agent identity, task,
   question, event and channel; a ringing call also starts a 30-minute
   task/channel cooldown that a replacement question cannot bypass.
+- `GET /v1/notify/call-policy/quiet-hours` (agent token): returns
+  `{version, quiet_from, quiet_to, zone, can_edit}` for its own owner.
+- `PUT /v1/notify/call-policy/quiet-hours` (agent token):
+  `{version, quiet_from, quiet_to}` → the same narrow DTO. Requires an explicit
+  current `quiet_editors` grant; otherwise `403 permission_denied`. Bounds are
+  minutes since midnight (0–1439), equal bounds turn quiet hours off. Stale
+  versions return `409 conflict`. `?dry_run=true` validates without persisting.
+  All other fields, including `zone`, `daily_limit`, consent and urgent grants,
+  are rejected. The owner's time zone also defines quota days and cannot be
+  changed through this delegated endpoint. Changes audit the agent actor and
+  before/after bounds. A revoked, recreated or re-owned identity cannot
+  reuse an old grant.
 - `GET /v1/console/calls` (human console): newest 100 of that person's calls.
 - `PUT /v1/console/calls/presence`: `{available: true|false}` renews the
   authenticated personal console device's 25-second desktop lease and returns its active
   calls as `{calls: [...]}`. Poll about every 5 seconds. No device ID supplied
   in a body can override the authenticated device identity.
-- `GET|PUT /v1/console/call-policy`: `{version, enabled, daily_limit?, used_today?, zone, quiet_from, quiet_to,
+- `GET|PUT /v1/console/call-policy`: `{version, enabled, daily_limit?, used_today?, zone, quiet_from, quiet_to, quiet_editors?,
   grants: [{channel: "app_call", agent, agent_id?, event, urgent, bypass_quiet}]}`. `zone` is IANA;
   quiet bounds are minutes since midnight, equal bounds mean no quiet interval.
   `daily_limit` accepts 1–100 ringing calls per local calendar day, default 3.
@@ -2784,6 +2801,13 @@ accepts a telephone number or an arbitrary recipient.
   the current limit (3 for a previously unset policy), so older clients can
   save unrelated settings safely. Limit changes retain call history, use the
   same version check and human-only authorization, and audit the old/new limits.
+  Personal console credentials (including iOS) can update their own policy.
+  `quiet_editors` is an optional array of `{agent, agent_id}` permissions to edit
+  only quiet-hour bounds. Only the human owner can grant/revoke; the Hub binds
+  each entry to a currently owned immutable agent ID. Omitted/null preserves
+  stored editor grants for old clients, while `[]` revokes all. GET includes the
+  array (possibly empty) on supporting Hubs. Changes audit before/after editor
+  lists and the authenticated human actor.
   Defaults: disabled, local time zone chosen by App, 1320–480. Enabling this policy
   is durable consent for ordinary calls from the person’s own agents on desktop
   and iOS; no individual approval is needed (`needs_approval` remains false for

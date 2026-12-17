@@ -158,21 +158,44 @@ type QuietHours struct {
 
 // Covers reports whether t falls in the quiet hours.
 func (q QuietHours) Covers(t time.Time) bool {
+	return q.coversLocal(t.In(q.location()))
+}
+
+func (q QuietHours) location() *time.Location {
+	loc, err := time.LoadLocation(q.Zone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+func (q QuietHours) coversLocal(lt time.Time) bool {
 	if q.From == q.To {
 		return false
 	}
-	loc := time.UTC
-	if q.Zone != "" {
-		if l, err := time.LoadLocation(q.Zone); err == nil {
-			loc = l
-		}
-	}
-	lt := t.In(loc)
 	m := lt.Hour()*60 + lt.Minute()
 	if q.From < q.To {
 		return m >= q.From && m < q.To
 	}
 	return m >= q.From || m < q.To
+}
+
+// Until returns the first minute outside the current quiet interval, in Zone.
+// Walk actual time so a missing/repeated local time at a DST change agrees
+// with Covers. Invalid persisted bounds cannot cause an unbounded search.
+func (q QuietHours) Until(t time.Time) time.Time {
+	loc := q.location()
+	if !q.coversLocal(t.In(loc)) {
+		return time.Time{}
+	}
+	end := t.Truncate(time.Minute).Add(time.Minute)
+	for i := 0; i < 48*60; i++ {
+		if !q.coversLocal(end.In(loc)) {
+			return end.In(loc)
+		}
+		end = end.Add(time.Minute)
+	}
+	return time.Time{}
 }
 
 // NoticePrefs is what a person chose about being told, kept on the hub so
