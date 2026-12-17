@@ -4,17 +4,30 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.11
+## v0.25.12
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` App: quieter lines for a task that went quiet ` (143bd352)
+- App: ` App: fetch a video once, and play it even when its piecewise reads stall ` (a5545641)
+- App: ` App: play videos in the chat ` (c7246af9)
+- App: ` App: no working line once a session is back waiting for messages ` (82a32b7c)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` App: quieter lines for a task that went quiet ` (143bd352)
+- 桌面应用：` App: fetch a video once, and play it even when its piecewise reads stall ` (a5545641)
+- 桌面应用：` App: play videos in the chat ` (c7246af9)
+- 桌面应用：` App: no working line once a session is back waiting for messages ` (82a32b7c)
 
-https://github.com/myco-ai/myco/compare/e023e81732fb842019034eec3506d619414a5471...143bd352f5d3dec325117e6c0813ae2bad6ba127
+https://github.com/myco-ai/myco/compare/143bd352f5d3dec325117e6c0813ae2bad6ba127...a5545641e82aec4cc0e49c6b3f3c7adc585f9114
+
+## v0.25.11
+
+
+- App: when a task you sent goes quiet, its status line offers a text link to nudge the agent, with other actions under ⋯. If the task is visible in the chat, the warning is no longer repeated above the message box.
+
+**中文**
+
+- 桌面应用：你发出的任务久无动静时，状态行会以文字链接提供催促操作，其他操作收进 ⋯ 菜单。若该任务在聊天中可见，输入框上方不再重复显示提醒。
 
 ## v0.25.10
 
