@@ -12412,6 +12412,22 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, editor);
       await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/call-policy")).json()).quiet_editors.length === 0);
       await page.waitForFunction(() => document.querySelector('[data-testid="agent-call-settings"][data-hub="hub_studio"] [data-testid="call-quiet-editors"] input')?.checked === false);
+      // A newer local backend decodes an old Hub's omitted editor list as
+      // null. Do not offer an unsupported grant control through that bridge.
+      const oldPolicyPattern="**/app/hubs/hub_studio/call-policy";
+      const oldPolicy=async route=>{
+        if(route.request().method()!=="GET") return route.continue();
+        const response=await route.fetch();const value=await response.json();
+        await route.fulfill({response,json:{...value,quiet_editors:null}});
+      };
+      await closeSettings(page);
+      await page.route(oldPolicyPattern,oldPolicy);
+      try {
+        await go(page,"设置",narrow);
+        await clickVisible(page,page.locator(".app-settings-tab",{hasText:"语音"}).first());
+        await settings.getByRole("switch").waitFor();
+        if(await settings.getByTestId("call-quiet-editors").count()) throw Error("An old Hub must not offer unsupported quiet-hours delegation");
+      } finally {await page.unroute(oldPolicyPattern,oldPolicy);}
       // Leave Settings so an incoming-call dialog never stacks over it.
       await openMember(page,narrow,"聊天","Review (Codex 云端)");
       try {
