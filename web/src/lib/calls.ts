@@ -11,6 +11,10 @@ export interface CallGrant { channel: "app_call"; agent_id: string; agent: strin
 export interface CallQuietEditor { agent: string; agent_id: string }
 export interface CallPolicy { quiet_editors?: CallQuietEditor[]; version: number; enabled: boolean; daily_limit?: number; used_today?: number; zone: string; quiet_from: number; quiet_to: number; grants: CallGrant[] }
 
+/** Agent-scoped quiet-hours DTOs intentionally exclude quota, consent and grants. */
+export interface CallQuietPolicy { version: number; quiet_from: number; quiet_to: number; zone: string; can_edit: boolean }
+export interface SetCallQuietHours { version: number; quiet_from: number; quiet_to: number }
+
 /** An authenticated, connected device can read only this call's originating task. */
 export interface CallConversation {
   call: AgentCall; agent_name: string; agent_display_name: string; agent_description?: string;
