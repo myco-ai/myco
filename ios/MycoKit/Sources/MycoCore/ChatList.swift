@@ -25,6 +25,12 @@ public struct ChatRow: Identifiable, Hashable, Sendable {
     /// The newest message from the other side, of any kind.
     public var incoming: Message?
 
+    /// A project's row: the conversation with its coordinator.
+    public var isProject: Bool {
+        if case .project = target { return true }
+        return false
+    }
+
     public var id: String {
         switch target {
         case .project(let name): return "project:" + name

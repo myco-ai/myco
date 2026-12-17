@@ -647,7 +647,8 @@ struct ConversationBody: View {
         })
         // Typing or sending while it listens stops it: nothing late is
         // written into a box that was emptied.
-        .onChange(of: model.draft) { _, text in dictation?.textChanged(to: text) }
+        // (watched apart: the page itself never reads what is typed)
+        .background { DraftWatcher(model: model) { text in dictation?.textChanged(to: text) } }
         // (A call goes on when this page is left: the app holds it, and
         // shows it in a strip at the top meanwhile.)
         .onDisappear {
@@ -720,7 +721,7 @@ struct ConversationBody: View {
     /// nothing else is going on in it.
     private var offered: String? {
         guard call == nil, dictation?.listening != true, model.pending.isEmpty,
-              model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              model.draftBlank
         else { return nil }
         return model.suggestion
     }
@@ -750,7 +751,7 @@ struct ConversationBody: View {
     /// desktop app's rule).
     private var canCall: Bool {
         guard app.voiceReady, call == nil, model.action == .send, model.pending.isEmpty,
-              model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              model.draftBlank
         else { return false }
         return session.agent(model.agent).map { Naming.kind(of: $0) == .agent } ?? false
     }
@@ -1741,6 +1742,20 @@ struct ApprovalStrip: View {
 /// looked for in what was said here; each place is marked, the one shown
 /// more; up goes to the one before, down to the one after. Older messages
 /// not loaded yet can be looked in too.
+/// Hears every change to what is typed, in a view of its own: the
+/// conversation's page is drawn again only when the input goes from empty
+/// to not, never on each keystroke.
+private struct DraftWatcher: View {
+    let model: ConversationModel
+    let changed: (String) -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: model.draft) { _, text in changed(text) }
+            .accessibilityHidden(true)
+    }
+}
+
 private struct FindBar: View {
     @SwiftUI.Binding var text: String
     let found: [String]

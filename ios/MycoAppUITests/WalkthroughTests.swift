@@ -139,6 +139,38 @@ final class WalkthroughTests: XCTestCase {
     }
 
     @MainActor
+    func testAChatIsPinnedToTheTopAndAProjectSaysSo() {
+        let app = launch()
+        let project = app.buttons["chat.project:myco-ios"]
+        XCTAssertTrue(project.waitForExistence(timeout: 15))
+        // A project's row is its coordinator's conversation, and says so.
+        XCTAssertTrue(project.descendants(matching: .any)["row.tag"].exists, "a project's row is marked")
+        let agent = app.buttons["chat.agent:vps-codex-90aa"]
+        XCTAssertTrue(agent.exists)
+        XCTAssertFalse(agent.descendants(matching: .any)["row.tag"].exists)
+        // Pinned from its menu: it goes to the top, with a pin.
+        agent.press(forDuration: 1.0)
+        let pin = app.buttons["Pin to the top"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        pin.tap()
+        XCTAssertTrue(agent.descendants(matching: .any)["row.pinned"].waitForExistence(timeout: 5))
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.'")).firstMatch
+        XCTAssertEqual(first.identifier, "chat.agent:vps-codex-90aa", "the pinned chat is first")
+        shot("chats-pinned")
+        // Opened and come back to: the list is as it was.
+        agent.tap()
+        XCTAssertTrue(app.textViews["composer.input"].waitForExistence(timeout: 5) || app.textFields["composer.input"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(agent.waitForExistence(timeout: 5))
+        // And unpinned the same way.
+        agent.press(forDuration: 1.0)
+        let unpin = app.buttons["Unpin"]
+        XCTAssertTrue(unpin.waitForExistence(timeout: 5))
+        unpin.tap()
+        XCTAssertTrue(agent.descendants(matching: .any)["row.pinned"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testCallQuietHoursAndHeldBackCallsAreInSettings() {
         // A call in the quiet hours never rings: Settings shows the quiet
         // hours (to change them) and the call they held back.

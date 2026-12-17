@@ -9,6 +9,8 @@ struct ChatsScreen: View {
     @Environment(Router.self) private var router
     @Environment(AppModel.self) private var app
     @State private var query = ""
+    /// The row just tapped, lit until its conversation is come back from.
+    @State private var opening: String?
 
     var body: some View {
         // (my superagent is not one of the chats: it is the orb in the tab bar)
@@ -32,8 +34,14 @@ struct ChatsScreen: View {
     }
 
     private func list(_ rows: [ChatRow]) -> some View {
-        List(rows) { row in
+        let pins = app.pinnedChats(in: session.id)
+        let pinned = Set(pins)
+        return List(ChatPins.ordered(rows, pinned: pins)) { row in
+            let isPinned = pinned.contains(row.id)
             Button {
+                // The row stays lit while its conversation opens, and fades
+                // when it is come back to: the tap is seen, however quick.
+                opening = row.id
                 switch row.target {
                 case .project(let name): router.push(.project(name))
                 case .agent(let name): router.push(.agent(name, focus: nil))
@@ -44,13 +52,37 @@ struct ChatsScreen: View {
                     title: row.title, subtitle: row.subtitle,
                     trailing: row.updatedAt.map { RelativeTime.short($0) },
                     tone: StatusTone.of(row.state), away: row.away, unread: row.unread,
-                    muted: app.isMuted(row.party, in: session.id))
+                    muted: app.isMuted(row.party, in: session.id),
+                    pinned: isPinned,
+                    // A project's row is its coordinator's conversation:
+                    // said, so it is not taken for an agent's own.
+                    tag: row.isProject ? L("项目", "Project") : nil)
             }
             .buttonStyle(RowButtonStyle())
             .listRowInsets(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16))
-            .listRowBackground(MycoColor.bg)
+            .listRowBackground(opening == row.id ? MycoColor.pill : MycoColor.bg)
             .listRowSeparator(.hidden)
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button {
+                    withAnimation { app.setPinned(!isPinned, chat: row.id, in: session.id) }
+                } label: {
+                    Label(isPinned ? L("取消置顶", "Unpin") : L("置顶", "Pin"), systemImage: isPinned ? "pin.slash" : "pin")
+                }
+                .tint(MycoColor.accent)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                let muted = app.isMuted(row.party, in: session.id)
+                Button {
+                    app.setMuted(!muted, row.party, in: session.id)
+                } label: {
+                    Label(muted ? L("恢复通知", "Unmute") : L("免打扰", "Mute"), systemImage: muted ? "bell" : "bell.slash")
+                }
+                .tint(MycoColor.muted)
+            }
             .contextMenu {
+                Button(isPinned ? L("取消置顶", "Unpin") : L("置顶", "Pin to the top"), systemImage: isPinned ? "pin.slash" : "pin") {
+                    withAnimation { app.setPinned(!isPinned, chat: row.id, in: session.id) }
+                }
                 if case .agent(let name) = row.target {
                     Button(L("看资料", "About"), systemImage: "person.crop.circle") { router.sheet = .memberCard(name) }
                 }
@@ -63,6 +95,11 @@ struct ChatsScreen: View {
                 Button(L("复制名字", "Copy name"), systemImage: "doc.on.doc") { UIPasteboard.general.string = row.title }
             }
             .accessibilityIdentifier("chat." + row.id)
+        }
+        // Back from the conversation: its row's light fades.
+        .onChange(of: router.chatsPath.isEmpty) { _, back in
+            guard back, opening != nil else { return }
+            withAnimation(.easeOut(duration: 0.4).delay(0.2)) { opening = nil }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

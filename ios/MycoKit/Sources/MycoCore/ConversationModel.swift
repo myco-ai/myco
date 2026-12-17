@@ -119,7 +119,17 @@ public final class ConversationModel {
     /// A project's page starts a thread in the project with its first
     /// message of this visit, then continues it.
     private var startedProjectThread = false
-    public var draft = ""
+    public var draft = "" {
+        didSet {
+            // Only a change between empty and not is seen by the page: it
+            // decides what the round button does. Every keystroke touching
+            // the whole page made typing lag behind the fingers.
+            let blank = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if blank != draftBlank { draftBlank = blank }
+        }
+    }
+    /// Nothing but spaces is typed: what the page reads instead of `draft`.
+    public private(set) var draftBlank = true
 
     /// Older messages exist than the ones shown: scrolling up loads them.
     public private(set) var hasEarlier = false
@@ -199,7 +209,7 @@ public final class ConversationModel {
     }
 
     public var action: ComposerAction {
-        ComposerAction.resolve(hasOpenTask: openTask != nil, hasText: !trimmedDraft.isEmpty || !pending.isEmpty)
+        ComposerAction.resolve(hasOpenTask: openTask != nil, hasText: !draftBlank || !pending.isEmpty)
     }
 
     /// The failed task being sent again, while it is.
@@ -240,7 +250,7 @@ public final class ConversationModel {
     public var canSubmit: Bool {
         guard !sending else { return false }
         if action == .stop { return true }
-        return !pending.contains { $0.state == .uploading } && (!trimmedDraft.isEmpty || !readyFiles.isEmpty)
+        return !pending.contains { $0.state == .uploading } && (!draftBlank || !readyFiles.isEmpty)
     }
 
     /// The files that made it to the workspace.
