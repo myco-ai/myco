@@ -83,6 +83,7 @@ func (s *CallService) change(ctx context.Context, owner string, dry bool, fn fun
 		previous.Calls = slices.Clone(v.Calls)
 		previous.Devices = slices.Clone(v.Devices)
 		previous.Policy.Grants = slices.Clone(v.Policy.Grants)
+		previous.Policy.QuietEditors = slices.Clone(v.Policy.QuietEditors)
 		now := s.clock.Now()
 		before := map[string]string{}
 		for _, c := range v.Calls {
@@ -310,7 +311,7 @@ func (s *CallService) Request(ctx context.Context, by *domain.Agent, in api.Call
 			channel = "app_call"
 		}
 		active := 0
-		for _, c := range v.Calls {
+		for i, c := range v.Calls {
 			if c.Active() {
 				active++
 			}
@@ -322,8 +323,20 @@ func (s *CallService) Request(ctx context.Context, by *domain.Agent, in api.Call
 			if c.RangAt.After(recent) {
 				recent = c.RangAt
 			}
-			retryAvailable := c.RangAt.IsZero() && c.State == "failed" && v.Policy.Enabled && (len(v.Devices) > 0 || s.pushPresent(ctx, by.Owner, "")) && (c.Detail == "disabled" || c.Detail == "desktop_offline")
+			quiet := domain.QuietHours{From: v.Policy.QuietFrom, To: v.Policy.QuietTo, Zone: v.Policy.Zone}
+			retryAvailable := false
+			if c.RangAt.IsZero() && c.State == "failed" && v.Policy.Enabled {
+				switch c.Detail {
+				case "quiet_hours":
+					retryAvailable = !quiet.Covers(now)
+				case "disabled", "desktop_offline":
+					retryAvailable = len(v.Devices) > 0 || s.pushPresent(ctx, by.Owner, "")
+				}
+			}
 			if c.Active() || sameEvent && c.State == "rejected" || !c.RangAt.IsZero() && now.Sub(c.RangAt) < 30*time.Minute || sameEvent && !retryAvailable && now.Sub(recent) < 30*time.Minute {
+				if c.State == "requested" && refuseQuietCall(&c, v.Policy, now) {
+					v.Calls[i] = c
+				}
 				out = c
 				return nil
 			}
@@ -332,25 +345,29 @@ func (s *CallService) Request(ctx context.Context, by *domain.Agent, in api.Call
 			return domain.Errf(domain.CodeConflict, "call history is full; use ordinary notices")
 		}
 		out = domain.Call{ID: id, Owner: by.Owner, Agent: string(by.Name), AgentID: by.ID, TaskID: m.ID, QuestionID: m.Asking, Event: event, Reason: in.Reason, Channel: "app_call", Urgency: "normal", State: "requested", CreatedAt: now, UpdatedAt: now, ExpiresAt: now.Add(10 * time.Minute), InitialTerminal: terminal(m)}
+		if g := callGrant(v.Policy, out); in.Urgency == "urgent" && g != nil && g.Urgent {
+			out.Urgency = "urgent"
+		}
 		switch {
 		case in.Channel == "phone":
 			out.Channel = "phone"
 			out.State = "failed"
 			out.Detail = "channel_not_configured"
+			out.Urgency = "normal"
 		case !v.Policy.Enabled:
 			out.State = "failed"
 			out.Detail = "disabled"
+			out.Urgency = "normal"
+		case refuseQuietCall(&out, v.Policy, now):
+			// Return the refusal before queuing delivery or asking a device to ring.
 		case len(v.Devices) == 0 && !s.pushPresent(ctx, by.Owner, ""):
 			out.State = "failed"
 			out.Detail = "desktop_offline"
+			out.Urgency = "normal"
 		case active >= 3:
 			out.State = "failed"
 			out.Detail = "queue_full"
-		default:
-			g := callGrant(v.Policy, out)
-			if in.Urgency == "urgent" && g != nil && g.Urgent {
-				out.Urgency = "urgent"
-			}
+			out.Urgency = "normal"
 		}
 		v.Calls = append(v.Calls, out)
 		return nil
@@ -361,6 +378,17 @@ func (s *CallService) Request(ctx context.Context, by *domain.Agent, in api.Call
 	return &out, nil
 }
 func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallPolicy) (*domain.CallPolicy, error) {
+	return s.policy(ctx, Actor{}, owner, in)
+}
+
+// PolicyAs records the authenticated human who changes consent/delegation.
+func (s *CallService) PolicyAs(ctx context.Context, by Actor, owner string, in *domain.CallPolicy) (*domain.CallPolicy, error) {
+	if by.Agent != nil || by.Via != nil || by.Member == nil && !by.Admin || by.Member != nil && by.Member.ID != owner {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only the owner can change call consent or editor permissions")
+	}
+	return s.policy(ctx, by, owner, in)
+}
+func (s *CallService) policy(ctx context.Context, by Actor, owner string, in *domain.CallPolicy) (*domain.CallPolicy, error) {
 	if in == nil {
 		v, e := s.repo.Get(ctx, owner)
 		if e != nil {
@@ -368,6 +396,9 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 		}
 		if v.Policy.Grants == nil {
 			v.Policy.Grants = []domain.CallGrant{}
+		}
+		if v.Policy.QuietEditors == nil {
+			v.Policy.QuietEditors = []domain.CallQuietEditor{}
 		}
 		v.Policy.DailyLimit = v.Policy.EffectiveDailyLimit()
 		v.Policy.UsedToday = rangToday(v, s.clock.Now())
@@ -406,12 +437,30 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 		}
 		in.Grants[i].AgentID = a.ID
 	}
+	if len(in.QuietEditors) > 200 {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "too many quiet-hours editors")
+	}
+	for i, editor := range in.QuietEditors {
+		a, err := s.agents.Get(ctx, domain.AgentName(editor.Agent))
+		if err != nil || a.Owner != owner {
+			return nil, domain.Errf(domain.CodePermissionDenied, "quiet-hours editors must be your own agents")
+		}
+		if editor.AgentID != "" && editor.AgentID != a.ID {
+			return nil, domain.Errf(domain.CodeConflict, "agent identity changed; remove the old quiet-hours permission first")
+		}
+		in.QuietEditors[i].AgentID = a.ID
+	}
+	var editorsBefore, editorsAfter string
 	previousLimit := 0
 	v, e := s.change(ctx, owner, false, func(v *domain.CallStore, now time.Time) error {
 		if in.Version != v.Policy.Version {
 			return domain.Errf(domain.CodeConflict, "call policy changed; reopen settings before saving")
 		}
 		next := *in
+		if next.QuietEditors == nil {
+			next.QuietEditors = slices.Clone(v.Policy.QuietEditors)
+		}
+		editorsBefore, editorsAfter = fmt.Sprint(v.Policy.QuietEditors), fmt.Sprint(next.QuietEditors)
 		previousLimit = v.Policy.EffectiveDailyLimit()
 		// Older clients omit this field when saving unrelated consent settings.
 		if next.DailyLimit == 0 {
@@ -425,7 +474,10 @@ func (s *CallService) Policy(ctx context.Context, owner string, in *domain.CallP
 	if e != nil {
 		return nil, e
 	}
-	s.audit.Record(ctx, Actor{}, "call.policy", owner, fmt.Sprintf("enabled=%t version=%d daily_limit_before=%d daily_limit_after=%d", v.Policy.Enabled, v.Policy.Version, previousLimit, v.Policy.EffectiveDailyLimit()))
+	s.audit.Record(ctx, by, "call.policy", owner, fmt.Sprintf("enabled=%t version=%d daily_limit_before=%d daily_limit_after=%d", v.Policy.Enabled, v.Policy.Version, previousLimit, v.Policy.EffectiveDailyLimit()))
+	if editorsBefore != editorsAfter {
+		s.audit.Record(ctx, by, "call.quiet_editors", owner, fmt.Sprintf("before=%s after=%s version=%d", editorsBefore, editorsAfter, v.Policy.Version))
+	}
 	v.Policy.UsedToday = rangToday(v, s.clock.Now())
 	return &v.Policy, nil
 }
@@ -560,14 +612,10 @@ func (s *CallService) Action(ctx context.Context, owner, device, id string, in a
 				c.Detail = "daily_limit"
 				break
 			}
-			bypass := c.Urgency == "urgent" && c.Detail == "quiet_override_approved"
-			if g := callGrant(v.Policy, *c); g != nil && c.Urgency == "urgent" && g.Urgent && g.BypassQuiet {
-				bypass = true
-			}
+			bypass := callBypassesQuiet(v.Policy, *c)
 			q := domain.QuietHours{From: v.Policy.QuietFrom, To: v.Policy.QuietTo, Zone: v.Policy.Zone}
 			if q.Covers(now) && !bypass {
-				c.State = "failed"
-				c.Detail = "quiet_hours"
+				refuseQuietCall(c, v.Policy, now)
 				break
 			}
 			if q.Covers(now) && bypass {

@@ -11,6 +11,17 @@ myco notify call --task msg_example --reason "The deployment failed" --channel a
 storing or delivering a call. Output includes the call `id`, effective `urgency`,
 `state`, and a machine-readable `detail` when delivery is unavailable. Retrying
 an event within 30 minutes returns its existing call instead of redialing.
+During the owner's quiet hours, creation immediately returns `state: "failed"`,
+`detail: "quiet_hours"`, `quiet_until` (RFC3339 with the owner's local UTC offset)
+and `quiet_zone` (IANA). Nothing is dialed and ringing quota is not consumed.
+The CLI also explains that the call was not placed and when a new request may
+be made. This is a snapshot, not a scheduled call or a promise of delivery:
+consent, limits and quiet hours are checked again at ring time. A previously
+unrung quiet-hours refusal can be explicitly requested again once quiet hours
+end, without adding another 30-minute cooldown. Authorized urgent quiet-hours
+exceptions keep their existing behavior. Older clients may ignore the new
+optional fields; older Hubs still check quiet hours only when ringing.
+
 Call reasons and timestamps are Hub metadata. Use generic reasons; do not put
 credentials, private logs, or sensitive task contents in them.
 
@@ -60,6 +71,33 @@ task remains open. Rings consume quota even if declined or unanswered. Policy
 changes, claims and limits are atomic across desktops. Disabling calls or
 revoking an urgent/quiet-hour exception cancels calls that relied on that exception.
 Policy changes and call state transitions are audited without the call reason or task body.
+
+## Delegating quiet-hours changes
+
+A human can allow selected owned agents in **Settings → Voice → App calls →
+Quiet-hours management**. It is off for every agent by default. Grants bind to
+an immutable agent identity; recreating the same name does not inherit them.
+The owner can revoke them in the same list. Grant/revocation and delegated
+changes are audited with before/after values. Saving from an older App or iOS
+client which omits `quiet_editors` preserves these permissions; an explicit
+empty array revokes all of them.
+
+```sh
+myco notify policy get
+myco notify policy set --quiet-hours 23:00-07:00
+myco notify policy set --quiet-hours off
+```
+
+An unauthorized agent receives `permission_denied` with a request to obtain
+owner permission. These commands can change only the quiet-hour bounds, in the
+owner's existing time zone. They cannot enable calls, change the daily quota,
+time zone, urgent grants, or editor permissions. The time zone is owner-only
+because it also determines the local day used for the ringing quota. `set`
+reads the current policy version and uses compare-and-swap; a concurrent owner
+change is rejected instead of overwritten. `--dry-run` validates without saving.
+The iOS owner's personal console credential can read/save the existing
+`/v1/console/call-policy` API, including quiet hours and the time zone; no Hub
+admin credential is required. This delegation requires an upgraded Hub and CLI.
 
 ## Desktop delivery and conversation
 

@@ -481,3 +481,199 @@ func TestCallsDurableConsentClearsLegacyApprovalAndKeepsUrgentRevocation(t *test
 		}
 	}
 }
+
+func TestCallsQuietHoursRefusedBeforeDelivery(t *testing.T) {
+	r := newCalls(t)
+	r.clock.now = time.Date(2026, 12, 17, 15, 1, 11, 0, time.UTC)
+	r.policy(t, false, false, false)
+	p, _ := r.s.Policy(r.ctx, "owner", nil)
+	p.Zone = "Asia/Shanghai"
+	if _, err := r.s.Policy(r.ctx, "owner", p); err != nil {
+		t.Fatal(err)
+	}
+	r.task(t, "quiet-create", "")
+	c := r.request(t, "quiet-create")
+	if c.State != "failed" || c.Detail != "quiet_hours" || !c.RangAt.IsZero() || c.Device != "" {
+		t.Fatalf("quiet request must be refused before a device/push claims it: %+v", c)
+	}
+}
+
+func TestCallsQuietCreationAuthorizationAndRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		urgent, bypass bool
+		want           string
+	}{
+		{"no grant", false, false, "failed"}, {"urgent only", true, false, "failed"}, {"explicit bypass", true, true, "requested"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newCalls(t)
+			r.clock.now = time.Date(2026, 12, 17, 23, 59, 0, 0, time.UTC)
+			r.policy(t, true, tc.urgent, tc.bypass)
+			r.task(t, "quiet", "q1")
+			c := r.request(t, "quiet")
+			if c.State != tc.want {
+				t.Fatalf("%+v", c)
+			}
+			if tc.want == "failed" {
+				if c.Detail != "quiet_hours" || c.QuietUntil.Format(time.RFC3339) != "2026-12-18T08:00:00Z" || c.QuietZone != "UTC" {
+					t.Fatalf("%+v", c)
+				}
+				store, err := r.r.Get(r.ctx, "owner")
+				if err != nil || len(store.Calls) != 1 || !store.Calls[0].QuietUntil.Equal(c.QuietUntil) {
+					t.Fatalf("not persisted: %v %+v", err, store)
+				}
+				before := c.ID
+				r.clock.now = c.CreatedAt.Add(time.Minute)
+				if again := r.request(t, "quiet"); again.ID != before {
+					t.Fatal("redialed during quiet hours")
+				}
+				// A refusal at 07:59 must not turn into another 30-minute delay at 08:00.
+				r.clock.now = c.QuietUntil.Add(-time.Second)
+				r.task(t, "near-end", "q2")
+				c = r.request(t, "near-end")
+				r.clock.now = c.QuietUntil
+				if _, err := r.s.Presence(r.ctx, "owner", "desktop", true); err != nil {
+					t.Fatal(err)
+				}
+				again := r.request(t, "near-end")
+				if again.ID == c.ID || again.State != "requested" || !again.QuietUntil.IsZero() {
+					t.Fatalf("quiet hours ended but retry stuck: %+v", again)
+				}
+				p, _ := r.s.Policy(r.ctx, "owner", nil)
+				if p.UsedToday != 0 {
+					t.Fatal("quiet refusal consumed quota")
+				}
+			} else if c.Urgency != "urgent" || !c.QuietUntil.IsZero() {
+				t.Fatal(c)
+			}
+			if tc.want == "requested" {
+				r.task(t, "normal-request", "q-normal")
+				normal, err := r.s.Request(r.ctx, r.agent, api.CallRequest{TaskID: "normal-request", Reason: "Test", Urgency: "normal"}, false)
+				if err != nil || normal.Detail != "quiet_hours" || normal.Urgency != "normal" {
+					t.Fatalf("normal request bypassed quiet hours: %+v %v", normal, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCallsQuietDryRunAndDelayedRingRecheck(t *testing.T) {
+	r := newCalls(t)
+	r.policy(t, false, false, false)
+	r.task(t, "delayed", "")
+	c := r.request(t, "delayed")
+	r.clock.now = time.Date(2026, 12, 11, 23, 1, 0, 0, time.UTC)
+	// Existing requested intent must give the same immediate refusal on retry.
+	if _, err := r.s.Presence(r.ctx, "owner", "desktop", true); err != nil {
+		t.Fatal(err)
+	}
+	r.task(t, "dry", "")
+	dry, err := r.s.Request(r.ctx, r.agent, api.CallRequest{TaskID: "dry", Reason: "Test"}, true)
+	if err != nil || dry.Detail != "quiet_hours" {
+		t.Fatalf("dry %+v %v", dry, err)
+	}
+	store, _ := r.r.Get(r.ctx, "owner")
+	for _, x := range store.Calls {
+		if x.TaskID == "dry" {
+			t.Fatal("dry run persisted")
+		}
+	}
+	// A new intent just before quiet hours still needs a ring-time policy check.
+	r.clock.now = time.Date(2026, 12, 12, 21, 59, 59, 0, time.UTC)
+	r.s.Presence(r.ctx, "owner", "desktop", true)
+	r.task(t, "late", "")
+	c = r.request(t, "late")
+	r.clock.now = r.clock.now.Add(2 * time.Second)
+	r.s.Presence(r.ctx, "owner", "desktop", true)
+	c = r.action(t, c.ID, "ring")
+	if c.Detail != "quiet_hours" || c.QuietUntil.IsZero() {
+		t.Fatalf("ring-time quiet check: %+v", c)
+	}
+}
+
+func TestCallQuietEditorsAreOptInIdentityBoundAndScoped(t *testing.T) {
+	r := newCalls(t)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "quiet-audit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	audits := sqlite.NewAuditRepo(db)
+	r.s.SetAudit(app.NewAuditService(audits, security.IDs{}, r.clock, nil))
+	r.policy(t, false, false, false)
+	p, _ := r.s.Policy(r.ctx, "owner", nil)
+	in := api.SetCallQuietHours{Version: p.Version, QuietFrom: 1380, QuietTo: 420}
+	if _, err := r.s.QuietPolicy(r.ctx, r.agent, &in, false); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("default edit: %v", err)
+	}
+	p.QuietEditors = []domain.CallQuietEditor{{Agent: "worker"}}
+	granted, err := r.s.Policy(r.ctx, "owner", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(granted.QuietEditors) != 1 || granted.QuietEditors[0].AgentID != r.agent.ID {
+		t.Fatal("grant not identity bound")
+	}
+	in.Version = granted.Version
+	dry, err := r.s.QuietPolicy(r.ctx, r.agent, &in, true)
+	if err != nil || !dry.CanEdit {
+		t.Fatal(err)
+	}
+	old, _ := r.s.Policy(r.ctx, "owner", nil)
+	if old.Version != granted.Version || old.Zone != "UTC" {
+		t.Fatal("dry persisted")
+	}
+	changed, err := r.s.QuietPolicy(r.ctx, r.agent, &in, false)
+	if err != nil || changed.Zone != "UTC" {
+		t.Fatalf("%+v %v", changed, err)
+	}
+	actual, _ := r.s.Policy(r.ctx, "owner", nil)
+	if actual.Enabled != granted.Enabled || actual.DailyLimit != granted.DailyLimit || len(actual.Grants) != len(granted.Grants) || len(actual.QuietEditors) != 1 {
+		t.Fatal("delegated change modified broader policy")
+	}
+	if _, err = r.s.QuietPolicy(r.ctx, r.agent, &in, false); !domain.IsCode(err, domain.CodeConflict) {
+		t.Fatalf("stale: %v", err)
+	}
+	// Old clients omit the editors field while saving other owner preferences.
+	actual.QuietEditors = nil
+	kept, err := r.s.Policy(r.ctx, "owner", actual)
+	if err != nil || len(kept.QuietEditors) != 1 {
+		t.Fatalf("legacy reset: %+v %v", kept, err)
+	}
+	r.agent.ID = "replacement"
+	if err := r.a.Delete(r.ctx, r.agent.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.a.Create(r.ctx, r.agent); err != nil {
+		t.Fatal(err)
+	}
+	in.Version = kept.Version
+	if _, err = r.s.QuietPolicy(r.ctx, r.agent, &in, false); !domain.IsCode(err, domain.CodePermissionDenied) {
+		t.Fatalf("reused name edited: %v", err)
+	}
+	kept.QuietEditors = []domain.CallQuietEditor{}
+	revoked, err := r.s.Policy(r.ctx, "owner", kept)
+	if err != nil || len(revoked.QuietEditors) != 0 {
+		t.Fatal(err)
+	}
+	entries, err := audits.List(r.ctx, domain.AuditFilter{Target: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits, permissions := 0, 0
+	for _, e := range entries {
+		if e.Action == "call.quiet_hours" {
+			edits++
+			if e.ActorKind != "agent" || e.ActorName != "worker" || !strings.Contains(e.Detail, "before=[zone=UTC from=1320 to=480]") || !strings.Contains(e.Detail, "after=[zone=UTC from=1380 to=420]") {
+				t.Fatalf("audit %+v", e)
+			}
+		}
+		if e.Action == "call.quiet_editors" {
+			permissions++
+		}
+	}
+	if edits != 1 || permissions != 2 {
+		t.Fatalf("audit counts edits=%d permissions=%d", edits, permissions)
+	}
+}

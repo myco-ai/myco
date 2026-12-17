@@ -12398,7 +12398,20 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page,settings.getByRole("switch"));
       await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/call-policy")).json()).enabled);
       await settle(page);
+      const editors = settings.getByTestId("call-quiet-editors");
+      const editor = editors.getByRole("checkbox").first();
+      await editor.waitFor();
+      if(await editor.isChecked()) throw Error("Quiet-hours editing must default off");
+      await clickVisible(page, editor);
+      await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/call-policy")).json()).quiet_editors.length === 1);
+      await page.waitForFunction(() => document.querySelector('[data-testid="agent-call-settings"][data-hub="hub_studio"] [data-testid="call-quiet-editors"] input')?.checked === true);
+      await page.waitForFunction(async () => !(await (await fetch("app/hubs/hub_studio/call-policy")).json()).grants.some(g=>g.urgent));
+      await settle(page, 200);
+      await transitionsDone(page);
       await shot(page,size,scheme,"agent-call-settings");
+      await clickVisible(page, editor);
+      await page.waitForFunction(async () => (await (await fetch("app/hubs/hub_studio/call-policy")).json()).quiet_editors.length === 0);
+      await page.waitForFunction(() => document.querySelector('[data-testid="agent-call-settings"][data-hub="hub_studio"] [data-testid="call-quiet-editors"] input')?.checked === false);
       // Leave Settings so an incoming-call dialog never stacks over it.
       await openMember(page,narrow,"聊天","Review (Codex 云端)");
       try {

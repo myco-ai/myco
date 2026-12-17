@@ -2,6 +2,7 @@ package api
 
 import "github.com/myco-ai/myco/internal/domain"
 
+// Call may be refused at creation with failed/quiet_hours and quiet_until/quiet_zone.
 type Call = domain.Call
 
 // CallPolicy includes the owner's daily_limit (1–100). An omitted/zero limit
@@ -23,4 +24,18 @@ type CallAction struct {
 	Action      string `json:"action"`
 	Urgent      bool   `json:"urgent,omitempty"`
 	BypassQuiet bool   `json:"bypass_quiet,omitempty"`
+}
+
+// CallQuietPolicy exposes only the delegated quiet-hours capability.
+type CallQuietPolicy struct {
+	Version   int64  `json:"version"`
+	QuietFrom int    `json:"quiet_from"`
+	QuietTo   int    `json:"quiet_to"`
+	Zone      string `json:"zone"`
+	CanEdit   bool   `json:"can_edit"`
+}
+type SetCallQuietHours struct {
+	Version   int64 `json:"version"`
+	QuietFrom int   `json:"quiet_from"`
+	QuietTo   int   `json:"quiet_to"`
 }

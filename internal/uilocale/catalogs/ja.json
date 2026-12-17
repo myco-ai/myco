@@ -4367,5 +4367,7 @@
   "Calling: ": "着信：",
   "Spoken replies are saved as consultation notes in the original task.": "通話での返答は、元のタスクに相談記録として保存されます。",
   "More for this task": "このタスクのその他の操作",
-  "Mark done, stop or resend": "完了にする、停止、または再送"
+  "Mark done, stop or resend": "完了にする、停止、または再送",
+  "Quiet-hours management": "通知を控える時間帯の管理",
+  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "選択した agent が変更できるのは通知を控える時間帯のみです。タイムゾーン、1日の上限、緊急着信の権限は変更できません。"
 }

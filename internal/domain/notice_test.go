@@ -101,3 +101,36 @@ func TestNoticeScopesAndTidy(t *testing.T) {
 		t.Error("actionable kinds")
 	}
 }
+
+func TestQuietHoursUntil(t *testing.T) {
+	for _, tc := range []struct {
+		name, zone, now, want string
+		from, to              int
+	}{
+		{"Shanghai overnight", "Asia/Shanghai", "2026-12-17T23:01:11+08:00", "2026-12-18T08:00:00+08:00", 1320, 480},
+		{"morning", "Asia/Shanghai", "2026-12-18T07:59:59+08:00", "2026-12-18T08:00:00+08:00", 1320, 480},
+		{"same day", "UTC", "2026-12-17T12:30:00Z", "2026-12-17T13:00:00Z", 720, 780},
+		{"off", "UTC", "2026-12-17T12:30:00Z", "", 0, 0},
+		{"outside", "UTC", "2026-12-17T13:00:00Z", "", 720, 780},
+		{"DST gap", "America/New_York", "2026-03-08T01:30:00-05:00", "2026-03-08T03:00:00-04:00", 60, 150},
+		{"DST fold", "America/New_York", "2026-11-01T01:45:00-04:00", "2026-11-01T02:00:00-05:00", 60, 120},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now, err := time.Parse(time.RFC3339, tc.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := QuietHours{From: tc.from, To: tc.to, Zone: tc.zone}
+			got := q.Until(now)
+			if tc.want == "" {
+				if !got.IsZero() {
+					t.Fatal(got)
+				}
+				return
+			}
+			if got.Format(time.RFC3339) != tc.want || q.Covers(got) {
+				t.Fatalf("until %s, want %s", got.Format(time.RFC3339), tc.want)
+			}
+		})
+	}
+}

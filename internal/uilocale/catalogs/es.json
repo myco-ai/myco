@@ -4367,5 +4367,7 @@
   "Calling: ": "Llamada: ",
   "Spoken replies are saved as consultation notes in the original task.": "Las respuestas habladas se guardan como notas de consulta en la tarea original.",
   "More for this task": "Más para esta tarea",
-  "Mark done, stop or resend": "Marcar como hecha, detener o reenviar"
+  "Mark done, stop or resend": "Marcar como hecha, detener o reenviar",
+  "Quiet-hours management": "Gestión del horario de no molestar",
+  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "Los agent seleccionados solo pueden cambiar el horario de no molestar, no la zona horaria, los límites diarios ni los permisos de llamadas urgentes."
 }

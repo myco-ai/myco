@@ -3553,9 +3553,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (parts[0]==="app" && parts[1]==="hubs" && ["calls","call-policy"].includes(parts[3])) {
     const hub=parts[2];
-    const policy=state.callPolicies[hub] ||= {version:0,enabled:false,zone:"",quiet_from:1320,quiet_to:480,grants:[]};
+    const policy=state.callPolicies[hub] ||= {version:0,enabled:false,zone:"",quiet_from:1320,quiet_to:480,grants:[],quiet_editors:[]};
     if (parts[3]==="call-policy") {
-      if (method==="PUT") { const b=await readBody(req); if(b.version!==policy.version) return fail(res,409,"conflict","Call policy changed"); state.callPolicies[hub]={...b,version:policy.version+1}; }
+      if (method==="PUT") { const b=await readBody(req); if(b.version!==policy.version) return fail(res,409,"conflict","Call policy changed"); state.callPolicies[hub]={...b,quiet_editors:b.quiet_editors === undefined ? policy.quiet_editors : b.quiet_editors,version:policy.version+1}; }
       return send(res,200,state.callPolicies[hub]);
     }
     const calls=state.agentCalls[hub] ||= [];
