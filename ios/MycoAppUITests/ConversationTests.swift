@@ -614,6 +614,23 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(mine.isHittable, "and the conversation is back at its end")
     }
 
+    /// Ops took a task two hours ago and has been quiet since: the line
+    /// under it has one link and the rest behind ⋯, and the input is the
+    /// ordinary one (nothing running to stop or add to).
+    @MainActor
+    func testAQuietTaskHasOneLinkAndThePlainInput() {
+        let app = launch(["-myco-route", "agent:vps-codex-90aa"])
+        let more = app.buttons["notice.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 20), "the quiet task's line has ⋯")
+        XCTAssertTrue(app.buttons["Nudge"].exists, "and one link: nudge")
+        let submit = app.buttons["composer.submit"]
+        XCTAssertEqual(submit.label, "Send", "the input is the plain one: no stop")
+        snap("quiet-task-line")
+        more.tap()
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 3), "stop is behind ⋯")
+        snap("quiet-task-more")
+    }
+
     @MainActor
     func testScrollingToTheTopBringsOlderMessages() {
         let app = launch(["-myco-start", "long", "-myco-route", "agent:studio-claude-c41f"])
