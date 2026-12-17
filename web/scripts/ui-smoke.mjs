@@ -8171,11 +8171,26 @@ async function runMatrix(browser, size, scheme) {
       if (!text.includes("回到收件箱") || !text.includes("大概做完了") || text.includes("卡住")) throw new Error(`没关的任务应说它回到收件箱、大概做完了，不说卡住，实际「${text}」`);
       if (await page.locator(".conv-detail .conv-stuck:not(.is-left-open)").count()) throw new Error("回到收件箱的会话不该再显示「可能卡住」");
       if (await note.locator(".dot.pending").count()) throw new Error("没关的任务用中性的点，不用琥珀色");
+
       await note.scrollIntoViewIfNeeded();
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-left-open");
       await clickVisible(page, note.getByRole("button", { name: "标记完成" }));
       await note.waitFor({ state: "detached", timeout: 10_000 });
+      // It wrote something after the task (not its reply), then went back to
+      // waiting: it is not at work, so no mushroom line with a clock at the
+      // foot (it read as if it were still working).
+      const leftOpen = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/left-open`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      await leftOpen({ just: true });
+      try {
+        await page.locator(".conv-detail .conv-msg", { hasText: "顺便说一句：PR 里的评论我都标了优先级。" }).waitFor({ timeout: 10_000 });
+        // (once the App has read that it is back in its inbox)
+        await page.waitForFunction(() => !document.querySelector(".conv-detail .work-line"), null, { timeout: 15_000 })
+          .catch(async () => { throw new Error("回到收件箱等消息时不该再显示「在干活」那行（蘑菇和计时）：" + compactText(await page.locator(".conv-detail .work-line").first().innerText())); });
+        await shot(page, size, scheme, "conversation-back-in-inbox");
+      } finally {
+        await leftOpen({ close: true });
+      }
     });
 
     // An older task can be the stuck one after a newer task was stopped:

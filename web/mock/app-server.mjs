@@ -2971,14 +2971,28 @@ const server = http.createServer(async (req, res) => {
     const hub = state.hubs.find((h) => h.id === "hub_studio");
     const agent = "review-cloud";
     const t = "th_left_open";
+    // (just: the same a minute ago, and it also wrote to you, not as the
+    // task's reply, then went straight back to its inbox: not quiet long
+    // enough to be left open, and not at work either. close: that task done.)
+    const b = await readBody(req).catch(() => ({}));
+    if (b?.close) {
+      for (const m of hub.threads[t] || []) if (m.type === "task") Object.assign(m, { status: "done", updated_at: iso(0) });
+      return send(res, 200, {});
+    }
+    const ago = b?.just ? 1 / 10 : 1;
     const task = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
-      body: "把设置页的改动审一遍，有问题直接指出来", created_at: iso(50 * 60), updated_at: iso(40 * 60) });
-    task.active_at = iso(40 * 60);
+      body: "把设置页的改动审一遍，有问题直接指出来", created_at: iso(50 * 60 * ago), updated_at: iso(40 * 60 * ago) });
+    task.active_at = iso(40 * 60 * ago);
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id,
-      body: "审完了，两处小问题已经在 PR 里评论了。", created_at: iso(40 * 60), updated_at: iso(40 * 60) });
+      body: "审完了，两处小问题已经在 PR 里评论了。", created_at: iso(40 * 60 * ago), updated_at: iso(40 * 60 * ago) });
     hub.threads[t] = [task, said];
+    if (b?.just) {
+      hub.threads[t].push(makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "note", status: "done",
+        body: "顺便说一句：PR 里的评论我都标了优先级。", created_at: iso(60), updated_at: iso(60) }));
+      task.active_at = iso(60);
+    }
     const a = hub.agents.find((x) => x.name === agent);
-    if (a) Object.assign(a, { inbox_wait: "open", inbox_wait_at: iso(20 * 60) });
+    if (a) Object.assign(a, { inbox_wait: "open", inbox_wait_at: iso(b?.just ? 30 : 20 * 60) });
     return send(res, 200, { task: task.id });
   }
 

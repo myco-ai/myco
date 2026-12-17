@@ -3266,12 +3266,16 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               const inSession = !!st && (st.receiving === "session" || isInbox(st.agent));
               const waitAt = st?.inbox_wait_at ? new Date(st.inbox_wait_at).getTime() : 0;
               const backInInbox = inSession && st?.inbox_wait === "open" && waitAt >= new Date(since).getTime();
-              const sessionLine = !inSession || !st?.inbox_wait ? undefined
-                : backInInbox ? L("回到收件箱在等新消息了：这条可能做完了还没关，可以问一句", "Back in its inbox, waiting: this one may be done but not closed; ask it")
-                  : st.inbox_wait === "closed" ? L(E`在会话里忙（${timeAgo(st.inbox_wait_at, now)}离开收件箱），还没报进度`, E`Busy in its session (left its inbox ${timeAgo(st.inbox_wait_at, now)}), no progress yet`)
+              const sessionLine = !inSession || !st?.inbox_wait || backInInbox ? undefined
+                : st.inbox_wait === "closed" ? L(E`在会话里忙（${timeAgo(st.inbox_wait_at, now)}离开收件箱），还没报进度`, E`Busy in its session (left its inbox ${timeAgo(st.inbox_wait_at, now)}), no progress yet`)
                     : undefined;
               const status = currentWorkStatus(liveRun, reports, st?.agent, now, since) || runWaiting.get(liveRun.id) || sessionLine;
-              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" idle={backInInbox && status === sessionLine} />;
+              // Back in its inbox with nothing said since: it is not at
+              // work, and a mushroom with a clock read as if it were. No
+              // line; the task's own line says it was left open once it
+              // has been quiet a while.
+              if (backInInbox && !status) return null;
+              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" />;
             })()}
             {working && footLive && (
               <WorkingLine key={working.task.id} name={nameOf(working.task.to)} since={working.task.created_at}
