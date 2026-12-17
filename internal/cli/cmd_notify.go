@@ -12,7 +12,7 @@ import (
 
 func notifyCommands() *Command {
 	root := &Command{Name: "notify", Summary: "Ask to notify your owner"}
-	root.Add(&Command{Name: "call", Summary: "Request an owner-authorized call for your task", Mutating: true, Flags: []Flag{
+	call := &Command{Name: "call", Summary: "Request an owner-authorized call for your task", Mutating: true, Flags: []Flag{
 		{Name: "task", Kind: String, Env: "MYCO_MESSAGE_ID", Help: "Your task ID (defaults to the current task)"},
 		{Name: "reason", Kind: String, Required: true, Help: "One-line reason, without secrets"},
 		{Name: "channel", Kind: Enum, Values: []string{"auto", "app_call", "phone"}, Default: "auto", Help: "Delivery channel (phone is not configured yet)"},
@@ -45,6 +45,28 @@ func notifyCommands() *Command {
 			return e.p.Print(result, func(w io.Writer) { fmt.Fprintf(w, "%s  failed  quiet_hours\n%s\n", out.ID, hint) })
 		}
 		return e.p.Print(out, func(w io.Writer) { fmt.Fprintf(w, "%s  %s  %s\n", out.ID, out.State, out.Detail) })
+	})}
+	root.Add(call)
+	call.Add(&Command{Name: "status", Summary: "Read the outcome and timestamps of a call you requested", Flags: []Flag{
+		{Name: "id", Kind: String, Required: true, Help: "Call ID returned by notify call"},
+	}, Run: handler(func(e *env) error {
+		c, err := e.watchClient()
+		if err != nil {
+			return err
+		}
+		out, err := c.CallStatus(e.in.Ctx, e.in.String("id"))
+		if err != nil {
+			return err
+		}
+		return e.p.Print(out, func(w io.Writer) {
+			fmt.Fprintf(w, "%s  %s  %s\n%s\nOutcome at: %s\nCreated at: %s\n", out.ID, out.Outcome, out.Detail, out.Summary, out.OutcomeAt.Format(time.RFC3339Nano), out.CreatedAt.Format(time.RFC3339Nano))
+			if !out.RangAt.IsZero() {
+				fmt.Fprintf(w, "Rang at: %s\n", out.RangAt.Format(time.RFC3339Nano))
+			}
+			if !out.ConnectedAt.IsZero() {
+				fmt.Fprintf(w, "Connected at: %s\n", out.ConnectedAt.Format(time.RFC3339Nano))
+			}
+		})
 	})})
 	policy := &Command{Name: "policy", Summary: "Read or change your owner's call quiet hours"}
 	policy.Add(&Command{Name: "get", Summary: "Show call quiet hours and whether your owner lets you edit them", Run: handler(func(e *env) error {

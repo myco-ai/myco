@@ -68,6 +68,12 @@ func TestCallHTTPHumanConsentAndAgentIsolation(t *testing.T) {
 	if id == "" {
 		t.Fatal("no call ID")
 	}
+	status := h.do("GET", "/v1/notify/calls/"+id, a, nil).want(t, 200).body
+	if status["outcome"] != "failed" || status["detail"] != "disabled" || status["outcome_at"] == nil {
+		t.Fatal("missing caller status", status)
+	}
+	h.do("GET", "/v1/notify/calls/"+id, other, nil).wantErr(t, 404, "not_found")
+	h.do("GET", "/v1/notify/calls/"+id, "", nil).wantErr(t, 401, "unauthenticated")
 	for _, private := range []string{"owner", "agent_id", "device", "lease_until", "human_approved"} {
 		if _, ok := r.body[private]; ok {
 			t.Fatal("private field exposed", private)
@@ -113,6 +119,25 @@ func TestCallHTTPHumanConsentAndAgentIsolation(t *testing.T) {
 	duplicate := h.do("POST", "/v1/console/calls/"+nextID+"/transcript", ownerToken, map[string]any{"entry_id": "u1", "body": "Deploy now (consultation only)"}).want(t, 200)
 	if str(first.body, "id") != str(duplicate.body, "id") || str(first.body, "type") != "note" || str(first.body, "status") != "done" || str(first.body, "reply_to") != task {
 		t.Fatal("record was executable, duplicated or misrouted")
+	}
+	h.do("POST", "/v1/console/calls/"+nextID+"/action", ownerToken, map[string]any{"action": "end"}).want(t, 200)
+	status = h.do("GET", "/v1/notify/calls/"+nextID, a, nil).want(t, 200).body
+	if status["state"] != "ended" || status["outcome"] != "connected" || status["connected_at"] != connected.body["connected_at"] {
+		t.Fatal("connected-and-ended status", status)
+	}
+	h.do("POST", "/v1/console/calls/"+nextID+"/action", ownerToken, map[string]any{"action": "end"}).want(t, 200)
+	mail := messages(t, h.do("POST", "/v1/inbox/pull", a, map[string]any{"types": []string{"note"}}).want(t, 200))
+	results := 0
+	for _, m := range mail {
+		if strings.Contains(str(m, "body"), "Call: "+nextID+"\n") {
+			results++
+			if str(m, "thread_id") != task || str(m, "reply_to") != task || str(m, "from") != "@admin" {
+				t.Fatal("result misrouted", m)
+			}
+		}
+	}
+	if results != 1 {
+		t.Fatalf("want one result in caller inbox, got %d", results)
 	}
 
 }

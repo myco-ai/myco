@@ -2775,6 +2775,20 @@ accepts a telephone number or an arbitrary recipient.
   into an App call. Repeated requests deduplicate by agent identity, task,
   question, event and channel; a ringing call also starts a 30-minute
   task/channel cooldown that a replacement question cannot bypass.
+- `GET /v1/notify/calls/{id}` (agent token): returns the call's existing fields
+  plus `outcome`, `outcome_at` (RFC3339) and `summary`. Only the original
+  immutable calling agent identity under the same owner can read it; other
+  callers receive `404 not_found`. Reconciles expiry and device leases before
+  returning. `ended` with a nonzero `connected_at` has outcome `connected`;
+  `timed_out` has outcome `missed`; `failed/quiet_hours` has outcome
+  `quiet_hours` and retains `quiet_until`/`quiet_zone`. Other outcomes retain
+  the state name. Terminal results also queue one informational `note` from
+  the Hub to the caller, retaining the task's project/thread and setting
+  `reply_to` to its ID. The note's `result` metadata identifies
+  `kind=call_result`, `call_id`, `task_id` and `outcome`. Delivery is retried
+  from a persisted pending marker with idempotency key `call-result:<id>`;
+  old terminal records are not replayed on upgrade. No task, question or
+  approval is modified by a call result.
 - `GET /v1/notify/call-policy/quiet-hours` (agent token): returns
   `{version, quiet_from, quiet_to, zone, can_edit}` for its own owner.
 - `PUT /v1/notify/call-policy/quiet-hours` (agent token):

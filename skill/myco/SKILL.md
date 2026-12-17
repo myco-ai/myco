@@ -669,6 +669,15 @@ manage quiet hours, use `myco notify policy set --quiet-hours 23:00-07:00` or
 `--quiet-hours off`. `myco notify policy get` shows this permission. You cannot
 change consent, time zone, quota or urgent grants through this command. `--urgency urgent`
 requests priority; only the owner's policy can authorize it or quiet-hours bypass.
+
+Keep the returned call ID. `myco notify call status --id <call>` reads the
+outcome and timestamps of a call you requested. A supporting Hub also sends
+an informational inbox note in the originating task thread when a call is
+declined, missed, blocked, cancelled, fails or ends. A connected-and-ended call
+reports `outcome=connected`; a call still connected can be inspected with the
+status command. These results are delivery information, not an answer or
+approval of any action. Do not redial a rejected event or infer permission
+from the owner merely answering a call.
 The App says the reason aloud as soon as your owner answers ("…, I'm calling because
 <reason>"), so write it as one short spoken sentence in your owner's language that says
 what you need from them, without IDs, paths or quotes.
