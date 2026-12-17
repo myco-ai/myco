@@ -1331,7 +1331,14 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // message knows what it waits for); older hubs get the text as a steer,
   // and the queue is kept in the App until the round ends.
   const queueOnHub = hubAtLeast(row?.hub.hub_version, "0.19.2");
-  const supplementing = !shellMode && !!openTask;
+  // A task nobody works on right now (its node is offline, or it went
+  // quiet: the chat says so under it, with ways to close it) takes nothing
+  // you type and has nothing running to stop: the box is the ordinary one,
+  // and what you type is a new message. A question to you still takes the
+  // answer.
+  const dormant = !!openTask && !openTask.asking && (offline || isStuck(openTask) || isLeftOpen(openTask));
+  const steerTask = dormant ? null : openTask;
+  const supplementing = !shellMode && !!steerTask;
   const mod = modKey();
   // Either way (typing at it, or reading what other nodes ran on it) the
   // pane is a terminal.
@@ -2012,7 +2019,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     e.preventDefault();
     // Enter adds to the running task; ⌘/Ctrl+Enter puts the next one behind
     // it. In a terminal both just send the command, as before.
-    if (!shellMode && openTask && (e.metaKey || e.ctrlKey)) void send("next");
+    if (!shellMode && steerTask && (e.metaKey || e.ctrlKey)) void send("next");
     else void send("now");
   };
 
@@ -3499,12 +3506,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             </span>
             {/* Speaking instead of typing, beside Send (as in Codex and Claude). */}
             {!shellMode && <DictateButton input={inputRef} value={draft} onText={(t) => { writeDraft(t); chatHistory.reset(); }} disabled={busy} />}
-            {openTask && !draft.trim() && !att.items.length && !sending ? (
+            {steerTask && !draft.trim() && !att.items.length && !sending ? (
               // Nothing to send while it works: the same button stops it.
               <button
                 type="button"
                 className="conv-send is-stop"
-                onClick={(e) => { e.stopPropagation(); void stop(openTask); }}
+                onClick={(e) => { e.stopPropagation(); void stop(steerTask); }}
                 title={L("停止这个任务：agent 不再继续做", "Stop this task: the agent stops working on it")}
                 aria-label={L("停止", "Stop")}
               >

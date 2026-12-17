@@ -8172,6 +8172,11 @@ async function runMatrix(browser, size, scheme) {
       await note.getByRole("button", { name: "再催一下" }).waitFor({ timeout: 10_000 });
       if (await note.locator(".conv-steer-btn").count()) throw new Error("「可能卡住」那行不该再是一排胶囊按钮");
       if (await page.locator(".conv-detail [data-testid=open-task-foot]", { hasText: "可能卡住" }).count()) throw new Error("输入框上面不该再说一遍「可能卡住」");
+      // Nothing runs: the box is the ordinary one (a new message), with no
+      // stop button where Send goes.
+      await page.waitForFunction(() => (document.querySelector(".conv-detail .conv-compose-input")?.getAttribute("placeholder") || "").startsWith("发给"), null, { timeout: 10_000 })
+        .catch(async () => { throw new Error(`没人在做的任务不该让输入框变成「补充给…」，实际「${await page.locator(".conv-detail .conv-compose-input").getAttribute("placeholder")}」`); });
+      if (await page.locator(".conv-detail .conv-send.is-stop").count()) throw new Error("没人在做的任务，输入框里不该是停止按钮");
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-stuck");
       await clickVisible(page, note.getByRole("button", { name: "再催一下" }));
@@ -8216,6 +8221,8 @@ async function runMatrix(browser, size, scheme) {
       await note.scrollIntoViewIfNeeded();
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-left-open");
+      if ((await page.locator(".conv-detail .conv-compose-input").getAttribute("placeholder") || "").startsWith("补充给")) throw new Error("做完了没关的任务不该让输入框变成「补充给…」");
+      if (await page.locator(".conv-detail .conv-send.is-stop").count()) throw new Error("做完了没关的任务，输入框里不该是停止按钮");
       await clickVisible(page, note.getByRole("button", { name: "标记完成" }));
       await note.waitFor({ state: "detached", timeout: 10_000 });
       // It wrote something after the task (not its reply), then went back to
