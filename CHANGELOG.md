@@ -4,6 +4,24 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.14
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Cover omitted quiet-hours capabilities and document delegated DTOs ` (dff17edf)
+- Hub: ` Preserve call policy saves through older Hub clients ` (86e85c4a)
+- App: ` Hide quiet-hours delegation when an older Hub omits its capability ` (552c7f9c)
+- App, CLI, Hub: ` Reject quiet-hours calls immediately and delegate schedule editing ` (6b1162f6)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Cover omitted quiet-hours capabilities and document delegated DTOs ` (dff17edf)
+- Hub：` Preserve call policy saves through older Hub clients ` (86e85c4a)
+- 桌面应用：` Hide quiet-hours delegation when an older Hub omits its capability ` (552c7f9c)
+- 桌面应用、命令行、Hub：` Reject quiet-hours calls immediately and delegate schedule editing ` (6b1162f6)
+
+https://github.com/myco-ai/myco/compare/96f0c997efd2a149fff62b5fc48982d35779806f...dff17edf3350e2808d86ef84b69ba7176eddac97
+
 ## v0.25.13
 
 Brief release notes, generated from commit titles. Formal notes will follow.
