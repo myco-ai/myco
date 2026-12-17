@@ -1067,6 +1067,11 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "attachment.picture").count, 0)
         app.swipeUp()
         snap("rich-code")
+        // A video is a tile with its first frame, not a file row.
+        let video = app.buttons["attachment.video"]
+        for _ in 0..<4 where !video.isHittable { app.swipeUp() }
+        XCTAssertTrue(video.exists, "the video is shown in place")
+        snap("rich-video")
         // The block's button puts its words in the input.
         for _ in 0..<4 where !app.buttons.matching(identifier: "uiblock.button").firstMatch.isHittable { app.swipeDown() }
         let ship = app.buttons.matching(identifier: "uiblock.button").firstMatch
