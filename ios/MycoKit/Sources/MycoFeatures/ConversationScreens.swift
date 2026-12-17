@@ -308,10 +308,15 @@ struct ConversationBody: View {
     @State private var revealed = false
     /// Opening is taking long enough to say so: its shape is drawn meanwhile.
     @State private var waiting = false
-    /// How many of the newest rows are drawn: a few screens' worth at first,
-    /// more as the conversation is scrolled up.
-    @State private var shownCount = Self.shownStep
+    /// The first row drawn. Until the conversation lands, the newest
+    /// few screens' worth; from then on a row kept by its id, so neither
+    /// what arrives below nor an older page coming in above moves it.
+    /// Scrolling up draws more.
+    @State private var shownFrom: String?
     @State private var widening = false
+    /// The row that asks for more is in view (or nearly).
+    @State private var earlierNear = false
+    private static let firstRows = 24
     private static let shownStep = 40
 
     private static let bottomID = "conversation.bottom"
@@ -352,6 +357,7 @@ struct ConversationBody: View {
                             .onGeometryChange(for: Bool.self) { proxy in
                                 proxy.frame(in: .named(Self.space)).maxY > -240
                             } action: { near in
+                                earlierNear = near
                                 if near { loadEarlier(proxy) }
                             }
                             .accessibilityIdentifier("conversation.earlier")
@@ -533,6 +539,7 @@ struct ConversationBody: View {
                 // real heights.
                 guard loaded, !landed else { return }
                 landed = true
+                if !model.items.isEmpty { shownFrom = model.items[firstShown].id }
                 CallTimeline.opening?.mark("loaded")
                 let target = focus.flatMap { focus in model.items.first { $0.id == focus }?.id }
                 if let target {
@@ -545,6 +552,7 @@ struct ConversationBody: View {
                         CallTimeline.opening?.finish("revealed")
                         CallTimeline.opening = nil
                         settled = true
+                        if earlierNear { loadEarlier(proxy) }
                     }
                     return
                 }
@@ -558,6 +566,7 @@ struct ConversationBody: View {
                     CallTimeline.opening = nil
                     try? await Task.sleep(for: .milliseconds(400))
                     settled = true
+                    if earlierNear { loadEarlier(proxy) }
                 }
             }
             // A pinned message: scrolled to, in the middle.
@@ -972,32 +981,46 @@ struct ConversationBody: View {
     private func loadEarlier(_ proxy: ScrollViewProxy) {
         guard settled else { return }
         // Rows already here but not drawn yet come first.
-        if firstShown > 0 {
-            guard !widening else { return }
+        guard !widening else { return }
+        let first = firstShown
+        if first > 0 {
             widening = true
-            let anchor = model.items[firstShown].id
-            shownCount += Self.shownStep
+            let anchor = model.items[first].id
+            shownFrom = model.items[max(0, first - Self.shownStep)].id
             Task {
                 await Task.yield()
                 proxy.scrollTo(anchor, anchor: .top)
                 widening = false
+                // Still at the top (a fast flick): more again.
+                if earlierNear { loadEarlier(proxy) }
             }
             return
         }
-        let anchor = model.items.first?.id
+        guard let anchor = model.items.first?.id else { return }
+        widening = true
         Task {
-            guard await model.loadEarlier(), let anchor else { return }
-            proxy.scrollTo(anchor, anchor: .top)
+            let more = await model.loadEarlier()
+            if more, let at = model.items.firstIndex(where: { $0.id == anchor }) {
+                // The page that came is drawn too, up to a step of it.
+                shownFrom = model.items[max(0, at - Self.shownStep)].id
+                await Task.yield()
+                proxy.scrollTo(anchor, anchor: .top)
+            }
+            widening = false
+            if more, earlierNear { loadEarlier(proxy) }
         }
     }
 
     /// The first of the conversation's rows that is drawn.
-    private var firstShown: Int { max(0, model.items.count - shownCount) }
+    private var firstShown: Int {
+        if let shownFrom, let index = model.items.firstIndex(where: { $0.id == shownFrom }) { return index }
+        return max(0, model.items.count - Self.firstRows)
+    }
 
     /// Makes sure a row is drawn, to scroll to it.
     private func show(_ id: String) {
         guard let index = model.items.firstIndex(where: { $0.id == id }), index < firstShown else { return }
-        shownCount = model.items.count - index + 4
+        shownFrom = model.items[max(0, index - 4)].id
     }
 
     static func dismissKeyboard() {

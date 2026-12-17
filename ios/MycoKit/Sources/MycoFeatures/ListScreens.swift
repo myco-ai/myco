@@ -45,7 +45,9 @@ struct ChatsScreen: View {
                 CallTimeline.beginOpening()
                 switch row.target {
                 case .project(let name): router.push(.project(name))
-                case .agent(let name): router.push(.agent(name, focus: nil))
+                case .agent(let name):
+                    session.conversation(with: name).prime()
+                    router.push(.agent(name, focus: nil))
                 }
             } label: {
                 PersonRow(

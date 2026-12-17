@@ -368,9 +368,17 @@ public final class ConversationModel {
     /// asked for every two seconds and shown as soon as it comes; how it
     /// was worked on follows by itself.
     public func run() async {
-        await restore()
+        // Asked for already, as its row was tapped: that look is the first.
+        var looked = false
+        if let priming {
+            self.priming = nil
+            await priming.value
+            looked = loaded
+        } else {
+            await restore()
+        }
         while !Task.isCancelled {
-            await load(whole: false)
+            if looked { looked = false } else { await load(whole: false) }
             if await sendNextQueued() { await load(whole: false) }
             try? await Task.sleep(for: Self.pollInterval)
         }
@@ -378,6 +386,20 @@ public final class ConversationModel {
         // request that hangs does not hold up the next look.
         details?.cancel()
     }
+
+    /// Starts the first look as the conversation is tapped, before its
+    /// page is on screen: what was kept on this device and the newest
+    /// page are on their way while the page slides in. `run()` takes it
+    /// over.
+    public func prime() {
+        guard priming == nil, !loaded, !restored else { return }
+        priming = Task { [weak self] in
+            await self?.restore()
+            await self?.load(whole: false)
+        }
+    }
+
+    @ObservationIgnored private var priming: Task<Void, Never>?
 
     /// Reads the page again, all of it: what was said, and how it was
     /// worked on.
