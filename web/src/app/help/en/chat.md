@@ -75,12 +75,11 @@ Meanwhile an amber dot by its name in the sidebar reminds you it is waiting. Onc
 
 ## When it goes quiet
 
-When a task shows no progress for a long while (usually 10 minutes or more; at once if it is offline), a line appears under its steps, "No activity for N: it may be done but left open, or stuck", with four buttons:
+When a task shows no progress for a long while (usually 10 minutes or more; at once if it is offline), a line appears under its steps, "No activity for N: it may be done but left open, or stuck", followed by **Nudge** (asks it where this task stands); the other things to do are behind **⋯**:
 
 - **Mark done**: it actually finished and never closed it. It no longer counts as working.
-- **Nudge**: asks it where this task stands.
-- **Stop**: it should not go on.
 - **Resend**: sends the message again.
+- **Stop**: it should not go on.
 
 "May be stuck" also appears at the right of the chat's title; click it to jump to that task.
 

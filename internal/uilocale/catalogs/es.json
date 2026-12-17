@@ -4365,5 +4365,7 @@
   "Once enabled, your agents can call directly. Urgent calls and quiet-hours overrides still need your separate permission.": "Al activarlo, tus agentes pueden llamar directamente. Las llamadas urgentes y las excepciones al horario de silencio requieren tu permiso por separado.",
   "Authorize urgent calls": "Autorizar llamadas urgentes",
   "Calling: ": "Llamada: ",
-  "Spoken replies are saved as consultation notes in the original task.": "Las respuestas habladas se guardan como notas de consulta en la tarea original."
+  "Spoken replies are saved as consultation notes in the original task.": "Las respuestas habladas se guardan como notas de consulta en la tarea original.",
+  "More for this task": "Más para esta tarea",
+  "Mark done, stop or resend": "Marcar como hecha, detener o reenviar"
 }

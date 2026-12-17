@@ -4365,5 +4365,7 @@
   "Once enabled, your agents can call directly. Urgent calls and quiet-hours overrides still need your separate permission.": "有効にすると、あなたのエージェントから直接着信します。緊急通話と通知休止時間の例外には別途許可が必要です。",
   "Authorize urgent calls": "緊急通話を許可",
   "Calling: ": "着信：",
-  "Spoken replies are saved as consultation notes in the original task.": "通話での返答は、元のタスクに相談記録として保存されます。"
+  "Spoken replies are saved as consultation notes in the original task.": "通話での返答は、元のタスクに相談記録として保存されます。",
+  "More for this task": "このタスクのその他の操作",
+  "Mark done, stop or resend": "完了にする、停止、または再送"
 }

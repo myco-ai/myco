@@ -7724,6 +7724,51 @@ body.is-resizing {
   gap: 6px;
   flex: none;
 }
+/* What to do about it: quiet words, not pills (a row of pills over the chat
+   read like an ad), the rarer things behind ⋯. */
+.conv-stuck-act {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  cursor: pointer;
+}
+.conv-stuck-act:hover:not(:disabled) {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.conv-stuck-act:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.conv-stuck-actions:has(.conv-stuck-act) {
+  gap: 10px;
+}
+.conv-stuck-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.conv-stuck-more:hover:not(:disabled) {
+  background: var(--nav-hover);
+  color: var(--fg-2);
+}
+.conv-stuck-more svg {
+  width: 14px;
+  height: 14px;
+}
 
 /* Commands other nodes sent to a computer that may be stuck: the terminal
    shows only your own, so a thin bar above it says what they were, how long

@@ -8059,7 +8059,7 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".ms-close"));
       await page.locator(".ms-scrim").waitFor({ state: "detached", timeout: 10_000 });
       // 查看并处理: settled here, in a small dialog, not on its profile.
-      await clickVisible(page, note.getByRole("button", { name: "查看并处理" }));
+      await clickVisible(page, note.getByRole("button", { name: "查看", exact: true }));
       const list = page.locator("[data-testid=elsewhere-list]");
       await list.waitFor({ timeout: 10_000 });
       if (await page.locator(".ms").count()) throw new Error("查看并处理应在会话里打开，不该跳到资料页");
@@ -8125,14 +8125,22 @@ async function runMatrix(browser, size, scheme) {
         return !!r && r.getBoundingClientRect().bottom <= el.getBoundingClientRect().top + 1;
       }, "整理到一半");
       if (!below) throw new Error("「可能卡住」那一行应在它的过程下面");
-      // Left open or stuck: close it as done, ask where it stands, stop or resend.
-      await note.getByRole("button", { name: "标记完成" }).waitFor({ timeout: 10_000 });
+      // Left open or stuck: ask where it stands (a quiet link), or close it
+      // as done, resend or stop it (behind ⋯). No row of pills, and not the
+      // same news again over the box.
+      await note.getByRole("button", { name: "再催一下" }).waitFor({ timeout: 10_000 });
+      if (await note.locator(".conv-steer-btn").count()) throw new Error("「可能卡住」那行不该再是一排胶囊按钮");
+      if (await page.locator(".conv-detail [data-testid=open-task-foot]", { hasText: "可能卡住" }).count()) throw new Error("输入框上面不该再说一遍「可能卡住」");
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-stuck");
       await clickVisible(page, note.getByRole("button", { name: "再催一下" }));
       await note.getByRole("button", { name: "已经催了" }).waitFor({ timeout: 10_000 });
       const body = "把旧版 runner 的日志整理到 docs/legacy.md。";
-      await clickVisible(page, note.getByRole("button", { name: "重发" }));
+      await note.getByRole("button", { name: "这条任务的其他操作" }).click();
+      for (const item of ["标记完成", "停止"]) await page.getByRole("menuitem", { name: item, exact: true }).waitFor({ timeout: 5_000 });
+      await settle(page, 200);
+      await shot(page, size, scheme, "conversation-stuck-menu");
+      await page.getByRole("menuitem", { name: "重发", exact: true }).click();
       await page.waitForFunction((t) => ![...document.querySelectorAll(".conv-stuck")].some((e) => (e.textContent || "").includes(t)), "分钟没有动静", { timeout: 10_000 });
       await page.waitForFunction(
         () => (document.querySelector(".conv-detail")?.textContent || "").includes("已停止"),
@@ -8196,12 +8204,12 @@ async function runMatrix(browser, size, scheme) {
       if (!noteText.includes("19 小时没有动静") || !noteText.includes("可能卡住")) {
         throw new Error(`更早的卡住任务应说明它 19 小时没有动静，实际是「${noteText}」`);
       }
-      await note.getByRole("button", { name: "停止" }).waitFor({ timeout: 10_000 });
-      await note.getByRole("button", { name: "重发" }).waitFor({ timeout: 10_000 });
       await settle(page, 300);
       await shot(page, size, scheme, "conversation-stuck-older");
       const body = "把旧版 runner 的配置文件检查一遍。";
-      await clickVisible(page, note.getByRole("button", { name: "重发" }));
+      await note.getByRole("button", { name: "这条任务的其他操作" }).click();
+      await page.getByRole("menuitem", { name: "停止", exact: true }).waitFor({ timeout: 5_000 });
+      await page.getByRole("menuitem", { name: "重发", exact: true }).click();
       await page.waitForFunction((t) => ![...document.querySelectorAll(".conv-stuck")].some((e) => (e.textContent || "").includes(t)), "小时没有动静", { timeout: 10_000 });
       await page.waitForFunction(
         () => (document.querySelector(".conv-detail")?.textContent || "").includes("已停止"),
