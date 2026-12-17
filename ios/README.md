@@ -98,7 +98,7 @@ node ios/scripts/gen-look-fixtures.mjs # after changing how faces are drawn in w
 
 ## Releasing to TestFlight
 
-What is installed from Xcode is a development build: it runs only on devices registered in the developer account. Other people get the app through TestFlight.
+What is installed from Xcode is a development build: it runs only on devices registered in the developer account. Other people get the app through TestFlight. To install a development build on a connected phone from the command line, or remotely through a Mac exec node, see [docs/ios-device-install.md](../docs/ios-device-install.md).
 
 Once, in the developer account: register the bundle id (`PRODUCT_BUNDLE_IDENTIFIER` in `project.yml`) as an explicit App ID, and create the app in App Store Connect with it. The name there must be one no other app has; the name under the icon is `CFBundleDisplayName` and stays "myco".
 
