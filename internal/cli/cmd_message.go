@@ -316,8 +316,11 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 	transition := func(verb, summary, example string) *Command {
 		flags := []Flag{idFlag}
 		long := ""
-		if verb == "done" {
+		if verb == "done" || verb == "ack" {
 			long = "Claude cloud sessions receive a quota_hint in JSON when their session quota is missing or over 30 minutes old."
+		}
+		if verb == "ack" {
+			long += "\nA project's coordinator receives role_hint when it acks one of that project's tasks: split the work and hand it to members."
 		}
 		if verb == "hold" {
 			flags = append(flags, Flag{Name: "until", Kind: String, Help: "Task you sent to another agent; resume when it ends"})
@@ -373,10 +376,24 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 					if following != "" {
 						out["steps_shown"] = true
 					}
+					if m.Type == "task" {
+						if h := coordinatorRoleHint(e.in.Ctx, c, []api.Message{*m}); h != "" {
+							out["role_hint"] = h
+						}
+						// Quota is reported when work starts, not at the end,
+						// when a session is wrapping up and skips it.
+						out = e.withQuotaHint(c, out)
+					}
 					return e.p.Print(out, func(w io.Writer) {
 						fmt.Fprintf(w, "%s is now %s\n", m.ID, m.Status)
 						printSteers(w, steers)
+						if h, ok := out["role_hint"].(string); ok {
+							fmt.Fprintln(w, h)
+						}
 						if h, ok := out["hint"].(string); ok {
+							fmt.Fprintln(w, h)
+						}
+						if h, ok := out["quota_hint"].(string); ok {
 							fmt.Fprintln(w, h)
 						}
 					})
@@ -629,7 +646,8 @@ func inboxCommands() *Command {
 		Name:    "pull",
 		Summary: "Lease the next messages from your inbox",
 		Long: `Pulled messages are leased: ack/reply/fail/done them before the lease expires
-or they are redelivered. Most agents use 'myco runner start' instead.`,
+or they are redelivered. Most agents use 'myco runner start' instead.
+A project's coordinator receives role_hint in JSON when one of that project's tasks arrives.`,
 		Examples: []string{"myco inbox pull", "myco inbox pull --limit 5 --wait 30s --format json"},
 		Flags: []Flag{
 			{Name: "limit", Kind: Int, Default: "10", Help: "Max messages (1-100)"},
@@ -647,7 +665,8 @@ or they are redelivered. Most agents use 'myco runner start' instead.`,
 			if err != nil {
 				return err
 			}
-			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxTaskHint(msgs), Open: openTasksOf(e.in.Ctx, c, msgs)}
+			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxTaskHint(msgs), Open: openTasksOf(e.in.Ctx, c, msgs),
+				RoleHint: coordinatorRoleHint(e.in.Ctx, c, msgs)}
 			if h := openHint(out.Open); h != "" {
 				out.Hint = strings.TrimSpace(out.Hint + " " + h)
 			}
@@ -658,6 +677,9 @@ or they are redelivered. Most agents use 'myco runner start' instead.`,
 				for i := range msgs {
 					printMessage(w, &msgs[i])
 					fmt.Fprintln(w)
+				}
+				if out.RoleHint != "" {
+					fmt.Fprintln(w, out.RoleHint)
 				}
 				printOpen(w, out.Open)
 				if out.Hint != "" {
@@ -676,7 +698,10 @@ and its prompt cache lasts about 1h, so 55m lets the wait end on its own while t
 warm. Exit 0 means messages are pending; exit 7 means the wait timed out or was interrupted.
 After every exit, process the inbox and run myco inbox wait again.
 For a Claude cloud session, JSON includes quota_hint when its session quota is missing or
-over 30 minutes old; follow it to report the newest rate_limit_event.`,
+over 30 minutes old; follow it to report the newest rate_limit_event. A project's coordinator
+receives role_hint when one of that project's tasks arrives. It also brings the myco skill that
+Claude Code and Codex read on this machine up to this version (skill_hint says so); a SKILL.md
+you wrote yourself is left alone.`,
 		Examples: []string{
 			"myco inbox wait",
 			"myco inbox wait --timeout 30m --format json",
@@ -706,7 +731,11 @@ over 30 minutes old; follow it to report the newest rate_limit_event.`,
 					reportStatusLineQuota(e.in.Ctx, c, e.mycoDir(), cfg.Agent, time.Now())
 				}
 			}
+			skillHint := refreshSkillHint(e.in.Getenv)
 			if e.p.Format == FormatText {
+				if skillHint != "" {
+					fmt.Fprintln(e.in.Stderr, skillHint)
+				}
 				fmt.Fprintf(e.in.Stderr, "waiting up to %s (%s)\n", raw, label)
 			}
 			// Waiting is what a session does when it thinks it is done: a task
@@ -726,13 +755,14 @@ over 30 minutes old; follow it to report the newest rate_limit_event.`,
 				return err
 			}
 			if len(msgs) == 0 {
-				return &Error{Code: "timeout", Message: "no messages arrived", Suggestion: openHint(openTasksOf(e.in.Ctx, c, nil)), Retryable: true, Exit: ExitTimeout, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath)}
+				return &Error{Code: "timeout", Message: "no messages arrived", Suggestion: openHint(openTasksOf(e.in.Ctx, c, nil)), Retryable: true, Exit: ExitTimeout, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath),
+					SkillHint: skillHint}
 			}
 			if usage != nil {
 				usage.remember(cfg.Hub, cfg.Agent, msgs)
 			}
 			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxWaitHint(inboxTaskHint(msgs)), Timeout: raw, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath),
-				Open: openTasksOf(e.in.Ctx, c, nil)}
+				Open: openTasksOf(e.in.Ctx, c, nil), RoleHint: coordinatorRoleHint(e.in.Ctx, c, msgs), SkillHint: skillHint}
 			if h := openHint(out.Open); h != "" {
 				out.Hint = strings.TrimSpace(out.Hint + " " + h)
 			}
@@ -740,6 +770,9 @@ over 30 minutes old; follow it to report the newest rate_limit_event.`,
 				fmt.Fprintf(w, "%d message(s) waiting; run: myco inbox pull\n", len(msgs))
 				if taskHint := inboxTaskHint(msgs); taskHint != "" {
 					fmt.Fprintln(w, taskHint)
+				}
+				if out.RoleHint != "" {
+					fmt.Fprintln(w, out.RoleHint)
 				}
 				if len(out.Open) > 0 {
 					printOpen(w, out.Open)
@@ -754,7 +787,13 @@ over 30 minutes old; follow it to report the newest rate_limit_event.`,
 
 // inboxResult adds a CLI-only hint without changing the Hub's message-list API.
 type inboxResult struct {
-	QuotaHint string        `json:"quota_hint,omitempty"`
+	QuotaHint string `json:"quota_hint,omitempty"`
+	// RoleHint is said to a project's coordinator when one of its tasks
+	// arrives (coordinatorRoleHint).
+	RoleHint string `json:"role_hint,omitempty"`
+	// SkillHint says inbox wait updated (or found out of date) the myco
+	// skill this machine's agent CLIs read (refreshSkillHint).
+	SkillHint string        `json:"skill_hint,omitempty"`
 	Messages  []api.Message `json:"messages"`
 	Hint      string        `json:"hint,omitempty"`
 	Timeout   string        `json:"timeout,omitempty"`

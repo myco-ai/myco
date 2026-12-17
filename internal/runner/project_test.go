@@ -145,4 +145,13 @@ func TestProjectCoordinatorWakeInstructions(t *testing.T) {
 	if strings.Contains(projectSection("worker", p), "myco wake add") || strings.Contains(projectSection("outsider", p), "myco wake add") {
 		t.Fatal("coordinator instructions leaked to non-coordinator")
 	}
+	// Its role comes first in the project section, before anything else
+	// it might start doing itself.
+	role := strings.Index(lead, "You coordinate project release")
+	if role < 0 || role > strings.Index(lead, "Members:") || !strings.Contains(lead, "Do the work yourself only when no member fits") {
+		t.Fatalf("coordinator role not at the head of the project section: %s", lead)
+	}
+	if strings.Contains(projectSection("worker", p), "You coordinate") {
+		t.Fatal("coordinator role told to a member")
+	}
 }

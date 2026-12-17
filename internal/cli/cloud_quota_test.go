@@ -278,7 +278,8 @@ func TestCloudQuotaHintsThroughCommands(t *testing.T) {
 		}
 		hasHint(must(cloud, "inbox", "wait", "--timeout", "1ms"), true)
 		must(cloud, "inbox", "pull")
-		must(cloud, "message", "ack", "--id", sent.Message.ID)
+		// Said when work starts too, not only at the end.
+		hasHint(must(cloud, "message", "ack", "--id", sent.Message.ID), true)
 		args := []string{"message", verb, "--id", sent.Message.ID}
 		if verb == "reply" {
 			args = append(args, "--body", "done")

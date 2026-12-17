@@ -199,17 +199,24 @@ func projectSection(self string, p *api.Project) string {
 		fmt.Fprintf(&b, " (%s)", p.Title)
 	}
 	b.WriteString(". What you send in this thread stays in the project.\n")
+	selfCoordinates := false
+	for _, m := range p.Members {
+		if m.Name == self && m.Role == "coordinator" {
+			selfCoordinates = true
+		}
+	}
+	if selfCoordinates {
+		b.WriteString(skill.CoordinatorRole(p.Name) + "\n")
+	}
 	b.WriteString(skill.StructuredUIHint + "\n")
 	if p.Goal != "" {
 		fmt.Fprintf(&b, "Goal: %s\n", p.Goal)
 	}
-	selfCoordinates := false
 	if len(p.Members) > 0 {
 		b.WriteString("Members:\n")
 		for _, m := range p.Members {
 			fmt.Fprintf(&b, "- %s", m.Name)
 			if m.Name == self {
-				selfCoordinates = m.Role == "coordinator"
 				b.WriteString(" (you)")
 			}
 			if m.Role == "coordinator" {

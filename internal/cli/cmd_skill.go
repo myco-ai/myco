@@ -237,3 +237,33 @@ func nonNilStrings(s []string) []string {
 	}
 	return s
 }
+
+// refreshSkillHint brings the myco skill this machine's agent CLIs read up
+// to this binary's version, for sessions that only run `myco inbox wait`
+// (no runner, no `myco join` again, no `myco upgrade`): a skill installed
+// long ago never learned what later versions ask of agents. Only files
+// myco wrote are replaced; one written by hand is left alone and named in
+// the hint. It returns what to tell the session, or "".
+func refreshSkillHint(getenv func(string) string) string {
+	targets := skillTargets(getenv)
+	written, skipped, err := installSkill(targets, true)
+	if err != nil {
+		return ""
+	}
+	var notes []string
+	if len(written) > 0 {
+		notes = append(notes, fmt.Sprintf("Updated the myco skill at %s to this myco's version (%s); sessions started from now on read it, and `myco skill show` prints it now.",
+			strings.Join(written, ", "), Version))
+	}
+	var stale []string
+	for _, path := range skipped {
+		if old, err := os.ReadFile(path); err == nil && strings.ReplaceAll(string(old), "\r\n", "\n") != skill.Myco {
+			stale = append(stale, path)
+		}
+	}
+	if len(stale) > 0 {
+		notes = append(notes, fmt.Sprintf("The myco skill at %s is not this myco's (%s) and was not written by myco, so it was left alone: read `myco skill show` for the current one; to have myco keep it current, delete that file and run `myco skill install`.",
+			strings.Join(stale, ", "), Version))
+	}
+	return strings.Join(notes, " ")
+}

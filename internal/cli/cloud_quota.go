@@ -259,7 +259,7 @@ func sessionQuotaHint(q *api.Quota, now time.Time) string {
 	if q != nil && (q.ProfileRef != "" || (!q.At.IsZero() && now.Sub(q.At) <= 30*time.Minute)) {
 		return ""
 	}
-	return `Refresh this cloud session's quota: call claude-code-remote.get_session with no id; use its session_id in claude-code-remote.list_events with kinds ["rate_limit_event"] and limit 100. Pipe the unchanged result JSON to myco agent runtime quota --file -. Only normalized usage numbers, times and statuses are reported; no account or tokens.`
+	return `Report this session's quota before you start: pipe the unchanged JSON of claude-code-remote.list_events (session_id from claude-code-remote.get_session with no id; kinds ["rate_limit_event"], limit 100) to: myco agent runtime quota --file -   (only usage numbers, times and statuses are sent; no account or tokens)`
 }
 
 func (e *env) withQuotaHint(c *client.Client, out map[string]any) map[string]any {

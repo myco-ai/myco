@@ -361,7 +361,7 @@ plain text (not end-to-end encrypted).`,
 			})
 		}),
 	}
-	return (&Command{Name: "automation", Summary: "Schedule tasks and webhooks; project coordinators use --project", Long: "Project coordinators use their own credential with --project. Changes await the project owner when approval is required. --starts, --ends and --once bound scheduled execution."}).
+	return (&Command{Name: "automation", Summary: "Schedule tasks and webhooks; project coordinators use --project", Long: "An automation sends a fixed piece of work as a task to an agent or workflow, on a schedule or a webhook: standing, recurring work. A reminder or check-in that belongs to one agent itself (which it can pause) is a wake (myco wake --help); a bounded wait inside the current task is myco message hold --until or myco watch.\n\nProject coordinators use their own credential with --project. Changes await the project owner when approval is required. --starts, --ends and --once bound scheduled execution."}).
 		Add(list, show, create, update, remove, run)
 }
 

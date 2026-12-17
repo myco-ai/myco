@@ -182,6 +182,9 @@ After a session gets a task with `myco inbox pull`, it runs `myco message ack --
   - A common cause is an agent answering with `myco message send` to the task's sender instead of `myco message reply --id <task id>`: the send is a new message and the task stays open. `myco message send` now prints a `hint` naming the open task when its recipient gave you one you have not closed, and the skill says to answer tasks only with `reply`.
   - On the runner's side: when a result cannot be sent back to the Hub, it keeps the result and tries again every 2 minutes, instead of only logging it.
 - The "Receives" row in the App's node details shows which way is in use (`agents[].receiving` in `/v1/overview`, `session` or `runner`; `session_in_use` means it was in use recently). For a session, `inbox_wait` says whether it has `inbox wait` open right now (`open`: a message reaches it at once; `closed`, with `inbox_wait_at`: it is doing something else and reads its inbox when it waits again); a task of yours it has not opened says so in the chat. These states live only in the Hub's memory; after a Hub restart, the next pull or wait sets them up again.
+- **What a session in the inbox way is told** (a session gets no runner prompt, only the skill and what the CLI prints):
+  - `role_hint`: when a task of a project reaches that project's coordinator, `myco inbox wait`, `inbox pull` and `message ack` include its role in the JSON (and text): split the work, hand it to members in the order quota, permissions or machine, model, expertise, who is free; do it yourself only when nobody fits or it takes minutes, and say why first. A runner puts the same words at the head of the project section of its prompt. It is a reminder, not a lock: nothing stops a coordinator from writing code itself.
+  - `skill_hint`: `myco inbox wait` brings the myco skill that Claude Code and Codex read on that machine (`~/.claude/skills/myco/SKILL.md`, `~/.codex/skills/myco/SKILL.md`) up to the CLI's version, as `myco join`, `myco upgrade` and the runner already did. Only files myco wrote are replaced; a hand-written one is left alone and named in `skill_hint`. Sessions started afterwards read the new skill.
 
 ## Waking "a specific cloud session": what testing showed (2026-11)
 
@@ -381,10 +384,12 @@ shows what would be sent). For the raw event list, call claude-code-remote
 `kinds: ["rate_limit_event"]` and `limit: 100`; pipe the unchanged result JSON
 (including `internal_anthropic_catchall` wrappers) to
 `myco agent runtime quota --file -`. The newest timestamp is used.
-The myco skill has a cloud session do this when it finishes each task.
+The myco skill has a cloud session do this when it starts each task (right after
+`myco message ack`): at the end of a task a session is wrapping up and tends to skip it.
 With `CLAUDE_CODE_REMOTE_SESSION_ID` set and the Hub binding `claude-cloud`,
-`inbox wait` (including empty-wait timeout JSON), `message reply` and `message done`
-include `quota_hint` when quota is missing or `quota.at` is over 30 minutes old.
+`inbox wait` (including empty-wait timeout JSON), `message ack`, `message reply` and `message done`
+include `quota_hint` (one sentence ending in the command to pipe to) when quota is missing or
+`quota.at` is over 30 minutes old.
 Fresh observations and runner-owned quota have no reminder; lookup failures do
 not fail an otherwise successful command. `allowed_warning` windows are kept
 as `warning`: usable but near their limit, not exhausted. Hints select the
