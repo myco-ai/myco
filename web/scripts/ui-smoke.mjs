@@ -5371,6 +5371,17 @@ async function runMatrix(browser, size, scheme) {
       await clip.scrollIntoViewIfNeeded();
       await settle(page, 300);
       await shot(page, size, scheme, "message-video");
+      // Should the player's piecewise reads hang (the Mac's web view has
+      // sat spinning so), Play reads the file whole and plays that.
+      const hung = [];
+      const stall = (route) => { if (!route.request().headers().range) return route.continue(); hung.push(route); };
+      await page.route(/\/files\/f_demo_video_[^/?]*(\?|$)/, stall);
+      await video.evaluate((v) => { v.muted = true; v.load(); void v.play().catch(() => {}); });
+      await page.waitForFunction((el) => el.src.startsWith("blob:") && el.readyState >= 2 && !el.paused, await video.elementHandle(), { timeout: 15_000 })
+        .catch(() => { throw new Error("视频一直读不出来时，点播放应改为整份读下来再播"); });
+      await video.evaluate((v) => v.pause());
+      await page.unroute(/\/files\/f_demo_video_[^/?]*(\?|$)/, stall);
+      for (const route of hung) await route.abort().catch(() => {});
       // A Markdown file opens to read in the App, rendered; Save is there.
       await page.locator(".conv-detail button.conv-attach:not(.is-image)", { hasText: "发布说明.md" }).last().click();
       // It opens as a panel from the right at its full height: it does

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { knownSize, noteSize } from "@/app/imageSizes";
 import { retryImage } from "@/app/Markdown";
 import { Check, Download, Eye, FileText, Loader2 } from "lucide-react";
@@ -112,12 +112,61 @@ export function FileRow({ hubId, a }: { hubId: string; a: Attachment }) {
 /** A video, played in place: the system's own controls (play, seek, sound,
  *  full screen); only what it needs to start is read until you play it.
  *  Under it, its name and size, and saving it to Downloads. */
+/** How long a video may sit loading after Play before it is read whole. */
+const VIDEO_STALL_MS = 6000;
+
 function VideoAttachment({ hubId, a, onFail }: { hubId: string; a: Attachment; onFail: () => void }) {
   const version = useVersion(a.file_id);
+  const url = appApi.attachmentUrl(hubId, a.file_id);
+  const [src, setSrc] = useState(url);
+  const ref = useRef<HTMLVideoElement>(null);
+  const whole = useRef<"no" | "reading" | "done">("no");
+  const playAfter = useRef(false);
+  const timer = useRef(0);
+  const blobUrl = useRef("");
+  useEffect(() => () => {
+    window.clearTimeout(timer.current);
+    if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
+  }, []);
+  // The system player reads a video in pieces, through the app's own
+  // scheme; should it sit loading anyway, read the file whole (one request,
+  // as saving it does) and play that.
+  const readWhole = async (play: boolean) => {
+    if (whole.current !== "no") return;
+    whole.current = "reading";
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      blobUrl.current = URL.createObjectURL(blob);
+      playAfter.current = play;
+      whole.current = "done";
+      setSrc(blobUrl.current);
+    } catch {
+      whole.current = "done";
+      onFail();
+    }
+  };
+  const onPlay = () => {
+    window.clearTimeout(timer.current);
+    if (whole.current !== "no") return;
+    timer.current = window.setTimeout(() => {
+      const v = ref.current;
+      if (v && v.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) void readWhole(true);
+    }, VIDEO_STALL_MS);
+  };
+  const onReady = () => {
+    window.clearTimeout(timer.current);
+    if (playAfter.current) {
+      playAfter.current = false;
+      void ref.current?.play().catch(() => {});
+    }
+  };
   return (
     <figure className="conv-video" data-file={a.file_id}>
-      <video src={appApi.attachmentUrl(hubId, a.file_id)} controls preload="metadata" playsInline onError={onFail}
-        aria-label={a.name} />
+      <video ref={ref} src={src} controls preload="metadata" playsInline aria-label={a.name}
+        onPlay={onPlay} onPlaying={onReady} onCanPlay={onReady}
+        onError={() => { if (whole.current === "no") void readWhole(false); else if (whole.current === "done") onFail(); }} />
       <figcaption>
         <SaveRow hubId={hubId} a={a} version={version} plain />
       </figcaption>

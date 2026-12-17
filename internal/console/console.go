@@ -160,6 +160,7 @@ func randomHex(n int) string {
 // Backend serves the /app/ API.
 type Backend struct {
 	preferenceMu  sync.Mutex
+	files         fileMemo  // message files fetched lately (filememo.go)
 	backupLoop    sync.Once // the hourly copy of backups to this computer
 	remoteDesktop remoteDesktop
 	browser       browserState
@@ -814,6 +815,9 @@ func (b *Backend) Handler() http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; sandbox")
 		// A file id never names other content: the app may keep it.
 		w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+		if f.ID != "" && !strings.ContainsAny(f.ID, "\"\r\n") {
+			w.Header().Set("ETag", `"`+f.ID+`"`)
+		}
 		// With byte ranges: WebKit plays an mp4 only from a server that
 		// answers them (206), and seeking asks for them too.
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
@@ -1707,6 +1711,7 @@ func (s *statusRecorder) Flush() {
 }
 
 func (b *Backend) forgetCache(hubID string) {
+	b.files.forgetHub(hubID)
 	if b.Cache != nil {
 		if err := b.Cache.ForgetHub(hubID); err != nil {
 			log.Printf("app cache: forget hub: %v", err)
@@ -2168,5 +2173,8 @@ func (b *Backend) attachment(r *http.Request, c *client.Client) (*api.File, []by
 	if name, ct, data, ok := b.Cache.Sent(r.PathValue("id"), r.PathValue("fid")); ok {
 		return &api.File{ID: r.PathValue("fid"), Name: name, Size: int64(len(data)), ContentType: ct}, data, nil
 	}
-	return c.ConsoleDownload(r.Context(), r.PathValue("fid"))
+	fid := r.PathValue("fid")
+	return b.files.get(r.Context(), r.PathValue("id"), fid, 5*time.Minute, func(ctx context.Context) (*api.File, []byte, error) {
+		return c.ConsoleDownload(ctx, fid)
+	})
 }
