@@ -77,7 +77,7 @@ struct ChatFilesSheet: View {
                             Text(session.displayName(of: one.from) + " · " + RelativeTime.short(one.at))
                                 .font(.footnote).foregroundStyle(MycoColor.muted)
                             MessageFiles(
-                                one.files.map { MessageFile(id: $0.fileId, name: $0.name, detail: Self.size($0.size), isPicture: $0.isPicture) },
+                                one.files.map { MessageFile(id: $0.fileId, name: $0.name, detail: Self.size($0.size), isPicture: $0.isPicture, isVideo: $0.isVideo, bytes: Int64($0.size)) },
                                 failedText: L("拿不到了：可能已过期", "Not available: it may have expired")
                             ) { id in
                                 guard let attachment = one.files.first(where: { $0.fileId == id }) else { throw CancellationError() }

@@ -305,14 +305,23 @@ public struct NoticeLine: View {
         }
     }
 
+    /// What ⋯ is called, in the app's language: set by the app.
+    @MainActor public static var moreWord: () -> String = { "More" }
+
     let tone: StatusTone
     let text: String
     let actions: [Action]
+    let more: [Action]
 
-    public init(_ tone: StatusTone, _ text: String, actions: [Action] = []) {
+    /// - Parameters:
+    ///   - actions: text links under the words (one, usually).
+    ///   - more: the rest, behind ⋯: a line under a message is not a row
+    ///     of buttons pinned over the conversation.
+    public init(_ tone: StatusTone, _ text: String, actions: [Action] = [], more: [Action] = []) {
         self.tone = tone
         self.text = text
         self.actions = actions
+        self.more = more
     }
 
     public var body: some View {
@@ -321,10 +330,28 @@ public struct NoticeLine: View {
                 StatusDot(tone, size: 7).offset(y: -1)
                 Text(text).font(.subheadline).foregroundStyle(tone == .failed ? MycoColor.red : MycoColor.fg2)
             }
-            if !actions.isEmpty {
-                HStack(spacing: 8) {
+            if !actions.isEmpty || !more.isEmpty {
+                HStack(spacing: 16) {
                     ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
-                        Button(action.title, action: action.run).buttonStyle(QuietButtonStyle())
+                        Button(action.title, action: action.run)
+                            .buttonStyle(.plain)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(MycoColor.accent)
+                    }
+                    if !more.isEmpty {
+                        Menu {
+                            ForEach(Array(more.enumerated()), id: \.offset) { _, action in
+                                Button(action.title, action: action.run)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(MycoColor.fg2)
+                                .frame(width: 32, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(Self.moreWord())
+                        .accessibilityIdentifier("notice.more")
                     }
                 }
                 .padding(.leading, 15)

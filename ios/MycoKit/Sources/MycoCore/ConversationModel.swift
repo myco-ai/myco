@@ -48,7 +48,14 @@ public final class ConversationModel {
     public private(set) var openTask: Message?
     /// What I type goes to: the task whose question waits for me, else
     /// the open task. An answer is for the task it was asked on.
-    public var answerTarget: Message? { askingTask ?? openTask }
+    public var answerTarget: Message? { askingTask ?? steerTask }
+    /// The open task, unless nobody is at work on it now (its node is
+    /// offline, or it went quiet: the conversation says so under it, with
+    /// ways to stop or close it). Then the input is the ordinary one: what
+    /// I type is a new message, and there is nothing running to stop. A
+    /// question to me still takes my answer. The desktop app's rule.
+    public var steerTask: Message? { dormant ? nil : openTask }
+    private var dormant = false
     private var askingTask: Message?
     /// What the agent offers me to say next (see
     /// `ConversationBuilder.suggestion`); the page shows it above an empty
@@ -209,7 +216,7 @@ public final class ConversationModel {
     }
 
     public var action: ComposerAction {
-        ComposerAction.resolve(hasOpenTask: openTask != nil, hasText: !draftBlank || !pending.isEmpty)
+        ComposerAction.resolve(hasOpenTask: steerTask != nil, hasText: !draftBlank || !pending.isEmpty)
     }
 
     /// The failed task being sent again, while it is.
@@ -394,6 +401,7 @@ public final class ConversationModel {
     public func prime() {
         guard priming == nil, !loaded, !restored else { return }
         priming = Task { [weak self] in
+            CallTimeline.opening?.mark("prime")
             await self?.restore()
             await self?.load(whole: false)
         }
@@ -785,6 +793,14 @@ public final class ConversationModel {
         let moving = Set(mine.filter { $0.status == "held" && $0.to == agent && $0.isOpen && !paused.contains($0.id) }.map(\.id))
         openTask = ConversationBuilder.openTask(me: me, messages: mine, paused: paused, moving: moving)
         askingTask = openTask == nil ? nil : ConversationBuilder.askingTask(me: me, messages: mine)
+        let quiet = openTask.map { task in
+            guard (task.asking ?? "").isEmpty else { return false }
+            let offline = session.status(of: agent).map { $0.state == "offline" || !$0.agent.online } ?? false
+            return offline || built.contains {
+                if case .status(.maybeStuck, let id) = $0.kind { return id == task.id } else { return false }
+            }
+        } ?? false
+        if quiet != dormant { dormant = quiet }
         let offered = ConversationBuilder.suggestion(me: me, messages: mine, open: openTask)
         if offered != suggestion { suggestion = offered }
         loaded = true
@@ -958,7 +974,7 @@ public final class ConversationModel {
                     sent = try await session.hub.send(request(body, attachments: attachments))
                 }
             case .stop:
-                if let task = openTask { try await session.hub.stop(task.id) }
+                if let task = steerTask { try await session.hub.stop(task.id) }
             }
             failure = nil
             if action != .stop { dropSentPayloads() }
@@ -1193,7 +1209,7 @@ public final class ConversationModel {
     public func queueNext() async {
         guard canSubmit, action != .stop else { return }
         lastSentAt = Date()
-        guard let task = openTask else {
+        guard let task = steerTask else {
             await submit()
             return
         }

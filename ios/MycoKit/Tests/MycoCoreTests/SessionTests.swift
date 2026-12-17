@@ -289,6 +289,23 @@ struct SessionTests {
         #expect(session.chatRows.isEmpty)
     }
 
+    @Test func aTaskNobodyIsAtWorkOnLeavesThePlainInput() async {
+        let (session, hub) = await makeSession()
+        await hub.setAutomaticReplies(false)
+        // Its node is offline: the task waits, nothing runs.
+        let model = ConversationModel(session: session, agent: "laptop-claude-a1e2")
+        await model.reload()
+        model.draft = "fix the typo in the install guide"
+        await model.submit()
+        #expect(model.openTask != nil)
+        // Nothing running to stop, and what is typed is a new message.
+        #expect(model.steerTask == nil)
+        #expect(model.answerTarget == nil)
+        #expect(model.action == .send)
+        model.draft = "and the broken link"
+        #expect(model.action == .send)
+    }
+
     @Test func sendingThenAddingThenStopping() async throws {
         let (session, hub) = await makeSession()
         await hub.setAutomaticReplies(false)

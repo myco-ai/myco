@@ -154,6 +154,14 @@ final class ConversationTests: XCTestCase {
             app.navigationBars.buttons.element(boundBy: 0).tap()
             XCTAssertTrue(row.waitForExistence(timeout: 5))
         }
+        // And another conversation, opened for the first time.
+        let other = app.buttons["chat.agent:studio-codex-e07b"]
+        if other.exists {
+            let began = Date()
+            other.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["composer.input"].waitForExistence(timeout: 15))
+            times.append(Date().timeIntervalSince(began))
+        }
         print("open-times: " + times.map { String(format: "%.2fs", $0) }.joined(separator: " "))
         // (The test's own waiting is most of these times: the app's log
         // has the real ones. This only catches an opening gone slow.)

@@ -229,8 +229,10 @@ struct ConversationHost: View {
         // asked before it left may never be answered, and the page must
         // not wait for it.
         .task(id: session.me + (front ? "|front" : "|away")) {
+            CallTimeline.opening?.mark("task")
             if front { await model.run() }
         }
+        .onAppear { CallTimeline.opening?.mark("appear") }
         // On screen, and whenever something new arrives while it is: read.
         .onChange(of: model.items.last?.id, initial: true) { session.markRead(agent) }
         .onDisappear { session.markRead(agent) }
@@ -966,7 +968,7 @@ struct ConversationBody: View {
     @ViewBuilder private func files(_ attachments: [Attachment], trailing: Bool) -> some View {
         if !attachments.isEmpty {
             MessageFiles(
-                attachments.map { MessageFile(id: $0.fileId, name: $0.name, detail: byteCount($0.size), isPicture: $0.isPicture) },
+                attachments.map { MessageFile(id: $0.fileId, name: $0.name, detail: byteCount($0.size), isPicture: $0.isPicture, isVideo: $0.isVideo, bytes: Int64($0.size)) },
                 trailing: trailing,
                 failedText: L("拿不到了：可能已过期", "Not available: it may have expired")
             ) { id in
@@ -1328,7 +1330,7 @@ struct ConversationBody: View {
                 offline
                     ? L("\(quiet)没有动静，它也不在线：这条任务没收尾", "No activity for \(quiet) and it is offline: this task was left open")
                     : L("\(quiet)没有动静：可能做完了没收尾，也可能卡住了", "No activity for \(quiet): it may be done but left open, or stuck"),
-                actions: stuckActions(taskID))
+                actions: [nudgeAction(taskID)], more: stuckMore(taskID))
         case .done, .stopped, .failed:
             EmptyView()
         }
@@ -1348,17 +1350,21 @@ struct ConversationBody: View {
     }
 
     /// What can be done about a task that may be stuck, as on the desktop:
-    /// it was done (close it), ask where it stands, or stop it.
-    private func stuckActions(_ taskID: String) -> [NoticeLine.Action] {
-        var actions: [NoticeLine.Action] = []
-        if model.canMarkDone {
-            actions.append(.init(L("标记完成", "Mark done")) { Task { await model.markDone(taskID) } })
-        }
-        actions.append(.init(model.nudged.contains(taskID) ? L("已经催了", "Asked") : L("再催一下", "Nudge")) {
+    /// ask where it stands (the one link), and behind ⋯ close it as done
+    /// or stop it.
+    private func nudgeAction(_ taskID: String) -> NoticeLine.Action {
+        .init(model.nudged.contains(taskID) ? L("已经催了", "Asked") : L("催一下", "Nudge")) {
             Task { await model.nudge(taskID) }
-        })
-        actions.append(.init(L("停止", "Stop")) { Task { await model.submitStop(taskID) } })
-        return actions
+        }
+    }
+
+    private func stuckMore(_ taskID: String) -> [NoticeLine.Action] {
+        var more: [NoticeLine.Action] = []
+        if model.canMarkDone {
+            more.append(.init(L("标记完成", "Mark done")) { Task { await model.markDone(taskID) } })
+        }
+        more.append(.init(L("停止", "Stop")) { Task { await model.submitStop(taskID) } })
+        return more
     }
 
     private var bottom: some View {
@@ -1481,7 +1487,7 @@ struct ConversationBody: View {
             }
             ComposerView(
                 text: $model.draft,
-                placeholder: model.openTask == nil ? L("发给 \(name)", "Message \(name)") : L("补充给 \(name)", "Add to what \(name) is doing"),
+                placeholder: model.steerTask == nil ? L("发给 \(name)", "Message \(name)") : L("补充给 \(name)", "Add to what \(name) is doing"),
                 mode: mode, enabled: canCall || model.canSubmit, submitLabel: submitLabel,
                 queueTitle: L("排到下一条", "Send after this one"),
                 files: trayFiles, fileNote: fileNote,

@@ -218,6 +218,18 @@ public struct Attachment: Codable, Sendable, Hashable, Identifiable {
         return Self.pictureExtensions.contains((name as NSString).pathExtension.lowercased())
     }
 
+    /// A video the phone plays itself (not WebM): by its type, else by
+    /// its name.
+    public var isVideo: Bool {
+        if let type = contentType?.split(separator: ";").first.map({ $0.trimmingCharacters(in: .whitespaces).lowercased() }),
+           !type.isEmpty, type != "application/octet-stream" {
+            return Self.videoTypes.contains(type)
+        }
+        return Self.videoExtensions.contains((name as NSString).pathExtension.lowercased())
+    }
+
+    static let videoTypes: Set<String> = ["video/mp4", "video/quicktime", "video/x-m4v"]
+    static let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
     static let pictureTypes: Set<String> = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "image/heic"]
     static let pictureExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "heic"]
 }

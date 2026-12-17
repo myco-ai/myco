@@ -24,6 +24,8 @@ public final class CallTimeline {
 
     public static func beginOpening() {
         opening = CallTimeline(category: "open", what: "opened chat")
+        // When the main thread is next free: what the tap set off held it till then.
+        DispatchQueue.main.async { MainActor.assumeIsolated { opening?.mark("free") } }
     }
 
     /// Notes a stage the first time it is reached.

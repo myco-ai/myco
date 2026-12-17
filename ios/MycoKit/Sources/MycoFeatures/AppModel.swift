@@ -122,6 +122,7 @@ public final class AppModel {
     public init(session: WorkspaceSession? = nil, doors: Doors) {
         WorkspaceSession.agentsLoaded = { MushroomLook.rememberWorkspaceFaces(of: $0) }
         FilePreview.words = { (L("关闭", "Close"), L("分享或存储", "Share or save")) }
+        NoticeLine.moreWord = { L("更多", "More") }
         FilePreview.markdownWords = { (L("排版", "Formatted"), L("原文", "Source")) }
         UIBlockWords.words = {
             var words = UIBlockWords.Words()
