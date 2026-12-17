@@ -620,18 +620,21 @@ public final class AppModel {
     public var incoming: OfferedCall?
     public private(set) var incomingProblem: String?
     public private(set) var incomingEnabled = false
-    /// The workspace's call policy as last read: its daily limit and how
-    /// many calls have rung today (absent on older Hubs).
+    /// The workspace's call policy as last read: its daily limit, quiet
+    /// hours and how many calls have rung today (absent on older Hubs).
     public var incomingPolicy: IncomingCallPolicy? {
-        var policy = savedIncomingPolicy
-        if let pendingDailyLimit { policy?.dailyLimit = pendingDailyLimit }
+        guard var policy = savedIncomingPolicy else { return nil }
+        for edit in pendingPolicyEdits { edit(&policy) }
         return policy
     }
     /// The policy as the Hub last said it is.
     private var savedIncomingPolicy: IncomingCallPolicy?
-    /// A daily limit chosen but not saved yet: shown at once, and dropped
-    /// again when saving it fails.
-    private var pendingDailyLimit: Int?
+    /// Changes chosen but not saved yet: shown at once, and dropped again
+    /// when saving them fails. Quick changes build on each other.
+    private var pendingPolicyEdits: [(inout IncomingCallPolicy) -> Void] = []
+    /// The workspace's calls of the last week, newest first, including those
+    /// its call rules held back without ringing.
+    public private(set) var recentCalls: [IncomingCall] = []
     /// Whether the Hub has this phone down for full-screen (VoIP) calls, by
     /// workspace. Calls are not shown as ready until it has.
     public private(set) var incomingReady: [String: Bool] = [:]
@@ -653,38 +656,75 @@ public final class AppModel {
             guard self.session === session, incomingPolicyRequest == revision else { return }
             incomingEnabled = policy.enabled && incomingAlertsAllowed(in: session.id)
             savedIncomingPolicy = policy
-            pendingDailyLimit = nil
+            pendingPolicyEdits = []
             incomingProblem = nil
         } catch {
             guard self.session === session, incomingPolicyRequest == revision else { return }
-            pendingDailyLimit = nil
+            pendingPolicyEdits = []
             incomingEnabled = false
             incomingProblem = L("工作区暂不支持来电，或连接失败。", "Incoming calls are unavailable or the workspace cannot be reached.")
         }
     }
 
+    /// Reads the workspace's recent calls for the list in Settings. Kept
+    /// apart from the policy: an older Hub without the list still has one.
+    public func loadRecentCalls() async {
+        guard let session else { return }
+        let calls = (try? await session.hub.incomingCalls()) ?? []
+        guard self.session === session else { return }
+        recentCalls = CallRecords.recent(calls)
+    }
+
     /// Sets how many calls may ring a day (1–100) on the workspace's policy.
     public func setIncomingDailyLimit(_ limit: Int) async {
-        guard let session, (1...100).contains(limit) else { return }
+        guard (1...100).contains(limit) else { return }
+        await editIncomingPolicy(failure: L("没能保存每日来电上限，请重试。", "Could not save the daily call limit. Try again.")) {
+            $0.dailyLimit = limit
+        }
+    }
+
+    /// Sets the call quiet hours, in the workspace policy's own time zone;
+    /// equal bounds mean none. The Hub keeps them: the phone has no copy.
+    public func setIncomingQuietHours(from: Int, to: Int) async {
+        guard (0..<1440).contains(from), (0..<1440).contains(to) else { return }
+        await editIncomingPolicy(failure: L("没能保存来电免打扰时段，请重试。", "Could not save the call quiet hours. Try again.")) {
+            $0.quietFrom = from
+            $0.quietTo = to
+        }
+    }
+
+    /// Sets the time zone the call quiet hours (and the daily count) follow.
+    public func setIncomingQuietZone(_ zone: String) async {
+        guard TimeZone(identifier: zone) != nil else { return }
+        await editIncomingPolicy(failure: L("没能保存来电时区，请重试。", "Could not save the call time zone. Try again.")) {
+            $0.zone = zone
+        }
+    }
+
+    /// Changes the workspace's call policy: shown at once, then saved on the
+    /// Hub's newest version, so a change made elsewhere meanwhile is kept.
+    private func editIncomingPolicy(failure: String, _ edit: @escaping (inout IncomingCallPolicy) -> Void) async {
+        guard let session else { return }
         incomingPolicyRequest += 1
         let revision = incomingPolicyRequest
-        pendingDailyLimit = limit // Shown at once; quick taps build on it.
+        pendingPolicyEdits.append(edit)
+        let edits = pendingPolicyEdits
         do {
             var policy = try await session.hub.incomingCallPolicy()
             guard self.session === session, incomingPolicyRequest == revision else { return }
             savedIncomingPolicy = policy
-            policy.dailyLimit = limit
+            for edit in edits { edit(&policy) }
             policy.usedToday = nil
             policy = try await session.hub.saveIncomingCallPolicy(policy)
             guard self.session === session, incomingPolicyRequest == revision else { return }
             savedIncomingPolicy = policy
-            pendingDailyLimit = nil
+            pendingPolicyEdits = []
             incomingProblem = nil
         } catch {
             guard self.session === session, incomingPolicyRequest == revision else { return }
-            // Not saved: the limit the Hub has is shown again.
-            pendingDailyLimit = nil
-            incomingProblem = L("没能保存每日来电上限，请重试。", "Could not save the daily call limit. Try again.")
+            // Not saved: what the Hub has is shown again.
+            pendingPolicyEdits = []
+            incomingProblem = failure
         }
     }
 
@@ -724,7 +764,7 @@ public final class AppModel {
             UserDefaults.standard.set(policy.enabled, forKey: "myco-incoming-alerts." + session.id)
             incomingEnabled = policy.enabled
             savedIncomingPolicy = policy
-            pendingDailyLimit = nil
+            pendingPolicyEdits = []
             incomingProblem = nil
             pushRevision += 1
             await syncPushDevices()

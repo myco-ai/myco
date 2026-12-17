@@ -15,6 +15,8 @@ public struct IncomingCall: Codable, Sendable, Hashable, Identifiable {
     public var detail: String?
     public var needsApproval: Bool
     public var expiresAt: Date
+    /// When the agent asked to call; absent from very old Hubs.
+    public var createdAt: Date?
 
     public init(id: String, agent: String, taskId: String, event: String, reason: String, state: String = "requested", needsApproval: Bool = false, expiresAt: Date) {
         self.id = id
