@@ -566,7 +566,7 @@ private struct WebhookSecretPage: View {
 /// How often, which day or how many hours, and at what time; then the
 /// whole of it in words. An automation's schedule, and a wakeup's.
 struct ScheduleFields: View {
-    @Binding var draft: AutomationDraft
+    @SwiftUI.Binding var draft: AutomationDraft
     /// What the fields are found by: "automation.mode", "automation.time"…
     var id: String
 

@@ -59,7 +59,7 @@ struct WakesSheet: View {
                     }
                 }
             }
-            .confirmationDialog(L("移除定时唤醒？", "Remove this wakeup?"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            .confirmationDialog(L("移除定时唤醒？", "Remove this wakeup?"), isPresented: SwiftUI.Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                                 titleVisibility: .visible, presenting: removing) { wake in
                 Button(L("移除", "Remove"), role: .destructive) { Task { await model.remove(wake) } }
                     .accessibilityIdentifier("wakes.remove.confirm")
@@ -122,7 +122,7 @@ struct WakesSheet: View {
             }
             if let policy = model.policy, !model.unsupported {
                 Section {
-                    Picker(L("可以给自己定唤醒", "May schedule its own wakeups"), selection: Binding(
+                    Picker(L("可以给自己定唤醒", "May schedule its own wakeups"), selection: SwiftUI.Binding(
                         get: { policy },
                         set: { value in Task { await model.setPolicy(value) } })) {
                         Text(L("允许", "Allow")).tag("allow")
