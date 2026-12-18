@@ -146,8 +146,65 @@ func (s *TaskMonitorService) AlertPolicy(ctx context.Context, by Actor, name str
 	return api.TaskAlertPolicy{Project: p.Project.Name, StaleSeconds: int(d / time.Second)}, nil
 }
 
+// TaskReminderGaps are the gaps between reminders about one quiet task,
+// the first coming when it crosses its stale threshold: then 30 minutes,
+// 2 hours and 8 hours later. Activity on the task starts a new series.
+var TaskReminderGaps = []time.Duration{0, 30 * time.Minute, 2 * time.Hour, 8 * time.Hour}
+
+// taskReminderStep is the reminder a task quiet for idle is due (1 to
+// len(TaskReminderGaps)), or 0 before its stale threshold.
+func taskReminderStep(idle, stale time.Duration) int {
+	step, at := 0, stale
+	for i, gap := range TaskReminderGaps {
+		at += gap
+		if idle < at {
+			break
+		}
+		step = i + 1
+	}
+	return step
+}
+
+// remindsAgent: reminders go to agent sessions only. A shell, exec or
+// machine node would take a note as input, and a person reads the board.
+func remindsAgent(harness string) bool {
+	switch harness {
+	case "", domain.HarnessExec, domain.HarnessMachine, "shell", "workflow":
+		return false
+	}
+	return true
+}
+
+// taskReminderKey names one reminder: the task, the activity it counts
+// from (new activity, a new series) and its step. The note's wording reads
+// the quiet time and step back from it.
+func taskReminderKey(kind, taskID string, since time.Time, step int, to domain.AgentName) string {
+	key := fmt.Sprintf("%s:%s:%d:%d", kind, taskID, since.UnixMilli(), step)
+	if to != "" {
+		key += ":" + string(to)
+	}
+	return key
+}
+
+func parseTaskReminderKey(key string) (since time.Time, step int, ok bool) {
+	parts := strings.Split(key, ":")
+	if len(parts) < 4 {
+		return time.Time{}, 0, false
+	}
+	var ms int64
+	if _, err := fmt.Sscan(parts[2], &ms); err != nil {
+		return time.Time{}, 0, false
+	}
+	if _, err := fmt.Sscan(parts[3], &step); err != nil {
+		return time.Time{}, 0, false
+	}
+	return time.UnixMilli(ms), step, true
+}
+
 // taskAlertCandidates is pure and keeps event time separate from observation time.
-func taskAlertCandidates(tasks []domain.TaskRecord, failures []domain.TaskFailure, now time.Time, onlineWindow time.Duration) []domain.TaskAlert {
+// coordinators lists each project's coordinators (by project name), for
+// reminders about tasks a person gave to one of its members.
+func taskAlertCandidates(tasks []domain.TaskRecord, failures []domain.TaskFailure, now time.Time, onlineWindow time.Duration, coordinators ...map[string][]domain.AgentName) []domain.TaskAlert {
 	var out []domain.TaskAlert
 	for _, t := range tasks {
 		if IsConsoleSender(t.Sender) && t.SenderOwner == "" {
@@ -155,6 +212,29 @@ func taskAlertCandidates(tasks []domain.TaskRecord, failures []domain.TaskFailur
 		}
 		if !now.Before(t.LastActivity().Add(t.StaleAfter)) {
 			out = append(out, domain.TaskAlert{Key: "stale:" + t.ID, Kind: "stale", TaskID: t.ID, Project: t.Project, SenderOwner: t.SenderOwner, Sender: t.Sender, Recipient: t.Recipient, At: now})
+		}
+		// (A task waiting on its sender's answer is staged but not sent:
+		// delivery checks asking, which the open-task indexes do not cover.)
+		// The agent that holds a quiet task hears about it too, again
+		// after each gap, until it moves. (Not its own wakeups: the stale
+		// alert above already reaches it as their sender.) Only one step is
+		// staged: after a long outage it says the latest, not every missed one.
+		if (t.Status == domain.StatusAcked || t.Status == domain.StatusDelivered) && t.Sender != t.Recipient && remindsAgent(t.RecipientHarness) {
+			since := t.LastActivity()
+			if step := taskReminderStep(now.Sub(since), t.StaleAfter); step > 0 {
+				out = append(out, domain.TaskAlert{Key: taskReminderKey("remind", t.ID, since, step, ""), Kind: "remind", TaskID: t.ID, Project: t.Project,
+					Sender: t.Recipient, Recipient: t.Recipient, At: now})
+				// A person's task in a project: its coordinators follow it up.
+				if IsConsoleSender(t.Sender) && t.Project != "" && len(coordinators) > 0 {
+					for _, c := range coordinators[0][t.Project] {
+						if c == t.Recipient {
+							continue
+						}
+						out = append(out, domain.TaskAlert{Key: taskReminderKey("coordinate", t.ID, since, step, c), Kind: "coordinate", TaskID: t.ID, Project: t.Project,
+							Sender: c, Recipient: t.Recipient, At: now})
+					}
+				}
+			}
 		}
 		if (t.Status == domain.StatusAcked || t.Status == domain.StatusDelivered) && !t.RecipientSeenAt.IsZero() && !t.RecipientSeenAt.Add(onlineWindow).Before(t.CreatedAt) && now.Sub(t.RecipientSeenAt) > onlineWindow {
 			out = append(out, domain.TaskAlert{Key: "offline:" + t.ID, Kind: "offline", TaskID: t.ID, Project: t.Project, SenderOwner: t.SenderOwner, Sender: t.Sender, Recipient: t.Recipient, At: now})
@@ -203,7 +283,7 @@ func (s *TaskMonitorService) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err = s.repo.StageTaskAlerts(ctx, taskAlertCandidates(tasks, failures, now, s.onlineWindow)); err != nil {
+	if err = s.repo.StageTaskAlerts(ctx, taskAlertCandidates(tasks, failures, now, s.onlineWindow, s.coordinators(ctx, tasks))); err != nil {
 		return err
 	}
 	senders, err := s.repo.PendingTaskAlertSenders(ctx)
@@ -213,8 +293,24 @@ func (s *TaskMonitorService) Tick(ctx context.Context) error {
 	for _, to := range senders {
 		note, err := s.repo.DeliverTaskAlerts(ctx, to, now, TaskAlertCooldown, s.onlineWindow, func(batch []domain.TaskAlert) *domain.Message {
 			var b strings.Builder
-			b.WriteString("Task alerts:\n")
+			var mine, others []domain.TaskAlert
 			for _, a := range batch {
+				if a.Kind == "remind" {
+					mine = append(mine, a)
+				} else {
+					others = append(others, a)
+				}
+			}
+			if len(mine) > 0 {
+				b.WriteString(taskReminderText(mine, now))
+			}
+			if len(others) > 0 && len(mine) > 0 {
+				b.WriteString("\n")
+			}
+			if len(others) > 0 {
+				b.WriteString("Task alerts:\n")
+			}
+			for _, a := range others {
 				switch a.Kind {
 				case "stale":
 					fmt.Fprintf(&b, "- %s to %s: no recipient activity for the configured stale threshold. Inspect: myco task board; follow up: myco message steer --id %s --body <update>.\n", a.TaskID, a.Recipient, a.TaskID)
@@ -222,6 +318,9 @@ func (s *TaskMonitorService) Tick(ctx context.Context) error {
 					fmt.Fprintf(&b, "- %s to %s: recipient heartbeat expired while the task was in progress. Inspect: myco task board; follow up after reconnecting: myco message steer --id %s --body <update>.\n", a.TaskID, a.Recipient, a.TaskID)
 				case "machine":
 					fmt.Fprintf(&b, "- A task you sent (%s to %s) failed in a same-machine incident involving at least %d agents within 10 minutes. This does not establish a root cause. Inspect: myco task board.\n", a.TaskID, a.Recipient, a.Agents)
+				case "coordinate":
+					fmt.Fprintf(&b, "- %s, a task a person gave %s in project %s, has had no activity for %s%s. As its coordinator: look (myco task board --project %s --all), ask %s where it stands (myco message send --to %s --project %s --body <question>), or hand the work to another member and say so to the person.\n",
+						a.TaskID, a.Recipient, a.Project, reminderQuiet(a, now), reminderOf(a), a.Project, a.Recipient, a.Recipient, a.Project)
 				}
 			}
 			n, _ := domain.NewMessage(s.ids.New("msg"), AdminSender, batch[0].Sender, domain.TypeNote, b.String(), "", "", "", now)
@@ -239,6 +338,83 @@ func (s *TaskMonitorService) Tick(ctx context.Context) error {
 	}
 	return nil
 }
+
+// taskReminderText is the note to an agent about tasks it holds that went
+// quiet: what to do with each, in the commands it would use.
+func taskReminderText(batch []domain.TaskAlert, now time.Time) string {
+	var b strings.Builder
+	if len(batch) == 1 {
+		b.WriteString("Reminder: a task you were given has gone quiet.\n")
+	} else {
+		b.WriteString("Reminder: tasks you were given have gone quiet.\n")
+	}
+	for _, a := range batch {
+		in := ""
+		if a.Project != "" {
+			in = " (project " + a.Project + ")"
+		}
+		fmt.Fprintf(&b, "- %s%s: no activity for %s%s.\n", a.TaskID, in, reminderQuiet(a, now), reminderOf(a))
+	}
+	id := batch[0].TaskID
+	if len(batch) > 1 {
+		id = "<task id>"
+	}
+	fmt.Fprintf(&b, "For each, say where it stands. Still working: myco message progress --id %s --body \"<where it stands>\". Finished: myco message reply --id %s --body-file <answer>. Need the sender to decide: myco message ask --id %s --question \"...\" --option \"...\". Nothing more to do: myco message done --id %s.\n", id, id, id, id)
+	return b.String()
+}
+
+func reminderQuiet(a domain.TaskAlert, now time.Time) string {
+	since, _, ok := parseTaskReminderKey(a.Key)
+	if !ok || !since.Before(now) {
+		return "a while"
+	}
+	d := now.Sub(since)
+	if d >= time.Hour {
+		return d.Truncate(time.Hour).String()
+	}
+	return d.Truncate(time.Minute).String()
+}
+
+func reminderOf(a domain.TaskAlert) string {
+	if _, step, ok := parseTaskReminderKey(a.Key); ok {
+		return fmt.Sprintf(" (reminder %d of %d)", step, len(TaskReminderGaps))
+	}
+	return ""
+}
+
+// coordinators are the coordinators of the projects of open tasks a
+// person sent (only those get coordinator reminders). Best effort: a
+// project it cannot read just gets none.
+func (s *TaskMonitorService) coordinators(ctx context.Context, tasks []domain.TaskRecord) map[string][]domain.AgentName {
+	if s.projects == nil {
+		return nil
+	}
+	out := map[string][]domain.AgentName{}
+	for _, t := range tasks {
+		if t.Project == "" || !IsConsoleSender(t.Sender) {
+			continue
+		}
+		if _, done := out[t.Project]; done {
+			continue
+		}
+		out[t.Project] = nil
+		p, err := s.projects.projects.Get(ctx, t.Project)
+		if err != nil || p.Archived {
+			continue
+		}
+		members, err := s.projects.projects.Members(ctx, p.ID)
+		if err != nil {
+			continue
+		}
+		for _, m := range members {
+			if m.Role == domain.ProjectRoleCoordinator {
+				out[t.Project] = append(out[t.Project], m.Agent)
+			}
+		}
+	}
+	return out
+}
+
 func (s *TaskMonitorService) Run(ctx context.Context) {
 	tick := time.NewTicker(TaskMonitorTick)
 	defer tick.Stop()

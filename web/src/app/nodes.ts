@@ -320,6 +320,38 @@ export function leftOpen(m: { status: string; active_at?: string; updated_at: st
   return backInInbox(m, node) && seenNow(now, node?.seenAt) - lastActivityAt(m) >= LEFT_OPEN_AFTER_MS;
 }
 
+/** How long a session is out of its inbox, with the task quiet as long,
+ *  before the App points you to the session (awayInSession). */
+export const AWAY_AFTER_MS = 10 * 60_000;
+
+/**
+ * A task delivered to, or taken up by, a session that reads its own inbox,
+ * whose session left inbox wait over ten minutes ago, the task quiet as
+ * long. Not a failure: it may be waiting for you in that session, or busy
+ * with something else. The App points you to the session instead of saying
+ * the task may be stuck.
+ */
+export function awayInSession(
+  m: { status: string; active_at?: string; updated_at: string; asking?: string },
+  node: ({ agent?: Agent; receiving?: string; offline?: boolean; seenAt?: number } & InboxWaitOf) | undefined,
+  now: number,
+): boolean {
+  if ((m.status !== "acked" && m.status !== "delivered") || m.asking) return false;
+  if (!node || node.offline || node.inboxWait !== "closed" || !node.inboxWaitAt) return false;
+  if (!receivesInSession(node.agent, node.receiving)) return false;
+  const at = seenNow(now, node.seenAt);
+  const left = Date.parse(node.inboxWaitAt);
+  const moved = lastActivityAt(m);
+  return Number.isFinite(left) && at - left >= AWAY_AFTER_MS && (!Number.isFinite(moved) || at - moved >= AWAY_AFTER_MS);
+}
+
+/** A claude.ai cloud session's page, when the node says which session it is. */
+export function sessionLink(a?: Agent): string | undefined {
+  const id = a?.binding.session_id || "";
+  const cli = a?.runtime?.cli || a?.binding.harness || "";
+  return a && isCloud(a) && cli === "claude-cloud" && /^session_[A-Za-z0-9]+$/.test(id) ? `https://claude.ai/code/${id}` : undefined;
+}
+
 /** The inbox fields of a node's status, as possiblyStuck and leftOpen take them. */
 export function inboxOf(st: { inbox_wait?: string; inbox_wait_at?: string } | undefined): InboxWaitOf {
   return { inboxWait: st?.inbox_wait, inboxWaitAt: st?.inbox_wait_at };
@@ -342,6 +374,8 @@ export function possiblyStuck(
   if (node?.offline) return true;
   // Its session is waiting for messages again: left open, not stuck.
   if (backInInbox(m, node)) return false;
+  // Its session is out of its inbox: busy there, or waiting for you there.
+  if (awayInSession(m, node, now)) return false;
   if (m.id && currentSlots(node?.agent, now)?.queue?.some((q) => q.message_id === m.id)) return false;
   const wait = receivesInSession(node?.agent, node?.receiving) ? STUCK_AFTER_SESSION_MS : STUCK_AFTER_MS;
   const at = lastActivityAt(m);

@@ -2256,6 +2256,21 @@ machine alerts once per incident and affected sender. Deduplication, cooldown an
 note insertion commit atomically and survive Hub restarts. Existing task replies
 and failures retain their ordinary delivery; the alert budget does not suppress them.
 
+The same tick also reminds the **recipient**. When a delivered or acked task to
+an agent session (not a person, shell, exec or machine node) has had no activity
+for its stale threshold, the agent gets a `note` from the Hub naming the task, how
+long it has been quiet, and what to do next: `myco message progress` while still
+working, `myco message reply` when finished, `myco message ask` when the sender has
+to decide, or `myco message done`. If it stays quiet the reminder repeats 30
+minutes, 2 hours and 8 hours later (four at most); any activity starts a new
+series. A task waiting on its sender's answer, a held task, and an agent's own
+wakeup are not reminded. When a person sent the task in a project, each of that
+project's coordinators (other than the recipient) gets the same series, asking
+them to look at the board, ask the recipient, or hand the work to another member.
+Reminders share the per-destination cooldown, batching and restart-safe
+deduplication above; they are plain notes, so old runners wake for them as for
+any note.
+
 New clients must treat missing task routes on an old Hub as `unsupported` with an
 upgrade suggestion, not simulate a board from a truncated inbox/history listing.
 

@@ -8262,6 +8262,33 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    // A session out of its inbox a while, its task quiet as long: it may be
+    // waiting for you there, or busy elsewhere. Not stuck; a link to the
+    // session when it is a claude.ai one.
+    await step("单聊 · 会话里可能在等你", async () => {
+      const away = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/away`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+      await away();
+      try {
+        await go(page, "官网改版", narrow);
+        if (narrow) await clickVisible(page, page.locator('.sp-strip-face[title="Release (Claude 云端)"]'));
+        else await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
+        const note = page.locator(".conv-detail [data-testid=task-away]");
+        await note.waitFor({ timeout: 10_000 });
+        const text = compactText(await note.innerText());
+        if (!text.includes("可能在会话里等你，或在忙别的") || !text.includes("去会话看看") || text.includes("卡住")) throw new Error(`离开收件箱的会话应说「可能在会话里等你，或在忙别的：去会话看看」，不说卡住，实际「${text}」`);
+        if (await note.locator(".dot.pending").count()) throw new Error("离开收件箱不是故障：用中性的点，不用琥珀色");
+        if (await page.locator(".conv-detail .conv-stuck:not(.is-left-open)").count()) throw new Error("离开收件箱的会话不该显示「可能卡住」");
+        if ((await page.locator(".conv-detail .conv-head-state").innerText().catch(() => "")).includes("卡住")) throw new Error("标题不该说「可能卡住」");
+        const link = note.getByRole("button", { name: "去会话看看" });
+        if (!(await link.count())) throw new Error("claude.ai 云端会话应附上会话链接");
+        await note.scrollIntoViewIfNeeded();
+        await settle(page, 300);
+        await shot(page, size, scheme, "conversation-away");
+      } finally {
+        await away({ close: true });
+      }
+    });
+
     // An older task can be the stuck one after a newer task was stopped:
     // the newest message being closed must not hide it, and its own row has
     // the stop and resend. It also has no active_at, so updated_at decides.

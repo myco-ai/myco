@@ -6,11 +6,12 @@ import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
+import { openOutside } from "@/app/links";
 import { ApiError, appApi, isTransient } from "@/appapi";
 import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
 import { SHROOM, useIsSuperagent } from "@/app/superagentMark";
 import type { AgentRow } from "@/app/types";
-import { heldTaskLabel, backInInbox, ver, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
+import { heldTaskLabel, backInInbox, awayInSession, sessionLink, ver, agentKind, canManage, isInbox, isMe, lastActivityAt, machineOfRow, personLabel, possiblyStuck, leftOpen, inboxOf, quietFor, runnerAway, SEEN_SLACK_MS, seenNow, sessionBusy, nodeName } from "@/app/nodes";
 import { MessageContent, filesBelow, filesFor, inlineAttachmentIds, type InlineFiles } from "@/app/Markdown";
 import { UI_REPLY } from "@/app/ui/UiBlock";
 import { PromptSign, STOPPED, Terminal } from "@/app/Terminal";
@@ -1133,10 +1134,26 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // Not stuck: it is right there; the task only needs closing.
   const isLeftOpen = (m: Message): boolean => isOpen(m.status) && row?.st.state !== "offline"
     && leftOpen({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { ...inboxOf(row?.st), seenAt }, now);
+  // Its session left inbox wait a while ago and the task has not moved
+  // since: it may be waiting for you in that session, or busy with
+  // something else. Not a failure: the line points to the session.
+  const isAway = (m: Message): boolean => m.type === "task" && isOpen(m.status) && awayInSession(
+    { ...m, status: traceStatuses.get(m.id) || m.status, active_at: new Date(activeAt(m)).toISOString() },
+    { agent: row?.st.agent, receiving: row?.st.receiving, offline: row?.st.state === "offline", seenAt, ...inboxOf(row?.st) }, now);
+  const awayLink = sessionLink(row?.st.agent);
+  const awayTitle = (): string => {
+    const since = row?.st.inbox_wait_at ? timeAgo(row.st.inbox_wait_at, now) : "";
+    return since
+      ? L(E`它的会话 ${since}离开了 inbox wait，这条之后没有新进度。不是故障：它可能在会话里等你回话，或在做别的事，回到 inbox wait 就会接着收消息。`,
+        E`Its session left inbox wait ${since} and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else; it gets messages again when it goes back to inbox wait.`)
+      : L("它的会话离开了 inbox wait，这条之后没有新进度。不是故障：它可能在会话里等你回话，或在做别的事。",
+        "Its session left inbox wait and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else.");
+  };
   const isStuck = (m: Message): boolean => {
     const offline = row?.st.state === "offline";
     if (!offline && runnerQueueText(rowOf(m.to)?.st.agent,m.id)) return false;
     if (backInInbox({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { ...inboxOf(row?.st), offline })) return false;
+    if (isAway(m)) return false;
     if (hubStale.has(m.id)) return true;
     if (!offline && runActivity.get(m.id)?.ended) return false;
     return possiblyStuck({ ...m, active_at: new Date(activeAt(m)).toISOString() }, { agent: row?.st.agent, receiving: row?.st.receiving, offline, seenAt, ...inboxOf(row?.st) }, now);
@@ -1673,7 +1690,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (m.type !== "task" || m.e2e || !isMe(m.from, row?.hub) || !isOpen(m.status) || answerOf.has(m.id) || isStuck(m)) return null;
     const st = m.status === "held" ? m.status : traceStatuses.get(m.id) || m.status;
     if (st === "held") return { text: heldTaskLabel(m, nameOf(m.from)) };
-    if (m.asking) return null;
+    if (m.asking || isAway(m)) return null;
     if (runnerQueueText(rowOf(m.to)?.st.agent,m.id)) return null;
     if (st === "acked" || progressOf.get(m.id)?.length) return null;
     if (waitingShort) return { text: waitingShort, title: waitingReason };
@@ -1713,6 +1730,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     // the header's 可能卡住 takes you there; said again over the box it
     // was the same news twice)
     if (stuck && i >= 0) return null;
+    // (away: said under the task, with the way to its session; the foot
+    // says it again when the task is far above)
+    if (isAway(openTask)) return { stuck: false, away: true, text: L("可能在会话里等你，或在忙别的", "It may be waiting for you in its session, or busy with something else"),
+      which: L(E`你 ${clockTime(openTask.created_at)} 发的那条：`, E`Your message from ${clockTime(openTask.created_at)}:`), shownHere: i >= 0 };
     // Which message it is about: the foot sits far below it, so a bare
     // "not opened yet" would not say whose.
     const receipt = !stuck && !runnerQueueText(rowOf(openTask.to)?.st.agent, openTask.id) ? receiptOf(openTask)?.text : undefined;
@@ -1720,7 +1741,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       : runnerQueueText(rowOf(openTask.to)?.st.agent, openTask.id) || receipt
         || L("还在做之前那件，暂时没有新动静", "Still on the earlier task, nothing new to show yet");
     const which = receipt ? L(E`你 ${clockTime(openTask.created_at)} 发的那条：`, E`Your message from ${clockTime(openTask.created_at)}:`) : "";
-    return { stuck, text, which, shownHere: i >= 0 };
+    return { stuck, away: false, text, which, shownHere: i >= 0 };
   })();
 
   // Messages under the run at work (tasks it handed out, your supplements):
@@ -2846,7 +2867,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           <>
             {/* (its run stays: what it did and said; the line about being
                 stuck goes under it) */}
-            <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} onWaiting={goesOnBelow(m.id) ? undefined : onWaiting} onStartup={onStartup} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
+            <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id) || isAway(m)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} onWaiting={goesOnBelow(m.id) ? undefined : onWaiting} onStartup={onStartup} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
           answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={othersIn(m.id)} />
             {isLeftOpen(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-left-open">
             <span className="dot idle" aria-hidden />
@@ -2863,6 +2884,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 {nudged.has(m.id) ? L("已经问了", "Asked") : L("问一下", "Ask")}
               </button>
             </span>
+          </div>)}
+            {isAway(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-away" title={awayTitle()}>
+            <span className="dot idle" aria-hidden />
+            <span className="conv-stuck-text">{L("可能在会话里等你，或在忙别的：", "It may be waiting for you in its session, or busy with something else: ")}{awayLink
+              ? <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}>{L("去会话看看", "Look in the session")}<ArrowUpRight aria-hidden /></button>
+              : L("去会话看看", "look in its session")}</span>
           </div>)}
             {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
             <span className="dot pending" aria-hidden />
@@ -3244,7 +3271,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {idleFoot && openTask && (
               <div className={cn("conv-stuck conv-stuck-foot", !idleFoot.stuck && "is-left-open")} data-testid="open-task-foot">
                 <span className={cn("dot", idleFoot.stuck ? "pending" : "idle")} aria-hidden />
-                <span className="conv-stuck-text">{idleFoot.which && <><span className="conv-stuck-which">{idleFoot.which}</span>{idleFoot.which.endsWith("：") ? "" : " "}</>}{idleFoot.text}</span>
+                <span className="conv-stuck-text" title={idleFoot.away ? awayTitle() : undefined}>{idleFoot.which && <><span className="conv-stuck-which">{idleFoot.which}</span>{idleFoot.which.endsWith("：") ? "" : " "}</>}{idleFoot.text}</span>
+                {idleFoot.away && awayLink && (
+                  <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}
+                    title={L("打开它的会话", "Open its session")}>{L("去会话看看", "Look in the session")}<ArrowUpRight aria-hidden /></button>
+                )}
                 {idleFoot.shownHere && (
                   <button type="button" className="conv-stuck-jump" onClick={() => jumpTo(openTask.id)}
                     title={L("跳到它手上那条任务", "Jump to the task it is on")}>{L("跳过去", "Jump to it")}<ArrowUp aria-hidden /></button>
@@ -3273,7 +3304,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               const inSession = !!st && (st.receiving === "session" || isInbox(st.agent));
               const waitAt = st?.inbox_wait_at ? new Date(st.inbox_wait_at).getTime() : 0;
               const backInInbox = inSession && st?.inbox_wait === "open" && waitAt >= new Date(since).getTime();
+              const away = isAway(liveRun);
               const sessionLine = !inSession || !st?.inbox_wait || backInInbox ? undefined
+                : away ? L("可能在会话里等你，或在忙别的：去会话看看", "It may be waiting for you in its session, or busy with something else: look in its session")
                 : st.inbox_wait === "closed" ? L(E`在会话里忙（${timeAgo(st.inbox_wait_at, now)}离开收件箱），还没报进度`, E`Busy in its session (left its inbox ${timeAgo(st.inbox_wait_at, now)}), no progress yet`)
                     : undefined;
               const status = currentWorkStatus(liveRun, reports, st?.agent, now, since) || runWaiting.get(liveRun.id) || sessionLine;
@@ -3282,7 +3315,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               // line; the task's own line says it was left open once it
               // has been quiet a while.
               if (backInInbox && !status) return null;
-              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" />;
+              return <WorkingLine key={liveRun.id} name={nameOf(by)} since={since} status={status} startup={runStartup.get(liveRun.id)} side="left" idle={away && status === sessionLine} />;
             })()}
             {working && footLive && (
               <WorkingLine key={working.task.id} name={nameOf(working.task.to)} since={working.task.created_at}
