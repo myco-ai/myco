@@ -2809,6 +2809,35 @@ added later are included automatically once their computer approves the digest.
 A computer grant covers every current project agent on it, regardless of the
 agent owner; the computer owner and the local signing proof are still verified.
 
+## Secrets
+
+From v0.25.17, an agent can use a secret (an API key, a token) through `myco secret run` without seeing it. Its owner enters the value in the App, which seals it (an e2e envelope, the same format as end-to-end encrypted messages) for the agent's **secret receiving key**; the hub checks that it is sealed for that key and nothing else, and keeps it only until the agent's computer fetches and acknowledges it. The value then lives on that computer (Keychain on macOS, Credential Manager on Windows, an encrypted 0600 file on Linux). The hub keeps who may use which secret with which command, and checks every use. No route accepts or returns a value in the clear.
+
+The receiving key is separate from the agent's end-to-end encryption key and does not depend on the workspace's encryption setting. The App seals with an ephemeral signing key; the envelope's signed header is `{from: owner member id, to: agent, type: "secret.value", reply_to: "<secret id>@<version>"}`, so the hub cannot swap one secret's value, version or agent for another's.
+
+A secret is for one agent and belongs to that agent's owner (or the workspace owner when it has none). It may be used only with the commands it lists (a command is its program's base name, lower case, without `.exe`; `/usr/bin/GH.exe` is `gh`). A use with another command is put to the owner as a `secret_command` approval: allowed once, allowed always (the command joins the list), or denied.
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `PUT /v1/me/secret-key` | agent | `{enc_key, sign_key}` (X25519 and Ed25519, base64url) → the same with `fingerprint`. Replacing it leaves values sealed for the old key unopenable: ask for them again |
+| `POST /v1/me/secrets/requests` | agent | `{name, reason, commands, ttl_seconds?}` → the secret (`state: pending`, `approval_id`). Its owner gets a `secret_request` approval. At least one command; `ttl_seconds` up to 366 days (none: no limit). Asking again while a request waits returns it; asking for an active secret replaces its value when entered (the old one works until then). Needs the receiving key first. `?dry_run=true` |
+| `POST /v1/me/secrets` | agent | `{name, commands, ttl_seconds?}`: a value entered on the agent's own computer (`myco secret set`); the hub records that it exists → the secret (`local: true`). `?dry_run=true` |
+| `GET /v1/me/secrets` | agent | `{secrets: [{id, name, agent, owner, owner_id, reason?, commands, state, version, approval_id?, local?, created_at, updated_at, expires_at?, last_used_at?, last_used?, waiting?}]}`. `state`: pending active denied revoked expired. `waiting`: a sealed value waits for the computer |
+| `GET /v1/me/secrets/{name}` | agent | one |
+| `DELETE /v1/me/secrets/{name}` | agent | revokes it → the secret. `?dry_run=true` |
+| `POST /v1/me/secrets/use` | agent | `{names, command}` → `{allowed, command, secrets, approval_id?, missing?}`, asked before each use. Not allowed: `approval_id` is the `secret_command` approval (the same one while it waits); ask again once it is decided. A pending, denied, revoked or expired secret is `409 invalid_state`. Every answer is audited (`secret.use`, `secret.use.ask`, `secret.use.refused`) |
+| `GET /v1/me/secret-deliveries` | agent | `{deliveries: [{secret_id, name, owner, version, sealed, sign_key}]}`, `Cache-Control: no-store` |
+| `POST /v1/me/secret-deliveries/{id}/ack` | agent | `{version}`: stored on the computer; the hub deletes that sealed value and any older one |
+| `GET /v1/console/secrets` | console (the person themselves) | `{secrets}` they own |
+| `GET /v1/console/secrets/{id}` | console (its owner) | the secret with `recipient: {enc_key, sign_key, fingerprint}`, the agent's receiving key to seal for |
+| `DELETE /v1/console/secrets/{id}` | console (its owner) | revokes it: unusable at once, a waiting sealed value is dropped, the computer deletes its copy the next time it asks. `?dry_run=true` |
+
+Approving a `secret_request` approval (`POST /v1/console/approvals/{id}/approve`) takes `{sealed, sign_key, version, commands?}`: `version` is the secret's version plus one, `commands` no more than asked (none: all). A body that is not an envelope sealed for the agent's current key alone is refused with `400`. Approving a `secret_command` approval takes `{remember?}`. A superagent cannot approve either, nor reach `/v1/console/secrets`.
+
+Audit actions: `secret.key`, `secret.request`, `secret.set`, `secret.deliver`, `secret.receive`, `secret.use`, `secret.use.ask`, `secret.use.refused`, `secret.allow`, `secret.revoke` (and `approval.deny`). Details name the secret, its version and the command, never the value or the command's arguments.
+
+Older hubs answer these routes with `404`; the CLI says the hub needs upgrading.
+
 ## Agent calls
 
 See [Agent calls](calls.md) for consent and delivery semantics. All endpoints
