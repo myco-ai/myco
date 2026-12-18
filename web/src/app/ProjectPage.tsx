@@ -14,6 +14,7 @@ import { agentKind, canManage, isMe, machinesOfHub, nodeIcon, nodeName } from "@
 import { ConfirmDialog, ErrorText, Modal } from "@/app/dialogs";
 import { Markdown } from "@/app/Markdown";
 import { ProjectSkills } from "@/app/ProjectSkills";
+import { ProjectRoster } from "@/app/ProjectRoster";
 import { NodePicker } from "@/app/NodePicker";
 import { RowsSkeleton, TextSkeleton } from "@/app/Skeleton";
 import { stateMeta } from "@/components/status";
@@ -437,6 +438,8 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
           })}
         </div>
       </section>
+
+      <ProjectRoster hubId={target.hubId} project={p.name} rows={hubRows} onOpenNode={onOpenNode} />
 
       {(p.machines || p.coordinator_invites !== undefined || p.coordinator_automations !== undefined) && <div data-testid="coordinator-permissions">
       <div className="app-group-title"><span className="name">{L("协调者的权限", "Coordinator permissions")}</span></div>

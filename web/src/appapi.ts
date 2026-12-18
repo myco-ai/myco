@@ -5,6 +5,7 @@ import type { DeferredWake, SkippedAutomation, Wake, WakeInput, WakeResult, Wake
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
+import type { Roster } from "@/lib/coordination-stats";
 import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
 import { latencySend } from "@/lib/latency";
@@ -1415,6 +1416,11 @@ export const appApi = {
   wakeRuns: (hubId: string, id: string, limit = 50) => request<WakeRuns>("GET", `app/hubs/${enc(hubId)}/wakes/${enc(id)}/runs?limit=${limit}`),
   wakePolicy: (hubId: string, agent: string) => request<{ policy: "allow" | "ask" | "off" }>("GET", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`),
   setWakePolicy: (hubId: string, agent: string, policy: "allow" | "ask" | "off") => request<{ policy: "allow" | "ask" | "off" }>("PATCH", `app/hubs/${enc(hubId)}/wakes/policy?agent=${enc(agent)}`, { policy }),
+  // Roster (GET /v1/roster, hubs from v0.25.15): a project's members with
+  // what they do, run, may do, their quota and load. Older hubs answer
+  // unsupported; the App hides the block.
+  roster: (hubId: string, project: string) =>
+    request<Roster>("GET", `app/hubs/${enc(hubId)}/roster?${new URLSearchParams({ project }).toString()}`),
   // Goals (myco goal; older hubs answer 404): a goal set on a chat, the
   // agent woken on a schedule to push it until it is done.
   goals: (hubId: string, q: { agent?: string; project?: string; state?: "active" | "all" } = {}) =>
