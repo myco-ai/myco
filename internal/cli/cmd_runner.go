@@ -457,6 +457,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 		StatePath:      runnerStatePath(e.defaultPath, me.Name),
 		HubURL:         cfg.Hub,
 		SkillStateDir:  config.Dir(e.defaultPath),
+		SyncSecrets:    e.runnerSecretSync(c, cfgPath, cfg.Hub, alog),
 		AttachmentsDir: filepath.Join(config.Dir(e.defaultPath), "attachments", me.Name),
 		// Lets the agent call `myco` as itself from inside the harness.
 		Env: env, EnvFunc: envFunc,

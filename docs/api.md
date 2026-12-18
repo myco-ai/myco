@@ -2507,7 +2507,16 @@ already signed-in compatible account Hubs), `GET /app/local/connect`,
 /app/local/connect`, and `GET /app/local/connect/qr`. The optional `name` query
 selects a managed local Hub; POST/DELETE accept `dry_run=true`. Account URLs and
 console credentials come exclusively from the native connection store. The
-local listener supplies the port. GET returns `{enabled,host?,cleanup_pending?}`;
+local listener supplies the port. GET returns `{enabled,host?,cleanup_pending?,readiness?}`;
+when enabled, `readiness` contains `{state,ready_connections,checked_at,since?}`.
+Its state is `unknown` without a fresh local observation, `connecting` during
+the first 20 seconds without an edge connection, `disconnected` after that,
+and `connected` only when the child metrics `/ready` responds HTTP 200 with
+`readyConnections > 0`. Registration `host.state: ready` only means the address
+is provisioned; it does not prove tunnel connectivity. The App polls local
+readiness and keeps enable/disable progress across dialog close and navigation.
+The optional heartbeat remains registration-only; no account-Hub protocol
+change is required.
 QR returns a PNG data URI encoding **only the public URL**, not an invitation or
 authentication credential. The App first starts local-only access before
 registration or cleanup. Local host keys are saved privately in `connect.json`;
@@ -2515,6 +2524,14 @@ runtime tokens exist only in memory and a private temporary `--token-file`,
 removed after the tunnel process stops. Removing the file without disabling
 Connect loses the identity needed for immediate cleanup; the server will still
 reclaim the offline host later.
+
+Local Connect diagnostics: the managed cloudflared child uses an explicitly
+assigned loopback metrics port. `myco hub connect status` includes the same
+`readiness` object and a port-7844 routing hint when disconnected. Older local
+Hubs report unknown connectivity until restarted with the updated binary.
+Child output is stored privately in `~/.myco/hub/connect-cloudflared.log`
+(or the named Hub directory), bounded to approximately 1 MiB. Runtime tokens
+are redacted before writes; credential-bearing lines are omitted.
 
 ### Desktop speech providers
 

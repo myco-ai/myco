@@ -67,16 +67,24 @@ func (b *Backend) superagentRoutes(m *http.ServeMux) {
 		}
 		// Approving an agent's request to act on a computer may allow less
 		// than it asked ({permissions?, ttl_seconds?, hosts?}).
-		var narrow api.ActionGrantNarrow
+		// Approving a secret_command may allow the command for good
+		// ({remember: true}).
+		var body struct {
+			api.ActionGrantNarrow
+			Remember bool `json:"remember,omitempty"`
+		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-		if err := dec.Decode(&narrow); !errors.Is(err, io.EOF) && (err != nil || dec.Decode(new(any)) != io.EOF) {
+		if err := dec.Decode(&body); !errors.Is(err, io.EOF) && (err != nil || dec.Decode(new(any)) != io.EOF) {
 			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "invalid approval body"})
 			return
 		}
 		var out *api.Approval
 		var err error
+		narrow := body.ActionGrantNarrow
 		if action == "approve" && (len(narrow.Permissions) > 0 || narrow.TTLSeconds > 0 || narrow.Hosts != nil) {
 			out, err = c.DecideActionGrant(r.Context(), r.PathValue("aid"), narrow)
+		} else if action == "approve" && body.Remember {
+			out, err = c.ApproveWith(r.Context(), r.PathValue("aid"), api.SecretCommandNarrow{Remember: true})
 		} else {
 			out, err = c.DecideApproval(r.Context(), r.PathValue("aid"), action == "approve")
 		}

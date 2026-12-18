@@ -146,6 +146,17 @@ pairing or device approval. Each account can connect two hosts. Turning the
 switch off removes the tunnel and DNS record; an incomplete cleanup stays
 visible so you can retry. Hosts offline for 30 days are reclaimed.
 
+The enable button shows progress immediately, and closing the dialog keeps the
+operation running. Settings keeps the public address, QR action and close action.
+**Connected** requires a live cloudflared edge connection. After about 20 seconds
+without one, **Not connected** includes guidance for TUN/enhanced proxy routing
+and port 7844 (`argotunnel.com`, `cftunnel.com`). Connectivity recovers automatically.
+`myco hub connect status` reports the same local observation. Cloudflared output
+is redacted and kept in the private, approximately 1 MiB
+`~/.myco/hub/connect-cloudflared.log` (or the named Hub directory). Restart older
+local Hubs after updating to enable this check; registration alone is not proof
+of connectivity.
+
 For a managed CLI Hub, authorize it once with your personal account-Hub console
 token in a private file (never paste the token into command arguments):
 

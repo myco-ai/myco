@@ -728,8 +728,20 @@ export interface Approval {
   status: "pending" | "executing" | "done" | "denied" | "expired" | "withdrew"; result?: number; result_body?: string; decided_by?: string;
   created_at: string; expires_at: string; decided_at?: string;
   /** "" (absent): a superagent's held request; "action_grant": an agent asks to act on a computer
-   *  (payload {grant_id}; approving may send {permissions?, ttl_seconds?, hosts?} to allow less). v0.21.21 */
+   *  (payload {grant_id}; approving may send {permissions?, ttl_seconds?, hosts?} to allow less). v0.21.21.
+   *  "secret_request" / "secret_command": see Secret. */
   kind?: string; payload?: { grant_id?: string } & Record<string, unknown>;
+}
+
+/** Secrets (hubs from v0.25.17): a value an agent uses through `myco secret run` without seeing it.
+ *  A "secret_request" approval (payload {secret_id, name, commands, ttl_seconds?, fingerprint}) asks
+ *  its owner to type the value, which the App seals for the agent's receiving key; a "secret_command"
+ *  approval (payload {secret_ids, names, command}) asks to use secrets with a command not allowed yet
+ *  (approve once, or always with {remember: true}). The hub never sees a value. */
+export interface Secret {
+  id: string; name: string; agent: string; owner?: string; owner_id?: string; reason?: string; commands: string[];
+  state: "pending" | "active" | "denied" | "revoked" | "expired"; version: number; approval_id?: string; local?: boolean;
+  created_at: string; updated_at: string; expires_at?: string; last_used_at?: string; last_used?: string; waiting?: boolean;
 }
 
 /** What an agent may do on a computer, approved by its owner (agent actions, v0.21.21). */

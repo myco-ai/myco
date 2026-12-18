@@ -37,7 +37,7 @@ import ts from "typescript";
 import { appsPath } from "../apps-paths.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
-import { mkdir, access, readFile } from "node:fs/promises";
+import { mkdir, access, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -3887,6 +3887,50 @@ async function runMatrix(browser, size, scheme) {
       if ((await office.getAttribute("aria-checked")) !== "true") throw new Error("同意后，项目应能在 Office PC 上开 agent");
       await navBackClick(page);
       await page.locator(".sp-home").waitFor({ timeout: 10_000 });
+    });
+
+    await step("单聊 · 填入密钥", async () => {
+      await go(page, "官网改版", narrow);
+      await page.locator(".sp-home .conv-detail").waitFor({ timeout: 10_000 });
+      const mockApi = async (path, body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+        if (!r.ok) throw new Error(`${path}：HTTP ${r.status}`);
+        return r.json();
+      };
+      // An agent asks for a secret: you type it in a card, and can keep it
+      // to fewer commands than it asked for.
+      await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "DEPLOY_TOKEN", commands: ["gh", "curl"], reason: "发布要用 GitHub 令牌。" });
+      const card = page.locator(".sp-home [data-testid=approvals] [data-testid=secret-request]");
+      await card.waitFor({ timeout: 25_000 });
+      const text = compactText(await card.innerText());
+      for (const fragment of ["DEPLOY_TOKEN", "发布要用 GitHub 令牌", "工作区看不到它"]) {
+        if (!text.includes(fragment)) throw new Error(`密钥卡片缺少「${fragment}」：${text}`);
+      }
+      const value = card.locator("[data-testid=secret-value]");
+      if ((await value.getAttribute("type")) !== "password") throw new Error("密钥输入框应遮住输入");
+      const save = card.locator("[data-testid=secret-save]");
+      if (await save.isEnabled()) throw new Error("没填值时不应能保存");
+      await value.fill("fake-value-for-ui-smoke");
+      await clickVisible(page, card.getByRole("checkbox", { name: "curl" }));
+      await settle(page, 200);
+      await shot(page, size, scheme, "secret-request");
+      await clickVisible(page, save);
+      await card.waitFor({ state: "hidden", timeout: 10_000 });
+      const sent = await mockApi("/app/mock/secrets");
+      if (sent.entry?.length !== "fake-value-for-ui-smoke".length || JSON.stringify(sent.entry?.commands) !== JSON.stringify(["gh"])) {
+        throw new Error(`密钥应只给 gh 用：${JSON.stringify(sent.entry)}`);
+      }
+      // It wants to use the secret with a command outside the list: allow
+      // it for good.
+      await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_command", name: "DEPLOY_TOKEN", command: "wget" });
+      const ask = page.locator(".sp-home [data-testid=approvals] .sa-approval", { hasText: "wget" });
+      await ask.waitFor({ timeout: 25_000 });
+      if (!compactText(await ask.innerText()).includes("不在这个密钥允许的命令里")) throw new Error("命令审批卡应说明它不在允许的命令里");
+      await shot(page, size, scheme, "secret-command");
+      await clickVisible(page, ask.locator("[data-testid=secret-command-always]"));
+      await ask.waitFor({ state: "hidden", timeout: 10_000 });
+      const decided = await mockApi("/app/mock/secrets");
+      if (!decided.command?.remember || decided.command?.status !== "done") throw new Error(`「一直允许」应记下这条命令：${JSON.stringify(decided.command)}`);
     });
 
     await step("agent 浏览器授权 · 版本快照 · 收回", async () => {
@@ -13141,7 +13185,7 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "设置", narrow);
       await page.locator(".app-settings").waitFor();
       await clickVisible(page, page.locator(".app-settings-tab", { hasText: "工作区" }).first());
-      await clickVisible(page, page.getByRole("button", { name: "开放到公网" }).first());
+      await clickVisible(page, page.getByTestId("connect-entry").first());
       const press = async (locator) => {
         await locator.scrollIntoViewIfNeeded();
         const box = await locator.boundingBox();
@@ -13149,15 +13193,28 @@ async function runMatrix(browser, size, scheme) {
         await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
       };
       const panel = page.getByTestId("connect-access");
+      const capture = async slug => {
+        await settle(page,300);
+        await page.evaluate(() => document.fonts.ready);
+        if (BROWSER !== "chromium") {await shot(page,size,scheme,slug);return;}
+        const session = await context.newCDPSession(page);
+        try {
+          const {data} = await session.send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false,clip:{x:0,y:0,width:size.width,height:size.height,scale:2}});
+          await writeFile(path.join(OUT,`${size.width}x${size.height}-${scheme}-${slug}-2x.png`),Buffer.from(data,"base64"));
+        } finally {await session.detach();}
+      };
       const toggle = panel.getByRole("switch", {name:"myco Connect",exact:true});
       await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b && !b.disabled;});
+      await capture("connect-setup");
       const pattern = /\/app\/local\/connect(?:\?.*)?$/;
       let release, entered, completed;
       const gate = new Promise((resolve) => { release = resolve; });
       const ready = new Promise((resolve) => { entered = resolve; });
       const drained = new Promise((resolve) => { completed = resolve; });
+      let failOnce = true;
       const hold = async (route) => {
         if (route.request().method() !== "POST") { await route.continue(); return; }
+        if (failOnce) {failOnce=false;await route.fulfill({status:503,json:{error:"unavailable",message:"Temporary account service failure"}});return;}
         entered();
         try { await gate; await route.continue(); } finally { completed(); }
       };
@@ -13170,10 +13227,17 @@ async function runMatrix(browser, size, scheme) {
       try {
         await page.route(pattern, hold);
         await press(toggle);
+        await panel.getByRole("alert").filter({hasText:"Temporary account service failure"}).waitFor();
+        if (await toggle.isDisabled()) throw new Error("Failed Connect cannot retry");
+        await shot(page,size,scheme,"connect-retry");
+        await press(toggle);
         await bounded(ready, "Connect registration did not reach route");
+        if (!(await toggle.isDisabled()) || !await toggle.locator(".app-spinner").count()) throw new Error("Connect enable has no immediate disabled spinner");
+        await panel.getByText("申请地址…",{exact:true}).first().waitFor();
+        await shot(page,size,scheme,"connect-opening");
         await page.keyboard.press("Escape");
         await panel.waitFor({state:"hidden"});
-        await clickVisible(page, page.getByRole("button", { name: "开放到公网" }).first());
+        await clickVisible(page, page.getByTestId("connect-entry").first());
         await panel.waitFor();
         if (!(await toggle.isDisabled())) throw new Error("Reopened dialog lost pending Connect operation");
         release();
@@ -13187,13 +13251,52 @@ async function runMatrix(browser, size, scheme) {
         try { await bounded(page.unroute(pattern, hold), "Connect route cleanup timed out"); } catch (error) { cleanup ||= error; }
         if (cleanup && !primary) throw cleanup;
       }
+      await panel.getByText("已连通",{exact:true}).waitFor();
+      await page.keyboard.press("Escape");
+      await panel.waitFor({state:"hidden"});
+      const summary = page.getByTestId("connect-summary").first();
+      await summary.getByText("已连通",{exact:true}).waitFor();
+      if ((await page.getByTestId("connect-entry").first().innerText()).includes("开放到公网")) throw new Error("Enabled Connect still offers initial setup");
+      await shot(page,size,scheme,"connect-settings-connected");
+      await clickVisible(page,page.getByTestId("connect-entry").first());
       await panel.locator(".pub-link code", {hasText:"https://c-demo-mac.example.com"}).waitFor();
       await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
       await panel.locator("img").waitFor();
       if(await panel.locator(".app-error-text").count()) throw new Error("Connect enable failed");
       const width=await page.evaluate(() => document.documentElement.scrollWidth);
       if(width>size.width) throw new Error(`Connect overflow: ${width} > ${size.width}`);
-      await shot(page,size,scheme,"connect-public-access");
+      await capture("connect-public-access");
+      let unhealthy = true;
+      const health = async route => {
+        if (route.request().method() !== "GET") {await route.continue();return;}
+        const response = await route.fetch(); const data = await response.json();
+        if (data.enabled && unhealthy) data.readiness = {state:"disconnected",ready_connections:0,checked_at:new Date().toISOString()};
+        await route.fulfill({response,json:data});
+      };
+      await page.route(pattern,health);
+      try {
+        await panel.getByText("未连通",{exact:true}).waitFor({timeout:10000});
+        await panel.getByText(/无法连到 Cloudflare（端口 7844）/).first().waitFor();
+        await shot(page,size,scheme,"connect-not-connected");
+        await page.goto(`${r.base}/?lang=en`);
+        await go(page,"Settings",narrow);
+        await clickVisible(page,page.locator(".app-settings-tab",{hasText:"Workspaces"}).first());
+        await clickVisible(page,page.getByTestId("connect-entry").first());
+        await panel.getByText("Not connected",{exact:true}).waitFor();
+        await panel.getByText(/Cannot connect to Cloudflare \(port 7844\)/).first().waitFor();
+        await capture("connect-not-connected-en");
+        unhealthy = false;
+        await panel.getByText("Connected",{exact:true}).waitFor({timeout:10000});
+        await page.goto(`${r.base}/?lang=zh`);
+        await go(page,"设置",narrow);
+        await clickVisible(page,page.locator(".app-settings-tab",{hasText:"工作区"}).first());
+        await page.getByTestId("connect-summary").first().getByText("已连通",{exact:true}).waitFor();
+        await clickVisible(page,page.getByTestId("connect-entry").first());
+        await panel.getByText("已连通",{exact:true}).waitFor();
+        // Reload discarded the previous QR preview; show it again for late-result coverage below.
+        await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
+        await panel.locator("img").waitFor();
+      } finally {await page.unroute(pattern,health);}
       await page.waitForFunction(() => !document.querySelector('[data-testid="connect-access"] [role="switch"]').disabled);
       await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
       await panel.locator("img").waitFor({state:"hidden"});
@@ -13217,8 +13320,30 @@ async function runMatrix(browser, size, scheme) {
         await press(panel.getByRole("button",{name:"显示二维码",exact:true}));
         await bounded(qrReady,"QR snapshot was not captured");
         if (qrHandlerError) throw qrHandlerError;
-        await press(toggle);
-        await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
+        let releaseClose, enteredClose;
+        const closingGate = new Promise(resolve => {releaseClose=resolve;});
+        const closingReady = new Promise(resolve => {enteredClose=resolve;});
+        let closeFailure = true;
+        const closing = async route => {
+          if (route.request().method() !== "DELETE") {await route.continue();return;}
+          enteredClose();await closingGate;
+          if (closeFailure) {closeFailure=false;await route.fulfill({status:503,json:{error:"unavailable",message:"Temporary cleanup failure"}});return;}
+          await route.continue();
+        };
+        await page.route(pattern,closing);
+        try {
+          await press(toggle);
+          await bounded(closingReady,"Connect cleanup did not start");
+          if (!(await toggle.isDisabled()) || !await toggle.locator(".app-spinner").count()) throw new Error("Connect close has no disabled spinner");
+          await panel.getByText("正在关闭公网访问…",{exact:true}).first().waitFor();
+          await shot(page,size,scheme,"connect-closing");
+          releaseClose();
+          await panel.getByRole("alert").filter({hasText:"Temporary cleanup failure"}).waitFor();
+          if (await panel.getByRole("button",{name:"重试连接",exact:true}).count()) throw new Error("Failed close incorrectly offers reconnect");
+          await press(panel.getByRole("button",{name:"重试关闭",exact:true}));
+          await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
+          await panel.getByText("公网访问已关闭，本机工作区仍可用。",{exact:true}).waitFor();
+        } finally {releaseClose();await page.unroute(pattern,closing);}
         const delivered = page.waitForResponse((response) => qrPattern.test(response.url()));
         releaseQR();
         const lateResponse = await bounded(delivered,"Old QR response did not reach the page");
@@ -13285,6 +13410,7 @@ async function runMatrix(browser, size, scheme) {
       await settle(page, 200);
       await shot(page, size, scheme, "open-to-internet");
       // A missing Tailscale must lead to install/login guidance, not a dead row.
+      await clickVisible(page,pub.locator(".connect-alternatives > summary"));
       await clickVisible(page, pub.locator(".pub-option", { hasText: "Tailscale Funnel" }));
       const setup = pub.getByTestId("tailscale-setup");
       await setup.waitFor();

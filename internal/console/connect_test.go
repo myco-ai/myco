@@ -3,8 +3,10 @@ package console_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/connecthost"
 	"github.com/myco-ai/myco/internal/console"
 	"github.com/myco-ai/myco/internal/hubserver"
 	"github.com/myco-ai/myco/internal/testutil"
@@ -43,7 +45,7 @@ func TestConnectDesktopUsesSavedAccountAndLocalPort(t *testing.T) {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(dir, "hub.env"), []byte("MYCO_HUB=http://127.0.0.1:7777\n"), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(dir, "hub.env"), []byte("MYCO_HUB="+hs.URL+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	b := &console.Backend{Store: store, Secrets: &memSecrets{m: map[string]string{account.ID: tok.Token}}, Local: &console.Local{Home: home, Device: "demo-mac"}, Timeout: time.Second}
@@ -87,6 +89,17 @@ func TestConnectDesktopUsesSavedAccountAndLocalPort(t *testing.T) {
 	}
 	if code, raw := call("GET", "/app/local/connect", ""); code != 200 || !strings.Contains(raw, `"enabled":true`) || strings.Contains(raw, "private_key") || strings.Contains(raw, "token") {
 		t.Fatal(code, raw)
+	}
+	for _, v := range []struct {
+		state string
+		count int
+	}{{"disconnected", 0}, {"connected", 4}} {
+		if err := connecthost.SaveReadiness(dir, api.ConnectReadiness{State: v.state, ReadyConnections: v.count, CheckedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if code, raw := call("GET", "/app/local/connect", ""); code != 200 || !strings.Contains(raw, `"state":"`+v.state+`"`) {
+			t.Fatal(code, raw)
+		}
 	}
 	// Listener port is read from native state; URLs/ports are not browser inputs.
 	if code, raw := call("POST", "/app/local/connect", `{"account":"`+account.ID+`","port":80,"origin":"http://example.com"}`); code != 400 {

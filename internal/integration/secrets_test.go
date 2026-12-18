@@ -376,3 +376,59 @@ func TestSecretRegisterLocal(t *testing.T) {
 		t.Fatalf("use %+v %v", res, err)
 	}
 }
+
+// The App's way: the person types the value into the App's local backend,
+// which seals it for the agent; the hub gets the sealed form only, and the
+// agent's computer opens it. A secret_command card can be allowed always.
+func TestSecretEnteredThroughTheApp(t *testing.T) {
+	c := ctx(t)
+	x := startSecretHub(t)
+	console, err := x.admin().CreateConsoleToken(c, "laptop-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := newAppDevice(t, x.url, console.Token)
+	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl", "gh"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, raw := app.do("POST", "/app/hubs/"+app.hub+"/secrets/enter", map[string]any{"approval_id": sec.ApprovalID, "value": ""}); code != 400 {
+		t.Fatalf("empty value: %d %s", code, raw)
+	}
+	if code, _, raw := app.do("POST", "/app/hubs/"+app.hub+"/secrets/enter", map[string]any{"approval_id": sec.ApprovalID, "value": fakeSecretValue, "commands": []string{"curl"}}); code != 200 {
+		t.Fatalf("enter: %d %s", code, raw)
+	}
+	if vals := x.fetch(c); vals["API_KEY"] != fakeSecretValue {
+		t.Fatal("the value entered in the App does not open on the agent's computer")
+	}
+	got, err := x.agent.Secret(c, "API_KEY")
+	if err != nil || strings.Join(got.Commands, ",") != "curl" || got.State != "active" {
+		t.Fatalf("after entering %+v %v", got, err)
+	}
+	res, err := x.agent.UseSecrets(c, api.SecretUse{Names: []string{"API_KEY"}, Command: "gh"})
+	if err != nil || res.Allowed {
+		t.Fatalf("gh was narrowed away: %+v %v", res, err)
+	}
+	if code, _, raw := app.do("POST", "/app/hubs/"+app.hub+"/approvals/"+res.ApprovalID+"/approve", map[string]any{"remember": true}); code != 200 {
+		t.Fatalf("allow always: %d %s", code, raw)
+	}
+	for i := 0; i < 2; i++ {
+		if r, err := x.agent.UseSecrets(c, api.SecretUse{Names: []string{"API_KEY"}, Command: "gh"}); err != nil || !r.Allowed {
+			t.Fatalf("allowed always: %+v %v", r, err)
+		}
+	}
+	code, m, raw := app.do("GET", "/app/hubs/"+app.hub+"/secrets", nil)
+	if code != 200 || !strings.Contains(string(raw), `"API_KEY"`) || strings.Contains(string(raw), fakeSecretValue) {
+		t.Fatalf("list: %d %s", code, raw)
+	}
+	_ = m
+	if code, _, raw := app.do("DELETE", "/app/hubs/"+app.hub+"/secrets/"+sec.ID, nil); code != 200 {
+		t.Fatalf("revoke: %d %s", code, raw)
+	}
+	if _, err := x.agent.UseSecrets(c, api.SecretUse{Names: []string{"API_KEY"}, Command: "gh"}); err == nil {
+		t.Fatal("usable after the App revoked it")
+	}
+	if strings.Contains(x.logs.String(), fakeSecretValue) {
+		t.Fatal("the hub's log holds the value")
+	}
+}

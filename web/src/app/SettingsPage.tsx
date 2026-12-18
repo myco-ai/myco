@@ -2,7 +2,7 @@ import { AgentCallSettings } from "@/app/AgentCalls";
 import { ManagedMcp } from "@/app/ManagedMcp";
 import { ConversationImportSetting } from "@/app/ConversationImport";
 import { voiceModelPresets, voicePresetForURL, applyVoicePreset } from "@/lib/voice-presets";
-import { ConnectAccess } from "@/app/ConnectAccess";
+import { ConnectAccess, ConnectSummary, ConnectEntry } from "@/app/ConnectAccess";
 import { LanguageSelect } from "@/app/LanguageSelect";
 import { localPreferences, saveWorkspaceAppearance } from "@/lib/localPreferences";
 import { clearAll, forgetHub, recall, remember } from "@/lib/memo";
@@ -464,6 +464,12 @@ export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, 
   }, []);
 
   useEffect(() => {
+    const changed = () => { void reloadLocal(); void onRefresh(); };
+    window.addEventListener("myco-connect-change", changed);
+    return () => window.removeEventListener("myco-connect-change", changed);
+  }, [reloadLocal, onRefresh]);
+
+  useEffect(() => {
     let cancelled = false;
     appApi.local()
       .then((d) => { if (!cancelled) { setLocal(d); setLocalError(null); } })
@@ -672,10 +678,9 @@ export function SettingsPage({ hubs, hubsOv, activeHubId, info, theme, onTheme, 
                     <div className="app-small-note" style={{ marginTop: 8 }}>{L("这个工作区已停止，点「启动」重新运行。", "This workspace is stopped. Start it again to bring it back.")}</div>
                   )}
 
+                  <ConnectSummary name={w.name} installed={!!local?.tools?.cloudflared} />
                   <div className="app-setting-actions">
-                    <button type="button" className="app-btn" onClick={() => setPublicTarget(w)} disabled={busy !== null}>
-                      <Globe />{L("开放到公网", "Open to the internet")}
-                    </button>
+                    <ConnectEntry name={w.name} publicURL={w.public_url} onClick={() => setPublicTarget(w)} disabled={busy !== null} />
                     {w.running ? (
                       <button type="button" className="app-btn app-btn-quiet-danger" onClick={() => setStopTarget(w)} disabled={busy !== null}>
                         {stopping ? <><span className="app-spinner" />{L("正在停止…", "Stopping…")}</> : L("停止", "Stop")}
@@ -1068,9 +1073,11 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
       description={L("让不在同一局域网的电脑也能连上这台电脑上的工作区。", "Let machines outside your local network reach the Hub on this computer.")}
       className="pub-modal"
     >
-      <ConnectAccess name={name} onChanged={onDone} onBusyChange={setConnectBusy} externalBusy={connectBusy || busy} onStateChange={setConnectEnabled} />
+      <ConnectAccess name={name} installed={cf} onChanged={onDone} onBusyChange={setConnectBusy} externalBusy={busy} onStateChange={setConnectEnabled} />
       {connectEnabled && <div className="app-modal-actions"><button className="app-btn" onClick={close}>{L("关闭", "Close")}</button></div>}
-      {!connectEnabled && <fieldset disabled={connectBusy} className="contents">
+      {!connectEnabled && <details className="connect-alternatives">
+      <summary>{L("其他方式", "Other ways")}</summary>
+      <fieldset disabled={connectBusy} className="contents">
       {result ? (
         <>
           <div className="pub-done" data-testid="opened">
@@ -1164,7 +1171,8 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
           </div>
         </>
       )}
-      </fieldset>}
+      </fieldset></details>}
+      {!connectEnabled && <div className="app-modal-actions"><button className="app-btn" onClick={close}>{L("关闭", "Close")}</button></div>}
     </Modal>
   );
 }

@@ -2811,6 +2811,12 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // /app/mock/secrets — what the App last sent for a secret (for the smoke
+  // test): the entry's commands and the value's length, never the value.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "secrets" && parts.length === 3 && method === "GET") {
+    return send(res, 200, { entry: state.lastSecretEntry || null, command: state.lastSecretCommand || null });
+  }
+
   // /app/mock/superagent-ask — the superagent asks to do something that
   // needs your approval (body: { hub, what, reason }); DELETE: none again.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "superagent-ask" && parts.length === 3) {
@@ -2854,6 +2860,12 @@ const server = http.createServer(async (req, res) => {
         what: body.what || `${requested.includes("remote.desktop.control") ? "看并操作" : "看"}电脑 ${g.target_name} 的屏幕（键盘和鼠标），5 分钟` });
     }
     if (["project_invite", "project_automation", "wake"].includes(body.kind)) Object.assign(a, {kind: body.kind, payload: body.payload || {project: "website", project_title: "官网改版", display_name: "文档助手"}, method: "", path: ""});
+    // An agent asks you to type a secret (secret_request), or to use one
+    // with a command it is not allowed for (secret_command).
+    if (body.kind === "secret_request") Object.assign(a, { kind: body.kind, method: "", path: "", what: `use secret ${body.name || "DEPLOY_TOKEN"}`,
+      payload: { secret_id: `sec_${state.counter}`, name: body.name || "DEPLOY_TOKEN", commands: body.commands || ["gh", "curl"], fingerprint: "a1b2c3d4e5f60718" } });
+    if (body.kind === "secret_command") Object.assign(a, { kind: body.kind, method: "", path: "", what: `run ${body.command || "wget"} with secret ${body.name || "DEPLOY_TOKEN"}`,
+      payload: { secret_ids: ["sec_mock"], names: [body.name || "DEPLOY_TOKEN"], command: body.command || "wget" } });
     (state.approvals[hub.id] ||= []).push(a);
     return send(res, 201, a);
   }
@@ -3916,7 +3928,7 @@ const server = http.createServer(async (req, res) => {
       if (method === "POST") {
         const body = await readBody(req);
         if (Object.keys(body).join() !== "account" || body.account !== "hub_studio") return fail(res,400,"invalid_argument","invalid account");
-        local.connect[name] = {enabled:true,host};
+        local.connect[name] = {enabled:true,host,readiness:{state:"connected",ready_connections:4,checked_at:new Date().toISOString()}};
         return send(res,200,host);
       }
       if (method === "DELETE") { local.connect[name] = {enabled:false,host:{...host,state:"inactive"}}; return send(res,200,{...host,state:"inactive"}); }
@@ -4427,6 +4439,34 @@ const server = http.createServer(async (req, res) => {
       }
       return fail(res, 404, "not_found", "no such route");
     }
+    // /app/hubs/{id}/secrets… — secrets you own; enter seals a typed value
+    // for the agent's computer (the mock keeps only its length).
+    if (parts[3] === "secrets") {
+      if (hub.id === "hub_lab") return fail(res, 404, "not_found", "no route for POST /v1/me/secrets/requests"); // an older hub
+      const list = ((state.secrets ||= {})[hub.id] ||= []);
+      if (parts.length === 5 && parts[4] === "enter" && method === "POST") {
+        const body = await readBody(req);
+        const a = (state.approvals?.[hub.id] || []).find((x) => x.id === body?.approval_id && x.kind === "secret_request");
+        if (!a || a.status !== "pending") return fail(res, 404, "not_found", "this request is no longer waiting");
+        if (!body?.value) return fail(res, 400, "invalid_argument", "type the secret's value");
+        const asked = a.payload.commands || [];
+        const commands = body.commands?.length ? body.commands : asked;
+        if (commands.some((c) => !asked.includes(c))) return fail(res, 400, "invalid_argument", "only the commands it asked for");
+        Object.assign(a, { status: "done", decided_by: "alice", decided_at: iso(0), result: 200 });
+        state.lastSecretEntry = { approval_id: a.id, commands, length: String(body.value).length };
+        list.push({ id: a.payload.secret_id, name: a.payload.name, agent: a.agent, owner: "alice", commands, state: "active", version: 1,
+          approval_id: a.id, created_at: iso(0), updated_at: iso(0) });
+        return send(res, 200, a);
+      }
+      if (parts.length === 4 && method === "GET") return send(res, 200, { secrets: list });
+      if (parts.length === 5 && method === "DELETE") {
+        const s = list.find((x) => x.id === parts[4]);
+        if (!s) return fail(res, 404, "not_found", "no such secret");
+        Object.assign(s, { state: "revoked", updated_at: iso(0) });
+        return send(res, 200, s);
+      }
+      return fail(res, 404, "not_found", "no such route");
+    }
     if (parts[3] === "superagent" || parts[3] === "approvals") {
       if (hub.id === "hub_lab") return fail(res, 404, "not_found", "no such route"); // an older hub
       state.superagents ||= {};
@@ -4474,6 +4514,10 @@ const server = http.createServer(async (req, res) => {
             g.state = "active";
             g.expires_at = new Date(Date.now() + (body?.ttl_seconds || g.ttl) * 1000).toISOString();
           } else if (g) g.state = "denied";
+        }
+        if (a.kind === "secret_command") {
+          const body = await readBody(req);
+          state.lastSecretCommand = { approval_id: a.id, status: a.status, remember: !!body?.remember };
         }
         a.decided_at = iso(0);
         if (a.status === "done") a.result = 200;

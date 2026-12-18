@@ -4,29 +4,46 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.16
+## v0.25.17
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, CLI: ` Find the latest release behind proxies; say when only the mirror answered ` (a084e213)
-- App: ` App: add a roster view to the project page ` (361ecbda)
-- App, CLI, Hub: ` Report questions waiting in a Claude session to the hub and App ` (79788163)
-- Hub: ` Pin the installer in join, invite, resume and take-over scripts ` (be03b963)
-- App, Runner, CLI, Hub: ` Add machine info, check spawn models and set effort; rank pick by quota, access, model ` (80a12c70)
-- App, CLI, Hub: ` Add a roster for coordinators, with shared quota pools ` (e0e0288b)
-- App, Hub: ` Remind quiet tasks' agents and coordinators; point to an away session instead of "stuck" ` (396b0505)
+- Runner, CLI: ` Runner: fetch entered secret values before each turn ` (5566b70d)
+- App: ` Enter secrets in the App: sealed for the agent's computer ` (ae34cec8)
+- CLI, Hub: ` Add myco secret: request, run, list, show, revoke, set ` (6c028f64)
+- Hub: ` Secrets on the hub: sealed delivery, allowed commands, approvals, audit ` (57cb36b8)
+- Android: ` Verify Android photo selection and scroll retention with native controls ` (d23fad9e)
+- Android: ` Keep Android workspace preferences scoped to verified accounts ` (6826fc7b)
+- Android: ` Align Android workspace and conversation presentation with iOS ` (8265cde6)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、命令行：` Find the latest release behind proxies; say when only the mirror answered ` (a084e213)
-- 桌面应用：` App: add a roster view to the project page ` (361ecbda)
-- 桌面应用、命令行、Hub：` Report questions waiting in a Claude session to the hub and App ` (79788163)
-- Hub：` Pin the installer in join, invite, resume and take-over scripts ` (be03b963)
-- 桌面应用、任务执行器、命令行、Hub：` Add machine info, check spawn models and set effort; rank pick by quota, access, model ` (80a12c70)
-- 桌面应用、命令行、Hub：` Add a roster for coordinators, with shared quota pools ` (e0e0288b)
-- 桌面应用、Hub：` Remind quiet tasks' agents and coordinators; point to an away session instead of "stuck" ` (396b0505)
+- 任务执行器、命令行：` Runner: fetch entered secret values before each turn ` (5566b70d)
+- 桌面应用：` Enter secrets in the App: sealed for the agent's computer ` (ae34cec8)
+- 命令行、Hub：` Add myco secret: request, run, list, show, revoke, set ` (6c028f64)
+- Hub：` Secrets on the hub: sealed delivery, allowed commands, approvals, audit ` (57cb36b8)
+- 安卓客户端：` Verify Android photo selection and scroll retention with native controls ` (d23fad9e)
+- 安卓客户端：` Keep Android workspace preferences scoped to verified accounts ` (6826fc7b)
+- 安卓客户端：` Align Android workspace and conversation presentation with iOS ` (8265cde6)
 
-https://github.com/myco-ai/myco/compare/a742f2c75e7623ca08b97d5bc8e84668284e8b64...044ce943b443eeba52287328e1f31d2aae78ad3d
+https://github.com/myco-ai/myco/compare/044ce943b443eeba52287328e1f31d2aae78ad3d...5566b70d485f1275f3df95bc6bcb365c9cc99c38
+
+## v0.25.16
+
+
+- CLI: update checks can find the latest release through GitHub’s download redirect when its API is unavailable. If only the mirror answers, the check says the official latest version is unconfirmed instead of reporting the installation as up to date.
+- App: project pages now show a member roster with roles, runtime, access, status, workload and quota. The roster stays hidden when the connected Hub does not support it.
+- Hub: setup links served by a release build fetch their installer script from that Hub version’s release tag; development builds continue to use main.
+- CLI: `myco machine info` shows what a computer reports it can run. Before spawning an agent, the CLI checks a requested model and effort against reported choices when available; `--skip-check` and older computers bypass that machine check.
+- Hub and CLI: project rosters group members sharing a quota pool and show unknown or inaccessible quota as such, rather than treating it as full.
+
+**中文**
+
+- 命令行：GitHub API 不可用时，更新检查可通过下载地址的重定向查找最新版。若只有镜像返回结果，检查会提示无法确认官方最新版，不再宣称当前版本已是最新。
+- 桌面应用：项目页面现可查看成员职责、运行方式、权限、状态、任务负载和额度；连接的 Hub 不支持成员概览时，该区域不会显示。
+- Hub：正式版本提供的接入脚本会从该 Hub 版本的发布标签获取安装脚本；开发版本仍使用 main。
+- 命令行：`myco machine info` 可查看电脑上报的运行能力。创建 Agent 前，命令行会在有可用清单时核对指定模型和推理强度；使用 `--skip-check` 或旧版电脑时跳过这项电脑能力核对。
+- Hub 与命令行：项目成员概览会归组共用额度池的成员；未知或无权查看的额度会如实标示，不会显示为满额。
 
 ## v0.25.15
 
