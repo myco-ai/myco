@@ -118,6 +118,7 @@ struct WakesTests {
             #expect(WakeWords.schedule(wake, now: tuesday, here: shanghai) == "每天 09:00")
             #expect(WakeWords.schedule(wake, now: tuesday, here: TimeZone(identifier: "UTC")!) == "每天 09:00 · Asia/Shanghai")
             #expect(WakeWords.setBy(wake) == "由 @console:alice 设置")
+            #expect(WakeWords.setBy(wake, me: "@console:alice") == "由你设置")
             wake.enabled = false
             #expect(WakeWords.state(wake, now: tuesday) == "已暂停")
             wake.enabled = true

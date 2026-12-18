@@ -284,8 +284,9 @@ public enum WakeWords {
     }
 
     /// Who set it up, when not the agent itself.
-    public static func setBy(_ wake: Wake, name: (String) -> String = { $0 }) -> String? {
+    public static func setBy(_ wake: Wake, me: String = "", name: (String) -> String = { $0 }) -> String? {
         guard let by = wake.createdBy, !by.isEmpty, by != wake.agent else { return nil }
+        if by == me { return L("由你设置", "Set by you") }
         return L("由 \(name(by)) 设置", "Set by \(name(by))")
     }
 

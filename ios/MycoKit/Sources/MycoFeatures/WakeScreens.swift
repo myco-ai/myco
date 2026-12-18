@@ -163,7 +163,7 @@ struct WakesSheet: View {
                 Text([WakeWords.schedule(wake, now: now), WakeWords.last(wake, now: now) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(MycoColor.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if let by = WakeWords.setBy(wake, name: { session.displayName(of: $0) }) {
+                if let by = WakeWords.setBy(wake, me: session.me, name: { session.displayName(of: $0) }) {
                     Text(by).font(.footnote).foregroundStyle(MycoColor.muted)
                 }
                 if let cmd = wake.cmd, !cmd.isEmpty {
