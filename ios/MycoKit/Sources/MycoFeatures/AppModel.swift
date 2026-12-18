@@ -1410,7 +1410,7 @@ public struct AppRootView: View {
         Group {
             if let session = model.session {
                 // A new workspace is a new tree: nothing of the last one stays.
-                RootView().environment(session).id(session.id)
+                WorkspaceRoot().environment(session).id(session.id)
             } else if model.started {
                 WelcomeScreen()
             } else {
@@ -1433,6 +1433,37 @@ public struct AppRootView: View {
             if let joinLink, !joinLink.isEmpty { try? await model.join(link: joinLink) }
             if let initialRoute { model.router.open(spec: initialRoute) }
         }
+    }
+}
+
+/// A workspace's pages, with its agents' own names in messages read as
+/// their names, links that open their chats (as on the desktop).
+struct WorkspaceRoot: View {
+    @Environment(WorkspaceSession.self) private var session
+    @Environment(Router.self) private var router
+    @State private var names: AgentNames?
+
+    var body: some View {
+        let current = Self.names(in: session)
+        RootView()
+            .environment(\.agentNames, names)
+            .environment(\.openURL, OpenURLAction { url in
+                guard let agent = AgentNames.agent(in: url) else { return .systemAction }
+                router.sheet = nil
+                router.push(.agent(agent, focus: nil))
+                return .handled
+            })
+            .onAppear { names = AgentNames(current) }
+            .onChange(of: current) { _, value in names = AgentNames(value) }
+    }
+
+    /// Its agents and shells (not computers, machines or people), by own name.
+    static func names(in session: WorkspaceSession) -> [String: String] {
+        var out: [String: String] = [:]
+        for agent in session.statuses.map(\.agent) where [.agent, .shell].contains(Naming.kind(of: agent)) {
+            out[agent.name] = session.displayName(of: agent.name)
+        }
+        return out
     }
 }
 

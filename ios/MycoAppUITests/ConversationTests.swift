@@ -1108,6 +1108,28 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testAnAgentsOwnNameInAMessageIsItsNameAndOpensItsChat() {
+        // As on the desktop: "studio-codex-7f3a" in an answer reads as 后端工程师,
+        // a link to its chat.
+        let app = launch(["-myco-start", "cards", "-myco-route", "agent:vps-codex-90aa"], language: "zh")
+        XCTAssertTrue(app.descendants(matching: .any)["workflow.note"].waitForExistence(timeout: 20), app.debugDescription)
+        let said = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "要紧的是 #812")).firstMatch
+        for _ in 0..<8 where !said.isHittable { app.swipeDown() }
+        XCTAssertTrue(said.exists, "the answer is there")
+        XCTAssertTrue(said.label.contains("转给 后端工程师 看了"), said.label)
+        XCTAssertFalse(said.label.contains("studio-codex-7f3a"), "not its own name")
+        bringToMiddle(said, in: app)
+        snap("agent-name-link")
+        let link = app.links["后端工程师"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), app.debugDescription)
+        link.tap()
+        let title = app.buttons["conversation.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(NSPredicate(format: "label CONTAINS %@", "后端工程师").evaluate(with: title)
+                      || app.navigationBars.staticTexts["后端工程师"].waitForExistence(timeout: 5), "its chat is open")
+    }
+
+    @MainActor
     func testWakeupsAreSeenAndManagedHere() {
         // Its wakeups, as on the desktop: the list from the conversation's
         // menu, each one's runs, adding, editing, pausing, running now and

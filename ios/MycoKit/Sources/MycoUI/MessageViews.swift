@@ -15,13 +15,15 @@ public struct MyBubble: View {
         self.name = name
     }
 
+    @Environment(\.agentNames) private var agents
+
     public var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             if let name {
                 Text(name).font(.footnote.weight(.medium)).foregroundStyle(MycoColor.fg2)
                     .padding(.trailing, 6)
             }
-            Text(text)
+            Text(agents?.link(text) ?? AttributedString(text))
                 .font(.body)
                 .lineSpacing(3)
                 .foregroundStyle(MycoColor.fg)

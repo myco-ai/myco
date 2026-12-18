@@ -685,6 +685,11 @@ struct ConversationBody: View {
         // A link to a page of this workspace opens in the app, like its
         // card; any other link goes where links go.
         .environment(\.openURL, OpenURLAction { url in
+            // An agent's name in what was said: its chat.
+            if let agent = AgentNames.agent(in: url) {
+                if agent != model.agent { router.push(.agent(agent, focus: nil)) }
+                return .handled
+            }
             guard let target = PageLinks.target(of: url.absoluteString, in: session.pages.workspace) else { return .systemAction }
             router.page = PageRoute(id: target.id, fragment: target.fragment)
             return .handled
