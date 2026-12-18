@@ -42,6 +42,7 @@ extension StatusTone {
         switch state {
         case .working: return .working
         case .maybeStuck: return .attention
+        case .away: return .idle
         case .failed: return .failed
         case .queued: return .away
         case .done, .stopped, nil: return nil
@@ -66,6 +67,7 @@ enum Words {
         case .queued: return L("排队中", "Waiting")
         case .working: return L("在做", "Working")
         case .maybeStuck: return L("可能卡住", "Possibly stuck")
+        case .away: return L("在会话里", "In its session")
         case .done: return L("做完了", "Done")
         case .stopped: return L("已停止", "Stopped")
         case .failed: return L("没做成", "Did not finish")

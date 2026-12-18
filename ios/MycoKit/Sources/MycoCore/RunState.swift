@@ -11,6 +11,11 @@ public enum RunState: Sendable, Hashable {
     case working(since: Date)
     /// Taken on, then quiet for too long: the result may be lost.
     case maybeStuck(quietSince: Date)
+    /// Delivered to or taken on by a session that reads its own inbox,
+    /// whose session left `myco inbox wait` `since` then, the task quiet as
+    /// long: it may be waiting for me in that session, or busy with
+    /// something else. Not a failure, and not stuck.
+    case away(since: Date)
     case done
     case stopped
     case failed(reason: String)
@@ -21,8 +26,39 @@ public enum RunState: Sendable, Hashable {
     public static let stuckAfterInSession: TimeInterval = 30 * 60
     /// The error the hub records when the sender stops a task.
     public static let stoppedBySender = "stopped by the sender"
+    /// How long a session is out of its inbox, the task quiet as long,
+    /// before it reads as away (the desktop app's AWAY_AFTER_MS).
+    public static let awayAfter: TimeInterval = 10 * 60
+
+    /// The desktop app's `awayInSession`: when the task's session went
+    /// away, else nil. Only for an open task that asks nothing of me, on
+    /// a node online and receiving in its own session.
+    public static func away(_ task: Message, recipient: AgentStatus?, now: Date) -> Date? {
+        guard task.status == "acked" || task.status == "delivered", (task.asking ?? "").isEmpty,
+              let recipient, recipient.state != "offline", recipient.agent.online,
+              recipient.inboxWait == "closed", let left = recipient.inboxWaitAt,
+              receivesInSession(recipient)
+        else { return nil }
+        let moved = task.activeAt ?? task.updatedAt
+        guard now.timeIntervalSince(left) >= awayAfter, now.timeIntervalSince(moved) >= awayAfter else { return nil }
+        return left
+    }
+
+    /// A claude.ai cloud session's page, when the node says which session
+    /// it is.
+    public static func sessionLink(_ agent: Agent?) -> URL? {
+        guard let agent, (agent.machineId ?? "").isEmpty else { return nil }
+        let cli = agent.runtime?.cli ?? agent.binding.harness ?? ""
+        let id = agent.binding.sessionId ?? ""
+        guard cli == "claude-cloud", id.hasPrefix("session_"),
+              id.dropFirst("session_".count).allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              id.count > "session_".count
+        else { return nil }
+        return URL(string: "https://claude.ai/code/" + id)
+    }
 
     public static func of(_ task: Message, recipient: AgentStatus?, now: Date) -> RunState {
+        if let left = away(task, recipient: recipient, now: now) { return .away(since: left) }
         switch task.status {
         case "done":
             return .done
@@ -53,10 +89,15 @@ public enum RunState: Sendable, Hashable {
         return cli == "inbox" || ((agent.machineId ?? "").isEmpty && cli.hasSuffix("-cloud"))
     }
 
+    /// Its session is out of its inbox (see `away`).
+    public var isAway: Bool {
+        if case .away = self { return true } else { return false }
+    }
+
     /// Still open: the input speaks to this task.
     public var isOpen: Bool {
         switch self {
-        case .queued, .working, .maybeStuck: return true
+        case .queued, .working, .maybeStuck, .away: return true
         case .done, .stopped, .failed: return false
         }
     }

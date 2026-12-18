@@ -118,6 +118,7 @@ extension WorkspaceSession {
         func rank(_ s: RunState) -> Int {
             switch s {
             case .maybeStuck: return 0
+            case .away: return 2
             case .failed: return 1
             case .working: return 2
             case .queued: return 3

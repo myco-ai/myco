@@ -187,6 +187,8 @@ public enum ConversationBuilder {
             task.activeAt = last
             let recipient = status(task.to)
             let observedNow = seenAt.map { now.timeIntervalSince($0) > 20 ? $0 : now } ?? now
+            // Its session went away from its inbox: pointed to, not stuck.
+            if let left = RunState.away(task, recipient: recipient, now: observedNow) { return .away(since: left) }
             if statusFresh, task.status == "acked", recipient?.staleTasks?.contains(task.id) == true {
                 return .maybeStuck(quietSince: last)
             }
@@ -206,7 +208,10 @@ public enum ConversationBuilder {
             guard task.from == me, task.type == "task", task.isOpen, task.e2e != true, !answered.contains(task.id),
                   (task.asking ?? "").isEmpty
             else { return nil }
-            if case .maybeStuck = state(of: task) { return nil }
+            switch state(of: task) {
+            case .maybeStuck, .away: return nil
+            default: break
+            }
             if task.status == "held" { return .later }
             if task.status == "acked" || reported.contains(task.id) { return nil }
             if let recipient = status(task.to) {
@@ -258,10 +263,11 @@ public enum ConversationBuilder {
                     // Right under what was asked, before anything said later.
                     items.append(.init(
                         id: m.id + ".process", at: m.createdAt.addingTimeInterval(0.001),
-                        kind: .process(taskID: m.id, live: state.isOpen)))
+                        // (its session away: its steps are not live)
+                        kind: .process(taskID: m.id, live: state.isOpen && !state.isAway)))
                 }
                 switch state {
-                case .queued, .working, .maybeStuck:
+                case .queued, .working, .maybeStuck, .away:
                     // My open task's status closes the page (one line,
                     // added below, however many are open); a colleague's
                     // stays with its task.
@@ -355,6 +361,8 @@ public enum ConversationBuilder {
         func standing(_ open: (task: Message, state: RunState)) -> ConversationItem.Kind? {
             // One that may be stuck says so: that needs a look.
             if case .maybeStuck = open.state, open.task.status != "held" { return .status(open.state, taskID: open.task.id) }
+            // Its session is away: the line points to it.
+            if case .away = open.state { return .status(open.state, taskID: open.task.id) }
             if paused.contains(open.task.id) { return nil }
             // Set aside, then at it again (new steps since): at work.
             if open.task.status == "held" {

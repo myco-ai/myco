@@ -329,7 +329,18 @@ public enum Scenario: Sendable {
                         error: "delivery attempts exhausted: recipient pulled but never acknowledged",
                         createdAt: ago(1_200), updatedAt: ago(600)),
             ]
-            world.silent = ["s2", "x1"]
+            world.silent = ["s2", "x1", "w1"]
+            // The mobile engineer, a cloud session: it took a task, then its
+            // session left its inbox a quarter of an hour ago. It may be
+            // waiting for me there: the page points to the session.
+            var mobile = agent("agt_mobi0009", "cloud-claude-9d1e", "移动端", "iOS App", cli: "claude-cloud", dir: "/home/user/myco/ios", days: 4)
+            mobile.binding.sessionId = "session_01DemoAwayMobile"
+            world.agents.append(AgentStatus(
+                agent: mobile, state: "working", inProgress: 1, receiving: "session",
+                inboxWait: "closed", inboxWaitAt: ago(960)))
+            world.messages.append(Message(
+                id: "w1", from: me, to: mobile.name, body: "把会话页打开时的卡顿查一下。", status: "acked",
+                createdAt: ago(1_500), updatedAt: ago(1_400), activeAt: ago(1_000)))
             // The backend engineer was a cloud session until two days ago:
             // its subscription ran out, and a session on the Studio Mac
             // took over.
