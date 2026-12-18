@@ -4405,5 +4405,7 @@
   "Unknown for {0}": "Desconocido desde hace {0}",
   "Unknown quota is never shown as full; conversations on one account are grouped together.": "La cuota desconocida nunca se muestra como llena; las conversaciones de una misma cuenta se agrupan.",
   "Up to {0}": "Hasta {0}",
-  "Used up": "Agotado"
+  "Used up": "Agotado",
+  "Couldn’t confirm the official latest version (only the mirror answered)": "No se pudo confirmar la última versión oficial (solo respondió el espejo)",
+  "The mirror's latest is {0}": "La más reciente del espejo es {0}"
 }

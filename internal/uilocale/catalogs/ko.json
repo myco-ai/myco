@@ -4405,5 +4405,7 @@
   "Unknown for {0}": "{0} 동안 알 수 없음",
   "Unknown quota is never shown as full; conversations on one account are grouped together.": "알 수 없는 사용 한도는 가득 찬 것으로 표시되지 않으며, 같은 계정의 대화는 함께 묶입니다.",
   "Up to {0}": "최대 {0}",
-  "Used up": "다 사용함"
+  "Used up": "다 사용함",
+  "Couldn’t confirm the official latest version (only the mirror answered)": "공식 최신 버전을 확인하지 못했습니다(미러만 응답함)",
+  "The mirror's latest is {0}": "미러의 최신 버전은 {0}입니다"
 }

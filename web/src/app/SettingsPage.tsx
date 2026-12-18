@@ -104,6 +104,10 @@ function AboutSection({ info, local }: { info: AppInfo | null; local: LocalState
         action = <button type="button" className="app-btn app-btn-primary" onClick={() => void install(u)}>{L("更新并重新打开", "Update and reopen")}</button>;
       } else if (u.available) {
         status = <span className="app-about-status new">{L(E`有新版本 ${u.latest}，请到 GitHub 或 Gitee 下载`, E`New version ${u.latest} — download it from GitHub or Gitee`)}</span>;
+      } else if (u.unconfirmed) {
+        // Only the mirror answered: whether this is the newest is not known.
+        status = <span className="app-about-status" title={u.latest ? L(E`镜像上最新的是 ${u.latest}`, E`The mirror's latest is ${u.latest}`) : undefined}>{L("没能确认官方最新版（只连上了镜像）", "Couldn’t confirm the official latest version (only the mirror answered)")}</span>;
+        action = <button type="button" className="app-btn" onClick={() => void check()}>{L("再检查一次", "Check again")}</button>;
       } else {
         status = <span className="app-about-status ok"><Check />{L("已是最新", "Up to date")}</span>;
         action = <button type="button" className="app-btn" onClick={() => void check()}>{L("再检查一次", "Check again")}</button>;

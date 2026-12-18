@@ -4405,5 +4405,7 @@
   "Unknown for {0}": "{0}の間不明",
   "Unknown quota is never shown as full; conversations on one account are grouped together.": "不明な利用枠は満額として表示されません。同じアカウントの会話はひとつにまとめられます。",
   "Up to {0}": "最大 {0}",
-  "Used up": "使い切り"
+  "Used up": "使い切り",
+  "Couldn’t confirm the official latest version (only the mirror answered)": "公式の最新版を確認できませんでした（ミラーのみ応答）",
+  "The mirror's latest is {0}": "ミラーの最新版は {0}"
 }

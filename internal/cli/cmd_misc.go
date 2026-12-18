@@ -130,6 +130,9 @@ release (from the hub's daily check, or GitHub directly), each waited for at mos
 			if err == nil && latest != "" {
 				out["latest"] = latest
 				out["update_available"] = release.Newer(latest, Version)
+				if (release.Discovery{Tag: latest}).Behind(Version) {
+					out["source_behind"] = true
+				}
 			}
 			return e.p.Print(out, func(w io.Writer) {
 				fmt.Fprintf(w, "myco    %s (this machine)\n", Version)
@@ -144,6 +147,8 @@ release (from the hub's daily check, or GitHub directly), each waited for at mos
 					line := "latest  " + latest
 					if release.Newer(latest, Version) {
 						line += "  -> run `myco upgrade`"
+					} else if out["source_behind"] == true {
+						line += "  (older than this machine: that source is behind; myco upgrade --check asks GitHub)"
 					}
 					fmt.Fprintln(w, line)
 				}

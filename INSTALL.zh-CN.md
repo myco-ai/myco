@@ -1120,6 +1120,7 @@ myco upgrade --version v0.16.5        # 安装指定版本（也可以用来回�
 ```
 - `myco upgrade --restart-when-idle` 安装命令行工具后，等待已领取/正在运行的任务和未送达的结果处理完，再重启本机托管的 runner；交接前原子地暂停领取新任务，并取消空闲长轮询，不重启 Hub。默认重启策略和 `--no-restart` 保持原样。
 - App 更新使用这个空闲策略，并保留命令行升级的私有 JSON 回执。「设置 › 关于」显示失败及重试、已安装命令行版本和 runner 实际上报的运行版本。等待六小时后暂停自动重启，可点「空闲时重启」重新开始一次有上限的等待，不强制中断任务。不支持此协议的旧 runner 需要在所有任务结束后手动重启一次。
+- **怎么找最新版**：先问 GitHub 的发布 API；被拒时（限流，或只放行发布下载的代理，比如 Claude Code 云端会话），读 `releases/latest/download/SHA256SUMS` 的跳转，再看 `releases/latest` 页面。GitHub 完全不应答时才问 Gitee 镜像，镜像可能落后：这时 `--check` 和 App 会说**没能确认官方最新版**，而不是「已是最新」；镜像版本比本机旧时标为镜像落后（JSON 里 `confirmed: false`、`source_behind`）。不会降级。确知有新版时可直接装：`myco upgrade --version vX.Y.Z`（照样校验 `SHA256SUMS`）。
 - 下载对应系统和架构的发布文件，用发布附带的 `SHA256SUMS` 校验，校验不过不会改动任何东西；替换是原子的。
 - 在 agent 的一轮任务里执行时（runner 唤醒的会话），只替换程序、不重启服务，避免把这一轮任务自己中断；它会提示你稍后执行 `myco runner service restart`。
 - 显式立即重启 runner（默认升级策略，或 `myco runner service restart`）会尽快取消当前任务，不再等十分钟排空。清理最多等待 20 秒，服务停止上限 30 秒（Windows 先请求正常退出，25 秒后强制终止）。被中断的 agent 任务重启后最多自动恢复一次；命令节点的任务不自动重放，因为命令可能已执行了一部分。已在本机保存的完成结果会直接补发，不重复执行任务。

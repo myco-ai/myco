@@ -413,7 +413,7 @@ func TestLatestFallsBackToTheReleasePage(t *testing.T) {
 	var pageHits int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/myco-ai/myco/releases/latest", "/elsewhere":
+		case "/repos/myco-ai/myco/releases/latest", "/elsewhere", "/myco-ai/myco/releases/latest/download/SHA256SUMS":
 			w.WriteHeader(http.StatusForbidden)
 		case "/myco-ai/myco/releases/latest":
 			pageHits++
@@ -434,15 +434,25 @@ func TestLatestFallsBackToTheReleasePage(t *testing.T) {
 	}
 }
 
+// hostClient sends every request to srv, keeping the host it was meant for
+// in r.Host (api.github.com, github.com, gitee.com).
+func hostClient(srv *httptest.Server) *http.Client {
+	target, _ := url.Parse(srv.URL)
+	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.Host = r.URL.Host
+		r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+		return (&http.Transport{}).RoundTrip(r)
+	})}
+}
+
 // The mirror can lag a release behind: with GitHub's API refusing, the
-// release page's newer tag wins over the mirror's.
-func TestLatestTakesTheNewerFallback(t *testing.T) {
+// release page's tag is the answer and the mirror is not asked.
+func TestLatestPrefersGitHubOverTheMirror(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Host == "api.github.com":
+		case r.Host == "api.github.com", r.Host == "github.com" && strings.Contains(r.URL.Path, "/latest/download/"):
 			w.WriteHeader(http.StatusForbidden)
-		case r.Host == "gitee.com":
-			fmt.Fprint(w, `{"tag_name":"v0.24.15"}`)
 		case r.Host == "github.com" && r.URL.Path == "/myco-ai/myco/releases/latest":
 			http.Redirect(w, r, "/myco-ai/myco/releases/tag/v0.24.16", http.StatusFound)
 		default:
@@ -451,16 +461,69 @@ func TestLatestTakesTheNewerFallback(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	target, _ := url.Parse(srv.URL)
-	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		r = r.Clone(r.Context())
-		r.Host = r.URL.Host
-		r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
-		return (&http.Transport{}).RoundTrip(r)
-	})}
-	tag, err := Latest(context.Background(), hc, DefaultAPI)
-	if err != nil || tag != "v0.24.16" {
-		t.Fatalf("Latest = %q, %v; want the page's v0.24.16 over the mirror's v0.24.15", tag, err)
+	d, err := Discover(context.Background(), hostClient(srv), DefaultAPI)
+	if err != nil || d.Tag != "v0.24.16" || d.Source != SourcePage || !d.Confirmed {
+		t.Fatalf("Discover = %+v, %v; want the page's v0.24.16, confirmed", d, err)
+	}
+}
+
+// Behind a proxy that refuses GitHub's API and release pages but lets
+// release downloads through (claude.ai cloud sessions): the redirect of
+// releases/latest/download/<asset> names the latest tag.
+func TestDiscoverReadsTheLatestDownloadRedirect(t *testing.T) {
+	var followed bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Host == "github.com" && r.URL.Path == "/myco-ai/myco/releases/latest/download/SHA256SUMS":
+			if r.Method != http.MethodHead {
+				t.Errorf("method %s", r.Method)
+			}
+			http.Redirect(w, r, "https://github.com/myco-ai/myco/releases/download/v0.25.15/SHA256SUMS", http.StatusFound)
+		case r.Host == "github.com" && r.URL.Path == "/myco-ai/myco/releases/download/v0.25.15/SHA256SUMS":
+			followed = true
+		case r.Host == "gitee.com":
+			t.Error("the mirror must not be asked when GitHub answers")
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	d, err := Discover(context.Background(), hostClient(srv), DefaultAPI)
+	if err != nil || d.Tag != "v0.25.15" || d.Source != SourceDownload || !d.Confirmed || d.OfficialError != "" || followed {
+		t.Fatalf("Discover = %+v, %v (followed %v)", d, err, followed)
+	}
+}
+
+// Only the mirror answers: its tag comes back, not confirmed, with why
+// GitHub did not answer; a tag older than this build is the mirror lagging.
+func TestDiscoverMirrorOnlyIsNotConfirmed(t *testing.T) {
+	defer func(m string) { mirrorAPI = m }(mirrorAPI)
+	mirrorAPI = "https://gitee.com/api/v5/repos/cg33/myco/releases/latest"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == "gitee.com" {
+			fmt.Fprint(w, `{"tag_name":"v0.25.12"}`)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	d, err := Discover(context.Background(), hostClient(srv), DefaultAPI)
+	if err != nil || d.Tag != "v0.25.12" || d.Source != SourceMirror || d.Confirmed {
+		t.Fatalf("Discover = %+v, %v", d, err)
+	}
+	if !strings.Contains(d.OfficialError, "HTTP 403") || !d.Behind("v0.25.15") || d.Behind("v0.25.12") || d.Behind("dev") {
+		t.Fatalf("official error %q, behind %v", d.OfficialError, d.Behind("v0.25.15"))
+	}
+	if tag, err := Latest(context.Background(), hostClient(srv), DefaultAPI); err != nil || tag != "v0.25.12" {
+		t.Fatalf("Latest = %q, %v", tag, err)
+	}
+
+	// Nobody answers: an error, and Discover still says why.
+	mirrorAPI = "https://gitee.com/nowhere"
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	d, err = Discover(context.Background(), hostClient(srv), DefaultAPI)
+	if err == nil || d.Tag != "" || d.OfficialError == "" {
+		t.Fatalf("nothing answers: %+v, %v", d, err)
 	}
 }
 

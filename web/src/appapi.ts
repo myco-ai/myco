@@ -861,6 +861,12 @@ export interface AppUpdate {
   can_install: boolean;
   reason?: string;
   error?: string;
+  /** Where latest was found (github_api, github_download, github_page, mirror). */
+  source?: string;
+  /** Only the mirror answered: a newer release may exist ("up to date" is not known). */
+  unconfirmed?: boolean;
+  /** latest is older than this app: the mirror lags (never a downgrade). */
+  source_behind?: boolean;
 }
 
 export interface LocalUpgrade {

@@ -62,13 +62,18 @@ func hubUpgrader(getenv func(string) string, dbPath string, stop func()) func(ct
 		target := version
 		if target == "" {
 			lctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			latest, err := release.Latest(lctx, hc, release.APIURL(getenv))
+			d, err := release.Discover(lctx, hc, release.APIURL(getenv))
 			cancel()
 			if err != nil {
-				return api.HubUpgrade{}, domain.Errf(domain.CodeInvalidState, "cannot find the latest release: %v", err)
+				return api.HubUpgrade{}, domain.Errf(domain.CodeInvalidState, "cannot find the latest release: %v", err).
+					WithSuggestion("name the version to install (it is still checked against SHA256SUMS): sudo myco upgrade --version vX.Y.Z on the server")
 			}
-			target = latest
+			target = d.Tag
 			if !release.Newer(target, Version) {
+				if !d.Confirmed {
+					return api.HubUpgrade{}, domain.Errf(domain.CodeInvalidState, "could not confirm the latest release: GitHub did not answer the hub, and the mirror's latest, %s, is not newer than the hub's %s", target, Version).
+						WithSuggestion("name the version to install (it is still checked against SHA256SUMS): sudo myco upgrade --version vX.Y.Z on the server")
+				}
 				return api.HubUpgrade{}, domain.Errf(domain.CodeInvalidState, "the hub already runs %s, the latest release", Version)
 			}
 		} else if !strings.HasPrefix(target, "v") {

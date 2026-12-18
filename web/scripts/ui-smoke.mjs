@@ -6270,6 +6270,28 @@ async function runMatrix(browser, size, scheme) {
       await closeSettings(page);
     });
 
+    // Only the mirror answered the update check (GitHub refused, as behind
+    // some proxies): never "up to date", say the official latest is unknown.
+    await step("设置 · 没能确认最新版", async () => {
+      const path = "**/app/update";
+      const route = (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ current: "v0.25.15", latest: "v0.25.12", available: false, can_install: true, source: "mirror", unconfirmed: true, source_behind: true }) });
+      try {
+        await page.route(path, route);
+        await go(page, "设置", narrow);
+        const search = page.locator(".app-settings-search input");
+        await search.fill("关于"); await search.press("Enter");
+        const status = page.locator(".app-about-status", { hasText: "没能确认官方最新版" });
+        await status.waitFor({ timeout: 10_000 });
+        if (await page.locator(".app-about-status", { hasText: "已是最新" }).count()) throw Error("an unconfirmed check must not say up to date");
+        if ((await status.getAttribute("title")) !== "镜像上最新的是 v0.25.12") throw Error("the mirror's tag belongs in the tooltip");
+        await status.scrollIntoViewIfNeeded();
+        await settle(page, 200);
+        await shot(page, size, scheme, "settings-update-unconfirmed");
+      } finally {
+        await page.unroute(path, route);
+      }
+    });
+
     await step("设置 · 更新后空闲重启", async () => {
       let state = { cli: { id: "first", state: "failed", at: new Date().toISOString(), error: "Download unavailable. Please retry." }, installed: "v0.24.0", runner: { pid: 1, instance: "demo", version: "v0.23.9", at: new Date().toISOString(), state: "expired" }, pending: true, expired: true, unsupported: false };
       let upgrades = 0, restarts = 0;
