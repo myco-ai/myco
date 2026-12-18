@@ -11,10 +11,11 @@ val HubJson = Json {
     explicitNulls = false
 }
 
-@Serializable data class Workspace(val id: String, val name: String, val url: String)
+@Serializable
+data class Workspace(val id: String, val name: String, val url: String, val account: String? = null)
 
 @Serializable
-data class Credentials(val workspace: Workspace, val token: String) {
+data class Credentials(val workspace: Workspace, val token: String, val principal: String? = null) {
     override fun toString() = "Credentials(workspace=${workspace.id})"
 }
 
@@ -38,7 +39,12 @@ data class Whoami(
 @Serializable data class Device(val id: String = "", val name: String = "")
 
 @Serializable
-data class Binding(val harness: String = "", val environment: String = "", val workdir: String = "")
+data class Binding(
+    val harness: String = "",
+    val environment: String = "",
+    val workdir: String = "",
+    @SerialName("session_id") val sessionId: String? = null,
+)
 
 @Serializable
 data class RuntimeModel(
@@ -84,6 +90,8 @@ data class AgentStatus(
     @SerialName("session_in_use") val sessionInUse: Boolean = false,
     val current: List<Message> = emptyList(),
     @SerialName("stale_tasks") val staleTasks: List<String> = emptyList(),
+    @SerialName("inbox_wait") val inboxWait: String? = null,
+    @SerialName("inbox_wait_at") val inboxWaitAt: String? = null,
 )
 
 @Serializable data class Overview(val agents: List<AgentStatus> = emptyList())
@@ -140,6 +148,7 @@ data class Message(
     val ask: Boolean = false,
     val suggest: String? = null,
     val attachments: List<Attachment> = emptyList(),
+    val automation: String? = null,
 ) {
     val isOpen
         get() = type == "task" && status in setOf("queued", "delivered", "acked", "held")
@@ -190,6 +199,8 @@ data class TraceStep(
     val input: String? = null,
     val output: String? = null,
     val failed: Boolean = false,
+    val status: String? = null,
+    val id: String? = null,
 )
 
 @Serializable data class Trace(val events: List<TraceEvent> = emptyList())
@@ -207,6 +218,8 @@ class HubException(val status: Int, val failure: HubFailure) : Exception(failure
 
 /** Per-workspace port; implementations own transport, never UI or persistence. */
 interface Hub {
+    suspend fun automationNames(): Map<String, String> = emptyMap()
+
     suspend fun machines(): List<Machine> = error("This client cannot list computers")
 
     suspend fun spawn(machine: String, request: SpawnRequest): SpawnResult =

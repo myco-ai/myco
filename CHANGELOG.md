@@ -4,19 +4,42 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.15
+## v0.25.16
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Runner, CLI: ` Tell coordinators their role, ask for quota at the start, keep the skill current ` (a742f2c7)
-- App, CLI, Hub: ` Report call outcomes to the originating agent ` (9b7b3177)
+- App, CLI: ` Find the latest release behind proxies; say when only the mirror answered ` (a084e213)
+- App: ` App: add a roster view to the project page ` (361ecbda)
+- App, CLI, Hub: ` Report questions waiting in a Claude session to the hub and App ` (79788163)
+- Hub: ` Pin the installer in join, invite, resume and take-over scripts ` (be03b963)
+- App, Runner, CLI, Hub: ` Add machine info, check spawn models and set effort; rank pick by quota, access, model ` (80a12c70)
+- App, CLI, Hub: ` Add a roster for coordinators, with shared quota pools ` (e0e0288b)
+- App, Hub: ` Remind quiet tasks' agents and coordinators; point to an away session instead of "stuck" ` (396b0505)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 任务执行器、命令行：` Tell coordinators their role, ask for quota at the start, keep the skill current ` (a742f2c7)
-- 桌面应用、命令行、Hub：` Report call outcomes to the originating agent ` (9b7b3177)
+- 桌面应用、命令行：` Find the latest release behind proxies; say when only the mirror answered ` (a084e213)
+- 桌面应用：` App: add a roster view to the project page ` (361ecbda)
+- 桌面应用、命令行、Hub：` Report questions waiting in a Claude session to the hub and App ` (79788163)
+- Hub：` Pin the installer in join, invite, resume and take-over scripts ` (be03b963)
+- 桌面应用、任务执行器、命令行、Hub：` Add machine info, check spawn models and set effort; rank pick by quota, access, model ` (80a12c70)
+- 桌面应用、命令行、Hub：` Add a roster for coordinators, with shared quota pools ` (e0e0288b)
+- 桌面应用、Hub：` Remind quiet tasks' agents and coordinators; point to an away session instead of "stuck" ` (396b0505)
 
-https://github.com/myco-ai/myco/compare/dff17edf3350e2808d86ef84b69ba7176eddac97...a742f2c75e7623ca08b97d5bc8e84668284e8b64
+https://github.com/myco-ai/myco/compare/a742f2c75e7623ca08b97d5bc8e84668284e8b64...044ce943b443eeba52287328e1f31d2aae78ad3d
+
+## v0.25.15
+
+
+- CLI and runner: project coordinators receive a role reminder with their project tasks through inbox pull, inbox wait or message ack when membership can be read. The runner also includes it in the full project section of its prompt.
+- CLI: inbox wait refreshes outdated myco-installed skills in existing Claude Code or Codex skill folders. Hand-written skill files are left alone and identified in the skill hint.
+- Hub and CLI: when a call reaches a final outcome, the Hub queues a result note linked to its original task if the calling agent and task still match. The calling agent can also check that call’s outcome and times with `myco notify call status`.
+
+**中文**
+
+- 命令行与任务执行器：能够读取项目成员信息时，协调者通过收件箱拉取、等待或确认项目任务，会收到角色提示；任务执行器也会在完整的项目提示段落中加入该提示。
+- 命令行：运行收件箱等待时，会更新现有 Claude Code 或 Codex 技能目录中由 myco 安装的旧版技能；手写的技能文件会保留，并在技能提示中注明。
+- Hub 与命令行：来电有最终结果后，若发起呼叫的 Agent 与原任务仍匹配，Hub 会向该任务投递结果记录。发起呼叫的 Agent 也可用 `myco notify call status` 查询结果和时间。
 
 ## v0.25.14
 

@@ -123,6 +123,19 @@ class HubClient(
                 ?: JsonArray(emptyList())
         )
 
+    override suspend fun automationNames(): Map<String, String> =
+        request("GET", listOf("v1", "console", "automations"))
+            .jsonObject["automations"]
+            ?.jsonArray
+            .orEmpty()
+            .mapNotNull { row ->
+                val obj = row.jsonObject
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull
+                if (id != null && name != null) id to name else null
+            }
+            .toMap()
+
     override suspend fun machines(): List<Machine> =
         HubJson.decodeFromJsonElement(
             request("GET", listOf("v1", "machines")).jsonObject["machines"]
@@ -299,12 +312,24 @@ class HubClient(
                         .jsonPrimitive
                         .content
                 } else parsed.credential
-            HubClient(parsed.baseUrl, token).whoami()
+            val identity = HubClient(parsed.baseUrl, token).whoami()
+            val principal =
+                identity.member?.let { member ->
+                    member.id.takeIf { it.isNotBlank() }?.let { "member:$it" }
+                        ?: member.name.takeIf { it.isNotBlank() }?.let { "name:$it" }
+                }
             val url = parsed.baseUrl.toHttpUrl()
             val name = url.pathSegments.lastOrNull { it.isNotEmpty() } ?: url.host
             return Credentials(
-                Workspace(java.util.UUID.randomUUID().toString(), name, parsed.baseUrl),
+                Workspace(
+                    java.util.UUID.randomUUID().toString(),
+                    name,
+                    parsed.baseUrl,
+                    identity.member?.displayName?.takeIf { it.isNotBlank() }
+                        ?: identity.member?.name,
+                ),
                 token,
+                principal,
             )
         }
     }

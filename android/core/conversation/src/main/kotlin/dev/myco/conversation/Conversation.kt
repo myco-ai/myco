@@ -49,6 +49,7 @@ data class ConversationState(
     val closedPlan: String? = null,
     val agentStatus: AgentStatus? = null,
     val answeringQuestion: String? = null,
+    val automationNames: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -80,17 +81,15 @@ object ConversationRules {
     /** A task is only possibly stuck after the last successful Hub read. */
     fun possiblyStuck(task: Message, state: ConversationState, nowMs: Long): Boolean {
         if (task.status != "acked" || state.stale || state.observedAtMs == 0L) return false
+        if (SessionState.away(task, state, nowMs) != null) return false
         if (hubSaysStale(task, state, nowMs)) return true
         if (paused(state.traces[task.id].orEmpty())) return false
-        val last =
-            maxOf(
-                timestamp(task.activeAt ?: task.updatedAt),
-                state.messages
-                    .filter { it.type == "progress" && it.replyTo == task.id }
-                    .maxOfOrNull { timestamp(it.createdAt) } ?: 0L,
-                state.traces[task.id].orEmpty().maxOfOrNull { timestamp(it.at) } ?: 0L,
-            )
-        return last > 0 && minOf(nowMs, state.observedAtMs + 20_000) - last >= 20 * 60_000
+        val recipient = state.agentStatus
+        if (recipient != null && (!recipient.agent.online || recipient.state == "offline"))
+            return true
+        val last = SessionState.latestActivity(task, state)
+        val threshold = if (SessionState.receivesInSession(recipient)) 30 * 60_000 else 20 * 60_000
+        return last > 0 && minOf(nowMs, state.observedAtMs + 20_000) - last >= threshold
     }
 
     fun waiting(messages: List<Message>): List<Message> {
@@ -105,7 +104,7 @@ object ConversationRules {
         if (last.kind == "usage") return true
         val end = events.indexOfLast { it.kind == "turn_end" }
         return end >= 0 &&
-            events.drop(end + 1).none { it.kind in setOf("tool", "text", "thinking") }
+            events.drop(end + 1).none { it.kind in setOf("tool", "text", "thinking", "delta") }
     }
 
     fun openTask(
@@ -125,9 +124,25 @@ object ConversationRules {
             .maxByOrNull { timestamp(it.createdAt) }
     }
 
+    fun steerTask(
+        me: String,
+        state: ConversationState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Message? {
+        val task = openTask(me, state.messages, state.traces) ?: return null
+        val status = state.agentStatus
+        if (
+            task.asking.isNullOrBlank() &&
+                ((status != null && (!status.agent.online || status.state == "offline")) ||
+                    possiblyStuck(task, state, nowMs))
+        )
+            return null
+        return task
+    }
+
     fun action(me: String, state: ConversationState): ComposerAction {
         if (askingTask(me, state.messages) != null) return ComposerAction.Answer
-        if (openTask(me, state.messages, state.traces) == null) return ComposerAction.Send
+        if (steerTask(me, state) == null) return ComposerAction.Send
         return if (state.draft.isNotBlank() || state.files.isNotEmpty()) ComposerAction.Steer
         else ComposerAction.Stop
     }
@@ -246,6 +261,8 @@ class ConversationController(
         }
     }
 
+    suspend fun loadAttachment(file: Attachment): ByteArray = hub.file(file.fileId)
+
     fun start() {
         if (poll?.isActive == true) return
         poll = scope.launch {
@@ -337,6 +354,19 @@ class ConversationController(
     private suspend fun loadOverview() {
         try {
             val overview = hub.overview()
+            if (
+                mutable.value.messages.any {
+                    !it.automation.isNullOrBlank() &&
+                        it.automation !in mutable.value.automationNames
+                }
+            ) {
+                try {
+                    val names = hub.automationNames()
+                    mutable.update { it.copy(automationNames = names) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {}
+            }
             val agentStatus = overview.agents.firstOrNull { it.agent.name == agent }
             mutable.update {
                 it.copy(
@@ -455,7 +485,8 @@ class ConversationController(
             val open =
                 if (action == ComposerAction.Answer)
                     ConversationRules.askingTask(me, current.messages)
-                else ConversationRules.openTask(me, current.messages, current.traces)
+                else if (stop) ConversationRules.openTask(me, current.messages, current.traces)
+                else ConversationRules.steerTask(me, current)
             if (
                 action != ComposerAction.Stop &&
                     current.answeringQuestion != null &&

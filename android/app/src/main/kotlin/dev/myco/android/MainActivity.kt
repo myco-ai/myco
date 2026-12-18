@@ -179,6 +179,7 @@ private fun MycoApp(
         hub = HubClient(credentials.workspace.url, credentials.token)
         current = credentials.workspace
         store.select(workspace.id)
+        all = store.workspaces()
     }
     LaunchedEffect(Unit) {
         try {
@@ -213,13 +214,7 @@ private fun MycoApp(
                     joined = { credentials ->
                         scope.launch {
                             try {
-                                val old = all.firstOrNull {
-                                    it.url.trimEnd('/') == credentials.workspace.url.trimEnd('/')
-                                }
-                                val saved =
-                                    if (old == null) credentials
-                                    else credentials.copy(workspace = old)
-                                store.save(saved)
+                                val saved = store.saveJoined(credentials)
                                 all = store.workspaces()
                                 select(saved.workspace)
                                 join = false

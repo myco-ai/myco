@@ -28,12 +28,14 @@ import kotlinx.serialization.encodeToString
 private val Context.settings by preferencesDataStore("device")
 
 /** Credentials, drafts and cached conversations are encrypted with a device-only key. */
-class DeviceStore(context: Context) : WorkspaceStore, ConversationStore, CreationStore {
+class DeviceStore(context: Context) :
+    WorkspaceStore, ConversationStore, CreationStore, WorkspaceUiStore {
     private val context = context.applicationContext
     private val lock = Mutex()
     private val crypto = DeviceCipher()
     private val accountsKey = stringPreferencesKey("workspaces")
     private val selectedKey = stringPreferencesKey("selected")
+    private val recentKey = stringPreferencesKey("recent_workspaces")
     private val preferencesKey = stringPreferencesKey("appearance_language")
 
     val preferences =
@@ -81,7 +83,16 @@ class DeviceStore(context: Context) : WorkspaceStore, ConversationStore, Creatio
         return HubJson.decodeFromString(crypto.open(text))
     }
 
-    override suspend fun workspaces() = lock.withLock { accounts().map { it.workspace } }
+    override suspend fun workspaces() = lock.withLock {
+        val recent =
+            context.settings.data
+                .first()[recentKey]
+                ?.let { HubJson.decodeFromString<List<String>>(it) }
+                .orEmpty()
+        accounts()
+            .map { it.workspace }
+            .sortedBy { recent.indexOf(it.id).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
+    }
 
     override suspend fun credentials(id: String) = lock.withLock {
         accounts().firstOrNull { it.workspace.id == id }
@@ -92,6 +103,28 @@ class DeviceStore(context: Context) : WorkspaceStore, ConversationStore, Creatio
         val encrypted = crypto.seal(HubJson.encodeToString(all))
         context.settings.edit { it[accountsKey] = encrypted }
         Unit
+    }
+
+    /** Reuse local state only for the same known person at the same workspace. */
+    suspend fun saveJoined(credentials: Credentials): Credentials = lock.withLock {
+        val all = accounts()
+        val existing = all.firstOrNull {
+            it.workspace.url.trimEnd('/') == credentials.workspace.url.trimEnd('/') &&
+                !credentials.principal.isNullOrBlank() &&
+                it.principal == credentials.principal
+        }
+        val joined =
+            if (existing == null) credentials
+            else
+                credentials.copy(
+                    workspace =
+                        existing.workspace.copy(
+                            account = credentials.workspace.account ?: existing.workspace.account
+                        )
+                )
+        val next = all.filterNot { it.workspace.id == joined.workspace.id } + joined
+        context.settings.edit { it[accountsKey] = crypto.seal(HubJson.encodeToString(next)) }
+        joined
     }
 
     override suspend fun remove(id: String) = lock.withLock {
@@ -107,7 +140,16 @@ class DeviceStore(context: Context) : WorkspaceStore, ConversationStore, Creatio
     override suspend fun selected() = context.settings.data.first()[selectedKey]
 
     override suspend fun select(id: String?) {
-        context.settings.edit { if (id == null) it.remove(selectedKey) else it[selectedKey] = id }
+        context.settings.edit { prefs ->
+            if (id == null) prefs.remove(selectedKey)
+            else {
+                prefs[selectedKey] = id
+                val old =
+                    prefs[recentKey]?.let { HubJson.decodeFromString<List<String>>(it) }.orEmpty()
+                prefs[recentKey] =
+                    HubJson.encodeToString((listOf(id) + old.filterNot { it == id }).take(20))
+            }
+        }
     }
 
     private fun hash(value: String) =
@@ -141,6 +183,23 @@ class DeviceStore(context: Context) : WorkspaceStore, ConversationStore, Creatio
                 throw e
             }
         }
+
+    override suspend fun workspaceUi(workspace: String): WorkspaceUi = lock.withLock {
+        read("$workspace:ui", "preferences")?.let { HubJson.decodeFromString<WorkspaceUi>(it) }
+            ?: WorkspaceUi()
+    }
+
+    override suspend fun updateWorkspaceUi(
+        workspace: String,
+        change: (WorkspaceUi) -> WorkspaceUi,
+    ): WorkspaceUi = lock.withLock {
+        val old =
+            read("$workspace:ui", "preferences")?.let { HubJson.decodeFromString<WorkspaceUi>(it) }
+                ?: WorkspaceUi()
+        val next = change(old)
+        write("$workspace:ui", "preferences", HubJson.encodeToString(next))
+        next
+    }
 
     override suspend fun creation(key: String): CreationDraft? = lock.withLock {
         read(key, "creation")?.let { HubJson.decodeFromString<CreationDraft>(it) }

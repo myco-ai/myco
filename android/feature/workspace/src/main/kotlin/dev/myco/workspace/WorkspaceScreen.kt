@@ -2,6 +2,7 @@ package dev.myco.workspace
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -24,10 +26,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.myco.chat.ChatScreen
 import dev.myco.chat.Markdown
+import dev.myco.conversation.ChatOrder
 import dev.myco.conversation.ConversationController
 import dev.myco.conversation.ConversationFilter
 import dev.myco.conversation.ConversationLists
 import dev.myco.conversation.CreationController
+import dev.myco.conversation.WakeMessages
 import dev.myco.model.*
 import dev.myco.network.HubClient
 import dev.myco.network.PageLinks
@@ -67,6 +71,27 @@ fun WorkspaceScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
+    val uiStore = conversations as? WorkspaceUiStore
+    var uiChoices by remember(workspace.id) { mutableStateOf(WorkspaceUi()) }
+    var chooseWorkspace by remember { mutableStateOf(false) }
+    var editIcon by remember { mutableStateOf(false) }
+    var chatMenu by remember { mutableStateOf<AgentStatus?>(null) }
+    var opening by rememberSaveable(workspace.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(workspace.id) {
+        try {
+            uiChoices = uiStore?.workspaceUi(workspace.id) ?: WorkspaceUi()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Could not read local preferences"
+        }
+    }
+    LaunchedEffect(route) {
+        if (route.isEmpty() && opening != null) {
+            delay(600)
+            opening = null
+        }
+    }
     val creationStore = conversations as? CreationStore
     val creators =
         remember(workspace.id, hub, creationStore) { mutableMapOf<String, CreationController>() }
@@ -281,7 +306,9 @@ fun WorkspaceScreen(
                 title = {
                     Box {
                         TextButton(onClick = { workspaceMenu = true }) {
-                            Text(workspace.name)
+                            WorkspaceMark(workspace.id, workspace.name, uiChoices)
+                            Spacer(Modifier.width(8.dp))
+                            Text(workspace.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
                         }
                         DropdownMenu(workspaceMenu, { workspaceMenu = false }) {
@@ -295,6 +322,14 @@ fun WorkspaceScreen(
                                     },
                                 )
                             }
+                            if (uiStore != null)
+                                DropdownMenuItem(
+                                    text = { Text(words("工作区图标", "Workspace icon")) },
+                                    onClick = {
+                                        workspaceMenu = false
+                                        editIcon = true
+                                    },
+                                )
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text(words("加入工作区", "Join workspace")) },
@@ -331,6 +366,10 @@ fun WorkspaceScreen(
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                if (all.size > 1)
+                    IconButton(onClick = { chooseWorkspace = true }) {
+                        Icon(Icons.Outlined.SwapHoriz, words("切换工作区", "Switch workspace"))
+                    }
                 listOf(
                         Triple(words("会话", "Chats"), Icons.Outlined.ChatBubbleOutline, 0),
                         Triple(words("项目", "Projects"), Icons.Outlined.FolderOpen, 1),
@@ -400,21 +439,24 @@ fun WorkspaceScreen(
                             ?: row.last.let { if (it.from == me) it.to else it.from }
                     }
                     val agents =
-                        candidates
-                            .sortedBy {
-                                ordering.indexOf(it.agent.name).let { i ->
-                                    if (i < 0) Int.MAX_VALUE else i
+                        ChatOrder.order(
+                            candidates
+                                .sortedBy {
+                                    ordering.indexOf(it.agent.name).let { i ->
+                                        if (i < 0) Int.MAX_VALUE else i
+                                    }
                                 }
-                            }
-                            .filter {
-                                (chatFilter == ConversationFilter.All ||
-                                    ConversationLists.group(it) == chatFilter) &&
-                                    (query.isBlank() ||
-                                        (it.agent.title + it.agent.description).contains(
-                                            query,
-                                            true,
-                                        ))
-                            }
+                                .filter {
+                                    (chatFilter == ConversationFilter.All ||
+                                        ConversationLists.group(it) == chatFilter) &&
+                                        (query.isBlank() ||
+                                            (it.agent.title + it.agent.description).contains(
+                                                query,
+                                                true,
+                                            ))
+                                },
+                            uiChoices.pinned,
+                        )
                     if (agents.isEmpty())
                         Empty(
                             if (chatFilter != ConversationFilter.All || query.isNotBlank())
@@ -440,8 +482,28 @@ fun WorkspaceScreen(
                                             row.last.from == item.agent.name
                                     }
                                     ?.let { it.answer ?: it.last }
-                            PersonRow(item, last?.readableBody ?: item.agent.description) {
-                                if (me != null) route = "chat:${item.agent.name}"
+                            val wake = last?.let { WakeMessages.parse(it) }
+                            val subtitle =
+                                wake?.let { words("定时唤醒：${it.name}", "Wakeup: ${it.name}") }
+                                    ?: last?.readableBody
+                                    ?: item.agent.description
+                            Surface(
+                                color =
+                                    if (opening == item.agent.name)
+                                        MaterialTheme.colorScheme.surfaceContainer
+                                    else MaterialTheme.colorScheme.surface
+                            ) {
+                                PersonRow(
+                                    item,
+                                    subtitle,
+                                    item.agent.name in uiChoices.pinned,
+                                    if (uiStore != null) ({ chatMenu = item }) else null,
+                                ) {
+                                    if (me != null) {
+                                        opening = item.agent.name
+                                        route = "chat:${item.agent.name}"
+                                    }
+                                }
                             }
                         }
                     }
@@ -465,7 +527,7 @@ fun WorkspaceScreen(
                                 supportingContent = {
                                     Text(item.goal, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 },
-                                leadingContent = { Icon(Icons.Outlined.FolderOpen, null) },
+                                leadingContent = { WorkspaceMark(item.name, item.displayTitle) },
                                 trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
                                 modifier = Modifier.clickable { route = "project:${item.name}" },
                             )
@@ -502,6 +564,61 @@ fun WorkspaceScreen(
                     }
             }
         }
+    }
+    if (chooseWorkspace)
+        WorkspacePicker(workspace, all, uiStore, { chooseWorkspace = false }) { next ->
+            route = ""
+            selectedProject = null
+            switch(next)
+        }
+    if (editIcon && uiStore != null)
+        WorkspaceIconEditor(workspace, uiChoices, { editIcon = false }) { chosen ->
+            uiChoices =
+                uiStore.updateWorkspaceUi(workspace.id) {
+                    it.copy(tint = chosen.tint, mark = chosen.mark, photo = chosen.photo)
+                }
+        }
+    chatMenu?.let { member ->
+        val pinned = member.agent.name in uiChoices.pinned
+        AlertDialog(
+            onDismissRequest = { chatMenu = null },
+            title = { Text(member.agent.title) },
+            text = {
+                Text(
+                    words(
+                        "置顶的会话会显示在列表最前面，仅保存在这台设备。",
+                        "Pinned conversations appear first and are saved on this device.",
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        chatMenu = null
+                        scope.launch {
+                            try {
+                                uiChoices =
+                                    requireNotNull(uiStore).updateWorkspaceUi(workspace.id) {
+                                        it.copy(
+                                            pinned =
+                                                ChatOrder.pin(member.agent.name, !pinned, it.pinned)
+                                        )
+                                    }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = "Could not save the pin. Try again."
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (pinned) words("取消置顶", "Unpin") else words("置顶", "Pin to the top"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { chatMenu = null }) { Text(words("取消", "Cancel")) }
+            },
+        )
     }
 }
 
@@ -547,9 +664,25 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun PersonRow(item: AgentStatus, subtitle: String, click: () -> Unit) {
+private fun PersonRow(
+    item: AgentStatus,
+    subtitle: String,
+    pinned: Boolean = false,
+    menu: (() -> Unit)? = null,
+    click: () -> Unit,
+) {
     ListItem(
-        headlineContent = { Text(item.agent.title, maxLines = 1) },
+        headlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(item.agent.title, maxLines = 1, modifier = Modifier.weight(1f, false))
+                if (pinned)
+                    Icon(
+                        Icons.Outlined.PushPin,
+                        words("已置顶", "Pinned"),
+                        modifier = Modifier.size(14.dp),
+                    )
+            }
+        },
         supportingContent = {
             Text(subtitle.take(200), maxLines = 2, overflow = TextOverflow.Ellipsis)
         },
@@ -561,7 +694,9 @@ private fun PersonRow(item: AgentStatus, subtitle: String, click: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
-        modifier = Modifier.clickable(onClick = click).padding(vertical = 4.dp),
+        modifier =
+            Modifier.combinedClickable(onClick = click, onLongClick = menu)
+                .padding(vertical = 4.dp),
     )
 }
 

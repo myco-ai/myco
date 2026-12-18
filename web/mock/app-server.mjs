@@ -2370,7 +2370,6 @@ const projects = [
     visibility: "members", owner: "alice", owner_id: "mem_alice", archived: false, created_at: iso(86400 * 5), updated_at: iso(3600),
     members: [
       { name: "pm-codex", role: "coordinator", note: "拆任务、验收", added_by: "alice", added_at: iso(86400 * 5) },
-      { name: "legacy-codex", role: "member", note: "兼容测试", added_by: "bob", added_at: iso(86400 * 3) },
       { name: "docs-claude", role: "member", note: "文档站", added_by: "bob", added_at: iso(86400 * 4) },
       { name: "release-cloud", role: "member", note: "部署和发版", added_by: "alice", added_at: iso(86400 * 2) },
     ],
