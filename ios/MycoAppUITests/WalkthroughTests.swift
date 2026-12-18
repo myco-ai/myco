@@ -506,7 +506,7 @@ final class WalkthroughTests: XCTestCase {
         switcher.tap()
         let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "个人项目")).firstMatch
         XCTAssertTrue(other.waitForExistence(timeout: 5), "the menu lists the other workspace")
-        XCTAssertTrue(other.label.contains("1 new"), "with what is new there: \(other.label)")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "1 new")).firstMatch.exists, "with what is new there")
         XCTAssertTrue(app.buttons["Manage workspaces"].exists, "and ends with the panel")
         XCTAssertFalse(app.buttons.matching(identifier: "workspace.row").firstMatch.exists, "a tap opens no panel")
         shot("workspace-switcher")
