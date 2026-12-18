@@ -522,6 +522,7 @@ export const scenes = [
         const response=await route.fetch(), data=await response.json();
         for (const hub of data.hubs || []) for (const machine of hub.overview?.machines || []) {
           machine.can_stop_process=true;
+          if (machine.hostname) machine.hostname="demo-"+machine.id.replace(/^m_/,"")+".local";
           machine.machine_health={at:new Date().toISOString(),runner_instance:"demo-runner",complete:true,alert:true,cores:8,load_metric:"load1_per_core",load_ratio:0.86,memory_total:16*1024**3,memory_available:2*1024**3,processes:[
             {pid:4101,name:"demo-worker",created:"demo-birth-1",cpu:99,memory:8388608,agent:"demo-coder",suspicious:true,ref:"demo-suspect"},
             {pid:4102,name:"legacy-worker",created:"demo-birth-2",cpu:95,memory:8388608,suspicious:false},
@@ -529,14 +530,33 @@ export const scenes = [
         }
         await route.fulfill({response,json:data});
       });
+      // The showcase computers run a myco too old for Files; answer it with a small synthetic tree.
+      const ago=(h)=>new Date(Date.now()-h*3600e3).toISOString();
+      const tree={
+        "~":[["code",1,0,.2],["Documents",1,0,30],["Downloads",1,0,5]],
+        "~/code":[["demo-shop",1,0,.2],["demo-blog",1,0,72]],
+        "~/code/demo-shop":[["api",1,0,.3],["docs",1,0,48],["web",1,0,5],["design.pdf",0,1832440,280],["Makefile",0,58,140],["README.md",0,182,3],["go.mod",0,52,210],["notes.txt",0,40,2],["package.json",0,48,96]],
+        "~/code/demo-shop/api":[["main.go",0,120,.3],["orders.go",0,2410,1]],
+      };
+      const text={"~/code/demo-shop/README.md":T("# demo-shop\n\n演示用的订单服务和它的网页。\n\n- `api/`：Go 写的接口\n- `web/`：React 页面\n\n```bash\nmake test\n```\n","# demo-shop\n\nA demo orders service and its web page.\n\n- `api/`: the Go API\n- `web/`: React pages\n\n```bash\nmake test\n```\n"),
+        "~/code/demo-shop/notes.txt":T("- 周五发布\n- 文档站换新首页\n","- Ship on Friday\n- New docs home page\n")};
+      await page.route("**/machines/*/files?*", async route => {
+        const q=new URL(route.request().url()).searchParams, path=(q.get("path")||"~").replace(/\/+$/,"")||"~", roots=["~"];
+        await new Promise(r=>setTimeout(r,200));
+        if (q.get("read")==="1") { const t=text[path]; return route.fulfill({json:{path,roots,file:{size:(t||"").length||1832440,modified:ago(3),...(t?{text:t}:{binary:true})}}}); }
+        if (q.get("thumbs")==="1") return route.fulfill({json:{path,roots,thumbs:{}}});
+        return route.fulfill({json:{path,roots,entries:(tree[path]||[]).map(([name,dir,size,h])=>({name,dir:!!dir,size,modified:ago(h)}))}});
+      });
       await page.reload();
-      await nav(page,".sp-nav-pcs-head");
-      await click(page.locator(".pc-card").first());
+      await nav(page,".sp-nav-computers");
+      await click(page.locator(".pc-card"));
+      await click(page.getByTestId("pc-tabs").getByRole("tab",{name:T("机器健康","Health")}));
       const health=page.getByTestId("machine-health");
-      await health.getByText(T("来源未知","Unknown source"),{exact:false}).first().waitFor();
-      await click(health.locator(".app-row",{hasText:"demo-worker"}).getByRole("button",{name:T("结束","End"),exact:true}));
+      await health.locator(".mh-c-source.is-unknown").first().waitFor();
+      await click(health.locator(".mh-proc",{hasText:"demo-worker"}).getByRole("button",{name:T("结束","End"),exact:true}));
       await page.getByRole("dialog",{name:T("结束这个进程？","End this process?")}).waitFor();
     },
+    videoSeconds: 30,
   },
 
 ];
@@ -600,6 +620,57 @@ const videos = {
       .first()
       .click();
     await page.locator("[data-testid=automation-detail]").waitFor();
+  },
+  // Computer page tour: health panel, the end-process confirm (cancelled),
+  // then the Files tab browsing the mock's synthetic tree.
+  "machine-health": async ({ page, T }) => {
+    await page.evaluate(() => {
+      const c = document.createElement("div");
+      c.style.cssText = "position:fixed;left:0;top:0;width:18px;height:18px;z-index:2147483647;pointer-events:none;transition:transform 40ms linear";
+      c.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 2l7.5 19 2.3-8.2L21 10.5z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+      document.body.appendChild(c);
+      addEventListener("mousemove", (e) => { c.style.transform = `translate(${e.clientX - 3}px,${e.clientY - 2}px)`; }, true);
+    });
+    const glide = async (loc) => {
+      const b = await loc.first().boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 18 });
+      await page.waitForTimeout(250);
+    };
+    const tap = async (loc) => { await glide(loc); await loc.first().click(); };
+    const dialog = page.getByRole("dialog", { name: T("结束这个进程？", "End this process?") });
+    await page.mouse.move(720, 500);
+    await tap(dialog.getByRole("button", { name: T("取消", "Cancel") }));
+    await dialog.waitFor({ state: "hidden" });
+    const health = page.getByTestId("machine-health");
+    await page.waitForTimeout(1200);
+    await glide(health.locator(".mh-gauge").first());
+    await page.waitForTimeout(900);
+    await glide(health.locator(".mh-gauge").nth(1));
+    await page.waitForTimeout(900);
+    await glide(health.locator(".mh-proc", { hasText: "legacy-worker" }).locator(".mh-c-source"));
+    await page.waitForTimeout(1200);
+    await tap(health.locator(".mh-proc", { hasText: "demo-worker" }).getByRole("button", { name: T("结束", "End"), exact: true }));
+    await dialog.waitFor();
+    await page.waitForTimeout(2200);
+    await tap(dialog.getByRole("button", { name: T("取消", "Cancel") }));
+    await page.waitForTimeout(900);
+    await tap(page.getByTestId("pc-tabs").getByRole("tab", { name: T("文件", "Files") }));
+    const files = page.getByTestId("pc-files-list");
+    await files.locator(".pcf-tile[data-name=code]").waitFor();
+    await page.waitForTimeout(1400);
+    const into = async (name) => {
+      const t = files.locator(`[data-name="${name}"]`);
+      await glide(t);
+      await t.first().dblclick();
+      await page.waitForTimeout(1400);
+    };
+    await into("code");
+    await into("demo-shop");
+    await tap(page.getByTestId("pc-files-views").getByRole("radio").nth(2));
+    await page.waitForTimeout(1200);
+    await tap(files.locator(".pcf-crow[data-name='README.md']"));
+    await page.getByTestId("pc-file").waitFor();
+    await page.waitForTimeout(2500);
   },
 };
 for (const s of scenes) if (videos[s.id]) s.video = videos[s.id];
