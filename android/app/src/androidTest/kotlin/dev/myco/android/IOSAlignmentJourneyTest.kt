@@ -7,10 +7,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
-import android.os.SystemClock
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Base64
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -19,6 +18,7 @@ import android.widget.VideoView
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
@@ -163,13 +163,22 @@ class IOSAlignmentJourneyTest {
         try {
             chat(hub)
             app.onNodeWithTag("chat_messages", useUnmergedTree = true).performScrollToIndex(25)
-            val reading =
-                (0..15).firstOrNull {
-                    app.onNodeWithText("History note $it").isDisplayed()
-                } ?: error("The scroll must expose older history before typing")
+            val history = app.onNodeWithTag("chat_messages", useUnmergedTree = true)
+            val before =
+                history
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.VerticalScrollAxisRange]
+                    .value()
+            assertTrue("The scroll must expose older history before typing", before > 0f)
+            app.onNodeWithContentDescription("Latest messages").assertIsDisplayed()
             repeat(15) { app.onNode(hasSetTextAction()).performTextInput("Draft $it ") }
-            app.onNodeWithText("History note $reading").assertIsDisplayed()
-            app.onNode(hasSetTextAction()).assertTextContains("Draft 14")
+            val after =
+                history
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.VerticalScrollAxisRange]
+                    .value()
+            assertEquals("Typing must retain the history scroll position", before, after, 1f)
+            app.onNode(hasSetTextAction()).assertTextContains("Draft 14", substring = true)
         } finally {
             clean()
         }
@@ -201,25 +210,43 @@ class IOSAlignmentJourneyTest {
             app.onNodeWithText("Workspace icon").performClick()
             app.onNodeWithText("Use a photo").performScrollTo().performClick()
             app.waitUntil(15_000) { findText(automation.rootInActiveWindow, name) != null }
+            findText(automation.rootInActiveWindow, "List view")?.let {
+                assertTrue(it.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                app.waitUntil(5_000) {
+                    findText(automation.rootInActiveWindow, "Grid view") != null
+                }
+            }
             val target = findText(automation.rootInActiveWindow, name)!!
             val bounds = Rect().also { target.getBoundsInScreen(it) }
-            val time = SystemClock.uptimeMillis()
-            val instrumentation = InstrumentationRegistry.getInstrumentation()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event =
-                    MotionEvent.obtain(
-                        time,
-                        SystemClock.uptimeMillis(),
-                        action,
-                        bounds.centerX().toFloat(),
-                        bounds.centerY().toFloat(),
-                        0,
+            assertTrue(
+                "The selected document must have a visible hit target",
+                bounds.width() > 0 && bounds.height() > 0,
+            )
+            android.util.Log.i("MycoPhotoTest", "Selecting document at $bounds")
+            ParcelFileDescriptor.AutoCloseInputStream(
+                    automation.executeShellCommand(
+                        "input tap ${bounds.centerX()} ${bounds.centerY()}"
                     )
-                instrumentation.sendPointerSync(event)
-                event.recycle()
-            }
-            app.waitUntil(10_000) {
-                app.onAllNodesWithTag("workspace_photo").fetchSemanticsNodes().isNotEmpty()
+                )
+                .use { it.readBytes() }
+            try {
+                app.waitUntil(10_000) {
+                    runCatching {
+                            app.onAllNodesWithTag("workspace_photo")
+                                .fetchSemanticsNodes()
+                                .isNotEmpty()
+                        }
+                        .getOrDefault(false)
+                }
+            } catch (failure: Throwable) {
+                automation.takeScreenshot()?.let { bitmap ->
+                    File(app.activity.getExternalFilesDir(null), "photo-picker-debug.png")
+                        .outputStream()
+                        .use {
+                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                }
+                throw failure
             }
             app.onNodeWithTag("workspace_icon_save").performScrollTo().performClick()
             app.waitUntil(5_000) {
