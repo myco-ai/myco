@@ -674,7 +674,12 @@ export interface AgentStatus { agent: Agent; state: State; queued: number; in_pr
    *  it waits again); absent before it waited since the hub started, and on
    *  hubs before v0.24.4. inbox_wait_at: since when open, or when closed. */
   inbox_wait?: "open" | "closed";
-  inbox_wait_at?: string }
+  inbox_wait_at?: string;
+  /** a session of it waits on a question to you in the session itself
+   *  (Claude Code's AskUserQuestion, or ExitPlanMode: a plan to approve),
+   *  as its hook said, since session_asking_at; hubs from v0.25.15 */
+  session_asking?: string;
+  session_asking_at?: string }
 export interface Overview {
   generated_at: string; viewer: { kind: "agent" | "admin"; name?: string }; online_window_seconds: number;
   totals: { agents: number; working: number; pending: number; idle: number; offline: number };

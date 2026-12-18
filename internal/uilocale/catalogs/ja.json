@@ -4377,5 +4377,13 @@
   "Its session left inbox wait and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else.": "このセッションは inbox wait を離れ、その後このタスクに進捗はありません。故障ではありません。セッションであなたの返事を待っているか、別の作業をしているかもしれません。",
   "look in its session": "セッションを見てください",
   "Look in the session": "セッションを見る",
-  "Open its session": "セッションを開く"
+  "Open its session": "セッションを開く",
+  "answer in its session": "セッションで回答",
+  "Answer in the session": "セッションで回答",
+  "It stopped in its session {0} to ask you; until you answer there, it does not get myco messages.": "{0}、セッションで止まってあなたに質問しています。そこで回答するまで myco のメッセージは届きません。",
+  "It stopped in its session to ask you; until you answer there, it does not get myco messages.": "セッションで止まってあなたに質問しています。そこで回答するまで myco のメッセージは届きません。",
+  "Waiting for you to approve its plan in its session": "セッションでプランの承認を待っています",
+  "Waiting for you to approve its plan in its session: ": "セッションでプランの承認を待っています：",
+  "Waiting for your answer in its session": "セッションであなたの回答を待っています",
+  "Waiting for your answer in its session: ": "セッションであなたの回答を待っています："
 }

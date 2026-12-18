@@ -23,6 +23,15 @@ type Presence struct {
 	listeners map[domain.AgentName]*listener
 	runner    map[domain.AgentName]time.Time // last runner pull
 	inUse     map[domain.AgentName]time.Time // last "session in use" release
+	asking    map[domain.AgentName]sessionAsking
+}
+
+// sessionAsking is a session blocked on a question to its person in the
+// session itself (Claude Code's AskUserQuestion or ExitPlanMode), as its
+// hook reported.
+type sessionAsking struct {
+	tool  string
+	since time.Time
 }
 
 type listener struct {
@@ -35,7 +44,8 @@ type listener struct {
 // after its last `inbox wait` returned.
 func NewPresence(clock Clock, grace time.Duration) *Presence {
 	return &Presence{clock: clock, grace: grace, busy: 5 * time.Minute,
-		listeners: map[domain.AgentName]*listener{}, runner: map[domain.AgentName]time.Time{}, inUse: map[domain.AgentName]time.Time{}}
+		listeners: map[domain.AgentName]*listener{}, runner: map[domain.AgentName]time.Time{}, inUse: map[domain.AgentName]time.Time{},
+		asking: map[domain.AgentName]sessionAsking{}}
 }
 
 // Listen marks agent as live until the returned func is called.
@@ -49,6 +59,8 @@ func (p *Presence) Listen(agent domain.AgentName) (done func()) {
 	if l.active == 0 {
 		l.since = p.clock.Now()
 	}
+	// A session waiting on its inbox is not stuck on a question in it.
+	delete(p.asking, agent)
 	l.active++
 	l.last = p.clock.Now()
 	p.mu.Unlock()
@@ -92,6 +104,38 @@ func (p *Presence) Wait(agent domain.AgentName) (open bool, at time.Time, known 
 		return true, l.since, true
 	}
 	return false, l.last, true
+}
+
+// SetAsking records that a session of agent waits on a question to its
+// person in the session (tool names it: AskUserQuestion, ExitPlanMode),
+// or, with tool "", that it no longer does. The time of the first report
+// is kept while the same question stays open.
+func (p *Presence) SetAsking(agent domain.AgentName, tool string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if tool == "" {
+		delete(p.asking, agent)
+		return
+	}
+	if cur, ok := p.asking[agent]; ok && cur.tool == tool {
+		return
+	}
+	p.asking[agent] = sessionAsking{tool: tool, since: p.clock.Now()}
+}
+
+// Asking reports the question a session of agent waits on in the session,
+// and since when; ok is false when there is none.
+func (p *Presence) Asking(agent domain.AgentName) (tool string, since time.Time, ok bool) {
+	if p == nil {
+		return "", time.Time{}, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	a, ok := p.asking[agent]
+	return a.tool, a.since, ok
 }
 
 // RunnerPulled records a pull by agent's runner.

@@ -4377,5 +4377,13 @@
   "Its session left inbox wait and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else.": "Su sesión salió de inbox wait y esta tarea no ha avanzado desde entonces. No es un fallo: puede que te esté esperando en esa sesión o que esté haciendo otra cosa.",
   "look in its session": "mira en su sesión",
   "Look in the session": "Ver la sesión",
-  "Open its session": "Abrir su sesión"
+  "Open its session": "Abrir su sesión",
+  "answer in its session": "responder en su sesión",
+  "Answer in the session": "Responder en la sesión",
+  "It stopped in its session {0} to ask you; until you answer there, it does not get myco messages.": "Se detuvo en su sesión {0} para preguntarte; hasta que respondas allí, no recibe mensajes de myco.",
+  "It stopped in its session to ask you; until you answer there, it does not get myco messages.": "Se detuvo en su sesión para preguntarte; hasta que respondas allí, no recibe mensajes de myco.",
+  "Waiting for you to approve its plan in its session": "Esperando que apruebes su plan en su sesión",
+  "Waiting for you to approve its plan in its session: ": "Esperando que apruebes su plan en su sesión: ",
+  "Waiting for your answer in its session": "Esperando tu respuesta en su sesión",
+  "Waiting for your answer in its session: ": "Esperando tu respuesta en su sesión: "
 }

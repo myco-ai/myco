@@ -1451,6 +1451,13 @@ func (c *Client) SetRunSettings(ctx context.Context, name string, rs api.RunSett
 	return &out, c.do(ctx, http.MethodPut, path, nil, rs, &out)
 }
 
+// SetSessionAsking tells the hub this agent's session waits on a question
+// to its person in the session (tool: AskUserQuestion, ExitPlanMode), or,
+// with tool "", no longer does. Hubs before v0.25.15 answer 404.
+func (c *Client) SetSessionAsking(ctx context.Context, tool string) error {
+	return c.do(ctx, http.MethodPut, "/v1/me/session-asking", nil, api.SessionAskingRequest{Tool: tool}, nil)
+}
+
 // Workspaces lists the other workspaces this hub serves (its server's
 // owner only; the client's URL must be the hub itself, not a workspace).
 func (c *Client) Workspaces(ctx context.Context) ([]api.Workspace, error) {

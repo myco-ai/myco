@@ -695,6 +695,16 @@ Safe to re-run: the same session gets the same agent back.`,
 					}
 				}
 			}
+			// The hub learns when the session stops on a question to its
+			// person (AskUserQuestion, a plan to approve), so the App says
+			// to answer in the session.
+			if b.Harness == "claude" || b.Harness == "claude-cloud" {
+				if hr, err := askingHooksApply(config.Dir(e.defaultPath), e.in.Getenv, false, false, false); err != nil {
+					out["asking_hook_error"] = err.Error()
+				} else if hr.Changed {
+					out["asking_hook"] = map[string]any{"path": hr.Path}
+				}
+			}
 			if len(elsewhere) > 0 {
 				out["also_in"], out["session"] = identitiesOf(elsewhere), sessionMode
 			}

@@ -19,7 +19,6 @@ import (
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/client"
 	"github.com/myco-ai/myco/internal/config"
-	"github.com/myco-ai/myco/internal/runcontext"
 )
 
 // Claude Code runs a statusLine command after most turns and gives it JSON on
@@ -506,19 +505,7 @@ func isOurStatusLine(cmd string) bool {
 
 // statusLineCommandLine is the command to put in settings: this binary, by
 // its own path, so it works without the CLI's directory in PATH.
-func statusLineCommandLine() string {
-	exe, err := runcontext.Executable(os.Getenv)
-	if err != nil || exe == "" {
-		exe = "myco"
-	}
-	if runtime.GOOS == "windows" {
-		return `"` + strings.ReplaceAll(exe, `"`, `\"`) + `" agent runtime statusline`
-	}
-	if strings.ContainsAny(exe, " \t'\"$`\\!&|;<>()*?[]{}~#") {
-		return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' agent runtime statusline"
-	}
-	return exe + " agent runtime statusline"
-}
+func statusLineCommandLine() string { return mycoCommandLine("agent runtime statusline") }
 
 func statusLineSetting(command string) json.RawMessage {
 	b, _ := json.Marshal(struct {

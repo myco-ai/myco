@@ -8289,6 +8289,29 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    // Its hook said the session stopped on a question to you there: the
+    // line says so for sure (no waiting for a quiet while) and how to answer.
+    await step("单聊 · 会话里等你回答", async () => {
+      const away = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/away`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+      await away({ asking: "AskUserQuestion" });
+      try {
+        await go(page, "官网改版", narrow);
+        if (narrow) await clickVisible(page, page.locator('.sp-strip-face[title="Release (Claude 云端)"]'));
+        else await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
+        const note = page.locator(".conv-detail [data-testid=task-away]");
+        await note.waitFor({ timeout: 10_000 });
+        const text = compactText(await note.innerText());
+        if (!text.includes("在会话里等你回答") || !text.includes("去会话回答") || text.includes("可能") || text.includes("卡住")) throw new Error(`会话的 hook 说了在等回答，应说「在会话里等你回答：去会话回答」，实际「${text}」`);
+        if (await note.locator(".dot.pending").count()) throw new Error("在会话里等回答不是故障：用中性的点");
+        if (!(await note.getByRole("button", { name: "去会话回答" }).count())) throw new Error("claude.ai 云端会话应附上去会话回答的按钮");
+        await note.scrollIntoViewIfNeeded();
+        await settle(page, 300);
+        await shot(page, size, scheme, "conversation-asking-in-session");
+      } finally {
+        await away({ close: true });
+      }
+    });
+
     // An older task can be the stuck one after a newer task was stopped:
     // the newest message being closed must not hide it, and its own row has
     // the stop and resend. It also has no active_at, so updated_at decides.

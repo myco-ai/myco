@@ -1,0 +1,343 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	. "github.com/myco-ai/myco/internal/cli/cmdkit"
+	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/runcontext"
+)
+
+// askingTools are Claude Code's tools that stop a session until its person
+// answers in the session itself.
+var askingTools = []string{"AskUserQuestion", "ExitPlanMode"}
+
+// askingHookEvents are the hook events myco installs, and the matcher of
+// each ("" for none).
+var askingHookEvents = []struct{ event, matcher string }{
+	{"PreToolUse", "AskUserQuestion|ExitPlanMode"},
+	{"PostToolUse", "AskUserQuestion|ExitPlanMode"},
+	{"UserPromptSubmit", ""},
+	{"Stop", ""},
+}
+
+const askingHookArgs = "agent runtime asking-hook"
+
+func askingHookCommand() *Command {
+	return &Command{
+		Name:     "asking-hook",
+		Summary:  "Claude Code hook: tell the hub when this session waits on a question to you in the session",
+		Mutating: true,
+		Long: `When a Claude Code session asks its person something in the session itself (AskUserQuestion, or
+a plan to approve with ExitPlanMode), it stops until they answer there; myco messages cannot reach
+it meanwhile. With this hook the hub knows, and the App says "waiting for your answer in the session"
+with a link to it, instead of guessing that the session may be away.
+
+Claude Code runs it with the hook's JSON on stdin (PreToolUse and PostToolUse for those two tools,
+UserPromptSubmit and Stop to clear it). It reports for the agents this session joined as, and only
+them; it prints nothing, gives up after a few seconds and always succeeds, so it never holds up the
+session (myco missing, offline or an older hub: nothing happens).
+
+myco join sets it up in ~/.claude/settings.json for Claude Code sessions, next to the hooks already
+there. --install sets it up; --uninstall removes it (and myco join will not add it again until
+--install); --dry-run shows what would change.`,
+		Examples: []string{
+			"myco agent runtime asking-hook --install",
+			"myco agent runtime asking-hook --uninstall --dry-run",
+		},
+		Flags: []Flag{
+			{Name: "install", Kind: Bool, Help: "Set the hooks up in ~/.claude/settings.json"},
+			{Name: "uninstall", Kind: Bool, Help: "Remove myco's hooks from ~/.claude/settings.json"},
+		},
+		Run: handler(func(e *env) error {
+			install, uninstall := e.in.Bool("install"), e.in.Bool("uninstall")
+			if !install && !uninstall {
+				e.askingHook()
+				return nil
+			}
+			if install && uninstall {
+				return errorf("invalid_argument", ExitUsage, "pass one of --install or --uninstall", "--install and --uninstall are mutually exclusive")
+			}
+			dir := config.Dir(e.defaultPath)
+			res, err := askingHooksApply(dir, e.in.Getenv, uninstall, true, e.in.Bool("dry-run"))
+			if err != nil {
+				return err
+			}
+			if e.in.Bool("dry-run") {
+				return e.dryRun(map[string]any{"action": map[bool]string{false: "asking_hook_install", true: "asking_hook_uninstall"}[uninstall],
+					"path": res.Path, "command": res.Command, "changed": res.Changed})
+			}
+			return e.p.Print(map[string]any{"path": res.Path, "command": res.Command, "changed": res.Changed}, func(w io.Writer) {
+				switch {
+				case !res.Changed:
+					fmt.Fprintf(w, "the hooks in %s are already as asked\n", res.Path)
+				case uninstall:
+					fmt.Fprintf(w, "removed myco's asking hooks from %s (myco join will not add them again)\n", res.Path)
+				default:
+					fmt.Fprintf(w, "asking hooks set in %s: %s\n", res.Path, res.Command)
+				}
+			})
+		}),
+	}
+}
+
+// askingHookPayload is the part of Claude Code's hook JSON the hook reads.
+type askingHookPayload struct {
+	Event     string `json:"hook_event_name"`
+	Tool      string `json:"tool_name"`
+	SessionID string `json:"session_id"`
+}
+
+// askingHookAction is what an event means: set the question's tool, clear
+// it, or nothing (ok false).
+func askingHookAction(p askingHookPayload) (tool string, ok bool) {
+	switch p.Event {
+	case "PreToolUse":
+		if slices.Contains(askingTools, p.Tool) {
+			return p.Tool, true
+		}
+	case "PostToolUse":
+		if slices.Contains(askingTools, p.Tool) {
+			return "", true
+		}
+	case "UserPromptSubmit", "Stop":
+		return "", true
+	}
+	return "", false
+}
+
+// askingHook runs as Claude Code's hook. It never fails and prints
+// nothing: a hook's output and exit status are Claude Code's to act on.
+func (e *env) askingHook() {
+	b, _ := io.ReadAll(io.LimitReader(e.in.Stdin, 1<<20))
+	var p askingHookPayload
+	if json.Unmarshal(b, &p) != nil {
+		return
+	}
+	tool, ok := askingHookAction(p)
+	if !ok {
+		return
+	}
+	// This session's own identities only: never a profile that merely
+	// happens to be alone on this computer.
+	session := detectBinding(e.in.Getenv).SessionID
+	if session == "" {
+		session = strings.TrimSpace(p.SessionID)
+	}
+	if session == "" {
+		return
+	}
+	marker := askingMarkerPath(config.Dir(e.defaultPath), session)
+	if tool == "" {
+		// Most turns end with nothing to clear: no network then.
+		if _, err := os.Stat(marker); err != nil {
+			return
+		}
+	}
+	live := e.sessionHookProfiles(session)
+	if len(live) == 0 {
+		os.Remove(marker)
+		return
+	}
+	ctx, cancel := context.WithTimeout(e.in.Ctx, 4*time.Second)
+	defer cancel()
+	sent := false
+	for _, pr := range live {
+		c, err := client.New(pr.Config.Hub, pr.Config.Token)
+		if err != nil {
+			continue
+		}
+		if c.SetSessionAsking(ctx, tool) == nil {
+			sent = true
+		}
+	}
+	if tool != "" && sent {
+		if os.MkdirAll(filepath.Dir(marker), 0o700) == nil {
+			_ = os.WriteFile(marker, []byte(tool+"\n"), 0o600)
+		}
+	} else if tool == "" {
+		// Cleared, or the hub is out of reach or too old: either way the
+		// next turn need not try again (the hub also clears it when the
+		// session waits on its inbox).
+		os.Remove(marker)
+	}
+}
+
+var askingMarkerUnsafe = regexp.MustCompile(`[^A-Za-z0-9_.-]`)
+
+// askingMarkerPath is the file that says this session's question was
+// reported, so ending a turn costs nothing when there was none.
+func askingMarkerPath(dir, session string) string {
+	return filepath.Join(dir, "state", "asking", askingMarkerUnsafe.ReplaceAllString(session, "_"))
+}
+
+// askingHookOffPath records that the person removed the hooks: myco join
+// then leaves them out.
+func askingHookOffPath(dir string) string { return filepath.Join(dir, "state", "asking-hook-off") }
+
+// mycoCommandLine is this binary, by its own path, with args, quoted for
+// the shell Claude Code runs hooks and status lines in.
+func mycoCommandLine(args string) string {
+	exe, err := runcontext.Executable(os.Getenv)
+	if err != nil || exe == "" {
+		exe = "myco"
+	}
+	if runtime.GOOS == "windows" {
+		return `"` + strings.ReplaceAll(exe, `"`, `\"`) + `" ` + args
+	}
+	if strings.ContainsAny(exe, " \t'\"$`\\!&|;<>()*?[]{}~#") {
+		return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' " + args
+	}
+	return exe + " " + args
+}
+
+// askingHookCommandLine never fails the hook, even with myco gone.
+func askingHookCommandLine() string {
+	cmd := mycoCommandLine(askingHookArgs)
+	if runtime.GOOS != "windows" {
+		cmd += " 2>/dev/null || true"
+	}
+	return cmd
+}
+
+func isAskingHook(cmd string) bool { return strings.Contains(cmd, askingHookArgs) }
+
+type askingHooksResult struct {
+	Path, Command string
+	Changed       bool
+}
+
+// askingHooksApply puts myco's asking hooks in Claude Code's settings (or
+// takes them out), keeping every other hook and setting as it was.
+// explicit: the person asked (--install clears an earlier --uninstall);
+// otherwise (myco join) nothing is added after an --uninstall.
+func askingHooksApply(dir string, getenv func(string) string, uninstall, explicit, dry bool) (askingHooksResult, error) {
+	path := statusLineSettingsPath(getenv)
+	res := askingHooksResult{Path: path, Command: askingHookCommandLine()}
+	off := askingHookOffPath(dir)
+	if !uninstall && !explicit {
+		if _, err := os.Stat(off); err == nil {
+			return res, nil
+		}
+	}
+	doc, err := readClaudeSettings(path)
+	if err != nil {
+		return res, err
+	}
+	hooks := map[string][]map[string]any{}
+	if raw, ok := doc["hooks"]; ok && len(bytes.TrimSpace(raw)) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &hooks); err != nil {
+			return res, errorf("invalid_config", ExitUsage, "fix the hooks in "+path, "cannot read the hooks in %s: %v", path, err)
+		}
+	}
+	before, _ := json.Marshal(hooks)
+	// Take ours out wherever they are (an older myco's path, a changed
+	// matcher), then put them back as they should be.
+	for event, groups := range hooks {
+		var keep []map[string]any
+		for _, g := range groups {
+			list, _ := g["hooks"].([]any)
+			var rest []any
+			for _, h := range list {
+				if m, ok := h.(map[string]any); ok {
+					if c, _ := m["command"].(string); isAskingHook(c) {
+						continue
+					}
+				}
+				rest = append(rest, h)
+			}
+			if len(rest) == 0 && len(list) > 0 {
+				continue
+			}
+			if len(rest) != len(list) {
+				g["hooks"] = rest
+			}
+			keep = append(keep, g)
+		}
+		if len(keep) == 0 {
+			delete(hooks, event)
+		} else {
+			hooks[event] = keep
+		}
+	}
+	if !uninstall {
+		for _, ev := range askingHookEvents {
+			g := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": res.Command, "timeout": 10}}}
+			if ev.matcher != "" {
+				g["matcher"] = ev.matcher
+			}
+			hooks[ev.event] = append(hooks[ev.event], g)
+		}
+	}
+	after, _ := json.Marshal(hooks)
+	res.Changed = !bytes.Equal(before, after)
+	if dry {
+		return res, nil
+	}
+	if res.Changed {
+		if len(hooks) == 0 {
+			delete(doc, "hooks")
+		} else {
+			doc["hooks"] = after
+		}
+		if err := writeClaudeSettings(path, doc); err != nil {
+			return res, err
+		}
+	}
+	if uninstall {
+		if err := os.MkdirAll(filepath.Dir(off), 0o700); err != nil {
+			return res, err
+		}
+		return res, os.WriteFile(off, []byte("removed with myco agent runtime asking-hook --uninstall\n"), 0o600)
+	}
+	if explicit {
+		os.Remove(off)
+	}
+	return res, nil
+}
+
+// ensureAskingHooks puts the asking hooks back for a Claude Code session
+// that joined: a cloud container built afresh has lost ~/.claude, and
+// inbox wait is what such a session runs next. Quiet; nothing after
+// --uninstall.
+func (e *env) ensureAskingHooks() {
+	b := detectBinding(e.in.Getenv)
+	if (b.Harness != "claude" && b.Harness != "claude-cloud") || len(e.sessionHookProfiles(b.SessionID)) == 0 {
+		return
+	}
+	_, _ = askingHooksApply(config.Dir(e.defaultPath), e.in.Getenv, false, false, false)
+}
+
+// sessionHookProfiles are the live identities of session: those saved for
+// it, and the profile this command was pointed at (MYCO_CONFIG, as in a
+// runner's turn) when it is that session's.
+func (e *env) sessionHookProfiles(session string) []config.Profile {
+	if session == "" {
+		return nil
+	}
+	var out []config.Profile
+	ok := func(c *config.Config) bool {
+		return c != nil && c.SessionID == session && c.Token != "" && c.Replaced == "" && c.Hub != ""
+	}
+	for _, pr := range config.SessionProfiles(config.ProfilesDir(e.defaultPath), session) {
+		if ok(pr.Config) {
+			out = append(out, pr)
+		}
+	}
+	if e.cfgPath != "" && ok(e.cfg) && !slices.ContainsFunc(out, func(p config.Profile) bool { return p.Path == e.cfgPath }) {
+		out = append(out, config.Profile{Path: e.cfgPath, Config: e.cfg})
+	}
+	return out
+}

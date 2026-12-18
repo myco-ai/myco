@@ -2278,6 +2278,8 @@ function agentStatus(a) {
     session_in_use: a.session_in_use || undefined,
     inbox_wait: a.inbox_wait || undefined,
     inbox_wait_at: a.inbox_wait_at || undefined,
+    session_asking: a.session_asking || undefined,
+    session_asking_at: a.session_asking_at || undefined,
     current: atWork.length || delivered.length ? [...atWork.filter((m) => !dismissed.has(m.id)), ...delivered, ...stale] : [],
   };
 }
@@ -3002,7 +3004,8 @@ const server = http.createServer(async (req, res) => {
 
   // /app/mock/away — a claude.ai cloud session that took a task, said how
   // it was going 25 minutes ago, and left its inbox 20 minutes ago: it may be
-  // waiting for you in that session, or busy elsewhere (not stuck). close:
+  // waiting for you in that session, or busy elsewhere (not stuck). With
+  // {asking}, its hook said it waits on a question there. close:
   // the task done, the session back to how it was.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "away" && parts.length === 3) {
     if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
@@ -3013,7 +3016,7 @@ const server = http.createServer(async (req, res) => {
     const a = hub.agents.find((x) => x.name === agent);
     if (b?.close) {
       for (const m of hub.threads[t] || []) if (m.type === "task") Object.assign(m, { status: "done", updated_at: iso(0) });
-      if (a) { delete a.inbox_wait; delete a.inbox_wait_at; delete a.binding.session_id; }
+      if (a) { delete a.inbox_wait; delete a.inbox_wait_at; delete a.binding.session_id; delete a.session_asking; delete a.session_asking_at; }
       return send(res, 200, {});
     }
     const task = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
@@ -3023,6 +3026,13 @@ const server = http.createServer(async (req, res) => {
       body: "前半部分理好了，后半部分有两处要跟你确认。", created_at: iso(25 * 60), updated_at: iso(25 * 60) });
     hub.threads[t] = [task, said];
     if (a) { Object.assign(a, { inbox_wait: "closed", inbox_wait_at: iso(20 * 60) }); a.binding.session_id = "session_01MockReleaseNotes"; }
+    // asking: its hook said it stopped on that question in the session
+    // (AskUserQuestion or ExitPlanMode) two minutes ago: said for sure,
+    // without waiting for the quiet time a guess needs.
+    if (a && b?.asking) {
+      Object.assign(a, { session_asking: String(b.asking), session_asking_at: iso(2 * 60), inbox_wait_at: iso(3 * 60) });
+      task.active_at = iso(3 * 60);
+    }
     return send(res, 200, { task: task.id });
   }
 
