@@ -4434,5 +4434,7 @@
   "Waiting for a connection…": "Esperando la conexión…",
   "Manage public access": "Gestionar acceso público",
   "Retry connection": "Reintentar conexión",
-  "Connectivity is unconfirmed. Retry the connection.": "No se ha confirmado la conexión. Intenta conectarte de nuevo."
+  "Connectivity is unconfirmed. Retry the connection.": "No se ha confirmado la conexión. Intenta conectarte de nuevo.",
+  "Public access is closed. The local workspace remains available.": "El acceso público está cerrado. El espacio de trabajo local sigue disponible.",
+  "Retry closing": "Reintentar cierre"
 }

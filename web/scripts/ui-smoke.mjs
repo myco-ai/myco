@@ -13323,9 +13323,12 @@ async function runMatrix(browser, size, scheme) {
         let releaseClose, enteredClose;
         const closingGate = new Promise(resolve => {releaseClose=resolve;});
         const closingReady = new Promise(resolve => {enteredClose=resolve;});
+        let closeFailure = true;
         const closing = async route => {
           if (route.request().method() !== "DELETE") {await route.continue();return;}
-          enteredClose();await closingGate;await route.continue();
+          enteredClose();await closingGate;
+          if (closeFailure) {closeFailure=false;await route.fulfill({status:503,json:{error:"unavailable",message:"Temporary cleanup failure"}});return;}
+          await route.continue();
         };
         await page.route(pattern,closing);
         try {
@@ -13335,7 +13338,11 @@ async function runMatrix(browser, size, scheme) {
           await panel.getByText("正在关闭公网访问…",{exact:true}).first().waitFor();
           await shot(page,size,scheme,"connect-closing");
           releaseClose();
+          await panel.getByRole("alert").filter({hasText:"Temporary cleanup failure"}).waitFor();
+          if (await panel.getByRole("button",{name:"重试连接",exact:true}).count()) throw new Error("Failed close incorrectly offers reconnect");
+          await press(panel.getByRole("button",{name:"重试关闭",exact:true}));
           await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
+          await panel.getByText("公网访问已关闭，本机工作区仍可用。",{exact:true}).waitFor();
         } finally {releaseClose();await page.unroute(pattern,closing);}
         const delivered = page.waitForResponse((response) => qrPattern.test(response.url()));
         releaseQR();

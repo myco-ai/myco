@@ -41,8 +41,8 @@ function ConnectionDetails({ name = "" }: { name?: string }) {
 }
 /** Settings keeps the same workspace-owned status even after the dialog closes. */
 export function ConnectSummary({ name = "", installed }: { name?: string; installed: boolean }) {
-  const { status, busy, phase, error } = useConnectAccess(name);
-  if (!status.enabled && !busy && !status.cleanup_pending) return null;
+  const { status, busy, phase, error, intent } = useConnectAccess(name);
+  if (!status.enabled && !busy && !status.cleanup_pending) return phase === "done" && intent === "disable" ? <p className="app-small-note" role="status">{L("公网访问已关闭，本机工作区仍可用。", "Public access is closed. The local workspace remains available.")}</p> : null;
   return <div className="connect-summary" data-testid="connect-summary">
     <div className="connect-summary-head"><span>{status.readiness?.state === "connected" ? L("已开放", "Open to the internet") : "myco Connect"}</span>
       <button className="app-btn app-btn-small" disabled={busy} onClick={() => void changeConnect(name, false, "", installed)}>{busy && phase === "closing" ? <><span className="app-spinner" />{L("正在关闭…", "Closing…")}</> : L("关闭公网访问", "Close public access")}</button>
@@ -61,7 +61,7 @@ export function ConnectEntry({ name = "", publicURL, disabled, onClick }: { name
 }
 
 export function ConnectAccess({ name = "", installed = false, onChanged, onBusyChange, onStateChange, externalBusy = false }: { name?: string; installed?: boolean; onChanged: () => void; onBusyChange?: (busy: boolean) => void; onStateChange?: (enabled: boolean) => void; externalBusy?: boolean }) {
-  const { status, loading, busy, phase, error } = useConnectAccess(name);
+  const { status, loading, busy, phase, error, intent } = useConnectAccess(name);
   const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([]), [account, setAccount] = useState(""), [accountError, setAccountError] = useState("");
   useEffect(() => { let live = true; appApi.connectAccounts().then(a => { if (live) { setAccounts(a.accounts); setAccount(a.accounts[0]?.id || ""); } }).catch(e => { if (live) setAccountError(errorMessage(e)); }); return () => { live = false; }; }, [name]);
   useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
@@ -76,8 +76,10 @@ export function ConnectAccess({ name = "", installed = false, onChanged, onBusyC
     {!status.enabled && accounts.length > 1 && <label className="app-field"><span className="app-field-label">{L("账号工作区", "Account workspace")}</span><select className="app-input" aria-label={L("账号工作区", "Account workspace")} value={account} disabled={busy || externalBusy} onChange={e => setAccount(e.target.value)}>{accounts.map(a => <option key={a.id} value={a.id}>{a.name || a.id}</option>)}</select></label>}
     {status.cleanup_pending && <p className="app-small-note">{L("云端清理尚未完成，请重试关闭。", "Cloud cleanup is pending. Retry turning Connect off.")}</p>}
     {(error || accountError) && <p className="app-error-text" role="alert">{error === "connect_not_ready" ? connectWarning() : error || accountError}</p>}
+    {phase === "done" && intent === "disable" && !status.enabled && <p className="app-small-note" role="status">{L("公网访问已关闭，本机工作区仍可用。", "Public access is closed. The local workspace remains available.")}</p>}
     <div className="connect-actions">
-      {status.enabled && (error || !status.readiness || ["disconnected", "unknown"].includes(status.readiness.state)) && <button className="app-btn" disabled={busy || externalBusy} onClick={() => void changeConnect(name, true, account, installed)}><RotateCcw />{L("重试连接", "Retry connection")}</button>}
+      {error && intent === "disable" && <button className="app-btn" disabled={busy || externalBusy} onClick={() => void changeConnect(name, false, account, installed)}><RotateCcw />{L("重试关闭", "Retry closing")}</button>}
+      {!(error && intent === "disable") && status.enabled && (error || !status.readiness || ["disconnected", "unknown"].includes(status.readiness.state)) && <button className="app-btn" disabled={busy || externalBusy} onClick={() => void changeConnect(name, true, account, installed)}><RotateCcw />{L("重试连接", "Retry connection")}</button>}
       <button type="button" role="switch" aria-checked={status.enabled} aria-label="myco Connect" className={cn("app-btn", !status.enabled && "app-btn-primary")} disabled={off} onClick={() => void changeConnect(name, !(status.enabled || status.cleanup_pending), account, installed)}>
         {busy && <span className="app-spinner" />}{busy ? connectPhaseLabel(phase) : status.enabled || status.cleanup_pending ? L("关闭公网访问", "Close public access") : error ? L("重试开启", "Try again") : L("开启 Connect", "Enable Connect")}
       </button>

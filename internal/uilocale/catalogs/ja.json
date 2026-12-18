@@ -4434,5 +4434,7 @@
   "Waiting for a connection…": "接続を待機中…",
   "Manage public access": "公開アクセスを管理",
   "Retry connection": "接続を再試行",
-  "Connectivity is unconfirmed. Retry the connection.": "接続状態を確認できません。接続を再試行してください。"
+  "Connectivity is unconfirmed. Retry the connection.": "接続状態を確認できません。接続を再試行してください。",
+  "Public access is closed. The local workspace remains available.": "公開アクセスを閉じました。ローカルワークスペースは引き続き利用できます。",
+  "Retry closing": "終了を再試行"
 }

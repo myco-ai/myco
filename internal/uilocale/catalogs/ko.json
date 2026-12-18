@@ -4434,5 +4434,7 @@
   "Waiting for a connection…": "연결 대기 중…",
   "Manage public access": "공개 액세스 관리",
   "Retry connection": "연결 재시도",
-  "Connectivity is unconfirmed. Retry the connection.": "연결 상태를 확인할 수 없습니다. 연결을 다시 시도하세요."
+  "Connectivity is unconfirmed. Retry the connection.": "연결 상태를 확인할 수 없습니다. 연결을 다시 시도하세요.",
+  "Public access is closed. The local workspace remains available.": "공개 액세스가 닫혔습니다. 로컬 워크스페이스는 계속 사용할 수 있습니다.",
+  "Retry closing": "닫기 재시도"
 }
