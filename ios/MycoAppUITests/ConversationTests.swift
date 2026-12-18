@@ -1085,6 +1085,7 @@ final class ConversationTests: XCTestCase {
         let wake = app.descendants(matching: .any)["wake.task"]
         for _ in 0..<8 where !wake.isHittable { app.swipeDown() }
         XCTAssertTrue(wake.exists, "the wakeup is a card")
+        lower(app)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "白天巡检磁盘")).firstMatch.exists, "named")
         XCTAssertTrue(app.staticTexts["wake.task.unchanged"].exists, "the stub reads as the same as last time")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "第 12 次触发")).firstMatch.exists)
@@ -1099,10 +1100,20 @@ final class ConversationTests: XCTestCase {
         let auto = app.descendants(matching: .any)["automation.task"]
         for _ in 0..<6 where !auto.isHittable { app.swipeDown() }
         XCTAssertTrue(auto.exists, "the automation's task is a card")
+        lower(app)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "每天早上汇总")).firstMatch.waitForExistence(timeout: 10))
         snap("cards-automation")
         app.buttons["automation.task.open"].tap()
         XCTAssertTrue(app.navigationBars["自动化"].waitForExistence(timeout: 5), "it opens the automations")
+    }
+
+    /// Drags the page down a third of the screen: what just came in at the
+    /// top is clear of the bars pinned there.
+    @MainActor
+    private func lower(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)))
+        sleep(1)
     }
 
     @MainActor
