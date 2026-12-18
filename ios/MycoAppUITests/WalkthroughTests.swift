@@ -506,7 +506,7 @@ final class WalkthroughTests: XCTestCase {
         switcher.tap()
         let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "个人项目")).firstMatch
         XCTAssertTrue(other.waitForExistence(timeout: 5), "the menu lists the other workspace")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", " new")).firstMatch.exists, "with what is new there")
+        XCTAssertTrue(other.label.contains("1 new"), "with what is new there: \(other.label)")
         XCTAssertTrue(app.buttons["Manage workspaces"].exists, "and ends with the panel")
         XCTAssertFalse(app.buttons.matching(identifier: "workspace.row").firstMatch.exists, "a tap opens no panel")
         shot("workspace-switcher")
@@ -529,6 +529,8 @@ final class WalkthroughTests: XCTestCase {
         shot("workspace-icon-default")
         app.buttons["workspace.button"].tap()
         let change = app.buttons["workspace.icon"]
+        XCTAssertTrue(app.buttons.matching(identifier: "workspace.row").firstMatch.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !change.isHittable { app.swipeUp() }
         XCTAssertTrue(change.waitForExistence(timeout: 5), "the panel offers to change the icon")
         change.tap()
         let done = app.buttons["icon.done"]
@@ -547,6 +549,7 @@ final class WalkthroughTests: XCTestCase {
         shot("workspace-icon-panel")
 
         // And back to its own, for the runs after this one.
+        for _ in 0..<3 where !change.isHittable { app.swipeUp() }
         change.tap()
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons.matching(identifier: "icon.mark").element(boundBy: 0).isSelected, "the choice was kept")
