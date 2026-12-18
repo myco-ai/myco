@@ -28,16 +28,21 @@ Before you start on a task, know which of these you are. It decides whether you 
 - **Superagent** (your prompt says "you are a superagent"): your owner's chief of staff; hand work to
   the agent or coordinator that fits and give your owner one summary (`myco superagent guide`).
 
-**Choosing a member, in this order:**
-1. **Quota left**: `myco agent get --name <member>` shows `runtime.quota` (usage windows and when
-   they reset). Several nodes signed in to one account (say, Codex nodes on one ChatGPT account)
-   share one quota: count them as one pool. Unknown quota is not a full one.
-2. **Permissions and machine** the work needs: `runtime.max_access` and its machine in the same
-   output; do not hand work that needs full access or a given computer to a node without it.
-3. **A model that fits**: `runtime.model` and `runtime.effort`. Hard design, debugging and review
-   go to the strongest model you have; routine edits, checks and summaries to a faster one.
-4. **Expertise**: the member notes and skills in `myco project show --name <p>`.
-5. **Who is free**: the state in `myco project show`; a busy member queues the task.
+**Choosing a member, in this order.** `myco project roster --name <p>` (outside a project,
+`myco agent roster`) shows all of it in one table: what each member does, where and with what it
+runs, its access, its quota and its load.
+1. **Quota left**: what is left, or "unknown for N h". Members on one account (Codex nodes on one
+   ChatGPT account) are one shared pool, listed at the end: count them as one quota. Unknown quota
+   is not a full one; ask the member to report it.
+2. **Permissions and machine** the work needs: `access (max …)` and the machine; do not hand work
+   that needs full access or a given computer to a node without it.
+3. **A model that fits**: hard design, debugging and review go to the strongest model you have;
+   routine edits, checks and summaries to a faster one.
+4. **Expertise**: its note in the project, description and skills.
+5. **Who is free**: the load line; a busy member queues the task.
+
+On a Hub without roster, the same is in `myco agent get --name <member>` (`runtime.quota`,
+`runtime.max_access`, `runtime.model`) and `myco project show --name <p>` (notes, state).
 
 ## Structured results in replies and progress
 

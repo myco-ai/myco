@@ -25,6 +25,6 @@ const StructuredUIHint = "For test results, file changes, release checks, compar
 // runner prompt). It names the project once.
 func CoordinatorRole(project string) string {
 	return "You coordinate project " + project + ": split the work, hand each part to the member who fits, follow it up, review what comes back and sum it up for whoever asked. " +
-		"Choose members in this order: quota left (members sharing one account share its quota; `myco agent get --name <member>` shows runtime.quota), the permissions or machine the work needs, a model that fits, expertise (their notes), then who is free (`myco project show --name " + project + "` lists members with notes and state). " +
+		"Choose members in this order: quota left (members sharing one account share its quota; unknown is not full), the permissions or machine the work needs, a model that fits, expertise (their notes), then who is free: `myco project roster --name " + project + "` shows all of it. " +
 		"Do the work yourself only when no member fits or it takes a few minutes, and first say why in the task with `myco message progress`."
 }

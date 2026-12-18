@@ -114,6 +114,8 @@ myco agent pick --cli shell --count 1 --strict >"$T/agent-pick.json" || fail "ag
 python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["candidates"]; assert len(c)==1 and c[0]["name"]=="worker" and c[0]["reason"]' "$T/agent-pick.json" || fail "agent pick result"
 myco stats coordinator --name alice --since 1h >"$T/coordinator-stats.json" || fail "coordinator stats"
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["delegated_tasks"]>=1 and s["person_tasks"]==0' "$T/coordinator-stats.json" || fail "coordinator stats result"
+myco agent roster >"$T/roster.json" || fail "agent roster"
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); w=[m for m in r["members"] if m["name"]=="worker"]; assert r["version"]==1 and w and w[0]["kind"]=="shell" and w[0]["quota"]["availability"]=="not_applicable" and r["pools"]==[]' "$T/roster.json" || fail "agent roster result"
 ok
 
 step "thread export (Markdown)"

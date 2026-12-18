@@ -838,6 +838,31 @@ func (r *QuotaReader) AccountQuota(ctx context.Context, a *domain.Agent) *domain
 	return r.s.accountQuota(ctx, r, a)
 }
 
+// Pool is the opaque id of the quota pool a draws on (see
+// domain.QuotaPoolBook), or "" when it cannot be told.
+func (r *QuotaReader) Pool(ctx context.Context, a *domain.Agent) string {
+	owner := r.owner(ctx, a)
+	if owner == "" {
+		return ""
+	}
+	b, ok := r.book(ctx, owner).(domain.QuotaPoolBook)
+	if !ok {
+		return ""
+	}
+	// (the account is looked up with the plan its profile says, as
+	// accountQuota does, or the key would not be the one its quota is under)
+	if q := a.Runtime.Quota; q != nil && q.ProfileRef != "" && q.Plan == "" {
+		if profile := r.profile(ctx, owner, a.MachineID, q.Provider, q.ProfileRef); profile != nil {
+			copyAgent := *a
+			own := *q
+			own.Plan, own.SourceKind = profile.Plan, profile.SourceKind
+			copyAgent.Runtime.Quota = &own
+			a = &copyAgent
+		}
+	}
+	return b.AccountPool(a)
+}
+
 func (r *QuotaReader) owner(ctx context.Context, a *domain.Agent) string {
 	if a.MachineID == "" {
 		return a.Owner

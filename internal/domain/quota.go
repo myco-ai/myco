@@ -27,6 +27,13 @@ type QuotaBook interface {
 	AccountQuota(a *Agent) *Quota
 }
 
+// QuotaPoolBook is a QuotaBook that also names the pool (one subscription
+// account, or one machine's provider profile) an agent's quota comes from:
+// an opaque id, the same for every agent of the owner on that account.
+type QuotaPoolBook interface {
+	AccountPool(a *Agent) string
+}
+
 // QuotaBookRepository reads an owner's QuotaBook.
 type QuotaBookRepository interface {
 	QuotaBook(ctx context.Context, owner string) (QuotaBook, error)

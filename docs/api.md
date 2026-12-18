@@ -2189,6 +2189,39 @@ specified in [Coordination statistics](coordination-statistics.md). API structs
 live in `internal/api/coordination_stats.go`; web contracts in
 `web/src/lib/coordination-stats.ts`.
 
+### Roster: who to give work to
+
+`GET /v1/roster?project=<name>` (agent, member or admin credentials; from v0.25.15)
+returns `api.Roster`, one row per member of a visible project, or, without
+`project`, every agent the caller can see (machine nodes left out). It is what
+`myco project roster` and `myco agent roster` print, and the shape the App's
+member view reads:
+
+- `members[]`: `name`, `display_name`, `kind` (`agent`, `human`, `shell`,
+  `machine`), the project `role`, `note` and `group`, `description`,
+  `capabilities`, `labels`; where it runs (`machine_id`, `machine`,
+  `environment`); `cli`, `model`, `effort`, `access` and `max_access`; `state`,
+  `online`, `away`; load (`queued`, `in_progress`, `held`, `stale`,
+  `open_tasks`); and `quota`.
+- `quota`: `availability` (`available`, `blocked`, `unknown`, or `not_applicable`
+  for people, shell and machine nodes), `visible` (false for another member's
+  paid account: the numbers stay hidden, as everywhere else), `at` and
+  `age_seconds` (also when too old to count, so "unknown for 3 hours" can be
+  said; absent when it never reported), `status`, `plan`, `remaining` (the
+  share left of the tightest current window), `windows`, and `pool`.
+- `pools[]`: the quota pools of two or more members, each with `id`, `provider`,
+  `plan`, `members` and the pool's quota (its newest reading among them).
+
+A pool is one subscription account used by several agents of one owner (several
+Codex sessions on one ChatGPT account), or one provider profile on one machine.
+Runners and cloud sessions already report a SHA256 hash of the account's stable
+ID (`account_id_hash`, input only), and the Hub already shares the newest reading
+of an account among its agents. The pool `id` (`pool_` and 16 hex characters) is
+derived from that with the Hub's private key: it says nothing about the account,
+differs between Hubs, and is given only for quotas the caller may see. No email,
+account name or hash is returned. Old Hubs answer `404`; new clients report
+`unsupported` with an upgrade suggestion.
+
 ### Sent-task board and coordinator alerts
 
 `GET /v1/tasks/board?project=<name>&stale=15m&all=true` accepts agent or
