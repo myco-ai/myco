@@ -1175,7 +1175,7 @@ final class ConversationTests: XCTestCase {
         // The new one, removed.
         rows.element(boundBy: 2).swipeLeft()
         app.buttons["移除"].firstMatch.tap()
-        let confirm = app.buttons["wakes.remove.confirm"].exists ? app.buttons["wakes.remove.confirm"] : app.sheets.buttons["移除"]
+        let confirm = app.buttons["wakes.remove.confirm"].exists ? app.buttons["wakes.remove.confirm"].firstMatch : app.sheets.buttons["移除"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: rows)
