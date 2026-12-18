@@ -390,10 +390,26 @@ jobs:
             exit 1
           fi
           # END release tag check.
+          # Only a newer version moves GitHub's "latest" release. Clients
+          # behind proxies that refuse the release API find the newest version
+          # from the redirect of releases/latest/download/<asset> (as do the
+          # download links in the docs), so a late or re-run release of an
+          # older version must not move that pointer back.
+          latest_flag=--latest
+          if cur=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>"$RUNNER_TEMP/latest.err"); then
+            if [ -n "$cur" ] && [ "$(printf '%s\n%s\n' "$cur" "$v" | sort -V | tail -n 1)" != "$v" ]; then
+              echo "::warning::$v is older than the latest release $cur: published without becoming the latest"
+              latest_flag=--latest=false
+            fi
+          elif ! grep -q "HTTP 404" "$RUNNER_TEMP/latest.err"; then
+            cat "$RUNNER_TEMP/latest.err" >&2
+            echo "::error::could not read the latest release"
+            exit 1
+          fi
           if [ -s notes.md ]; then
-            gh release create "$v" bin/* --target "$RELEASE_SHA" --notes-file notes.md
+            gh release create "$v" bin/* --target "$RELEASE_SHA" "$latest_flag" --notes-file notes.md
           else
-            gh release create "$v" bin/* --target "$RELEASE_SHA" --generate-notes
+            gh release create "$v" bin/* --target "$RELEASE_SHA" "$latest_flag" --generate-notes
           fi
 
 

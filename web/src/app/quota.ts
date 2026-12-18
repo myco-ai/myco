@@ -198,6 +198,12 @@ function planName(plan: string): string {
   }
 }
 
+/** "Codex · ChatGPT 订阅": which account plan a roster pool is on. */
+export function quotaAccountText(provider?: string, plan?: string): string {
+  const who = provider ? providerNames[provider] || provider : "";
+  return [who, plan ? planName(plan) : ""].filter(Boolean).join(" · ");
+}
+
 /** "Codex · ChatGPT 订阅 · Studio Mac": whose usage, on which plan and
  *  computer. */
 export function quotaSourceText(q: Quota, machines: Machine[] = []): string {

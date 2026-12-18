@@ -21,6 +21,8 @@ type inviteView struct {
 	// works on the command line. Older links carry a console token, which
 	// only the app takes.
 	Pairing bool
+	// Install: where the script's installer comes from.
+	Install installer
 }
 
 // appLinkPage answers an app link. The same link serves three readers:
@@ -31,7 +33,7 @@ type inviteView struct {
 func (s *Server) appLinkPage(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("token")
 	base := s.publicBase(r)
-	v := inviteView{Hub: base, Link: base + "/c/" + code, Code: code, Pairing: strings.HasPrefix(code, app.PairingCodePrefix)}
+	v := inviteView{Hub: base, Link: base + "/c/" + code, Code: code, Pairing: strings.HasPrefix(code, app.PairingCodePrefix), Install: s.installer()}
 	v.Command = "curl -fsSL " + v.Link + " | bash"
 	v.AppURL = htmltemplate.URL("myco://add-hub?link=" + url.QueryEscape(v.Link))
 	w.Header().Set("Cache-Control", "no-store")
@@ -74,6 +76,9 @@ var inviteScript = template.Must(template.New("sh").Funcs(template.FuncMap{"shq"
 #   3. installs the background runner service, so agent sessions here can be
 #      woken by messages
 #   4. registers the agent session running this script, if there is one
+#
+{{if .Pairing}}{{.Install.Note}}#
+{{end -}}
 # The invite works once, within 24 hours. Do not paste it into chats or repos.
 set -euo pipefail
 {{- if not .Pairing}}
@@ -84,11 +89,7 @@ export MYCO_HUB={{shq .Hub}}
 export MYCO_INVITE_CODE={{shq .Code}}
 
 echo "==> installing myco"
-curl -fsSL --retry 5 --retry-delay 2 https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.sh | MYCO_NO_DOCTOR=1 MYCO_ADD_PATH=1 bash
-MYCO="$(command -v myco 2>/dev/null || true)"
-if [ -z "$MYCO" ]; then
-  MYCO="${MYCO_INSTALL_DIR:-$HOME/.local/bin}/myco"
-fi
+{{.Install.InstallSh -}}
 "$MYCO" member accept --format text
 unset MYCO_INVITE_CODE
 

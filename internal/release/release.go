@@ -133,33 +133,107 @@ func Newer(a, b string) bool {
 	return ok1 && ok2 && va.cmp(vb) > 0
 }
 
-// Latest asks the release API for the latest published tag. When the API
-// refuses (it allows 60 unauthenticated requests an hour per address, so a
-// shared network soon gets 403) or cannot be reached, the Gitee mirror is
-// asked, and then the release page's redirect:
-// github.com/<owner>/<repo>/releases/latest answers with the tag's page in
-// its Location, without that limit.
+// Sources of a discovered release (Discovery.Source).
+const (
+	SourceAPI      = "github_api"      // the release API (or the EnvAPI override)
+	SourceDownload = "github_download" // the redirect of releases/latest/download/<asset>
+	SourcePage     = "github_page"     // the redirect of the releases/latest page
+	SourceMirror   = "mirror"          // the Gitee mirror, which can lag behind
+)
+
+// Discovery is what asking for the latest release found, and how sure it is.
+type Discovery struct {
+	// Tag is the newest release found; "" when no source answered.
+	Tag string `json:"tag,omitempty"`
+	// Source is where Tag came from (Source* constants).
+	Source string `json:"source,omitempty"`
+	// Confirmed: the release's home (GitHub, or the EnvAPI override)
+	// answered, so Tag is the official latest. False when only the mirror
+	// answered: a newer release may exist that the mirror lacks.
+	Confirmed bool `json:"confirmed"`
+	// OfficialError says why the release's home could not answer (when it
+	// could not).
+	OfficialError string `json:"official_error,omitempty"`
+}
+
+// Behind reports whether the found release is older than current: the
+// source lags behind (a mirror not yet updated), never a reason to go back.
+// A build made after a tag (v0.25.15-3-gabc) is not "ahead" of v0.25.15
+// for this question: the source is behind only when current's release is.
+func (d Discovery) Behind(current string) bool {
+	cur, ok1 := Parse(current)
+	tag, ok2 := Parse(d.Tag)
+	cur.Ahead, tag.Ahead = false, false
+	return ok1 && ok2 && cur.cmp(tag) > 0
+}
+
+// Latest asks for the latest published tag (see Discover). It is the
+// mirror's answer when GitHub cannot be reached at all; Discover says so.
 func Latest(ctx context.Context, hc *http.Client, api string) (string, error) {
+	d, err := Discover(ctx, hc, api)
+	return d.Tag, err
+}
+
+// Discover asks the release API for the latest published tag. When the API
+// refuses (it allows 60 unauthenticated requests an hour per address, so a
+// shared network soon gets 403; some proxies refuse it outright) or cannot
+// be reached, GitHub is asked two more ways, which need no API:
+// releases/latest/download/SHA256SUMS redirects to the latest release's
+// copy (/releases/download/<tag>/SHA256SUMS: proxies that only let release
+// downloads through let it through too), and the releases/latest page
+// redirects to the tag's page. Only when GitHub gives no answer at all is
+// the Gitee mirror asked; its answer is then not Confirmed.
+func Discover(ctx context.Context, hc *http.Client, api string) (Discovery, error) {
 	tag, err := latestFromAPI(ctx, hc, api)
 	if err == nil {
-		return tag, nil
+		return Discovery{Tag: tag, Source: SourceAPI, Confirmed: true}, nil
 	}
-	// The Gitee mirror can lag a release behind GitHub, whose release page
-	// still answers when its API refuses (rate limit, blocked): ask both and
-	// take the newer, so a release just published is not reported missing.
-	best := ""
-	if t, merr := latestFromMirror(ctx, hc, api); merr == nil {
-		best = t
-	}
+	official := err.Error()
 	if page := latestPage(api); page != "" {
-		if t, perr := latestFromPage(ctx, hc, page); perr == nil && (best == "" || Newer(t, best)) {
-			best = t
+		if t, derr := latestFromDownload(ctx, hc, page+"/download/SHA256SUMS"); derr == nil {
+			return Discovery{Tag: t, Source: SourceDownload, Confirmed: true}, nil
+		} else if ctx.Err() == nil {
+			official += "; " + derr.Error()
+		}
+		if t, perr := latestFromPage(ctx, hc, page); perr == nil {
+			return Discovery{Tag: t, Source: SourcePage, Confirmed: true}, nil
+		} else if ctx.Err() == nil {
+			official += "; " + perr.Error()
 		}
 	}
-	if best != "" {
-		return best, nil
+	if t, merr := latestFromMirror(ctx, hc, api); merr == nil {
+		return Discovery{Tag: t, Source: SourceMirror, OfficialError: official}, nil
 	}
-	return "", err
+	return Discovery{OfficialError: official}, err
+}
+
+// latestFromDownload reads the tag from the redirect of
+// <owner>/<repo>/releases/latest/download/<asset>, which points at
+// <owner>/<repo>/releases/download/<tag>/<asset>. It does not follow it.
+func latestFromDownload(ctx context.Context, hc *http.Client, link string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, link, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "myco-update-check")
+	c := *hc
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := c.Do(req)
+	if err != nil {
+		return "", err
+	}
+	resp.Body.Close()
+	loc := resp.Header.Get("Location")
+	i := strings.LastIndex(loc, "/releases/download/")
+	if resp.StatusCode/100 != 3 || i < 0 {
+		return "", fmt.Errorf("latest release download %s: HTTP %d", link, resp.StatusCode)
+	}
+	tag, _, _ := strings.Cut(loc[i+len("/releases/download/"):], "/")
+	tag, _ = url.PathUnescape(tag)
+	if _, ok := Parse(tag); !ok {
+		return "", fmt.Errorf("latest release download pointed at an unexpected tag %q", tag)
+	}
+	return tag, nil
 }
 
 // mirrorAPI is DefaultMirrorAPI; tests point it elsewhere.
@@ -274,13 +348,17 @@ func (c *Checker) Check(ctx context.Context) error {
 	if hc == nil {
 		hc = &http.Client{Timeout: 15 * time.Second}
 	}
-	tag, err := Latest(ctx, hc, c.API)
+	d, err := Discover(ctx, hc, c.API)
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.latest, c.checked = tag, time.Now()
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	// Only the mirror answered and it is behind what was known: keep that.
+	if !d.Confirmed && c.latest != "" && Newer(c.latest, d.Tag) {
+		return nil
+	}
+	c.latest, c.checked = d.Tag, time.Now()
 	return nil
 }
 

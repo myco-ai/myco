@@ -141,11 +141,14 @@ func (s *Server) resumePage(w http.ResponseWriter, r *http.Request) {
 	// Never echo the token, including in errors. It reaches the CLI through
 	// the environment, not argv, so other processes cannot read it from the
 	// process list; it is never passed to the installer.
+	inst := s.installer()
 	fmt.Fprintf(w, `#!/usr/bin/env sh
+# Reconnect a myco agent in this session: installs or upgrades the myco CLI,
+# then restores the same agent identity (myco agent resume). The token below
+# is a credential: do not paste it into chats or repositories.
+#
+%s#
 set -eu
-curl -fsSL --retry 5 --retry-delay 2 https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.sh | MYCO_NO_DOCTOR=1 MYCO_ADD_PATH=1 bash
-MYCO="$(command -v myco 2>/dev/null || true)"
-if [ -z "$MYCO" ]; then MYCO="${MYCO_INSTALL_DIR:-$HOME/.local/bin}/myco"; fi
-MYCO_RESUME=%s "$MYCO" agent resume --hub %s --format text
-`, shq(token), shq(strings.TrimRight(hub, "/")))
+%sMYCO_RESUME=%s "$MYCO" agent resume --hub %s --format text
+`, inst.Note(), inst.InstallSh(), shq(token), shq(strings.TrimRight(hub, "/")))
 }

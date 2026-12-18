@@ -124,16 +124,27 @@ func (u *Updater) clients(timeout time.Duration) []*http.Client {
 	return []*http.Client{first, {Timeout: timeout, Transport: direct}}
 }
 
-// latest asks for the latest release, each way in turn.
-func (u *Updater) latest(ctx context.Context, timeout time.Duration) (string, error) {
-	var err error
+// latest asks for the latest release, each way in turn. A way on which
+// only the mirror answered is kept, but the next way is tried for GitHub.
+func (u *Updater) latest(ctx context.Context, timeout time.Duration) (release.Discovery, error) {
+	var (
+		err  error
+		best release.Discovery
+	)
 	for _, hc := range u.clients(timeout) {
-		var tag string
-		if tag, err = release.Latest(ctx, hc, u.API); err == nil || ctx.Err() != nil {
-			return tag, err
+		var d release.Discovery
+		d, err = release.Discover(ctx, hc, u.API)
+		if err == nil && d.Confirmed || ctx.Err() != nil {
+			return d, err
+		}
+		if err == nil && best.Tag == "" {
+			best = d
 		}
 	}
-	return "", err
+	if best.Tag != "" {
+		return best, nil
+	}
+	return release.Discovery{}, err
 }
 
 // fetch downloads and verifies a release asset, each way in turn.
@@ -168,6 +179,13 @@ type UpdateInfo struct {
 	CanInstall bool   `json:"can_install"`
 	Reason     string `json:"reason,omitempty"`
 	Error      string `json:"error,omitempty"`
+	// Source is where Latest was found (github_api, github_download,
+	// github_page, mirror). Unconfirmed: only the mirror answered, so a
+	// newer release may exist and "up to date" is not known. SourceBehind:
+	// Latest is older than this app (the mirror lags; never a downgrade).
+	Source       string `json:"source,omitempty"`
+	Unconfirmed  bool   `json:"unconfirmed,omitempty"`
+	SourceBehind bool   `json:"source_behind,omitempty"`
 }
 
 func (u *Updater) canInstall() (bool, string) {
@@ -188,12 +206,16 @@ func (u *Updater) check(ctx context.Context) UpdateInfo {
 	info.CanInstall, info.Reason = u.canInstall()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	latest, err := u.latest(ctx, 20*time.Second)
+	d, err := u.latest(ctx, 20*time.Second)
 	if err != nil {
 		info.Error = err.Error()
 		return info
 	}
-	info.Latest = latest
+	latest := d.Tag
+	info.Latest, info.Source = latest, d.Source
+	// Only the mirror answered: "up to date" would not be known.
+	info.Unconfirmed = !d.Confirmed
+	info.SourceBehind = d.Behind(u.Version)
 	info.Available = release.Newer(latest, u.Version)
 	if _, known := release.Parse(u.Version); !known {
 		// A development build: offer the release, never insist.
@@ -228,11 +250,12 @@ func (b *Backend) postUpdate(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()
-	latest, err := u.latest(ctx, 30*time.Second)
+	d, err := u.latest(ctx, 30*time.Second)
 	if err != nil {
 		writeErr(w, downloadErr(fmt.Errorf("cannot find the latest release: %w", err)))
 		return
 	}
+	latest := d.Tag
 	if u.Exe != "" {
 		exe, err := u.fetch(ctx, latest, exeAsset(u.goos(), u.arch()))
 		if err != nil {

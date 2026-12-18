@@ -66,6 +66,7 @@ schema migrates on start. Nothing is upgraded automatically: run this when 'myco
 			}
 			hc := &http.Client{Timeout: 30 * time.Minute} // slow links: 15 MB at 40 KB/s is ~7 minutes
 			target := e.in.String("version")
+			var found *release.Discovery // how the latest release was found (not with --version)
 			if target != "" {
 				if _, ok := release.Parse(target); !ok {
 					return errorf("invalid_argument", ExitUsage, "use a release tag such as v0.16.5", "not a release version: %q", target)
@@ -75,25 +76,40 @@ schema migrates on start. Nothing is upgraded automatically: run this when 'myco
 				}
 			} else {
 				ctx, cancel := context.WithTimeout(e.in.Ctx, 20*time.Second)
-				latest, err := release.Latest(ctx, &http.Client{Timeout: 20 * time.Second}, release.APIURL(e.in.Getenv))
+				d, err := release.Discover(ctx, &http.Client{Timeout: 20 * time.Second}, release.APIURL(e.in.Getenv))
 				cancel()
 				if err != nil {
-					return errorf("unavailable", ExitUnavailable, "check the network, or pass --version vX.Y.Z", "cannot find the latest release: %v", err)
+					return errorf("unavailable", ExitUnavailable, "check the network, or pass --version vX.Y.Z (a release you know of; it is still checked against SHA256SUMS)", "cannot find the latest release: %v", err)
 				}
-				target = latest
+				target, found = d.Tag, &d
 			}
 			_, known := release.Parse(Version)
 			newer := release.Newer(target, Version)
 			out := map[string]any{"current": Version, "target": target, "update_available": newer}
+			if found != nil {
+				out["source"], out["confirmed"] = found.Source, found.Confirmed
+				if found.OfficialError != "" {
+					out["official_error"] = found.OfficialError
+				}
+				if found.Behind(Version) {
+					out["source_behind"] = true
+				}
+			}
 			if e.in.Bool("check") {
 				return e.p.Print(out, func(w io.Writer) {
 					switch {
 					case !known:
 						fmt.Fprintf(w, "this is a development build (%s); the latest release is %s\n", Version, target)
+						if found != nil && !found.Confirmed {
+							fmt.Fprintln(w, unconfirmedNote())
+						}
 					case newer:
 						fmt.Fprintf(w, "myco %s is available (this machine has %s): run `myco upgrade`\n", target, Version)
+						if found != nil && !found.Confirmed {
+							fmt.Fprintln(w, unconfirmedNote())
+						}
 					default:
-						fmt.Fprintf(w, "myco %s is up to date\n", Version)
+						fmt.Fprintln(w, upToDateText(found, Version))
 					}
 				})
 			}
@@ -109,7 +125,7 @@ schema migrates on start. Nothing is upgraded automatically: run this when 'myco
 					}
 					out["runner_restart"] = req
 				}
-				return e.p.Print(out, func(w io.Writer) { fmt.Fprintf(w, "myco %s is up to date\n", Version) })
+				return e.p.Print(out, func(w io.Writer) { fmt.Fprintln(w, upToDateText(found, Version)) })
 			}
 			path, err := upgradeTarget(e.in.Getenv)
 			if err != nil {
@@ -265,4 +281,26 @@ func localHubServiceIDs(base string) []service.ID {
 		}
 	}
 	return ids
+}
+
+// upToDateText says that no newer release was found, and how sure that is:
+// "up to date" only when GitHub answered. When only the mirror did, the
+// official latest is unknown, and a mirror tag older than this build is
+// the mirror lagging, never a reason to go back.
+func upToDateText(d *release.Discovery, current string) string {
+	if d == nil || d.Confirmed {
+		return fmt.Sprintf("myco %s is up to date", current)
+	}
+	head := fmt.Sprintf("could not confirm the official latest release: GitHub did not answer, and the mirror's latest is %s", d.Tag)
+	if d.Behind(current) {
+		head += fmt.Sprintf(", older than this machine's %s (the mirror is behind)", current)
+	} else {
+		head += ", the same as this machine's"
+	}
+	return head + ".\nTo install a newer release you know of: myco upgrade --version vX.Y.Z (still checked against SHA256SUMS)."
+}
+
+// unconfirmedNote follows a release found only on the mirror.
+func unconfirmedNote() string {
+	return "(found on the mirror only: GitHub did not answer, so a newer release may exist; myco upgrade --version vX.Y.Z installs a release you know of)"
 }

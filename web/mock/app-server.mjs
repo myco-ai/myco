@@ -2278,6 +2278,8 @@ function agentStatus(a) {
     session_in_use: a.session_in_use || undefined,
     inbox_wait: a.inbox_wait || undefined,
     inbox_wait_at: a.inbox_wait_at || undefined,
+    session_asking: a.session_asking || undefined,
+    session_asking_at: a.session_asking_at || undefined,
     current: atWork.length || delivered.length ? [...atWork.filter((m) => !dismissed.has(m.id)), ...delivered, ...stale] : [],
   };
 }
@@ -2368,6 +2370,7 @@ const projects = [
     visibility: "members", owner: "alice", owner_id: "mem_alice", archived: false, created_at: iso(86400 * 5), updated_at: iso(3600),
     members: [
       { name: "pm-codex", role: "coordinator", note: "拆任务、验收", added_by: "alice", added_at: iso(86400 * 5) },
+      { name: "legacy-codex", role: "member", note: "兼容测试", added_by: "bob", added_at: iso(86400 * 3) },
       { name: "docs-claude", role: "member", note: "文档站", added_by: "bob", added_at: iso(86400 * 4) },
       { name: "release-cloud", role: "member", note: "部署和发版", added_by: "alice", added_at: iso(86400 * 2) },
     ],
@@ -3002,7 +3005,8 @@ const server = http.createServer(async (req, res) => {
 
   // /app/mock/away — a claude.ai cloud session that took a task, said how
   // it was going 25 minutes ago, and left its inbox 20 minutes ago: it may be
-  // waiting for you in that session, or busy elsewhere (not stuck). close:
+  // waiting for you in that session, or busy elsewhere (not stuck). With
+  // {asking}, its hook said it waits on a question there. close:
   // the task done, the session back to how it was.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "away" && parts.length === 3) {
     if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
@@ -3013,7 +3017,7 @@ const server = http.createServer(async (req, res) => {
     const a = hub.agents.find((x) => x.name === agent);
     if (b?.close) {
       for (const m of hub.threads[t] || []) if (m.type === "task") Object.assign(m, { status: "done", updated_at: iso(0) });
-      if (a) { delete a.inbox_wait; delete a.inbox_wait_at; delete a.binding.session_id; }
+      if (a) { delete a.inbox_wait; delete a.inbox_wait_at; delete a.binding.session_id; delete a.session_asking; delete a.session_asking_at; }
       return send(res, 200, {});
     }
     const task = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
@@ -3023,6 +3027,13 @@ const server = http.createServer(async (req, res) => {
       body: "前半部分理好了，后半部分有两处要跟你确认。", created_at: iso(25 * 60), updated_at: iso(25 * 60) });
     hub.threads[t] = [task, said];
     if (a) { Object.assign(a, { inbox_wait: "closed", inbox_wait_at: iso(20 * 60) }); a.binding.session_id = "session_01MockReleaseNotes"; }
+    // asking: its hook said it stopped on that question in the session
+    // (AskUserQuestion or ExitPlanMode) two minutes ago: said for sure,
+    // without waiting for the quiet time a guess needs.
+    if (a && b?.asking) {
+      Object.assign(a, { session_asking: String(b.asking), session_asking_at: iso(2 * 60), inbox_wait_at: iso(3 * 60) });
+      task.active_at = iso(3 * 60);
+    }
     return send(res, 200, { task: task.id });
   }
 
@@ -5409,6 +5420,105 @@ const server = http.createServer(async (req, res) => {
         }
       }
       return send(res, 200, { status: "applied", wake: w, run: w.last_run });
+    }
+
+    // /app/hubs/{id}/roster — a project's members at a glance (GET /v1/roster,
+    // from v0.25.15; MOCK_OLD_HUB: none, like a hub before the route).
+    if (parts[3] === "roster") {
+      if (process.env.MOCK_OLD_HUB) return fail(res, 404, "", "404 page not found");
+      if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");
+      if (method !== "GET") return fail(res, 405, "method_not_allowed", "method not allowed");
+      const project = url.searchParams.get("project") || "";
+      const list = hub.id === "hub_studio" ? projects : (hub.projects || []);
+      let selected;
+      if (project) {
+        const p = list.find((x) => x.name === project);
+        if (!p) return fail(res, 404, "not_found", `no project ${project}`);
+        selected = (p.members || []).map((m) => {
+          const a = (hub.agents || []).find((x) => x.name === m.name);
+          return a ? { agent: a, role: m.role, note: m.note } : null;
+        }).filter(Boolean);
+      } else {
+        selected = (hub.agents || []).filter((a) => a.kind !== "machine").map((a) => ({ agent: a }));
+      }
+      // A shared ChatGPT account for two Codex sessions on this hub, plus
+      // one member who has never reported usage and one whose reading is old.
+      const POOL = "pool_codex_shared";
+      const poolMembers = project === "website" || !project ? ["pm-codex", "legacy-codex"] : [];
+      const quotaFor = (a) => {
+        if (a.kind !== "agent") return { availability: "not_applicable", visible: false };
+        if (a.name === "pm-codex") return {
+          availability: "available", visible: true, at: iso(120), age_seconds: 120,
+          status: "ok", plan: "chatgpt_subscription", remaining: 0.05,
+          windows: [{ name: "primary", duration_sec: 18_000, used: 0.95, resets_at: iso(-(3 * 3600 + 40 * 60)) }],
+          ...(poolMembers.includes("pm-codex") ? { pool: POOL } : {}),
+        };
+        if (a.name === "legacy-codex") return {
+          availability: "unknown", visible: true, status: "unknown", plan: "chatgpt_subscription",
+          ...(poolMembers.includes("legacy-codex") ? { pool: POOL } : {}),
+        };
+        if (a.name === "docs-claude") return {
+          availability: "available", visible: true, at: iso(600), age_seconds: 600,
+          status: "ok", plan: "claude_subscription", remaining: 0.29,
+          windows: [{ name: "five_hour", duration_sec: 18_000, used: 0.4, resets_at: iso(-(2 * 3600)) }],
+        };
+        if (a.name === "release-cloud") return {
+          availability: "unknown", visible: true, at: iso(7200), age_seconds: 7200, status: "unsupported",
+        };
+        return { availability: "unknown", visible: true };
+      };
+      const loadFor = (a) => {
+        if (a.name === "pm-codex") return { in_progress: 1, queued: 1, held: 0, stale: 0, open_tasks: 2 };
+        if (a.name === "legacy-codex") return { in_progress: 0, queued: 1, held: 0, stale: 1, open_tasks: 2 };
+        if (a.name === "docs-claude") return { in_progress: 0, queued: 0, held: 1, stale: 0, open_tasks: 1 };
+        return { in_progress: 0, queued: 0, held: 0, stale: 0, open_tasks: 0 };
+      };
+      const stateFor = (a) => {
+        if (a.online === false) return "offline";
+        if (a.name === "pm-codex" || a.name === "release-cloud") return "working";
+        if (a.name === "legacy-codex") return "idle";
+        return a.status_text ? "working" : "idle";
+      };
+      const members = selected.map(({ agent: a, role, note }) => {
+        const labels = a.labels || [];
+        const group = (labels.find((l) => l.startsWith("group=")) || "").slice(6);
+        const machine = a.machine_id ? (hub.machines || []).find((m) => m.id === a.machine_id)?.name || "" : "";
+        const runtime = a.runtime || {};
+        const kind = a.kind || "agent";
+        return {
+          name: a.name,
+          ...(a.display_name ? { display_name: a.display_name } : {}),
+          kind,
+          ...(role ? { role } : {}),
+          ...(note ? { note } : {}),
+          ...(group ? { group } : {}),
+          ...(a.description ? { description: a.description } : {}),
+          ...((a.capabilities || []).length ? { capabilities: a.capabilities } : {}),
+          ...(labels.length ? { labels } : {}),
+          ...(a.machine_id ? { machine_id: a.machine_id } : {}),
+          ...(machine ? { machine } : {}),
+          ...(a.binding?.environment ? { environment: a.binding.environment } : {}),
+          cli: runtime.cli || a.binding?.harness || "",
+          ...(runtime.model ? { model: runtime.model } : {}),
+          ...(runtime.effort ? { effort: runtime.effort } : {}),
+          ...(runtime.access ? { access: runtime.access } : {}),
+          ...(runtime.max_access ? { max_access: runtime.max_access } : {}),
+          state: stateFor(a),
+          online: a.online !== false,
+          ...(runtime.away ? { away: runtime.away } : {}),
+          ...loadFor(a),
+          quota: quotaFor(a),
+        };
+      }).sort((x, y) => {
+        const c = (x.role === "coordinator" ? 0 : 1) - (y.role === "coordinator" ? 0 : 1);
+        return c || x.name.localeCompare(y.name);
+      });
+      const pools = poolMembers.length >= 2 && poolMembers.every((n) => members.some((m) => m.name === n)) ? [{
+        id: POOL, provider: "codex", plan: "chatgpt_subscription", members: poolMembers,
+        availability: "available", at: iso(120), age_seconds: 120, remaining: 0.05,
+        windows: [{ name: "primary", duration_sec: 18_000, used: 0.95, resets_at: iso(-(3 * 3600 + 40 * 60)) }],
+      }] : [];
+      return send(res, 200, { version: 1, generated_at: iso(0), ...(project ? { project } : {}), members, pools });
     }
 
     // /app/hubs/{id}/goals — goals set on chats (myco goal; MOCK_OLD_HUB:

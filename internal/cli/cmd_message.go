@@ -708,6 +708,7 @@ you wrote yourself is left alone.`,
 		},
 		Flags: []Flag{{Name: "timeout", Kind: Duration, Env: "MYCO_WAIT_TIMEOUT", Help: "Override the automatic wait duration (55m for Claude Code, 10m otherwise); exit 7 on timeout"}},
 		Run: handler(func(e *env) error {
+			e.ensureAskingHooks()
 			if ids := e.sessionIdentities(); len(ids) > 1 {
 				return e.inboxWaitAll(ids)
 			}

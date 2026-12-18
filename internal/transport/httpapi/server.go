@@ -361,6 +361,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /v1/me", s.agent(s.me))
 	m.HandleFunc("POST /v1/me/resume", s.agent(s.createMyResume))
 	m.HandleFunc("PUT /v1/me/run-settings", s.agent(s.setMyRunSettings))
+	m.HandleFunc("PUT /v1/me/session-asking", s.agent(s.setSessionAsking))
 	m.HandleFunc("POST /v1/me/provider/ack", s.agent(s.ackMyProvider))
 	m.HandleFunc("GET /v1/me/provider-material", s.agent(s.providerMaterial))
 	m.HandleFunc("DELETE /v1/me/resume", s.agent(s.revokeMyResume))
@@ -1384,6 +1385,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			if open {
 				st.InboxWait = "open"
 			}
+		}
+		if tool, since, ok := s.messages.Presence().Asking(a.Agent.Name); ok {
+			st.SessionAsking, st.SessionAskingAt = tool, &since
 		}
 		st.Agent.Aliases = aliasMap[a.Agent.Name]
 		if id, ok := where[a.Agent.Name]; ok {

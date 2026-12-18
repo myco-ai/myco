@@ -1052,6 +1052,20 @@ type AgentStatus struct {
 	// before v0.24.4.
 	InboxWait   string     `json:"inbox_wait,omitempty"`
 	InboxWaitAt *time.Time `json:"inbox_wait_at,omitempty"`
+	// SessionAsking: a session of it waits on a question to its person in
+	// the session itself, as Claude Code's hook reported (the tool:
+	// AskUserQuestion or ExitPlanMode), since SessionAskingAt. Cleared when
+	// it is answered, the turn ends or the session waits on its inbox
+	// again. Kept in memory: absent after the hub restarts, and on hubs
+	// before v0.25.15.
+	SessionAsking   string     `json:"session_asking,omitempty"`
+	SessionAskingAt *time.Time `json:"session_asking_at,omitempty"`
+}
+
+// SessionAskingRequest is PUT /v1/me/session-asking: Tool is the tool the
+// session waits on ("" clears it).
+type SessionAskingRequest struct {
+	Tool string `json:"tool"`
 }
 
 // OverviewTotals counts agents by state.

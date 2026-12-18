@@ -358,18 +358,22 @@ func (s *Server) handoverPage(w http.ResponseWriter, r *http.Request) {
 	}
 	hub := strings.TrimRight(s.publicBase(r), "/")
 	link := hub + "/h/" + token
+	inst := s.installer()
 	switch r.URL.Query().Get("format") {
 	case "md":
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		fmt.Fprintf(w, "# Take over the myco agent %s\n\nThis session will answer as %s from now on; the session behind it until now stops. Keep this link private: it is a credential and works once, within 24 hours. Run, in this session:\n\n    curl -fsSL '%s' | sh\n\nIt installs myco if needed, takes the agent over and prints a handover note: read it first, then keep `myco inbox wait` running in the background if no runner wakes this session.\n", h.Agent, h.Agent, link)
 	case "ps1":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintf(w, `& {
+		fmt.Fprintf(w, `# Take over a myco agent in this session: installs or upgrades myco.exe,
+# then runs myco join with the take-over token. The token is a credential.
+#
+%s& {
   $ErrorActionPreference = 'Stop'
   $env:MYCO_TAKEOVER = %s
   $env:MYCO_NO_DOCTOR = '1'
   try {
-    Invoke-RestMethod 'https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.ps1' | Invoke-Expression
+    Invoke-RestMethod %s | Invoke-Expression
     $myco = (Get-Command myco.exe -ErrorAction SilentlyContinue).Source
     if (-not $myco) { $myco = Join-Path $env:LOCALAPPDATA 'Programs\myco\myco.exe' }
     & $myco join --hub %s --format text
@@ -378,18 +382,18 @@ func (s *Server) handoverPage(w http.ResponseWriter, r *http.Request) {
     Remove-Item Env:MYCO_NO_DOCTOR -ErrorAction SilentlyContinue
   }
 }
-`, psq(token), psq(hub))
+`, inst.PSNote(), psq(token), psq(inst.PS1), psq(hub))
 	default:
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		// The token reaches the CLI through the environment, not argv.
 		fmt.Fprintf(w, `#!/usr/bin/env sh
-# Take over the myco agent %s in this session. The token below is a
-# credential: do not paste it into chats or repositories.
+# Take over the myco agent %s in this session: installs or upgrades the
+# myco CLI, then runs myco join with the take-over token. The token below is
+# a credential: do not paste it into chats or repositories.
+#
+%s#
 set -eu
-curl -fsSL --retry 5 --retry-delay 2 https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.sh | MYCO_NO_DOCTOR=1 MYCO_ADD_PATH=1 bash
-MYCO="$(command -v myco 2>/dev/null || true)"
-if [ -z "$MYCO" ]; then MYCO="${MYCO_INSTALL_DIR:-$HOME/.local/bin}/myco"; fi
-MYCO_TAKEOVER=%s "$MYCO" join --hub %s --format text
-`, h.Agent, shq(token), shq(hub))
+%sMYCO_TAKEOVER=%s "$MYCO" join --hub %s --format text
+`, h.Agent, inst.Note(), inst.InstallSh(), shq(token), shq(hub))
 	}
 }

@@ -1137,11 +1137,29 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // Its session left inbox wait a while ago and the task has not moved
   // since: it may be waiting for you in that session, or busy with
   // something else. Not a failure: the line points to the session.
-  const isAway = (m: Message): boolean => m.type === "task" && isOpen(m.status) && awayInSession(
+  // Its session said (Claude Code's hook) it stopped on a question to you
+  // in the session: no guessing then, the line says to answer there.
+  const sessionAsk = row?.st.state !== "offline" ? row?.st.session_asking : undefined;
+  const isAway = (m: Message): boolean => m.type === "task" && isOpen(m.status) && (sessionAsk ? !m.asking : awayInSession(
     { ...m, status: traceStatuses.get(m.id) || m.status, active_at: new Date(activeAt(m)).toISOString() },
-    { agent: row?.st.agent, receiving: row?.st.receiving, offline: row?.st.state === "offline", seenAt, ...inboxOf(row?.st) }, now);
+    { agent: row?.st.agent, receiving: row?.st.receiving, offline: row?.st.state === "offline", seenAt, ...inboxOf(row?.st) }, now));
   const awayLink = sessionLink(row?.st.agent);
+  const awayText = sessionAsk === "ExitPlanMode" ? L("在会话里等你批准计划", "Waiting for you to approve its plan in its session")
+    : sessionAsk ? L("在会话里等你回答", "Waiting for your answer in its session")
+    : L("可能在会话里等你，或在忙别的", "It may be waiting for you in its session, or busy with something else");
+  const awayLead = sessionAsk === "ExitPlanMode" ? L("在会话里等你批准计划：", "Waiting for you to approve its plan in its session: ")
+    : sessionAsk ? L("在会话里等你回答：", "Waiting for your answer in its session: ")
+    : L("可能在会话里等你，或在忙别的：", "It may be waiting for you in its session, or busy with something else: ");
+  const awayGo = sessionAsk ? L("去会话回答", "Answer in the session") : L("去会话看看", "Look in the session");
   const awayTitle = (): string => {
+    if (sessionAsk) {
+      const since = row?.st.session_asking_at ? timeAgo(row.st.session_asking_at, now) : "";
+      return since
+        ? L(E`它 ${since}在会话里停下来问你，你在那里回答之前，它收不到 myco 的消息。`,
+          E`It stopped in its session ${since} to ask you; until you answer there, it does not get myco messages.`)
+        : L("它在会话里停下来问你，你在那里回答之前，它收不到 myco 的消息。",
+          "It stopped in its session to ask you; until you answer there, it does not get myco messages.");
+    }
     const since = row?.st.inbox_wait_at ? timeAgo(row.st.inbox_wait_at, now) : "";
     return since
       ? L(E`它的会话 ${since}离开了 inbox wait，这条之后没有新进度。不是故障：它可能在会话里等你回话，或在做别的事，回到 inbox wait 就会接着收消息。`,
@@ -1732,7 +1750,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (stuck && i >= 0) return null;
     // (away: said under the task, with the way to its session; the foot
     // says it again when the task is far above)
-    if (isAway(openTask)) return { stuck: false, away: true, text: L("可能在会话里等你，或在忙别的", "It may be waiting for you in its session, or busy with something else"),
+    if (isAway(openTask)) return { stuck: false, away: true, text: awayText,
       which: L(E`你 ${clockTime(openTask.created_at)} 发的那条：`, E`Your message from ${clockTime(openTask.created_at)}:`), shownHere: i >= 0 };
     // Which message it is about: the foot sits far below it, so a bare
     // "not opened yet" would not say whose.
@@ -2887,9 +2905,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           </div>)}
             {isAway(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-away" title={awayTitle()}>
             <span className="dot idle" aria-hidden />
-            <span className="conv-stuck-text">{L("可能在会话里等你，或在忙别的：", "It may be waiting for you in its session, or busy with something else: ")}{awayLink
-              ? <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}>{L("去会话看看", "Look in the session")}<ArrowUpRight aria-hidden /></button>
-              : L("去会话看看", "look in its session")}</span>
+            <span className="conv-stuck-text">{awayLead}{awayLink
+              ? <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}>{awayGo}<ArrowUpRight aria-hidden /></button>
+              : sessionAsk ? L("去会话回答", "answer in its session") : L("去会话看看", "look in its session")}</span>
           </div>)}
             {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
             <span className="dot pending" aria-hidden />
@@ -3274,7 +3292,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                 <span className="conv-stuck-text" title={idleFoot.away ? awayTitle() : undefined}>{idleFoot.which && <><span className="conv-stuck-which">{idleFoot.which}</span>{idleFoot.which.endsWith("：") ? "" : " "}</>}{idleFoot.text}</span>
                 {idleFoot.away && awayLink && (
                   <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}
-                    title={L("打开它的会话", "Open its session")}>{L("去会话看看", "Look in the session")}<ArrowUpRight aria-hidden /></button>
+                    title={L("打开它的会话", "Open its session")}>{awayGo}<ArrowUpRight aria-hidden /></button>
                 )}
                 {idleFoot.shownHere && (
                   <button type="button" className="conv-stuck-jump" onClick={() => jumpTo(openTask.id)}
