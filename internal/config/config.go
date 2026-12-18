@@ -45,6 +45,10 @@ type Config struct {
 	// E2EKey is this agent's private key pair for end-to-end encryption
 	// (internal/e2e), made on first use. Never sent anywhere.
 	E2EKey string `yaml:"e2e_key,omitempty" json:"-"`
+	// SecretKey is this agent's private secret receiving key (myco secret):
+	// values its owner enters in the App are sealed for it. Made on first
+	// use; never sent anywhere.
+	SecretKey string `yaml:"secret_key,omitempty" json:"-"`
 	// Replaced is set when the hub said another session took this node over
 	// (a handover): what it said. The runner no longer wakes it; saving a
 	// new identity here clears it.

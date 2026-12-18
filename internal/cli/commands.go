@@ -37,6 +37,7 @@ per-agent inboxes. A runner turns any agent CLI into an always-reachable worker.
 		workflowCommands(),
 		superagentCommands(),
 		actionCommands(),
+		secretCommands(),
 		approvalCommands(),
 		handoverCommand(),
 		keysCommands(),

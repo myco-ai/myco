@@ -136,9 +136,11 @@ func (s *SecretService) Request(ctx context.Context, a *domain.Agent, req api.Se
 	if err != nil {
 		return nil, err
 	}
-	key, err := s.repo.Key(ctx, a.Name)
-	if err != nil {
-		return nil, err
+	var key *domain.SecretKey
+	if !dry { // a dry run comes before the CLI publishes the key
+		if key, err = s.repo.Key(ctx, a.Name); err != nil {
+			return nil, err
+		}
 	}
 	owner, err := s.ownerOf(ctx, a)
 	if err != nil {
