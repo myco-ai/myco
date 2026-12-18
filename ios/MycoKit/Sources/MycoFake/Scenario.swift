@@ -45,6 +45,9 @@ public enum Scenario: Sendable {
         var silent: Set<String> = []
         /// What is sent for me on a schedule, or when something calls.
         var automations: [Automation] = []
+        /// When agents are woken, and how each time went (newest first).
+        var wakes: [Wake] = []
+        var wakeRuns: [String: [AutomationRun]] = [:]
         /// The times another session took an agent over.
         var handovers: [Handover] = []
         /// What each conversation keeps above its messages, by agent.
@@ -379,6 +382,25 @@ public enum Scenario: Sendable {
                 Content unchanged: true
                 """, status: "done", createdAt: ago(7_000), updatedAt: ago(6_900))
             wake.automation = "wak_demo"
+            // The wakeups of 运维: the one above, every few hours in the
+            // day, and one waiting on a condition, paused.
+            let delivered = AutomationRun(id: "wrun_12", automationId: "wak_demo", at: ago(7_000), trigger: "schedule", outcome: "sent", messageId: "wake1")
+            var daily = Wake(
+                id: "wak_demo", agent: ops.name, createdBy: ops.name, name: "白天巡检磁盘",
+                note: "看一下 Hub 那台机器的磁盘，超过 80% 就清理旧的构建缓存，然后告诉我用量。",
+                cron: "0 */6 * * *", tz: TimeZone.current.identifier, nextRunAt: ago(-14_600), lastRun: delivered)
+            daily.skippedCount = 0
+            var ci = Wake(
+                id: "wak_ci", agent: ops.name, createdBy: me, name: "CI 挂了就看", note: "CI 挂了：看日志找原因，能修就修。",
+                enabled: false, cmd: "gh run list -L 1 --json conclusion -q '.[0].conclusion'", match: "^failure$",
+                everySec: 300, condMode: "edge", cooldownSec: 1_800)
+            ci.lastCheck = nil
+            world.wakes = [daily, ci]
+            world.wakeRuns = ["wak_demo": [
+                delivered,
+                AutomationRun(id: "wrun_11", automationId: "wak_demo", at: ago(28_600), trigger: "schedule", outcome: "skipped", error: "skipped: busy"),
+                AutomationRun(id: "wrun_10", automationId: "wak_demo", at: ago(50_200), trigger: "manual", outcome: "sent", messageId: nil),
+            ]]
             world.messages += [
                 morning,
                 Message(id: "auto1r", from: ops.name, to: me, threadId: "auto1", replyTo: "auto1", type: "reply",

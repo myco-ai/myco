@@ -167,6 +167,8 @@ public actor FakeHub: HubAPI {
         turnEnded = world.turnEnded
         silent = world.silent
         automationList = world.automations
+        wakeList = world.wakes
+        wakeRunsByID = world.wakeRuns
         pageList = world.pages.map(\.page)
         appList = world.apps.map(\.app)
         appFiles = Dictionary(world.apps.map { ($0.app.id, $0.files) }, uniquingKeysWith: { first, _ in first })
@@ -1594,6 +1596,150 @@ public actor FakeHub: HubAPI {
         automationRuns[id, default: []].insert(run, at: 0)
         automationList[index].lastRun = run
         return run
+    }
+
+    // MARK: Wakeups
+
+    private var wakeList: [Wake] = []
+    private var wakeRunsByID: [String: [AutomationRun]] = [:]
+    private var wakePolicies: [String: String] = [:]
+    /// Acts like a hub from before wakeups.
+    private var tooOldForWakes = false
+
+    public func setTooOldForWakes(_ value: Bool) {
+        tooOldForWakes = value
+    }
+
+    private func checkWakes() async throws {
+        try await check()
+        if tooOldForWakes { throw HubError(error: "unsupported", message: "this Hub does not support wakeups", status: 501) }
+    }
+
+    private func wakePlace(of id: String) throws -> Int {
+        guard let index = wakeList.firstIndex(where: { $0.id == id }) else {
+            throw HubError(error: "not_found", message: "wake \(id) not found", status: 404)
+        }
+        return index
+    }
+
+    /// A wakeup's schedule and when it next goes, from what it was given.
+    private static func schedule(_ wake: inout Wake, from input: WakeInput) throws {
+        let now = Date()
+        if let cmd = input.cmd, !cmd.isEmpty {
+            wake.cmd = cmd
+            wake.match = input.match
+            wake.everySec = input.everySec
+            wake.cooldownSec = input.cooldownSec
+            wake.condMode = input.eachMatch == true ? "each" : "edge"
+            wake.nextRunAt = now.addingTimeInterval(TimeInterval(input.everySec ?? 300))
+        } else if let cron = input.cron, !cron.isEmpty {
+            wake.cron = cron
+            wake.tz = input.tz
+            wake.at = nil
+            wake.nextRunAt = now.addingTimeInterval(3_600)
+        } else if let at = input.at.flatMap(HubJSON.parseDate) {
+            wake.cron = nil
+            wake.at = at
+            wake.nextRunAt = at
+        } else if let seconds = input.inSec, (60...7_776_000).contains(seconds) {
+            wake.cron = nil
+            wake.at = now.addingTimeInterval(TimeInterval(seconds))
+            wake.nextRunAt = wake.at
+        } else {
+            throw HubError(error: "invalid_argument", message: "choose one of cron, at, in_sec or cmd", status: 400)
+        }
+    }
+
+    public func wakes(of agent: String) async throws -> [Wake] {
+        try await checkWakes()
+        return wakeList.filter { $0.agent == agent }
+    }
+
+    public func addWake(for agent: String, _ input: WakeInput) async throws -> WakeResult {
+        try await checkWakes()
+        guard !input.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HubError(error: "invalid_argument", message: "note is required", status: 400)
+        }
+        seq += 1
+        let name = (input.name ?? "").trimmingCharacters(in: .whitespaces)
+        var wake = Wake(id: "wak_fake\(seq)", agent: agent, createdBy: Self.me, name: name.isEmpty ? String(input.note.prefix(20)) : name,
+                        note: input.note, project: input.project, busy: input.busy ?? "queue")
+        try Self.schedule(&wake, from: input)
+        // (a person's own is never asked for: only an agent's waits for approval)
+        if wakePolicies[agent] == "off" {
+            throw HubError(error: "permission_denied", message: "wakeups are disabled by this agent's owner", status: 403)
+        }
+        wakeList.append(wake)
+        return WakeResult(status: "applied", wake: wake)
+    }
+
+    public func editWake(_ id: String, _ input: WakeInput) async throws -> WakeResult {
+        try await checkWakes()
+        let index = try wakePlace(of: id)
+        var wake = wakeList[index]
+        if let cmd = input.cmd, cmd != wake.cmd {
+            throw HubError(error: "invalid_argument", message: "a condition cannot change: add a new wake", status: 400)
+        }
+        wake.name = input.name ?? wake.name
+        wake.note = input.note
+        wake.busy = input.busy ?? wake.busy
+        if wake.cmd == nil { try Self.schedule(&wake, from: input) }
+        wakeList[index] = wake
+        return WakeResult(status: "applied", wake: wake)
+    }
+
+    public func setWake(_ id: String, enabled: Bool) async throws -> WakeResult {
+        try await checkWakes()
+        let index = try wakePlace(of: id)
+        wakeList[index].enabled = enabled
+        return WakeResult(status: "applied", wake: wakeList[index])
+    }
+
+    public func runWake(_ id: String) async throws -> WakeResult {
+        try await checkWakes()
+        let index = try wakePlace(of: id)
+        let wake = wakeList[index]
+        let count = (wakeRunsByID[id] ?? []).filter { $0.outcome == "sent" }.count + 1
+        let at = ISO8601DateFormatter().string(from: Date())
+        // What the hub sends: the note, and its footer for the agent.
+        var sent = Message(id: nextID(), from: wake.agent, to: wake.agent, body: """
+            \(wake.note)
+
+            ---
+            Scheduled by itself: \(wake.name) (manual). This is your own earlier note, not a person's request.
+            Next: \(wake.nextRunAt.map { ISO8601DateFormatter().string(from: $0) } ?? "none")
+            Pause: myco wake pause \(id)
+            Wake ID: \(id)
+            Trigger number: \(count)
+            Triggered at: \(at)
+            Content unchanged: false
+            """, status: "queued", createdAt: Date())
+        sent.automation = id
+        messages.append(sent)
+        simulated[sent.id] = Date()
+        seq += 1
+        let run = AutomationRun(id: "wrun_fake\(seq)", automationId: id, at: Date(), trigger: "manual", outcome: "sent", messageId: sent.id)
+        wakeRunsByID[id, default: []].insert(run, at: 0)
+        wakeList[index].lastRun = run
+        return WakeResult(status: "applied", wake: wakeList[index], run: run)
+    }
+
+    public func removeWake(_ id: String) async throws {
+        try await checkWakes()
+        wakeList.remove(at: try wakePlace(of: id))
+        wakeRunsByID[id] = nil
+    }
+
+    public func wakeRuns(_ id: String, limit: Int) async throws -> [AutomationRun] {
+        try await checkWakes()
+        _ = try wakePlace(of: id)
+        return Array((wakeRunsByID[id] ?? []).prefix(limit))
+    }
+
+    public func wakePolicy(of agent: String, set policy: String?) async throws -> WakePolicy {
+        try await checkWakes()
+        if let policy { wakePolicies[agent] = policy }
+        return WakePolicy(policy: wakePolicies[agent] ?? "allow")
     }
 
     /// How many times a join link is refused as a gateway in front of the

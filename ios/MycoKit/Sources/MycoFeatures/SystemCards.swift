@@ -245,6 +245,8 @@ struct SystemMessageCard: View {
 /// folded. The desktop's `WakeTaskCard` (`Wakes.tsx`).
 struct WakeTaskCard: View {
     let wake: SystemTexts.WakeTask
+    /// Opens the agent's wakeups.
+    var manage: (() -> Void)?
 
     var body: some View {
         SystemCard(head: SystemTexts.wakeHead(wake), symbol: "clock", testID: "wake.task") {
@@ -265,6 +267,18 @@ struct WakeTaskCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Fold(title: L("给 agent 的说明", "Instructions for the agent"), testID: "wake.task.more", text: wake.footer)
+            if let manage {
+                Button(action: manage) {
+                    HStack(spacing: 2) {
+                        Text(L("管理", "Manage"))
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(MycoColor.fg2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("wake.task.manage")
+            }
         }
     }
 

@@ -40,6 +40,10 @@ struct AgentScreen: View {
                                 router.sheet = .goal(agent: name, project: nil)
                             }
                         }
+                        Button(L("定时唤醒", "Wakeups"), systemImage: "alarm") {
+                            router.sheet = .wakes(agent: name)
+                        }
+                        .accessibilityIdentifier("menu.wakes")
                         if session.pins(with: name).supported {
                             Button(L("置顶一个网址", "Pin an address"), systemImage: "pin") {
                                 router.sheet = .pinAddress(agent: name)
@@ -1080,7 +1084,8 @@ struct ConversationBody: View {
             // card, not the hub's text for the agent.
             VStack(alignment: .trailing, spacing: Space.s) {
                 if let wake = SystemTexts.wakeTask(text) {
-                    WakeTaskCard(wake: wake).contextMenu { copyButton(wake.note) }
+                    WakeTaskCard(wake: wake) { router.sheet = .wakes(agent: model.agent) }
+                        .contextMenu { copyButton(wake.note) }
                 }
                 files(of: item, trailing: true)
                 if let receipt = item.receipt {

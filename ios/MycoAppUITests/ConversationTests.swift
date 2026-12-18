@@ -1107,6 +1107,92 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["自动化"].waitForExistence(timeout: 5), "it opens the automations")
     }
 
+    @MainActor
+    func testWakeupsAreSeenAndManagedHere() {
+        // Its wakeups, as on the desktop: the list from the conversation's
+        // menu, each one's runs, adding, editing, pausing, running now and
+        // removing; and 管理 on a wakeup's card opens them.
+        let app = launch(["-myco-start", "cards", "-myco-route", "agent:vps-codex-90aa"], language: "zh")
+        XCTAssertTrue(app.descendants(matching: .any)["workflow.note"].waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["conversation.more"].tap()
+        let item = app.buttons["menu.wakes"].exists ? app.buttons["menu.wakes"] : app.buttons["定时唤醒"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        XCTAssertTrue(app.navigationBars["定时唤醒"].waitForExistence(timeout: 5))
+        let rows = app.descendants(matching: .any).matching(identifier: "wakes.row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(rows.count, 2)
+        func text(_ part: String) -> XCUIElement {
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+        }
+        XCTAssertTrue(text("白天巡检磁盘").exists)
+        XCTAssertTrue(text("每 6 小时（第 0 分）").exists, "how often, in words")
+        XCTAssertTrue(text("上次").exists, "how it last went")
+        XCTAssertTrue(text("CI 挂了就看").exists)
+        XCTAssertTrue(text("已暂停").exists, "the condition is paused")
+        XCTAssertTrue(text("每 5 分钟检查条件").exists)
+        XCTAssertTrue(app.descendants(matching: .any)["wakes.policy"].exists, "whether it may set its own")
+        snap("wakes-list")
+
+        // Its runs, from tapping it; and from there, changing it.
+        text("白天巡检磁盘").tap()
+        let runs = app.descendants(matching: .any).matching(identifier: "wake.run.row")
+        XCTAssertTrue(runs.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(runs.count, 3)
+        XCTAssertTrue(text("已推迟：等它忙完").exists)
+        snap("wakes-runs")
+        app.buttons["wake.runs.edit"].tap()
+        XCTAssertTrue(app.navigationBars["编辑定时唤醒"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["wake.mode"].exists)
+        snap("wakes-edit")
+        app.buttons["取消"].tap()
+        XCTAssertTrue(app.navigationBars["定时唤醒"].waitForExistence(timeout: 5))
+
+        // A new one, in half an hour.
+        app.buttons["wakes.add"].tap()
+        XCTAssertTrue(app.navigationBars["添加定时唤醒"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["wake.save"].isEnabled, "nothing to say yet")
+        app.textFields["wake.name"].tap()
+        app.textFields["wake.name"].typeText("看 PR")
+        let note = app.textViews["wake.note"].exists ? app.textViews["wake.note"] : app.textFields["wake.note"]
+        note.tap()
+        note.typeText("看一下 PR 有没有新评论")
+        XCTAssertTrue(text("将在 ").exists, "when it will wake")
+        snap("wakes-add")
+        app.buttons["wake.save"].tap()
+        XCTAssertTrue(app.navigationBars["定时唤醒"].waitForExistence(timeout: 5))
+        XCTAssertTrue(text("看 PR").waitForExistence(timeout: 10))
+        XCTAssertEqual(rows.count, 3)
+
+        // The paused one goes on.
+        let ci = rows.element(boundBy: 1)
+        ci.buttons["wake.menu"].tap()
+        let toggle = app.buttons["wake.toggle"].exists ? app.buttons["wake.toggle"] : app.buttons["继续"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(ci.staticTexts["已启用"].waitForExistence(timeout: 10), "no longer paused")
+
+        // The new one, removed.
+        rows.element(boundBy: 2).swipeLeft()
+        app.buttons["移除"].firstMatch.tap()
+        let confirm = app.buttons["wakes.remove.confirm"].exists ? app.buttons["wakes.remove.confirm"].firstMatch : app.sheets.buttons["移除"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: rows)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "removed")
+
+        // Woken now: a new task in the chat, by hand.
+        rows.element(boundBy: 0).buttons["wake.run"].tap()
+        sleep(2)
+        app.buttons["wakes.close"].tap()
+        XCTAssertTrue(text("白天巡检磁盘 · 手动").waitForExistence(timeout: 30), "the run is in the chat")
+        let manage = app.buttons["wake.task.manage"].firstMatch
+        bringToMiddle(manage, in: app)
+        snap("wakes-card")
+        manage.tap()
+        XCTAssertTrue(app.navigationBars["定时唤醒"].waitForExistence(timeout: 5), "管理 opens its wakeups")
+    }
+
     /// Drags the page, a little at a time, until `element` is in the
     /// middle of the screen: clear of the bars pinned at the top and of
     /// the input at the bottom.

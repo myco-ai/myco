@@ -92,6 +92,17 @@ public final class WorkspaceSession {
         return model
     }
 
+    @ObservationIgnored private var wakeModels: [String: WakesModel] = [:]
+
+    /// An agent's wakeups: one model per agent for as long as the
+    /// workspace is on screen.
+    public func wakes(of agent: String) -> WakesModel {
+        if let model = wakeModels[agent] { return model }
+        let model = WakesModel(hub: hub, agent: agent)
+        wakeModels[agent] = model
+        return model
+    }
+
     @ObservationIgnored private var searchModel: SearchModel?
 
     /// What the chats page's search box finds.

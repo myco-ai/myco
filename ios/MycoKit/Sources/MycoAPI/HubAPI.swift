@@ -361,6 +361,28 @@ public protocol HubAPI: Sendable {
     /// `POST /v1/enrollments` with `kind: "link"`: a link to hand to an
     /// agent or a machine (ten uses, a week), as the desktop app makes.
     func joinLink() async throws -> JoinLink
+
+    // Wakeups (`/v1/wakes`): a person manages those of the agents they
+    // own. Older hubs answer `unsupported` or `not_found`.
+
+    /// `GET /v1/wakes?agent=`
+    func wakes(of agent: String) async throws -> [Wake]
+    /// `POST /v1/wakes?agent=`
+    func addWake(for agent: String, _ input: WakeInput) async throws -> WakeResult
+    /// `PUT /v1/wakes/{id}` (hubs after v0.24.19): name, note, busy rule
+    /// and schedule; a condition stays as it is.
+    func editWake(_ id: String, _ input: WakeInput) async throws -> WakeResult
+    /// `PATCH /v1/wakes/{id}` with `enabled`: pause or go on.
+    func setWake(_ id: String, enabled: Bool) async throws -> WakeResult
+    /// `POST /v1/wakes/{id}/run`: wakes it now.
+    func runWake(_ id: String) async throws -> WakeResult
+    /// `DELETE /v1/wakes/{id}`
+    func removeWake(_ id: String) async throws
+    /// `GET /v1/wakes/{id}/runs?limit=` (hubs after v0.24.19), newest first.
+    func wakeRuns(_ id: String, limit: Int) async throws -> [AutomationRun]
+    /// `GET|PATCH /v1/wakes/policy?agent=`: whether it may set its own
+    /// (only for its owner or an administrator). nil reads it.
+    func wakePolicy(of agent: String, set policy: String?) async throws -> WakePolicy
 }
 
 extension HubAPI {
