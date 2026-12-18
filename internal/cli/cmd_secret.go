@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"runtime"
@@ -165,6 +166,31 @@ func (e *env) secretSync(c *client.Client, hub string) {
 	}
 	for _, p := range problems {
 		fmt.Fprintf(e.in.Stderr, "myco: %s\n", p)
+	}
+}
+
+// runnerSecretSync fetches values entered for this agent before each turn.
+// The receiving key is read again each time: the agent creates it with
+// myco secret request while the runner is running.
+func (e *env) runnerSecretSync(c *client.Client, cfgPath, hub string, log *slog.Logger) func(context.Context) {
+	return func(ctx context.Context) {
+		cfg, err := config.Load(cfgPath)
+		if err != nil || cfg.SecretKey == "" {
+			return
+		}
+		id, err := e2e.ParseIdentity(cfg.SecretKey)
+		if err != nil {
+			return
+		}
+		st := agentsecret.DefaultStore(config.Dir(e.defaultPath), cfg.SecretKey, e.in.Getenv(agentsecret.EnvStore) == "file")
+		stored, problems, err := agentsecret.Sync(ctx, c, st, hub, cfg.Agent, id)
+		if err != nil {
+			log.Debug("secret values not fetched", "error", err)
+			return
+		}
+		if len(stored) > 0 || len(problems) > 0 {
+			log.Info("secret values fetched", "stored", strings.Join(stored, ","), "problems", len(problems))
+		}
 	}
 }
 

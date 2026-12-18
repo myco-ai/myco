@@ -63,6 +63,9 @@ type Options struct {
 	// CLI's own): Claude Code's model tiers on another vendor. The
 	// provider's own variables and the env file win over them.
 	ModelEnv func(model string) map[string]string
+	// SyncSecrets, when set, is called before every turn: it fetches secret
+	// values entered for this agent so the hub can drop their ciphertext.
+	SyncSecrets func(context.Context)
 	// OnForkSupport receives version-negotiated CLI capability, never task content.
 	OnForkSupport  func(bool)
 	OnAsideSupport func(bool)
@@ -824,6 +827,11 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		}
 		r.rememberAside(key, req)
 		r.resolveMCP(runCtx, &req, m.Project)
+		if r.opts.SyncSecrets != nil && !executor {
+			sctx, cancel := context.WithTimeout(runCtx, 10*time.Second)
+			r.opts.SyncSecrets(sctx)
+			cancel()
+		}
 		endContext, contextErr := r.bindTaskContext(runCtx, key, m, &req)
 		if contextErr != nil {
 			steered := errors.Is(context.Cause(runCtx), errSteered)
