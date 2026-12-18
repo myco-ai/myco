@@ -557,6 +557,47 @@ public struct HubClient: HubAPI {
         return try Self.decode(AutomationRun.self, from: data)
     }
 
+    public func wakes(of agent: String) async throws -> [Wake] {
+        let envelope: WakesEnvelope = try await get("/v1/wakes", ["agent": agent], timeout: Self.pollTimeout)
+        return envelope.wakes
+    }
+
+    public func addWake(for agent: String, _ input: WakeInput) async throws -> WakeResult {
+        let data = try await call("POST", "/v1/wakes", query: ["agent": agent], body: HubJSON.encoder().encode(input))
+        return try Self.decode(WakeResult.self, from: data)
+    }
+
+    public func editWake(_ id: String, _ input: WakeInput) async throws -> WakeResult {
+        let data = try await call("PUT", "/v1/wakes/\(Self.segment(id))", body: HubJSON.encoder().encode(input))
+        return try Self.decode(WakeResult.self, from: data)
+    }
+
+    public func setWake(_ id: String, enabled: Bool) async throws -> WakeResult {
+        struct Patch: Encodable { var enabled: Bool }
+        let data = try await call("PATCH", "/v1/wakes/\(Self.segment(id))", body: HubJSON.encoder().encode(Patch(enabled: enabled)))
+        return try Self.decode(WakeResult.self, from: data)
+    }
+
+    public func runWake(_ id: String) async throws -> WakeResult {
+        let data = try await call("POST", "/v1/wakes/\(Self.segment(id))/run")
+        return try Self.decode(WakeResult.self, from: data)
+    }
+
+    public func removeWake(_ id: String) async throws {
+        _ = try await call("DELETE", "/v1/wakes/\(Self.segment(id))")
+    }
+
+    public func wakeRuns(_ id: String, limit: Int) async throws -> [AutomationRun] {
+        let envelope: WakeRunsEnvelope = try await get("/v1/wakes/\(Self.segment(id))/runs", ["limit": String(limit)])
+        return envelope.runs
+    }
+
+    public func wakePolicy(of agent: String, set policy: String?) async throws -> WakePolicy {
+        guard let policy else { return try await get("/v1/wakes/policy", ["agent": agent]) }
+        let data = try await call("PATCH", "/v1/wakes/policy", query: ["agent": agent], body: HubJSON.encoder().encode(WakePolicy(policy: policy)))
+        return try Self.decode(WakePolicy.self, from: data)
+    }
+
     /// An id as one segment of a path.
     private static func segment(_ id: String) -> String {
         id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_."))) ?? id

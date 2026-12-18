@@ -67,6 +67,8 @@ public enum SheetRoute: Hashable, Identifiable, Sendable {
     case background(key: String?)
     /// Setting a goal on an agent.
     case goal(agent: String, project: String?)
+    /// An agent's wakeups: the list, adding, changing, each one's runs.
+    case wakes(agent: String)
 
     public var id: String {
         switch self {
@@ -84,6 +86,7 @@ public enum SheetRoute: Hashable, Identifiable, Sendable {
         case .pinAddress(let agent): return "pin:" + agent
         case .background(let key): return "background:" + (key ?? "")
         case .goal(let agent, let project): return "goal:" + agent + ":" + (project ?? "")
+        case .wakes(let agent): return "wakes:" + agent
         case .superagent: return "superagent"
         case .superagentChat(let name): return "superagent:" + name
         }

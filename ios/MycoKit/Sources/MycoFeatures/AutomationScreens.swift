@@ -473,68 +473,8 @@ struct AutomationEditor: View {
         }
     }
 
-    /// How often, which day or how many hours, and at what time; then the
-    /// whole of it in words.
-    @ViewBuilder private var schedule: some View {
-        Picker(L("多久一次", "How often"), selection: $draft.mode) {
-            Text(L("每天", "Daily")).tag(AutomationDraft.Mode.daily)
-            Text(L("工作日", "Weekdays")).tag(AutomationDraft.Mode.weekdays)
-            Text(L("每周", "Weekly")).tag(AutomationDraft.Mode.weekly)
-            Text(L("每隔几小时", "Every few hours")).tag(AutomationDraft.Mode.hours)
-            Text(L("自定义（cron）", "Custom (cron)")).tag(AutomationDraft.Mode.cron)
-        }
-        .accessibilityIdentifier("automation.mode")
-        if draft.mode == .weekly {
-            Picker(L("星期几", "Which day"), selection: $draft.day) {
-                ForEach(Every.weekChips, id: \.day) { chip in Text(chip.label).tag(chip.day) }
-            }
-            .pickerStyle(.segmented)
-        }
-        if draft.mode == .hours {
-            Picker(L("隔几小时", "How many hours"), selection: $draft.hours) {
-                ForEach([1, 2, 3, 4, 6, 8, 12], id: \.self) { count in Text("\(count)").tag(count) }
-            }
-            .pickerStyle(.segmented)
-        }
-        if draft.mode == .cron {
-            TextField("0 9 * * 1-5", text: $draft.cron)
-                .font(.body.monospaced())
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .keyboardType(.numbersAndPunctuation)
-                .accessibilityIdentifier("automation.cron")
-        } else if draft.mode == .hours {
-            Picker(L("在每个整点后第几分", "At minute"), selection: $draft.minute) {
-                ForEach(Self.minutes(with: draft.minute), id: \.self) { minute in Text(String(format: "%02d", minute)).tag(minute) }
-            }
-        } else {
-            DatePicker(L("几点", "At"), selection: time, displayedComponents: .hourAndMinute)
-                .accessibilityIdentifier("automation.time")
-        }
-        VStack(alignment: .leading, spacing: 2) {
-            Text(draft.every.words).font(.subheadline.weight(.medium)).foregroundStyle(MycoColor.fg)
-            Text([
-                L("\(draft.zone) 时间", "\(draft.zone) time"),
-                draft.next(after: Date()).map { L("下次 \(Every.soon($0, now: Date()))", "next \(Every.soon($0, now: Date()))") } ?? "",
-            ].filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(MycoColor.muted)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("automation.summary")
-    }
-
-    static func minutes(with chosen: Int) -> [Int] {
-        Array(Set(stride(from: 0, to: 60, by: 5)).union([chosen])).sorted()
-    }
-
-    /// The hour and minute as a time of day, for the system's picker.
-    private var time: SwiftUI.Binding<Date> {
-        SwiftUI.Binding(
-            get: { Calendar.current.date(bySettingHour: draft.hour, minute: draft.minute, second: 0, of: Date()) ?? Date() },
-            set: { picked in
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: picked)
-                draft.hour = parts.hour ?? 9
-                draft.minute = parts.minute ?? 0
-            })
+    private var schedule: some View {
+        ScheduleFields(draft: $draft, id: "automation")
     }
 
     private func save() {
@@ -620,5 +560,75 @@ private struct WebhookSecretPage: View {
             RawReason(value, copyLabel: L("复制", "Copy"))
         }
         .accessibilityIdentifier(id)
+    }
+}
+
+/// How often, which day or how many hours, and at what time; then the
+/// whole of it in words. An automation's schedule, and a wakeup's.
+struct ScheduleFields: View {
+    @Binding var draft: AutomationDraft
+    /// What the fields are found by: "automation.mode", "automation.time"…
+    var id: String
+
+    var body: some View {
+        Picker(L("多久一次", "How often"), selection: $draft.mode) {
+            Text(L("每天", "Daily")).tag(AutomationDraft.Mode.daily)
+            Text(L("工作日", "Weekdays")).tag(AutomationDraft.Mode.weekdays)
+            Text(L("每周", "Weekly")).tag(AutomationDraft.Mode.weekly)
+            Text(L("每隔几小时", "Every few hours")).tag(AutomationDraft.Mode.hours)
+            Text(L("自定义（cron）", "Custom (cron)")).tag(AutomationDraft.Mode.cron)
+        }
+        .accessibilityIdentifier(id + ".mode")
+        if draft.mode == .weekly {
+            Picker(L("星期几", "Which day"), selection: $draft.day) {
+                ForEach(Every.weekChips, id: \.day) { chip in Text(chip.label).tag(chip.day) }
+            }
+            .pickerStyle(.segmented)
+        }
+        if draft.mode == .hours {
+            Picker(L("隔几小时", "How many hours"), selection: $draft.hours) {
+                ForEach([1, 2, 3, 4, 6, 8, 12], id: \.self) { count in Text("\(count)").tag(count) }
+            }
+            .pickerStyle(.segmented)
+        }
+        if draft.mode == .cron {
+            TextField("0 9 * * 1-5", text: $draft.cron)
+                .font(.body.monospaced())
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .keyboardType(.numbersAndPunctuation)
+                .accessibilityIdentifier(id + ".cron")
+        } else if draft.mode == .hours {
+            Picker(L("在每个整点后第几分", "At minute"), selection: $draft.minute) {
+                ForEach(Self.minutes(with: draft.minute), id: \.self) { minute in Text(String(format: "%02d", minute)).tag(minute) }
+            }
+        } else {
+            DatePicker(L("几点", "At"), selection: time, displayedComponents: .hourAndMinute)
+                .accessibilityIdentifier(id + ".time")
+        }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(draft.every.words).font(.subheadline.weight(.medium)).foregroundStyle(MycoColor.fg)
+            Text([
+                L("\(draft.zone) 时间", "\(draft.zone) time"),
+                draft.next(after: Date()).map { L("下次 \(Every.soon($0, now: Date()))", "next \(Every.soon($0, now: Date()))") } ?? "",
+            ].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.footnote).foregroundStyle(MycoColor.muted)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id + ".summary")
+    }
+
+    static func minutes(with chosen: Int) -> [Int] {
+        Array(Set(stride(from: 0, to: 60, by: 5)).union([chosen])).sorted()
+    }
+
+    /// The hour and minute as a time of day, for the system's picker.
+    private var time: SwiftUI.Binding<Date> {
+        SwiftUI.Binding(
+            get: { Calendar.current.date(bySettingHour: draft.hour, minute: draft.minute, second: 0, of: Date()) ?? Date() },
+            set: { picked in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: picked)
+                draft.hour = parts.hour ?? 9
+                draft.minute = parts.minute ?? 0
+            })
     }
 }
