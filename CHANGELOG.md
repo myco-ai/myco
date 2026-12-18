@@ -4,23 +4,30 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.14
+## v0.25.15
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Cover omitted quiet-hours capabilities and document delegated DTOs ` (dff17edf)
-- Hub: ` Preserve call policy saves through older Hub clients ` (86e85c4a)
-- App: ` Hide quiet-hours delegation when an older Hub omits its capability ` (552c7f9c)
-- App, CLI, Hub: ` Reject quiet-hours calls immediately and delegate schedule editing ` (6b1162f6)
+- Runner, CLI: ` Tell coordinators their role, ask for quota at the start, keep the skill current ` (a742f2c7)
+- App, CLI, Hub: ` Report call outcomes to the originating agent ` (9b7b3177)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Cover omitted quiet-hours capabilities and document delegated DTOs ` (dff17edf)
-- Hub：` Preserve call policy saves through older Hub clients ` (86e85c4a)
-- 桌面应用：` Hide quiet-hours delegation when an older Hub omits its capability ` (552c7f9c)
-- 桌面应用、命令行、Hub：` Reject quiet-hours calls immediately and delegate schedule editing ` (6b1162f6)
+- 任务执行器、命令行：` Tell coordinators their role, ask for quota at the start, keep the skill current ` (a742f2c7)
+- 桌面应用、命令行、Hub：` Report call outcomes to the originating agent ` (9b7b3177)
 
-https://github.com/myco-ai/myco/compare/96f0c997efd2a149fff62b5fc48982d35779806f...dff17edf3350e2808d86ef84b69ba7176eddac97
+https://github.com/myco-ai/myco/compare/dff17edf3350e2808d86ef84b69ba7176eddac97...a742f2c75e7623ca08b97d5bc8e84668284e8b64
+
+## v0.25.14
+
+
+- App: owners can grant or revoke an agent’s permission to edit call quiet hours. The permission controls appear only when the Hub supports them.
+- Hub: when an older client saves call settings without a daily limit or quiet-hours editor list, the existing values are retained.
+
+**中文**
+
+- 桌面应用：主人可授予或撤销 Agent 修改来电免打扰时段的权限。仅在 Hub 支持这项功能时显示权限控件。
+- Hub：旧版客户端保存来电设置时，若未提交每日上限或免打扰编辑者列表，Hub 会保留原有值。
 
 ## v0.25.13
 
