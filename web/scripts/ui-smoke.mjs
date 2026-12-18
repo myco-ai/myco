@@ -297,6 +297,8 @@ const intentionalFolderUpgrade = new WeakSet();
 const intentionalTemplatesFail = new WeakSet();
 const intentionalQueueClaim = new WeakSet();
 const intentionalQueueOldHub = new WeakSet();
+// The roster step makes /roster answer 404 on purpose (a hub before the route).
+const intentionalRosterOldHub = new WeakSet();
 
 function watchPage(page, size, scheme) {
   // Page events come outside this run's async context: keep it here.
@@ -343,6 +345,7 @@ function watchPage(page, size, scheme) {
     if (intentionalFolderUpgrade.has(page) && /403|409/.test(msg.text()) && /\/machines\/m_vps\/(dirs|upgrade)|\/hubs\/hub_studio\/upgrade/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
     if (intentionalQueueOldHub.has(page) && msg.text().includes("404") && /\/messages\/queue-old\/withdraw:/.test(where)) return;
+    if (intentionalRosterOldHub.has(page) && msg.text().includes("404") && /\/app\/hubs\/[^/]+\/roster\?/.test(where)) return;
     if (intentionalQueueClaim.has(page) && msg.text().includes("409") && /\/messages\/queue-mine\/withdraw:/.test(where)) return;
     addProblem(r, "console", msg.text(), where);
   });
@@ -3757,6 +3760,79 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page,card.getByRole("button",{name:"不同意",exact:true}));await card.waitFor({state:"hidden"});
       await request();await card.waitFor({timeout:25000});
       await clickVisible(page,card.getByRole("button",{name:"同意",exact:true}));await card.waitFor({state:"hidden"});
+    });
+
+    // The project's member roster: one row per member with duties, computer,
+    // runtime, access, status, load and quota; unknown quota is never full,
+    // and members sharing one quota account sit together in a pool. A hub
+    // without /v1/roster hides the whole block.
+    await step("项目 · 成员一览", async () => {
+      await go(page, "官网改版", narrow);
+      await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
+      await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", { name: /^会话/ }));
+      const roster = page.locator("[data-testid=project-roster]");
+      await roster.waitFor({ timeout: 20_000 });
+      const row = (name) => roster.locator(`[data-testid=roster-member][data-member="${name}"]`);
+      for (const name of ["pm-codex", "legacy-codex", "docs-claude", "release-cloud"]) {
+        await row(name).waitFor({ timeout: 10_000 });
+      }
+      const textOf = async (loc) => compactText(await loc.innerText());
+      const pm = await textOf(row("pm-codex"));
+      for (const bit of ["协调者", "拆任务、验收", "Studio Mac", "Codex", "gpt-6-sol", "工作区权限", "在线", "进行中 1 · 排队中 1", "剩 5%", "2 分钟前读取"]) {
+        if (!pm.includes(bit)) throw new Error(`PM 行缺少「${bit}」：${pm}`);
+      }
+      const legacy = await textOf(row("legacy-codex"));
+      for (const bit of ["兼容测试", "旧版 runner", "Bench Linux", "从未上报"]) {
+        if (!legacy.includes(bit)) throw new Error(`legacy 行缺少「${bit}」：${legacy}`);
+      }
+      const docs = await textOf(row("docs-claude"));
+      for (const bit of ["文档站", "保持 README", "Studio Mac", "claude-opus-5-5", "只读（最多 工作区权限）", "离开 · 已停止", "搁置 1", "剩 29%"]) {
+        if (!docs.includes(bit)) throw new Error(`docs 行缺少「${bit}」：${docs}`);
+      }
+      const release = await textOf(row("release-cloud"));
+      for (const bit of ["部署和发版", "claude.ai", "在线", "未知 2 小时"]) {
+        if (!release.includes(bit)) throw new Error(`release 行缺少「${bit}」：${release}`);
+      }
+      const pool = roster.locator("[data-testid=roster-pool]");
+      if (await pool.count() !== 1) throw new Error("共用账号的成员应归在一个额度池里");
+      if (await pool.locator('[data-testid=roster-member][data-member="pm-codex"]').count() !== 1
+        || await pool.locator('[data-testid=roster-member][data-member="legacy-codex"]').count() !== 1) {
+        throw new Error("共用额度池应同时包含 pm-codex 和 legacy-codex");
+      }
+      const poolText = await textOf(pool);
+      for (const bit of ["共享额度池", "Codex · ChatGPT 订阅", "2 个会话共用同一个账号", "剩 5%"]) {
+        if (!poolText.includes(bit)) throw new Error(`额度池缺少「${bit}」：${poolText}`);
+      }
+      const all = await textOf(roster);
+      if (all.includes("100%")) throw new Error("未知额度不能显示成满额");
+      await pool.scrollIntoViewIfNeeded();
+      await settle(page, 200);
+      await shot(page, size, scheme, "project-roster");
+
+      // A hub before /v1/roster: the whole block stays away.
+      const oldRoster = async (route) => {
+        await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "", message: "404 page not found" }) });
+      };
+      intentionalRosterOldHub.add(page);
+      await page.route("**/app/hubs/hub_studio/roster**", oldRoster);
+      try {
+        await navBackClick(page);
+        await page.locator(".sp-home").waitFor({ timeout: 10_000 });
+        await go(page, "官网改版", narrow);
+        const answered = page.waitForResponse((r) => r.url().includes("/app/hubs/hub_studio/roster"), { timeout: 15_000 });
+        await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
+        await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", { name: /^会话/ }));
+        await answered;
+        await page.locator("[data-testid=project-machines]").waitFor({ timeout: 20_000 });
+        await settle(page, 300);
+        if (await roster.count()) throw new Error("旧 hub 不该显示成员一览");
+        if ((await textOf(page.locator(".app-page"))).includes("成员一览")) throw new Error("旧 hub 的页面不该出现成员一览标题");
+      } finally {
+        intentionalRosterOldHub.delete(page);
+        await page.unroute("**/app/hubs/hub_studio/roster**", oldRoster);
+        await navBackClick(page).catch(() => undefined);
+        await page.locator(".sp-home").waitFor({ timeout: 10_000 }).catch(() => undefined);
+      }
     });
 
     // Which computers the project's coordinator may start agents on: a

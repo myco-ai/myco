@@ -7460,6 +7460,56 @@ body.is-resizing {
 .app-project-member-main .app-row-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .app-project-member-more { margin-right: 8px; }
 .app-project-member-more svg { width: 15px; height: 15px; }
+
+/* Roster: members at a glance on the project page. One row per member,
+   facts in a compact grid; members on a shared quota account sit together
+   under one tinted pool group (no extra boxes or dividers). */
+.app-roster { padding: 4px 0; }
+.app-roster-member { margin: 0 4px; padding: 8px 8px 10px; border-radius: 8px; }
+.app-roster-who {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.app-roster-who:not(:disabled):hover .app-row-title { color: var(--accent); }
+.app-roster-who .app-row-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.app-roster-who .app-row-titleline { flex-wrap: wrap; }
+.app-roster-handle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+.app-roster-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 8px 18px;
+  margin: 9px 0 0;
+  padding: 0 2px 0 36px;
+}
+.app-roster-fact { min-width: 0; }
+.app-roster-fact dt { margin: 0 0 1px; font-size: 11px; color: var(--muted); }
+.app-roster-fact dd { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-2); overflow-wrap: anywhere; }
+.app-roster-fact dd .muted { color: var(--muted); }
+.app-roster-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.app-roster-status { display: inline-flex; align-items: center; gap: 5px; }
+.app-roster-pool {
+  margin: 4px;
+  padding: 4px 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.app-roster-pool .app-roster-member { margin: 0 2px; padding-left: 8px; padding-right: 8px; }
+.app-roster-pool-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 2px; }
+.app-roster-pool-head .app-row-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.app-roster-pool-head .app-row-icon { color: var(--accent); }
+.app-roster-pool-note { display: block; margin: 0; padding: 0 12px 2px 40px; }
+.app-roster > .app-small-note { display: block; margin: 8px 2px 0; }
 .app-project-skills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .app-project-brief { padding: 10px 16px; font-size: 13px; }
 .app-project-brief .app-empty-note { margin: 8px -16px; }
