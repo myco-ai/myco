@@ -15,6 +15,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -134,6 +135,31 @@ fun ChatScreen(
     }
     val visible =
         remember(state.messages, state.hidden) { ConversationRules.visible(state, controller.me) }
+    val historyState =
+        remember(
+            state.messages,
+            state.outgoing,
+            state.traces,
+            state.hidden,
+            state.loaded,
+            state.more,
+            state.loadingEarlier,
+            state.stale,
+            state.observedAtMs,
+            state.overviewAtMs,
+            state.agentStatus,
+            state.hubStaleTasks,
+            state.automationNames,
+        ) {
+            state.copy(
+                draft = "",
+                files = emptyList(),
+                answeringQuestion = null,
+                failure = null,
+                closedPlan = null,
+            )
+        }
+    val historyProblem: (String?) -> Unit = remember { { fileProblem = it } }
     val open = ConversationRules.openTask(controller.me, state.messages, state.traces)
     val waiting = ConversationRules.waiting(state.messages)
     val action = ConversationRules.action(controller.me, state)
@@ -268,123 +294,15 @@ fun ChatScreen(
                         words("和 $title 聊聊", "Talk with $title"),
                         words("把你想做的事情告诉它", "Tell it what you have in mind"),
                     )
-                LazyColumn(
-                    state = list,
-                    reverseLayout = true,
-                    modifier = Modifier.fillMaxSize().testTag("chat_messages"),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(state.outgoing.reversed(), key = { "outgoing:${it.id}" }) { outgoing ->
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
-                            ) {
-                                Text(outgoing.body, Modifier.padding(14.dp))
-                            }
-                            TextButton(
-                                enabled = outgoing.error != null,
-                                onClick = { controller.recoverOutgoing(outgoing.id) },
-                            ) {
-                                Text(
-                                    outgoing.error ?: words("发送中…", "Sending…"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            }
-                        }
-                    }
-                    if (
-                        open?.status == "acked" &&
-                            (!ConversationRules.paused(state.traces[open.id].orEmpty()) ||
-                                ConversationRules.hubSaysStale(
-                                    open,
-                                    state,
-                                    System.currentTimeMillis(),
-                                ))
-                    )
-                        item("working") {
-                            val stuck =
-                                ConversationRules.possiblyStuck(
-                                    open,
-                                    state,
-                                    System.currentTimeMillis(),
-                                )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(vertical = 4.dp),
-                            ) {
-                                Mushroom(controller.agent, Modifier.size(28.dp), working = !stuck)
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    if (stuck)
-                                        words(
-                                            "长时间没动静，可能卡住了",
-                                            "No activity for a while; it may be stuck",
-                                        )
-                                    else words("正在处理", "Working"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    items(visible.asReversed(), key = { it.id }, contentType = { it.type }) {
-                        message ->
-                        MessageRow(
-                            message,
-                            message.from == controller.me,
-                            state.traces[message.id].orEmpty(),
-                            openFile,
-                            openLink,
-                            copy = { copy(context, message.readableBody) },
-                            hide = {
-                                scope.launch {
-                                    try {
-                                        controller.hide(message.id, true)
-                                        if (
-                                            snackbar.showSnackbar(
-                                                if (message.from == controller.me) "Message hidden"
-                                                else "Reply hidden",
-                                                "Undo",
-                                                duration = SnackbarDuration.Short,
-                                            ) == SnackbarResult.ActionPerformed
-                                        )
-                                            controller.hide(message.id, false)
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        fileProblem = e.message
-                                    }
-                                }
-                            },
-                            resend = {
-                                scope.launch {
-                                    try {
-                                        controller.resend(message)
-                                    } catch (e: Exception) {
-                                        fileProblem = e.message
-                                    }
-                                }
-                            },
-                        )
-                    }
-                    if (state.more)
-                        item("earlier") {
-                            TextButton(
-                                enabled = !state.loadingEarlier,
-                                onClick = { scope.launch { controller.earlier() } },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    if (state.loadingEarlier) words("正在读取…", "Loading…")
-                                    else words("更早的消息", "Earlier messages")
-                                )
-                            }
-                        }
-                }
+                MessageHistory(
+                    historyState,
+                    controller,
+                    list,
+                    openFile,
+                    openLink,
+                    snackbar,
+                    historyProblem,
+                )
                 val nearEnd by remember { derivedStateOf { list.firstVisibleItemIndex <= 1 } }
                 if (!nearEnd)
                     FilledTonalIconButton(
@@ -558,12 +476,128 @@ private fun copy(context: Context, text: String) {
     )
 }
 
+/** Draft edits do not invalidate the message feed or repeat Markdown/video work. */
+@Composable
+private fun MessageHistory(
+    state: ConversationState,
+    controller: ConversationController,
+    list: LazyListState,
+    openFile: (Attachment) -> Unit,
+    openLink: (String) -> Boolean,
+    snackbar: SnackbarHostState,
+    problem: (String?) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val visible =
+        remember(state.messages, state.hidden) { ConversationRules.visible(state, controller.me) }
+    val open = ConversationRules.openTask(controller.me, state.messages, state.traces)
+    LazyColumn(
+        state = list,
+        reverseLayout = true,
+        modifier = Modifier.fillMaxSize().testTag("chat_messages"),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        items(state.outgoing.reversed(), key = { "outgoing:${it.id}" }) { outgoing ->
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
+                ) {
+                    Text(outgoing.body, Modifier.padding(14.dp))
+                }
+                TextButton(
+                    enabled = outgoing.error != null,
+                    onClick = { controller.recoverOutgoing(outgoing.id) },
+                ) {
+                    Text(
+                        outgoing.error ?: words("发送中…", "Sending…"),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
+        if (
+            open != null &&
+                open.status in setOf("acked", "delivered") &&
+                (SessionState.away(open, state, System.currentTimeMillis()) != null ||
+                    state.agentStatus?.let {
+                        !it.agent.online || it.state == "offline"
+                    } == true ||
+                    !ConversationRules.paused(state.traces[open.id].orEmpty()))
+        )
+            item("working") { TaskStatus(open, state, controller.agent) }
+        items(visible.asReversed(), key = { it.id }, contentType = { it.type }) { message ->
+            MessageRow(
+                message,
+                message.from == controller.me,
+                state.traces[message.id].orEmpty(),
+                openFile,
+                { controller.loadAttachment(it) },
+                message.automation?.let { state.automationNames[it] },
+                SessionState.away(message, state, System.currentTimeMillis()) == null,
+                openLink,
+                copy = { copy(context, message.readableBody) },
+                hide = {
+                    scope.launch {
+                        try {
+                            controller.hide(message.id, true)
+                            if (
+                                snackbar.showSnackbar(
+                                    if (message.from == controller.me) "Message hidden"
+                                    else "Reply hidden",
+                                    "Undo",
+                                    duration = SnackbarDuration.Short,
+                                ) == SnackbarResult.ActionPerformed
+                            )
+                                controller.hide(message.id, false)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            problem(e.message)
+                        }
+                    }
+                },
+                resend = {
+                    scope.launch {
+                        try {
+                            controller.resend(message)
+                        } catch (e: Exception) {
+                            problem(e.message)
+                        }
+                    }
+                },
+            )
+        }
+        if (state.more)
+            item("earlier") {
+                TextButton(
+                    enabled = !state.loadingEarlier,
+                    onClick = { scope.launch { controller.earlier() } },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (state.loadingEarlier) words("正在读取…", "Loading…")
+                        else words("更早的消息", "Earlier messages")
+                    )
+                }
+            }
+    }
+}
+
 @Composable
 private fun MessageRow(
     message: Message,
     mine: Boolean,
     trace: List<TraceEvent>,
     openFile: (Attachment) -> Unit,
+    loadAttachment: suspend (Attachment) -> ByteArray,
+    automationName: String?,
+    showReceipt: Boolean,
     openLink: (String) -> Boolean,
     copy: () -> Unit,
     hide: () -> Unit,
@@ -571,7 +605,10 @@ private fun MessageRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
-    val card = remember(message.body, message.e2e) { SystemMessages.parse(message) }
+    val card =
+        remember(message.body, message.e2e, message.automation, automationName) {
+            SystemMessages.parse(message, automationName)
+        }
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
@@ -614,13 +651,15 @@ private fun MessageRow(
             }
         }
         message.attachments.forEach { file ->
-            AssistChip(
-                onClick = { openFile(file) },
-                label = { Text(file.name, maxLines = 1) },
-                leadingIcon = { Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp)) },
-            )
+            if (!message.e2e && isVideo(file)) VideoAttachment(file, loadAttachment, openFile)
+            else
+                AssistChip(
+                    onClick = { openFile(file) },
+                    label = { Text(file.name, maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp)) },
+                )
         }
-        if (mine && message.isOpen && message.status != "acked")
+        if (showReceipt && mine && message.isOpen && message.status != "acked")
             Text(
                 if (message.status == "held") words("稍后回复", "Will answer later")
                 else words("尚未开始", "Not opened yet"),
@@ -659,26 +698,29 @@ private fun MessageRow(
                         )
                         .padding(12.dp)
                 ) {
-                    trace.takeLast(100).forEach { event ->
-                        val step = event.step
-                        Text(
-                            step?.text ?: step?.tool ?: event.kind,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (!step?.input.isNullOrBlank())
+                    trace
+                        .filterNot { it.kind == "error" && SessionState.isAgentLog(it.step?.text) }
+                        .takeLast(100)
+                        .forEach { event ->
+                            val step = event.step
                             Text(
-                                step!!.input!!.take(1200),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                step?.text ?: step?.tool ?: event.kind,
+                                style = MaterialTheme.typography.bodySmall,
                             )
-                        if (!step?.output.isNullOrBlank())
-                            Text(
-                                step!!.output!!.take(1600),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        Spacer(Modifier.height(8.dp))
-                    }
+                            if (!step?.input.isNullOrBlank())
+                                Text(
+                                    step!!.input!!.take(1200),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            if (!step?.output.isNullOrBlank())
+                                Text(
+                                    step!!.output!!.take(1600),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            Spacer(Modifier.height(8.dp))
+                        }
                 }
         }
     }
@@ -756,4 +798,41 @@ fun Markdown(
         },
         modifier = modifier.fillMaxWidth(),
     )
+}
+
+@Composable
+private fun TaskStatus(task: Message, state: ConversationState, agent: String) {
+    val uri = LocalUriHandler.current
+    val now = System.currentTimeMillis()
+    val away = SessionState.away(task, state, now) != null
+    val offline = state.agentStatus?.let { !it.agent.online || it.state == "offline" } == true
+    val stuck = ConversationRules.possiblyStuck(task, state, now)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(vertical = 4.dp).testTag("task_status"),
+    ) {
+        Mushroom(agent, Modifier.size(28.dp), working = !away && !offline && !stuck)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(
+                when {
+                    away ->
+                        words(
+                            "会话已离开收件箱，去原会话看看",
+                            "The session left its inbox; check the original session",
+                        )
+                    offline -> words("会话已离线", "The conversation is offline")
+                    stuck -> words("长时间没动静，可能卡住了", "No activity for a while; it may be stuck")
+                    else -> words("正在处理", "Working")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val link = state.agentStatus?.agent?.let(SessionState::cloudLink)
+            if (away && link != null)
+                TextButton(onClick = { uri.openUri(link) }) {
+                    Text(words("打开原会话", "Open original session"))
+                }
+        }
+    }
 }

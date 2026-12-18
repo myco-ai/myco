@@ -123,6 +123,19 @@ class HubClient(
                 ?: JsonArray(emptyList())
         )
 
+    override suspend fun automationNames(): Map<String, String> =
+        request("GET", listOf("v1", "console", "automations"))
+            .jsonObject["automations"]
+            ?.jsonArray
+            .orEmpty()
+            .mapNotNull { row ->
+                val obj = row.jsonObject
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull
+                if (id != null && name != null) id to name else null
+            }
+            .toMap()
+
     override suspend fun machines(): List<Machine> =
         HubJson.decodeFromJsonElement(
             request("GET", listOf("v1", "machines")).jsonObject["machines"]

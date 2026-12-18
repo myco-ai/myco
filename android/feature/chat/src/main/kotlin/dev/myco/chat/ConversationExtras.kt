@@ -36,7 +36,12 @@ internal fun SystemMessageCard(
 ) {
     var expanded by remember(original) { mutableStateOf(false) }
     val goal = card.kind in setOf(SystemMessage.Kind.GoalTurn, SystemMessage.Kind.GoalNote)
-    val heading = if (goal) words("目标", "Goal") else words("工作流", "Workflow") + " · " + card.name
+    val heading =
+        when (card.kind) {
+            SystemMessage.Kind.Wake -> words("定时唤醒", "Wakeup") + " · " + card.name
+            SystemMessage.Kind.Automation -> words("自动化", "Automation") + " · " + card.name
+            else -> if (goal) words("目标", "Goal") else words("工作流", "Workflow") + " · " + card.name
+        }
     val language = appLanguage()
     val outcome =
         when (card.state) {
@@ -49,6 +54,9 @@ internal fun SystemMessageCard(
             "succeeded" -> words("已完成", "Completed")
             "failed" -> words("失败了", "Failed")
             "cancelled" -> words("已取消", "Cancelled")
+            "schedule" -> words("到点", "On schedule")
+            "manual" -> words("手动", "By hand")
+            "condition matched" -> words("条件满足", "Condition met")
             else -> card.state
         }
     Surface(
@@ -74,12 +82,23 @@ internal fun SystemMessageCard(
                 )
             if (card.kind != SystemMessage.Kind.WorkflowStep && outcome.isNotBlank())
                 Text(outcome, style = MaterialTheme.typography.titleSmall)
+            if (card.unchanged)
+                Text(
+                    words("内容同上次", "Content unchanged"),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             if (card.summary.isNotBlank()) Markdown(card.summary, openLink = openLink)
             card.facts
                 .filter { it.second.isNotBlank() }
                 .forEach { (key, value) ->
                     Text(
                         when (key) {
+                            "Coordinator" -> words("设置人", key)
+                            "Project" -> words("项目", key)
+                            "Triggered at" -> words("触发于", key)
+                            "Trigger number" -> words("触发次数", key)
+                            "Next" -> words("下次唤醒", key)
+                            "Last check" -> words("上次检查", key)
                             "Done when" -> words("完成标准", key)
                             "Deadline" -> words("截止时间", key)
                             "Last round" -> words("上一轮", key)
@@ -94,7 +113,8 @@ internal fun SystemMessageCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        if (key == "Deadline") displayTime(value.trim(), language)
+                        if (key in setOf("Deadline", "Triggered at", "Next"))
+                            displayTime(value.trim(), language)
                         else
                             when (value.trim()) {
                                 "blocked or four rounds without progress" ->

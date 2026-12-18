@@ -11,12 +11,15 @@ data class SystemMessage(
     val limit: Int = 0,
     val facts: List<Pair<String, String>> = emptyList(),
     val summary: String = "",
+    val unchanged: Boolean = false,
 ) {
     enum class Kind {
         GoalTurn,
         GoalNote,
         WorkflowStep,
         WorkflowNote,
+        Wake,
+        Automation,
     }
 }
 
@@ -32,7 +35,7 @@ object SystemMessages {
     private val step = Regex("^\\[工作流「(.+?)」· 第 (\\d+) 步 (.+?)(?: · 第 (\\d+) 次)?]$")
     private val end = Regex("^\\[工作流「(.+?)」(完成了|失败了|取消了)(?:：(.*))?]$")
 
-    fun parse(message: Message): SystemMessage? {
+    fun parse(message: Message, automationName: String? = null): SystemMessage? {
         if (message.e2e) return null
         val text = message.body.replace("\r", "").trim()
         if (text.length > 128_000) return null
@@ -99,6 +102,15 @@ object SystemMessages {
                     lines.drop(2).filterNot { it.startsWith("详情：") }.joinToString("\n").trim(),
             )
         }
+        WakeMessages.parse(message)?.let {
+            return it
+        }
+        if (message.type == "task" && !message.automation.isNullOrBlank())
+            return SystemMessage(
+                SystemMessage.Kind.Automation,
+                automationName ?: message.automation.orEmpty(),
+                summary = text,
+            )
         return null
     }
 }

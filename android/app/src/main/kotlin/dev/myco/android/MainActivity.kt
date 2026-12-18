@@ -179,6 +179,7 @@ private fun MycoApp(
         hub = HubClient(credentials.workspace.url, credentials.token)
         current = credentials.workspace
         store.select(workspace.id)
+        all = store.workspaces()
     }
     LaunchedEffect(Unit) {
         try {
