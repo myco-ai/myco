@@ -504,6 +504,17 @@ func (c *ModelCache) Lookup(ctx context.Context, e Endpoint, force bool) (ModelL
 	return ModelList{Models: ms, From: "provider", At: keep.At}, true
 }
 
+// Cached is the endpoint's list as last kept on this computer (or the
+// catalogue), without asking the vendor: for readers that must not wait
+// on the network or use the key, such as a machine's inventory.
+func (c *ModelCache) Cached(e Endpoint) (ModelList, bool) {
+	var old cached
+	if b, err := os.ReadFile(filepath.Join(c.Dir, e.ref()+".json")); err == nil && len(b) < 1<<20 {
+		_ = json.Unmarshal(b, &old)
+	}
+	return c.fallback(e, old)
+}
+
 func (c *ModelCache) fallback(e Endpoint, old cached) (ModelList, bool) {
 	if len(old.Models) > 0 {
 		return ModelList{Models: old.Models, From: "provider", At: old.At}, true

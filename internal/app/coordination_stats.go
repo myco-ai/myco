@@ -176,8 +176,25 @@ func (s *CoordinationService) Coordinator(ctx context.Context, f domain.Coordina
 
 type PickFilter struct {
 	Skill, CLI, Machine string
-	Count               int
-	Strict              bool
+	// Access and Model rank agents that fit first (they exclude nobody):
+	// Access is the least access the work needs (readonly < workspace <
+	// full), Model part of a model's name ("opus", "gpt-6").
+	Access, Model string
+	Count         int
+	Strict        bool
+}
+
+var pickAccessRank = map[string]int{"readonly": 1, "workspace": 2, "full": 3}
+
+// pickQuotaRank orders quotas: known to have room, then unknown, then used up.
+func pickQuotaRank(q string) int {
+	switch q {
+	case "available":
+		return 0
+	case "blocked":
+		return 2
+	}
+	return 1
 }
 
 func skillMatch(a *domain.Agent, skill string) bool {
@@ -218,7 +235,10 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 			continue
 		}
 		state := states[a.Name]
-		c := api.AgentPick{Name: string(a.Name), Online: state.Online, Queued: state.Queued, InProgress: state.InProgress, Quota: quotaAvailability(a.Runtime.Quota, now), Stats: by[string(a.Name)]}
+		c := api.AgentPick{Name: string(a.Name), Online: state.Online, Queued: state.Queued, InProgress: state.InProgress, Quota: quotaAvailability(a.Runtime.Quota, now), Stats: by[string(a.Name)],
+			Access: a.Runtime.Access, Model: a.Runtime.Model}
+		c.AccessFit = f.Access == "" || pickAccessRank[c.Access] >= pickAccessRank[f.Access]
+		c.ModelFit = f.Model == "" || strings.Contains(strings.ToLower(c.Model), strings.ToLower(f.Model))
 		if a.Runtime.RunnerSlots != "" {
 			var slots api.RunnerSlots
 			if json.Unmarshal([]byte(a.Runtime.RunnerSlots), &slots) == nil && slots.MaxConcurrent > 0 && !slots.At.IsZero() && now.Sub(slots.At) <= 90*time.Second {
@@ -262,6 +282,12 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 		if c.Queued >= 2 {
 			c.Reason += " queue_full=true"
 		}
+		if f.Access != "" {
+			c.Reason += fmt.Sprintf(" access=%s fits=%t", pickValue(c.Access), c.AccessFit)
+		}
+		if f.Model != "" {
+			c.Reason += fmt.Sprintf(" model=%s fits=%t", pickValue(c.Model), c.ModelFit)
+		}
 		if f.Skill != "" {
 			c.Reason += " skill=" + f.Skill
 		}
@@ -275,8 +301,19 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 	}
 	sort.Slice(out.Candidates, func(i, j int) bool {
 		a, b := out.Candidates[i], out.Candidates[j]
+		// Available first, then by quota, access, model (skill is a filter),
+		// then how idle (the score).
 		if a.Available != b.Available {
 			return a.Available
+		}
+		if qa, qb := pickQuotaRank(a.Quota), pickQuotaRank(b.Quota); qa != qb {
+			return qa < qb
+		}
+		if a.AccessFit != b.AccessFit {
+			return a.AccessFit
+		}
+		if a.ModelFit != b.ModelFit {
+			return a.ModelFit
 		}
 		if a.Score != b.Score {
 			return a.Score > b.Score
@@ -287,4 +324,11 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 		out.Candidates = out.Candidates[:f.Count]
 	}
 	return out
+}
+
+func pickValue(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
 }

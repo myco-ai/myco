@@ -1098,6 +1098,10 @@ type SpawnRequest struct {
 	// machine caps it (default cap: workspace).
 	Access string `json:"access,omitempty"`
 	Model  string `json:"model,omitempty"`
+	// Effort is the new agent's reasoning effort (its run settings), in the
+	// CLI's own naming (from v0.25.15; older machines ignore it, and their
+	// SpawnResult has no Effort).
+	Effort string `json:"effort,omitempty"`
 	// Prompt is extra first instructions for the new session.
 	Prompt string `json:"prompt,omitempty"`
 	// AllowFrom, for a shell node (CLI "exec"), names the agents that may
@@ -1207,6 +1211,9 @@ type SpawnResult struct {
 	CLI            string                       `json:"cli,omitempty"`
 	Workdir        string                       `json:"workdir,omitempty"`
 	Access         string                       `json:"access,omitempty"`
+	// Effort is the effort set for the new agent (from v0.25.15): empty
+	// when none was asked for, or the machine is older and ignored it.
+	Effort string `json:"effort,omitempty"`
 	// Reply is empty when a new runner defers session creation to the first
 	// task. Older runners and take-over requests may return a first reply.
 	Reply string `json:"reply,omitempty"`
@@ -1444,7 +1451,8 @@ type MachineAI struct {
 	// Install and Login are commands to run on that machine.
 	Install string `json:"install,omitempty"`
 	Login   string `json:"login,omitempty"`
-	// Models are the models it offers there (Codex, v0.21.1+).
+	// Models are the models it offers there (Codex from v0.21.1; Claude Code
+	// and OpenCode from v0.25.15). Empty: not known, any name may work.
 	Models       []RuntimeModel `json:"models,omitempty"`
 	MCP          []MCPServer    `json:"mcp,omitempty"`
 	Skills       []ToolSkill    `json:"skills,omitempty"`

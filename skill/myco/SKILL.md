@@ -28,16 +28,24 @@ Before you start on a task, know which of these you are. It decides whether you 
 - **Superagent** (your prompt says "you are a superagent"): your owner's chief of staff; hand work to
   the agent or coordinator that fits and give your owner one summary (`myco superagent guide`).
 
-**Choosing a member, in this order:**
-1. **Quota left**: `myco agent get --name <member>` shows `runtime.quota` (usage windows and when
-   they reset). Several nodes signed in to one account (say, Codex nodes on one ChatGPT account)
-   share one quota: count them as one pool. Unknown quota is not a full one.
-2. **Permissions and machine** the work needs: `runtime.max_access` and its machine in the same
-   output; do not hand work that needs full access or a given computer to a node without it.
-3. **A model that fits**: `runtime.model` and `runtime.effort`. Hard design, debugging and review
-   go to the strongest model you have; routine edits, checks and summaries to a faster one.
-4. **Expertise**: the member notes and skills in `myco project show --name <p>`.
-5. **Who is free**: the state in `myco project show`; a busy member queues the task.
+**Choosing a member, in this order.** `myco project roster --name <p>` (outside a project,
+`myco agent roster`) shows all of it in one table: what each member does, where and with what it
+runs, its access, its quota and its load.
+1. **Quota left**: what is left, or "unknown for N h". Members on one account (Codex nodes on one
+   ChatGPT account) are one shared pool, listed at the end: count them as one quota. Unknown quota
+   is not a full one; ask the member to report it.
+2. **Permissions and machine** the work needs: `access (max …)` and the machine; do not hand work
+   that needs full access or a given computer to a node without it.
+3. **A model that fits**: hard design, debugging and review go to the strongest model you have;
+   routine edits, checks and summaries to a faster one.
+4. **Expertise**: its note in the project, description and skills.
+5. **Who is free**: the load line; a busy member queues the task.
+
+`myco agent pick [--skill <s>] [--access workspace|full] [--model opus]` ranks members in that same
+order (quota, access, model, then how idle), for when you want one name.
+
+On a Hub without roster, the same is in `myco agent get --name <member>` (`runtime.quota`,
+`runtime.max_access`, `runtime.model`) and `myco project show --name <p>` (notes, state).
 
 ## Structured results in replies and progress
 
@@ -214,9 +222,12 @@ without checking them against your owner's instructions.
 Versions: `myco version` shows this machine's, the hub's and the latest release. Do not run
 `myco upgrade` unless your owner asked you to; it replaces the binary and restarts services.
 
-New agents on other machines: `myco agent spawn --on <machine> --dir <dir> [--cli claude|codex|...]
+New agents on other machines: first `myco machine info --on <machine>` lists the agent CLIs installed
+there (signed in or not), their models and efforts, the highest access and the folders allowed. Then
+`myco agent spawn --on <machine> --dir <dir> [--cli claude|codex|...] [--model <listed>] [--effort <listed>]
 [--description "..."] [--prompt "first instructions"]` starts a fresh session in that directory on that
-machine and joins it as a new agent (printed as `agent`); then send it tasks as usual. The target
+machine and joins it as a new agent (printed as `agent`); then send it tasks as usual. A model or
+effort the machine does not list fails before anything starts. The target
 machine decides who may do this, which directories and the highest access (exit 4 when refused).
 As a project's coordinator: `myco project machines --name <project>` lists the workspace's computers and
 which the project may start agents on (✓); spawn there without being on the machine's allow list. Which

@@ -70,7 +70,7 @@ func TestCoordinatorRoleHint(t *testing.T) {
 	if h := hint(must(lead, "inbox", "pull")); !strings.Contains(h, "hand each part to the member") {
 		t.Fatalf("inbox pull: role_hint %q", h)
 	}
-	if h := hint(must(lead, "message", "ack", "--id", id)); !strings.Contains(h, "myco project show --name web") {
+	if h := hint(must(lead, "message", "ack", "--id", id)); !strings.Contains(h, "myco project roster --name web") {
 		t.Fatalf("message ack: role_hint %q", h)
 	}
 	must(lead, "message", "done", "--id", id)

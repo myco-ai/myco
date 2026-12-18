@@ -14,6 +14,7 @@ func (s *Server) routeCoordinationStats(m *http.ServeMux) {
 	m.HandleFunc("GET /v1/stats/agents", s.adminOrAgent(s.agentStats))
 	m.HandleFunc("GET /v1/stats/agent-pick", s.adminOrAgent(s.agentPick))
 	m.HandleFunc("GET /v1/stats/coordinator", s.adminOrAgent(s.coordinatorStats))
+	m.HandleFunc("GET /v1/roster", s.adminOrAgent(s.roster))
 }
 func (s *Server) coordinationInput(r *http.Request) (domain.CoordinationFilter, []*domain.Agent, error) {
 	f := domain.CoordinationFilter{Until: time.Now().UTC(), Project: r.URL.Query().Get("project")}

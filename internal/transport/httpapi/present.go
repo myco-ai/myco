@@ -381,6 +381,22 @@ func quotaReaderOf(r *http.Request) *app.QuotaReader {
 // visibleQuota deliberately does not use Actor.Owns: an administrator or
 // project coordinator is not automatically the owner of a paid account.
 func (s *Server) visibleQuota(r *http.Request, a *domain.Agent) *api.Quota {
+	if !s.mayReadQuota(r, a) {
+		return nil
+	}
+	quotas := quotaReaderOf(r)
+	q := a.Runtime.Quota
+	if quotas != nil {
+		q = quotas.AccountQuota(r.Context(), a)
+	} else if s.machines != nil {
+		q = s.machines.AccountQuota(r.Context(), a)
+	}
+	return quotaDTO(q)
+}
+
+// mayReadQuota is whether the caller may see a's quota numbers (see
+// visibleQuota).
+func (s *Server) mayReadQuota(r *http.Request, a *domain.Agent) bool {
 	owner := a.Owner
 	quotas := quotaReaderOf(r)
 	if quotas != nil {
@@ -390,29 +406,23 @@ func (s *Server) visibleQuota(r *http.Request, a *domain.Agent) *api.Quota {
 	}
 	if caller, ok := r.Context().Value(callerAgentKey{}).(*domain.Agent); ok {
 		if owner == "" || a.Owner != owner {
-			return nil
+			return false
 		}
 		// An agent sees its own account, and an agent a member owns sees that
 		// member's accounts: their coordinator plans how the quota is spent.
 		// Only numbers and window times are kept, never credentials.
 		if caller.Name != a.Name && caller.Owner != owner {
-			return nil
+			return false
 		}
 	} else if s.isMasterAdmin(r) {
 		// The explicitly configured master credential retains recovery access.
 	} else {
 		actor := s.actorOf(r)
 		if actor.Member == nil || owner == "" || actor.Member.ID != owner {
-			return nil
+			return false
 		}
 	}
-	q := a.Runtime.Quota
-	if quotas != nil {
-		q = quotas.AccountQuota(r.Context(), a)
-	} else if s.machines != nil {
-		q = s.machines.AccountQuota(r.Context(), a)
-	}
-	return quotaDTO(q)
+	return true
 }
 
 // modelsFrom keeps a runner's word for where its models came from, when

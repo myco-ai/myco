@@ -55,3 +55,21 @@ func (c *Client) CoordinatorStats(ctx context.Context, name, since string) (*api
 	err := c.do(ctx, http.MethodGet, "/v1/stats/coordinator", url.Values{"name": {name}, "since": {since}}, nil, &out)
 	return &out, coordinationError(err, out.Version)
 }
+
+// Roster is GET /v1/roster: a project's members (or every visible agent,
+// with project "") with their work, runtime, access, quota and load. A Hub
+// without the route answers unsupported.
+func (c *Client) Roster(ctx context.Context, project string) (*api.Roster, error) {
+	var out api.Roster
+	err := c.do(ctx, http.MethodGet, "/v1/roster", url.Values{"project": {project}}, nil, &out)
+	if err != nil {
+		if e, ok := AsError(err); ok && (e.Status == 404 || e.Status == 405) && (e.Code == "internal" || e.Code == "not_found" && strings.HasPrefix(e.Message, "no route for GET /v1/roster")) {
+			return nil, &Error{Status: 501, Code: "unsupported", Message: "this Hub has no roster", Suggestion: "upgrade the Hub (sudo myco upgrade); meanwhile myco project show and myco agent get --name <agent> show members and their quota"}
+		}
+		return nil, err
+	}
+	if out.Version != 1 {
+		return nil, &Error{Status: 501, Code: "unsupported", Message: "this Hub's roster is a newer version", Suggestion: "upgrade this myco (myco upgrade)"}
+	}
+	return &out, nil
+}

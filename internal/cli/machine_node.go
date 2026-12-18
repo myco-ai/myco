@@ -350,6 +350,17 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 					return "", err
 				}
 				markSpawnedRun(e.defaultPath, res.Agent.Name, b.SessionID, p.CLI)
+				if effort := strings.TrimSpace(sr.Effort); effort != "" && p.CLI != machinenode.ExecCLI {
+					// The effort is a run setting, kept by the hub (as the
+					// App's model picker sets it): set as the new agent.
+					ac, err := client.New(m.Hub, res.Token)
+					if err == nil {
+						_, err = ac.SetRunSettings(ctx, "", api.RunSettings{Model: sr.Model, Effort: effort})
+					}
+					if err != nil {
+						return "", fmt.Errorf("%s joined, but setting its effort to %s failed: %v (set it in the App)", res.Agent.Name, effort, err)
+					}
+				}
 				return res.Agent.Name, nil
 			},
 			TakeOver: func(ctx context.Context, p machinenode.Plan, sr api.SpawnRequest, sessionID string) (string, error) {

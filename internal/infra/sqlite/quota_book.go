@@ -2,7 +2,10 @@ package sqlite
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"time"
 
@@ -134,4 +137,40 @@ func (b *quotaBook) AccountQuota(a *domain.Agent) *domain.Quota {
 	}
 	q.ReportedBy, q.ReportedAt = row.by, time.Unix(0, row.reported).UTC()
 	return &q
+}
+
+var _ domain.QuotaPoolBook = (*quotaBook)(nil)
+
+// AccountPool names the quota pool a draws on: agents of one owner on one
+// subscription account (by its stable-ID hash or email, as AccountQuota
+// finds it), or on one provider profile of one machine, get the same id.
+// "" when it cannot be told. The id is keyed with the Hub's private key:
+// it says nothing about the account, and differs between Hubs.
+func (b *quotaBook) AccountPool(a *domain.Agent) string {
+	if b.secret == nil || b.owner == "" {
+		return ""
+	}
+	if accountQuotaWanted(b.owner, a) {
+		provider, plan, key, err := quotaLookupKey(b.secret, b.owner, a, func(provider, plan, emailKey string) (string, bool, bool, error) {
+			v, ok := b.aliases[[3]string{provider, plan, emailKey}]
+			return v.stable, v.ambiguous, ok, nil
+		})
+		if err == nil && key != "" {
+			return quotaPoolID(b.secret, b.owner, "account", provider, plan, key)
+		}
+	}
+	if q := a.Runtime.Quota; q != nil && q.ProfileRef != "" && a.MachineID != "" {
+		return quotaPoolID(b.secret, b.owner, "profile", a.MachineID, q.Provider, q.ProfileRef)
+	}
+	return ""
+}
+
+func quotaPoolID(secret []byte, parts ...string) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte("quota-pool-v1"))
+	for _, v := range parts {
+		mac.Write([]byte{0})
+		mac.Write([]byte(v))
+	}
+	return "pool_" + hex.EncodeToString(mac.Sum(nil))[:16]
 }

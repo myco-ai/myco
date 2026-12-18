@@ -6,6 +6,7 @@ upgrade suggestion. No runner upgrade is needed to record new acknowledgements.
 
 ```
 myco agent pick --skill code --cli codex --count 3 --strict
+myco agent pick --access workspace --model opus
 myco agent stats --name worker --project demo --since 7d
 myco stats coordinator --name coordinator --since 7d
 ```
@@ -96,7 +97,20 @@ having at least two queued/delivered messages. `--strict` excludes that latter
 group. Busy agents remain eligible but rank below otherwise equal idle agents.
 Unknown quota/capacity stays unknown; an old runner is not assumed full.
 
-Within the availability tier the score is:
+Within the availability tier, candidates sort in this order:
+
+1. quota: known to have room, then unknown, then used up;
+2. access: whether the agent's access meets `--access` (`readonly` < `workspace`
+   < `full`; everyone fits when it is not given);
+3. model: whether the agent's model contains `--model`, ignoring case (e.g.
+   `opus`, `gpt-6`; everyone fits when it is not given);
+4. the score below: how idle the agent is, and its recent evidence.
+
+`--skill`, `--cli` and `--machine` filter rather than rank. Each candidate carries
+`access`, `model`, `access_fit` and `model_fit`; Hubs before v0.25.15 ignore
+`--access` and `--model` and sort by availability and score only.
+
+The score is:
 
 ```
 100 - 20*queued - 15*(in_progress + held + stale)

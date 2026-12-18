@@ -29,16 +29,23 @@ type AgentStatsList struct {
 	Agents  []AgentTaskStats `json:"agents"`
 }
 type AgentPick struct {
-	Name            string         `json:"name"`
-	Score           float64        `json:"score"`
-	Available       bool           `json:"available"`
-	Online          bool           `json:"online"`
-	Queued          int            `json:"queued"`
-	InProgress      int            `json:"in_progress"`
-	RunnerSlotsFree *int           `json:"runner_slots_free"`
-	Quota           string         `json:"quota"`
-	Reason          string         `json:"reason"`
-	Stats           AgentTaskStats `json:"stats"`
+	Name            string  `json:"name"`
+	Score           float64 `json:"score"`
+	Available       bool    `json:"available"`
+	Online          bool    `json:"online"`
+	Queued          int     `json:"queued"`
+	InProgress      int     `json:"in_progress"`
+	RunnerSlotsFree *int    `json:"runner_slots_free"`
+	Quota           string  `json:"quota"`
+	// Access and Model are the agent's (from its runner; "" unknown);
+	// AccessFit and ModelFit say whether they meet the access and model
+	// asked for (true when none was). From v0.25.15.
+	Access    string         `json:"access,omitempty"`
+	Model     string         `json:"model,omitempty"`
+	AccessFit bool           `json:"access_fit"`
+	ModelFit  bool           `json:"model_fit"`
+	Reason    string         `json:"reason"`
+	Stats     AgentTaskStats `json:"stats"`
 }
 type AgentPickList struct {
 	Version     int         `json:"version"`

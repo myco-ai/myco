@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -91,5 +92,40 @@ func TestAgentPickAvailabilityAndEvidence(t *testing.T) {
 	past := now.Add(-time.Second)
 	if quotaAvailability(&domain.Quota{At: now, Windows: []domain.QuotaWindow{{Used: 1, ResetsAt: &past}}}, now) != "available" {
 		t.Fatal("expired limit blocked")
+	}
+}
+
+// Pick ranks by quota, then access, then model, and only then by how idle
+// an agent is: a busier agent with known room beats an idle one whose
+// quota is unknown.
+func TestAgentPickOrderQuotaAccessModelThenIdle(t *testing.T) {
+	now := time.Now()
+	room := &domain.Quota{At: now, Windows: []domain.QuotaWindow{{Used: .2}}}
+	agents := []*domain.Agent{
+		{Name: "unknown-idle", Runtime: domain.Runtime{Access: "full", Model: "claude-opus-4-1"}},
+		{Name: "room-busy", Runtime: domain.Runtime{Quota: room, Access: "full", Model: "claude-opus-4-1"}},
+		{Name: "room-readonly", Runtime: domain.Runtime{Quota: room, Access: "readonly", Model: "claude-opus-4-1"}},
+		{Name: "room-sonnet", Runtime: domain.Runtime{Quota: room, Access: "workspace", Model: "sonnet"}},
+	}
+	states := map[domain.AgentName]AgentOverview{"unknown-idle": {Online: true}, "room-busy": {Online: true, InProgress: 1, Queued: 1},
+		"room-readonly": {Online: true}, "room-sonnet": {Online: true}}
+	out := RankAgents(agents, states, &api.AgentStatsList{}, PickFilter{Access: "workspace", Model: "opus"}, now)
+	var got []string
+	for _, c := range out.Candidates {
+		got = append(got, c.Name)
+	}
+	want := []string{"room-busy", "room-sonnet", "room-readonly", "unknown-idle"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	if c := out.Candidates[1]; c.AccessFit != true || c.ModelFit != false || c.Model != "sonnet" {
+		t.Fatalf("fit: %+v", c)
+	}
+	// Without access or model asked for, everyone fits.
+	out = RankAgents(agents, states, &api.AgentStatsList{}, PickFilter{}, now)
+	for _, c := range out.Candidates {
+		if !c.AccessFit || !c.ModelFit {
+			t.Fatalf("fit without asking: %+v", c)
+		}
 	}
 }

@@ -361,7 +361,7 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 		if n.Deps.Spawned != nil {
 			n.Deps.Spawned()
 		}
-		return api.SpawnResult{Agent: name, SessionID: marker, CLI: plan.CLI, Workdir: plan.Workdir, Access: string(plan.Access)}
+		return api.SpawnResult{Agent: name, SessionID: marker, CLI: plan.CLI, Workdir: plan.Workdir, Access: string(plan.Access), Effort: strings.TrimSpace(sr.Effort)}
 	}
 	// Enroll before invoking any model. Every spawnable harness already has
 	// a new-session path (the former warm-up used that same path).
@@ -374,7 +374,7 @@ func (n *Node) spawn(ctx context.Context, req harness.Request) api.SpawnResult {
 	if n.Deps.Spawned != nil {
 		n.Deps.Spawned()
 	}
-	return api.SpawnResult{Agent: name, SessionID: marker, CLI: plan.CLI, Workdir: plan.Workdir, Access: string(plan.Access)}
+	return api.SpawnResult{Agent: name, SessionID: marker, CLI: plan.CLI, Workdir: plan.Workdir, Access: string(plan.Access), Effort: strings.TrimSpace(sr.Effort)}
 }
 
 // concurrency answers a ConcurrencyCLI request: the limit and slots, after
