@@ -2,6 +2,14 @@ package api
 
 import "time"
 
+// ConnectReadiness is a local observation, not the account's provisioning state.
+type ConnectReadiness struct {
+	State            string    `json:"state"` // unknown, connecting, connected, disconnected
+	ReadyConnections int       `json:"ready_connections"`
+	CheckedAt        time.Time `json:"checked_at"`
+	Since            time.Time `json:"since,omitempty"`
+}
+
 // ConnectHost intentionally excludes host secrets, Cloudflare resource IDs, and
 // run tokens. Account authentication never grants access to another host's token.
 type ConnectHost struct {

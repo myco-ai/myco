@@ -2,12 +2,16 @@ package cli
 
 import (
 	"encoding/json"
+	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/connecthost"
 	"github.com/myco-ai/myco/internal/testutil"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHubConnectDryRunDoesNotReadCredentialsOrCreateState(t *testing.T) {
@@ -53,5 +57,44 @@ func TestHubConnectNamedPortPlan(t *testing.T) {
 	code, _, e = h.run("hub", "connect", "enable", "--account-url", "https://account.example.com", "--account-token-file", "absent", "--port", "0", "--dry-run")
 	if code != ExitUsage {
 		t.Fatal(code, e)
+	}
+}
+
+func TestHubConnectStatusReportsLocalConnectivityWhenAccountUnavailable(t *testing.T) {
+	testutil.SetHome(t, t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer server.Close()
+	dir := t.TempDir()
+	s, err := connecthost.NewState(server.URL, "demo", 7777)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Enabled = true
+	s.Host = api.ConnectHost{ID: s.ID, State: "ready", URL: "https://c-demo.example.com", Port: 7777}
+	if err = s.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	h := &harnessT{t, map[string]string{}}
+	for _, tc := range []struct {
+		state string
+		count int
+	}{{"disconnected", 0}, {"connected", 4}} {
+		if err := connecthost.SaveReadiness(dir, api.ConnectReadiness{State: tc.state, ReadyConnections: tc.count, CheckedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		code, out, stderr := h.run("hub", "connect", "status", "--state-dir", dir, "--no-start")
+		var result struct {
+			Readiness api.ConnectReadiness
+			Warning   string
+		}
+		if code != 0 || json.Unmarshal([]byte(out), &result) != nil || result.Readiness.State != tc.state || result.Readiness.ReadyConnections != tc.count {
+			t.Fatal(code, out, stderr)
+		}
+		if (tc.count == 0) != strings.Contains(result.Warning, "7844") {
+			t.Fatal(result.Warning)
+		}
+		if strings.Contains(out, s.PrivateKey) {
+			t.Fatal("private key exposed")
+		}
 	}
 }

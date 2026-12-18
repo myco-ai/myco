@@ -24,9 +24,10 @@ type connectAccount struct {
 	Name string `json:"name"`
 }
 type localConnectStatus struct {
-	Enabled        bool             `json:"enabled"`
-	Host           *api.ConnectHost `json:"host,omitempty"`
-	CleanupPending bool             `json:"cleanup_pending,omitempty"`
+	Enabled        bool                  `json:"enabled"`
+	Host           *api.ConnectHost      `json:"host,omitempty"`
+	CleanupPending bool                  `json:"cleanup_pending,omitempty"`
+	Readiness      *api.ConnectReadiness `json:"readiness,omitempty"`
 }
 
 func (b *Backend) connectLocalDir(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -99,7 +100,12 @@ func (b *Backend) connectStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, 200, localConnectStatus{Enabled: s.Enabled, Host: &s.Host, CleanupPending: !s.Enabled && s.Host.ID != "" && s.Host.State != "inactive"})
+	v := localConnectStatus{Enabled: s.Enabled, Host: &s.Host, CleanupPending: !s.Enabled && s.Host.ID != "" && s.Host.State != "inactive"}
+	if s.Enabled {
+		health := connecthost.ReadReadiness(dir, time.Now())
+		v.Readiness = &health
+	}
+	writeJSON(w, 200, v)
 }
 func (b *Backend) connectRegister(w http.ResponseWriter, r *http.Request) {
 	dir, ok := b.connectLocalDir(w, r)

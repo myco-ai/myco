@@ -2,12 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/config"
@@ -166,7 +168,7 @@ func hubConnectCommand() *Command {
 		}
 		return e.p.Print(map[string]any{"enabled": false, "host": h}, func(w io.Writer) { fmt.Fprintln(w, "Connect disabled; local access remains available") })
 	})}
-	status := &Command{Name: "status", Summary: "Show this host's Connect address and registration state", Flags: flags, Run: handler(func(e *env) error {
+	status := &Command{Name: "status", Summary: "Show this host's Connect address and live tunnel connectivity", Flags: flags, Run: handler(func(e *env) error {
 		dir, err := e.connectDir()
 		if err != nil {
 			return err
@@ -178,11 +180,33 @@ func hubConnectCommand() *Command {
 		if err != nil {
 			return err
 		}
-		h, err := s.Status(e.in.Ctx)
-		if err != nil {
-			return err
+		statusCtx, stopStatus := context.WithTimeout(e.in.Ctx, 2*time.Second)
+		h, statusErr := s.Status(statusCtx)
+		stopStatus()
+		if statusErr != nil {
+			h = s.Host
 		}
-		return e.p.Print(map[string]any{"enabled": s.Enabled, "host": h}, func(w io.Writer) { fmt.Fprintf(w, "%s  %s\n", h.State, h.URL) })
+		if !s.Enabled {
+			return e.p.Print(map[string]any{"enabled": false, "host": h}, func(w io.Writer) { fmt.Fprintln(w, "disabled") })
+		}
+		readiness := connecthost.ReadReadiness(dir, time.Now())
+		warning := ""
+		if readiness.State == "disconnected" {
+			warning = "Cannot connect to Cloudflare (port 7844). If a proxy uses TUN/enhanced mode, route argotunnel.com and cftunnel.com through a node that allows port 7844, or connect directly."
+		}
+		return e.p.Print(map[string]any{"enabled": s.Enabled, "host": h, "readiness": readiness, "warning": warning}, func(w io.Writer) {
+			if !s.Enabled {
+				fmt.Fprintln(w, "disabled")
+				return
+			}
+			fmt.Fprintf(w, "%s  %s (edge connections: %d)\n", readiness.State, h.URL, readiness.ReadyConnections)
+			if readiness.State == "disconnected" {
+				fmt.Fprintln(w, warning)
+			}
+			if readiness.State == "unknown" {
+				fmt.Fprintln(w, "Connectivity has not been observed. Restart this local workspace to enable the connectivity check.")
+			}
+		})
 	})}
 	return (&Command{Name: "connect", Summary: "Use an account Hub to give this local Hub a stable public address"}).Add(enable, disable, status)
 }

@@ -4418,5 +4418,21 @@
   "run {0} with secret “{1}”": "シークレット「{1}」で {0} を実行",
   "The secret’s value": "シークレットの値",
   "This command is not one the secret is allowed for. Before you allow it, think about where it could send the secret.": "このコマンドはこのシークレットで許可されたコマンドではありません。許可する前に、値をどこへ送りうるか考えてください。",
-  "use secret “{0}”: enter its value": "シークレット「{0}」を使う：値を入力してください"
+  "use secret “{0}”: enter its value": "シークレット「{0}」を使う：値を入力してください",
+  "Close public access": "公開アクセスを閉じる",
+  "Other ways": "その他の方法",
+  "Preparing the local workspace…": "ローカルワークスペースを準備中…",
+  "Installing cloudflared and starting the tunnel…": "cloudflared をインストールしてトンネルを起動中…",
+  "Starting the tunnel…": "トンネルを起動中…",
+  "Enable Connect": "Connect を有効にする",
+  "Cannot connect to Cloudflare (port 7844). If a proxy uses TUN/enhanced mode, route argotunnel.com and cftunnel.com through a node that allows port 7844, or connect directly.": "Cloudflare（ポート 7844）に接続できません。TUN/拡張モードのプロキシを使用している場合は、argotunnel.com と cftunnel.com をポート 7844 を許可するノード経由、または直接接続にしてください。",
+  "Not connected": "未接続",
+  "Closing…": "閉じています…",
+  "Closing public access…": "公開アクセスを閉じています…",
+  "Checking connectivity…": "接続を確認中…",
+  "Requesting an address…": "アドレスを取得中…",
+  "Waiting for a connection…": "接続を待機中…",
+  "Manage public access": "公開アクセスを管理",
+  "Retry connection": "接続を再試行",
+  "Connectivity is unconfirmed. Retry the connection.": "接続状態を確認できません。接続を再試行してください。"
 }

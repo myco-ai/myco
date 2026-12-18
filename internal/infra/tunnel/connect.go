@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"os"
@@ -71,11 +70,23 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 		return fmt.Errorf("Connect has not been prepared")
 	}
 	backoff := time.Second
+	// Readiness must keep advancing even while the account service is slow.
+	metricsUpdates := make(chan string)
+	monitorCtx, stopMonitor := context.WithCancel(ctx)
+	monitorDone := make(chan struct{})
+	go func() { defer close(monitorDone); c.monitorReadiness(monitorCtx, metricsUpdates) }()
+	defer func() { stopMonitor(); <-monitorDone }()
+	setMetrics := func(address string) {
+		select {
+		case metricsUpdates <- address:
+		case <-monitorCtx.Done():
+		}
+	}
 	for ctx.Err() == nil {
 		token, err := c.state.Token(ctx)
 		if err == nil {
-			// --token-file avoids process-list disclosure. Do not pass child output to
-			// the logger: it is not a trusted redaction boundary for a bearer secret.
+			// --token-file avoids process-list disclosure. A bounded redacting writer
+			// handles child diagnostics before they reach the private rolling log.
 			f, e := os.CreateTemp(c.o.StateDir, ".connect-run-*")
 			if e != nil {
 				return fmt.Errorf("cannot create private Connect run file")
@@ -86,16 +97,30 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 				_, e = f.WriteString(token)
 			}
 			f.Close()
-			token = ""
 			if e != nil {
 				os.Remove(name)
 				return fmt.Errorf("cannot write private Connect run file")
 			}
-			cmd := exec.CommandContext(ctx, c.bin, "tunnel", "--no-autoupdate", "run", "--token-file", name)
+			logs, logErr := newConnectLog(c.o.StateDir, token)
+			token = ""
+			if logErr != nil {
+				os.Remove(name)
+				return fmt.Errorf("cannot open private Connect log")
+			}
+			listener, listenErr := net.Listen("tcp4", "127.0.0.1:0")
+			if listenErr != nil {
+				logs.Close()
+				os.Remove(name)
+				return fmt.Errorf("cannot allocate Connect metrics listener")
+			}
+			metrics := listener.Addr().String()
+			listener.Close()
+			cmd := exec.CommandContext(ctx, c.bin, "tunnel", "--metrics", metrics, "--no-autoupdate", "run", "--token-file", name)
 			cmd.Env = connectEnv()
-			cmd.Stdout = io.Discard
-			cmd.Stderr = io.Discard
+			cmd.Stdout = logs
+			cmd.Stderr = logs
 			cmd.WaitDelay = 2 * time.Second
+			setMetrics(metrics)
 			if e = cmd.Start(); e == nil {
 				done := make(chan error, 1)
 				go func() { done <- cmd.Wait() }()
@@ -115,6 +140,8 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 				}
 				tick.Stop()
 			}
+			logs.Close()
+			setMetrics("")
 			os.Remove(name)
 		}
 		if ctx.Err() != nil {
@@ -129,6 +156,31 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 		backoff = min(backoff*2, time.Minute)
 	}
 	return nil
+}
+
+func (c *Connect) monitorReadiness(ctx context.Context, updates <-chan string) {
+	tracker := &connecthost.ReadinessTracker{}
+	metrics := ""
+	observe := func() {
+		connections := 0
+		if metrics != "" {
+			connections = connecthost.ProbeReady(ctx, metrics)
+		}
+		_ = connecthost.SaveReadiness(c.o.StateDir, tracker.Observe(time.Now(), connections))
+	}
+	observe()
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case metrics = <-updates:
+			observe()
+		case <-tick.C:
+			observe()
+		}
+	}
 }
 
 func connectEnv() []string {

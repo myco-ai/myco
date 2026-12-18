@@ -5,6 +5,7 @@ package tunnel
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/connecthost"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -51,10 +53,12 @@ func TestConnectRunUsesPrivateTokenFileAndCleansIt(t *testing.T) {
 	script := filepath.Join(dir, "cloudflared")
 	code := `#!/bin/sh
 if [ "$1 $2 $3" = "tunnel run --help" ]; then echo --token-file; exit 0; fi
-[ "$1 $2 $3 $4" = 'tunnel --no-autoupdate run --token-file' ] || exit 12
+[ "$1 $2" = 'tunnel --metrics' ] || exit 12
+[ "$4 $5 $6" = '--no-autoupdate run --token-file' ] || exit 12
+case "$3" in 127.0.0.1:*) ;; *) exit 15;; esac
 [ -z "$MYCO_CONNECT_CF_TOKEN$TUNNEL_TOKEN" ] || exit 13
-[ "$(cat "$5")" = 'fixture-run-token' ] || exit 14
-printf '%s' "$5" > "${5}.observed"
+[ "$(cat "$7")" = 'fixture-run-token' ] || exit 14
+printf '%s' "$7" > "${7}.observed"
 exec sleep 30
 `
 	if err = os.WriteFile(script, []byte(code), 0700); err != nil {
@@ -120,4 +124,44 @@ exec sleep 30
 		t.Fatal("old cloudflared accepted")
 	}
 
+}
+
+func TestConnectMonitorTracksReadyWithoutAccountRequests(t *testing.T) {
+	var healthy atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !healthy.Load() {
+			w.WriteHeader(503)
+			fmt.Fprint(w, `{"readyConnections":0}`)
+			return
+		}
+		fmt.Fprint(w, `{"readyConnections":4}`)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	c := &Connect{o: Options{StateDir: dir}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	updates := make(chan string)
+	go func() { defer close(done); c.monitorReadiness(ctx, updates) }()
+	defer func() { cancel(); <-done }()
+	updates <- strings.TrimPrefix(server.URL, "http://")
+	wait := func(state string, count int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			v := connecthost.ReadReadiness(dir, time.Now())
+			if v.State == state && v.ReadyConnections == count {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("missing %s with %d connections", state, count)
+	}
+	wait("connecting", 0)
+	healthy.Store(true)
+	wait("connected", 4)
+	healthy.Store(false)
+	wait("connecting", 0)
+	healthy.Store(true)
+	wait("connected", 4)
 }

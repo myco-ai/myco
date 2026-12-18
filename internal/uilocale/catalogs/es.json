@@ -4418,5 +4418,21 @@
   "run {0} with secret “{1}”": "ejecutar {0} con el secreto “{1}”",
   "The secret’s value": "El valor del secreto",
   "This command is not one the secret is allowed for. Before you allow it, think about where it could send the secret.": "Este comando no está entre los permitidos para el secreto. Antes de permitirlo, piensa adónde podría enviar el secreto.",
-  "use secret “{0}”: enter its value": "usar el secreto “{0}”: introduce su valor"
+  "use secret “{0}”: enter its value": "usar el secreto “{0}”: introduce su valor",
+  "Close public access": "Cerrar acceso público",
+  "Other ways": "Otras opciones",
+  "Preparing the local workspace…": "Preparando el espacio de trabajo local…",
+  "Installing cloudflared and starting the tunnel…": "Instalando cloudflared e iniciando el túnel…",
+  "Starting the tunnel…": "Iniciando el túnel…",
+  "Enable Connect": "Activar Connect",
+  "Cannot connect to Cloudflare (port 7844). If a proxy uses TUN/enhanced mode, route argotunnel.com and cftunnel.com through a node that allows port 7844, or connect directly.": "No se puede conectar a Cloudflare (puerto 7844). Si el proxy usa el modo TUN/mejorado, enruta argotunnel.com y cftunnel.com por un nodo que permita el puerto 7844, o usa una conexión directa.",
+  "Not connected": "Sin conexión",
+  "Closing…": "Cerrando…",
+  "Closing public access…": "Cerrando el acceso público…",
+  "Checking connectivity…": "Comprobando la conexión…",
+  "Requesting an address…": "Solicitando una dirección…",
+  "Waiting for a connection…": "Esperando la conexión…",
+  "Manage public access": "Gestionar acceso público",
+  "Retry connection": "Reintentar conexión",
+  "Connectivity is unconfirmed. Retry the connection.": "No se ha confirmado la conexión. Intenta conectarte de nuevo."
 }

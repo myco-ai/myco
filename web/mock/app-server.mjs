@@ -3928,7 +3928,7 @@ const server = http.createServer(async (req, res) => {
       if (method === "POST") {
         const body = await readBody(req);
         if (Object.keys(body).join() !== "account" || body.account !== "hub_studio") return fail(res,400,"invalid_argument","invalid account");
-        local.connect[name] = {enabled:true,host};
+        local.connect[name] = {enabled:true,host,readiness:{state:"connected",ready_connections:4,checked_at:new Date().toISOString()}};
         return send(res,200,host);
       }
       if (method === "DELETE") { local.connect[name] = {enabled:false,host:{...host,state:"inactive"}}; return send(res,200,{...host,state:"inactive"}); }
