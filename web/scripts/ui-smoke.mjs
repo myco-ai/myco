@@ -3889,6 +3889,50 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".sp-home").waitFor({ timeout: 10_000 });
     });
 
+    await step("单聊 · 填入密钥", async () => {
+      await go(page, "官网改版", narrow);
+      await page.locator(".sp-home .conv-detail").waitFor({ timeout: 10_000 });
+      const mockApi = async (path, body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+        if (!r.ok) throw new Error(`${path}：HTTP ${r.status}`);
+        return r.json();
+      };
+      // An agent asks for a secret: you type it in a card, and can keep it
+      // to fewer commands than it asked for.
+      await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "DEPLOY_TOKEN", commands: ["gh", "curl"], reason: "发布要用 GitHub 令牌。" });
+      const card = page.locator(".sp-home [data-testid=approvals] [data-testid=secret-request]");
+      await card.waitFor({ timeout: 25_000 });
+      const text = compactText(await card.innerText());
+      for (const fragment of ["DEPLOY_TOKEN", "发布要用 GitHub 令牌", "工作区看不到它"]) {
+        if (!text.includes(fragment)) throw new Error(`密钥卡片缺少「${fragment}」：${text}`);
+      }
+      const value = card.locator("[data-testid=secret-value]");
+      if ((await value.getAttribute("type")) !== "password") throw new Error("密钥输入框应遮住输入");
+      const save = card.locator("[data-testid=secret-save]");
+      if (await save.isEnabled()) throw new Error("没填值时不应能保存");
+      await value.fill("fake-value-for-ui-smoke");
+      await clickVisible(page, card.getByRole("checkbox", { name: "curl" }));
+      await settle(page, 200);
+      await shot(page, size, scheme, "secret-request");
+      await clickVisible(page, save);
+      await card.waitFor({ state: "hidden", timeout: 10_000 });
+      const sent = await mockApi("/app/mock/secrets");
+      if (sent.entry?.length !== "fake-value-for-ui-smoke".length || JSON.stringify(sent.entry?.commands) !== JSON.stringify(["gh"])) {
+        throw new Error(`密钥应只给 gh 用：${JSON.stringify(sent.entry)}`);
+      }
+      // It wants to use the secret with a command outside the list: allow
+      // it for good.
+      await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_command", name: "DEPLOY_TOKEN", command: "wget" });
+      const ask = page.locator(".sp-home [data-testid=approvals] .sa-approval", { hasText: "wget" });
+      await ask.waitFor({ timeout: 25_000 });
+      if (!compactText(await ask.innerText()).includes("不在这个密钥允许的命令里")) throw new Error("命令审批卡应说明它不在允许的命令里");
+      await shot(page, size, scheme, "secret-command");
+      await clickVisible(page, ask.locator("[data-testid=secret-command-always]"));
+      await ask.waitFor({ state: "hidden", timeout: 10_000 });
+      const decided = await mockApi("/app/mock/secrets");
+      if (!decided.command?.remember || decided.command?.status !== "done") throw new Error(`「一直允许」应记下这条命令：${JSON.stringify(decided.command)}`);
+    });
+
     await step("agent 浏览器授权 · 版本快照 · 收回", async () => {
       await go(page, "官网改版", narrow);
       await page.locator(".sp-home .conv-detail").waitFor({ timeout: 10_000 });

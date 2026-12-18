@@ -4407,5 +4407,16 @@
   "Up to {0}": "最大 {0}",
   "Used up": "使い切り",
   "Couldn’t confirm the official latest version (only the mirror answered)": "公式の最新版を確認できませんでした（ミラーのみ応答）",
-  "The mirror's latest is {0}": "ミラーの最新版は {0}"
+  "The mirror's latest is {0}": "ミラーの最新版は {0}",
+  "Encrypt and save": "暗号化して保存",
+  "Encrypted on this computer for {0}’s computer only: the workspace cannot see it, and {1} cannot read it.": "このコンピューターで暗号化し、{0} のコンピューターにだけ送ります。ワークスペースからは見えず、{1} も原文を読めません。",
+  "Just this once": "今回だけ",
+  "Only for these commands": "これらのコマンド専用",
+  "Only for: {0}": "使えるのは：{0}",
+  "Paste or type the value": "値を貼り付けるか入力",
+  "Receiving key fingerprint {0}": "受信鍵のフィンガープリント {0}",
+  "run {0} with secret “{1}”": "シークレット「{1}」で {0} を実行",
+  "The secret’s value": "シークレットの値",
+  "This command is not one the secret is allowed for. Before you allow it, think about where it could send the secret.": "このコマンドはこのシークレットで許可されたコマンドではありません。許可する前に、値をどこへ送りうるか考えてください。",
+  "use secret “{0}”: enter its value": "シークレット「{0}」を使う：値を入力してください"
 }

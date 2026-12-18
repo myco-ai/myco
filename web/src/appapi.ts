@@ -6,7 +6,7 @@ import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, Mc
 import type { LocalConnectStatus } from "@/lib/connect";
 import type { UsageResponse } from "@/lib/usage";
 import type { Roster } from "@/lib/coordination-stats";
-import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
+import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
 import { latencySend } from "@/lib/latency";
 
@@ -1537,8 +1537,15 @@ export const appApi = {
   clearSuperagent: (hubId: string) => request<void>("DELETE", `app/hubs/${enc(hubId)}/superagent`),
   approvals: (hubId: string, status = "pending") =>
     request<{ approvals: Approval[] }>("GET", `app/hubs/${enc(hubId)}/approvals${status ? `?status=${enc(status)}` : ""}`),
-  decideApproval: (hubId: string, id: string, approve: boolean, narrow?: { permissions?: string[]; ttl_seconds?: number; hosts?: string[] }) =>
+  decideApproval: (hubId: string, id: string, approve: boolean, narrow?: { permissions?: string[]; ttl_seconds?: number; hosts?: string[]; remember?: boolean }) =>
     request<Approval>("POST", `app/hubs/${enc(hubId)}/approvals/${enc(id)}/${approve ? "approve" : "deny"}`, narrow || {}),
+  /** Enter a secret an agent asked for: this App seals it for the agent and approves the request
+   *  with the sealed form (the value never leaves this computer in the clear). v0.25.17 hubs. */
+  enterSecret: (hubId: string, input: { approval_id: string; value: string; commands?: string[] }) =>
+    request<Approval>("POST", `app/hubs/${enc(hubId)}/secrets/enter`, input),
+  /** The secrets you own (records, never values). */
+  secrets: (hubId: string) => request<{ secrets: Secret[] }>("GET", `app/hubs/${enc(hubId)}/secrets`),
+  revokeSecret: (hubId: string, id: string) => request<Secret>("DELETE", `app/hubs/${enc(hubId)}/secrets/${enc(id)}`),
   /** What agents may do on computers you decide for (v0.21.21 hubs). */
   actionGrants: (hubId: string, state = "active") =>
     request<{ grants: ActionGrant[] }>("GET", `app/hubs/${enc(hubId)}/action-grants${state ? `?state=${enc(state)}` : ""}`),

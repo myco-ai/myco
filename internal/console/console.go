@@ -353,6 +353,7 @@ func (b *Backend) Handler() http.Handler {
 	b.automationRoutes(m)
 	b.workflowRoutes(m)
 	b.superagentRoutes(m)
+	b.secretRoutes(m)
 	b.usageRoutes(m)
 	b.pageRoutes(m)
 	b.readLaterRoutes(m)

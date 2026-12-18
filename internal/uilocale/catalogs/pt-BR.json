@@ -4407,5 +4407,16 @@
   "Up to {0}": "Até {0}",
   "Used up": "Esgotado",
   "Couldn’t confirm the official latest version (only the mirror answered)": "Não foi possível confirmar a versão oficial mais recente (só o espelho respondeu)",
-  "The mirror's latest is {0}": "A mais recente do espelho é {0}"
+  "The mirror's latest is {0}": "A mais recente do espelho é {0}",
+  "Encrypt and save": "Criptografar e salvar",
+  "Encrypted on this computer for {0}’s computer only: the workspace cannot see it, and {1} cannot read it.": "Criptografado neste computador só para o computador de {0}: o espaço de trabalho não o vê, e {1} não consegue lê-lo.",
+  "Just this once": "Só desta vez",
+  "Only for these commands": "Só para estes comandos",
+  "Only for: {0}": "Só para: {0}",
+  "Paste or type the value": "Cole ou digite o valor",
+  "Receiving key fingerprint {0}": "Impressão digital da chave de recebimento {0}",
+  "run {0} with secret “{1}”": "executar {0} com o segredo “{1}”",
+  "The secret’s value": "O valor do segredo",
+  "This command is not one the secret is allowed for. Before you allow it, think about where it could send the secret.": "Este comando não está entre os permitidos para o segredo. Antes de permitir, pense para onde ele poderia enviar o segredo.",
+  "use secret “{0}”: enter its value": "usar o segredo “{0}”: digite o valor"
 }

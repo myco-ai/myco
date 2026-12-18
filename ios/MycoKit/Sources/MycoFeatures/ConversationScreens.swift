@@ -1826,19 +1826,28 @@ struct ApprovalStrip: View {
                     if let reason = approval.reason, !reason.isEmpty {
                         Text(reason).font(.footnote).foregroundStyle(MycoColor.fg2).fixedSize(horizontal: false, vertical: true)
                     }
+                    let typesSecret = approval.kind == "secret_request"
+                    if typesSecret {
+                        // The value is encrypted by the computer App; the phone cannot enter it yet.
+                        Text(L("请在电脑上的 myco App 里输入这个密钥。", "Enter this secret in the myco App on a computer."))
+                            .font(.footnote).foregroundStyle(MycoColor.fg2).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("approval.secret-on-computer")
+                    }
                     HStack(spacing: 12) {
                         Text(SuperagentModel.left(approval)).font(.caption).foregroundStyle(MycoColor.muted)
                         Spacer(minLength: 0)
                         Button(L("不同意", "Deny")) { Task { await model.decide(approval, approve: false) } }
                             .buttonStyle(.bordered).tint(MycoColor.fg2)
                             .accessibilityIdentifier("approval.deny")
-                        Button {
-                            Task { await model.decide(approval, approve: true) }
-                        } label: {
-                            if model.busy == approval.id { ProgressView() } else { Text(L("同意", "Approve")) }
+                        if !typesSecret {
+                            Button {
+                                Task { await model.decide(approval, approve: true) }
+                            } label: {
+                                if model.busy == approval.id { ProgressView() } else { Text(L("同意", "Approve")) }
+                            }
+                            .buttonStyle(.borderedProminent).tint(MycoColor.accent)
+                            .accessibilityIdentifier("approval.approve")
                         }
-                        .buttonStyle(.borderedProminent).tint(MycoColor.accent)
-                        .accessibilityIdentifier("approval.approve")
                     }
                     .font(.footnote.weight(.medium))
                     .disabled(model.busy != nil)

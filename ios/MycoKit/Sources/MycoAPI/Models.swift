@@ -1026,10 +1026,15 @@ public struct Approval: Codable, Sendable, Hashable, Identifiable {
     public var resultBody: String?
     public var createdAt: Date
     public var expiresAt: Date
+    /// nil for a superagent's held request, or a typed kind: "secret_request"
+    /// asks its owner to type a secret, which only the computer App can
+    /// encrypt (the phone says so instead of offering to approve).
+    public var kind: String?
 
     public init(
         id: String, agent: String, what: String, reason: String? = nil, method: String = "DELETE", path: String = "",
-        status: String = "pending", result: Int? = nil, resultBody: String? = nil, createdAt: Date, expiresAt: Date
+        status: String = "pending", result: Int? = nil, resultBody: String? = nil, createdAt: Date, expiresAt: Date,
+        kind: String? = nil
     ) {
         self.id = id
         self.agent = agent
@@ -1042,6 +1047,7 @@ public struct Approval: Codable, Sendable, Hashable, Identifiable {
         self.resultBody = resultBody
         self.createdAt = createdAt
         self.expiresAt = expiresAt
+        self.kind = kind
     }
 }
 

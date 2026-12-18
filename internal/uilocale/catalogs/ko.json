@@ -4407,5 +4407,16 @@
   "Up to {0}": "최대 {0}",
   "Used up": "다 사용함",
   "Couldn’t confirm the official latest version (only the mirror answered)": "공식 최신 버전을 확인하지 못했습니다(미러만 응답함)",
-  "The mirror's latest is {0}": "미러의 최신 버전은 {0}입니다"
+  "The mirror's latest is {0}": "미러의 최신 버전은 {0}입니다",
+  "Encrypt and save": "암호화해서 저장",
+  "Encrypted on this computer for {0}’s computer only: the workspace cannot see it, and {1} cannot read it.": "이 컴퓨터에서 암호화해 {0}의 컴퓨터로만 보냅니다. 워크스페이스는 볼 수 없고, {1}도 원문을 읽을 수 없습니다.",
+  "Just this once": "이번 한 번만",
+  "Only for these commands": "이 명령에만 사용",
+  "Only for: {0}": "사용 가능: {0}",
+  "Paste or type the value": "값을 붙여 넣거나 입력하세요",
+  "Receiving key fingerprint {0}": "수신 키 지문 {0}",
+  "run {0} with secret “{1}”": "시크릿 “{1}”로 {0} 실행",
+  "The secret’s value": "시크릿 값",
+  "This command is not one the secret is allowed for. Before you allow it, think about where it could send the secret.": "이 명령은 이 시크릿에 허용된 명령이 아닙니다. 허용하기 전에 값을 어디로 보낼 수 있는지 생각해 보세요.",
+  "use secret “{0}”: enter its value": "시크릿 “{0}” 사용: 값을 입력하세요"
 }
