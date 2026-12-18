@@ -13,6 +13,9 @@ export type AgentStatsList = {
 export type AgentPick = {
   name: string; score: number; available: boolean; online: boolean; queued: number; in_progress: number
   runner_slots_free: number | null; quota: 'unknown' | 'available' | 'blocked'; reason: string; stats: AgentTaskStats
+  /** the agent's access and model, and whether they meet the `access` and
+   *  `model` asked for (hubs from v0.25.15; true when none was asked) */
+  access?: string; model?: string; access_fit?: boolean; model_fit?: boolean
 }
 export type AgentPickList = {
   version: 1; generated_at: string; scope: 'all' | 'participant_messages'; candidates: AgentPick[]

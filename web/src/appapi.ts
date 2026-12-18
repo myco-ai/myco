@@ -357,7 +357,8 @@ export interface MachineAI {
   /** commands to run on that computer */
   install?: string;
   login?: string;
-  /** the models it offers there (Codex; computers from v0.21.1) */
+  /** the models it offers there (Codex from v0.21.1; Claude Code and
+   *  OpenCode from v0.25.15); absent: not known, any name may work */
   models?: RuntimeModel[];
   mcp?: MCPServer[];
   skills?: ToolSkill[];
@@ -383,6 +384,8 @@ export interface SpawnResult {
   cli: string;
   workdir: string;
   access: RuntimeAccess;
+  /** the effort set for it, when one was asked for (computers from v0.25.15) */
+  effort?: string;
   /** The new session's first reply. */
   reply: string;
 }

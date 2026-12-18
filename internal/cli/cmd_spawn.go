@@ -2,11 +2,13 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/myco-ai/myco/internal/api"
 	. "github.com/myco-ai/myco/internal/cli/cmdkit"
@@ -44,7 +46,9 @@ default: its home directory) and the highest access (spawn.max_access, default w
 			{Name: "description", Kind: String, Help: "What the new agent does (also told to the session)"},
 			{Name: "label", Kind: List, Help: "Extra labels, e.g. group=web"},
 			{Name: "access", Kind: Enum, Values: []string{"readonly", "workspace", "full"}, Default: "workspace", Help: "Permission level (capped by the machine)"},
-			{Name: "model", Kind: String, Help: "Model, in the CLI's own naming"},
+			{Name: "model", Kind: String, Help: "Model, in the CLI's own naming (myco machine info --on <m> lists them)"},
+			{Name: "effort", Kind: String, Help: "Reasoning effort: claude low|medium|high|xhigh|max, codex minimal|low|medium|high|xhigh"},
+			{Name: "skip-check", Kind: Bool, Help: "Do not check --model and --effort against what the machine lists first"},
 			{Name: "prompt", Kind: String, Help: "First instructions for the new session"},
 			{Name: "timeout", Kind: Duration, Default: "5m", Help: "How long to wait for the machine to answer"},
 		},
@@ -63,10 +67,32 @@ default: its home directory) and the highest access (spawn.max_access, default w
 			}
 			req := api.SpawnRequest{CLI: e.in.String("cli"), Dir: remoteDir(e.in.String("dir")), Name: e.in.String("name"),
 				DisplayName: e.in.String("display-name"), Description: e.in.String("description"), Labels: e.in.List("label"),
-				Access: e.in.String("access"), Model: e.in.String("model"), Prompt: e.in.String("prompt")}
+				Access: e.in.String("access"), Model: strings.TrimSpace(e.in.String("model")), Effort: strings.TrimSpace(e.in.String("effort")),
+				Prompt: e.in.String("prompt")}
+			if err := checkSpawnEffort(req.CLI, req.Effort); err != nil {
+				return err
+			}
 			if e.in.Bool("dry-run") {
 				return e.dryRun(map[string]any{"action": "spawn", "machine_node": node.Name, "node_online": node.Online,
 					"allow_from": node.AllowFrom, "request": req})
+			}
+			// Check the choice against what the machine lists, so a wrong
+			// model fails here, not at the new agent's first task.
+			checked := false
+			if (req.Model != "" || req.Effort != "") && !e.in.Bool("skip-check") {
+				info, err := askMachineInfo(e, c, node, min(e.in.Duration("timeout"), time.Minute))
+				var me *Error
+				switch {
+				case err == nil:
+					if err := checkSpawnChoice(info, on, req.CLI, req.Model, req.Effort); err != nil {
+						return err
+					}
+					checked = true
+				case errors.As(err, &me) && me.Code == "unsupported":
+					fmt.Fprintf(e.in.Stderr, "note: %s cannot list what it has (older myco), so --model and --effort are not checked against it\n", on)
+				default:
+					return err
+				}
 			}
 			body, err := json.Marshal(req)
 			if err != nil {
@@ -110,8 +136,20 @@ default: its home directory) and the highest access (spawn.max_access, default w
 					return &Error{Code: "spawn_prompt_failed", Message: fmt.Sprintf("spawned %s, but sending its first task failed: %v", res.Agent, err), Suggestion: "send the first instructions with: myco message send --to " + res.Agent + " --body <instructions>", Exit: ExitError}
 				}
 			}
-			return e.p.Print(map[string]any{"message_id": sent.Message.ID, "machine_node": node.Name, "result": res}, func(w io.Writer) {
+			out := map[string]any{"message_id": sent.Message.ID, "machine_node": node.Name, "result": res, "checked": checked}
+			effortNote := ""
+			if req.Effort != "" && res.Effort == "" {
+				effortNote = "the answer does not say effort " + req.Effort + " was set (that computer may run an older myco): set it in the App"
+				out["effort_note"] = effortNote
+			}
+			return e.p.Print(out, func(w io.Writer) {
 				fmt.Fprintf(w, "spawned %s on %s (%s, access %s) in %s\n", res.Agent, on, res.CLI, res.Access, res.Workdir)
+				if req.Model != "" || res.Effort != "" {
+					fmt.Fprintf(w, "model: %s, effort: %s\n", orDash(req.Model), orDash(res.Effort))
+				}
+				if effortNote != "" {
+					fmt.Fprintln(w, "note: "+effortNote)
+				}
 				if harness.IsNewSession(res.SessionID) {
 					fmt.Fprintln(w, "session: created by the first task")
 				} else {

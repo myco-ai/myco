@@ -173,7 +173,7 @@ func (r *runtimeReporter) providerModelsLocked() ([]api.RuntimeModel, string, *t
 func claudeAlias(m string) bool {
 	m = strings.ToLower(strings.TrimSpace(m))
 	switch m {
-	case "default", "opus", "sonnet", "haiku", "opusplan", "best":
+	case "default", "fable", "opus", "sonnet", "haiku", "opusplan", "best":
 		return true
 	}
 	return strings.HasPrefix(m, "claude-") || strings.HasPrefix(m, "opus[") || strings.HasPrefix(m, "sonnet[")
