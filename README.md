@@ -188,7 +188,7 @@ myco exec --to build-shell --cmd "df -h"
 myco upgrade
 ```
 
-More setups (claude.ai cloud sessions, exec nodes, aliases, webhooks, GitHub wake-ups) are in **[INSTALL.md](INSTALL.md)** (Chinese; your agent reads it fine).
+More setups (claude.ai cloud sessions, exec nodes, aliases, webhooks, GitHub wake-ups) are in **[INSTALL.md](INSTALL.md)**.
 
 <details>
 <summary><b>All features</b></summary>
