@@ -486,6 +486,79 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertEqual(rows.count, 2)
     }
 
+    @MainActor
+    func testWorkspacesSwitchFromTheBottomOfTheScreen() {
+        // Switching is at the left of the tab bar, under the thumb: a menu of
+        // the workspaces. The top of the screen has only the one on screen.
+        let app = launch(["-myco-start", "two"])
+        let top = app.buttons["workspace.button"]
+        XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["workspace.quick"].exists, "no small badges beside the one at the top")
+        let switcher = app.buttons["workspace.switch"]
+        XCTAssertTrue(switcher.exists, "the switcher is in the tab bar")
+        XCTAssertGreaterThan(switcher.frame.minY, app.frame.height * 0.8, "at the bottom of the screen")
+        XCTAssertLessThan(switcher.frame.midX, app.frame.width * 0.3, "at its left")
+        // Something new comes in the other one: a dot, and a line in the menu.
+        // (The workspaces off screen are looked at once a minute.)
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "Something new"), evaluatedWith: switcher)
+        waitForExpectations(timeout: 80)
+        shot("workspace-tabbar")
+        switcher.tap()
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "个人项目")).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "the menu lists the other workspace")
+        // (Under its name, "1 new": the menu's second line is not one the
+        // test can read; the shot shows it.)
+        XCTAssertTrue(app.buttons["Manage workspaces"].exists, "and ends with the panel")
+        XCTAssertFalse(app.buttons.matching(identifier: "workspace.row").firstMatch.exists, "a tap opens no panel")
+        shot("workspace-switcher")
+        other.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "个人项目"), evaluatedWith: top)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(switcher.label.contains("个人项目"), switcher.label)
+
+        // The panel is still a line away.
+        switcher.tap()
+        app.buttons["Manage workspaces"].tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "workspace.row").firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAWorkspaceIconIsChosenOnThisDevice() {
+        // From the panel: a colour and a symbol (or the letter, or a photo).
+        let app = launch(["-myco-start", "two"])
+        XCTAssertTrue(app.buttons["workspace.button"].waitForExistence(timeout: 15))
+        shot("workspace-icon-default")
+        app.buttons["workspace.button"].tap()
+        let change = app.buttons["workspace.icon"]
+        XCTAssertTrue(app.buttons.matching(identifier: "workspace.row").firstMatch.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !change.isHittable { app.swipeUp() }
+        XCTAssertTrue(change.waitForExistence(timeout: 5), "the panel offers to change the icon")
+        change.tap()
+        let done = app.buttons["icon.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "icon.tint").count, 8, "eight colours")
+        XCTAssertTrue(app.buttons["icon.letter"].exists, "the first letter")
+        XCTAssertGreaterThan(app.buttons.matching(identifier: "icon.mark").count, 8, "or a symbol")
+        XCTAssertTrue(app.buttons["icon.photo"].exists, "or a photo")
+        app.buttons.matching(identifier: "icon.tint").element(boundBy: 1).tap()
+        app.buttons.matching(identifier: "icon.mark").element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "icon.mark").element(boundBy: 0).isSelected)
+        shot("workspace-icon")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(identifier: "workspace.row").firstMatch.exists, "back in the panel")
+        shot("workspace-icon-panel")
+
+        // And back to its own, for the runs after this one.
+        for _ in 0..<3 where !change.isHittable { app.swipeUp() }
+        change.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(identifier: "icon.mark").element(boundBy: 0).isSelected, "the choice was kept")
+        app.buttons["icon.default"].tap()
+        XCTAssertTrue(app.buttons["icon.letter"].isSelected)
+        done.tap()
+    }
+
     /// Saves what is on screen to $MYCO_SHOTS_DIR, when set (to look at it).
     @MainActor
     private func shot(_ name: String) {
