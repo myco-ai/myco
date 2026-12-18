@@ -1,8 +1,19 @@
 package dev.myco.android
 
+import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.util.Base64
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import android.widget.VideoView
 import androidx.activity.compose.setContent
@@ -75,6 +86,7 @@ class IOSAlignmentJourneyTest {
 
     private fun chat(hub: Server) {
         hub.language = preferences.value.language
+        val previous = if (::controller.isInitialized) controller else null
         app.runOnUiThread {
             app.activity.setContent {
                 val p = preferences.value
@@ -104,6 +116,8 @@ class IOSAlignmentJourneyTest {
         }
         app.waitUntil(10_000) {
             ::controller.isInitialized &&
+                controller !== previous &&
+                !controller.state.value.stale &&
                 controller.state.value.loaded &&
                 controller.state.value.agentStatus != null
         }
@@ -112,6 +126,151 @@ class IOSAlignmentJourneyTest {
     private fun clean() = runBlocking {
         DeviceStore(app.activity).remove(id)
         DeviceStore(app.activity).remove(id + "b")
+    }
+
+    private fun findText(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (
+            node.text?.toString() == text ||
+                node.contentDescription?.toString()?.let {
+                    it == text || it.startsWith("$text,")
+                } == true
+        )
+            return node
+        for (i in 0 until node.childCount) findText(node.getChild(i), text)?.let {
+            return it
+        }
+        return null
+    }
+
+    @Test
+    fun typingKeepsTheHistoryBeingReadInPlace() {
+        val hub =
+            Server().apply {
+                messages =
+                    (0..30).map { n ->
+                        Message(
+                            "m$n",
+                            "alpha",
+                            "@console:person",
+                            body = "History note $n",
+                            type = "note",
+                            status = "done",
+                            createdAt = Instant.now().minusSeconds((100 - n).toLong()).toString(),
+                        )
+                    }
+            }
+        try {
+            chat(hub)
+            app.onNodeWithTag("chat_messages", useUnmergedTree = true).performScrollToIndex(25)
+            val reading =
+                (0..15).firstOrNull {
+                    app.onNodeWithText("History note $it").isDisplayed()
+                } ?: error("The scroll must expose older history before typing")
+            repeat(15) { app.onNode(hasSetTextAction()).performTextInput("Draft $it ") }
+            app.onNodeWithText("History note $reading").assertIsDisplayed()
+            app.onNode(hasSetTextAction()).assertTextContains("Draft 14")
+        } finally {
+            clean()
+        }
+    }
+
+    @Test
+    fun aWorkspacePhotoUsesTheSystemPickerAndIsStoredAsASmallSquare() {
+        val name = "myco-photo-${UUID.randomUUID()}.png"
+        val resolver = app.activity.contentResolver
+        val uri =
+            resolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                },
+            )!!
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            val image = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(image)
+            canvas.drawColor(Color.RED)
+            canvas.drawRect(200f, 0f, 400f, 200f, Paint().apply { color = Color.BLUE })
+            resolver.openOutputStream(uri)!!.use {
+                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            workspace(Server())
+            app.onNodeWithText("Design studio").performClick()
+            app.onNodeWithText("Workspace icon").performClick()
+            app.onNodeWithText("Use a photo").performScrollTo().performClick()
+            app.waitUntil(15_000) { findText(automation.rootInActiveWindow, name) != null }
+            val target = findText(automation.rootInActiveWindow, name)!!
+            val bounds = Rect().also { target.getBoundsInScreen(it) }
+            val time = SystemClock.uptimeMillis()
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event =
+                    MotionEvent.obtain(
+                        time,
+                        SystemClock.uptimeMillis(),
+                        action,
+                        bounds.centerX().toFloat(),
+                        bounds.centerY().toFloat(),
+                        0,
+                    )
+                instrumentation.sendPointerSync(event)
+                event.recycle()
+            }
+            app.waitUntil(10_000) {
+                app.onAllNodesWithTag("workspace_photo").fetchSemanticsNodes().isNotEmpty()
+            }
+            app.onNodeWithTag("workspace_icon_save").performScrollTo().performClick()
+            app.waitUntil(5_000) {
+                runBlocking { DeviceStore(app.activity).workspaceUi(id).photo != null }
+            }
+            val encoded = runBlocking { DeviceStore(app.activity).workspaceUi(id).photo }!!
+            val data = Base64.decode(encoded, Base64.NO_WRAP)
+            val square = BitmapFactory.decodeByteArray(data, 0, data.size)
+            assertEquals(256, square.width)
+            assertEquals(256, square.height)
+            assertEquals(Color.RED, square.getPixel(20, 128))
+            assertEquals(Color.BLUE, square.getPixel(236, 128))
+        } finally {
+            if (
+                automation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui") ==
+                    true
+            )
+                automation.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+                )
+            resolver.delete(uri, null, null)
+            clean()
+        }
+    }
+
+    @Test
+    fun rejoiningOneAccountKeepsItsChoicesAndAnotherAccountGetsItsOwnIdentity() {
+        val store = DeviceStore(app.activity)
+        val first = Workspace(id, "Studio", "https://demo.example/w/team")
+        val second = Workspace(id + "b", "Studio", "https://demo.example/w/team")
+        val third = Workspace(id + "c", "Studio", "https://demo.example/w/team")
+        try {
+            runBlocking {
+                store.saveJoined(Credentials(first, "fixture-only", "member:one"))
+                store.updateWorkspaceUi(first.id) { it.copy(pinned = listOf("alpha"), tint = 4) }
+                val same = store.saveJoined(Credentials(third, "fixture-only-new", "member:one"))
+                val different =
+                    store.saveJoined(Credentials(second, "fixture-only-other", "member:two"))
+                assertEquals(first.id, same.workspace.id)
+                assertEquals(second.id, different.workspace.id)
+                assertEquals(listOf("alpha"), store.workspaceUi(same.workspace.id).pinned)
+                assertEquals(WorkspaceUi(), store.workspaceUi(different.workspace.id))
+                assertEquals(
+                    2,
+                    store.workspaces().count { it.id in setOf(first.id, second.id, third.id) },
+                )
+            }
+        } finally {
+            clean()
+            runBlocking { store.remove(third.id) }
+        }
     }
 
     @Test
@@ -305,6 +464,14 @@ class IOSAlignmentJourneyTest {
                             )
                         )
                 }
+                if (theme == "light")
+                    app.waitUntil(5_000) {
+                        app.onAllNodesWithContentDescription(
+                                if (language == "zh") "已置顶" else "Pinned"
+                            )
+                            .fetchSemanticsNodes()
+                            .isNotEmpty()
+                    }
                 app.waitForIdle()
                 val image = app.onRoot().captureToImage().asAndroidBitmap()
                 val folder =

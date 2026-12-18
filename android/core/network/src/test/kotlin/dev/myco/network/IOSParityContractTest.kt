@@ -9,6 +9,20 @@ import org.junit.Test
 
 class IOSParityContractTest {
     @Test
+    fun joiningRetainsTheVerifiedPersonRatherThanOnlyTheWorkspaceUrl() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setBody("""{"member":{"id":"person-id","name":"person"}}""")
+            )
+            val credentials =
+                HubClient.join(server.url("/c/myco_console_fixture").toString(), "Android fixture")
+            assertEquals("member:person-id", credentials.principal)
+            assertEquals("/v1/console/me", server.takeRequest().path)
+            assertFalse(credentials.toString().contains("myco_console_fixture"))
+        }
+    }
+
+    @Test
     fun optionalSessionStateAndWakeMetadataSurviveRealJsonDecoding() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(

@@ -105,6 +105,28 @@ class DeviceStore(context: Context) :
         Unit
     }
 
+    /** Reuse local state only for the same known person at the same workspace. */
+    suspend fun saveJoined(credentials: Credentials): Credentials = lock.withLock {
+        val all = accounts()
+        val existing = all.firstOrNull {
+            it.workspace.url.trimEnd('/') == credentials.workspace.url.trimEnd('/') &&
+                !credentials.principal.isNullOrBlank() &&
+                it.principal == credentials.principal
+        }
+        val joined =
+            if (existing == null) credentials
+            else
+                credentials.copy(
+                    workspace =
+                        existing.workspace.copy(
+                            account = credentials.workspace.account ?: existing.workspace.account
+                        )
+                )
+        val next = all.filterNot { it.workspace.id == joined.workspace.id } + joined
+        context.settings.edit { it[accountsKey] = crypto.seal(HubJson.encodeToString(next)) }
+        joined
+    }
+
     override suspend fun remove(id: String) = lock.withLock {
         val all = accounts().filterNot { it.workspace.id == id }
         context.settings.edit { prefs ->

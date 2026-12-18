@@ -83,7 +83,12 @@ internal fun WorkspaceMark(
             .background(tones[choice.tint?.takeIf { it in 0..7 } ?: ChatOrder.tint(id)]),
         contentAlignment = Alignment.Center,
     ) {
-        if (photo != null) Image(photo.asImageBitmap(), null, Modifier.fillMaxSize())
+        if (photo != null)
+            Image(
+                photo.asImageBitmap(),
+                words("工作区照片", "Workspace photo"),
+                Modifier.fillMaxSize().testTag("workspace_photo"),
+            )
         else if (choice.mark.isNotBlank())
             Icon(
                 marks[choice.mark] ?: Icons.Outlined.FolderOpen,
@@ -134,6 +139,7 @@ internal fun WorkspacePicker(
             all.forEach { item ->
                 ListItem(
                     headlineContent = { Text(item.name) },
+                    supportingContent = { item.account?.let { Text(it) } },
                     leadingContent = {
                         WorkspaceMark(item.id, item.name, choices[item.id] ?: WorkspaceUi())
                     },
@@ -165,7 +171,7 @@ internal fun WorkspaceIconEditor(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null)
                 scope.launch {
                     busy = true
@@ -306,7 +312,7 @@ internal fun WorkspaceIconEditor(
                     }
                 }
             }
-            TextButton(onClick = { picker.launch("image/*") }, enabled = !busy) {
+            TextButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = !busy) {
                 Text(words("使用照片", "Use a photo"))
             }
             TextButton(

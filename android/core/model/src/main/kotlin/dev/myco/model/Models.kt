@@ -11,10 +11,11 @@ val HubJson = Json {
     explicitNulls = false
 }
 
-@Serializable data class Workspace(val id: String, val name: String, val url: String)
+@Serializable
+data class Workspace(val id: String, val name: String, val url: String, val account: String? = null)
 
 @Serializable
-data class Credentials(val workspace: Workspace, val token: String) {
+data class Credentials(val workspace: Workspace, val token: String, val principal: String? = null) {
     override fun toString() = "Credentials(workspace=${workspace.id})"
 }
 

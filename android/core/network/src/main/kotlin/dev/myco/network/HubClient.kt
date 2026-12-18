@@ -312,12 +312,24 @@ class HubClient(
                         .jsonPrimitive
                         .content
                 } else parsed.credential
-            HubClient(parsed.baseUrl, token).whoami()
+            val identity = HubClient(parsed.baseUrl, token).whoami()
+            val principal =
+                identity.member?.let { member ->
+                    member.id.takeIf { it.isNotBlank() }?.let { "member:$it" }
+                        ?: member.name.takeIf { it.isNotBlank() }?.let { "name:$it" }
+                }
             val url = parsed.baseUrl.toHttpUrl()
             val name = url.pathSegments.lastOrNull { it.isNotEmpty() } ?: url.host
             return Credentials(
-                Workspace(java.util.UUID.randomUUID().toString(), name, parsed.baseUrl),
+                Workspace(
+                    java.util.UUID.randomUUID().toString(),
+                    name,
+                    parsed.baseUrl,
+                    identity.member?.displayName?.takeIf { it.isNotBlank() }
+                        ?: identity.member?.name,
+                ),
                 token,
+                principal,
             )
         }
     }
