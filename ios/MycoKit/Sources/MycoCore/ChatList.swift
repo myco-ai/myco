@@ -71,7 +71,7 @@ extension WorkspaceSession {
             let mine = byProject[project.name] ?? []
             let newest = mine.max { $0.updatedAt < $1.updatedAt }
             let working = memberStatuses(of: project).filter { $0.state == "working" }.count
-            var subtitle = newest.map { ConversationBuilder.firstLine(of: ($0.answer ?? $0.last).body) } ?? (project.goal ?? "")
+            var subtitle = newest.map { ConversationBuilder.firstLine(of: $0.answer ?? $0.last) } ?? (project.goal ?? "")
             if working > 0 {
                 subtitle = L("\(working) 个会话在跑", "\(working) running")
             }
@@ -85,7 +85,7 @@ extension WorkspaceSession {
             guard let status = status(of: name), Naming.kind(of: status.agent) == .agent else { continue }
             let newest = items.max { $0.updatedAt < $1.updatedAt }
             let open = openState(in: items.filter { $0.open?.to == name || $0.task?.to == name }, now: now)
-            var subtitle = newest.map { ConversationBuilder.firstLine(of: ($0.answer ?? $0.last).body) } ?? status.agent.description
+            var subtitle = newest.map { ConversationBuilder.firstLine(of: $0.answer ?? $0.last) } ?? status.agent.description
             if case .working = open, let text = status.agent.statusText, !text.isEmpty { subtitle = text }
             rows.append(ChatRow(
                 target: .agent(name), title: displayName(of: name), subtitle: subtitle,

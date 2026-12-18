@@ -1076,6 +1076,36 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testAWakeupAndAnAutomationAreCards() {
+        // A task one of its own wakeups sent it, and one my automation sent
+        // in my name: cards that say which, as on the desktop, not the
+        // hub's text for the agent.
+        let app = launch(["-myco-start", "cards", "-myco-route", "agent:vps-codex-90aa"], language: "zh")
+        XCTAssertTrue(app.descendants(matching: .any)["workflow.note"].waitForExistence(timeout: 20), app.debugDescription)
+        let wake = app.descendants(matching: .any)["wake.task"]
+        for _ in 0..<8 where !wake.isHittable { app.swipeDown() }
+        XCTAssertTrue(wake.exists, "the wakeup is a card")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "白天巡检磁盘")).firstMatch.exists, "named")
+        XCTAssertTrue(app.staticTexts["wake.task.unchanged"].exists, "the stub reads as the same as last time")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "第 12 次触发")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Wakeup wak_demo")).firstMatch.exists, "not the hub's text")
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Scheduled by itself")).firstMatch.exists, "its footer folded")
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "回复 ")).firstMatch.exists, "its answer is to no one")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "磁盘用量 76%")).firstMatch.exists, "its answer under it")
+        snap("cards-wake")
+        app.buttons["wake.task.more"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Scheduled by itself")).firstMatch.waitForExistence(timeout: 5))
+        // The automation, further up: its name and when, and a way to it.
+        let auto = app.descendants(matching: .any)["automation.task"]
+        for _ in 0..<6 where !auto.isHittable { app.swipeDown() }
+        XCTAssertTrue(auto.exists, "the automation's task is a card")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "每天早上汇总")).firstMatch.waitForExistence(timeout: 10))
+        snap("cards-automation")
+        app.buttons["automation.task.open"].tap()
+        XCTAssertTrue(app.navigationBars["自动化"].waitForExistence(timeout: 5), "it opens the automations")
+    }
+
+    @MainActor
     func testAnAnswerInStructuredPartsIsDrawnAsComponents() {
         // A myco-ui block, coloured code, a diagram's source and a picture
         // placed in the text, as the desktop draws them.

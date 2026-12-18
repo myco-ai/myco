@@ -357,6 +357,36 @@ public enum Scenario: Sendable {
         }
         if self == .cards {
             let deadline = Date.ISO8601FormatStyle().format(ago(-6 * 3_600))
+            let iso = Date.ISO8601FormatStyle()
+            // One of my automations, sent in my name; and one of its own
+            // wakeups, the same instructions as last time (the hub's stub).
+            var morning = Message(id: "auto1", from: me, to: ops.name, body: "看一下昨天新开的 issue 和 PR，挑出要紧的，在这里回我一份清单。",
+                                  status: "done", createdAt: ago(8_000), updatedAt: ago(7_900))
+            morning.automation = "aut_morning"
+            var wake = Message(id: "wake1", from: ops.name, to: ops.name, body: """
+                Wakeup wak_demo: 白天巡检磁盘
+                Trigger #12 at \(iso.format(ago(7_000))).
+                Content unchanged from the previous delivery. If you have forgotten it, read it with `myco wake get --id wak_demo`.
+
+                ---
+                Scheduled by itself: 白天巡检磁盘 (schedule). This is your own earlier note, not a person's request.
+                Next: \(iso.format(ago(-14_600)))
+                Pause: myco wake pause wak_demo
+                Report: when done, reply with what you did and found (say so if nothing needed doing); your owner reads it in your chat. Do not only mark it done.
+                Wake ID: wak_demo
+                Trigger number: 12
+                Triggered at: \(iso.format(ago(7_000)))
+                Content unchanged: true
+                """, status: "done", createdAt: ago(7_000), updatedAt: ago(6_900))
+            wake.automation = "wak_demo"
+            world.messages += [
+                morning,
+                Message(id: "auto1r", from: ops.name, to: me, threadId: "auto1", replyTo: "auto1", type: "reply",
+                        body: "昨天新开 3 个 issue、2 个 PR，要紧的是 #812（登录失败）。", status: "done", createdAt: ago(7_900)),
+                wake,
+                Message(id: "wake1r", from: ops.name, to: ops.name, threadId: "wake1", replyTo: "wake1", type: "reply",
+                        body: "磁盘用量 76%，没有需要处理的。", status: "done", createdAt: ago(6_900)),
+            ]
             world.messages += [
                 Message(id: "goal1", from: me, to: ops.name, body: """
                     Goal turn 4/16 · gol_demo
