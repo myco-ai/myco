@@ -404,7 +404,7 @@ public enum Scenario: Sendable {
             world.messages += [
                 morning,
                 Message(id: "auto1r", from: ops.name, to: me, threadId: "auto1", replyTo: "auto1", type: "reply",
-                        body: "昨天新开 3 个 issue、2 个 PR，要紧的是 #812（登录失败）。", status: "done", createdAt: ago(7_900)),
+                        body: "昨天新开 3 个 issue、2 个 PR，要紧的是 #812（登录失败），已经转给 studio-codex-7f3a 看了。", status: "done", createdAt: ago(7_900)),
                 wake,
                 Message(id: "wake1r", from: ops.name, to: ops.name, threadId: "wake1", replyTo: "wake1", type: "reply",
                         body: "磁盘用量 76%，没有需要处理的。", status: "done", createdAt: ago(6_900)),
