@@ -486,6 +486,36 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertEqual(rows.count, 2)
     }
 
+    @MainActor
+    func testWorkspacesSwitchFromTheBottomOfTheScreen() {
+        // Switching is at the left of the tab bar, under the thumb: a menu of
+        // the workspaces. The top of the screen has only the one on screen.
+        let app = launch(["-myco-start", "two"])
+        let top = app.buttons["workspace.button"]
+        XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["workspace.quick"].exists, "no small badges beside the one at the top")
+        let switcher = app.buttons["workspace.switch"]
+        XCTAssertTrue(switcher.exists, "the switcher is in the tab bar")
+        XCTAssertGreaterThan(switcher.frame.minY, app.frame.height * 0.8, "at the bottom of the screen")
+        XCTAssertLessThan(switcher.frame.midX, app.frame.width * 0.3, "at its left")
+        sleep(6)  // something new comes in the other one
+        switcher.tap()
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "个人项目")).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "the menu lists the other workspace")
+        XCTAssertTrue(app.buttons["Manage workspaces"].exists, "and ends with the panel")
+        XCTAssertFalse(app.buttons.matching(identifier: "workspace.row").firstMatch.exists, "a tap opens no panel")
+        shot("workspace-switcher")
+        other.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "个人项目"), evaluatedWith: top)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(switcher.label.contains("个人项目"), switcher.label)
+
+        // The panel is still a line away.
+        switcher.tap()
+        app.buttons["Manage workspaces"].tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "workspace.row").firstMatch.waitForExistence(timeout: 5))
+    }
+
     /// Saves what is on screen to $MYCO_SHOTS_DIR, when set (to look at it).
     @MainActor
     private func shot(_ name: String) {

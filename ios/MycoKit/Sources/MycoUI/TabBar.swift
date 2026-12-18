@@ -32,17 +32,23 @@ public struct MycoTabBar<ID: Hashable & Sendable>: View {
     /// after this many tabs.
     let center: AnyView?
     let centerAfter: Int
+    /// Something before the tabs, not a tab (the workspace switcher).
+    let leading: AnyView?
 
-    public init(items: [Item], selection: ID, center: AnyView? = nil, centerAfter: Int = 2, onSelect: @escaping (ID) -> Void) {
+    public init(items: [Item], selection: ID, center: AnyView? = nil, centerAfter: Int = 2, leading: AnyView? = nil, onSelect: @escaping (ID) -> Void) {
         self.items = items
         self.selection = selection
         self.center = center
+        self.leading = leading
         self.centerAfter = centerAfter
         self.onSelect = onSelect
     }
 
     public var body: some View {
         HStack(spacing: 0) {
+            if let leading {
+                leading.frame(maxWidth: .infinity, minHeight: 54)
+            }
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if index == centerAfter, let center {
                     center.frame(width: 72)

@@ -895,6 +895,7 @@ private struct WorkspaceChrome: ViewModifier {
 /// The three tabs, one row across the bottom of each tab's first page.
 struct AppTabBar: View {
     @Environment(Router.self) private var router
+    @Environment(AppModel.self) private var app
     @Environment(WorkspaceSession.self) private var session
 
     var body: some View {
@@ -907,7 +908,9 @@ struct AppTabBar: View {
                 .init(id: AppTab.workbench, title: L("工作台", "Workbench"), symbol: "square.grid.2x2",
                       tone: session.workflows.decisions.isEmpty ? nil : .attention, accessibilityID: "tab.workbench"),
             ],
-            selection: router.tab
+            selection: router.tab,
+            // Switching workspaces where the thumb is (with more than one).
+            leading: app.workspaces.count > 1 ? AnyView(WorkspaceSwitcher()) : nil
         ) { router.select($0) }
     }
 
