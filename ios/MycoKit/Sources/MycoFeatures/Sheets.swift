@@ -273,6 +273,8 @@ struct WorkspaceSheet: View {
     @State private var newName = ""
     /// The workspace about to be left: asked once more first.
     @State private var leaving: WorkspaceRecord?
+    /// The workspace whose icon is being chosen.
+    @State private var decorating: WorkspaceRecord?
 
     private var inDemo: Bool { session.id == AppModel.demoID }
 
@@ -298,6 +300,7 @@ struct WorkspaceSheet: View {
                         }
                         .contextMenu {
                             Button(L("改名", "Rename"), systemImage: "pencil") { rename(record) }
+                            Button(L("换图标", "Change icon"), systemImage: "paintpalette") { decorating = record }
                             Button(L("离开", "Leave"), systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = record }
                         }
                     }
@@ -313,6 +316,8 @@ struct WorkspaceSheet: View {
                     }
                     if let current = app.workspaces.first(where: { $0.id == session.id }) {
                         Button(L("给这个工作区改名", "Rename this workspace"), systemImage: "pencil") { rename(current) }
+                        Button(L("换这个工作区的图标", "Change this workspace's icon"), systemImage: "paintpalette") { decorating = current }
+                            .accessibilityIdentifier("workspace.icon")
                         Button(L("离开这个工作区", "Leave this workspace"), systemImage: "rectangle.portrait.and.arrow.right") { leaving = current }
                     } else {
                         Button(L("离开演示工作区", "Leave the demo workspace"), systemImage: "rectangle.portrait.and.arrow.right") {
@@ -335,6 +340,7 @@ struct WorkspaceSheet: View {
             .task { await app.refreshOthers() }
             .task { await session.superagent.load() }
             .sheet(isPresented: $joining) { JoinSheet() }
+            .sheet(item: $decorating) { record in WorkspaceIconSheet(record: record) }
             .alert(L("给工作区改名", "Rename the workspace"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField(L("名字", "Name"), text: $newName)
                 Button(L("取消", "Cancel"), role: .cancel) { renaming = nil }
@@ -430,7 +436,7 @@ struct WorkspaceSheet: View {
 
     private func row(id: String, name: String, detail: String, current: Bool) -> some View {
         HStack(spacing: 12) {
-            WorkspaceBadge(name: name, size: 34)
+            WorkspaceBadge(id: id, name: name, size: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.body.weight(.medium)).foregroundStyle(MycoColor.fg).lineLimit(1)
                 Text(!current && app.problem(in: id) != nil ? L("连不上", "Unreachable") : detail)

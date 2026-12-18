@@ -499,8 +499,9 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertGreaterThan(switcher.frame.minY, app.frame.height * 0.8, "at the bottom of the screen")
         XCTAssertLessThan(switcher.frame.midX, app.frame.width * 0.3, "at its left")
         // Something new comes in the other one: a dot, and a line in the menu.
+        // (The workspaces off screen are looked at once a minute.)
         expectation(for: NSPredicate(format: "label CONTAINS %@", "Something new"), evaluatedWith: switcher)
-        waitForExpectations(timeout: 20)
+        waitForExpectations(timeout: 80)
         shot("workspace-tabbar")
         switcher.tap()
         let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "个人项目")).firstMatch
@@ -518,6 +519,40 @@ final class WalkthroughTests: XCTestCase {
         switcher.tap()
         app.buttons["Manage workspaces"].tap()
         XCTAssertTrue(app.buttons.matching(identifier: "workspace.row").firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAWorkspaceIconIsChosenOnThisDevice() {
+        // From the panel: a colour and a symbol (or the letter, or a photo).
+        let app = launch(["-myco-start", "two"])
+        XCTAssertTrue(app.buttons["workspace.button"].waitForExistence(timeout: 15))
+        shot("workspace-icon-default")
+        app.buttons["workspace.button"].tap()
+        let change = app.buttons["workspace.icon"]
+        XCTAssertTrue(change.waitForExistence(timeout: 5), "the panel offers to change the icon")
+        change.tap()
+        let done = app.buttons["icon.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "icon.tint").count, 8, "eight colours")
+        XCTAssertTrue(app.buttons["icon.letter"].exists, "the first letter")
+        XCTAssertGreaterThan(app.buttons.matching(identifier: "icon.mark").count, 8, "or a symbol")
+        XCTAssertTrue(app.buttons["icon.photo"].exists, "or a photo")
+        app.buttons.matching(identifier: "icon.tint").element(boundBy: 1).tap()
+        app.buttons.matching(identifier: "icon.mark").element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "icon.mark").element(boundBy: 0).isSelected)
+        shot("workspace-icon")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(identifier: "workspace.row").firstMatch.exists, "back in the panel")
+        shot("workspace-icon-panel")
+
+        // And back to its own, for the runs after this one.
+        change.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(identifier: "icon.mark").element(boundBy: 0).isSelected, "the choice was kept")
+        app.buttons["icon.default"].tap()
+        XCTAssertTrue(app.buttons["icon.letter"].isSelected)
+        done.tap()
     }
 
     /// Saves what is on screen to $MYCO_SHOTS_DIR, when set (to look at it).

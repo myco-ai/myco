@@ -1290,6 +1290,7 @@ public final class AppModel {
         await doors.book?.leave(id)
         await doors.forget(id)
         desk.forget(id)
+        setIcon(nil, for: id)
         sessions[id] = nil
         workspaces.removeAll { $0.id == id }
         guard session?.id == id else { return }
@@ -1316,6 +1317,38 @@ public final class AppModel {
     public func unread(in id: String) -> Int {
         sessions[id]?.unreadCount ?? 0
     }
+
+    /// How a workspace is drawn on this device: chosen in its panel, else
+    /// a colour of its own.
+    public func icon(of id: String) -> WorkspaceIcon {
+        _ = iconsChanged
+        if let kept = iconCache[id] { return kept }
+        let icon = WorkspaceIcons.load(id) ?? .standard(for: id)
+        iconCache[id] = icon
+        return icon
+    }
+
+    /// The photo a workspace is drawn with, when one was chosen.
+    public func photo(of id: String) -> UIImage? {
+        guard icon(of: id).photo else { return nil }
+        if let kept = photoCache[id] { return kept }
+        let photo = WorkspaceIcons.photo(id)
+        photoCache[id] = photo
+        return photo
+    }
+
+    /// Keeps the icon chosen for a workspace (nil: its own again).
+    public func setIcon(_ icon: WorkspaceIcon?, photo: Data? = nil, for id: String) {
+        WorkspaceIcons.save(icon, photo: photo, for: id)
+        iconCache[id] = nil
+        photoCache[id] = nil
+        iconsChanged += 1
+    }
+
+    /// Counts icon changes: what draws one is drawn again.
+    private var iconsChanged = 0
+    @ObservationIgnored private var iconCache: [String: WorkspaceIcon] = [:]
+    @ObservationIgnored private var photoCache: [String: UIImage] = [:]
 
     /// Whether a workspace could be reached the last time it was asked.
     public func problem(in id: String) -> String? {
@@ -1679,7 +1712,7 @@ struct WorkspaceButton: View {
         Button {
             router.sheet = .workspace
         } label: {
-            WorkspaceBadge(name: session.name, size: 28)
+            WorkspaceBadge(id: session.id, name: session.name, size: 28)
                 .overlay(alignment: .topTrailing) {
                     if app.unreadElsewhere {
                         Circle().fill(MycoColor.unread).frame(width: 9, height: 9)
@@ -1733,7 +1766,7 @@ struct WorkspaceSwitcher: View {
             .accessibilityIdentifier("workspace.manage")
         } label: {
             VStack(spacing: 3) {
-                WorkspaceBadge(name: session.name, size: 24)
+                WorkspaceBadge(id: session.id, name: session.name, size: 24)
                     .frame(height: 26)
                     .overlay(alignment: .topTrailing) {
                         if app.unreadElsewhere {
@@ -1759,20 +1792,15 @@ struct WorkspaceSwitcher: View {
     }
 }
 
-/// A workspace's face: the first letter of its name in a coloured square.
+/// A workspace's face: the icon chosen for it on this device, else its
+/// first letter on a colour of its own.
 struct WorkspaceBadge: View {
+    @Environment(AppModel.self) private var app
+    let id: String
     let name: String
     let size: CGFloat
 
     var body: some View {
-        let look = MushroomLook(seed: name)
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(Color(hex: look.capColor))
-            .frame(width: size, height: size)
-            .overlay {
-                Text(name.trimmingCharacters(in: .whitespaces).prefix(1).uppercased())
-                    .font(.system(size: size * 0.5, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
+        WorkspaceIconView(icon: app.icon(of: id), photo: app.photo(of: id), name: name, size: size)
     }
 }
