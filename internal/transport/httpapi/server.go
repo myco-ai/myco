@@ -35,6 +35,7 @@ type Server struct {
 	push           *app.PushService
 	calls          *app.CallService
 	mcp            *app.MCPService
+	secrets        *app.SecretService
 	connect        *app.ConnectService
 	connectProxies []netip.Prefix
 	taskMonitor    *app.TaskMonitorService
@@ -220,6 +221,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /v1/me/asides/{id}", s.agent(s.activeAside))
 	m.HandleFunc("POST /v1/me/asides/{id}", s.agent(s.answerAside))
 	s.mcpRoutes(m)
+	s.secretRoutes(m)
 	s.usageRoutes(m)
 	s.taskMonitorRoutes(m)
 	m.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {

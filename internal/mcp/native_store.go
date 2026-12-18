@@ -17,9 +17,19 @@ type nativeSecretStore struct {
 	get func(string, string) (string, error)
 	set func(string, string, string) error
 	del func(string, string) error
+	// service is the Keychain / Credential Manager service ("myco MCP"
+	// when empty).
+	service string
 }
 
-var nativeSecrets = nativeSecretStore{keyring.Get, keyring.Set, keyring.Delete}
+func (s nativeSecretStore) svc() string {
+	if s.service == "" {
+		return nativeService
+	}
+	return s.service
+}
+
+var nativeSecrets = nativeSecretStore{get: keyring.Get, set: keyring.Set, del: keyring.Delete}
 
 const nativeService = "myco MCP"
 const chunkFormat = "myco-mcp-chunks-v1"
@@ -42,7 +52,7 @@ func chunkKey(key string, r chunkRef, i int) string {
 	return key + ":" + r.Generation + ":" + strconv.Itoa(i)
 }
 func (s nativeSecretStore) read(key string) ([]byte, error) {
-	raw, e := s.get(nativeService, key)
+	raw, e := s.get(s.svc(), key)
 	if errors.Is(e, keyring.ErrNotFound) {
 		return nil, ErrMissing
 	}
@@ -58,7 +68,7 @@ func (s nativeSecretStore) read(key string) ([]byte, error) {
 	}
 	encoded := ""
 	for i := 0; i < r.Chunks; i++ {
-		part, e := s.get(nativeService, chunkKey(key, r, i))
+		part, e := s.get(s.svc(), chunkKey(key, r, i))
 		if e != nil || len(part) > nativeChunkSize {
 			return nil, ErrStore
 		}
@@ -74,7 +84,7 @@ func (s nativeSecretStore) write(key string, b []byte) error {
 	if len(b) > 65536 {
 		return ErrStore
 	}
-	old, _ := s.get(nativeService, key)
+	old, _ := s.get(s.svc(), key)
 	previous, had := parseRef(old)
 	encoded := base64.StdEncoding.EncodeToString(b)
 	ref := chunkRef{Format: chunkFormat, Generation: nonce(), Chunks: (len(encoded) + nativeChunkSize - 1) / nativeChunkSize}
@@ -86,40 +96,55 @@ func (s nativeSecretStore) write(key string, b []byte) error {
 	defer func() {
 		if !committed {
 			for i := 0; i < written; i++ {
-				_ = s.del(nativeService, chunkKey(key, ref, i))
+				_ = s.del(s.svc(), chunkKey(key, ref, i))
 			}
 		}
 	}()
 	for i := 0; i < ref.Chunks; i++ {
 		end := min(len(encoded), (i+1)*nativeChunkSize)
-		if s.set(nativeService, chunkKey(key, ref, i), encoded[i*nativeChunkSize:end]) != nil {
+		if s.set(s.svc(), chunkKey(key, ref, i), encoded[i*nativeChunkSize:end]) != nil {
 			return ErrStore
 		}
 		written++
 	}
 	manifest, _ := json.Marshal(ref)
-	if s.set(nativeService, key, string(manifest)) != nil {
+	if s.set(s.svc(), key, string(manifest)) != nil {
 		return ErrStore
 	}
 	committed = true
 	if had {
 		for i := 0; i < previous.Chunks; i++ {
-			_ = s.del(nativeService, chunkKey(key, previous, i))
+			_ = s.del(s.svc(), chunkKey(key, previous, i))
 		}
 	}
 	return nil
 }
 func (s nativeSecretStore) remove(key string) error {
-	raw, _ := s.get(nativeService, key)
+	raw, _ := s.get(s.svc(), key)
 	ref, ok := parseRef(raw)
-	e := s.del(nativeService, key)
+	e := s.del(s.svc(), key)
 	if e != nil && !errors.Is(e, keyring.ErrNotFound) {
 		return ErrStore
 	}
 	if ok {
 		for i := 0; i < ref.Chunks; i++ {
-			_ = s.del(nativeService, chunkKey(key, ref, i))
+			_ = s.del(s.svc(), chunkKey(key, ref, i))
 		}
 	}
 	return nil
 }
+
+// NativeStore is the chunked Keychain / Credential Manager store (macOS and
+// Windows) under its own service name, for other private values than MCP
+// credentials (agents' secrets). Values go through stdin or the Windows
+// API, never argv. Read returns ErrMissing when there is none.
+type NativeStore struct{ s nativeSecretStore }
+
+// NewNativeStore returns the native store under service.
+func NewNativeStore(service string) NativeStore {
+	return NativeStore{nativeSecretStore{get: keyring.Get, set: keyring.Set, del: keyring.Delete, service: service}}
+}
+
+func (n NativeStore) Read(key string) ([]byte, error)  { return n.s.read(key) }
+func (n NativeStore) Write(key string, b []byte) error { return n.s.write(key, b) }
+func (n NativeStore) Remove(key string) error          { return n.s.remove(key) }

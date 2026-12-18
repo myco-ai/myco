@@ -95,3 +95,11 @@ func verifyEnvelope(body string, h Header, signKey string, readersOK func([]stri
 	}
 	return nil
 }
+
+// SecretHeader binds a secret's sealed value to its owner (member id), the
+// agent it is for, the secret and its version: the hub cannot pass one
+// secret's value off as another's, an older value as the current one, or
+// one agent's as another's.
+func SecretHeader(owner, agent, secretID string, version int) Header {
+	return Header{From: owner, To: agent, Type: "secret.value", ReplyTo: secretID + "@" + strconv.Itoa(version)}
+}
