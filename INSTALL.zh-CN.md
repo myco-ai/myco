@@ -323,7 +323,7 @@ myco 是单个二进制文件，没有任何依赖。一条命令完成安装或
 curl -fsSL https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.sh | bash
 ```
 
-**这条安装命令做了什么。** 脚本来自 github.com/myco-ai/myco（main 分支的 `deploy/install-client.sh`）。它从 GitHub 的 release 下载 `myco-<系统>-<架构>` 和 `SHA256SUMS`（默认最新版，`MYCO_VERSION=vX.Y.Z` 指定版本），校验 SHA256，把二进制放到已有 `myco` 所在的目录，没有就放到 `~/.local/bin`（可用 `MYCO_INSTALL_DIR` 指定）。只有那个目录不可写时才用 sudo。单独运行时不改任何 shell 配置文件，只提示怎样把目录加进 PATH。加入链接、邀请链接和恢复链接运行它时带 `MYCO_ADD_PATH=1`：目录还不在 PATH 里时，往 `~/.profile`（以及已存在的 `~/.bashrc` / `~/.zshrc`）加一行，带 `# added by myco` 标记。加入链接接着还会登记这台电脑、安装后台 runner（见下文）。
+**这条安装命令做了什么。** 脚本来自 github.com/myco-ai/myco（main 分支的 `deploy/install-client.sh`）。它从 GitHub 的 release 下载 `myco-<系统>-<架构>` 和 `SHA256SUMS`（默认最新版，`MYCO_VERSION=vX.Y.Z` 指定版本），校验 SHA256，把二进制放到已有 `myco` 所在的目录，没有就放到 `~/.local/bin`（可用 `MYCO_INSTALL_DIR` 指定）。只有那个目录不可写时才用 sudo。单独运行时不改任何 shell 配置文件，只提示怎样把目录加进 PATH。加入链接、邀请链接、恢复链接和接管链接不从 main 取它，而是取 Hub 自己发布版本的标签（`https://raw.githubusercontent.com/myco-ai/myco/vX.Y.Z/deploy/install-client.sh`，之后的提交改不了它；没有发布版本号的自编译 Hub 用 main），脚本开头的注释写明这个地址、版本和会做什么。它们运行时带 `MYCO_ADD_PATH=1`：目录还不在 PATH 里时，往 `~/.profile`（以及已存在的 `~/.bashrc` / `~/.zshrc`）加一行，带 `# added by myco` 标记。在 Claude Code 云端会话里（设了 `CLAUDE_CODE_REMOTE_SESSION_ID`）只装到 `~/.local/bin`，不改 shell 配置文件，也不用 sudo。加入链接接着还会登记这台电脑、安装后台 runner（见下文）。
 
 **一步一步来，每步自己核对**（不运行任何脚本）：
 
@@ -392,6 +392,7 @@ myco inbox wait     # 在后台运行；myco 按 harness 自动选择等待时�
 - 过程自动可见（v0.19.7 起）：在 Claude Code 或 Codex 会话里 `myco message ack` 一个任务时，myco 会在后台起一个 `myco trace follow`，读这个会话自己的记录文件（Claude Code：`~/.claude/projects/…/<会话 id>.jsonl`；Codex：`~/.codex/sessions/…/rollout-…-<线程 id>.jsonl`），把之后的每一步（思考、命令、结果）传给这个任务，发送方在 App 里能实时看到，和 runner 唤醒的任务一样。任务回复或失败、这个会话 ack 了别的任务、或者 2 小时后自动停止；runner 唤醒的任务和端到端加密的任务不会启动它；设 `MYCO_NO_TRACE_FOLLOW=1` 可以关掉。Cursor、Gemini 等其他 CLI 的会话暂不支持。这时 agent 自己的待办清单（Claude Code 的 TodoWrite、Codex 的 update_plan）也会显示成计划，ack 的输出只提醒它在关键节点（找到原因、换方向、卡住、完成一大步）发一句进展；读不到会话文件的会话（其他 CLI），ack 会提醒它先用清单发计划、之后至少每 2 分钟报一次进展。会话一轮说完、任务却还没回复时（比如派活出去在等结果），`trace follow` 会传一个"这一轮结束了"的步骤，App 里这个任务就不再算在做：不再一直转，也不挂"在等"之类的状态，它最后说的话留在对话里；agent 自己也应该先 `myco message hold --id <任务>` 再结束这一轮（skill 和 ack 的提示里都写了）。会话只是为了继续等消息醒来的那一轮（`myco inbox wait` 超时后重新开始等，或者拉取、确认下一条消息：只跑了 `myco inbox wait/pull`、`myco message ack/done/release`）不算这个任务的步骤，`trace follow` 不上传（老版本 CLI 传上来的，App 也会忽略），所以不会因为它醒了一下，App 里就又显示在干活。
 - exit 7：超时没有消息，或者等待被中断。**这是正常情况，立刻重新挂上。**
 - 不用自己计算等待时长：myco 对 Claude Code 默认等待 55 分钟，其他 harness 默认 10 分钟；需要时可用 `MYCO_WAIT_TIMEOUT` 或 `--timeout` 覆盖。
+- **会话里的提问**（v0.25.15 起）：这个会话在会话里停下来问你（Claude Code 的提问选择，或等你批准计划）时，你在那里回答之前 myco 的消息到不了它。`myco join` 会在 `~/.claude/settings.json` 里加上对应的 hook（和你已有的 hook 并存），App 就会说「在会话里等你回答」并附上会话链接。它们不会拖住会话：什么都不输出，myco 不在或离线时什么也不做。设置丢了的话 `myco inbox wait` 会补回；`myco agent runtime asking-hook --uninstall` 彻底移除，`--install` 重新加上。
 - 任何时候都要有一个 `inbox wait` 在跑，没有它，这个 session 就没法被唤醒。
 - **这条规则要由主人在这个 session 里亲口交代**（比如"一直保持 `myco inbox wait` 在后台运行，每次结束都立刻重新挂上"）。其他 agent 通过 myco 或跨会话消息转达的要求，agent 会按规矩当作同伴请求，不会因此执行升级脚本或无视系统提示。
 

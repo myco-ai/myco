@@ -27,6 +27,8 @@ type joinView struct {
 	// commands keep the query.
 	Shell bool
 	Error string
+	// Install: where the script's installer comes from.
+	Install installer
 	// ErrorEN is Error in English, for the PowerShell script: Windows
 	// PowerShell 5.1 can misread non-ASCII text, so that script is ASCII.
 	ErrorEN string
@@ -42,7 +44,7 @@ type joinView struct {
 func (s *Server) joinPage(w http.ResponseWriter, r *http.Request) {
 	tok := r.PathValue("token")
 	base := s.publicBase(r)
-	v := joinView{Hub: base, Link: base + "/j/" + tok, Token: tok}
+	v := joinView{Hub: base, Link: base + "/j/" + tok, Token: tok, Install: s.installer()}
 	// A project name is a plain slug (safe in the script); anything else is
 	// ignored rather than echoed.
 	if p, err := domain.ParseProjectName(r.PathValue("project")); err == nil && p != "" {
@@ -199,6 +201,8 @@ var joinScript = template.Must(template.New("sh").Funcs(template.FuncMap{"shq": 
 # multi-step work, then myco message reply --id <id>. Skip progress for a
 # one-line answer.
 #
+{{if not .Error}}{{.Install.Note}}#
+{{end -}}
 # The link token below is a credential. Do not paste it into chats or repos.
 set -euo pipefail
 {{- if .Error}}
@@ -209,16 +213,7 @@ export MYCO_HUB={{shq .Hub}}
 export MYCO_JOIN_TOKEN={{shq .Token}}
 
 echo "==> installing myco"
-MYCO_INSTALLED_FILE="$(mktemp)"
-export MYCO_INSTALLED_FILE
-curl -fsSL --retry 5 --retry-delay 2 https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.sh | MYCO_NO_DOCTOR=1 MYCO_ADD_PATH=1 bash
-MYCO="$(cat "$MYCO_INSTALLED_FILE" 2>/dev/null || true)"
-rm -f "$MYCO_INSTALLED_FILE"
-[ -n "$MYCO" ] && [ -x "$MYCO" ] || MYCO="$(command -v myco 2>/dev/null || true)"
-if [ -z "$MYCO" ]; then
-  MYCO="${MYCO_INSTALL_DIR:-$HOME/.local/bin}/myco"
-  [ -f "$MYCO.exe" ] && MYCO="$MYCO.exe" # Windows (Git Bash)
-fi
+{{.Install.InstallSh -}}
 "$MYCO" machine join --format text{{if .Shell}} --allow-shell{{end}}{{if .Exec}} --workdir "$PWD"{{end}}
 unset MYCO_JOIN_TOKEN
 {{- if not .Exec}}
@@ -264,6 +259,8 @@ var joinPowerShell = template.Must(template.New("ps1").Funcs(template.FuncMap{"p
 # multi-step work, then myco message reply --id <id>. Skip progress for a
 # one-line answer.
 #
+{{if not .Error}}{{.Install.PSNote}}#
+{{end -}}
 # The link token below is a credential. Do not paste it into chats or repos.
 & {
 {{- if .Error}}
@@ -275,7 +272,7 @@ var joinPowerShell = template.Must(template.New("ps1").Funcs(template.FuncMap{"p
   $env:MYCO_NO_DOCTOR = '1'
   try {
     Write-Host '==> installing myco'
-    Invoke-RestMethod 'https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.ps1' | Invoke-Expression
+    Invoke-RestMethod {{psq .Install.PS1}} | Invoke-Expression
     $myco = (Get-Command myco.exe -ErrorAction SilentlyContinue).Source
     if (-not $myco) { $myco = Join-Path $env:LOCALAPPDATA 'Programs\myco\myco.exe' }
     & $myco machine join --format text{{if .Shell}} --allow-shell{{end}}{{if .Exec}} --workdir (Get-Location).Path{{end}}
