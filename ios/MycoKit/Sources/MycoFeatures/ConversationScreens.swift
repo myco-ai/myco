@@ -1075,6 +1075,28 @@ struct ConversationBody: View {
             // workspace's, not my words. A card, in the app's language.
             SystemMessageCard(text: text)
                 .contextMenu { copyButton(text) }
+        case .mine(let text, _, _) where item.automation != nil && SystemTexts.wakeTask(text) != nil:
+            // A wakeup's task (its own, or one set for it): the wakeup's
+            // card, not the hub's text for the agent.
+            VStack(alignment: .trailing, spacing: Space.s) {
+                if let wake = SystemTexts.wakeTask(text) {
+                    WakeTaskCard(wake: wake).contextMenu { copyButton(wake.note) }
+                }
+                files(of: item, trailing: true)
+                if let receipt = item.receipt {
+                    Text(Self.words(for: receipt)).font(.caption).foregroundStyle(MycoColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, 6)
+                        .accessibilityIdentifier("message.receipt")
+                }
+            }
+        case .mine(let text, let steer, let by) where !steer && by == nil && item.automation != nil:
+            // Sent in my name by one of my automations: which one, not
+            // words I typed.
+            VStack(alignment: .trailing, spacing: Space.s) {
+                AutomationTaskCard(id: item.automation ?? "", text: text).contextMenu { copyButton(text) }
+                files(of: item, trailing: true)
+            }
         case .mine(let text, let steer, let by):
             // A colleague's task carries their name; mine needs none.
             VStack(alignment: .trailing, spacing: Space.s) {

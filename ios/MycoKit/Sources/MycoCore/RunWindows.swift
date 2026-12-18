@@ -68,7 +68,7 @@ public struct RunWindows: Sendable, Hashable {
 
     /// A task's first words, as a heading says it.
     static func title(of task: Message) -> String {
-        let line = ConversationBuilder.firstLine(of: task.body)
+        let line = ConversationBuilder.firstLine(of: task)
         return line.count > 24 ? String(line.prefix(23)) + "…" : line
     }
 

@@ -567,7 +567,9 @@ public actor FakeHub: HubAPI {
         try await check()
         advance()
         let all = messages
-            .filter { ($0.from == a && $0.to == b) || ($0.from == b && $0.to == a) }
+            // (and, as the hub does for its owner, what an agent's own
+            // wakeups sent it and its answers to them)
+            .filter { ($0.from == a && $0.to == b) || ($0.from == b && $0.to == a) || ($0.from == $0.to && ($0.from == a || $0.from == b)) }
             .filter { before == nil || $0.createdAt < before! }
             .sorted { $0.createdAt > $1.createdAt }
         return MessagePage(messages: Array(all.prefix(Self.pageSize)), more: all.count > Self.pageSize)

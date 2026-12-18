@@ -1,4 +1,5 @@
 import SwiftUI
+import MycoAPI
 import MycoCore
 import MycoUI
 
@@ -235,6 +236,77 @@ struct SystemMessageCard: View {
             WorkflowStepCard(step: step)
         } else if let note = SystemTexts.workflowNote(text) {
             WorkflowNoteCard(note: note)
+        }
+    }
+}
+
+/// A task a wakeup delivered: which wakeup and why it went off, what it
+/// was set to say, when it went off; the hub's footer for the agent
+/// folded. The desktop's `WakeTaskCard` (`Wakes.tsx`).
+struct WakeTaskCard: View {
+    let wake: SystemTexts.WakeTask
+
+    var body: some View {
+        SystemCard(head: SystemTexts.wakeHead(wake), symbol: "clock", testID: "wake.task") {
+            if wake.unchanged || wake.note.isEmpty {
+                Text(L("内容和上次一样。", "Same instructions as last time."))
+                    .font(.subheadline).foregroundStyle(MycoColor.fg2)
+                    .accessibilityIdentifier("wake.task.unchanged")
+            } else {
+                ReplyText(wake.note).font(.subheadline)
+            }
+            let when = [SystemTexts.wakeTriggered(wake), wake.next.map { L("下次 \(Self.time($0))", "Next \(Self.time($0))") }]
+                .compactMap { $0 }.joined(separator: " · ")
+            if !when.isEmpty {
+                Text(when).font(.caption).foregroundStyle(MycoColor.muted)
+            }
+            if let check = wake.lastCheck {
+                Text(L("上次检查：\(check)", "Last check: \(check)")).font(.caption).foregroundStyle(MycoColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Fold(title: L("给 agent 的说明", "Instructions for the agent"), testID: "wake.task.more", text: wake.footer)
+        }
+    }
+
+    private static func time(_ date: Date) -> String {
+        let locale = Locale(identifier: AppLanguage.current == .zh ? "zh-Hans" : "en")
+        return date.formatted(.dateTime.month(.abbreviated).day().hour(.twoDigits(amPM: .omitted)).minute().locale(locale))
+    }
+}
+
+/// A task one of my automations sent in my name: which automation and
+/// when it sends, what it says, and a way to it. The desktop's
+/// `AutomationTaskCard` (`Wakes.tsx`).
+struct AutomationTaskCard: View {
+    let id: String
+    let text: String
+    @Environment(WorkspaceSession.self) private var session
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        let automation = session.automations.list?.first { $0.id == id }
+        let head = [L("自动化", "Automation"), automation?.name ?? "", automation.map(AutomationWords.when) ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        SystemCard(head: head, symbol: "bolt", testID: "automation.task") {
+            ReplyText(text).font(.subheadline)
+            if automation != nil {
+                Button {
+                    router.push(.automations)
+                } label: {
+                    HStack(spacing: 2) {
+                        Text(L("打开", "Open"))
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(MycoColor.fg2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("automation.task.open")
+            }
+        }
+        // Its name comes from the list of automations, read once if no page read it yet.
+        .task {
+            if session.automations.list == nil { await session.automations.load() }
         }
     }
 }

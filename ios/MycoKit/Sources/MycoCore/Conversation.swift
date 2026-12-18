@@ -53,6 +53,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable {
     public var receipt: TaskReceipt?
     /// An automation sent it for me (marked 自动).
     public var automated = false
+    /// Which automation (or wakeup) sent it, when one did.
+    public var automation: String?
     /// What it answers or adds to, when that is not right above it: the
     /// task's first words, quoted on top.
     public var quote: String?
@@ -241,9 +243,13 @@ public enum ConversationBuilder {
         }
         for m in messages {
             let mine = m.from == me
+            // A task one of its own wakeups sent it (from itself, to
+            // itself): it starts a turn, as work given to it does, and
+            // shows as the wakeup's card (the desktop's `ownWake`).
+            let ownWake = m.type == "task" && !(m.automation ?? "").isEmpty && m.from == agent && m.to == agent
             // Whoever gives the agent work is on the asking side: me, or a
             // colleague (named). What the agent says is on the other side.
-            let asked = m.from != agent
+            let asked = m.from != agent || ownWake
             let by: String? = mine ? nil : m.from
             switch m.type {
             case "task", "note":
@@ -256,7 +262,8 @@ public enum ConversationBuilder {
                 }
                 items.append(.init(
                     id: m.id, at: m.createdAt, kind: .mine(text: text(of: m), steer: false, by: by), files: files(of: m),
-                    receipt: receipt(of: m), automated: !(m.automation ?? "").isEmpty))
+                    receipt: receipt(of: m), automated: !(m.automation ?? "").isEmpty,
+                    automation: (m.automation ?? "").isEmpty ? nil : m.automation))
                 guard m.type == "task" else { continue }
                 let state = state(of: m)
                 if processes.contains(m.id) {
@@ -311,7 +318,8 @@ public enum ConversationBuilder {
                 if !asked {
                     items.append(.init(
                         id: m.id, at: m.createdAt,
-                        kind: .reply(text: text(of: m), taskID: m.replyTo, to: m.to == me ? nil : m.to),
+                        // (an answer to its own wakeup answers no one else)
+                        kind: .reply(text: text(of: m), taskID: m.replyTo, to: m.to == me || m.to == agent ? nil : m.to),
                         files: files(of: m)))
                 }
             case "progress":
@@ -748,6 +756,15 @@ public enum ConversationBuilder {
     /// shows them alone.
     public static func saysOnlyItsFiles(_ text: String, files: [Attachment]) -> Bool {
         filesOnlyBodies(files.map(\.name)).values.contains(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// What a list says of a message: its first line, or for a wakeup's
+    /// task the wakeup's name (not the hub's line for the agent).
+    public static func firstLine(of message: Message) -> String {
+        if !(message.automation ?? "").isEmpty, let wake = SystemTexts.wakeTask(message.body) {
+            return L("定时唤醒：\(wake.name)", "Wakeup: \(wake.name)")
+        }
+        return firstLine(of: message.body)
     }
 
     /// A message's first line as plain text, for lists and capsules:
