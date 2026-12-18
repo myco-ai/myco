@@ -249,6 +249,7 @@ struct ConversationBody: View {
     @Environment(Router.self) private var router
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     /// Speaking instead of typing: made the first time the microphone is tapped.
     @State private var dictation: Dictation?
     /// The voice call with this agent, while it is the one that is on.
@@ -1331,6 +1332,17 @@ struct ConversationBody: View {
                     ? L("\(quiet)没有动静，它也不在线：这条任务没收尾", "No activity for \(quiet) and it is offline: this task was left open")
                     : L("\(quiet)没有动静：可能做完了没收尾，也可能卡住了", "No activity for \(quiet): it may be done but left open, or stuck"),
                 actions: [nudgeAction(taskID)], more: stuckMore(taskID))
+        case .away:
+            // Not a failure: its session is out of its inbox, waiting for
+            // me there or busy with something else (the desktop's line).
+            let link = RunState.sessionLink(session.agent(model.agent))
+            NoticeLine(
+                .idle,
+                link == nil
+                    ? L("可能在会话里等你，或在忙别的：去会话看看", "It may be waiting for you in its session, or busy with something else: look in its session")
+                    : L("可能在会话里等你，或在忙别的", "It may be waiting for you in its session, or busy with something else"),
+                actions: link.map { url in [.init(L("去会话看看", "Look in the session")) { openURL(url) }] } ?? [])
+                .accessibilityIdentifier("task.away")
         case .done, .stopped, .failed:
             EmptyView()
         }

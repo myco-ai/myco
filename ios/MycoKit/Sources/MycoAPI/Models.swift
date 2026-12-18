@@ -317,14 +317,21 @@ public struct AgentStatus: Codable, Sendable, Hashable, Identifiable {
     /// it "working" (newer hubs).
     public var stale: Int?
     public var staleTasks: [String]?
+    /// Whether its session is in `myco inbox wait` now ("open") or left it
+    /// ("closed"), and since when (hubs from v0.24.4; absent before).
+    public var inboxWait: String?
+    public var inboxWaitAt: Date?
 
     public var id: String { agent.id }
 
     public init(
         agent: Agent, state: String, queued: Int = 0, inProgress: Int = 0, held: Int = 0,
         receiving: String? = "runner", sessionInUse: Bool? = nil, current: [Message] = [],
-        asking: Int? = nil, stale: Int? = nil, staleTasks: [String]? = nil
+        asking: Int? = nil, stale: Int? = nil, staleTasks: [String]? = nil,
+        inboxWait: String? = nil, inboxWaitAt: Date? = nil
     ) {
+        self.inboxWait = inboxWait
+        self.inboxWaitAt = inboxWaitAt
         self.asking = asking
         self.stale = stale
         self.staleTasks = staleTasks

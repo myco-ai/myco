@@ -614,6 +614,21 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(mine.isHittable, "and the conversation is back at its end")
     }
 
+    /// A cloud session left its inbox a quarter of an hour ago, its task
+    /// quiet as long: the line under the task points to the session, in
+    /// grey, and nothing says it is stuck.
+    @MainActor
+    func testATaskWhoseSessionWentAwayPointsToTheSession() {
+        let app = launch(["-myco-start", "session", "-myco-route", "agent:cloud-claude-9d1e"])
+        let line = app.descendants(matching: .any)["task.away"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "the line under the task")
+        XCTAssertTrue(app.staticTexts["It may be waiting for you in its session, or busy with something else"].exists)
+        XCTAssertTrue(app.buttons["Look in the session"].exists, "with the way to its claude.ai session")
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "stuck")).firstMatch.exists, "not stuck")
+        XCTAssertFalse(app.buttons["Nudge"].exists)
+        snap("task-away")
+    }
+
     /// Ops took a task two hours ago and has been quiet since: the line
     /// under it has one link and the rest behind ⋯, and the input is the
     /// ordinary one (nothing running to stop or add to).
