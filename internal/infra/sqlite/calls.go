@@ -16,6 +16,7 @@ type persistedCall struct {
 	LeaseUntil      time.Time
 	HumanApproved   bool
 	InitialTerminal bool
+	OutcomePending  bool
 }
 type persistedCalls struct {
 	Policy  domain.CallPolicy
@@ -54,6 +55,7 @@ func (r *CallRepo) Get(ctx context.Context, owner string) (*domain.CallStore, er
 		c.LeaseUntil = v.LeaseUntil
 		c.InitialTerminal = v.InitialTerminal
 		c.HumanApproved = v.HumanApproved
+		c.OutcomePending = v.OutcomePending
 		out.Calls = append(out.Calls, c)
 	}
 	return out, nil
@@ -61,7 +63,7 @@ func (r *CallRepo) Get(ctx context.Context, owner string) (*domain.CallStore, er
 func (r *CallRepo) Save(ctx context.Context, owner string, v *domain.CallStore, expected int64) error {
 	saved := persistedCalls{Policy: v.Policy, Devices: v.Devices}
 	for _, c := range v.Calls {
-		saved.Calls = append(saved.Calls, persistedCall{c, c.AgentID, c.Device, c.LeaseUntil, c.HumanApproved, c.InitialTerminal})
+		saved.Calls = append(saved.Calls, persistedCall{Public: c, AgentID: c.AgentID, Device: c.Device, LeaseUntil: c.LeaseUntil, HumanApproved: c.HumanApproved, InitialTerminal: c.InitialTerminal, OutcomePending: c.OutcomePending})
 	}
 	raw, err := json.Marshal(saved)
 	if err != nil {

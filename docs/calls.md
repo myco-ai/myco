@@ -5,7 +5,31 @@ An agent can ask to call **its own human owner** about a task assigned to it:
 ```sh
 myco notify call --reason "A decision needs your attention" --channel app_call
 myco notify call --task msg_example --reason "The deployment failed" --channel auto --urgency urgent
+myco notify call status --id call_example
 ```
+
+The returned call ID can be queried with `myco notify call status --id <id>`.
+Only the agent identity that requested the call can read it, including when the
+task has since finished. JSON preserves `state`, `detail`, `created_at`,
+`rang_at`, `connected_at` and `updated_at`, and adds `outcome`, `outcome_at`
+and a readable `summary`. A call that connected and then ended has
+`state=ended, outcome=connected`; `timed_out` maps to `outcome=missed`, and
+an immediate quiet-hours refusal maps to `outcome=quiet_hours` with
+`quiet_until` and `quiet_zone`.
+
+For calls created or reaching a terminal state on a supporting Hub, the Hub
+also sends the caller an informational inbox note in the original task thread
+(`reply_to` is the originating task). Rejection, expiry, failure, cancellation
+and normal end all produce a result. A connected call is reported when it
+ends; use status to inspect a call still in progress. Results use a durable
+pending marker and an idempotent message key, so transient failures and Hub
+restarts can retry delivery without duplicating the inbox note. Upgrading does
+not replay old terminal history. Notes do not answer questions, approve tools,
+change task state, or ask the caller to dial again. A rejected event must not
+be redialed.
+
+Results are not delivered to a replacement or differently owned agent, or
+when the originating task has been removed or reassigned.
 
 `--task` defaults to the runner's current task. `--dry-run` validates without
 storing or delivering a call. Output includes the call `id`, effective `urgency`,

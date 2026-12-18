@@ -4369,5 +4369,13 @@
   "More for this task": "Mais para esta tarefa",
   "Mark done, stop or resend": "Marcar como concluída, parar ou reenviar",
   "Quiet-hours management": "Gerenciar horário silencioso",
-  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "Os agent selecionados só podem alterar o horário silencioso, não o fuso horário, os limites diários ou as permissões de chamadas urgentes."
+  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "Os agent selecionados só podem alterar o horário silencioso, não o fuso horário, os limites diários ou as permissões de chamadas urgentes.",
+  "It may be waiting for you in its session, or busy with something else": "Pode estar esperando por você na sessão dele, ou ocupado com outra coisa",
+  "It may be waiting for you in its session, or busy with something else: ": "Pode estar esperando por você na sessão dele, ou ocupado com outra coisa: ",
+  "It may be waiting for you in its session, or busy with something else: look in its session": "Pode estar esperando por você na sessão dele, ou ocupado com outra coisa: veja a sessão",
+  "Its session left inbox wait {0} and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else; it gets messages again when it goes back to inbox wait.": "A sessão dele saiu do inbox wait {0} e esta tarefa não avançou desde então. Não é uma falha: pode estar esperando por você nessa sessão ou fazendo outra coisa; volta a receber mensagens quando retornar ao inbox wait.",
+  "Its session left inbox wait and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else.": "A sessão dele saiu do inbox wait e esta tarefa não avançou desde então. Não é uma falha: pode estar esperando por você nessa sessão ou fazendo outra coisa.",
+  "look in its session": "veja a sessão",
+  "Look in the session": "Ver a sessão",
+  "Open its session": "Abrir a sessão"
 }

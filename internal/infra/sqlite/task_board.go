@@ -70,7 +70,7 @@ func NewTaskMonitorRepo(db *sql.DB) *TaskMonitorRepo { return &TaskMonitorRepo{d
 
 var _ domain.TaskMonitorRepository = (*TaskMonitorRepo)(nil)
 
-const taskRecordsSQL = `SELECT m.id,m.thread_id,m.from_agent,m.task_sender_member,m.to_agent,m.project,m.status,m.created_at,m.updated_at,m.active_at,COALESCE(a.last_seen_at,0),COALESCE(policy.stale_ms,900000)
+const taskRecordsSQL = `SELECT m.id,m.thread_id,m.from_agent,m.task_sender_member,m.to_agent,m.project,m.status,m.created_at,m.updated_at,m.active_at,COALESCE(a.last_seen_at,0),COALESCE(policy.stale_ms,900000),COALESCE(a.harness,'')
  FROM messages m LEFT JOIN agents a ON a.name=m.to_agent LEFT JOIN projects p ON p.name=m.project LEFT JOIN task_alert_policies policy ON policy.project=p.id WHERE ` + taskOpen
 
 func taskQuery(f domain.TaskFilter) (string, []any) {
@@ -100,7 +100,7 @@ func (r *TaskMonitorRepo) ListTasks(ctx context.Context, f domain.TaskFilter) ([
 	for rows.Next() {
 		var x domain.TaskRecord
 		var c, u, a, seen, stale int64
-		if err := rows.Scan(&x.ID, &x.ThreadID, &x.Sender, &x.SenderOwner, &x.Recipient, &x.Project, &x.Status, &c, &u, &a, &seen, &stale); err != nil {
+		if err := rows.Scan(&x.ID, &x.ThreadID, &x.Sender, &x.SenderOwner, &x.Recipient, &x.Project, &x.Status, &c, &u, &a, &seen, &stale, &x.RecipientHarness); err != nil {
 			return nil, internal(err)
 		}
 		x.CreatedAt, x.UpdatedAt, x.ActiveAt, x.RecipientSeenAt = fromMS(c), fromMS(u), fromMS(a), fromMS(seen)
@@ -222,8 +222,9 @@ func (r *TaskMonitorRepo) DeliverTaskAlerts(ctx context.Context, to string, now 
  WHERE n.sender=? AND n.sent_at=0 AND (n.sender_owner='' OR human.removed_at=0) AND (n.kind='machine' OR (
  m.type='task' AND m.status IN ('queued','delivered','acked','held') AND (
  (n.kind='stale' AND MAX(m.active_at,m.updated_at) <= ?-COALESCE(policy.stale_ms,900000)) OR
- (n.kind='offline' AND m.status IN ('delivered','acked') AND a.last_seen_at>0 AND a.last_seen_at<? AND a.last_seen_at+?>=m.created_at))))
- ORDER BY n.at,n.key LIMIT 50`, to, ms(now), ms(now.Add(-onlineWindow)), onlineWindow.Milliseconds())
+ (n.kind='offline' AND m.status IN ('delivered','acked') AND a.last_seen_at>0 AND a.last_seen_at<? AND a.last_seen_at+?>=m.created_at) OR
+ (n.kind IN ('remind','coordinate') AND m.status IN ('delivered','acked') AND m.asking='' AND MAX(m.active_at,m.updated_at) <= ?-COALESCE(policy.stale_ms,900000)))))
+ ORDER BY n.at,n.key LIMIT 50`, to, ms(now), ms(now.Add(-onlineWindow)), onlineWindow.Milliseconds(), ms(now))
 	if err != nil {
 		return nil, internal(err)
 	}

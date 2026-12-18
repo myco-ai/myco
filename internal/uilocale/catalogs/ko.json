@@ -4369,5 +4369,13 @@
   "More for this task": "이 작업의 다른 동작",
   "Mark done, stop or resend": "완료로 표시, 중지 또는 다시 보내기",
   "Quiet-hours management": "방해 금지 시간 관리",
-  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "선택한 agent는 방해 금지 시간만 변경할 수 있으며 시간대, 일일 한도 또는 긴급 전화 권한은 변경할 수 없습니다."
+  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "선택한 agent는 방해 금지 시간만 변경할 수 있으며 시간대, 일일 한도 또는 긴급 전화 권한은 변경할 수 없습니다.",
+  "It may be waiting for you in its session, or busy with something else": "세션에서 당신을 기다리고 있거나 다른 일을 하는 중일 수 있습니다",
+  "It may be waiting for you in its session, or busy with something else: ": "세션에서 당신을 기다리고 있거나 다른 일을 하는 중일 수 있습니다: ",
+  "It may be waiting for you in its session, or busy with something else: look in its session": "세션에서 당신을 기다리고 있거나 다른 일을 하는 중일 수 있습니다: 세션을 확인해 보세요",
+  "Its session left inbox wait {0} and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else; it gets messages again when it goes back to inbox wait.": "이 세션은 {0} inbox wait를 떠났고, 그 뒤로 이 작업에 진행 상황이 없습니다. 오류가 아닙니다. 세션에서 당신의 답을 기다리거나 다른 일을 하고 있을 수 있으며, inbox wait로 돌아오면 다시 메시지를 받습니다.",
+  "Its session left inbox wait and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else.": "이 세션은 inbox wait를 떠났고, 그 뒤로 이 작업에 진행 상황이 없습니다. 오류가 아닙니다. 세션에서 당신의 답을 기다리거나 다른 일을 하고 있을 수 있습니다.",
+  "look in its session": "세션을 확인해 보세요",
+  "Look in the session": "세션 보기",
+  "Open its session": "세션 열기"
 }

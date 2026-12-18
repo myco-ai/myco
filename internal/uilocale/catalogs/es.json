@@ -4369,5 +4369,13 @@
   "More for this task": "Más para esta tarea",
   "Mark done, stop or resend": "Marcar como hecha, detener o reenviar",
   "Quiet-hours management": "Gestión del horario de no molestar",
-  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "Los agent seleccionados solo pueden cambiar el horario de no molestar, no la zona horaria, los límites diarios ni los permisos de llamadas urgentes."
+  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "Los agent seleccionados solo pueden cambiar el horario de no molestar, no la zona horaria, los límites diarios ni los permisos de llamadas urgentes.",
+  "It may be waiting for you in its session, or busy with something else": "Puede que te esté esperando en su sesión, o que esté ocupado con otra cosa",
+  "It may be waiting for you in its session, or busy with something else: ": "Puede que te esté esperando en su sesión, o que esté ocupado con otra cosa: ",
+  "It may be waiting for you in its session, or busy with something else: look in its session": "Puede que te esté esperando en su sesión, o que esté ocupado con otra cosa: mira en su sesión",
+  "Its session left inbox wait {0} and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else; it gets messages again when it goes back to inbox wait.": "Su sesión salió de inbox wait {0} y esta tarea no ha avanzado desde entonces. No es un fallo: puede que te esté esperando en esa sesión o que esté haciendo otra cosa; vuelve a recibir mensajes cuando regrese a inbox wait.",
+  "Its session left inbox wait and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else.": "Su sesión salió de inbox wait y esta tarea no ha avanzado desde entonces. No es un fallo: puede que te esté esperando en esa sesión o que esté haciendo otra cosa.",
+  "look in its session": "mira en su sesión",
+  "Look in the session": "Ver la sesión",
+  "Open its session": "Abrir su sesión"
 }

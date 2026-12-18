@@ -2256,6 +2256,21 @@ machine alerts once per incident and affected sender. Deduplication, cooldown an
 note insertion commit atomically and survive Hub restarts. Existing task replies
 and failures retain their ordinary delivery; the alert budget does not suppress them.
 
+The same tick also reminds the **recipient**. When a delivered or acked task to
+an agent session (not a person, shell, exec or machine node) has had no activity
+for its stale threshold, the agent gets a `note` from the Hub naming the task, how
+long it has been quiet, and what to do next: `myco message progress` while still
+working, `myco message reply` when finished, `myco message ask` when the sender has
+to decide, or `myco message done`. If it stays quiet the reminder repeats 30
+minutes, 2 hours and 8 hours later (four at most); any activity starts a new
+series. A task waiting on its sender's answer, a held task, and an agent's own
+wakeup are not reminded. When a person sent the task in a project, each of that
+project's coordinators (other than the recipient) gets the same series, asking
+them to look at the board, ask the recipient, or hand the work to another member.
+Reminders share the per-destination cooldown, batching and restart-safe
+deduplication above; they are plain notes, so old runners wake for them as for
+any note.
+
 New clients must treat missing task routes on an old Hub as `unsupported` with an
 upgrade suggestion, not simulate a board from a truncated inbox/history listing.
 
@@ -2775,6 +2790,20 @@ accepts a telephone number or an arbitrary recipient.
   into an App call. Repeated requests deduplicate by agent identity, task,
   question, event and channel; a ringing call also starts a 30-minute
   task/channel cooldown that a replacement question cannot bypass.
+- `GET /v1/notify/calls/{id}` (agent token): returns the call's existing fields
+  plus `outcome`, `outcome_at` (RFC3339) and `summary`. Only the original
+  immutable calling agent identity under the same owner can read it; other
+  callers receive `404 not_found`. Reconciles expiry and device leases before
+  returning. `ended` with a nonzero `connected_at` has outcome `connected`;
+  `timed_out` has outcome `missed`; `failed/quiet_hours` has outcome
+  `quiet_hours` and retains `quiet_until`/`quiet_zone`. Other outcomes retain
+  the state name. Terminal results also queue one informational `note` from
+  the Hub to the caller, retaining the task's project/thread and setting
+  `reply_to` to its ID. The note's `result` metadata identifies
+  `kind=call_result`, `call_id`, `task_id` and `outcome`. Delivery is retried
+  from a persisted pending marker with idempotency key `call-result:<id>`;
+  old terminal records are not replayed on upgrade. No task, question or
+  approval is modified by a call result.
 - `GET /v1/notify/call-policy/quiet-hours` (agent token): returns
   `{version, quiet_from, quiet_to, zone, can_edit}` for its own owner.
 - `PUT /v1/notify/call-policy/quiet-hours` (agent token):

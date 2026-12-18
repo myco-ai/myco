@@ -3000,6 +3000,32 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { task: task.id });
   }
 
+  // /app/mock/away — a claude.ai cloud session that took a task, said how
+  // it was going 25 minutes ago, and left its inbox 20 minutes ago: it may be
+  // waiting for you in that session, or busy elsewhere (not stuck). close:
+  // the task done, the session back to how it was.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "away" && parts.length === 3) {
+    if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const agent = "release-cloud";
+    const t = "th_away";
+    const b = await readBody(req).catch(() => ({}));
+    const a = hub.agents.find((x) => x.name === agent);
+    if (b?.close) {
+      for (const m of hub.threads[t] || []) if (m.type === "task") Object.assign(m, { status: "done", updated_at: iso(0) });
+      if (a) { delete a.inbox_wait; delete a.inbox_wait_at; delete a.binding.session_id; }
+      return send(res, 200, {});
+    }
+    const task = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "acked",
+      body: "把这次的发布说明理一遍，拿不准的地方问我", created_at: iso(30 * 60), updated_at: iso(25 * 60) });
+    task.active_at = iso(25 * 60);
+    const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id,
+      body: "前半部分理好了，后半部分有两处要跟你确认。", created_at: iso(25 * 60), updated_at: iso(25 * 60) });
+    hub.threads[t] = [task, said];
+    if (a) { Object.assign(a, { inbox_wait: "closed", inbox_wait_at: iso(20 * 60) }); a.binding.session_id = "session_01MockReleaseNotes"; }
+    return send(res, 200, { task: task.id });
+  }
+
   // /app/mock/progress-shot — a task to MCP Claude still at work, whose
   // progress carried a screenshot, then a later question and a long answer
   // that push the screenshot out of view (it floats over the chat's foot).

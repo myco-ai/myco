@@ -327,18 +327,27 @@ myco is a single binary with no dependencies. One command installs or upgrades i
 curl -fsSL https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.sh | bash
 ```
 
-You can also install by hand:
+**What the one-line installer does.** It comes from github.com/myco-ai/myco (`deploy/install-client.sh` on the main branch). It downloads `myco-<os>-<arch>` and `SHA256SUMS` from the release on GitHub (the latest, or `MYCO_VERSION=vX.Y.Z`), checks the SHA256, and puts the binary next to an existing `myco`, else in `~/.local/bin` (`MYCO_INSTALL_DIR` chooses). It uses sudo only when that folder is not writable. Run on its own, it changes no shell files: it prints how to add the folder to PATH. Join, invite and resume links run it with `MYCO_ADD_PATH=1`: when the folder is not on PATH yet, they add one line, marked `# added by myco`, to `~/.profile` (and `~/.bashrc` / `~/.zshrc` if they exist). A join link then also registers the machine and installs the background runner (below).
+
+**Step by step, checking each part yourself** (no script runs):
 
 ```bash
-# Pick for your system: linux-amd64 | linux-arm64 | darwin-arm64 (Apple silicon) | darwin-amd64
+# 1. Pick a release (https://github.com/myco-ai/myco/releases) and your system
+V=vX.Y.Z
 OS=$(uname -s | tr A-Z a-z); ARCH=$(uname -m); [ "$ARCH" = x86_64 ] && ARCH=amd64; [ "$ARCH" = aarch64 ] && ARCH=arm64
-mkdir -p ~/.local/bin
-curl -fsSL "https://github.com/myco-ai/myco/releases/latest/download/myco-$OS-$ARCH" -o ~/.local/bin/myco
-chmod +x ~/.local/bin/myco
-myco version
+# 2. Download the binary and the release's checksums
+curl -fsSLO "https://github.com/myco-ai/myco/releases/download/$V/myco-$OS-$ARCH"
+curl -fsSLO "https://github.com/myco-ai/myco/releases/download/$V/SHA256SUMS"
+# 3. Check it: must print "OK" (on macOS without sha256sum: shasum -a 256 -c)
+grep " myco-$OS-$ARCH\$" SHA256SUMS | sha256sum -c -
+# 4. Put it where you choose; nothing else is changed
+mkdir -p ~/.local/bin && install -m 755 "myco-$OS-$ARCH" ~/.local/bin/myco
+~/.local/bin/myco version
 ```
 
-If `~/.local/bin` is not on your PATH, add it, or put the binary in `/usr/local/bin` instead.
+If `~/.local/bin` is not on your PATH, add it, or put the binary in `/usr/local/bin` instead. To join with a link after that, save its script and read it before you run it: `curl -fsSL '<link>' -o myco-join.sh` (it holds the link's token: keep it to yourself), then `bash myco-join.sh`.
+
+What the checksum proves: that the file is exactly the one the release lists, not cut off or altered on the way. It is not a signature: it does not prove who built the release, and whoever could change the release could change `SHA256SUMS` too. The command-line binaries are not signed; the macOS app (`myco.dmg`) is signed and notarized by Apple.
 
 **Environment variables** (set up in advance by a person; agents must not invent them):
 

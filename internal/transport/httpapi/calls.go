@@ -10,6 +10,18 @@ import (
 
 func (s *Server) SetCalls(c *app.CallService) { s.calls = c }
 func (s *Server) callRoutes(m *http.ServeMux) {
+	m.HandleFunc("GET /v1/notify/calls/{id}", s.agent(func(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
+		if s.calls == nil {
+			writeError(w, domain.Errf(domain.CodeUnsupported, "upgrade the Hub to query call status"))
+			return
+		}
+		out, err := s.calls.Status(r.Context(), a, r.PathValue("id"))
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, 200, out)
+	}))
 	m.HandleFunc("POST /v1/notify/call", s.agent(func(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 		if s.calls == nil {
 			writeError(w, domain.Errf(domain.CodeUnsupported, "upgrade the Hub to use App calls"))

@@ -18,6 +18,11 @@ func (c *Client) RequestCall(ctx context.Context, in api.CallRequest, dry bool) 
 	e := c.do(ctx, http.MethodPost, "/v1/notify/call", q, in, &out)
 	return &out, callClientError(e)
 }
+func (c *Client) CallStatus(ctx context.Context, id string) (*api.CallStatus, error) {
+	var out api.CallStatus
+	err := c.do(ctx, http.MethodGet, "/v1/notify/calls/"+url.PathEscape(id), nil, nil, &out)
+	return &out, callClientError(err)
+}
 func (c *Client) Calls(ctx context.Context) (*api.CallList, error) {
 	var out api.CallList
 	e := c.do(ctx, http.MethodGet, "/v1/console/calls", nil, nil, &out)
@@ -50,7 +55,7 @@ func (c *Client) ConnectedCall(ctx context.Context, id string) (*api.Call, error
 }
 
 func callClientError(err error) error {
-	if e, ok := AsError(err); ok && e.Status == 404 && (e.Code == "internal" || strings.Contains(e.Message, "404 page") || e.Code == "not_found" && (strings.HasPrefix(e.Message, "no route for GET /v1/notify/call-policy/quiet-hours") || strings.HasPrefix(e.Message, "no route for PUT /v1/notify/call-policy/quiet-hours"))) {
+	if e, ok := AsError(err); ok && e.Status == 404 && (e.Code == "internal" || strings.Contains(e.Message, "404 page") || e.Code == "not_found" && (strings.HasPrefix(e.Message, "no route for GET /v1/notify/calls/") || strings.HasPrefix(e.Message, "no route for GET /v1/notify/call-policy/quiet-hours") || strings.HasPrefix(e.Message, "no route for PUT /v1/notify/call-policy/quiet-hours"))) {
 		e.Code = "unsupported"
 		e.Message = "this Hub does not support App calls"
 		e.Suggestion = "upgrade the Hub to use App calls"

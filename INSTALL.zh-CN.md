@@ -323,18 +323,27 @@ myco 是单个二进制文件，没有任何依赖。一条命令完成安装或
 curl -fsSL https://raw.githubusercontent.com/myco-ai/myco/main/deploy/install-client.sh | bash
 ```
 
-也可以手动安装：
+**这条安装命令做了什么。** 脚本来自 github.com/myco-ai/myco（main 分支的 `deploy/install-client.sh`）。它从 GitHub 的 release 下载 `myco-<系统>-<架构>` 和 `SHA256SUMS`（默认最新版，`MYCO_VERSION=vX.Y.Z` 指定版本），校验 SHA256，把二进制放到已有 `myco` 所在的目录，没有就放到 `~/.local/bin`（可用 `MYCO_INSTALL_DIR` 指定）。只有那个目录不可写时才用 sudo。单独运行时不改任何 shell 配置文件，只提示怎样把目录加进 PATH。加入链接、邀请链接和恢复链接运行它时带 `MYCO_ADD_PATH=1`：目录还不在 PATH 里时，往 `~/.profile`（以及已存在的 `~/.bashrc` / `~/.zshrc`）加一行，带 `# added by myco` 标记。加入链接接着还会登记这台电脑、安装后台 runner（见下文）。
+
+**一步一步来，每步自己核对**（不运行任何脚本）：
 
 ```bash
-# 根据系统选择：linux-amd64 | linux-arm64 | darwin-arm64（Apple 芯片）| darwin-amd64
+# 1. 选一个版本（https://github.com/myco-ai/myco/releases）和你的系统
+V=vX.Y.Z
 OS=$(uname -s | tr A-Z a-z); ARCH=$(uname -m); [ "$ARCH" = x86_64 ] && ARCH=amd64; [ "$ARCH" = aarch64 ] && ARCH=arm64
-mkdir -p ~/.local/bin
-curl -fsSL "https://github.com/myco-ai/myco/releases/latest/download/myco-$OS-$ARCH" -o ~/.local/bin/myco
-chmod +x ~/.local/bin/myco
-myco version
+# 2. 下载二进制和这个版本的校验和
+curl -fsSLO "https://github.com/myco-ai/myco/releases/download/$V/myco-$OS-$ARCH"
+curl -fsSLO "https://github.com/myco-ai/myco/releases/download/$V/SHA256SUMS"
+# 3. 核对：应输出 "OK"（macOS 没有 sha256sum 时用 shasum -a 256 -c）
+grep " myco-$OS-$ARCH\$" SHA256SUMS | sha256sum -c -
+# 4. 放到你选的位置；别的什么都不改
+mkdir -p ~/.local/bin && install -m 755 "myco-$OS-$ARCH" ~/.local/bin/myco
+~/.local/bin/myco version
 ```
 
-如果 `~/.local/bin` 不在 PATH 里，就把它加进去，或者改放到 `/usr/local/bin`。
+如果 `~/.local/bin` 不在 PATH 里，就把它加进去，或者改放到 `/usr/local/bin`。之后要用链接加入，先把它的脚本存下来看过再运行：`curl -fsSL '<链接>' -o myco-join.sh`（里面有链接的令牌，别给别人看），再 `bash myco-join.sh`。
+
+校验和能证明什么：文件和这个版本列出的一模一样，下载途中没有被截断或改动。它不是签名：证明不了是谁构建的这个版本，能改 release 的人也能一起改 `SHA256SUMS`。命令行二进制没有签名；macOS 应用（`myco.dmg`）有签名并经过 Apple 公证。
 
 **环境变量**（由人类提前配置好，agent 不要自己编）：
 

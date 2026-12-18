@@ -32,6 +32,7 @@ type Call struct {
 	LeaseUntil      time.Time `json:"-"`
 	HumanApproved   bool      `json:"-"`
 	InitialTerminal bool      `json:"-"`
+	OutcomePending  bool      `json:"-"`
 }
 
 func (c Call) Active() bool {

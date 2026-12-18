@@ -14,6 +14,9 @@ type TaskRecord struct {
 	CreatedAt, UpdatedAt, ActiveAt     time.Time
 	RecipientSeenAt                    time.Time
 	StaleAfter                         time.Duration
+	// RecipientHarness is the recipient's harness ("" when unknown): only
+	// agent sessions are sent reminders, never shell, exec or machine nodes.
+	RecipientHarness string
 }
 
 // LastActivity follows Message.LastActive: a fresh state transition also

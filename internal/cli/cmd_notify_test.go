@@ -41,6 +41,18 @@ func TestNotifyCallUsesCurrentTaskAndCannotChooseRecipient(t *testing.T) {
 	if call.TaskID != sent.Message.ID || call.Urgency != "normal" || call.State != "failed" || call.Detail != "disabled" {
 		t.Fatalf("wrong task/consent: %+v", call)
 	}
+	for _, format := range []string{"json", "text"} {
+		code, statusOut, stderr := h.run("notify", "call", "status", "--id", call.ID, "--format", format)
+		if code != 0 || !strings.Contains(statusOut, "failed") || !strings.Contains(statusOut, "disabled") || !strings.Contains(statusOut, call.ID) {
+			t.Fatalf("status %s: %d %s %s", format, code, statusOut, stderr)
+		}
+		if format == "json" {
+			var status api.CallStatus
+			if json.Unmarshal([]byte(statusOut), &status) != nil || status.Outcome != "failed" || status.OutcomeAt.IsZero() {
+				t.Fatal("status lacks outcome and time", statusOut)
+			}
+		}
+	}
 	code, out, errout = h.run("notify", "call", "--channel", "phone", "--reason", "A decision needs your attention")
 	if code != 0 || json.Unmarshal([]byte(out), &call) != nil || call.Channel != "phone" || call.Detail != "channel_not_configured" {
 		t.Fatalf("phone: %d %s", code, errout)
@@ -58,6 +70,37 @@ func TestNotifyCallUsesCurrentTaskAndCannotChooseRecipient(t *testing.T) {
 		if code, _, _ := h.run("notify", "call", "--reason", "Test", flag, "someone-else"); code != ExitUsage {
 			t.Fatal("caller selected a recipient", flag, code)
 		}
+	}
+}
+
+func TestNotifyCallStatusOldHubAndMissingCall(t *testing.T) {
+	for _, routeMissing := range []bool{true, false} {
+		t.Run(map[bool]string{true: "old-hub", false: "missing-call"}[routeMissing], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/v1/notify/calls/call-example" {
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(404)
+				message := "call not found for this agent"
+				if routeMissing {
+					message = "no route for GET /v1/notify/calls/call-example"
+				}
+				json.NewEncoder(w).Encode(map[string]string{"error": "not_found", "message": message})
+			}))
+			defer server.Close()
+			h := &harnessT{t, map[string]string{"MYCO_HUB": server.URL, "MYCO_TOKEN": "fixture", "MYCO_AGENT": "worker", "MYCO_CONFIG": filepath.Join(t.TempDir(), "profile")}}
+			code, _, stderr := h.run("notify", "call", "status", "--id", "call-example")
+			if code == 0 {
+				t.Fatal("missing route/call succeeded")
+			}
+			if routeMissing && (!strings.Contains(stderr, "upgrade") || !strings.Contains(stderr, "unsupported")) {
+				t.Fatal(stderr)
+			}
+			if !routeMissing && (!strings.Contains(stderr, "not_found") || strings.Contains(stderr, "unsupported")) {
+				t.Fatal(stderr)
+			}
+		})
 	}
 }
 

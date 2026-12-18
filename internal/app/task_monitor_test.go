@@ -194,3 +194,118 @@ func TestTaskBoardPermissionsPoliciesAndActiveAt(t *testing.T) {
 		t.Fatal("revoked coordinator accepted", err)
 	}
 }
+
+// The agent holding a quiet task is reminded, with what to do, again after
+// each gap until the task moves; a person's project task also reaches the
+// project's coordinator. Shell nodes, held or asking tasks get nothing.
+func TestTaskMonitorRemindsRecipientAndCoordinator(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	clock := &fakeClock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	agents := sqlite.NewAgentRepo(db)
+	projects := sqlite.NewProjectRepo(db)
+	messages := sqlite.NewMessageRepo(db)
+	if err = sqlite.NewMemberRepo(db).Create(ctx, &domain.Member{ID: "m-alice", Name: "alice", Role: domain.RoleMember, CreatedAt: clock.t}); err != nil {
+		t.Fatal(err)
+	}
+	for name, harness := range map[string]string{"worker": "claude", "coord": "codex", "box": domain.HarnessExec, "asker": "claude", "holder": "claude"} {
+		if err = agents.Create(ctx, &domain.Agent{ID: name, Name: domain.AgentName(name), TokenHash: name, Owner: "m-alice", Binding: domain.Binding{Harness: harness}, CreatedAt: clock.t, LastSeenAt: clock.t}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &domain.Project{ID: "p", Name: "site", Owner: "m-alice", Visibility: domain.ProjectTeam, CreatedAt: clock.t, UpdatedAt: clock.t}
+	if err = projects.Create(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	for name, role := range map[string]domain.ProjectRole{"coord": domain.ProjectRoleCoordinator, "worker": domain.ProjectRoleMember} {
+		if err = projects.PutMember(ctx, &domain.ProjectMember{Project: p.ID, Agent: domain.AgentName(name), Role: role, AddedAt: clock.t}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := app.NewMessageService(agents, messages, notify.NewMemory(), security.IDs{}, clock, app.DefaultMessagePolicy())
+	monitor := app.NewTaskMonitorService(sqlite.NewTaskMonitorRepo(db), app.NewProjectService(projects, agents, security.IDs{}, clock), svc, nil, security.IDs{}, clock, time.Hour)
+	add := func(id, to string, mutate func(*domain.Message)) {
+		t.Helper()
+		m, _ := domain.NewMessage(id, "@console:alice", domain.AgentName(to), domain.TypeTask, "private task body", "", "", "", clock.t.Add(-16*time.Minute))
+		m.FromOwner, m.Project, m.Status = "alice", "site", domain.StatusAcked
+		if mutate != nil {
+			mutate(m)
+		}
+		if err := messages.Create(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("task1", "worker", nil)
+	add("task-box", "box", nil)
+	add("task-ask", "asker", func(m *domain.Message) { m.Asking = "msg_q" })
+	add("task-held", "holder", func(m *domain.Message) { m.Status = domain.StatusHeld })
+	notes := func(who domain.AgentName) []string {
+		t.Helper()
+		xs, err := messages.ListRecent(ctx, who, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, x := range xs {
+			if x.Type == domain.TypeNote {
+				out = append(out, x.Body)
+			}
+		}
+		return out
+	}
+	tick := func() {
+		t.Helper()
+		if err := monitor.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tick()
+	got := notes("worker")
+	if len(got) != 1 || !strings.Contains(got[0], "task1 (project site): no activity for 16m0s (reminder 1 of 4)") ||
+		!strings.Contains(got[0], "myco message progress --id task1") || !strings.Contains(got[0], "myco message done --id task1") || strings.Contains(got[0], "private task body") {
+		t.Fatalf("recipient reminder: %q", got)
+	}
+	if got := notes("coord"); len(got) != 1 || !strings.Contains(got[0], "task1, a task a person gave worker in project site") || !strings.Contains(got[0], "myco task board --project site --all") {
+		t.Fatalf("coordinator reminder: %q", got)
+	}
+	for _, who := range []domain.AgentName{"box", "asker", "holder"} {
+		if got := notes(who); len(got) != 0 {
+			t.Fatalf("%s was reminded: %q", who, got)
+		}
+	}
+
+	// Not again before the next gap (30 minutes) ...
+	clock.t = clock.t.Add(20 * time.Minute)
+	tick()
+	if got := notes("worker"); len(got) != 1 {
+		t.Fatalf("reminded before the gap: %q", got)
+	}
+	// ... then the second one.
+	clock.t = clock.t.Add(11 * time.Minute)
+	tick()
+	if got := notes("worker"); len(got) != 2 || !strings.Contains(got[0]+got[1], "(reminder 2 of 4)") {
+		t.Fatalf("second reminder: %q", got)
+	}
+	// Activity starts over: nothing until it goes quiet again.
+	if _, err = messages.Mutate(ctx, "task1", func(m *domain.Message) ([]*domain.Message, error) {
+		m.ActiveAt, m.UpdatedAt = clock.t, clock.t
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = clock.t.Add(10 * time.Minute)
+	tick()
+	if got := notes("worker"); len(got) != 2 {
+		t.Fatalf("reminded after activity: %q", got)
+	}
+	clock.t = clock.t.Add(6 * time.Minute)
+	tick()
+	if got := notes("worker"); len(got) != 3 || strings.Count(strings.Join(got, "\n"), "16m0s (reminder 1 of 4)") != 2 {
+		t.Fatalf("a new series after activity: %q", got)
+	}
+}

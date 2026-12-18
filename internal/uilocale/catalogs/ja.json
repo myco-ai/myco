@@ -4369,5 +4369,13 @@
   "More for this task": "このタスクのその他の操作",
   "Mark done, stop or resend": "完了にする、停止、または再送",
   "Quiet-hours management": "通知を控える時間帯の管理",
-  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "選択した agent が変更できるのは通知を控える時間帯のみです。タイムゾーン、1日の上限、緊急着信の権限は変更できません。"
+  "Selected agents may change quiet hours only, not the time zone, daily limits or urgent call permissions.": "選択した agent が変更できるのは通知を控える時間帯のみです。タイムゾーン、1日の上限、緊急着信の権限は変更できません。",
+  "It may be waiting for you in its session, or busy with something else": "セッションであなたを待っているか、別の作業中かもしれません",
+  "It may be waiting for you in its session, or busy with something else: ": "セッションであなたを待っているか、別の作業中かもしれません：",
+  "It may be waiting for you in its session, or busy with something else: look in its session": "セッションであなたを待っているか、別の作業中かもしれません：セッションを見てください",
+  "Its session left inbox wait {0} and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else; it gets messages again when it goes back to inbox wait.": "このセッションは {0}に inbox wait を離れ、その後このタスクに進捗はありません。故障ではありません。セッションであなたの返事を待っているか、別の作業をしているかもしれません。inbox wait に戻ればまたメッセージを受け取ります。",
+  "Its session left inbox wait and this task has not moved since. Not a failure: it may be waiting for you in that session, or doing something else.": "このセッションは inbox wait を離れ、その後このタスクに進捗はありません。故障ではありません。セッションであなたの返事を待っているか、別の作業をしているかもしれません。",
+  "look in its session": "セッションを見てください",
+  "Look in the session": "セッションを見る",
+  "Open its session": "セッションを開く"
 }

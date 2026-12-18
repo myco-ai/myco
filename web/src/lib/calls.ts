@@ -7,6 +7,8 @@ export interface AgentCall {
   detail?: string; quiet_until?: string; quiet_zone?: string; needs_approval: boolean;
   connected_at?: string; created_at: string; expires_at: string; updated_at: string;
 }
+/** Agent-authenticated lookup; outcome describes delivery, never approval. */
+export interface CallStatus extends AgentCall { outcome: string; outcome_at: string; summary: string }
 export interface CallGrant { channel: "app_call"; agent_id: string; agent: string; event: AgentCall["event"]; urgent: boolean; bypass_quiet: boolean }
 export interface CallQuietEditor { agent: string; agent_id: string }
 export interface CallPolicy { quiet_editors?: CallQuietEditor[]; version: number; enabled: boolean; daily_limit?: number; used_today?: number; zone: string; quiet_from: number; quiet_to: number; grants: CallGrant[] }

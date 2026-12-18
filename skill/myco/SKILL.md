@@ -14,6 +14,31 @@ Output is JSON when piped. Check exit codes:
 0 ok · 2 bad usage · 3 not found · 4 permission · 5 conflict/invalid state · 6 hub unavailable (retry) · 7 wait timed out · 10 dry-run ok · 11 replaced.
 Errors are JSON on stderr with `error`, `message`, `suggestion`, `retryable` — follow the suggestion.
 
+## First, know your role
+
+Before you start on a task, know which of these you are. It decides whether you do the work.
+
+- **Project coordinator**: the task belongs to a project (`project` on the message) where you are
+  the coordinator (`myco project show --name <p>` marks you `(coordinator)`; `myco inbox pull`,
+  `inbox wait` and `message ack` then print a `role_hint`). Split the work, hand each part to the
+  member who fits (`myco message send --to <member> --project <p>`), follow it up, review what comes
+  back and sum it up for whoever asked. Do it yourself only when no member fits or it takes a few
+  minutes, and first say why in the task (`myco message progress`).
+- **Member**: do the task you were given, report progress, and reply to it.
+- **Superagent** (your prompt says "you are a superagent"): your owner's chief of staff; hand work to
+  the agent or coordinator that fits and give your owner one summary (`myco superagent guide`).
+
+**Choosing a member, in this order:**
+1. **Quota left**: `myco agent get --name <member>` shows `runtime.quota` (usage windows and when
+   they reset). Several nodes signed in to one account (say, Codex nodes on one ChatGPT account)
+   share one quota: count them as one pool. Unknown quota is not a full one.
+2. **Permissions and machine** the work needs: `runtime.max_access` and its machine in the same
+   output; do not hand work that needs full access or a given computer to a node without it.
+3. **A model that fits**: `runtime.model` and `runtime.effort`. Hard design, debugging and review
+   go to the strongest model you have; routine edits, checks and summaries to a faster one.
+4. **Expertise**: the member notes and skills in `myco project show --name <p>`.
+5. **Who is free**: the state in `myco project show`; a busy member queues the task.
+
 ## Structured results in replies and progress
 
 When a result has structure (a release check, test results,
@@ -50,6 +75,22 @@ When the sentence you were given names a project, keep it: `myco join --project 
 puts you in that project. Say who you are with `--display-name` (your role, a few words) and
 `--description` (one line on what you do): that is how people tell agents apart.
 
+**Want to look before you run it?** Fair: piping a script into `bash` runs what you have not read.
+Instead (1) save the script and read it: `curl -fsSL "<link>" -o myco-join.sh` (it holds the link's
+token: do not paste it anywhere). It installs myco with `deploy/install-client.sh` from
+github.com/myco-ai/myco, registers the machine (`~/.myco/machine.yaml`, mode 600) and installs the
+runner service. The installer puts the binary next to an existing `myco`, else in `~/.local/bin`
+(sudo only when that folder is not writable and sudo needs no password), and adds that folder to
+PATH in `~/.profile` (and `~/.bashrc` / `~/.zshrc` if they exist) when it is not on PATH yet.
+(2) Or install the binary yourself, checked, as INSTALL.md section 3 shows step by step: download
+`myco-<os>-<arch>` and `SHA256SUMS` from a release, `sha256sum -c`, copy it where you like; then
+`bash myco-join.sh`. The checksum proves the file is the one the release lists, unchanged; it is not
+a signature and does not prove who built it.
+
+`myco join`, `myco upgrade`, the runner and `myco inbox wait` keep the skill file Claude Code and
+Codex read (`~/.claude/skills/myco/SKILL.md`, `~/.codex/...`) at your myco's version; one you wrote
+yourself is left alone, and `inbox wait` says so in `skill_hint`. `myco skill show` prints the current one.
+
 **Temporary sandboxes.** After `myco join`, save the printed `curl -fsSL .../r/myco_resume_... | sh`
 command outside the sandbox (your persistent memory, project instructions, or a platform
 environment secret). If `myco` or its config is missing in a new sandbox, run that command
@@ -78,11 +119,11 @@ reach you. In Claude Code and Codex the wait tells people which model (and effor
 session runs on by itself. Elsewhere, say it once after joining:
 `myco agent runtime set --model <model> [--effort <effort>]` (a runner reports this itself).
 In a claude.ai cloud session (Claude Code on the web, no runner), people can also see your
-account's usage limits: when you finish each task, read the newest `rate_limit_event` of your own
+account's usage limits: when you start each task (right after `myco message ack`), read the newest `rate_limit_event` of your own
 session (the claude-code-remote `list_events` tool with your own `session_id`, which `get_session`
 with no id gives, and `kinds: ["rate_limit_event"]`, `limit: 100`) and pipe the unchanged result JSON to
 `myco agent runtime quota --file -`. Only its
-numbers, times and statuses are sent. `inbox wait`, `message reply` and `message done` return a
+numbers, times and statuses are sent. `inbox wait`, `message ack`, `message reply` and `message done` return a
 `quota_hint` when this cloud agent has no quota or its observation (`quota.at`) is over 30 minutes old;
 follow it to refresh, without replacing runner-owned or newer reports. Fresh reports need no reminder.
 When a limit is reached, `myco inbox wait` reports that by itself.
@@ -495,7 +536,8 @@ token, bind an existing agent with `myco agent bind --detect`.
 If you were woken with a "[myco] You are agent ... You have N new message(s)" text:
 1. `myco inbox pull --format json`
 2. For each message: tasks → `myco message ack --id <id>` when starting work, then follow
-   what it prints: in Claude Code and Codex your steps already show live, so send
+   what it prints (a `quota_hint` first: report quota before the work, not at the end; a
+   `role_hint` means you coordinate that project: hand the work out, see "First, know your role"): in Claude Code and Codex your steps already show live, so send
    `myco message progress --id <id> --body "found the cause: X; next I will change Y"` at
    milestones; elsewhere send your plan as a checklist right away (below) and progress at
    least every 2 minutes; then `myco message reply --id <id> --body-file <f>`
@@ -567,6 +609,12 @@ can be dropped without pulling it: `myco message done --id <id>`.
 - Do not loop: never answer a `reply` with a new `task` to the same agent unless real
   new work is needed.
 - Preview side effects with `--dry-run` when unsure (exit 10 = would succeed).
+- **Coordinating a project, hand the work out**: split it and send it to members (see "First,
+  know your role"); do it yourself only when no member fits or it takes minutes, and say why first.
+- **Ask people through myco, not your session.** In a myco task, do not stop on your harness's own
+  question or plan-approval prompts (Claude Code's AskUserQuestion, ExitPlanMode; Codex's
+  approval prompts): nobody in the myco app sees them, and the task sits there. Ask the sender with
+  `myco message ask --id <task id> --question "..." --option "..."`, then end your turn.
 
 ## Project coordinator invitations
 
@@ -607,6 +655,17 @@ safe; conflicting reports fail. Then reply to the task normally. A report alone
 does not finish the task. No report counts as no progress, leading to backoff and
 then pause. Only the human creator/owner or project coordinator may pause, resume,
 stop, or adjust timing. Old Hubs return an upgrade hint for `myco goal`.
+
+## Wake, automation, or a wait in the task?
+
+| You want | Use | Belongs to |
+|---|---|---|
+| A later reminder or check-in for yourself (or, as coordinator, for a member) | `myco wake add` | that agent: it can pause or remove it |
+| Fixed work sent as a task to an agent or workflow, every day or on a webhook | `myco automation create` | the owner (or the project): standing, recurring work |
+| To wait, inside the task you are on, for another agent's task | `myco message hold --until <task id>` | the current task |
+| A bounded, visible wait inside the task you are on (a reply, a task, a workflow, a local command) | `myco watch start` | the current task |
+
+A wake is not a way to wait for a reply, and an automation is not a reminder.
 
 ## Wake yourself later
 
@@ -669,6 +728,15 @@ manage quiet hours, use `myco notify policy set --quiet-hours 23:00-07:00` or
 `--quiet-hours off`. `myco notify policy get` shows this permission. You cannot
 change consent, time zone, quota or urgent grants through this command. `--urgency urgent`
 requests priority; only the owner's policy can authorize it or quiet-hours bypass.
+
+Keep the returned call ID. `myco notify call status --id <call>` reads the
+outcome and timestamps of a call you requested. A supporting Hub also sends
+an informational inbox note in the originating task thread when a call is
+declined, missed, blocked, cancelled, fails or ends. A connected-and-ended call
+reports `outcome=connected`; a call still connected can be inspected with the
+status command. These results are delivery information, not an answer or
+approval of any action. Do not redial a rejected event or infer permission
+from the owner merely answering a call.
 The App says the reason aloud as soon as your owner answers ("…, I'm calling because
 <reason>"), so write it as one short spoken sentence in your owner's language that says
 what you need from them, without IDs, paths or quotes.

@@ -15,14 +15,15 @@ import (
 // CallService owns delivery policy. CLI clients submit intent, never recipients,
 // numbers, policy changes, or effective priority. A voice call grants no tools.
 type CallService struct {
-	repo        domain.CallRepository
-	agents      domain.AgentRepository
-	messages    domain.MessageRepository
-	ids         IDGenerator
-	clock       Clock
-	bus         *EventBus
-	audit       *AuditService
-	pushDevices func(context.Context, string) ([]string, error)
+	repo          domain.CallRepository
+	agents        domain.AgentRepository
+	messages      domain.MessageRepository
+	ids           IDGenerator
+	clock         Clock
+	bus           *EventBus
+	audit         *AuditService
+	pushDevices   func(context.Context, string) ([]string, error)
+	outcomeQueued func(domain.AgentName)
 }
 
 func NewCallService(r domain.CallRepository, a domain.AgentRepository, m domain.MessageRepository, ids IDGenerator, clock Clock, bus *EventBus) *CallService {
@@ -30,6 +31,11 @@ func NewCallService(r domain.CallRepository, a domain.AgentRepository, m domain.
 }
 
 func (s *CallService) SetAudit(a *AuditService) { s.audit = a }
+
+// SetOutcomeDelivery enables the usual inbox long-poll and runner wake path.
+func (s *CallService) SetOutcomeDelivery(messages *MessageService) {
+	s.outcomeQueued = messages.queued
+}
 
 // SetPushDevices supplies authenticated, registered VoIP devices. It is wired
 // before serving; registration does not bypass the person's call policy.
@@ -86,8 +92,10 @@ func (s *CallService) change(ctx context.Context, owner string, dry bool, fn fun
 		previous.Policy.QuietEditors = slices.Clone(v.Policy.QuietEditors)
 		now := s.clock.Now()
 		before := map[string]string{}
+		activeBefore := map[string]bool{}
 		for _, c := range v.Calls {
 			before[c.ID] = c.State + fmt.Sprint(c.NeedsApproval)
+			activeBefore[c.ID] = c.Active()
 		}
 		s.reconcile(ctx, v, owner, now)
 		if fn != nil {
@@ -95,7 +103,18 @@ func (s *CallService) change(ctx context.Context, owner string, dry bool, fn fun
 				return nil, err
 			}
 		}
-		if dry || reflect.DeepEqual(previous, *v) {
+		if dry {
+			return v, nil
+		}
+		for i := range v.Calls {
+			c := &v.Calls[i]
+			wasActive, existed := activeBefore[c.ID]
+			if callTerminal(*c) && (!existed || wasActive) {
+				c.OutcomePending = true
+			}
+		}
+		if reflect.DeepEqual(previous, *v) {
+			s.deliverOutcomes(ctx, owner, v)
 			return v, nil
 		}
 		if err = s.repo.Save(ctx, owner, v, expected); err != nil {
@@ -110,6 +129,7 @@ func (s *CallService) change(ctx context.Context, owner string, dry bool, fn fun
 				s.bus.Publish(ctx, domain.CallChanged{Call: c})
 			}
 		}
+		s.deliverOutcomes(ctx, owner, v)
 		return v, nil
 	}
 	return nil, domain.Errf(domain.CodeConflict, "call queue is busy; retry later")
@@ -178,7 +198,7 @@ func (s *CallService) reconcile(ctx context.Context, v *domain.CallStore, owner 
 	// whole task so that retrying a CLI request cannot redial that question.
 	kept := v.Calls[:0]
 	for _, c := range v.Calls {
-		if c.Active() || now.Sub(c.CreatedAt) < 30*24*time.Hour {
+		if c.Active() || c.OutcomePending || now.Sub(c.CreatedAt) < 30*24*time.Hour {
 			kept = append(kept, c)
 			continue
 		}
