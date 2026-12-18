@@ -207,8 +207,16 @@ public struct ReplyText: View {
         self.compact = compact
     }
 
+    /// Agents' own names in it read as their names, links to their chats.
+    @Environment(\.agentNames) private var agents
+
     private var color: Color { dim ? MycoColor.muted : (compact ? MycoColor.fg2 : MycoColor.fg) }
     private var textFont: Font { compact ? .subheadline : .body }
+
+    private func inline(_ text: String) -> AttributedString {
+        let parsed = MarkdownBlock.inline(text)
+        return agents?.link(parsed) ?? parsed
+    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: compact ? Space.s : Space.m) {
@@ -224,9 +232,9 @@ public struct ReplyText: View {
     @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
         switch block {
         case .paragraph(let text):
-            Text(MarkdownBlock.inline(text)).font(textFont).lineSpacing(compact ? 3 : 5)
+            Text(inline(text)).font(textFont).lineSpacing(compact ? 3 : 5)
         case .heading(let level, let text):
-            Text(MarkdownBlock.inline(text))
+            Text(inline(text))
                 .font(level <= 1 ? .title3.weight(.semibold) : .headline)
                 .lineSpacing(3)
                 .padding(.top, 6)
@@ -242,7 +250,7 @@ public struct ReplyText: View {
                         } else {
                             Text(item.marker).font(textFont.monospacedDigit()).foregroundStyle(MycoColor.muted)
                         }
-                        Text(MarkdownBlock.inline(item.text)).font(textFont).lineSpacing(compact ? 3 : 4)
+                        Text(inline(item.text)).font(textFont).lineSpacing(compact ? 3 : 4)
                             .foregroundStyle(item.checked == true ? MycoColor.muted : MycoColor.fg)
                     }
                     .padding(.leading, CGFloat(item.level) * 20)
@@ -263,7 +271,7 @@ public struct ReplyText: View {
         case .quote(let text):
             HStack(spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(MycoColor.line).frame(width: 3)
-                Text(MarkdownBlock.inline(text)).font(.body).lineSpacing(5).foregroundStyle(MycoColor.fg2)
+                Text(inline(text)).font(.body).lineSpacing(5).foregroundStyle(MycoColor.fg2)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .table(let header, let rows):
@@ -271,14 +279,14 @@ public struct ReplyText: View {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                     GridRow {
                         ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                            Text(MarkdownBlock.inline(cell)).font(.subheadline.weight(.semibold))
+                            Text(inline(cell)).font(.subheadline.weight(.semibold))
                         }
                     }
                     Divider().gridCellUnsizedAxes(.horizontal)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(MarkdownBlock.inline(cell)).font(.subheadline)
+                                Text(inline(cell)).font(.subheadline)
                             }
                         }
                     }
