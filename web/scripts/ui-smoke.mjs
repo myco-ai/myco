@@ -3767,6 +3767,13 @@ async function runMatrix(browser, size, scheme) {
     // and members sharing one quota account sit together in a pool. A hub
     // without /v1/roster hides the whole block.
     await step("项目 · 成员一览", async () => {
+      // legacy-codex joins the project for this step only (it shares pm-codex's
+      // account): as a project member it leaves the sidebar's chats, where
+      // later steps open it.
+      const legacyMember = `${r.base}/app/hubs/hub_studio/projects/website/members/legacy-codex`;
+      const joined = await page.request.put(legacyMember, { data: { note: "兼容测试" } });
+      if (!joined.ok()) throw new Error(`把 legacy-codex 加进项目失败：${joined.status()}`);
+      try {
       await go(page, "官网改版", narrow);
       await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
       await clickVisible(page, page.locator("[data-testid=project-tabs]").getByRole("tab", { name: /^会话/ }));
@@ -3832,6 +3839,9 @@ async function runMatrix(browser, size, scheme) {
         await page.unroute("**/app/hubs/hub_studio/roster**", oldRoster);
         await navBackClick(page).catch(() => undefined);
         await page.locator(".sp-home").waitFor({ timeout: 10_000 }).catch(() => undefined);
+      }
+      } finally {
+        await page.request.delete(legacyMember);
       }
     });
 
