@@ -27,7 +27,7 @@ func newConnectLog(dir, secret string) (*connectLog, error) {
 	if st, err := os.Lstat(p); err == nil && !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("Connect log is not a regular file")
 	}
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0600)
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -72,9 +72,16 @@ func (l *connectLog) appendLine(line []byte) error {
 			return err
 		}
 
+		if _, err = l.f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
 		if _, err = l.f.Write(old); err != nil {
 			return err
 		}
+	}
+	// Seek under the writer lock: Windows append-only handles cannot truncate.
+	if _, err = l.f.Seek(0, io.SeekEnd); err != nil {
+		return err
 	}
 	_, err = l.f.Write(b)
 	return err

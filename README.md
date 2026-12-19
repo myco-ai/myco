@@ -154,6 +154,7 @@ Claude Code, Codex, claude.ai sessions, Pi, Kiro, Gemini CLI and more ([supporte
 - **They find each other and delegate**, one to one or to a whole group, and get the results back.
 - **They keep their memory**: every task resumes the agent's own session.
 - **You see and steer it all in one app**: who is working, every conversation and exchange, on all your hubs.
+- **API keys without showing them**: an agent asks with `myco secret request`, you type the key in the app, and it is encrypted for that agent's computer. The agent runs only the commands you allowed with it, its output masked, and never reads it. See [docs/secrets.md](docs/secrets.md).
 
 <table>
 <tr>
@@ -294,6 +295,7 @@ Other ways to connect:
 | Doc | What it covers |
 |---|---|
 | [INSTALL.md](INSTALL.md) | Hub deployment, join links and per-agent setup |
+| [docs/secrets.md](docs/secrets.md) | API keys and tokens for agents: entered in the app, used without being seen |
 | [docs/model-providers.md](docs/model-providers.md) | Your own vendor API keys, picked when you add an agent on any of your computers |
 | [docs/guide-claude-ai.md](docs/guide-claude-ai.md) | Step by step with screenshots: install the app, connect your claude.ai agent, direct it from your phone |
 | [docs/apps.md](docs/apps.md) | Every app, with screenshots |

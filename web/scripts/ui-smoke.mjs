@@ -13360,6 +13360,8 @@ async function runMatrix(browser, size, scheme) {
         if(cleanup&&!qrFailure)throw cleanup;
       }
       await page.keyboard.press("Escape");
+      await panel.waitFor({state:"hidden"});
+      await page.getByRole("status").filter({hasText:"公网访问已关闭，本机工作区仍可用。"}).first().waitFor();
     });
 
     await step("设置", async () => {
