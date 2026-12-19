@@ -980,6 +980,27 @@ public actor FakeHub: HubAPI {
         return approval
     }
 
+    /// The demo's (`-myco-secrets`): 后端工程师 asks me a question, asks for
+    /// a secret, and to use one with a command it is not allowed with; all
+    /// at once, so a page never sees half of it.
+    public func addSecretDemo(at now: Date = Date()) {
+        let agent = "studio-codex-7f3a"
+        var task = Message(
+            id: "msg_ask_task", from: Self.me, to: agent, body: "把评测跑一遍，看看新模型怎么样",
+            status: "held", createdAt: now.addingTimeInterval(-300))
+        task.asking = "msg_ask_q"
+        var question = Message(
+            id: "msg_ask_q", from: agent, to: Self.me, threadId: task.id, replyTo: task.id, type: "progress",
+            body: "评测用哪个数据集？\n1. 小集 — 5 分钟跑完\n2. 全集 — 大约一小时", status: "done", createdAt: now.addingTimeInterval(-240))
+        question.ask = true
+        messages.append(task)
+        messages.append(question)
+        addSecretRequest(
+            agent: agent, name: "OPENAI_API_KEY", reason: "跑评测脚本要调模型接口。", commands: ["python eval.py", "make bench"],
+            at: now.addingTimeInterval(-120))
+        addSecretCommand(agent: agent, names: ["GITHUB_TOKEN"], command: "curl https://api.github.com/user", at: now.addingTimeInterval(-60))
+    }
+
     public func ownedSecret(_ id: String) async throws -> OwnedSecret {
         try await check()
         guard let secret = ownedSecretList[id] else { throw HubError(error: "not_found", message: "secret \(id) not found", status: 404) }

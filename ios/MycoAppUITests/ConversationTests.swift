@@ -1159,6 +1159,8 @@ final class ConversationTests: XCTestCase {
         let save = app.buttons["secret.save"]
         XCTAssertTrue(app.buttons["secret.refuse"].exists)
         XCTAssertFalse(save.isEnabled, "nothing typed yet")
+        snap("secret-command-light")
+        showQuestionAbove(app)
         snap("secret-light")
 
         // One of the two commands, and a value that is not shown.
@@ -1183,7 +1185,19 @@ final class ConversationTests: XCTestCase {
         app.terminate()
         let dark = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-7f3a"], language: "zh", appearance: "dark")
         XCTAssertTrue(dark.descendants(matching: .any).matching(identifier: "secret.box").firstMatch.waitForExistence(timeout: 30))
+        snap("secret-command-dark")
+        showQuestionAbove(dark)
         snap("secret-dark")
+    }
+
+    /// Scrolls back until the question's box is on screen above the secret's.
+    @MainActor
+    private func showQuestionAbove(_ app: XCUIApplication) {
+        let ask = app.descendants(matching: .any)["ask"]
+        for _ in 0..<6 where !(ask.exists && ask.frame.minY > 170) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 110)))
+        }
     }
 
     @MainActor

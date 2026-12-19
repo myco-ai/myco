@@ -131,25 +131,7 @@ struct MycoApp: App {
         // `-myco-secrets YES`: 后端工程师 asks for a secret, and to use
         // secrets with a command they are not allowed with (for UI tests).
         if UserDefaults.standard.bool(forKey: "myco-secrets") {
-            Task {
-                // (and a question of its own, to see the boxes side by side)
-                let now = Date()
-                var task = Message(
-                    id: "msg_ask_task", from: FakeHub.me, to: "studio-codex-7f3a", body: "把评测跑一遍，看看新模型怎么样",
-                    status: "held", createdAt: now.addingTimeInterval(-300))
-                task.asking = "msg_ask_q"
-                var question = Message(
-                    id: "msg_ask_q", from: "studio-codex-7f3a", to: FakeHub.me, threadId: "msg_ask_task", replyTo: "msg_ask_task",
-                    type: "progress", body: "评测用哪个数据集？\n1. 小集 — 5 分钟跑完\n2. 全集 — 大约一小时",
-                    status: "done", createdAt: now.addingTimeInterval(-240))
-                question.ask = true
-                await hub.add(task)
-                await hub.add(question)
-                await hub.addSecretRequest(
-                    agent: "studio-codex-7f3a", name: "OPENAI_API_KEY", reason: "跑评测脚本要调模型接口。",
-                    commands: ["python eval.py", "make bench"])
-                await hub.addSecretCommand(agent: "studio-codex-7f3a", names: ["GITHUB_TOKEN"], command: "curl https://api.github.com/user")
-            }
+            Task { await hub.addSecretDemo() }
         }
         // `-myco-trouble links`: the demo's first join link fails as a
         // gateway in front of the workspace would, to see what is said.
