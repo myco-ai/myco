@@ -8,9 +8,12 @@ import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.myco.storage.DeviceStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.withTimeout
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
@@ -31,14 +34,35 @@ class NativeActivityRule<A : ComponentActivity>(
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
+                var failure: Throwable? = null
                 try {
                     delegate.apply(base, description).evaluate()
+                } catch (error: Throwable) {
+                    failure = error
+                    throw error
                 } finally {
-                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                        // The Compose environment subsequently drains its cancelled test scope
-                        // on the instrumentation thread. Do not run two scheduler consumers.
-                        stopMainDrain()
-                        dispatcher.scheduler.runCurrent()
+                    val instrumentation = InstrumentationRegistry.getInstrumentation()
+                    try {
+                        // onPause/onDispose launches NonCancellable draft saves. Start them,
+                        // then cross the real store's shared mutex while main keeps draining
+                        // their IO returns. Otherwise a dead test scheduler can retain the lock
+                        // and strand the next journey's store read.
+                        instrumentation.runOnMainSync { dispatcher.scheduler.runCurrent() }
+                        runBlocking {
+                            withTimeout(5_000) {
+                                DeviceStore(instrumentation.targetContext)
+                                    .draftState("native-journey-idle-barrier")
+                            }
+                        }
+                    } catch (cleanup: Throwable) {
+                        if (failure != null) failure.addSuppressed(cleanup) else throw cleanup
+                    } finally {
+                        instrumentation.runOnMainSync {
+                            // Compose next drains its cancelled test scope on instrumentation.
+                            // Do not leave two scheduler consumers running during that cleanup.
+                            stopMainDrain()
+                            dispatcher.scheduler.runCurrent()
+                        }
                     }
                 }
             }
