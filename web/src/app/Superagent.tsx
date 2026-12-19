@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
-import { FileDown, KeyRound, Monitor, ShieldQuestion } from "lucide-react";
+import { FileDown, Monitor, ShieldQuestion } from "lucide-react";
 import type { ActionGrant, BrowserActionPermission, Agent, Approval, Project, SuperagentState } from "@/api";
 import { appApi, type JoinLink } from "@/appapi";
 import { CopyButton } from "@/app/copy";
@@ -394,79 +394,10 @@ function invitationWhat(a: Approval, grants?: ActionGrant[]): string {
     const verb = action === "create" ? L("创建", "Create") : action === "delete" ? L("删除", "Delete") : L("修改", "Update");
     return L(E`${verb}项目「${project}」的定时任务「${name}」`, E`${verb} “${name}” in project “${project}”`);
   }
-  if (a.kind === "secret_request") {
-    const name = String(a.payload?.name || "");
-    return L(E`使用密钥「${name}」，请你填入它的值`, E`use secret “${name}”: enter its value`);
-  }
-  if (a.kind === "secret_command") {
-    const names = Array.isArray(a.payload?.names) ? (a.payload.names as string[]) : [];
-    const command = String(a.payload?.command || "");
-    return L(E`用密钥「${names.join("、")}」运行 ${command}`, E`run ${command} with secret “${names.join(", ")}”`);
-  }
   if (a.kind !== "project_invite") return a.what;
   const project = String(a.payload?.project_title || a.payload?.project || "");
   const name = String(a.payload?.display_name || L("新 agent", "a new agent"));
   return L(E`邀请「${name}」加入项目「${project}」`, E`Invite ${name} to project “${project}”`);
-}
-
-/** An agent asks you to type a secret: the value goes to this App's own
- *  backend, which encrypts it for the agent's computer; the workspace and
- *  the agent never see it in the clear. You may narrow the commands it is
- *  for. The field is emptied as soon as it is sent. */
-function SecretRequestCard({ hubId, a, who, now, denying, denyError, onDeny, onDone }: {
-  hubId: string; a: Approval; who: string; now: number; denying: boolean; denyError?: unknown; onDeny: () => void; onDone: () => void;
-}) {
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [off, setOff] = useState<string[]>([]);
-  const asked = Array.isArray(a.payload?.commands) ? (a.payload.commands as string[]) : [];
-  const commands = asked.filter((c) => !off.includes(c));
-  const fingerprint = typeof a.payload?.fingerprint === "string" ? a.payload.fingerprint : "";
-  const ready = !!value && commands.length > 0 && !busy && !denying;
-  const save = async () => {
-    if (!ready) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await appApi.enterSecret(hubId, { approval_id: a.id, value, commands: off.length ? commands : undefined });
-      setValue("");
-      onDone();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return <div className="sa-approval" data-testid="secret-request">
-    <KeyRound className="sa-approval-icon" />
-    <div className="sa-approval-text">
-      <div className="sa-approval-what">{L(E`${who} 想：`, E`${who} wants to: `)}{invitationWhat(a)}</div>
-      {a.reason && <div className="sa-approval-why">{a.reason}</div>}
-      {asked.length > 1 ? <fieldset className="sa-approval-hosts">
-        <legend>{L("只能用于这些命令", "Only for these commands")}</legend>
-        {asked.map((c) => <label key={c}>
-          <input type="checkbox" checked={!off.includes(c)} disabled={busy}
-            onChange={(e) => { const on = e.currentTarget.checked; setOff((x) => (on ? x.filter((v) => v !== c) : [...x, c])); }} />
-          <span>{c}</span>
-        </label>)}
-      </fieldset> : <div className="sa-approval-why">{L(E`只能用于：${asked.join("、")}`, E`Only for: ${asked.join(", ")}`)}</div>}
-      <form className="sa-secret-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <input className="app-input" type="password" autoComplete="off" spellCheck={false} value={value} disabled={busy}
-          onChange={(e) => setValue(e.currentTarget.value)} data-testid="secret-value"
-          aria-label={L("密钥的值", "The secret’s value")} placeholder={L("粘贴或输入密钥的值", "Paste or type the value")} />
-      </form>
-      <div className="sa-approval-meta">{L(E`在这台电脑上加密后，只发往 ${who} 所在的电脑：工作区看不到它，${who} 也读不到原文。`, E`Encrypted on this computer for ${who}’s computer only: the workspace cannot see it, and ${who} cannot read it.`)}</div>
-      <div className="sa-approval-meta" title={fingerprint ? L(E`接收密钥指纹 ${fingerprint}`, E`Receiving key fingerprint ${fingerprint}`) : undefined}>{leftOf(a.expires_at, now)}</div>
-      {!!(error || denyError) && <ErrorText error={error || denyError} />}
-    </div>
-    <div className="sa-approval-actions">
-      <button type="button" className="app-btn app-btn-small" disabled={busy || denying} onClick={onDeny}>{L("不同意", "Deny")}</button>
-      <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!ready} onClick={() => void save()} data-testid="secret-save">
-        {busy ? <span className="app-spinner" /> : null}{L("加密保存", "Encrypt and save")}
-      </button>
-    </div>
-  </div>;
 }
 
 export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: string; name?: string }) {
@@ -478,7 +409,7 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
   const [done, setDone] = useState<Set<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, unknown>>({});
   const [excludedHosts, setExcludedHosts] = useState<Record<string, string[]>>({});
-  const items = (s?.approvals || []).filter((a) => a.agent === agent && a.status === "pending" && !done.has(a.id));
+  const items = (s?.approvals || []).filter((a) => a.agent === agent && a.status === "pending" && !done.has(a.id) && a.kind !== "secret_request" && a.kind !== "secret_command");
   const who = name || (s?.state?.agent?.name === agent ? SHROOM : agent);
   if (!items.length) return null;
   const now = Date.now();
@@ -500,11 +431,6 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
   return (
     <div className="sa-approvals" data-testid="approvals">
       {items.map((a) => {
-        if (a.kind === "secret_request") {
-          return <SecretRequestCard key={a.id} hubId={hubId} a={a} who={who} now={now} denying={busy.has(a.id)} denyError={errors[a.id]}
-            onDeny={() => void decide(a, false)}
-            onDone={() => { mark(setDone, a.id, true); void refreshSuperagent(hubId).catch(() => undefined); }} />;
-        }
         const grant = s?.grants?.find(g => g.approval_id === a.id);
         const control = a.kind === "action_grant" && (a.payload?.browser_control === true
           || grant?.requested?.includes("browser.control") || /这个 profile 登录的所有网站/.test(a.what));
@@ -520,7 +446,6 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
             {a.kind === "project_automation" && <div className="sa-approval-why">{L("仅批准这一次变更，不会打开项目的长期权限。任务归项目主人所有。", "Approve this change only; ongoing coordinator access stays unchanged. The task belongs to the project owner.")}</div>}
             {a.kind === "project_automation" && !!a.payload?.input && <div className="sa-approval-why">{automationRequestSummary(a.payload.input as Record<string, unknown>)}</div>}
             {(a.kind === "project_automation" || a.kind === "wake") && automationRequestContent(a) && <details className="sa-approval-why"><summary>{L("查看任务内容", "Review task content")}</summary><pre className="sa-approval-content">{automationRequestContent(a)}</pre></details>}
-            {a.kind === "secret_command" && <div className="sa-approval-why">{L("这条命令不在这个密钥允许的命令里。同意前想一想：它能把密钥发到哪里。", "This command is not one the secret is allowed for. Before you allow it, think about where it could send the secret.")}</div>}
             {a.kind === "project_invite" && <div className="sa-approval-why">{L("仅这一次邀请：链接 24 小时有效，只能用一次。新 agent 归项目主人所有，只作为普通会话加入。", "This invitation only: the link lasts 24 hours and works once. The new agent belongs to the project owner and joins as an ordinary conversation.")}</div>}
             {control && <div className="sa-approval-why">
               {grant && grant.target.resource?.kind !== "agent" && (
@@ -549,14 +474,9 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
               <button type="button" className="app-btn app-btn-small" disabled={busy.has(a.id)} onClick={() => void decide(a, true, { permissions: ["remote.desktop.view"] })}
                 title={L("只让它看屏幕，不能用键盘和鼠标", "Let it see the screen only, without keyboard or mouse")}>{L("只让它看", "View only")}</button>
             )}
-            {a.kind === "secret_command" ? <>
-              <button type="button" className="app-btn app-btn-small" disabled={busy.has(a.id)} onClick={() => void decide(a, true)}
-                data-testid="secret-command-once">{L("仅这一次", "Just this once")}</button>
-              <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={busy.has(a.id)} onClick={() => void decide(a, true, { remember: true })}
-                data-testid="secret-command-always">{busy.has(a.id) ? <span className="app-spinner" /> : null}{L("一直允许", "Always allow")}</button>
-            </> : <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!canApprove} onClick={() => void decide(a, true, excluded.length ? { hosts } : undefined)}>
+            <button type="button" className="app-btn app-btn-small app-btn-primary" disabled={!canApprove} onClick={() => void decide(a, true, excluded.length ? { hosts } : undefined)}>
               {busy.has(a.id) ? <span className="app-spinner" /> : null}{L("同意", "Approve")}
-            </button>}
+            </button>
           </div>
         </div>;
       })}

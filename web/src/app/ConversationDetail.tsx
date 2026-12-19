@@ -1,3 +1,4 @@
+import { SecretApprovalCard, useSecretApprovals } from "@/app/SecretApprovalCard";
 import { composerQueue, queuedEditNeedsUpgrade, queuedEditRouteUnavailable } from "@/lib/composer-queue";
 import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
@@ -1349,6 +1350,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const execNode = [target.agent, target.peer, ...parties].find((n) => isExecNode(n));
   // Your own session with a shell node: you type at a prompt, as in a terminal.
   const shellMode = !observed && isExecNode(target.agent);
+  const secretApprovals = useSecretApprovals(target.hubId, target.agent, !observed && !shellMode && !execNode);
   // The other side is one of your computers (a folder on one): its header
   // offers its settings.
   const computer = !observed && !!row && isWorkspace(row.st.agent);
@@ -1508,7 +1510,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       </div>
     ),
   }));
-  const allInserts = handoverLines.length || watchLines.length || goalLines.length || wakeLines.length || skipLines.length ? [...(baseInserts || []), ...handoverLines, ...watchLines, ...goalLines, ...wakeLines, ...skipLines] : baseInserts;
+  const secretLines = secretApprovals.items.map((a) => ({ id: `secret_${a.id}`, at: a.created_at,
+    node: <SecretApprovalCard key={`${target.hubId}/${a.id}`} hubId={target.hubId} approval={a} who={agentName} now={now}
+      secret={secretApprovals.secrets.find((s) => s.approval_id === a.id)} onHandled={secretApprovals.handled} onCheck={async () => (await secretApprovals.retry())?.find((item) => item.id === a.id)} /> }));
+  const allInserts = secretLines.length || handoverLines.length || watchLines.length || goalLines.length || wakeLines.length || skipLines.length ? [...(baseInserts || []), ...handoverLines, ...watchLines, ...goalLines, ...wakeLines, ...skipLines, ...secretLines] : baseInserts;
 
   // What each task got, by the task's id. Answers and progress updates
   // point at their task (reply_to). One without it (older runners) answers
@@ -3206,7 +3211,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             ) : (
               <LoadingSkeleton shell={isExecNode(target.agent) || isExecNode(target.peer)} />
             )
-          ) : shown.length === 0 && !shellMode && trailing.length === 0 && !(pending && !pending.queued) ? (
+          ) : shown.length === 0 && !shellMode && trailing.length === 0 && !secretApprovals.loading && !secretApprovals.error && !(pending && !pending.queued) ? (
             observed
               ? <div className="app-empty-note">{L("它们还没说过话。", "They haven't talked yet.")}</div>
               : isSa ? <SuperagentIntro agent={agent} />
@@ -3275,6 +3280,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               return <Fragment key={"m" + m.id}>{before}{divider}{item}</Fragment>;
             })}
             {!shellMode && !execNode && trailing}
+            {secretApprovals.loading && <div className="secret-status" role="status"><span className="app-spinner" />{L("正在读取请求…", "Loading requests…")}</div>}
+            {secretApprovals.error && <div className="ask-error" role="alert">{L("无法读取密钥请求，请重试。", "Could not load secret requests. Try again.")} <button className="app-kv-link" onClick={secretApprovals.retry}>{L("重试", "Retry")}</button></div>}
             {/* What you just sent, until the workspace has it: drawn as
                 yours, but not one of yours yet (not .is-me). */}
             {pending && !pending.queued && !pendingLanded && (

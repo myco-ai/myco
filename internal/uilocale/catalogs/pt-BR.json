@@ -4436,5 +4436,15 @@
   "Retry connection": "Tentar conectar novamente",
   "Connectivity is unconfirmed. Retry the connection.": "A conexão não foi confirmada. Tente conectar novamente.",
   "Public access is closed. The local workspace remains available.": "O acesso público foi fechado. O espaço de trabalho local continua disponível.",
-  "Retry closing": "Tentar fechar novamente"
+  "Retry closing": "Tentar fechar novamente",
+  "Check status": "Verificar status",
+  "Choose at least one command": "Escolha pelo menos um comando",
+  "Could not confirm the outcome. Check the status before trying again; enter the secret again if needed.": "Não foi possível confirmar o resultado. Verifique o status antes de tentar novamente; digite o segredo novamente, se necessário.",
+  "Could not load secret requests. Try again.": "Não foi possível carregar as solicitações de segredos. Tente novamente.",
+  "Denied": "Recusado",
+  "Encrypting and saving…": "Criptografando e salvando…",
+  "Loading requests…": "Carregando solicitações…",
+  "Processing…": "Processando…",
+  "The outcome is not confirmed. Check its status first.": "O resultado ainda não foi confirmado. Verifique o status primeiro.",
+  "Withdrawn": "Retirado"
 }

@@ -1535,16 +1535,16 @@ export const appApi = {
   superagent: (hubId: string) => request<SuperagentState>("GET", `app/hubs/${enc(hubId)}/superagent`),
   setSuperagent: (hubId: string, agent: string) => request<SuperagentState>("PUT", `app/hubs/${enc(hubId)}/superagent`, { agent }),
   clearSuperagent: (hubId: string) => request<void>("DELETE", `app/hubs/${enc(hubId)}/superagent`),
-  approvals: (hubId: string, status = "pending") =>
-    request<{ approvals: Approval[] }>("GET", `app/hubs/${enc(hubId)}/approvals${status ? `?status=${enc(status)}` : ""}`),
-  decideApproval: (hubId: string, id: string, approve: boolean, narrow?: { permissions?: string[]; ttl_seconds?: number; hosts?: string[]; remember?: boolean }) =>
-    request<Approval>("POST", `app/hubs/${enc(hubId)}/approvals/${enc(id)}/${approve ? "approve" : "deny"}`, narrow || {}),
+  approvals: (hubId: string, status = "pending", signal?: AbortSignal) =>
+    request<{ approvals: Approval[] }>("GET", `app/hubs/${enc(hubId)}/approvals${status ? `?status=${enc(status)}` : ""}`, undefined, signal),
+  decideApproval: (hubId: string, id: string, approve: boolean, narrow?: { permissions?: string[]; ttl_seconds?: number; hosts?: string[]; remember?: boolean }, signal?: AbortSignal, timeoutMs?: number) =>
+    request<Approval>("POST", `app/hubs/${enc(hubId)}/approvals/${enc(id)}/${approve ? "approve" : "deny"}`, narrow || {}, signal, timeoutMs),
   /** Enter a secret an agent asked for: this App seals it for the agent and approves the request
    *  with the sealed form (the value never leaves this computer in the clear). v0.25.17 hubs. */
   enterSecret: (hubId: string, input: { approval_id: string; value: string; commands?: string[] }) =>
-    request<Approval>("POST", `app/hubs/${enc(hubId)}/secrets/enter`, input),
+    request<Approval>("POST", `app/hubs/${enc(hubId)}/secrets/enter`, input, undefined, 30_000),
   /** The secrets you own (records, never values). */
-  secrets: (hubId: string) => request<{ secrets: Secret[] }>("GET", `app/hubs/${enc(hubId)}/secrets`),
+  secrets: (hubId: string, signal?: AbortSignal) => request<{ secrets: Secret[] }>("GET", `app/hubs/${enc(hubId)}/secrets`, undefined, signal),
   revokeSecret: (hubId: string, id: string) => request<Secret>("DELETE", `app/hubs/${enc(hubId)}/secrets/${enc(id)}`),
   /** What agents may do on computers you decide for (v0.21.21 hubs). */
   actionGrants: (hubId: string, state = "active") =>

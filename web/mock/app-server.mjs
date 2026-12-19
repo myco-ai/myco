@@ -2817,6 +2817,26 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { entry: state.lastSecretEntry || null, command: state.lastSecretCommand || null });
   }
 
+  // Secret-card latency/error fixtures contain metadata only, never values.
+  if (parts.join("/") === "app/mock/secrets" && method === "POST") {
+    const body = await readBody(req);
+    state.secretCardFixture = { delay: Math.min(5000, Math.max(0, Number(body?.delay) || 0)), fail: !!body?.fail };
+    if (body?.cleanup) {
+      const hub = state.hubs.find((h) => h.id === "hub_studio");
+      delete hub.threads.th_secret_compare;
+    }
+    if (body?.compare) {
+      const hub = state.hubs.find((h) => h.id === "hub_studio");
+      const agent = "pm-codex", thread = "th_secret_compare";
+      const task = makeMessage({ thread_id: thread, from: CONSOLE, to: agent, type: "task", status: "held", body: "准备发布，先确认范围。", created_at: iso(3), updated_at: iso(2) });
+      const question = makeMessage({ thread_id: thread, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id, ask: true,
+        body: "这次发布包含文档更新吗？\n\n1. 一起发布 — 应用和文档使用同一个版本\n2. 只发布应用 — 文档下次再更新", created_at: iso(2), updated_at: iso(2) });
+      task.asking = question.id;
+      hub.threads[thread] = [task, question];
+    }
+    return send(res, 200, { ok: true });
+  }
+
   // /app/mock/superagent-ask — the superagent asks to do something that
   // needs your approval (body: { hub, what, reason }); DELETE: none again.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "superagent-ask" && parts.length === 3) {
@@ -4449,6 +4469,8 @@ const server = http.createServer(async (req, res) => {
         const a = (state.approvals?.[hub.id] || []).find((x) => x.id === body?.approval_id && x.kind === "secret_request");
         if (!a || a.status !== "pending") return fail(res, 404, "not_found", "this request is no longer waiting");
         if (!body?.value) return fail(res, 400, "invalid_argument", "type the secret's value");
+        if (state.secretCardFixture?.delay) await new Promise((done) => setTimeout(done, state.secretCardFixture.delay));
+        if (state.secretCardFixture?.fail) return fail(res, 503, "unavailable", "mock save unavailable");
         const asked = a.payload.commands || [];
         const commands = body.commands?.length ? body.commands : asked;
         if (commands.some((c) => !asked.includes(c))) return fail(res, 400, "invalid_argument", "only the commands it asked for");
@@ -4496,8 +4518,8 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (parts[3] === "approvals" && parts.length === 4 && method === "GET") {
-        const status = url.searchParams.get("status") || "pending";
-        return send(res, 200, { approvals: list.filter((x) => status === "all" || x.status === status) });
+        const status = url.searchParams.get("status") || "";
+        return send(res, 200, { approvals: list.filter((x) => !status || status === "all" || x.status === status) });
       }
       if (parts[3] === "approvals" && parts.length === 6 && method === "POST") {
         const a = list.find((x) => x.id === parts[4]);

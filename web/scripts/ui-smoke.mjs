@@ -292,6 +292,7 @@ const intentionalConnectFailure = new WeakSet();
 const intentionalPageOriginBusy = new WeakSet();
 const intentionalUpgradeAckLoss = new WeakSet();
 const intentionalDraftSendFailure = new WeakSet();
+const intentionalSecretSaveFailure = new WeakSet();
 const intentionalImportUnsupported = new WeakSet();
 const intentionalFolderUpgrade = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
@@ -345,6 +346,8 @@ function watchPage(page, size, scheme) {
     // The receipt test records success before deliberately losing the POST acknowledgement.
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
     if (intentionalDraftSendFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/messages:\d/.test(where)) return;
+    // Only this page's controlled secret-save failure window, never other 503s.
+    if (intentionalSecretSaveFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/hub_studio\/secrets\/enter:\d+:\d+$/.test(where)) return;
     // Only the Orca unsupported-source fixture deliberately returns this 400.
     if (intentionalFolderUpgrade.has(page) && /403|409/.test(msg.text()) && /\/machines\/m_vps\/(dirs|upgrade)|\/hubs\/hub_studio\/upgrade/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
@@ -3901,10 +3904,14 @@ async function runMatrix(browser, size, scheme) {
         if (!r.ok) throw new Error(`${path}：HTTP ${r.status}`);
         return r.json();
       };
+      let failure;
+      try {
+      await mockApi("/app/mock/secrets", { compare: true });
+      await page.locator(".sp-home .ask:not(.secret-ask)").getByText("这次发布包含文档更新吗？", { exact: true }).waitFor({ timeout: 15_000 });
       // An agent asks for a secret: you type it in a card, and can keep it
       // to fewer commands than it asked for.
       await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "DEPLOY_TOKEN", commands: ["gh", "curl"], reason: "发布要用 GitHub 令牌。" });
-      const card = page.locator(".sp-home [data-testid=approvals] [data-testid=secret-request]");
+      const card = page.locator(".sp-home .conv-ask [data-testid=secret-request]");
       await card.waitFor({ timeout: 25_000 });
       const text = compactText(await card.innerText());
       for (const fragment of ["DEPLOY_TOKEN", "发布要用 GitHub 令牌", "工作区看不到它"]) {
@@ -3918,8 +3925,15 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, card.getByRole("checkbox", { name: "curl" }));
       await settle(page, 200);
       await shot(page, size, scheme, "secret-request");
+      await mockApi("/app/mock/secrets", { delay: 1800 });
       await clickVisible(page, save);
-      await card.waitFor({ state: "hidden", timeout: 10_000 });
+      await card.getByRole("status").getByText("正在加密保存…", { exact: true }).waitFor();
+      if (await value.inputValue()) throw new Error("submitting must clear the password field immediately");
+      if (await save.isEnabled()) throw new Error("a pending save must not be submitted twice");
+      await card.locator(".ask-answer").getByText(/已保存.*gh/).waitFor({ timeout: 10_000 });
+      if (await card.locator("input[type=password]").count()) throw new Error("answered secrets must not keep an input");
+      if (await card.locator(".ask-answer").getByText(/curl/).count()) throw new Error("receipt must show the narrowed commands only");
+      await mockApi("/app/mock/secrets", { delay: 0 });
       const sent = await mockApi("/app/mock/secrets");
       if (sent.entry?.length !== "fake-value-for-ui-smoke".length || JSON.stringify(sent.entry?.commands) !== JSON.stringify(["gh"])) {
         throw new Error(`密钥应只给 gh 用：${JSON.stringify(sent.entry)}`);
@@ -3927,14 +3941,41 @@ async function runMatrix(browser, size, scheme) {
       // It wants to use the secret with a command outside the list: allow
       // it for good.
       await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_command", name: "DEPLOY_TOKEN", command: "wget" });
-      const ask = page.locator(".sp-home [data-testid=approvals] .sa-approval", { hasText: "wget" });
+      const ask = page.locator(".sp-home .conv-ask [data-testid=secret-command]", { hasText: "wget" });
       await ask.waitFor({ timeout: 25_000 });
       if (!compactText(await ask.innerText()).includes("不在这个密钥允许的命令里")) throw new Error("命令审批卡应说明它不在允许的命令里");
       await shot(page, size, scheme, "secret-command");
       await clickVisible(page, ask.locator("[data-testid=secret-command-always]"));
-      await ask.waitFor({ state: "hidden", timeout: 10_000 });
+      await ask.locator(".ask-answer").getByText(/已允许.*wget/).waitFor({ timeout: 10_000 });
       const decided = await mockApi("/app/mock/secrets");
       if (!decided.command?.remember || decided.command?.status !== "done") throw new Error(`「一直允许」应记下这条命令：${JSON.stringify(decided.command)}`);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await card.locator(".ask-answer").getByText(/已保存.*gh/).waitFor({ timeout: 15_000 });
+      await ask.locator(".ask-answer").getByText(/已允许.*wget/).waitFor();
+      // A failed save never echoes the value or re-enables blind resubmission.
+      const failed = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "RETRY_TOKEN", commands: ["git"], reason: "验证失败状态" });
+      const retryCard = page.locator(`[data-secret-approval="${failed.id}"]`);
+      await retryCard.waitFor({ timeout: 15_000 });
+      await mockApi("/app/mock/secrets", { fail: true });
+      await retryCard.getByTestId("secret-value").fill("fixture-retry-only");
+      intentionalSecretSaveFailure.add(page);
+      try {
+        await clickVisible(page, retryCard.getByTestId("secret-save"));
+        await retryCard.getByRole("alert").waitFor();
+      } finally { intentionalSecretSaveFailure.delete(page); }
+      if (await retryCard.getByTestId("secret-value").inputValue()) throw new Error("failed saves must clear the value");
+      if (await retryCard.getByTestId("secret-save").isEnabled()) throw new Error("unconfirmed saves must require a status check");
+      await mockApi("/app/mock/secrets", { fail: false });
+      await clickVisible(page, retryCard.getByRole("button", { name: "检查状态", exact: true }));
+      await retryCard.getByRole("button", { name: "拒绝", exact: true }).waitFor({ state: "visible" });
+      await clickVisible(page, retryCard.getByRole("button", { name: "拒绝", exact: true }));
+      await retryCard.locator(".ask-answer").getByText("已拒绝", { exact: true }).waitFor();
+      } catch (e) { failure = e; }
+      finally {
+        intentionalSecretSaveFailure.delete(page);
+        try { await mockApi("/app/mock/secrets", { cleanup: true }); } catch (e) { failure ??= e; }
+      }
+      if (failure) throw failure;
     });
 
     await step("agent 浏览器授权 · 版本快照 · 收回", async () => {
