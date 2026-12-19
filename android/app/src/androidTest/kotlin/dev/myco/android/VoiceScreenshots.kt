@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.myco.chat.ChatScreen
 import dev.myco.conversation.ConversationController
 import dev.myco.model.*
@@ -15,7 +14,7 @@ import org.junit.Test
 
 /** Simulated conversation and dictated draft, never a real account or recording. */
 class VoiceScreenshots {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test

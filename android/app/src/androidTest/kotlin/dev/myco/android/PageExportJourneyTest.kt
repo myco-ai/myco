@@ -10,7 +10,6 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -28,7 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class PageExportJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test

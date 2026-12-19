@@ -5,7 +5,6 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.chat.ChatScreen
 import dev.myco.conversation.ConversationController
@@ -25,7 +24,7 @@ import org.junit.Test
  * The real native chat, controller and encrypted preference store, with an isolated Hub fixture.
  */
 class ConversationParityJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private lateinit var controller: ConversationController
     private val show = mutableStateOf(true)

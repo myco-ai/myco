@@ -4,7 +4,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.network.HubClient
 import dev.myco.pages.PageScreen
@@ -19,7 +18,7 @@ import org.junit.Test
 
 /** Uses DocumentsUI itself and the real Downloads provider; no fake picker result. */
 class NativeSaveJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test

@@ -7,7 +7,6 @@ import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.compose.runtime.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.network.HubClient
 import dev.myco.pages.PageScreen
@@ -28,7 +27,7 @@ import org.junit.Test
  * Real document-start bridge, CSP, Range fetch and Chromium audio decoder through the App proxy.
  */
 class PageMediaJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test

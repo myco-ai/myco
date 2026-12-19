@@ -10,7 +10,6 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import dev.myco.chat.ChatScreen
@@ -26,7 +25,7 @@ import org.junit.Test
  * Real Compose launcher and chat/controller; only the external recognition provider is scripted.
  */
 class VoiceInputJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private val registry = SpeechRegistry()
     private val show = mutableStateOf(true)

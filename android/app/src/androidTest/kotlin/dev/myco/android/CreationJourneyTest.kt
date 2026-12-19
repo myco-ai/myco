@@ -2,12 +2,14 @@ package dev.myco.android
 
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -27,10 +29,11 @@ import org.junit.Test
 
 /** Native forms, encrypted recovery and actual document-provider reads; no real AI is started. */
 class CreationJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private val identity = "create" + UUID.randomUUID().toString().replace("-", "")
     private val preferences = mutableStateOf(AppPreferences("light", "en"))
+    private var clearInputFocus: () -> Unit = {}
 
     private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(
@@ -53,6 +56,8 @@ class CreationJourneyTest {
     private fun mount(hub: Server, store: ConversationStore = DeviceStore(app.activity)) {
         app.runOnUiThread {
             app.activity.setJourneyContent {
+                val focus = LocalFocusManager.current
+                SideEffect { clearInputFocus = { focus.clearFocus(force = true) } }
                 val p = preferences.value
                 key(p) {
                     MycoTheme(preferences = p) {
@@ -91,21 +96,54 @@ class CreationJourneyTest {
     }
 
     private fun submit(keepKeyboard: Boolean = false) {
-        // The IME animation is outside Compose's idling clock. Settle the viewport before
-        // locating the actual touch target; a click during the resize can only dismiss the IME.
+        // Releasing Compose focus first cancels the text field's pending IME show and
+        // bring-into-view requests. A one-shot hide followed by !isVisible can pass before
+        // the queued show even starts, leaving a later resize to invalidate performScrollTo.
         if (!keepKeyboard) {
+            app.runOnIdle { clearInputFocus() }
+            app.onAllNodes(hasSetTextAction() and isFocused()).assertCountEquals(0)
             app.runOnUiThread {
                 WindowCompat.getInsetsController(app.activity.window, app.activity.window.decorView)
                     .hide(WindowInsetsCompat.Type.ime())
             }
-            app.waitUntil(5_000) { !keyboardVisible() }
         }
-        app.waitForIdle()
-        app.onNodeWithTag("creation_submit").performScrollTo()
         app.waitUntil(10_000) {
             app.onAllNodes(hasTestTag("creation_submit") and isEnabled())
                 .fetchSemanticsNodes()
                 .size == 1
+        }
+        // Native IME/layout work is outside Compose idling. Re-resolve and scroll the
+        // target after each viewport change, then require a quiet, visible hit target.
+        // This retries positioning only; the actual submit is clicked exactly once.
+        var previous: Pair<Rect, androidx.compose.ui.geometry.Rect>? = null
+        var stableSince = SystemClock.uptimeMillis()
+        app.waitUntil(5_000) {
+            val viewport = Rect()
+            var ready = false
+            app.runOnUiThread {
+                val view = app.activity.window.decorView
+                val insets = ViewCompat.getRootWindowInsets(view)
+                view.getWindowVisibleDisplayFrame(viewport)
+                ready =
+                    insets != null && !view.isLayoutRequested &&
+                        insets.isVisible(WindowInsetsCompat.Type.ime()) == keepKeyboard &&
+                        (keepKeyboard || insets.getInsets(WindowInsetsCompat.Type.ime()).bottom == 0)
+            }
+            if (ready) {
+                val target = app.onNodeWithTag("creation_submit").performScrollTo()
+                val sample = viewport to target.fetchSemanticsNode().boundsInRoot
+                if (target.isDisplayed() && sample == previous) {
+                    SystemClock.uptimeMillis() - stableSince >= 100
+                } else {
+                    previous = if (target.isDisplayed()) sample else null
+                    stableSince = SystemClock.uptimeMillis()
+                    false
+                }
+            } else {
+                previous = null
+                stableSince = SystemClock.uptimeMillis()
+                false
+            }
         }
         app.onNodeWithTag("creation_submit").assertIsEnabled().assertIsDisplayed().performClick()
     }

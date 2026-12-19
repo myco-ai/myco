@@ -4,7 +4,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.runtime.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.myco.network.HubClient
 import dev.myco.pages.PageScreen
 import dev.myco.ui.MycoTheme
@@ -19,7 +18,7 @@ import org.junit.Test
 
 /** Exercises the real WebView document-start bridge, not a JavaScript stand-in. */
 class PageBridgeJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test

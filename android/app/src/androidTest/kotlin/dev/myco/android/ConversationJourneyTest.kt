@@ -1,13 +1,12 @@
 package dev.myco.android
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import org.junit.Rule
 import org.junit.Test
 
 class ConversationJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<MainActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test

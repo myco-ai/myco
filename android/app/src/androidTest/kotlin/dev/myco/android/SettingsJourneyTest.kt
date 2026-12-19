@@ -2,7 +2,6 @@ package dev.myco.android
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.myco.model.*
 import dev.myco.storage.DeviceStore
 import dev.myco.ui.MycoTheme
@@ -14,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class SettingsJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<MainActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
@@ -61,7 +60,7 @@ class SettingsJourneyTest {
 }
 
 class SettingsFixtureJourneyTest {
-    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
     @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
