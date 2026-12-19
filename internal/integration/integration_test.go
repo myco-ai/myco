@@ -70,7 +70,7 @@ func startHubWithClock(t *testing.T, db string, p app.MessagePolicy, clock app.C
 	}
 	seedDatabase(t, db)
 	started := time.Now()
-	h, err := hubserver.Build(hubserver.Options{DBPath: db, AdminToken: adminToken, Policy: p, OfficialDir: official,
+	h, err := hubserver.Build(hubserver.Options{DBPath: db, AdminToken: adminToken, ReadStorageSpace: testutil.AmpleDiskSpace, Policy: p, OfficialDir: official,
 		OnlineWindow: time.Minute, Clock: clock, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
@@ -370,7 +370,7 @@ func (e *cliEnv) must(c context.Context, args ...string) string {
 // isolatedHome points HOME at a temp dir: the runner keeps state, sessions
 // and attachments under ~/.myco.
 func isolatedHome(t *testing.T) string {
-	home := t.TempDir()
+	home := testutil.TempDir(t)
 	testutil.SetHome(t, home)
 	return home
 }

@@ -6,6 +6,7 @@ package deploy
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -164,7 +165,18 @@ func install(t *testing.T, root string, e env, args ...string) run {
 			_ = os.Symlink(p, filepath.Join(bin, tool))
 		}
 	}
-	for name, body := range stubs {
+	fixtureStubs := stubs
+	if runtime.GOOS == "darwin" {
+		// The script targets Linux. Model GNU sed's -i syntax in the fake
+		// Linux PATH instead of requiring Homebrew on a developer Mac.
+		fixtureStubs = maps.Clone(stubs)
+		fixtureStubs["sed"] = `if [[ "${1:-}" == -i ]]; then
+  shift
+  exec /usr/bin/sed -i '' "$@"
+fi
+exec /usr/bin/sed "$@"`
+	}
+	for name, body := range fixtureStubs {
 		p := filepath.Join(bin, name)
 		_ = os.Remove(p)
 		if err := os.WriteFile(p, []byte("#!/usr/bin/env bash\n"+body+"\n"), 0o755); err != nil {

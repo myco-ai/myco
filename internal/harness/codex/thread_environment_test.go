@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,6 +23,15 @@ func nativeFixture(t *testing.T, mode string) (*codex, harness.Request, string) 
 		t.Skip("native environment reuse is not enabled on this platform")
 	}
 	c, req, path := fakeCodex(t, mode)
+	// These fixtures exercise native thread routing, not CLI discovery. A
+	// race-instrumented Go subprocess can take longer than the production
+	// version-probe budget on a busy developer Mac. Qualify the known fake
+	// directly; the dedicated probe test below clears this fixture cache.
+	st, err := os.Stat(c.opts.Binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.nativeVersions.Store(fmt.Sprintf("%s:%d:%d", c.opts.Binary, st.Size(), st.ModTime().UnixNano()), true)
 	req.Access = harness.AccessWorkspace
 	req.Env = append(req.Env, "MYCO_CODEX_NATIVE_REUSE=1")
 	return c, req, path
@@ -448,6 +458,7 @@ func TestNativeReuseCanBeDisabledForTaskAwareHooks(t *testing.T) {
 
 func TestNativeVersionProbeFailureIsRetryable(t *testing.T) {
 	c, req, _ := nativeFixture(t, "")
+	c.nativeVersions.Clear()
 	gate := filepath.Join(req.Workdir, "version-ready")
 	t.Setenv("TEST_CODEX_VERSION_READY", gate)
 	if c.nativeEnvironmentSupported(context.Background(), c.opts.Binary, req.Access) {

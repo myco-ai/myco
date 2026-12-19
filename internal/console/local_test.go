@@ -111,6 +111,7 @@ func TestLocalHub(t *testing.T) {
 	f := &fakeCLI{r: r, home: home}
 	mycoPath := ""
 	l := &console.Local{Home: home, Device: "test-mac", Run: f.run, Dirs: []string{filepath.Join(home, ".local", "bin")},
+		ToolStat: func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
 		LookPath: func(name string) (string, error) {
 			if name == "myco" && mycoPath != "" {
 				return mycoPath, nil

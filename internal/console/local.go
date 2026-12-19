@@ -36,6 +36,9 @@ type Local struct {
 	Run func(ctx context.Context, env []string, name string, args ...string) ([]byte, error)
 	// LookPath finds a program (tests replace it); default exec.LookPath.
 	LookPath func(string) (string, error)
+	// ToolStat checks fallback install locations; default os.Stat. Tests can
+	// isolate discovery from tools installed outside their fixture PATH.
+	ToolStat func(string) (os.FileInfo, error)
 	// Remote runs ssh or wsl.exe for reaching another computer (remote.go;
 	// tests replace it).
 	Remote remoteExec
@@ -122,9 +125,13 @@ func (l *Local) find(name string, extra ...string) string {
 	if p, err := l.lookPath(name); err == nil {
 		return p
 	}
+	stat := l.ToolStat
+	if stat == nil {
+		stat = os.Stat
+	}
 	for _, p := range extra {
 		// Windows has no executable bit: any file there counts.
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && (!osutil.UnixPermissions || st.Mode()&0o111 != 0) {
+		if st, err := stat(p); err == nil && !st.IsDir() && (!osutil.UnixPermissions || st.Mode()&0o111 != 0) {
 			return p
 		}
 	}

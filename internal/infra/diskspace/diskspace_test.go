@@ -1,6 +1,10 @@
 package diskspace
 
-import "testing"
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+)
 
 func TestReserveAccountsForPendingUpload(t *testing.T) {
 	for _, tc := range []struct {
@@ -29,5 +33,25 @@ func TestNativeSpace(t *testing.T) {
 	}
 	if s.Total == 0 || s.Available > s.Total {
 		t.Fatalf("invalid disk space %+v", s)
+	}
+}
+
+func TestInjectedVolumeStillEnforcesReserveAndProbeErrors(t *testing.T) {
+	dir := t.TempDir()
+	var seen string
+	guard := GuardWithReader([]string{filepath.Join(dir, "not-created")}, 3, 10, func(path string) (Space, error) {
+		seen = path
+		return Space{Available: 12, Total: 100}, nil
+	})
+	if err := guard(2); err != nil || seen != dir {
+		t.Fatalf("boundary admission: path=%s err=%v", seen, err)
+	}
+	if err := guard(3); err == nil {
+		t.Fatal("injected probe bypassed the percentage reserve")
+	}
+	want := errors.New("fixture probe failure")
+	guard = GuardWithReader([]string{dir}, 3, 10, func(string) (Space, error) { return Space{}, want })
+	if err := guard(0); !errors.Is(err, want) {
+		t.Fatalf("probe failure was not preserved: %v", err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/app"
 	"github.com/myco-ai/myco/internal/config"
+	"github.com/myco-ai/myco/internal/harness"
 	"github.com/myco-ai/myco/internal/hubserver"
 	"github.com/myco-ai/myco/internal/osutil"
 	"github.com/myco-ai/myco/internal/testutil"
@@ -40,7 +42,7 @@ func (h *harnessT) run(args ...string) (int, string, string) {
 func newHub(t *testing.T) string {
 	t.Helper()
 	hub, err := hubserver.Build(hubserver.Options{DBPath: ":memory:", AdminToken: "admin-token-123456",
-		Policy: app.DefaultMessagePolicy(), OnlineWindow: time.Minute, Log: newLogger("error")})
+		ReadStorageSpace: testutil.AmpleDiskSpace, Policy: app.DefaultMessagePolicy(), OnlineWindow: time.Minute, Log: newLogger("error")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +260,15 @@ func TestProfilesAndRunnerAll(t *testing.T) {
 func TestHarnessListAndDoctor(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
+	// Listing adapters must not launch the developer's real AI CLIs or npx
+	// wrappers. Keep only the configured OS shell, by its absolute path.
+	shell, err := exec.LookPath(harness.DefaultShell())
+	if err != nil {
+		t.Fatal(err)
+	}
+	quotedShell, _ := json.Marshal(shell)
+	binaryLine := "    binary: " + string(quotedShell) + "\n"
+	t.Setenv("PATH", t.TempDir())
 	hub := newHub(t)
 	h := &harnessT{t, map[string]string{"MYCO_HUB": hub, "MYCO_ADMIN_TOKEN": "admin-token-123456", "MYCO_CONFIG": filepath.Join(home, "c.yaml")}}
 	code, out, _ := h.run("harness", "list", "--format", "json")
@@ -270,12 +281,12 @@ func TestHarnessListAndDoctor(t *testing.T) {
 	// Healthy identity with a shell runner.
 	cfg := filepath.Join(home, "c.yaml")
 	data, _ := os.ReadFile(cfg)
-	os.WriteFile(cfg, append(data, []byte("runner:\n    harness: shell\n    command: \"true\"\n    workdir: "+home+"\n")...), 0o600)
+	os.WriteFile(cfg, append(data, []byte("runner:\n"+binaryLine+"    harness: shell\n    command: \"true\"\n    workdir: "+home+"\n")...), 0o600)
 	if code, out, e := h.run("doctor", "--format", "json"); code != 0 || !strings.Contains(out, `"ok": true`) {
 		t.Fatalf("doctor healthy: %d %s %s", code, out, e)
 	}
 	// Broken workdir and invalid access -> exit 1 with suggestions.
-	os.WriteFile(cfg, append(data, []byte("runner:\n    harness: shell\n    command: \"true\"\n    workdir: /nope\n    access: superuser\n")...), 0o600)
+	os.WriteFile(cfg, append(data, []byte("runner:\n"+binaryLine+"    harness: shell\n    command: \"true\"\n    workdir: /nope\n    access: superuser\n")...), 0o600)
 	code, out, _ = h.run("doctor", "--format", "json")
 	if code != ExitError || !strings.Contains(out, `"check": "workdir"`) || !strings.Contains(out, `"check": "runner.access"`) {
 		t.Fatalf("doctor broken: %d %s", code, out)

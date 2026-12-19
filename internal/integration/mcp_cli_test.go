@@ -17,6 +17,10 @@ import (
 
 func TestUnifiedMCPCLIAndMachineEndToEnd(t *testing.T) {
 	home := isolatedHome(t)
+	// This scenario uses the in-process myco CLI and an HTTP MCP server,
+	// not installed model CLIs. Keep background startup probes in the
+	// fixture instead of launching the developer's real CLI installers.
+	t.Setenv("PATH", t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())

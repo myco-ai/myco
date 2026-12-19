@@ -84,7 +84,11 @@ func TestNamedHubPlanListAndPort(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" {
 		code, out, e = h.run("hub", "down", "--name", "work", "--dry-run")
-		if code != ExitDryRun || !strings.Contains(out, "myco-hub-work.service") {
+		wantService := "myco-hub-work.service"
+		if runtime.GOOS == "darwin" {
+			wantService = "ai.myco.hub.work"
+		}
+		if code != ExitDryRun || !strings.Contains(out, wantService) {
 			t.Fatalf("named down plan: %d %s %s", code, out, e)
 		}
 	}

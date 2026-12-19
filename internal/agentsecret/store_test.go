@@ -9,10 +9,11 @@ import (
 	"testing"
 
 	"github.com/myco-ai/myco/internal/mcp"
+	"github.com/myco-ai/myco/internal/testutil"
 )
 
 func TestFileStoreEncryptsAndBinds(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "values")
+	root := filepath.Join(testutil.TempDir(t), "values")
 	s := LocalStore{Root: root, FileKey: FileKey("private-receiving-key-for-test")}
 	hub := "https://hub.example.test"
 	if _, err := s.Get(hub, "worker", "API_KEY"); !errors.Is(err, ErrMissing) {

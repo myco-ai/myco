@@ -60,6 +60,9 @@ type Options struct {
 	Dispatch app.DispatchPolicy
 	// FilesDir stores attachment contents (default: <db dir>/files).
 	FilesDir string
+	// ReadStorageSpace overrides the volume probe for in-process tests.
+	// Nil uses the native probe; disk reserve thresholds still apply.
+	ReadStorageSpace func(string) (diskspace.Space, error)
 	// Files bounds uploads (zero value: DefaultFilePolicy).
 	ProjectStorage  *app.ProjectStoragePolicy
 	PageAttachments *app.PageAttachmentPolicy
@@ -297,7 +300,8 @@ func Build(o Options) (*Hub, error) {
 	messages.SetProjects(projectRepo)
 	projectSvc := app.NewProjectService(projectRepo, agentsRepo, ids, clock)
 	projectSvc.SetBlobs(blob.FS{Dir: filesDir})
-	if err := projectSvc.SetStoragePolicy(storage, diskspace.Guard([]string{filepath.Dir(o.DBPath), filesDir}, storage.DiskMinFreeBytes, storage.DiskMinFreePercent)); err != nil {
+	storageGuard := diskspace.GuardWithReader([]string{filepath.Dir(o.DBPath), filesDir}, storage.DiskMinFreeBytes, storage.DiskMinFreePercent, o.ReadStorageSpace)
+	if err := projectSvc.SetStoragePolicy(storage, storageGuard); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -438,7 +442,7 @@ func Build(o Options) (*Hub, error) {
 	pages.SetEncrypted(e2e.Enabled)
 	pages.SetAgents(agentsRepo)
 	srv.SetPages(pages)
-	pageAttachments := app.NewPageAttachmentService(pages, sqlite.NewPageAttachmentRepo(db), blob.FS{Dir: filesDir}, ids, clock, pagePolicy, diskspace.Guard([]string{filepath.Dir(o.DBPath), filesDir}, storage.DiskMinFreeBytes, storage.DiskMinFreePercent))
+	pageAttachments := app.NewPageAttachmentService(pages, sqlite.NewPageAttachmentRepo(db), blob.FS{Dir: filesDir}, ids, clock, pagePolicy, storageGuard)
 	srv.SetPageAttachments(pageAttachments)
 	pageData := app.NewPageDataService(pages, sqlite.NewPageDataRepo(db), ids, clock)
 	srv.SetPageData(pageData)
