@@ -4,6 +4,34 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.19
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App, CLI, Hub: ` Run desktop backups in background and recover Cloudflare DNS discovery ` (d823524e)
+- App: ` Keep pending sends owned by their request across navigation ` (801b7472)
+- Android: ` Settle IME before creation retry journeys and retain failure context ` (3a58bf79)
+- App: ` Respect explicit held state before answer handover grace ` (91457915)
+- App, Hub: ` Isolate macOS test fixtures from host paths, tools and disk state ` (0804dc88)
+- Android: ` Wait for pending Android draft writes before submitting creation ` (7bda4a09)
+- Android: ` Keep one native fixture root and synchronize system picker navigation ` (4497fa65)
+- Android: ` Serialize Android private file access across store instances ` (6740c5ff)
+- Android: ` Isolate Android native journeys and wait for restored workspace preferences ` (20abc597)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用、命令行、Hub：` Run desktop backups in background and recover Cloudflare DNS discovery ` (d823524e)
+- 桌面应用：` Keep pending sends owned by their request across navigation ` (801b7472)
+- 安卓客户端：` Settle IME before creation retry journeys and retain failure context ` (3a58bf79)
+- 桌面应用：` Respect explicit held state before answer handover grace ` (91457915)
+- 桌面应用、Hub：` Isolate macOS test fixtures from host paths, tools and disk state ` (0804dc88)
+- 安卓客户端：` Wait for pending Android draft writes before submitting creation ` (7bda4a09)
+- 安卓客户端：` Keep one native fixture root and synchronize system picker navigation ` (4497fa65)
+- 安卓客户端：` Serialize Android private file access across store instances ` (6740c5ff)
+- 安卓客户端：` Isolate Android native journeys and wait for restored workspace preferences ` (20abc597)
+
+https://github.com/myco-ai/myco/compare/17d8efca4d3391586e7d2ccf1f3da5dd638377ee...74d974bef3ce4f6114a0cb5edf63f45d634a8fe2
+
 ## v0.25.18
 
 Brief release notes, generated from commit titles. Formal notes will follow.
