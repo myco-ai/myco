@@ -19,45 +19,52 @@ export function connectPhaseLabel(phase: ConnectPhase) {
 export function connectWarning(reason?: string) {
   if (reason === "dns_error" || reason === "cloudflare_dns_error" || reason === "connect_dns_error") return L("失败阶段：DNS 解析。代理的 DNS 无法解析 argotunnel.com 的 SRV 记录，尚未测试 7844 端口。请在代理的 DNS 规则里让 argotunnel.com 使用直连 DNS，再重试。", "Failed during DNS resolution. The proxy DNS cannot resolve argotunnel.com's SRV records; port 7844 has not been tested. Let argotunnel.com use direct DNS in your proxy's DNS rules, then retry.");
   if (reason === "fake_ip" || reason === "cloudflare_fake_ip" || reason === "connect_fake_ip") return L("检测到 Cloudflare 边缘地址被解析到 TUN/fake-IP（198.18.0.0/15），隧道尚未连通。请让 argotunnel.com、cftunnel.com 走允许 7844（TCP 和 UDP）的节点或直连。", "Cloudflare edge DNS resolves to the TUN/fake-IP range (198.18.0.0/15), and the tunnel is not connected. Route argotunnel.com and cftunnel.com through a node allowing port 7844 over both TCP and UDP, or connect directly.");
+  if (reason === "http2_unreachable" || reason === "cloudflare_http2_unreachable" || reason === "connect_http2_unreachable") return L("QUIC（UDP 7844）不通后已改用 HTTP/2，但 TCP 7844 也连不上 Cloudflare。请让 argotunnel.com、cftunnel.com 直连，或走允许 7844（TCP 和 UDP）的节点。", "QUIC (UDP 7844) failed and the tunnel switched to HTTP/2, but TCP port 7844 cannot reach Cloudflare either. Route argotunnel.com and cftunnel.com directly, or through a node allowing port 7844 over both TCP and UDP.");
   if (reason === "cloudflare_public_unreachable" || reason === "connect_public_not_ready") return L("Cloudflare 隧道已连通，但公网地址验证失败。请检查公网地址的 DNS，以及本机代理是否能访问该地址。", "The Cloudflare tunnel is connected, but the public address check failed. Check public DNS and whether this computer's proxy can reach the address.");
   if (reason === "unknown" || reason === "cloudflare_unknown") return L("Cloudflare 公网连接尚未就绪，失败阶段还未确认。请查看本机 connect-cloudflared.log；若使用代理，先检查 argotunnel.com 的 SRV 解析，再检查 TCP/UDP 7844 是否可用。", "Cloudflare public access is not ready and the failure stage is unconfirmed. Check connect-cloudflared.log. If using a proxy, check argotunnel.com SRV resolution first, then TCP/UDP port 7844.");
   return L("无法连到 Cloudflare（TCP/UDP 端口 7844），可能被代理（TUN/增强模式）或防火墙拦截。请让 argotunnel.com、cftunnel.com 走允许 7844（TCP 和 UDP）的节点或直连。", "Cannot connect to Cloudflare on TCP/UDP port 7844. A TUN/enhanced-mode proxy or firewall may be blocking it. Route argotunnel.com and cftunnel.com through a node allowing port 7844 over both TCP and UDP, or connect directly.");
 }
-const isConnectError = (error: string) => ["connect_not_ready", "connect_fake_ip", "connect_dns_error", "connect_public_not_ready", "cloudflare_unknown"].includes(error);
+const isConnectError = (error: string) => ["connect_not_ready", "connect_fake_ip", "connect_dns_error", "connect_public_not_ready", "connect_http2_unreachable", "cloudflare_unknown"].includes(error);
 
 /** Where a connection failed, from the readiness diagnostic and stage or a
  *  failed attempt's code: dns, fake_ip, edge (port 7844), public (the
  *  address check) or unknown (not determined yet). */
-export type ConnectFailure = "dns" | "fake_ip" | "edge" | "public" | "unknown";
+export type ConnectFailure = "dns" | "fake_ip" | "edge" | "http2" | "public" | "unknown";
 export function connectFailure(code?: string, stage?: string): ConnectFailure {
   if (code === "dns_error" || code === "cloudflare_dns_error" || code === "connect_dns_error") return "dns";
   if (code === "fake_ip" || code === "cloudflare_fake_ip" || code === "connect_fake_ip") return "fake_ip";
+  if (code === "http2_unreachable" || code === "cloudflare_http2_unreachable" || code === "connect_http2_unreachable") return "http2";
   if (code === "edge_unreachable" || code === "cloudflare_edge_unreachable") return "edge";
   if (code === "cloudflare_public_unreachable" || code === "connect_public_not_ready") return "public";
   if (stage === "dns") return "dns";
   if (stage === "edge") return "edge";
   return "unknown";
 }
-const failureCode: Record<ConnectFailure, string> = { dns: "dns_error", fake_ip: "fake_ip", edge: "edge_unreachable", public: "connect_public_not_ready", unknown: "unknown" };
+const failureCode: Record<ConnectFailure, string> = { dns: "dns_error", fake_ip: "fake_ip", edge: "edge_unreachable", http2: "http2_unreachable", public: "connect_public_not_ready", unknown: "unknown" };
 const directDomains = "argotunnel.com\ncftunnel.com";
 
 /** One state at a time: what the card says about the connection. */
 type ConnectView =
   | { kind: "working"; label: string; note?: string }
-  | { kind: "connected" }
+  | { kind: "connected"; http2?: boolean }
   | { kind: "failed"; failure: ConnectFailure; message?: string }
   | { kind: "unknown" };
 function connectView(v: ReturnType<typeof useConnectAccess>): ConnectView | null {
   const { status, busy, phase, error, intent } = v;
   const r = status.readiness;
+  // QUIC was blocked and the tunnel is moving to HTTP/2: still connecting,
+  // even while the edge count reads disconnected (it is recovering).
+  const switching = !!r && r.state !== "connected" && r.stage === "switching_protocol" && r.diagnostic !== "http2_unreachable";
+  const switchingLabel = L("UDP 7844 被拦，正在改用 HTTP/2（TCP）连接…", "UDP port 7844 is blocked. Switching to HTTP/2 over TCP…");
   // A failed check while waiting is the answer: no spinner beside it.
-  if (busy && !(phase === "waiting" && r?.state === "disconnected")) return { kind: "working", label: connectPhaseLabel(phase), note: dnsNote(v) };
+  if (busy && !(phase === "waiting" && r?.state === "disconnected" && !switching)) return { kind: "working", label: phase === "waiting" && switching ? switchingLabel : connectPhaseLabel(phase), note: dnsNote(v) };
   if (!status.enabled) return null;
+  if (switching && (!error || error === "connect_not_ready")) return { kind: "working", label: switchingLabel };
   if (error && intent === "enable") {
     if (isConnectError(error)) return { kind: "failed", failure: error === "connect_not_ready" ? connectFailure(r?.diagnostic, r?.stage) : connectFailure(error) };
     return { kind: "failed", failure: "unknown", message: error };
   }
-  if (r?.state === "connected") return { kind: "connected" };
+  if (r?.state === "connected") return { kind: "connected", http2: r.protocol === "http2" };
   if (r?.state === "disconnected") return { kind: "failed", failure: connectFailure(r.diagnostic, r.stage) };
   if (r?.state === "connecting") return { kind: "working", label: L("正在检查连接…", "Checking the connection…"), note: dnsNote(v) };
   return { kind: "unknown" };
@@ -70,24 +77,26 @@ function dnsNote({ status }: ReturnType<typeof useConnectAccess>) {
 /** Whether to offer "Retry connection": only when not connected and idle. */
 function canRetry(view: ConnectView | null) { return view?.kind === "failed" || view?.kind === "unknown"; }
 
-function FailureHelp({ failure, message, url }: { failure: ConnectFailure; message?: string; url?: string }) {
+const viaHTTP2 = () => L("经 HTTP/2（TCP）连接：UDP 7844 不通。", "Connected over HTTP/2 (TCP): UDP port 7844 is blocked.");
+function FailureHelp({ failure, message, url, http2 }: { failure: ConnectFailure; message?: string; url?: string; http2?: boolean }) {
   const [copied, setCopied] = useState(false);
   const copy = () => void navigator.clipboard.writeText(directDomains).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
   const what = message ? null
     : failure === "dns" ? L("代理的 DNS 查不到 Cloudflare 的地址，隧道还没开始连。", "Your proxy's DNS can't find Cloudflare's address, so the tunnel hasn't started.")
     : failure === "fake_ip" ? L("代理把 Cloudflare 的地址换成了假 IP（fake-IP），隧道连不上。", "Your proxy swaps Cloudflare's address for a fake IP, so the tunnel can't connect.")
+    : failure === "http2" ? L("QUIC 和 HTTP/2 都连不上 Cloudflare（7844）。", "Neither QUIC nor HTTP/2 can reach Cloudflare (port 7844).")
     : failure === "edge" ? L("连不上 Cloudflare 的 7844 端口，多半是代理的 TUN（增强）模式或防火墙拦住了。", "Can't reach Cloudflare on port 7844. A proxy in TUN (enhanced) mode or a firewall is probably blocking it.")
     : failure === "public" ? L("隧道已连上，但从公网还打不开这个地址。", "The tunnel is up, but the address doesn't open from the internet yet.")
     : L("正在检查连接…还没查出是哪一步出了问题。", "Checking the connection… which step fails isn't known yet.");
   const next = message ? null
     : failure === "dns" ? L("在代理的 DNS 规则里让这两个域名走直连 DNS，再重试连接。", "In your proxy's DNS rules, let these two domains use direct DNS, then retry.")
-    : failure === "fake_ip" || failure === "edge" ? L("让这两个域名直连，或走允许 7844 端口（TCP 和 UDP）的节点，再重试连接。", "Route these two domains directly, or through a node that allows port 7844 (TCP and UDP), then retry.")
+    : failure === "fake_ip" || failure === "edge" || failure === "http2" ? L("让这两个域名直连，或走允许 7844 端口（TCP 和 UDP）的节点，再重试连接。", "Route these two domains directly, or through a node that allows port 7844 (TCP and UDP), then retry.")
     : failure === "public" ? L("稍等一会儿再重试；一直打不开的话，看看本机代理能不能打开它。", "Wait a moment and retry; if it still won't open, check whether this computer's proxy can open it.")
     : L("稍等片刻；一直这样的话，重试连接。", "Give it a moment; if it stays like this, retry the connection.");
   return <div className="connect-help">
     {message ? <p className="connect-help-what" role="alert">{message}</p> : <p className="connect-help-what">{what}</p>}
     {next && <p className="app-small-note">{next}</p>}
-    {(failure === "dns" || failure === "fake_ip" || failure === "edge") && !message && <div className="connect-help-actions">
+    {(failure === "dns" || failure === "fake_ip" || failure === "edge" || failure === "http2") && !message && <div className="connect-help-actions">
       <code>argotunnel.com · cftunnel.com</code>
       <button type="button" className="app-group-action" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? L("已复制", "Copied") : L("复制域名", "Copy domains")}</button>
     </div>}
@@ -97,6 +106,7 @@ function FailureHelp({ failure, message, url }: { failure: ConnectFailure; messa
     {!message && <details className="connect-more">
       <summary><ChevronDown />{L("详细信息", "Details")}</summary>
       <p>{connectWarning(failureCode[failure])}</p>
+      {http2 && failure !== "http2" && <p>{viaHTTP2()}</p>}
       <p>{L("诊断日志：~/.myco/hub/connect-cloudflared.log（命名的工作区在它自己的目录里）", "Diagnostic log: ~/.myco/hub/connect-cloudflared.log (a named workspace keeps it in its own folder)")}</p>
     </details>}
   </div>;
@@ -105,6 +115,7 @@ function FailureHelp({ failure, message, url }: { failure: ConnectFailure; messa
 function ConnectionDetails({ name = "", view }: { name?: string; view: ConnectView | null }) {
   const { status, qr, busy } = useConnectAccess(name);
   const url = status.host?.url;
+  const http2 = status.readiness?.protocol === "http2";
   return <>
     {view && <div className="connect-state">
       <div className="connect-status" role="status">
@@ -112,7 +123,11 @@ function ConnectionDetails({ name = "", view }: { name?: string; view: ConnectVi
         <b>{view.kind === "working" ? view.label : view.kind === "connected" ? L("已连通", "Connected") : view.kind === "failed" ? L("未连通", "Not connected") : L("还不知道是否连通", "Connectivity unknown")}</b>
       </div>
       {view.kind === "working" && view.note && <p className="app-small-note">{view.note}</p>}
-      {view.kind === "failed" && <FailureHelp failure={view.failure} message={view.message} url={url} />}
+      {view.kind === "failed" && <FailureHelp failure={view.failure} message={view.message} url={url} http2={http2} />}
+      {view.kind === "connected" && view.http2 && <details className="connect-more connect-help">
+        <summary><ChevronDown />{L("详细信息", "Details")}</summary>
+        <p>{viaHTTP2()}</p>
+      </details>}
       {view.kind === "unknown" && <p className="app-small-note">{L("这个工作区还没报告连通状态，可以重试连接。", "This workspace hasn't reported its connectivity yet. You can retry the connection.")}</p>}
     </div>}
     {status.enabled && url && <div className="pub-link connect-link">

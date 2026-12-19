@@ -4480,5 +4480,9 @@
   "Trying another DNS server for this tunnel only.": "이 터널에만 다른 DNS 서버로 시도하는 중입니다.",
   "Wait a moment and retry; if it still won't open, check whether this computer's proxy can open it.": "잠시 후 다시 시도하세요. 계속 열리지 않으면 이 컴퓨터의 프록시로 열 수 있는지 확인하세요.",
   "Your proxy swaps Cloudflare's address for a fake IP, so the tunnel can't connect.": "프록시가 Cloudflare 주소를 가짜 IP로 바꿔서 터널이 연결되지 않습니다.",
-  "Your proxy's DNS can't find Cloudflare's address, so the tunnel hasn't started.": "프록시 DNS가 Cloudflare 주소를 찾지 못해 터널이 시작되지 않았습니다."
+  "Your proxy's DNS can't find Cloudflare's address, so the tunnel hasn't started.": "프록시 DNS가 Cloudflare 주소를 찾지 못해 터널이 시작되지 않았습니다.",
+  "Connected over HTTP/2 (TCP): UDP port 7844 is blocked.": "HTTP/2(TCP)로 연결됨: UDP 7844 포트가 막혀 있습니다.",
+  "Neither QUIC nor HTTP/2 can reach Cloudflare (port 7844).": "QUIC과 HTTP/2 모두 Cloudflare(7844 포트)에 연결할 수 없습니다.",
+  "QUIC (UDP 7844) failed and the tunnel switched to HTTP/2, but TCP port 7844 cannot reach Cloudflare either. Route argotunnel.com and cftunnel.com directly, or through a node allowing port 7844 over both TCP and UDP.": "QUIC(UDP 7844)이 실패해 터널을 HTTP/2로 전환했지만 TCP 7844 포트로도 Cloudflare에 연결할 수 없습니다. argotunnel.com과 cftunnel.com을 직접 연결하거나, 7844 포트(TCP와 UDP)를 허용하는 노드를 사용하세요.",
+  "UDP port 7844 is blocked. Switching to HTTP/2 over TCP…": "UDP 7844 포트가 막혀 있습니다. HTTP/2(TCP)로 전환하는 중…"
 }

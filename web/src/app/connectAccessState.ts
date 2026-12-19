@@ -75,7 +75,7 @@ export async function changeConnect(name: string, enabled: boolean, account: str
     // Edge health cannot acknowledge a failed start/configuration request.
     // Only a connectivity wait after a successful start may recover by polling.
     const diagnostic = error instanceof ApiError && error.code === "tunnel_not_ready" ? error.reason : "";
-    const message = diagnostic === "cloudflare_dns_error" ? "connect_dns_error" : diagnostic === "cloudflare_fake_ip" ? "connect_fake_ip" : diagnostic === "cloudflare_public_unreachable" ? "connect_public_not_ready" : diagnostic === "cloudflare_edge_unreachable" ? "connect_not_ready" : diagnostic === "cloudflare_unknown" ? diagnostic : errorMessage(error);
+    const message = diagnostic === "cloudflare_dns_error" ? "connect_dns_error" : diagnostic === "cloudflare_fake_ip" ? "connect_fake_ip" : diagnostic === "cloudflare_public_unreachable" ? "connect_public_not_ready" : diagnostic === "cloudflare_http2_unreachable" ? "connect_http2_unreachable" : diagnostic === "cloudflare_edge_unreachable" ? "connect_not_ready" : diagnostic === "cloudflare_unknown" ? diagnostic : errorMessage(error);
     update(name, { status, phase: "failed", canRecover: started && message === "connect_not_ready", error: message });
   } finally {
     update(name, { busy: false });

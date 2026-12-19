@@ -4570,5 +4570,9 @@
   "还不知道是否连通": "還不知道是否連通",
   "这个工作区还没报告连通状态，可以重试连接。": "這個工作區還沒回報連通狀態，可以重試連線。",
   "连不上 Cloudflare 的 7844 端口，多半是代理的 TUN（增强）模式或防火墙拦住了。": "連不上 Cloudflare 的 7844 連接埠，多半是代理的 TUN（增強）模式或防火牆擋住了。",
-  "隧道已连上，但从公网还打不开这个地址。": "隧道已連上，但從公網還打不開這個位址。"
+  "隧道已连上，但从公网还打不开这个地址。": "隧道已連上，但從公網還打不開這個位址。",
+  "QUIC 和 HTTP/2 都连不上 Cloudflare（7844）。": "QUIC 和 HTTP/2 都連不上 Cloudflare（7844）。",
+  "QUIC（UDP 7844）不通后已改用 HTTP/2，但 TCP 7844 也连不上 Cloudflare。请让 argotunnel.com、cftunnel.com 直连，或走允许 7844（TCP 和 UDP）的节点。": "QUIC（UDP 7844）不通後已改用 HTTP/2，但 TCP 7844 也連不上 Cloudflare。請讓 argotunnel.com、cftunnel.com 直連，或走允許 7844（TCP 和 UDP）的節點。",
+  "UDP 7844 被拦，正在改用 HTTP/2（TCP）连接…": "UDP 7844 被攔，正在改用 HTTP/2（TCP）連線…",
+  "经 HTTP/2（TCP）连接：UDP 7844 不通。": "經 HTTP/2（TCP）連線：UDP 7844 不通。"
 }

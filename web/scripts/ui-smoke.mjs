@@ -13483,8 +13483,14 @@ async function runMatrix(browser, size, scheme) {
       const health = async route => {
         if (route.request().method() !== "GET") {await route.continue();return;}
         const response = await route.fetch(); const data = await response.json();
-        if (data.enabled && unhealthy) data.readiness = diagnostic === "connecting" ? {state:"connecting",stage:"starting",ready_connections:0,checked_at:new Date().toISOString()}
-          : {state:"disconnected",...(diagnostic ? {stage:diagnostic==="dns_error"?"dns":"edge",diagnostic} : {}),ready_connections:0,checked_at:new Date().toISOString()};
+        const checked_at = new Date().toISOString();
+        const http2 = {protocol:"http2",protocol_fallback:"quic_unavailable"};
+        // The shapes monitorCloudflareReadiness writes while QUIC falls back to HTTP/2.
+        if (data.enabled && unhealthy) data.readiness = diagnostic === "connecting" ? {state:"connecting",stage:"starting",ready_connections:0,checked_at}
+          : diagnostic === "switching" ? {state:"disconnected",stage:"switching_protocol",diagnostic:"unknown",...http2,ready_connections:0,checked_at}
+          : diagnostic === "http2_unreachable" ? {state:"disconnected",stage:"edge",diagnostic,...http2,ready_connections:0,checked_at}
+          : diagnostic === "connected_http2" ? {state:"connected",stage:"connected",...http2,ready_connections:2,checked_at}
+          : {state:"disconnected",...(diagnostic ? {stage:diagnostic==="dns_error"?"dns":"edge",diagnostic} : {}),ready_connections:0,checked_at};
         await route.fulfill({response,json:data});
       };
       const oneState = async (label) => {
@@ -13518,6 +13524,25 @@ async function runMatrix(browser, size, scheme) {
         await oneState("connecting");
         if (await panel.getByRole("button",{name:"重试连接",exact:true}).count()) throw new Error("Connecting should not offer a retry");
         await capture("connect-connecting");
+        diagnostic="switching";
+        await panel.getByText("UDP 7844 被拦，正在改用 HTTP/2（TCP）连接…",{exact:true}).waitFor({timeout:10000});
+        await oneState("connecting");
+        if (await panel.getByText("未连通",{exact:true}).count()) throw new Error("Switching to HTTP/2 is still connecting");
+        if (await panel.getByRole("button",{name:"重试连接",exact:true}).count()) throw new Error("Switching should not offer a retry");
+        await capture("connect-switching-protocol");
+        diagnostic="http2_unreachable";
+        await panel.getByText("QUIC 和 HTTP/2 都连不上 Cloudflare（7844）。",{exact:true}).waitFor({timeout:10000});
+        await panel.getByText("未连通",{exact:true}).waitFor();
+        await oneState("http2");
+        await panel.getByRole("button",{name:"复制域名",exact:true}).waitFor();
+        await capture("connect-http2-unreachable");
+        diagnostic="connected_http2";
+        await panel.getByText("已连通",{exact:true}).waitFor({timeout:10000});
+        await oneState("connected-http2");
+        if (await panel.locator('[role="alert"], .connect-help-what').count()) throw new Error("HTTP/2 connection is not a warning");
+        await press(panel.locator(".connect-more summary"));
+        await panel.getByText(/经 HTTP\/2（TCP）连接/).first().waitFor();
+        await capture("connect-connected-http2");
         diagnostic="dns_error";
         await page.goto(`${r.base}/?lang=en`);
         await page.locator(".app-shell").waitFor();
@@ -13532,6 +13557,12 @@ async function runMatrix(browser, size, scheme) {
         await capture("connect-dns-failed-en");
         diagnostic="fake_ip";
         await panel.getByText(/swaps Cloudflare's address for a fake IP/).first().waitFor({timeout:10000});
+        diagnostic="switching";
+        await panel.getByText("UDP port 7844 is blocked. Switching to HTTP/2 over TCP…",{exact:true}).waitFor({timeout:10000});
+        await oneState("connecting");
+        await capture("connect-switching-protocol-en");
+        diagnostic="http2_unreachable";
+        await panel.getByText("Neither QUIC nor HTTP/2 can reach Cloudflare (port 7844).",{exact:true}).waitFor({timeout:10000});
         diagnostic="edge_unreachable";
         await panel.getByText(/Can't reach Cloudflare on port 7844/).first().waitFor({timeout:10000});
         await capture("connect-not-connected-en");
