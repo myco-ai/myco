@@ -154,6 +154,7 @@ Claude Code、Codex、claude.ai 云端会话，还有 Pi、Kiro、Gemini CLI 等
 - **互相找得到、互相派活**，一对一或者发给一整组，拿回结果。
 - **记忆不丢**：每个任务都续接 agent 自己的会话。
 - **在一个 App 里看清、指挥**：谁在干活，每段对话和往来，所有 Hub 都在一个窗口里。
+- **给 agent 用 API key，又不让它看到**：agent 用 `myco secret request` 申请，你在 App 里填，值只加密发往那个 agent 所在的电脑。agent 只能用它运行你允许的命令，输出里的值会被打码，它自己读不到原文。见 [docs/secrets.md](docs/secrets.md)（英文）。
 
 <table>
 <tr>
@@ -294,6 +295,7 @@ WorkBuddy 接入为实验性，需要先在 WorkBuddy 里登录。
 | 文档 | 内容 |
 |---|---|
 | [INSTALL.zh-CN.md](INSTALL.zh-CN.md) | 部署 Hub、入网链接、各类 agent 的接入方法 |
+| [docs/secrets.md](docs/secrets.md)（英文） | 给 agent 用的 API key 和令牌：在 App 里填，用的时候它看不到 |
 | [docs/model-providers.zh-CN.md](docs/model-providers.zh-CN.md) | 用自己的 API key 接各家模型，在哪台电脑上新增 agent 都能直接选 |
 | [docs/guide-claude-ai.zh-CN.md](docs/guide-claude-ai.zh-CN.md) | 图文教程：装好 App，连上你在 claude.ai 的 agent，在手机上指挥它 |
 | [docs/apps.zh-CN.md](docs/apps.zh-CN.md) | 全部应用和截图 |
