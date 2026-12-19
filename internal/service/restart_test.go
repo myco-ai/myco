@@ -83,6 +83,7 @@ type launchdRestartRunner struct {
 	ignoreTerm  bool
 	replacement bool
 	goneOnTerm  bool
+	started     bool
 }
 
 func (r *launchdRestartRunner) Run(name string, args ...string) (string, error) {
@@ -93,8 +94,11 @@ func (r *launchdRestartRunner) Run(name string, args ...string) (string, error) 
 			return "", errors.New("process exited")
 		}
 	}
+	if len(args) > 0 && args[0] == "kickstart" {
+		r.started = true
+	}
 	if len(args) > 0 && args[0] == "print" {
-		if r.term && r.replacement {
+		if r.started || (r.term && r.replacement) {
 			return "state = running\npid = 43\n", nil
 		}
 		if r.term && !r.ignoreTerm {
@@ -117,8 +121,8 @@ func TestLaunchdRestartCancelsThenStartsWithoutKillingReplacement(t *testing.T) 
 	if !strings.Contains(joined, "kill -TERM 42") || strings.Contains(joined, "kill -KILL") || strings.Contains(joined, "kickstart -k") {
 		t.Fatalf("graceful restart: %s", joined)
 	}
-	if got := strings.Join(r.calls[len(r.calls)-1], " "); got != "launchctl kickstart gui/501/ai.myco.runner" {
-		t.Fatal(got)
+	if !r.started {
+		t.Fatalf("replacement was not started: %v", r.calls)
 	}
 }
 func TestLaunchdRestartBoundsLegacyUnresponsiveProcess(t *testing.T) {
@@ -162,7 +166,7 @@ func TestLaunchdRestartAcceptsOldPIDExitingBeforeSignal(t *testing.T) {
 	if err := l.Restart(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(r.calls[len(r.calls)-1], " "); got != "launchctl kickstart gui/501/ai.myco.runner" {
-		t.Fatal(got)
+	if !r.started {
+		t.Fatalf("replacement was not started: %v", r.calls)
 	}
 }

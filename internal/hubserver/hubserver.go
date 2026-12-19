@@ -122,10 +122,11 @@ const WorkflowTick = app.WorkflowTick
 
 // Hub is an assembled hub: the HTTP handler plus background workers.
 type Hub struct {
-	Push        *app.PushService
-	Connect     *app.ConnectService
-	TaskMonitor *app.TaskMonitorService
-	Calls       *app.CallService
+	Push           *app.PushService
+	Connect        *app.ConnectService
+	TaskMonitor    *app.TaskMonitorService
+	RunnerRestarts *app.RunnerRestartMonitor
+	Calls          *app.CallService
 
 	Forks           *app.ForkService
 	PageAttachments *app.PageAttachmentService
@@ -434,6 +435,8 @@ func Build(o Options) (*Hub, error) {
 	notices.AddSource(app.MessageNotices{Person: person})
 	notices.AddSource(app.ApprovalNotices{})
 	notices.AddSource(app.WorkflowNotices{Runs: workflowRepo, Person: person})
+	runnerRestarts := app.NewRunnerRestartMonitor(sqlite.NewMachineRepo(db), agentsRepo, sqlite.NewMemberRepo(db), clock, bus)
+	notices.AddSource(runnerRestarts)
 	notices.Listen(bus)
 	srv.SetNotices(notices, msgRepo.Get)
 	automations.SetWorkflows(workflows)
@@ -496,7 +499,7 @@ func Build(o Options) (*Hub, error) {
 		return nil, fmt.Errorf("open private browser screenshots: %w", err)
 	}
 	actionSvc.SetBrowserScreenshots(screenshots)
-	h := &Hub{Push: push, Calls: calls, Connect: connect, TaskMonitor: taskMonitor, Forks: forkSvc, PageAttachments: pageAttachments, Actions: actionSvc, Handler: srv, Server: srv, Dispatcher: dispatcher, Files: files, Traces: traces, Automations: automations, Workflows: workflows, Watches: watches, Goals: goals,
+	h := &Hub{RunnerRestarts: runnerRestarts, Push: push, Calls: calls, Connect: connect, TaskMonitor: taskMonitor, Forks: forkSvc, PageAttachments: pageAttachments, Actions: actionSvc, Handler: srv, Server: srv, Dispatcher: dispatcher, Files: files, Traces: traces, Automations: automations, Workflows: workflows, Watches: watches, Goals: goals,
 		browserScreenshotsPath: screenshotPath, Close: func() error {
 			notices.Close()
 			return errors.Join(screenshots.Close(), db.Close())
@@ -537,6 +540,7 @@ func Run(ctx context.Context, o Options) error {
 	go hub.Automations.Run(ctx, AutomationTick)
 	go hub.Workflows.Run(ctx, WorkflowTick)
 	go hub.TaskMonitor.Run(ctx)
+	go hub.RunnerRestarts.Run(ctx, o.Log)
 	go hub.Calls.Run(ctx)
 	go hub.Push.Run(ctx)
 	go hub.Watches.Run(ctx)
