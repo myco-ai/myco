@@ -27,7 +27,8 @@ import org.junit.Test
 
 /** Native forms, encrypted recovery and actual document-provider reads; no real AI is started. */
 class CreationJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private val identity = "create" + UUID.randomUUID().toString().replace("-", "")
     private val preferences = mutableStateOf(AppPreferences("light", "en"))
 

@@ -26,7 +26,8 @@ import org.junit.Test
  * The real native chat, controller and encrypted preference store, with an isolated Hub fixture.
  */
 class ConversationParityJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private lateinit var controller: ConversationController
     private val show = mutableStateOf(true)
     private val identity = "parity" + UUID.randomUUID().toString().replace("-", "")
