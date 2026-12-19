@@ -1194,21 +1194,14 @@ final class ConversationTests: XCTestCase {
         snap("secret-dark")
     }
 
-    /// Scrolls back until the question's box is on screen above the secret's.
+    /// Scrolls back, a little at a time, until the top of the question's
+    /// box shows under the bar: the secret's box below it shows whole.
     @MainActor
     private func showQuestionAbove(_ app: XCUIApplication) {
         let ask = app.descendants(matching: .any)["ask"]
-        for _ in 0..<6 where !(ask.exists && ask.frame.minY > 115) {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 80)))
-        }
-        // Its top just under the bar, so the secret's box below shows whole.
-        sleep(1)
-        let extra = ask.frame.minY - 112
-        if ask.exists, extra > 8 {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -extra)))
-            sleep(1)
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        for _ in 0..<16 where !(ask.exists && ask.frame.minY > 100) {
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 45)), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
     }
 
