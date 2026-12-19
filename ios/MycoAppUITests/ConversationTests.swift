@@ -1176,6 +1176,7 @@ final class ConversationTests: XCTestCase {
         snap("secret-dark")
     }
 
+    @MainActor
     func testWakeupsAreSeenAndManagedHere() {
         // Its wakeups, as on the desktop: the list from the conversation's
         // menu, each one's runs, adding, editing, pausing, running now and
