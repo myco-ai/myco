@@ -16,6 +16,15 @@ public struct NotificationSettings: Codable, Hashable, Sendable {
     public var quietTo = 8 * 60
     /// Conversations that never announce anything (`muteKey`).
     public var muted: Set<String> = []
+    /// A notification says only that there is news, not what (privacy).
+    /// Optional: settings kept before it was there read as nil (shown).
+    public var hidePreview: Bool?
+
+    /// A notification shows the start of what was said.
+    public var showsPreview: Bool {
+        get { hidePreview != true }
+        set { hidePreview = newValue ? nil : true }
+    }
 
     public init() {}
 
@@ -63,6 +72,21 @@ public struct Notice: Identifiable, Hashable, Sendable {
     public var body: String
     public var kind: Kind
     public var at: Date
+    /// A question the task still waits on: it can be answered from the
+    /// notification (the task, and the question it answers).
+    public var taskId: String? = nil
+    public var questionId: String? = nil
+
+    /// What a notification shows when previews are off: only that there is
+    /// news, and no way to answer what is not shown.
+    public var withoutPreview: Notice {
+        var notice = self
+        notice.title = "myco"
+        notice.body = L("有新消息", "New message")
+        notice.taskId = nil
+        notice.questionId = nil
+        return notice
+    }
 }
 
 extension WorkspaceSession {
@@ -79,9 +103,15 @@ extension WorkspaceSession {
             case "progress": kind = message.ask == true ? .asking : .progress
             default: kind = .said
             }
-            return Notice(
+            var notice = Notice(
                 id: message.id, workspace: id, party: row.party, target: row.target, title: row.title,
                 body: ConversationBuilder.firstLine(of: message.body), kind: kind, at: message.createdAt)
+            // (Answered elsewhere meanwhile: the hub says so, and nothing is sent.)
+            if kind == .asking, let task = message.replyTo, !task.isEmpty {
+                notice.taskId = task
+                notice.questionId = message.id
+            }
+            return notice
         }
     }
 }
@@ -151,7 +181,7 @@ public final class NotificationDesk {
         guard !fresh.isEmpty else { return }
         await save(session)
         for notice in fresh where announces(notice, active: active) {
-            await notifier.post(notice, workspaceName: severalWorkspaces ? session.name : nil)
+            await notifier.post(settings.showsPreview ? notice : notice.withoutPreview, workspaceName: severalWorkspaces ? session.name : nil)
         }
     }
 

@@ -13,10 +13,34 @@ public final class SystemNotifier: NSObject, Notifier, UNUserNotificationCenterD
 
     public var onRemote: (@MainActor (RemoteNoticeRoute) async -> Bool)?
 
+    /// An answer was typed into a question's notification.
+    public var onReply: (@MainActor (NotificationReply) async -> Void)?
+
     public override init() {
         super.init()
         // Set at launch, so a tap that starts the app is not missed.
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([Self.askCategory])
+    }
+
+    /// A question's notification: answer it there. Unlocking comes first,
+    /// so nobody answers for the person from a locked phone.
+    static var askCategory: UNNotificationCategory {
+        let reply = UNTextInputNotificationAction(
+            identifier: NotificationReply.action, title: L("回复", "Reply"), options: [.authenticationRequired],
+            textInputButtonTitle: L("发送", "Send"), textInputPlaceholder: L("你的回答", "Your answer"))
+        return UNNotificationCategory(identifier: NotificationReply.category, actions: [reply], intentIdentifiers: [], options: [])
+    }
+
+    /// Tells the person how an answer sent from a notification went, when
+    /// it did not go.
+    public func tell(_ words: (title: String, body: String), workspace: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = words.title
+        content.body = words.body
+        content.sound = .default
+        content.userInfo = ["workspace": workspace]
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "reply-" + UUID().uuidString, content: content, trigger: nil))
     }
 
     public func authorized(asking: Bool) async -> Bool {
@@ -40,7 +64,13 @@ public final class SystemNotifier: NSObject, Notifier, UNUserNotificationCenterD
         content.sound = .default
         // One conversation's notifications stack together.
         content.threadIdentifier = notice.workspace + "|" + notice.party
-        content.userInfo = ["workspace": notice.workspace, "page": Self.page(of: notice.target)]
+        var info = ["workspace": notice.workspace, "page": Self.page(of: notice.target)]
+        if let task = notice.taskId, let question = notice.questionId {
+            content.categoryIdentifier = NotificationReply.category
+            info["task_id"] = task
+            info["question_id"] = question
+        }
+        content.userInfo = info
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
     }
 
@@ -93,6 +123,15 @@ public final class SystemNotifier: NSObject, Notifier, UNUserNotificationCenterD
 
     public nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if response.actionIdentifier == NotificationReply.action {
+            // Answered in the notification: sent from here, the app stays
+            // where it was.
+            let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+            if let reply = NotificationReply.of(info, text: text, install: NotificationReply.install()) {
+                await onReply?(reply)
+            }
+            return
+        }
         if let route = Self.remoteRoute(info) {
             _ = await onRemote?(route)
             await MainActor.run { self.onOpen?(route.workspace, route.page) }

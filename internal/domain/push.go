@@ -23,7 +23,17 @@ type PushPreferences struct {
 	QuietTo      int      `json:"quiet_to"`
 	Zone         string   `json:"zone"`
 	MutedTargets []string `json:"muted_targets"`
+	// Preview is what an alert shows of a message: "full" (the start of
+	// the question, reply or message), "none" (only that there is news),
+	// or "" (clients that do not say: older ones), which shows the task's title.
+	Preview string `json:"preview,omitempty"`
 }
+
+// Push preview modes (PushPreferences.Preview).
+const (
+	PushPreviewFull = "full"
+	PushPreviewNone = "none"
+)
 
 type PushMessage struct {
 	Device     PushDevice

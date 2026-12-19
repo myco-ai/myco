@@ -1684,6 +1684,13 @@ type RecentList struct {
 type SteerRequest struct {
 	Body        string   `json:"body"`
 	Attachments []string `json:"attachments,omitempty"`
+	// Answers (console steers, v0.25.22+): the question this answers. When
+	// the task no longer waits on it (answered elsewhere, or a newer one),
+	// nothing is sent and the call fails with conflict.
+	Answers string `json:"answers,omitempty"`
+	// IdempotencyKey (console steers, v0.25.22+): the same key sends once;
+	// a repeat returns the steer sent the first time.
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
 type SteersResponse struct {

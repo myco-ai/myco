@@ -108,7 +108,7 @@ Agent detail and overview entries include `resume: {created_at, last_used_at?, l
 | `POST /v1/console/files?name=` | console (admin or member token) | Uploads a file (the body; `Content-Type` its type) for the app to attach to what it sends next: owned by its sender (`@console:<member>`), so only that sender may attach it, and the recipient may read it once attached. Same limits as `POST /v1/files` (50 MB, kept 7 days by default). With end-to-end encryption on, the app seals it first, as the CLI does. Older hubs answer 404: the app then says it cannot send files there |
 | `GET /v1/console/files/{id}` | console (admin or member token) | A file attached to a message the console may read: the same scope as its conversations (the whole hub for the admin token, owners and admins; otherwise a file shared with the member's console sender or one of their nodes). Same headers as `GET /v1/files/{id}`. An encrypted attachment comes back sealed; the app opens it with the key from its message. Older hubs answer 404 |
 | `POST /v1/console/messages` | console | Send `{to, body, after?, attachments?: [file_id], ...}`. `after` is a task id from the same console sender to the same recipient; delivery waits until it closes (from v0.19.2) |
-| `POST /v1/console/messages/{id}/steer` | task sender | `{body, attachments?: [file_id]}` adds a correction to the current task and grants its recipient access to the files (from v0.19.2) |
+| `POST /v1/console/messages/{id}/steer` | task sender | `{body, attachments?: [file_id], answers?, idempotency_key?}` adds a correction to the current task and grants its recipient access to the files (from v0.19.2). From v0.25.22, as a notification's reply sends it: `answers` names the question it answers; when the task no longer waits on that question (answered elsewhere, or a newer question) nothing is sent and the call answers `409 conflict`. `idempotency_key` (at most 200 characters) sends once: a repeat returns the steer sent the first time. Older hubs ignore both fields and send it as a correction |
 | `POST /v1/console/messages/{id}/withdraw` | the person who sent the task, even for hub managers | Takes back a task only while `status=queued`, `attempts=0` and `ever_delivered` is false, checked atomically with the withdrawal. Returns the updated `Message` with `status=failed` and `error=stopped by the sender`. Another sender returns `permission_denied`; a claimed or ended task returns `invalid_state`. Used for composer Edit/Withdraw; available from v0.24.31. Older hubs reject this route; the App disables Edit/Withdraw when the older version is known and explains the minimum version if an unknown hub returns a missing-route error. The message and draft stay unchanged. Clients must not fall back to stopping a running task: a prior queued-state read cannot prevent a concurrent claim. No request body. `Message.ever_delivered` is an optional boolean, true once a task has been claimed, even if a busy release resets its attempts |
 | `POST /v1/console/messages/{id}/stop` | the task's sender (its app sender), or someone who manages the hub; for a task another agent sent, the recipient node's owner or someone who manages the hub | Stops an open task sent from the console: it is closed as `failed` with error `stopped by the sender`, without notifying the sender. The recipient's runner checks a running task's status every few seconds and ends the run (from v0.18.32; older runners finish the run and their reply is refused). A task another agent sent (from v0.19.2; older hubs answer `permission_denied`) fails as if its recipient gave up, with error `stopped in the app by <member>`: the sender gets the usual failure event. Audited as `message.stop` |
 | `GET /v1/console/recent?scope=&label=&q=&project=&before=&limit=` | admin | `{items, more}`: the recent list, newest first. Each item is a thread (`kind: "thread"`: people and agents, agents with each other) or the exchange between an agent (or a console) and a shell node (`kind: "pair"`, `other`, `node`: all commands of that pair in one row), with `participants`, `updated_at`, `messages`, `first`, `last`, the newest `task` and its `answer`, `open` (from v0.18.40: the newest task not finished yet, which can be older than `task`, e.g. a task stuck behind a newer one that finished; absent when none is open), and `state` (`queued`, `held`, `working`, `done`, `failed`; queued/delivered tasks show `queued`, acked tasks show `working`; a shell command that exited non-zero is `done` here, its exit code is in `answer`). `scope=mine`: only what the caller's console or nodes take part in. `label`: `group:<name>`, `group:` (no group) or `tag:<name>`, matched against the nodes' current labels; a row matches if any of its nodes does. `q`: a body, sender or recipient containing it. `project`: only that project's conversations (from v0.18.26; the caller must see the project); each item has its `project`. `group=pair` (from v0.18.28): one item per pair of parties instead of per thread, all their messages in every thread (`kind: "pair"`, `other`, `node`; a person's console is always `other`, two agents are in name order; `task`/`state` are the newest task either way); read the pair's messages with `GET /v1/console/exchanges?a=&b=`. With `group=pair`, `side=me` keeps the pairs the caller (its app sender, `@console:<member>`) is one side of, `side=others` the rest (from v0.18.32). Filters apply before paging; `before` = the last item's `updated_at` in unix ms |
@@ -325,7 +325,10 @@ registration shape and alert-call fallback on those Hubs. No owner, device ID, t
 provider credentials are accepted.
 
 `notification_prefs` is `{enabled, progress_too, quiet_hours, quiet_from, quiet_to,
-zone, muted_targets}`. Defaults disable announcements and progress. Quiet times
+zone, muted_targets, preview?}`. Defaults disable announcements and progress.
+`preview` (from v0.25.22) is what an alert shows of a message: `full` (the start
+of the question, reply or message), `none` (only "有新消息" / "New message"), or
+absent for the earlier behaviour (the task's title); anything else is refused. Quiet times
 are minutes after midnight, `zone` is an IANA time zone, and `muted_targets` is a
 bounded list of `agent:<name>` or `project:<name>` targets for this workspace.
 Device preferences and explicit Hub notification preferences are both enforced
@@ -349,6 +352,17 @@ compatibility alias), original `notice_type`
 first line, never a complete answer/question; sealed content is not extracted.
 `aps.alert.title` is the agent display name; `aps.alert.body` combines a
 localized type (for example, “Replied:” / “回复了：”) and the bounded task title.
+
+Devices with `preview: full` get, in addition, `preview`: the first lines of the
+message itself (Markdown marks and code blocks left out, at most 140 Unicode
+characters plus an ellipsis; never a sealed body, which falls back to the task
+title). The alert body is the preview, prefixed for a question (“在问你：” /
+“Asks you:”), a failure (“没做成：” / “Failed:”) or a mention. A question the task
+still waits on also carries `task_id` and `question_id` and `aps.category:
+"MYCO_ASK"`: the device may answer it from the notification with
+`POST /v1/console/messages/{task_id}/steer` `{body, answers: question_id,
+idempotency_key}`. Devices with `preview: none` get the title `myco`, the body
+“有新消息” / “New message”, and no `summary`, `preview` or answer fields.
 
 Notice payload `page` and `target` retain the source Notice's canonical target.
 Having `project` metadata never rewrites an agent conversation to a project
@@ -498,6 +512,8 @@ An automation sends a task, as its owner, to one agent when its schedule comes r
 | `POST /hooks/{id}` | the webhook secret | Public. The secret in `Authorization: Bearer <secret>` (or `?token=<secret>`). The body (text, JSON kept as it is; at most 16 KiB, else `413`) replaces `{{payload}}` in the message; a message without `{{payload}}` gets it appended after `\n\n---\n`. → `202 {run}`. A wrong or missing secret, an automation turned off or without a webhook all answer `404 not_found`. At most 30 calls an hour per automation: then `429 rate_limited` with `Retry-After` (seconds) |
 
 Others get `404 not_found` for an automation that is not theirs. Creating, changing, removing and running one are audited (`automation.*`).
+
+A run on its own (a schedule or a webhook, not `run`) that could not start what it runs (`outcome: failed`: its agent is gone, the workflow could not start) tells its owner: a `run_failed` notice (from v0.25.22) whose subject is the automation's name and the hub's reason, leading to the agent's conversation or the workflow, and so a push to their phones.
 
 An automation:
 

@@ -732,6 +732,11 @@ struct SettingsScreen: View {
                         get: { app.notifications.progressToo },
                         set: { on in app.setNotifications { $0.progressToo = on } }))
                         .tint(MycoColor.green)
+                    Toggle(L("显示内容预览", "Show previews"), isOn: Binding(
+                        get: { app.notifications.showsPreview },
+                        set: { on in app.setNotifications { $0.showsPreview = on } }))
+                        .tint(MycoColor.green)
+                        .accessibilityIdentifier("settings.notificationPreview")
                     Toggle(L("免打扰时段", "Quiet hours"), isOn: Binding(
                         get: { app.notifications.quietHours },
                         set: { on in app.setNotifications { $0.quietHours = on } }))
@@ -749,8 +754,8 @@ struct SettingsScreen: View {
             } header: {
                 Text(L("通知", "Notifications"))
             } footer: {
-                Text(L("回复、失败和提问会通知；正在看的对话和已静音的对话不通知。工作区配置远程通知后，App 不在前台也能收到；未配置时本地检查可能迟到。设置需同步到工作区才对远程通知生效。",
-                       "For answers, failures and questions; never for the visible or muted chat. With remote notifications configured on the workspace, alerts can arrive while the App is closed. Otherwise local checks may be late. Changes must sync to the workspace to affect remote alerts."))
+                Text(L("回复、失败和提问会通知；正在看的对话和已静音的对话不通知。通知显示 agent 名和所说内容的开头，提问可以在通知里直接回复；关掉预览后只显示“有新消息”。工作区配置远程通知后，App 不在前台也能收到；未配置时本地检查可能迟到。设置需同步到工作区才对远程通知生效。",
+                       "For answers, failures and questions; never for the visible or muted chat. A notification shows the agent and the start of what it said, and a question can be answered right in it; with previews off it says only “New message”. With remote notifications configured on the workspace, alerts can arrive while the App is closed. Otherwise local checks may be late. Changes must sync to the workspace to affect remote alerts."))
                 if let id = app.session?.id, let status = app.pushStatus[id] {
                     Text(status).font(.footnote)
                 }

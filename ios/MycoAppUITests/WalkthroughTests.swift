@@ -432,6 +432,13 @@ final class WalkthroughTests: XCTestCase {
         notify.switches.firstMatch.tap()
         let quiet = app.switches["settings.quietHours"]
         XCTAssertTrue(quiet.waitForExistence(timeout: 5), "turned on, the rest shows")
+        // What was said shows in a notification, unless turned off.
+        let preview = app.switches["settings.notificationPreview"]
+        XCTAssertTrue(preview.exists, "previews can be turned off")
+        XCTAssertEqual(preview.value as? String, "1", "they are on to start with")
+        preview.switches.firstMatch.tap()
+        XCTAssertEqual(preview.value as? String, "0")
+        preview.switches.firstMatch.tap()
         quiet.switches.firstMatch.tap()
         XCTAssertTrue(app.staticTexts["From"].waitForExistence(timeout: 5), "quiet hours have a start and an end")
         XCTAssertTrue(app.staticTexts["To"].exists)

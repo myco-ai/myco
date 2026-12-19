@@ -178,6 +178,16 @@ public struct HubClient: HubAPI {
         _ = try await call("POST", "/v1/console/messages/\(messageID)/steer", body: HubJSON.encoder().encode(request))
     }
 
+    public func answer(_ messageID: String, question: String, body: String, idempotencyKey: String) async throws {
+        struct Request: Encodable {
+            var body: String
+            var answers: String
+            var idempotencyKey: String
+        }
+        let request = Request(body: body, answers: question, idempotencyKey: idempotencyKey)
+        _ = try await call("POST", "/v1/console/messages/\(messageID)/steer", body: HubJSON.encoder().encode(request))
+    }
+
     public func upload(_ data: Data, name: String, contentType: String) async throws -> HubFile {
         // A file takes as long as the connection needs; the hub refuses
         // one that is too large by itself.

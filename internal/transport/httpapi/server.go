@@ -2372,7 +2372,14 @@ func (s *Server) consoleSteer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, _ := s.consoleIdentity(r)
-	m, err := s.messages.SteerFromConsoleWith(r.Context(), name, s.actorOf(r).Manages(), r.PathValue("id"), req.Body, req.Attachments)
+	var m *domain.Message
+	var err error
+	if req.Answers != "" || req.IdempotencyKey != "" {
+		m, err = s.messages.AnswerFromConsole(r.Context(), name, s.actorOf(r).Manages(), r.PathValue("id"), app.ConsoleAnswer{
+			Body: req.Body, Attachments: req.Attachments, Answers: req.Answers, IdempotencyKey: req.IdempotencyKey})
+	} else {
+		m, err = s.messages.SteerFromConsoleWith(r.Context(), name, s.actorOf(r).Manages(), r.PathValue("id"), req.Body, req.Attachments)
+	}
 	if err != nil {
 		writeError(w, err)
 		return

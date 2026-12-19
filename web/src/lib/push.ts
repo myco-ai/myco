@@ -7,6 +7,9 @@ export interface PushNotificationPrefs {
   quiet_to: number
   zone: string
   muted_targets: string[]
+  // What an alert shows of a message (Hubs from v0.25.22): the start of it,
+  // nothing, or (absent) the task's title.
+  preview?: 'full' | 'none'
 }
 export interface PushDeviceRegistration {
   locale?: string
@@ -48,6 +51,12 @@ export interface PushNoticeMetadata {
   message_id: string
   actor?: string
   project?: string
+  // Devices with full previews: the start of the message; a question the
+  // task still waits on can be answered from the notification (aps.category
+  // MYCO_ASK) with a steer that names it.
+  preview?: string
+  task_id?: string
+  question_id?: string
 }
 
 export interface PushCallMetadata {

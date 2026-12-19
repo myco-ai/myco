@@ -75,6 +75,15 @@ and `project` metadata add mute scopes without changing navigation. Muting the
 canonical target, the actor's agent, or the project suppresses delivery, including
 when the mute is added after enqueueing or before a retry. No message content is
 included in these fields.
+
+What the alert shows follows the device's `notification_prefs.preview` (the App's
+"通知显示内容" setting): `full` adds the start of the message (`preview`, at most
+140 characters, never a sealed body) and, for a question its task still waits
+on, `task_id`, `question_id` and category `MYCO_ASK`, whose text-input action
+answers it with an idempotent steer naming the question (the Hub refuses with
+409 when it was answered elsewhere, and the App says so); `none` shows only
+"有新消息" / "New message". Devices that do not say keep the task-title alert.
+See [the API](api.md#ios-push-devices) for the fields.
 Alert intents survive restarts, expire after five minutes and retry up to three
 attempts with bounded backoff. APNs acceptance does not prove a person saw it.
 
