@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.model.*
@@ -89,14 +90,42 @@ class CreationJourneyTest {
         app.onNode(field).performScrollTo().performTextInput(text)
     }
 
-    private fun submit() {
+    private fun submit(keepKeyboard: Boolean = false) {
+        // The IME animation is outside Compose's idling clock. Settle the viewport before
+        // locating the actual touch target; a click during the resize can only dismiss the IME.
+        if (!keepKeyboard) {
+            app.runOnUiThread {
+                WindowCompat.getInsetsController(app.activity.window, app.activity.window.decorView)
+                    .hide(WindowInsetsCompat.Type.ime())
+            }
+            app.waitUntil(5_000) { !keyboardVisible() }
+        }
+        app.waitForIdle()
         app.onNodeWithTag("creation_submit").performScrollTo()
         app.waitUntil(10_000) {
             app.onAllNodes(hasTestTag("creation_submit") and isEnabled())
                 .fetchSemanticsNodes()
                 .size == 1
         }
-        app.onNodeWithTag("creation_submit").assertIsEnabled().performClick()
+        app.onNodeWithTag("creation_submit").assertIsEnabled().assertIsDisplayed().performClick()
+    }
+
+    private fun waitForCreationError(hub: Server) {
+        try {
+            app.waitUntil(10_000) {
+                app.onAllNodesWithTag("creation_error").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: Throwable) {
+            // Only this test's synthetic fixtures are printed, never production credentials.
+            runCatching {
+                android.util.Log.e(
+                    "MycoCreationFailure",
+                    "effects=${hub.effects}; projects=${hub.projectList.size}; sent=${hub.sent.size}",
+                )
+                app.onRoot(useUnmergedTree = true).printToLog("MycoCreationFailure")
+            }
+            throw failure
+        }
     }
 
     private fun ready() {
@@ -161,7 +190,8 @@ class CreationJourneyTest {
             app.onNodeWithTag("creation_body").performScrollTo().performClick().assertIsFocused()
             app.waitUntil(5_000) { keyboardVisible() }
             type("creation_body", "Build the accessible landing page")
-            submit()
+            // Preserve the explicit keyboard-open submission journey as well.
+            submit(keepKeyboard = true)
             app.waitUntil(10_000) { hub.sent.isNotEmpty() }
             assertEquals(hub.projectList.single().name, hub.sent.single().project)
             assertEquals(listOf("spawn", "join:member", "join:coordinator", "send"), hub.effects)
@@ -192,9 +222,7 @@ class CreationJourneyTest {
             ready()
             type("creation_body", "Build a demo")
             submit()
-            app.waitUntil(10_000) {
-                app.onAllNodesWithTag("creation_error").fetchSemanticsNodes().isNotEmpty()
-            }
+            waitForCreationError(hub)
             back()
             hub.failJoin = false
             app.onNodeWithContentDescription("New conversation").performClick()
@@ -217,9 +245,7 @@ class CreationJourneyTest {
             ready()
             type("creation_body", "Make one conversation")
             submit()
-            app.waitUntil(10_000) {
-                app.onAllNodesWithTag("creation_error").fetchSemanticsNodes().isNotEmpty()
-            }
+            waitForCreationError(hub)
             back()
             app.onNodeWithContentDescription("New conversation").performClick()
             app.onNodeWithTag("creation_submit").performScrollTo().assertIsNotEnabled()
@@ -261,9 +287,7 @@ class CreationJourneyTest {
                 app.onAllNodesWithText(documentName).fetchSemanticsNodes().isNotEmpty()
             }
             submit()
-            app.waitUntil(10_000) {
-                app.onAllNodesWithTag("creation_error").fetchSemanticsNodes().isNotEmpty()
-            }
+            waitForCreationError(hub)
             assertEquals(1, hub.projectList.size)
             hub.failFile = false
             submit()
