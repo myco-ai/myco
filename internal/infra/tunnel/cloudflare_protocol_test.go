@@ -104,3 +104,22 @@ func TestCloudflareProtocolReportsHTTP2FailureSeparately(t *testing.T) {
 		t.Fatal("changed the tunnel port")
 	}
 }
+
+func TestCloudflareProtocolIgnoresRetiringQUICFailureAfterSelection(t *testing.T) {
+	d := &cloudflareRecovery{}
+	d.observe("Initial protocol quic")
+	d.useHTTP2()
+	d.observe("Unable to establish connection with Cloudflare edge error=failed to dial to edge with quic: context canceled")
+	if _, _, diagnostic := d.protocolStatus(); diagnostic != "" {
+		t.Fatal("old QUIC exit became an HTTP/2 failure", diagnostic)
+	}
+	if stage, _ := d.snapshot(false); stage != "switching_protocol" {
+		t.Fatal("retiring process replaced the recovery stage", stage)
+	}
+	d.arguments([]string{"tunnel"})
+	d.observe("Initial protocol http2")
+	d.observe("Unable to establish connection with Cloudflare edge error=dial tcp 198.41.192.1:7844: i/o timeout")
+	if _, _, diagnostic := d.protocolStatus(); diagnostic != "http2_unreachable" {
+		t.Fatal("lost the new HTTP/2 failure", diagnostic)
+	}
+}

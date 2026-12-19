@@ -10,13 +10,13 @@ const cloudflareQUICGrace = 25 * time.Second
 // All fields share cloudflareRecovery.mu. Decisions come from this child's
 // bounded, redacted output; zero ready connections alone never selects HTTP/2.
 type cloudflareProtocol struct {
-	selected                 string
-	fallback                 string
-	tcpOK, udpFailed, udpOK  bool
-	suggestedHTTP2           bool
-	quicSince                time.Time
-	quicStarted              time.Time
-	forcedHTTP2, http2Failed bool
+	selected                               string
+	fallback                               string
+	tcpOK, udpFailed, udpOK                bool
+	suggestedHTTP2                         bool
+	quicSince                              time.Time
+	quicStarted                            time.Time
+	forcedHTTP2, runningHTTP2, http2Failed bool
 }
 
 func (d *cloudflareRecovery) observeProtocolLocked(text string, now time.Time) {
@@ -50,10 +50,10 @@ func (d *cloudflareRecovery) observeProtocolLocked(text string, now time.Time) {
 			}
 		}
 	}
-	if p.forcedHTTP2 && strings.Contains(text, "http/2 connection failed") {
+	if p.runningHTTP2 && strings.Contains(text, "http/2 connection failed") {
 		p.http2Failed = true
 	}
-	if p.forcedHTTP2 && !strings.Contains(text, "precheck") && (strings.Contains(text, "failed to dial to edge") && !strings.Contains(text, "quic") || strings.Contains(text, "unable to establish connection with cloudflare edge") || strings.Contains(text, "7844") && strings.Contains(text, "dial tcp") && (strings.Contains(text, "timeout") || strings.Contains(text, "refused"))) {
+	if p.runningHTTP2 && !strings.Contains(text, "quic") && !strings.Contains(text, "precheck") && (strings.Contains(text, "failed to dial to edge") && !strings.Contains(text, "quic") || strings.Contains(text, "unable to establish connection with cloudflare edge") || strings.Contains(text, "7844") && strings.Contains(text, "dial tcp") && (strings.Contains(text, "timeout") || strings.Contains(text, "refused"))) {
 		p.http2Failed = true
 	}
 }
@@ -89,10 +89,12 @@ func (d *cloudflareRecovery) protocolArgumentsLocked(args []string) []string {
 	p.tcpOK, p.udpFailed, p.udpOK, p.suggestedHTTP2 = false, false, false, false
 	p.http2Failed = false
 	if !p.forcedHTTP2 {
+		p.runningHTTP2 = false
 		p.selected = "auto"
 		return args
 	}
 	p.selected = "http2"
+	p.runningHTTP2 = true
 	d.stage = "switching_protocol"
 	out := []string{args[0], "--protocol", "http2"}
 	for i := 1; i < len(args); i++ {

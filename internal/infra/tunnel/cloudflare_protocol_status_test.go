@@ -28,6 +28,7 @@ func TestCloudflareProtocolReadinessTransitionsAndPersistsSelectedProtocol(t *te
 	defer metrics.Close()
 	d := &cloudflareRecovery{}
 	d.useHTTP2()
+	d.arguments([]string{"tunnel"})
 	updates := make(chan string, 1)
 	updates <- strings.TrimPrefix(metrics.URL, "http://")
 	ctx, cancel := context.WithCancel(context.Background())

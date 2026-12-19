@@ -43,7 +43,7 @@ func (d *cloudflareRecovery) observe(line string) {
 		d.stage = "dns"
 		d.protocol.quicSince = time.Time{}
 		d.protocol.quicStarted = time.Time{}
-	} else if (strings.Contains(text, "7844") && (strings.Contains(text, "timeout") || strings.Contains(text, "fail") || strings.Contains(text, "refused")) || strings.Contains(text, "failed to dial to edge") || strings.Contains(text, "unable to establish connection with cloudflare edge")) && !strings.Contains(text, "skip") && !strings.Contains(text, "quic connection failed") {
+	} else if (strings.Contains(text, "7844") && (strings.Contains(text, "timeout") || strings.Contains(text, "fail") || strings.Contains(text, "refused")) || strings.Contains(text, "failed to dial to edge") || strings.Contains(text, "unable to establish connection with cloudflare edge")) && !strings.Contains(text, "skip") && !strings.Contains(text, "quic connection failed") && (!d.protocol.forcedHTTP2 || d.protocol.runningHTTP2) {
 		d.stage = "edge"
 		d.dnsAt = time.Time{}
 	}
