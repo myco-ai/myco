@@ -623,12 +623,15 @@ Claude Code uses streaming control (`--permission-prompt-tool stdio`); Codex
 uses app-server command/file approval responses. Only the single native call
 is approved: no session, prefix, rule, permission mode or persistent grant is
 added. Native session-wide permission grants and operations whose scope cannot
-be described reliably are declined. Native shell/unsandboxed approvals are
-conservatively treated as full access because they may permit filesystem writes
+be described reliably are declined. Native shell/unsandboxed and file-write approvals are
+conservatively treated as full access because native approval can override write
+boundaries, and these operations may permit filesystem writes
 outside the workspace and networking; the profile's local limit must permit
 that scope. The owner can adjust computer permissions (`spawn.max_access`)
 separately; an answer cannot raise that limit. File writes through symlinked
-parents are checked against their resolved location.
+parents are checked against their resolved location and rechecked after an
+answer; a write that moved outside its initial boundary is denied rather than
+using an approval for the earlier scope.
 
 `ask` requires a compatible bidirectional Claude streaming or Codex app-server
 transport. It refuses a one-shot fallback before dispatch. Claude forks/custom

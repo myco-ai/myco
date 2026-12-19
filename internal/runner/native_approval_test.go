@@ -287,3 +287,19 @@ func TestNativeApprovalDoesNotSwallowOtherQuestionAnswers(t *testing.T) {
 		t.Fatalf("steers=%v cause=%v question=%s", steers, context.Cause(ctx), q.ID)
 	}
 }
+
+func TestNativeApprovalAdapterRevalidationFailureCanOnlyDeny(t *testing.T) {
+	task := api.Message{ID: "task", Type: "task", From: "@console:owner"}
+	hub := nativeHub(task)
+	r := New(hub, fakeHarness{}, NewMemorySessions(), nil, Options{MaxAccess: harness.AccessFull}, quiet())
+	req := harness.Request{NativeApprovalPolicy: harness.NativeApprovalAsk}
+	var last atomic.Int64
+	in := nativeRequest()
+	in.RejectReason = "the write boundary changed after approval"
+	if r.nativeApprovalHandler(task, &req, &last)(context.Background(), in) {
+		t.Fatal("revalidation granted permission")
+	}
+	if len(hub.questions) != 0 || len(hub.progress) != 1 || !strings.Contains(hub.progress[0], in.RejectReason) {
+		t.Fatal("did not report validation denial")
+	}
+}

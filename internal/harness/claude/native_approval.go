@@ -64,6 +64,7 @@ func nativeWriteAccess(workdir, path string) harness.Access {
 func (p *liveProcess) answerNative(ctx context.Context, req harness.Request, control nativeControl) {
 	in := harness.NativeApproval{ID: control.ID, Tool: control.Request.Tool}
 	path := nativeInputString(control.Request.Input, "file_path")
+	var initialWriteBoundary harness.Access
 	switch control.Request.Tool {
 	case "Bash":
 		in.Operation = nativeInputString(control.Request.Input, "command")
@@ -75,9 +76,10 @@ func (p *liveProcess) answerNative(ctx context.Context, req harness.Request, con
 		}
 		in.Operation = control.Request.Tool + " " + path
 		if path != "" {
-			in.RequiredAccess = nativeWriteAccess(req.Workdir, path)
+			initialWriteBoundary = nativeWriteAccess(req.Workdir, path)
+			in.RequiredAccess = harness.AccessFull
 		}
-		in.Delta = "native file approval: allow this write once; requested write access: " + string(in.RequiredAccess)
+		in.Delta = "native file approval can override the CLI write boundary: allow this write once with full local write capability; initial target boundary: " + string(initialWriteBoundary)
 	case "Read":
 		in.Operation = "Read " + path
 		in.Delta = "native file approval: read this path once"
@@ -106,6 +108,14 @@ func (p *liveProcess) answerNative(ctx context.Context, req harness.Request, con
 		return
 	}
 	result := map[string]any{"behavior": "deny", "message": "myco declined this native approval. Continue with an allowed alternative; each retry needs a new owner approval.", "interrupt": false}
+	if allowed && valid && (control.Request.Tool == "Write" || control.Request.Tool == "Edit" || control.Request.Tool == "NotebookEdit") && nativeWriteAccess(req.Workdir, path).Rank() > initialWriteBoundary.Rank() {
+		allowed = false
+		in.RejectReason = "The write target moved outside the approved write boundary while waiting. This operation was denied; retry with a new native request and approval."
+		in.Delta = "approved workspace write -> outside-workspace write; the extra scope was not approved"
+		if req.OnNativeApproval != nil {
+			_ = req.OnNativeApproval(ctx, in)
+		}
+	}
 	if allowed && valid && in.RequiredAccess != "" {
 		result = map[string]any{"behavior": "allow", "updatedInput": control.Request.Input}
 	}

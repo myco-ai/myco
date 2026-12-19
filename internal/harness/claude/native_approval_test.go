@@ -99,3 +99,44 @@ func TestNativeApprovalClaudeCancelledRequestCannotWriteAcceptance(t *testing.T)
 		t.Fatalf("late acceptance: %s", w.data)
 	}
 }
+
+func TestNativeApprovalClaudeRechecksWriteBoundaryAfterAnswer(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	inside := filepath.Join(root, "inside")
+	if err := os.Mkdir(inside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "target")
+	if err := os.Symlink(inside, link); err != nil {
+		t.Skip(err)
+	}
+	w := &nativeCapture{}
+	p := &liveProcess{stdin: w, done: make(chan struct{})}
+	rejected := false
+	req := harness.Request{Workdir: root, OnNativeApproval: func(_ context.Context, in harness.NativeApproval) bool {
+		if in.RejectReason != "" {
+			rejected = true
+			return false
+		}
+		if in.RequiredAccess != harness.AccessFull {
+			t.Fatalf("native write approval did not require full local capability: %+v", in)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}}
+	var control nativeControl
+	data, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": "id", "request": map[string]any{"subtype": "can_use_tool", "tool_name": "Write", "tool_use_id": "x", "input": map[string]any{"file_path": filepath.Join(link, "fixture.txt"), "content": "fixture"}}})
+	if err := json.Unmarshal(data, &control); err != nil {
+		t.Fatal(err)
+	}
+	p.answerNative(context.Background(), req, control)
+	if !rejected || !strings.Contains(string(w.data), `"behavior":"deny"`) || strings.Contains(string(w.data), `"behavior":"allow"`) {
+		t.Fatalf("expanded stale approval: %s", w.data)
+	}
+}

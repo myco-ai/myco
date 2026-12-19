@@ -29,5 +29,8 @@ type NativeApproval struct {
 	Operation      string
 	Delta          string
 	RequiredAccess Access
+	// RejectReason is an adapter's failed post-approval validation. It can only
+	// deny the request, never create a wider permission or another approval.
+	RejectReason string
 }
 type NativeApprovalHandler func(context.Context, NativeApproval) bool

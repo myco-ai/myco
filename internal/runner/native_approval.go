@@ -81,6 +81,9 @@ func (r *Runner) nativeApprovalHandler(task api.Message, req *harness.Request, l
 		if ctx.Err() != nil {
 			return false
 		}
+		if in.RejectReason != "" {
+			return deny(nativeApprovalText(req, in.RejectReason))
+		}
 		if _, err := harness.ParseAccess(string(in.RequiredAccess)); err != nil {
 			return deny("the requested access level is not supported")
 		}
