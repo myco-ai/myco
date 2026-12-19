@@ -52,6 +52,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",impo
 execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./composer-queue.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./runner-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});

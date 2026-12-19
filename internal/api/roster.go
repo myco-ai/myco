@@ -50,7 +50,7 @@ type RosterMember struct {
 	MaxAccess string `json:"max_access,omitempty"`
 
 	// State: working, pending, idle or offline. Away says why an offline
-	// runner went away (updating, stopped).
+	// runner went away (updating, stopped). Updating is omitted after its restart lease expires.
 	State  string `json:"state"`
 	Online bool   `json:"online"`
 	Away   string `json:"away,omitempty"`

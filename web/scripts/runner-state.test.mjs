@@ -13,4 +13,11 @@ assert.equal(runnerUpdating({...agent,runtime:{away:'updating',restarting_until:
 assert.equal(machineUpdating({id:'demo'},[agent],now),true);
 assert.equal(machineUpdating({id:'other'},[agent],now),false);
 assert.equal(machineUpdating({id:'demo',updating:true,last_seen_at:agent.last_seen_at},[],now+90001),false);
+
+const cachedMachine={id:'demo',updating:true,last_seen_at:agent.last_seen_at};
+const shortLease={...agent,runtime:{away:'updating',restarting_until:new Date(now+30000).toISOString()}};
+assert.equal(machineUpdating(cachedMachine,[shortLease],now+30000),false,'explicit expiry overrides cached machine flag');
+assert.equal(machineUpdating(cachedMachine,[shortLease,agent],now+30000),true,'another live restart remains visible');
+assert.equal(machineUpdating(cachedMachine,[],now+30000),true,'old Hub machine fallback remains bounded');
+assert.equal(machineUpdating(cachedMachine,[{...shortLease,machine_id:'other'}],now+30000),true,'another machine lease is irrelevant');
 console.log('runner restart: active, expired, failed and old-Hub states passed');

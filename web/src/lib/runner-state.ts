@@ -10,6 +10,10 @@ export function runnerUpdating(a: Pick<Agent, "runtime" | "last_seen_at" | "upda
 }
 
 export function machineUpdating(m: Machine, agents: Agent[], now = Date.now()): boolean {
-  return agents.some((a) => a.machine_id === m.id && runnerUpdating(a, now)) ||
-    (!!m.updating && Date.parse(m.last_seen_at || "") + 90_000 > now);
+  const members = agents.filter((a) => a.machine_id === m.id);
+  if (members.some((a) => runnerUpdating(a, now))) return true;
+  // An explicit lease wins over a cached machine flag. Only older Hubs
+  // without lease timestamps need the last-seen fallback.
+  if (members.some((a) => a.runtime?.restarting_until)) return false;
+  return !!m.updating && Date.parse(m.last_seen_at || "") + 90_000 > now;
 }

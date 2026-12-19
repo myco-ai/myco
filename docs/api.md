@@ -2240,6 +2240,12 @@ member view reads:
   `environment`); `cli`, `model`, `effort`, `access` and `max_access`; `state`,
   `online`, `away`; load (`queued`, `in_progress`, `held`, `stale`,
   `open_tasks`); and `quota`.
+
+  `away: "updating"` is returned only while the runtime restart lease is valid
+  (at most 90 seconds). An expired restart does not keep an updating label; the
+  normal offline/queued-work state still applies. Upgrade the Hub for this roster
+  projection fix; clients do not need a new response field.
+
 - `quota`: `availability` (`available`, `blocked`, `unknown`, or `not_applicable`
   for people, shell and machine nodes), `visible` (false for another member's
   paid account: the numbers stay hidden, as everywhere else), `at` and

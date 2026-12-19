@@ -78,7 +78,7 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 			Capabilities: a.Capabilities, Labels: a.Labels,
 			MachineID: a.MachineID, Machine: machines[a.MachineID], Environment: a.Binding.Environment,
 			CLI: cli, Model: a.Runtime.Model, Effort: a.Runtime.Effort, Access: a.Runtime.Access, MaxAccess: a.Runtime.MaxAccess,
-			State: string(st.State), Online: st.Online, Away: a.Runtime.Away,
+			State: string(st.State), Online: st.Online, Away: rosterAway(a.Runtime, now),
 			Queued: st.Queued, InProgress: st.InProgress, Held: st.Held, Stale: st.Stale,
 		}
 		if row.State == "" {
@@ -203,4 +203,12 @@ func rosterQuota(q *api.Quota, now time.Time) api.RosterQuota {
 		out.Remaining = &left
 	}
 	return out
+}
+
+// Roster exposes a current presence reason, not the stored restart intent.
+func rosterAway(runtime domain.Runtime, now time.Time) string {
+	if runtime.Away == "updating" && !runtime.Updating(now) {
+		return ""
+	}
+	return runtime.Away
 }
