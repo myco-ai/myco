@@ -71,7 +71,7 @@ import { isPicture } from "@/app/attachments";
 const revealed = new Set<string>();
 const firstSeen = new Map<string, number>();
 import { chatDraftKey, draftOf, keepDraft } from "@/app/drafts";
-import { landPendingSend, setPendingSend, usePendingSend } from "@/app/pendingSends";
+import { clearPendingSend, landPendingSend, setPendingSend, usePendingSend } from "@/app/pendingSends";
 import { chatQueueKey, keepQueue, queueOf, queuedId, type Queued } from "@/app/queued";
 import { hubAtLeast, hubHasHandover } from "@/app/hubVersion";
 import { HandoverDivider, handoverEntry, openHandover, useHandovers } from "@/app/Handover";
@@ -1896,7 +1896,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     const localQueued = queuedNext && !queueOnHub;
     // (by the chat it was sent in, whatever this view shows by the time it ends)
     const sendKey = draftKey;
-    if (!localQueued && !shellMode) setPendingSend(sendKey, { body: typed, files, queued: queuedNext, at: startedAt });
+    const pendingRequest = { body: typed, files, queued: queuedNext, at: startedAt };
+    if (!localQueued && !shellMode) setPendingSend(sendKey, pendingRequest);
     writeDraft("");
     histPos.current = -1;
     atBottom.current = true;
@@ -1988,7 +1989,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     } finally {
       // Sent: the pictures' previews are not needed any more.
       if (!putBackDone) files.forEach((f) => f.preview?.startsWith("blob:") && URL.revokeObjectURL(f.preview));
-      setPendingSend(sendKey, null);
+      clearPendingSend(sendKey, pendingRequest);
       setSending(false);
     }
   };

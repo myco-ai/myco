@@ -45,6 +45,7 @@ import { reloadCancellation } from "./language-gate-reload.mjs";
 import { smokeSteps, shardCuts } from "./ui-smoke-shards.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./ui-smoke-shards.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./pending-sends.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});

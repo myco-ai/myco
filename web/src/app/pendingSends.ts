@@ -13,10 +13,21 @@ const store = new Map<string, PendingSend>();
 const EVENT = "myco-pending-send";
 type Detail = { key: string; landed?: Message };
 
-/** Shows (or clears) the message on its way in the chat with this key. */
-export function setPendingSend(key: string, p: PendingSend | null) {
-  if (p) store.set(key, p); else store.delete(key);
+/** Shows the request on its way in the chat with this key. */
+export function setPendingSend(key: string, p: PendingSend) {
+  store.set(key, p);
   window.dispatchEvent(new CustomEvent<Detail>(EVENT, { detail: { key } }));
+}
+
+/** Finishes the request that owned this slot. */
+export function clearPendingSend(key: string, request: PendingSend): boolean {
+  // A refresh can reveal the old send before its ACK arrives. After
+  // navigating away and back, a new view can send again in the same chat;
+  // the old view's finally must not erase that newer request.
+  if (store.get(key) !== request) return false;
+  store.delete(key);
+  window.dispatchEvent(new CustomEvent<Detail>(EVENT, { detail: { key } }));
+  return true;
 }
 
 /** The hub's copy of what was on its way: to whichever chat shows it now. */
