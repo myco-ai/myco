@@ -4,29 +4,44 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.17
+## v0.25.18
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Runner, CLI: ` Runner: fetch entered secret values before each turn ` (5566b70d)
-- App: ` Enter secrets in the App: sealed for the agent's computer ` (ae34cec8)
-- CLI, Hub: ` Add myco secret: request, run, list, show, revoke, set ` (6c028f64)
-- Hub: ` Secrets on the hub: sealed delivery, allowed commands, approvals, audit ` (57cb36b8)
-- Android: ` Verify Android photo selection and scroll retention with native controls ` (d23fad9e)
-- Android: ` Keep Android workspace preferences scoped to verified accounts ` (6826fc7b)
-- Android: ` Align Android workspace and conversation presentation with iOS ` (8265cde6)
+- App: ` Embed secret requests and command approvals in conversation threads ` (17d8efca)
+- App: ` Keep Connect start failures visible despite healthy edge metrics ` (a8bacb58)
+- App: ` Wait for Connect cold-start navigation and isolate expected failures ` (d52c66f4)
+- Hub: ` Keep Connect log rotation portable and verify closed settings state ` (b504807c)
+- App: ` Keep Connect cleanup retries distinct from reconnecting ` (96cee842)
+- App, CLI, Hub: ` Report live Connect readiness and preserve public access progress ` (1e36f188)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 任务执行器、命令行：` Runner: fetch entered secret values before each turn ` (5566b70d)
-- 桌面应用：` Enter secrets in the App: sealed for the agent's computer ` (ae34cec8)
-- 命令行、Hub：` Add myco secret: request, run, list, show, revoke, set ` (6c028f64)
-- Hub：` Secrets on the hub: sealed delivery, allowed commands, approvals, audit ` (57cb36b8)
-- 安卓客户端：` Verify Android photo selection and scroll retention with native controls ` (d23fad9e)
-- 安卓客户端：` Keep Android workspace preferences scoped to verified accounts ` (6826fc7b)
-- 安卓客户端：` Align Android workspace and conversation presentation with iOS ` (8265cde6)
+- 桌面应用：` Embed secret requests and command approvals in conversation threads ` (17d8efca)
+- 桌面应用：` Keep Connect start failures visible despite healthy edge metrics ` (a8bacb58)
+- 桌面应用：` Wait for Connect cold-start navigation and isolate expected failures ` (d52c66f4)
+- Hub：` Keep Connect log rotation portable and verify closed settings state ` (b504807c)
+- 桌面应用：` Keep Connect cleanup retries distinct from reconnecting ` (96cee842)
+- 桌面应用、命令行、Hub：` Report live Connect readiness and preserve public access progress ` (1e36f188)
 
-https://github.com/myco-ai/myco/compare/044ce943b443eeba52287328e1f31d2aae78ad3d...5566b70d485f1275f3df95bc6bcb365c9cc99c38
+https://github.com/myco-ai/myco/compare/5566b70d485f1275f3df95bc6bcb365c9cc99c38...17d8efca4d3391586e7d2ccf1f3da5dd638377ee
+
+## v0.25.17
+
+
+- Runner: before each agent turn, it checks for newly entered secret values and fetches those it can store on the agent’s computer.
+- App: a secret request now shows a password field, the reason and the requested commands in chat. You can choose which requested commands to allow; a later command can be allowed once or always.
+- CLI: an agent can request a secret for named commands, then use `myco secret run` to pass its locally stored value to an allowed command through the environment. A command without permission asks the owner first.
+- Android: joining the same workspace reuses local preferences only when the verified member matches. A different member gets a separate local workspace record.
+- Android: recognized goal, workflow, wakeup and automation messages now appear as structured cards in chat.
+
+**中文**
+
+- 任务执行器：每轮 Agent 任务开始前，会检查新填写的密钥值，并将能够保存的值取到 Agent 所在电脑。
+- 桌面应用：聊天中的密钥请求现会显示密码输入框、请求原因和拟使用的命令。你可以选择允许哪些命令；之后遇到其他命令时，可选择仅允许一次或一直允许。
+- 命令行：Agent 可申请供指定命令使用的密钥，再用 `myco secret run` 通过环境变量将本机保存的值传给获准命令。未获准的命令会先请求主人同意。
+- Android：重新加入同一工作区时，只有核实的成员身份相同才会复用本地偏好；不同成员会使用独立的本地工作区记录。
+- Android：识别出的目标、工作流、定时唤醒和自动化消息现会在聊天中以结构化卡片显示。
 
 ## v0.25.16
 
