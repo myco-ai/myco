@@ -913,6 +913,7 @@ public actor FakeHub: HubAPI {
         }
         approvalList[i].status = approve ? "done" : "denied"
         if approve { approvalList[i].result = 204 }
+        try lose(.after)
         return approvalList[i]
     }
 
@@ -925,6 +926,21 @@ public actor FakeHub: HubAPI {
     public private(set) var enteredSecrets: [String: SecretValue] = [:]
     /// Each command allowed: once, or always (for tests).
     public private(set) var allowedCommands: [(approval: String, remember: Bool)] = []
+
+    /// The next approval decided is lost on the way: before the workspace
+    /// carries it out, or after (its answer does not come back).
+    public enum LostAnswer: Sendable { case before, after }
+    private var lostAnswer: LostAnswer?
+
+    public func setLostAnswer(_ value: LostAnswer?) {
+        lostAnswer = value
+    }
+
+    private func lose(_ when: LostAnswer) throws {
+        guard lostAnswer == when else { return }
+        lostAnswer = nil
+        throw HubError.unreachable("The network connection was lost.")
+    }
 
     /// The receiving key fake agents seal secrets for: the public halves
     /// of the Go package's test identity (internal/e2e TestVector), so a
@@ -964,6 +980,26 @@ public actor FakeHub: HubAPI {
         return approval
     }
 
+    /// The demo's (`-myco-secrets`): 翻译 asks me a question, asks for a
+    /// secret, and to use one with a command it is not allowed with; all at
+    /// once, so a page never sees half of it.
+    public func addSecretDemo(agent: String = "studio-codex-e07b", at now: Date = Date()) {
+        var task = Message(
+            id: "msg_ask_task", from: Self.me, to: agent, body: "把评测跑一遍，看看新模型怎么样",
+            status: "held", createdAt: now.addingTimeInterval(-300))
+        task.asking = "msg_ask_q"
+        var question = Message(
+            id: "msg_ask_q", from: agent, to: Self.me, threadId: task.id, replyTo: task.id, type: "progress",
+            body: "评测用哪个数据集？\n1. 小集 — 5 分钟跑完\n2. 全集 — 大约一小时", status: "done", createdAt: now.addingTimeInterval(-240))
+        question.ask = true
+        messages.append(task)
+        messages.append(question)
+        addSecretRequest(
+            agent: agent, name: "OPENAI_API_KEY", reason: "跑评测脚本要调模型接口。", commands: ["python eval.py", "make bench"],
+            at: now.addingTimeInterval(-120))
+        addSecretCommand(agent: agent, names: ["GITHUB_TOKEN"], command: "curl https://api.github.com/user", at: now.addingTimeInterval(-60))
+    }
+
     public func ownedSecret(_ id: String) async throws -> OwnedSecret {
         try await check()
         guard let secret = ownedSecretList[id] else { throw HubError(error: "not_found", message: "secret \(id) not found", status: 404) }
@@ -972,6 +1008,7 @@ public actor FakeHub: HubAPI {
 
     public func enterSecret(approval id: String, _ value: SecretValue) async throws -> Approval {
         try await check()
+        try lose(.before)
         guard let i = approvalList.firstIndex(where: { $0.id == id && $0.status == "pending" && $0.kind == "secret_request" }),
               let secretID = approvalList[i].secret?.secretId, var secret = ownedSecretList[secretID]
         else { throw HubError(error: "invalid_state", message: "approval \(id) is not pending", status: 409) }
@@ -988,16 +1025,19 @@ public actor FakeHub: HubAPI {
         ownedSecretList[secretID] = secret
         enteredSecrets[id] = value
         approvalList[i].status = "done"
+        try lose(.after)
         return approvalList[i]
     }
 
     public func allowSecretCommand(approval id: String, remember: Bool) async throws -> Approval {
         try await check()
+        try lose(.before)
         guard let i = approvalList.firstIndex(where: { $0.id == id && $0.status == "pending" && $0.kind == "secret_command" }) else {
             throw HubError(error: "invalid_state", message: "approval \(id) is not pending", status: 409)
         }
         allowedCommands.append((id, remember))
         approvalList[i].status = "done"
+        try lose(.after)
         return approvalList[i]
     }
 

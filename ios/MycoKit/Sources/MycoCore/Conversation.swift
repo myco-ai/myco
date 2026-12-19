@@ -51,6 +51,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable {
     public var files: [Attachment] = []
     /// On a task of mine that has not started: a few words under it.
     public var receipt: TaskReceipt?
+    /// An update that asks me to decide (`myco message ask`): drawn as a
+    /// question box, not a line of the timeline.
+    public var ask = false
     /// An automation sent it for me (marked 自动).
     public var automated = false
     /// Which automation (or wakeup) sent it, when one did.
@@ -341,12 +344,15 @@ public enum ConversationBuilder {
                 // When no run shows it any more (the later one was
                 // answered before it came), it goes here, in time.
                 let run = windows.run(of: taskID, at: m.createdAt)
-                if let run, processes.contains(run) { continue }
+                // (a question to me is never tucked into the run: it waits for me)
+                if let run, processes.contains(run), m.ask != true { continue }
                 // A task that is not on this page counts as open: when in
                 // doubt, an update is shown, not tucked away.
                 if byID[taskID].map(\.isOpen) ?? true {
                     owner[m.id] = run ?? taskID
-                    items.append(.init(id: m.id, at: m.createdAt, kind: .progress(text: said, latest: false)))
+                    var update = ConversationItem(id: m.id, at: m.createdAt, kind: .progress(text: said, latest: false))
+                    update.ask = m.ask == true
+                    items.append(update)
                     if newestUpdate[taskID].map({ m.createdAt >= $0.at }) ?? true { newestUpdate[taskID] = (m.id, m.createdAt) }
                 } else {
                     past[taskID, default: []].append((m, said))
@@ -359,7 +365,9 @@ public enum ConversationBuilder {
         let newest = Set(newestUpdate.values.map(\.id))
         items = items.map { item in
             guard newest.contains(item.id), case .progress(let text, _) = item.kind else { return item }
-            return ConversationItem(id: item.id, at: item.at, kind: .progress(text: text, latest: true))
+            var latest = item
+            latest.kind = .progress(text: text, latest: true)
+            return latest
         }
         /// The line for an open task, when there is something to say: it
         /// is at work, or it may be stuck. One whose run has stopped (its
@@ -717,7 +725,8 @@ public enum ConversationBuilder {
         var added: [RunReport] = []
         for m in messages.sorted(by: { $0.createdAt < $1.createdAt }) {
             switch m.type {
-            case "progress" where m.from == agent && windows.run(of: m.replyTo ?? m.threadId, at: m.createdAt) == taskID:
+            // (a question to me is a box of its own in the conversation, not a step)
+            case "progress" where m.from == agent && m.ask != true && windows.run(of: m.replyTo ?? m.threadId, at: m.createdAt) == taskID:
                 var said = text(of: m)
                 if let split = RunProcess.splitPlan(m.body) {
                     if split.rest.isEmpty { continue }

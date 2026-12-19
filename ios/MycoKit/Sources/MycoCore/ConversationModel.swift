@@ -57,6 +57,8 @@ public final class ConversationModel {
     public var steerTask: Message? { dormant ? nil : openTask }
     private var dormant = false
     private var askingTask: Message?
+    /// The agent's question that still waits for my answer (its update's id).
+    public var waitingQuestion: String? { askingTask?.asking }
     /// What the agent offers me to say next (see
     /// `ConversationBuilder.suggestion`); the page shows it above an empty
     /// input, and a tap writes it there to edit or send.
