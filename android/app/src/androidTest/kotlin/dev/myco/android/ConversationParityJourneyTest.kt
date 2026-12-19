@@ -2,7 +2,6 @@ package dev.myco.android
 
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -26,7 +25,8 @@ import org.junit.Test
  * The real native chat, controller and encrypted preference store, with an isolated Hub fixture.
  */
 class ConversationParityJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private lateinit var controller: ConversationController
     private val show = mutableStateOf(true)
     private val identity = "parity" + UUID.randomUUID().toString().replace("-", "")
@@ -38,7 +38,7 @@ class ConversationParityJourneyTest {
         hub.language = preferences.value.language
         val previous = if (::controller.isInitialized) controller else null
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 val p = preferences.value
                 key(p) {
                     val scope = rememberCoroutineScope()
@@ -241,7 +241,7 @@ class ConversationParityJourneyTest {
                     )
             }
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 MycoTheme(preferences = AppPreferences("light", "en")) {
                     WorkspaceScreen(
                         Workspace("fixture", "Workspace", "https://workspace.example"),

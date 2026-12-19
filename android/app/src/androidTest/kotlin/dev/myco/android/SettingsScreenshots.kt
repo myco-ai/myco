@@ -1,7 +1,6 @@
 package dev.myco.android
 
 import android.graphics.Bitmap
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -17,13 +16,14 @@ import org.junit.Test
 
 /** Controlled, bilingual fixtures for release material; no connected workspace is shown. */
 class SettingsScreenshots {
-    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
     fun capturePreferencesInBothLanguagesAndAppearances() {
         val preferences = mutableStateOf(AppPreferences("light", "zh"))
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 MycoTheme(preferences = preferences.value) {
                     SettingsScreen(
                         Workspace(

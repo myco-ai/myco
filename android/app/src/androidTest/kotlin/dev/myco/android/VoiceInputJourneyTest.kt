@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
@@ -27,14 +26,15 @@ import org.junit.Test
  * Real Compose launcher and chat/controller; only the external recognition provider is scripted.
  */
 class VoiceInputJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private val registry = SpeechRegistry()
     private val show = mutableStateOf(true)
     private lateinit var controller: ConversationController
 
     private fun mount(language: String = "en") {
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 val scope = rememberCoroutineScope()
                 controller = remember {
                     ConversationController(

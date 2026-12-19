@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,7 +28,8 @@ import org.junit.Test
  * Real document-start bridge, CSP, Range fetch and Chromium audio decoder through the App proxy.
  */
 class PageMediaJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
     fun publicMediaStreamsInTheWebViewAndStopsWhenItsPageCloses() {
@@ -155,7 +155,7 @@ class PageMediaJourneyTest {
                 try {
                     val hub = HubClient(hubServer.url("/").toString(), "fixture-only")
                     app.activity.runOnUiThread {
-                        app.activity.setContent {
+                        app.activity.setJourneyContent {
                             MycoTheme {
                                 if (show.value)
                                     PageScreen(

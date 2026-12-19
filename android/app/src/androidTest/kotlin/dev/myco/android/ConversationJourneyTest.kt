@@ -7,7 +7,8 @@ import org.junit.Rule
 import org.junit.Test
 
 class ConversationJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
     fun aConversationSendsMultilineTextAndKeepsAnUnsentDraftAcrossBackgrounding() {

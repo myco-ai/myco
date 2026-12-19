@@ -4,8 +4,6 @@ import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
-import android.view.accessibility.AccessibilityNodeInfo
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -28,7 +26,8 @@ import org.junit.Test
 
 /** Native forms, encrypted recovery and actual document-provider reads; no real AI is started. */
 class CreationJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private val identity = "create" + UUID.randomUUID().toString().replace("-", "")
     private val preferences = mutableStateOf(AppPreferences("light", "en"))
 
@@ -52,7 +51,7 @@ class CreationJourneyTest {
 
     private fun mount(hub: Server, store: ConversationStore = DeviceStore(app.activity)) {
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 val p = preferences.value
                 key(p) {
                     MycoTheme(preferences = p) {
@@ -257,11 +256,7 @@ class CreationJourneyTest {
             type("creation_title", "Native files")
             type("creation_body", "Read these documents")
             app.onNodeWithText("Add files").performScrollTo().performClick()
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            app.waitUntil(15_000) { findText(automation.rootInActiveWindow, documentName) != null }
-            var target = findText(automation.rootInActiveWindow, documentName)!!
-            while (!target.isClickable && target.parent != null) target = target.parent
-            assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            NativeDocumentPicker.chooseDownload(app, documentName)
             app.waitUntil(15_000) {
                 app.onAllNodesWithText(documentName).fetchSemanticsNodes().isNotEmpty()
             }
@@ -276,6 +271,7 @@ class CreationJourneyTest {
             assertEquals(1, hub.projectList.size)
             assertEquals("Native project document", hub.uploaded.single())
         } finally {
+            NativeDocumentPicker.dismissIfOpen()
             resolver.delete(uri, null, null)
             runBlocking { DeviceStore(app.activity).remove(identity) }
         }
@@ -332,15 +328,6 @@ class CreationJourneyTest {
         } finally {
             runBlocking { DeviceStore(app.activity).remove(identity) }
         }
-    }
-
-    private fun findText(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (node.text?.toString() == text) return node
-        for (i in 0 until node.childCount) findText(node.getChild(i), text)?.let {
-            return it
-        }
-        return null
     }
 
     private class Server : Hub by DemoHub() {

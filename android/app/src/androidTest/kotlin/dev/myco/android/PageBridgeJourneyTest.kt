@@ -3,7 +3,6 @@ package dev.myco.android
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.myco.network.HubClient
@@ -20,7 +19,8 @@ import org.junit.Test
 
 /** Exercises the real WebView document-start bridge, not a JavaScript stand-in. */
 class PageBridgeJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
     fun pageBridgeCanReadAndFetchWithoutSharingCredentialsOrAnotherPagesCookies() {
@@ -57,7 +57,7 @@ class PageBridgeJourneyTest {
             val hub = HubClient(server.url("/").toString(), "fixture-only")
             val pageId = mutableStateOf("first")
             app.activity.runOnUiThread {
-                app.activity.setContent {
+                app.activity.setJourneyContent {
                     MycoTheme {
                         PageScreen(
                             buildJsonObject {

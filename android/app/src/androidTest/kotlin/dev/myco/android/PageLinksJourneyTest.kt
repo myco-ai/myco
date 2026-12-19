@@ -10,7 +10,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.TextView
-import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,7 +28,8 @@ import org.junit.Test
 
 /** A real Markdown tap enters the existing host; further locations keep its document alive. */
 class PageLinksJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 0) val app = createAndroidComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
     fun chatLinksUseTheExistingHostWithoutSendingFragmentsToTheHubOrReloading() {
@@ -115,7 +115,7 @@ class PageLinksJourneyTest {
                 }
             val hub = HubClient(base, "fixture-only")
             app.activity.runOnUiThread {
-                app.activity.setContent {
+                app.activity.setJourneyContent {
                     MycoTheme {
                         WorkspaceScreen(
                             Workspace("workspace", "Workspace", base),
