@@ -288,6 +288,7 @@ function reportProblems() {
 }
 
 const intentionalPublicNotReady = new WeakSet();
+const intentionalConnectFailure = new WeakSet();
 const intentionalPageOriginBusy = new WeakSet();
 const intentionalUpgradeAckLoss = new WeakSet();
 const intentionalDraftSendFailure = new WeakSet();
@@ -335,6 +336,9 @@ function watchPage(page, size, scheme) {
     if (msg.text().includes("404") && /\/pages\/pg_deleted:/.test(where)) return;
     // This fixture deliberately returns the real backend's not-ready status.
     if (intentionalPublicNotReady.has(page) && msg.text().includes("503") && /\/app\/local\/hub:/.test(where)) return;
+    // Connect deliberately exercises registration and cleanup failures; only
+    // its scoped endpoint/status is expected, not accounts, QR or other errors.
+    if (intentionalConnectFailure.has(page) && msg.text().includes("503") && /\/app\/local\/connect(?:\?[^:]*)?:\d/.test(where)) return;
     // This fixture deliberately keeps the saved page origin occupied.
     if (intentionalTemplatesFail.has(page) && msg.text().includes("500") && /\/app\/hubs\/[^/]+\/templates:/.test(where)) return;
     if (intentionalPageOriginBusy.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/pages\/pg_release\/open:/.test(where)) return;
@@ -13205,6 +13209,12 @@ async function runMatrix(browser, size, scheme) {
       };
       const toggle = panel.getByRole("switch", {name:"myco Connect",exact:true});
       await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b && !b.disabled;});
+      // A failed earlier attempt can leave only this fixture's reservation on.
+      // Clean it through the same UI without resetting unrelated mock state.
+      if (await toggle.getAttribute("aria-checked") === "true") {
+        await press(toggle);
+        await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
+      }
       await capture("connect-setup");
       const pattern = /\/app\/local\/connect(?:\?.*)?$/;
       let release, entered, completed;
@@ -13223,8 +13233,20 @@ async function runMatrix(browser, size, scheme) {
         try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 15000); })]); }
         finally { clearTimeout(timer); }
       };
+      const startPattern = /\/app\/local\/hub(?:\?.*)?$/;
+      let startFailure = true;
+      const start = async route => {
+        if (route.request().method() === "POST" && route.request().postDataJSON()?.tunnel === "connect" && startFailure) {
+          startFailure=false;
+          await route.fulfill({status:503,json:{error:"tunnel_not_ready",message:"Temporary public reachability failure"}});return;
+        }
+        await route.continue();
+      };
       let primary;
       try {
+        intentionalConnectFailure.add(page);
+        intentionalPublicNotReady.add(page);
+        await page.route(startPattern,start);
         await page.route(pattern, hold);
         await press(toggle);
         await panel.getByRole("alert").filter({hasText:"Temporary account service failure"}).waitFor();
@@ -13242,6 +13264,15 @@ async function runMatrix(browser, size, scheme) {
         if (!(await toggle.isDisabled())) throw new Error("Reopened dialog lost pending Connect operation");
         release();
         await bounded(drained, "Connect registration handler did not drain");
+        // A healthy edge count must not swallow a failed public/start request.
+        const startError = panel.getByRole("alert").filter({hasText:"Temporary public reachability failure"});
+        await startError.waitFor();
+        const observed = await bounded(page.waitForResponse(response => pattern.test(response.url()) && response.request().method()==="GET"),"Connectivity poll did not finish");
+        await observed.finished();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        if (!(await startError.isVisible())) throw new Error("Healthy metrics hid a failed start request");
+        await press(panel.getByRole("button",{name:"重试连接",exact:true}));
+
         await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked") === "true" && !b.disabled;},null,{timeout:20000});
       } catch (error) { primary = error; throw error; }
       finally {
@@ -13249,6 +13280,7 @@ async function runMatrix(browser, size, scheme) {
         let cleanup;
         try { await bounded(drained, "Connect registration cleanup did not drain"); } catch (error) { cleanup = error; }
         try { await bounded(page.unroute(pattern, hold), "Connect route cleanup timed out"); } catch (error) { cleanup ||= error; }
+        try {await page.unroute(startPattern,start);} finally {intentionalPublicNotReady.delete(page);intentionalConnectFailure.delete(page);}
         if (cleanup && !primary) throw cleanup;
       }
       await panel.getByText("已连通",{exact:true}).waitFor();
@@ -13279,6 +13311,8 @@ async function runMatrix(browser, size, scheme) {
         await panel.getByText(/无法连到 Cloudflare（端口 7844）/).first().waitFor();
         await shot(page,size,scheme,"connect-not-connected");
         await page.goto(`${r.base}/?lang=en`);
+        await page.locator(".app-shell").waitFor();
+        await settle(page,300);
         await go(page,"Settings",narrow);
         await clickVisible(page,page.locator(".app-settings-tab",{hasText:"Workspaces"}).first());
         await clickVisible(page,page.getByTestId("connect-entry").first());
@@ -13288,6 +13322,8 @@ async function runMatrix(browser, size, scheme) {
         unhealthy = false;
         await panel.getByText("Connected",{exact:true}).waitFor({timeout:10000});
         await page.goto(`${r.base}/?lang=zh`);
+        await page.locator(".app-shell").waitFor();
+        await settle(page,300);
         await go(page,"设置",narrow);
         await clickVisible(page,page.locator(".app-settings-tab",{hasText:"工作区"}).first());
         await page.getByTestId("connect-summary").first().getByText("已连通",{exact:true}).waitFor();
@@ -13330,6 +13366,7 @@ async function runMatrix(browser, size, scheme) {
           if (closeFailure) {closeFailure=false;await route.fulfill({status:503,json:{error:"unavailable",message:"Temporary cleanup failure"}});return;}
           await route.continue();
         };
+        intentionalConnectFailure.add(page);
         await page.route(pattern,closing);
         try {
           await press(toggle);
@@ -13343,7 +13380,7 @@ async function runMatrix(browser, size, scheme) {
           await press(panel.getByRole("button",{name:"重试关闭",exact:true}));
           await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked")==="false" && !b.disabled;},null,{timeout:20000});
           await panel.getByText("公网访问已关闭，本机工作区仍可用。",{exact:true}).waitFor();
-        } finally {releaseClose();await page.unroute(pattern,closing);}
+        } finally {releaseClose();await page.unroute(pattern,closing);intentionalConnectFailure.delete(page);}
         const delivered = page.waitForResponse((response) => qrPattern.test(response.url()));
         releaseQR();
         const lateResponse = await bounded(delivered,"Old QR response did not reach the page");

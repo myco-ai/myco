@@ -3,12 +3,12 @@ import { appApi, errorMessage } from "@/appapi";
 import type { LocalConnectStatus } from "@/lib/connect";
 
 export type ConnectPhase = "idle" | "preparing" | "registering" | "installing" | "starting" | "waiting" | "closing" | "done" | "failed";
-type Snapshot = { status: LocalConnectStatus; loading: boolean; busy: boolean; phase: ConnectPhase; intent: "enable" | "disable" | null; error: string; qr: string };
+type Snapshot = { status: LocalConnectStatus; loading: boolean; busy: boolean; phase: ConnectPhase; intent: "enable" | "disable" | null; canRecover: boolean; error: string; qr: string };
 type Entry = { value: Snapshot; listeners: Set<() => void>; reading: boolean; epoch: number };
 const entries = new Map<string, Entry>();
 function entry(name: string): Entry {
   let e = entries.get(name);
-  if (!e) { e = { value: { status: { enabled: false }, loading: true, busy: false, phase: "idle", intent: null, error: "", qr: "" }, listeners: new Set(), reading: false, epoch: 0 }; entries.set(name, e); }
+  if (!e) { e = { value: { status: { enabled: false }, loading: true, busy: false, phase: "idle", intent: null, canRecover: false, error: "", qr: "" }, listeners: new Set(), reading: false, epoch: 0 }; entries.set(name, e); }
   return e;
 }
 function update(name: string, change: Partial<Snapshot>) {
@@ -21,8 +21,8 @@ export async function refreshConnect(name: string) {
   try {
     const status = await appApi.localConnect(name);
     if (e.epoch !== epoch) return;
-    const recovered = !e.value.busy && e.value.phase === "failed" && e.value.intent === "enable" && status.readiness?.state === "connected";
-    const waiting = e.value.busy && ["installing", "starting"].includes(e.value.phase) && status.readiness?.checked_at;
+    const recovered = !e.value.busy && e.value.phase === "failed" && e.value.intent === "enable" && e.value.canRecover && status.readiness?.state === "connected";
+    const waiting = e.value.busy && ["installing", "starting"].includes(e.value.phase) && status.readiness?.state !== "unknown" && status.readiness?.checked_at;
     update(name, { status, loading: false, ...(waiting ? { phase: "waiting" as const } : {}), ...(recovered ? { phase: "done" as const, error: "" } : {}) });
   } catch (error) {
     if (e.epoch === epoch) update(name, { loading: false, status: { ...e.value.status, readiness: undefined } });
@@ -42,7 +42,8 @@ export function useConnectAccess(name = "") {
 export async function changeConnect(name: string, enabled: boolean, account: string, installed: boolean) {
   const e = entry(name); if (e.value.busy) return;
   e.epoch++;
-  update(name, { busy: true, intent: enabled ? "enable" : "disable", phase: enabled ? "preparing" : "closing", error: "", qr: "" });
+  update(name, { busy: true, intent: enabled ? "enable" : "disable", phase: enabled ? "preparing" : "closing", canRecover: false, error: "", qr: "" });
+  let started = false;
   try {
     if (!enabled) {
       await appApi.startLocalHub({ tunnel: "none", ...(name ? { name } : {}) });
@@ -56,6 +57,7 @@ export async function changeConnect(name: string, enabled: boolean, account: str
       e.epoch++;
       update(name, { phase: installed ? "starting" : "installing", status: await appApi.localConnect(name) });
       await appApi.startLocalHub({ tunnel: "connect", ...(name ? { name } : {}) });
+      started = true;
       update(name, { phase: "waiting" });
       const deadline = Date.now() + 35_000;
       while (true) {
@@ -70,8 +72,9 @@ export async function changeConnect(name: string, enabled: boolean, account: str
   } catch (error) {
     e.epoch++;
     const status = await appApi.localConnect(name).catch(() => e.value.status);
-    const connected = enabled && status.readiness?.state === "connected";
-    update(name, { status, phase: connected ? "done" : "failed", error: connected ? "" : errorMessage(error) });
+    // Edge health cannot acknowledge a failed start/configuration request.
+    // Only a connectivity wait after a successful start may recover by polling.
+    update(name, { status, phase: "failed", canRecover: started && errorMessage(error) === "connect_not_ready", error: errorMessage(error) });
   } finally {
     update(name, { busy: false });
     window.dispatchEvent(new Event("myco-connect-change"));
