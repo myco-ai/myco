@@ -22,7 +22,7 @@ export async function refreshConnect(name: string) {
     const status = await appApi.localConnect(name);
     if (e.epoch !== epoch) return;
     const recovered = !e.value.busy && e.value.phase === "failed" && e.value.intent === "enable" && status.readiness?.state === "connected";
-    const waiting = e.value.busy && ["installing", "starting"].includes(e.value.phase) && status.readiness?.checked_at;
+    const waiting = e.value.busy && ["installing", "starting"].includes(e.value.phase) && status.readiness?.state !== "unknown" && status.readiness?.checked_at;
     update(name, { status, loading: false, ...(waiting ? { phase: "waiting" as const } : {}), ...(recovered ? { phase: "done" as const, error: "" } : {}) });
   } catch (error) {
     if (e.epoch === epoch) update(name, { loading: false, status: { ...e.value.status, readiness: undefined } });
