@@ -29,7 +29,7 @@ let package = Package(
         .target(name: "MycoUI"),
         .target(name: "MycoFeatures", dependencies: ["MycoCore", "MycoUI", "MycoAPI", "MycoStore"]),
         .testTarget(name: "MycoAPITests", dependencies: ["MycoAPI"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "MycoCoreTests", dependencies: ["MycoCore", "MycoFake"]),
+        .testTarget(name: "MycoCoreTests", dependencies: ["MycoCore", "MycoCrypto", "MycoFake"]),
         .testTarget(name: "MycoFeaturesTests", dependencies: ["MycoFeatures", "MycoCore", "MycoFake"]),
         .testTarget(name: "MycoUITests", dependencies: ["MycoUI"], resources: [.copy("Fixtures")]),
     ]

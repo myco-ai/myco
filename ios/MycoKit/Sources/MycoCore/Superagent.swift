@@ -79,6 +79,59 @@ public final class SuperagentModel {
         await load()
     }
 
+    /// Enters the secret a "secret_request" asks for: sealed here for the
+    /// agent's receiving key, then the request is approved with the sealed
+    /// form. `value` is used once and not kept. `kept` are the commands
+    /// left allowed (all asked: no narrowing). True when it went through.
+    @discardableResult
+    public func enterSecret(_ approval: Approval, value: String, kept: Set<String>) async -> Bool {
+        guard busy == nil else { return false }
+        busy = approval.id
+        defer { busy = nil }
+        do {
+            let data = try SecretEntry.value(value)
+            guard let id = approval.secret?.secretId, !id.isEmpty else { throw SecretEntry.Problem.gone }
+            let asked = SecretEntry.asked(approval)
+            let commands = SecretEntry.narrowed(asked: asked, kept: kept)
+            if commands?.isEmpty == true {
+                failure = Failure(L("至少留一条命令", "Keep at least one command"))
+                return false
+            }
+            let secret = try await hub.ownedSecret(id)
+            let body = try SecretEntry.seal(data, for: secret, approval: approval, commands: commands)
+            _ = try await hub.enterSecret(approval: approval.id, body)
+            failure = nil
+            approvals.removeAll { $0.id == approval.id }
+            pending = max(0, pending - 1)
+        } catch let problem as SecretEntry.Problem {
+            failure = SecretEntry.words(problem)
+            return false
+        } catch {
+            failure = Failure.of(error)
+            await load()
+            return false
+        }
+        await load()
+        return true
+    }
+
+    /// Allows a "secret_command": this once, or always (the command is
+    /// added to what the secrets may be used with).
+    public func allowCommand(_ approval: Approval, remember: Bool) async {
+        guard busy == nil else { return }
+        busy = approval.id
+        defer { busy = nil }
+        do {
+            _ = try await hub.allowSecretCommand(approval: approval.id, remember: remember)
+            failure = nil
+            approvals.removeAll { $0.id == approval.id }
+            pending = max(0, pending - 1)
+        } catch {
+            failure = Failure.of(error)
+        }
+        await load()
+    }
+
     /// Makes one of my agents my superagent (`nil`: none). False when it did not work.
     @discardableResult
     public func set(_ name: String?) async -> Bool {

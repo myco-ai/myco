@@ -128,6 +128,16 @@ struct MycoApp: App {
         if UserDefaults.standard.bool(forKey: "myco-forget-closed-plans") { ClosedPlans.forgetAll() }
         // (the demo's superagent asks for something once it is named)
         Task { await hub.setDemoApprovals(true) }
+        // `-myco-secrets YES`: 后端工程师 asks for a secret, and to use
+        // secrets with a command they are not allowed with (for UI tests).
+        if UserDefaults.standard.bool(forKey: "myco-secrets") {
+            Task {
+                await hub.addSecretRequest(
+                    agent: "studio-codex-7f3a", name: "OPENAI_API_KEY", reason: "跑评测脚本要调模型接口。",
+                    commands: ["python eval.py", "make bench"])
+                await hub.addSecretCommand(agent: "studio-codex-7f3a", names: ["GITHUB_TOKEN"], command: "curl https://api.github.com/user")
+            }
+        }
         // `-myco-trouble links`: the demo's first join link fails as a
         // gateway in front of the workspace would, to see what is said.
         if UserDefaults.standard.string(forKey: "myco-trouble") == "links" {
