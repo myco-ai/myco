@@ -236,7 +236,9 @@ private struct MemberDetails: View {
                         if let seen = agent.lastSeenAt {
                             KeyValueRow(L("最近在线", "Last online"), RelativeTime.short(seen))
                         }
-                        KeyValueRow(L("加入时间", "Joined"), agent.createdAt.formatted(date: .abbreviated, time: .shortened))
+                        KeyValueRow(L("加入时间", "Joined"), agent.createdAt.formatted(
+                            .dateTime.year().month().day().hour().minute()
+                                .locale(Locale(identifier: AppLanguage.current == .zh ? "zh-Hans" : "en"))))
                     }
                     CardSection(title: L("技术信息", "Technical")) {
                         KeyValueRow(L("agent 名", "Node name"), agent.name, mono: true)
@@ -263,6 +265,7 @@ private struct MemberDetails: View {
                         KeyValueRow(L("工作目录", "Working directory"), agent.binding.workdir ?? "—", mono: true)
                     }
                 }
+                .padding(.top, 6)
                 .transition(.opacity)
             }
         }
