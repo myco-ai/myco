@@ -198,9 +198,14 @@ func hubConnectCommand() *Command {
 				warning = "DNS resolution failed before port 7844 could be tested. Let argotunnel.com use direct DNS in the proxy's DNS rules, then retry."
 			case "fake_ip":
 				warning = "Cloudflare edge DNS resolves to TUN/fake-IP (198.18.0.0/15). " + connecthost.CloudflareRoutingHint
+			case "http2_unreachable":
+				warning = "HTTP/2 over TCP port 7844 also failed. " + connecthost.CloudflareRoutingHint
 			case "edge_unreachable":
 				warning = "Cloudflare edge connection failed after DNS resolution. " + connecthost.CloudflareRoutingHint
 			}
+		}
+		if readiness.State != "connected" && readiness.ProtocolFallback == "quic_unavailable" && readiness.Diagnostic != "http2_unreachable" && readiness.Stage != "dns" {
+			warning = "UDP port 7844 is unavailable; switched to HTTP/2 over TCP."
 		}
 		return e.p.Print(map[string]any{"enabled": s.Enabled, "host": h, "readiness": readiness, "warning": warning}, func(w io.Writer) {
 			if !s.Enabled {
@@ -208,7 +213,7 @@ func hubConnectCommand() *Command {
 				return
 			}
 			fmt.Fprintf(w, "%s  %s (edge connections: %d)\n", readiness.State, h.URL, readiness.ReadyConnections)
-			if readiness.State == "disconnected" {
+			if warning != "" {
 				fmt.Fprintln(w, warning)
 			}
 			if readiness.State == "unknown" {

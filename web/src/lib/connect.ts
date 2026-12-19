@@ -6,8 +6,10 @@ export interface ConnectHost {
 export interface ConnectReadiness {
   state: "unknown" | "connecting" | "connected" | "disconnected";
   ready_connections: number; checked_at: string; since?: string;
-  diagnostic?: "dns_error" | "fake_ip" | "edge_unreachable" | "unknown";
-  stage?: "starting" | "dns" | "edge" | "connected";
+  diagnostic?: "dns_error" | "fake_ip" | "edge_unreachable" | "http2_unreachable" | "unknown";
+  stage?: "starting" | "dns" | "switching_protocol" | "edge" | "connected";
+  protocol?: "auto" | "quic" | "http2";
+  protocol_fallback?: "quic_unavailable";
   dns_fallback?: "resolving" | "ready" | "active" | "unavailable" | "unsupported";
 }
 export interface LocalConnectStatus { enabled: boolean; host?: ConnectHost; cleanup_pending?: boolean; readiness?: ConnectReadiness }

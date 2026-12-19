@@ -47,6 +47,7 @@ unreachable public address returns HTTP 503 `tunnel_not_ready` (`retryable: true
 while leaving the local Hub running. Local-only starts remain supported.
 Cloudflare failures additionally include an optional `reason`:
 `cloudflare_dns_error`, `cloudflare_fake_ip`, `cloudflare_edge_unreachable`,
+`cloudflare_http2_unreachable`,
 `cloudflare_public_unreachable`, or `cloudflare_unknown`. DNS failure does not
 prove port 7844 is blocked. A detected in-flight DNS recovery gets one additional
 bounded readiness wait; cancellation and other failures do not extend it.
@@ -2537,12 +2538,24 @@ selects a managed local Hub; POST/DELETE accept `dry_run=true`. Account URLs and
 console credentials come exclusively from the native connection store. The
 local listener supplies the port. GET returns `{enabled,host?,cleanup_pending?,readiness?}`;
 when enabled, `readiness` contains
-`{state,ready_connections,checked_at,since?,diagnostic?,stage?,dns_fallback?}`.
-`stage` is `starting`, `dns`, `edge`, or `connected`. `diagnostic` can be
-`dns_error`, `fake_ip`, `edge_unreachable`, or `unknown`; it distinguishes an
+`{state,ready_connections,checked_at,since?,diagnostic?,stage?,dns_fallback?,protocol?,protocol_fallback?}`.
+`stage` is `starting`, `dns`, `switching_protocol`, `edge`, or `connected`. `diagnostic` can be
+`dns_error`, `fake_ip`, `edge_unreachable`, `http2_unreachable`, or `unknown`; it distinguishes an
 observed DNS discovery failure from an actual edge connection failure.
 `dns_fallback` is `resolving`, `ready`, `active`, `unavailable`, or `unsupported`.
-The optional fields preserve old-client compatibility.
+`protocol` optionally reports `auto`, `quic`, or `http2`; `protocol_fallback:
+quic_unavailable` records a local transport recovery. A degraded precheck with
+HTTP/2 success and QUIC failure selects explicit `--protocol http2` on the next
+child. Sustained QUIC timeouts without a ready connection also select it after
+about 25 seconds. Readiness is rechecked before restarting; healthy tunnels are
+preserved. The selection stays HTTP/2 for this supervisor lifetime, avoiding
+QUIC retry loops; restarting the Hub permits fresh transport discovery.
+`stage: switching_protocol` distinguishes the restart from DNS recovery.
+`diagnostic: http2_unreachable` and local error reason
+`cloudflare_http2_unreachable` identify a failed TCP attempt after fallback.
+Both protocols continue to use port 7844. No proxy or system network setting is
+changed. Old clients can ignore these optional fields.
+
 Its state is `unknown` without a fresh local observation, `connecting` during
 the first 20 seconds without an edge connection, `disconnected` after that,
 and `connected` only when the child metrics `/ready` responds HTTP 200 with

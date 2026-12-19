@@ -3,6 +3,7 @@ package tunnel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -129,6 +130,10 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 		if ctx.Err() != nil {
 			return nil
 		}
+		if errors.Is(err, errCloudflareRestart) {
+			backoff = time.Second
+			continue
+		}
 		c.o.Log.Warn("Connect client retry", "retry_in", backoff)
 		select {
 		case <-ctx.Done():
@@ -157,6 +162,8 @@ func monitorCloudflareReadiness(ctx context.Context, dir, kind string, updates <
 		now := time.Now()
 		r := tracker.Observe(now, connections)
 		r.Stage, r.DNSFallback = recovery.snapshot(connections > 0)
+		var protocolDiagnostic string
+		r.Protocol, r.ProtocolFallback, protocolDiagnostic = recovery.protocolStatus()
 		if connections > 0 {
 			r.Stage = "connected"
 		}
@@ -177,6 +184,10 @@ func monitorCloudflareReadiness(ctx context.Context, dir, kind string, updates <
 			} else if fakeIP {
 				r.Diagnostic = "fake_ip"
 			}
+		}
+		if protocolDiagnostic != "" && r.State != "connected" {
+			r.Diagnostic = protocolDiagnostic
+			r.Stage = "edge"
 		}
 		if kind == "connect" {
 			_ = connecthost.SaveReadiness(dir, r)

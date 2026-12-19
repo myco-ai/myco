@@ -76,10 +76,16 @@ func TestHubConnectStatusReportsLocalConnectivityWhenAccountUnavailable(t *testi
 	}
 	h := &harnessT{t, map[string]string{}}
 	for _, tc := range []struct {
-		state string
-		count int
-	}{{"disconnected", 0}, {"connected", 4}} {
-		if err := connecthost.SaveReadiness(dir, api.ConnectReadiness{State: tc.state, ReadyConnections: tc.count, CheckedAt: time.Now()}); err != nil {
+		state                                          string
+		count                                          int
+		protocol, fallback, diagnostic, stage, warning string
+	}{
+		{state: "disconnected", count: 0}, {state: "connected", count: 4},
+		{state: "connecting", protocol: "http2", fallback: "quic_unavailable", stage: "switching_protocol", warning: "switched to HTTP/2 over TCP"},
+		{state: "disconnected", protocol: "http2", fallback: "quic_unavailable", diagnostic: "http2_unreachable", stage: "edge", warning: "also failed"},
+		{state: "connected", count: 4, protocol: "http2", fallback: "quic_unavailable", stage: "connected"},
+	} {
+		if err := connecthost.SaveReadiness(dir, api.ConnectReadiness{State: tc.state, ReadyConnections: tc.count, CheckedAt: time.Now(), Protocol: tc.protocol, ProtocolFallback: tc.fallback, Diagnostic: tc.diagnostic, Stage: tc.stage}); err != nil {
 			t.Fatal(err)
 		}
 		code, out, stderr := h.run("hub", "connect", "status", "--state-dir", dir, "--no-start")
@@ -92,6 +98,12 @@ func TestHubConnectStatusReportsLocalConnectivityWhenAccountUnavailable(t *testi
 		}
 		if (tc.count == 0) != strings.Contains(result.Warning, "7844") {
 			t.Fatal(result.Warning)
+		}
+		if tc.warning != "" && !strings.Contains(result.Warning, tc.warning) {
+			t.Fatal("missing protocol warning", result.Warning)
+		}
+		if result.Readiness.Protocol != tc.protocol {
+			t.Fatal("lost selected protocol")
 		}
 		if strings.Contains(out, s.PrivateKey) {
 			t.Fatal("private key exposed")

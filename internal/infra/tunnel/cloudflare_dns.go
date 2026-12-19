@@ -20,6 +20,7 @@ import (
 // are not evidence of a DNS problem.
 type cloudflareRecovery struct {
 	mu                        sync.Mutex
+	protocol                  cloudflareProtocol
 	dnsAt                     time.Time
 	stage                     string
 	fallback                  string
@@ -34,12 +35,15 @@ func (d *cloudflareRecovery) observe(line string) {
 	text := strings.ToLower(line)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.observeProtocolLocked(text, time.Now())
 	if strings.Contains(text, "could not lookup srv records") || strings.Contains(text, "dns prerequisite failed") || strings.Contains(text, "edge discovery:") && strings.Contains(text, "dns query failed") {
 		if d.dnsAt.IsZero() {
 			d.dnsAt = time.Now()
 		}
 		d.stage = "dns"
-	} else if (strings.Contains(text, "7844") && (strings.Contains(text, "timeout") || strings.Contains(text, "fail") || strings.Contains(text, "refused")) || strings.Contains(text, "failed to dial to edge") || strings.Contains(text, "unable to establish connection with cloudflare edge")) && !strings.Contains(text, "skip") {
+		d.protocol.quicSince = time.Time{}
+		d.protocol.quicStarted = time.Time{}
+	} else if (strings.Contains(text, "7844") && (strings.Contains(text, "timeout") || strings.Contains(text, "fail") || strings.Contains(text, "refused")) || strings.Contains(text, "failed to dial to edge") || strings.Contains(text, "unable to establish connection with cloudflare edge")) && !strings.Contains(text, "skip") && !strings.Contains(text, "quic connection failed") {
 		d.stage = "edge"
 		d.dnsAt = time.Time{}
 	}
@@ -54,6 +58,13 @@ func (d *cloudflareRecovery) snapshot(connected bool) (stage, fallback string) {
 	if connected {
 		d.dnsAt = time.Time{}
 		d.stage = "connected"
+		d.protocol.quicSince = time.Time{}
+		d.protocol.quicStarted = time.Time{}
+		d.protocol.http2Failed = false
+		d.protocol.tcpOK, d.protocol.udpFailed, d.protocol.udpOK, d.protocol.suggestedHTTP2 = false, false, false, false
+	}
+	if !connected && d.stage == "connected" {
+		d.stage = "starting"
 	}
 	return d.stage, d.fallback
 }
@@ -67,6 +78,7 @@ func (d *cloudflareRecovery) needsRecovery(wait bool) bool {
 func (d *cloudflareRecovery) arguments(args []string) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	args = d.protocolArgumentsLocked(args)
 	if len(d.edges) > 0 && time.Now().After(d.expires) {
 		d.edges = nil
 		d.dnsAt = time.Time{}
@@ -80,7 +92,9 @@ func (d *cloudflareRecovery) arguments(args []string) []string {
 		return args
 	}
 	d.fallback = "active"
-	d.stage = "starting"
+	if !d.protocol.forcedHTTP2 {
+		d.stage = "starting"
+	}
 	out := []string{args[0]}
 	for _, edge := range d.edges {
 		out = append(out, "--edge", edge)

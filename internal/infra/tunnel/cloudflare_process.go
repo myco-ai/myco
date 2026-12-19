@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os/exec"
 	"time"
@@ -9,8 +10,10 @@ import (
 	"github.com/myco-ai/myco/internal/connecthost"
 )
 
-// runCloudflareChild owns one child. A confirmed DNS discovery failure can
-// restart it with fresh explicit edges, preserving protocol, origin options,
+var errCloudflareRestart = errors.New("restart Cloudflare child after connectivity recovery")
+
+// runCloudflareChild owns one child. Confirmed DNS or QUIC failures can
+// restart it with fresh edges or explicit HTTP/2, preserving origin options,
 // token handling and cloudflared's default certificate verification.
 func runCloudflareChild(ctx context.Context, bin string, args, env []string, output io.Writer, metrics string, recovery *cloudflareRecovery, heartbeat func(context.Context) error) error {
 	childCtx, cancel := context.WithCancel(ctx)
@@ -50,18 +53,48 @@ func runCloudflareChild(ctx context.Context, bin string, args, env []string, out
 			if ctx.Err() != nil {
 				return nil
 			}
+			restart := false
+			if recovery.needsHTTP2(time.Now()) {
+				restart = recovery.useHTTP2()
+			}
 			if recovery.needsRecovery(false) {
-				recovery.recover(ctx, bin)
+				restart = recovery.recover(ctx, bin) || restart
+			}
+			if restart {
+				return errCloudflareRestart
 			}
 			return err
 		case <-tick.C:
-			if recovery.needsRecovery(true) && connecthost.ProbeReady(childCtx, metrics) == 0 && recovery.recover(ctx, bin) {
-				// Do not interrupt a tunnel that recovered during the HTTPS lookup.
+			dns := recovery.needsRecovery(true)
+			protocol := recovery.needsHTTP2(time.Now())
+			if !dns && !protocol {
+				continue
+			}
+			if connecthost.ProbeReady(childCtx, metrics) > 0 {
+				recovery.snapshot(true)
+				continue
+			}
+			if dns && recovery.recover(ctx, bin) {
 				if connecthost.ProbeReady(childCtx, metrics) > 0 {
+					recovery.snapshot(true)
 					continue
 				}
 				cancel()
-				return <-done
+				<-done
+				return errCloudflareRestart
+			}
+			if protocol {
+				// Recheck immediately before selecting and restarting: a healthy QUIC
+				// tunnel must not be interrupted by an earlier precheck suggestion.
+				if connecthost.ProbeReady(childCtx, metrics) > 0 {
+					recovery.snapshot(true)
+					continue
+				}
+				if recovery.useHTTP2() {
+					cancel()
+					<-done
+					return errCloudflareRestart
+				}
 			}
 		case <-ctx.Done():
 			cancel()

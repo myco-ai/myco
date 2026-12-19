@@ -61,7 +61,7 @@ func probePublicHealth(ctx context.Context, public string) error {
 	return nil
 }
 
-// A real DNS recovery may outlast the ordinary startup window. Extend it
+// A real DNS or protocol recovery may outlast the ordinary startup window. Extend it
 // once only when the child reports that recovery is underway; ordinary
 // failures, invalid addresses and cancellation retain their original bounds.
 func waitPublicAccessRecovering(ctx context.Context, first, recovery, poll time.Duration, read func(context.Context) string, recovering func() bool) (string, error) {
@@ -89,6 +89,9 @@ func cloudflareReadiness(dir, kind string) api.ConnectReadiness {
 
 func cloudflareRecoveryPending(dir, kind string) bool {
 	health := cloudflareReadiness(dir, kind)
+	if health.State != "connected" && health.Stage == "switching_protocol" && health.Protocol == "http2" {
+		return true
+	}
 	if health.State == "connected" || health.Stage == "edge" {
 		return false
 	}
@@ -123,6 +126,9 @@ func writeTunnelNotReady(w http.ResponseWriter, dir, kind string, reason error) 
 	} else if health.State == "disconnected" && health.Diagnostic == "fake_ip" {
 		code = "cloudflare_fake_ip"
 		message = "Cloudflare edge DNS resolves to the TUN/fake-IP range 198.18.0.0/15, and the tunnel is not connected. Check the proxy's edge routing."
+	} else if health.Diagnostic == "http2_unreachable" {
+		code = "cloudflare_http2_unreachable"
+		message = "Cloudflare HTTP/2 connection over TCP port 7844 also failed after switching away from QUIC."
 	} else if health.Diagnostic == "edge_unreachable" || health.Stage == "edge" {
 		code = "cloudflare_edge_unreachable"
 		message = "Cloudflare edge connection on TCP/UDP port 7844 failed after DNS resolution. Check whether a TUN proxy or firewall blocks this port."

@@ -24,6 +24,7 @@ func TestPublicAccessReportsDNSBeforeUntestedPortAndSeparatesOtherStages(t *test
 			{"disconnected", "dns", "dns_error", "cloudflare_dns_error"},
 			{"disconnected", "edge", "fake_ip", "cloudflare_fake_ip"},
 			{"disconnected", "edge", "edge_unreachable", "cloudflare_edge_unreachable"},
+			{"disconnected", "edge", "http2_unreachable", "cloudflare_http2_unreachable"},
 			{"connected", "connected", "", "cloudflare_public_unreachable"},
 			{"disconnected", "starting", "unknown", "cloudflare_unknown"},
 		} {

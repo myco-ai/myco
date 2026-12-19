@@ -3,6 +3,7 @@ package tunnel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -149,6 +150,10 @@ func (c *Cloudflare) superviseCloudflare(ctx context.Context, args []string, onL
 		err := runCloudflareChild(ctx, c.bin, args, os.Environ(), logs, metrics, recovery, nil)
 		if ctx.Err() != nil {
 			return nil
+		}
+		if errors.Is(err, errCloudflareRestart) {
+			backoff = time.Second
+			continue
 		}
 		if time.Since(start) > time.Minute {
 			backoff = time.Second

@@ -124,3 +124,76 @@ exec /bin/sleep 30
 		t.Fatal("explicit-edge successor did not start", err)
 	}
 }
+
+func TestCloudflareChildPrecheckSelectsExplicitHTTP2(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		t.Run(fmt.Sprint(live), func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "cloudflared")
+			initial := "echo 'QUIC connection failed'\necho 'HTTP/2 connection successful'\nexit 1\n"
+			if live {
+				initial = "echo 'Initial protocol quic'\necho 'failed to dial to edge with quic: timeout: no recent network activity'\nexec /bin/sleep 30\n"
+			}
+			code := "#!/bin/sh\nlast=''\nfor arg in \"$@\"; do\n if [ \"$last\" = '--protocol' ] && [ \"$arg\" = 'http2' ]; then echo 'Initial protocol http2';exit 0;fi\n last=\"$arg\"\ndone\n" + initial
+			if err := os.WriteFile(bin, []byte(code), 0700); err != nil {
+				t.Fatal(err)
+			}
+			metrics := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(503)
+				fmt.Fprint(w, `{"readyConnections":0}`)
+			}))
+			defer metrics.Close()
+			d := &cloudflareRecovery{}
+			if live {
+				d.protocol.quicStarted = time.Now().Add(-time.Minute)
+			}
+			logs, err := newConnectLog(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer logs.Close()
+			logs.onLine = d.observe
+			ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+			defer cancel()
+			addr := strings.TrimPrefix(metrics.URL, "http://")
+			if err := runCloudflareChild(ctx, bin, []string{"tunnel"}, []string{}, logs, addr, d, nil); err != errCloudflareRestart {
+				t.Fatal("recovery did not request immediate restart", err)
+			}
+			if ctx.Err() != nil {
+				t.Fatal("recovery waited until parent timeout")
+			}
+			if err := runCloudflareChild(ctx, bin, []string{"tunnel"}, []string{}, logs, addr, d, nil); err != nil {
+				t.Fatal(err)
+			}
+			if p, f, diag := d.protocolStatus(); p != "http2" || f != "quic_unavailable" || diag != "" {
+				t.Fatal(p, f, diag)
+			}
+		})
+	}
+}
+
+func TestCloudflareChildKeepsHealthyQUICDespiteHTTP2Suggestion(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "cloudflared")
+	code := "#!/bin/sh\necho 'QUIC connection failed'\necho 'HTTP/2 connection successful'\necho 'Initial protocol quic'\nexec /bin/sleep 30\n"
+	if err := os.WriteFile(bin, []byte(code), 0700); err != nil {
+		t.Fatal(err)
+	}
+	metrics := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"readyConnections":4}`) }))
+	defer metrics.Close()
+	d := &cloudflareRecovery{}
+	logs, err := newConnectLog(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logs.Close()
+	logs.onLine = d.observe
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	if err := runCloudflareChild(ctx, bin, []string{"tunnel"}, []string{}, logs, strings.TrimPrefix(metrics.URL, "http://"), d, nil); err != nil {
+		t.Fatal("healthy child was interrupted", err)
+	}
+	if p, f, _ := d.protocolStatus(); p != "quic" || f != "" {
+		t.Fatal("changed healthy protocol", p, f)
+	}
+}
