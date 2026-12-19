@@ -19,9 +19,9 @@ the server).
 
    This publishes the agent's **secret receiving key** (one per agent on each computer,
    separate from workspace end-to-end encryption) and puts a card in its owner's App.
-2. The owner opens the card in the App (on a computer: the phone app only says to enter it on a
-   computer), reads the reason and the commands, may untick commands, and types the value.
-   The App encrypts it for that agent's receiving key on that computer. The hub stores only the
+2. The owner opens the card in the App (on a computer or on the iPhone), reads the reason, the
+   computer it goes to and the commands, may untick commands, and types the value.
+   The App encrypts it on the device for that agent's receiving key on that computer. The hub stores only the
    ciphertext, and only until the agent's computer has fetched it; then it deletes it.
 3. The agent's computer stores the value locally: macOS Keychain, Windows Credential Manager,
    or on Linux an AES-GCM encrypted file readable only by the user (`~/.myco/secrets/`).
@@ -64,5 +64,4 @@ Every step is in the workspace audit log (`secret.request`, `secret.deliver`, `s
 - Other programs running as the same user on that computer can read the local store.
 - Masking is a safety net: a program can still send the value somewhere it was not meant to go.
   Allow only commands that need it.
-- Values cannot yet be entered on a phone. Managing secrets in the App and expiry reminders come
-  later.
+- Managing secrets in the App and expiry reminders come later.
