@@ -571,6 +571,14 @@ async function closeSettings(page) {
 async function pcTab(page, name) {
   await clickVisible(page, page.locator("[data-testid=pc-tabs]").getByRole("tab", { name: new RegExp(`^${name}`) }));
 }
+async function selectedPcTabLabel(page) {
+  // Counts are separate badges, not part of the selected view's caption.
+  return page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).evaluate((el) => {
+    const label = el.cloneNode(true);
+    label.querySelectorAll("small").forEach((badge) => badge.remove());
+    return (label.textContent || "").trim();
+  });
+}
 // A computer's page: an item of its ⋯ (改名, 移除).
 async function pcMore(page, item) {
   await clickVisible(page, page.locator("[data-testid=computer-more]"));
@@ -10465,13 +10473,7 @@ async function runMatrix(browser, size, scheme) {
       await someRow();
       await clickVisible(page, page.locator(".pc-term").first().getByRole("button", { name: "打开", exact: true }));
       await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
-      // The selected tab can also carry a terminal-count badge. Its label
-      // must still be exactly Terminal; the count is a separate element.
-      const terminalLabel = await page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).evaluate((el) => {
-        const label = el.cloneNode(true);
-        label.querySelectorAll("small").forEach((badge) => badge.remove());
-        return (label.textContent || "").trim();
-      });
+      const terminalLabel = await selectedPcTabLabel(page);
       if (terminalLabel !== "终端") throw new Error(`打开终端应切到电脑页的「终端」，实际「${terminalLabel}」`);
       if (await page.locator(".pcd-head").getByRole("button", { name: "开终端" }).count()) throw new Error("电脑页顶上不该再有「开终端」：终端是电脑的一个视图");
       await page.locator("[data-testid=pc-terminal] .term-input").waitFor({ timeout: 10_000 });
@@ -11639,7 +11641,8 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, set.getByRole("button", { name: "打开终端" }));
       await set.waitFor({ state: "hidden", timeout: 5_000 });
       await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
-      if ((await page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).innerText()).trim() !== "终端") throw new Error("设置里的「打开终端」应切到电脑页的「终端」");
+      const terminalLabel = await selectedPcTabLabel(page);
+      if (terminalLabel !== "终端") throw new Error(`设置里的「打开终端」应切到电脑页的「终端」，实际「${terminalLabel}」`);
     });
 
     // A command another agent left on a computer: the sidebar dot turns
