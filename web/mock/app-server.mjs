@@ -1227,6 +1227,11 @@ const state = {
 if (!process.env.MOCK_OFFLINE_HUB) state.hubs = state.hubs.filter((h) => h.id !== "hub_lab");
 if (EMPTY) state.hubs = [];
 // MOCK_SHOWCASE=en|zh: the polished demo data for README screenshots.
+// The desktop Activity scenario needs these exact two notices even after
+// earlier scenarios have pushed them out of the bounded recent feed.
+const desktopActivityAtStart = structuredClone(state.hubs.find((h) => h.id === "hub_studio").recent
+  .filter((m) => ["th_docs_shots", "th_docs_sync"].includes(m.thread_id)));
+
 const SHOWCASE = process.env.MOCK_SHOWCASE;
 if (SHOWCASE) {
   const sc = showcase(SHOWCASE, { makeAgent, makeMessage, iso, CONSOLE });
@@ -2586,6 +2591,13 @@ const server = http.createServer(async (req, res) => {
     const m = { ...vpsMachine(), id: `m_vps${state.counter}`, name: `新服务器 ${state.counter}`, hostname: `new-vps-${state.counter}`, last_seen_at: iso(0) };
     hub.machines = [...(hub.machines || []), m];
     return send(res, 200, { machine: m.id });
+  }
+
+  if (parts.join("/") === "app/mock/desktop-activity" && method === "POST") {
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const ids = new Set(desktopActivityAtStart.map((m) => m.id));
+    hub.recent = [...structuredClone(desktopActivityAtStart), ...(hub.recent || []).filter((m) => !ids.has(m.id))].slice(0, 20);
+    return send(res, 200, { ok: true });
   }
 
   // /app/mock/stuck — the smoke test puts the stale demo task back: it stops

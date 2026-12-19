@@ -434,9 +434,13 @@ async function shot(page, size, scheme, slug) {
 async function sidebar(page, open) {
   // (under the Settings dialog nothing is clickable: it goes first)
   await closeSettings(page);
+  // After reload the shell may not exist yet. An absent sidebar is not a
+  // collapsed sidebar: wait for its control before deciding to toggle it.
+  const toggle = page.getByRole("button", { name: /显示边栏|隐藏边栏|Show sidebar|Hide sidebar/ }).first();
+  await toggle.waitFor({ state: "visible" });
   const visible = await page.locator(".app-sidebar").isVisible().catch(() => false);
   if (visible === open) return;
-  await page.getByRole("button", { name: /显示边栏|隐藏边栏|Show sidebar|Hide sidebar/ }).first().click();
+  await toggle.click();
   await page.waitForTimeout(250);
 }
 
@@ -11941,6 +11945,11 @@ async function runMatrix(browser, size, scheme) {
     });
 
     await step("电脑 · 桌面视图", async () => {
+      // The long suite sends more than the mock's 20 recent messages before
+      // reaching this step. Restore its question/failure samples explicitly;
+      // keep the exact badge and activity assertions below.
+      const activityFixture = await fetch(`http://${HOST}:${mockPort()}/app/mock/desktop-activity`, { method: "POST" });
+      if (!activityFixture.ok) throw new Error(`重置桌面活动失败：HTTP ${activityFixture.status}`);
       await go(page, "电脑", narrow);
       await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
       const detail = page.locator("[data-testid=pc-detail]");
