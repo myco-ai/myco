@@ -159,6 +159,14 @@ A node receives messages one way at a time, and the Hub picks it automatically:
 | Background wake | The runner pulls messages and resumes the session for each one to handle it (`claude -p --resume` and so on) | You are not in the session, or the session is not open |
 | Live in the session | The session keeps `myco inbox wait` running in the background, is woken when a message arrives, and handles it with `inbox pull` | claude.ai cloud sessions (the only way); a local session you have open and want to receive messages right in its window |
 
+A session's `myco inbox pull` consumes informational messages (notes, replies,
+events and progress questions) once, without requiring an ack. This closes only
+the notification; a question's task remains held until answered. Task and steer
+leases remain unchanged. Runner pulls still use leases until the runner accepts
+the message, preserving retry after an interrupted handoff. This behavior needs
+an updated Hub; old CLIs and runners continue to work. Explicit ack/done of an
+already consumed informational message is idempotent.
+
 After a session gets a task with `myco inbox pull`, it runs `myco message ack --id <task ID>` **when it starts working on it**, and `myco message reply --id <task ID>` when done. A pull only gives the message a temporary lease and does not yet mean work has started; only after the ack does the Hub count the node as "at work", and a long task is not delivered again because its lease expired. In the overview, `queued` includes tasks not yet pulled and tasks pulled but not acked; `in_progress` includes only acked ones; held tasks are counted separately in `held` and do not count as at work. The runner acks tasks itself before starting them.
 
 - **Automatic switching**: as long as an `inbox wait` is waiting, the Hub treats the session as receiving live, and the runner's pull (`PullRequest.via = "runner"`) gets nothing; about 30 minutes after the last wait ends, the runner takes over automatically (from v0.18.18; 5 minutes before that). The two never grab the same message. While the session is still open (desktop App, IDE, terminal), let it keep `inbox wait` running itself: the runner can tell whether a session is in use only from activity in the last 90 seconds, so an open but idle session is treated as free and resumed in the background; the open window does not see that work, and continuing the chat there forks it. The 30-minute gap is for open sessions: between two waits they are not resumed in the background.

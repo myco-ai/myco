@@ -357,9 +357,12 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 					return e.dryRun(map[string]any{"action": verb, "message": m})
 				}
 				if verb == "ack" {
-					steers, err := pendingSteers(e.in.Ctx, c, e.in.String("id"), true)
-					if err != nil {
-						return err
+					steers := []api.Message{}
+					if m.Type == "task" {
+						steers, err = pendingSteers(e.in.Ctx, c, e.in.String("id"), true)
+						if err != nil {
+							return err
+						}
 					}
 					out := map[string]any{"message": m, "steers": steers}
 					following := ""
@@ -645,8 +648,9 @@ func inboxCommands() *Command {
 	pull := &Command{
 		Name:    "pull",
 		Summary: "Lease the next messages from your inbox",
-		Long: `Pulled messages are leased: ack/reply/fail/done them before the lease expires
-or they are redelivered. Most agents use 'myco runner start' instead.
+		Long: `Tasks and corrections are leased: acknowledge them before the lease expires
+or they are redelivered. Informational messages are consumed by a session pull
+(on updated Hubs); no ack is required. Most agents use 'myco runner start' instead.
 A project's coordinator receives role_hint in JSON when one of that project's tasks arrives.`,
 		Examples: []string{"myco inbox pull", "myco inbox pull --limit 5 --wait 30s --format json"},
 		Flags: []Flag{
