@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,12 +25,24 @@ func TestSpawnFirstTaskCreatesSessionThenResumes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home := isolatedHome(t)
 			bin := t.TempDir()
+			// Discover only the fake model CLI. Probing locally installed CLIs
+			// can launch package installers that outlive the runner and write
+			// into this test's HOME while TempDir is being removed.
+			for _, tool := range []string{"cat", "basename"} {
+				path, err := exec.LookPath(tool)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			logfile := filepath.Join(home, "invocations")
 			t.Setenv("SPAWN_TEST_LOG", logfile)
 			if err := os.WriteFile(filepath.Join(bin, name), []byte(spawnSessionCLI), 0755); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("PATH", bin)
 			dir := filepath.Join(home, "project")
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)

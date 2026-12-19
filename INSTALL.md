@@ -157,6 +157,18 @@ is redacted and kept in the private, approximately 1 MiB
 local Hubs after updating to enable this check; registration alone is not proof
 of connectivity.
 
+
+Cloudflare errors identify the failing stage: SRV DNS discovery, synthetic
+fake-IP routing, an observed edge connection failure, or public health checking.
+For SRV failures, let `argotunnel.com` and its subdomains use direct DNS in your
+proxy's DNS rules. A traffic-only DIRECT rule may still leave DNS broken. Myco
+tries certificate-verified HTTPS DNS for the two public edge regions only after
+an explicit SRV failure, if the installed cloudflared supports explicit edges.
+No system DNS or proxy setting is changed. If edge connections fail, route
+`argotunnel.com` and `cftunnel.com` directly or through a node allowing both TCP
+and UDP port 7844. HTTP/2 uses TCP 7844, not 443; HTTPS DNS is not a port-443
+tunnel fallback. See [Cloudflare's firewall requirements](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/).
+
 For a managed CLI Hub, authorize it once with your personal account-Hub console
 token in a private file (never paste the token into command arguments):
 
@@ -1159,6 +1171,11 @@ A Hub backs up its own data once a day (from v0.21.12): a consistent snapshot of
 A backup on the server's disk does not survive that disk: keep copies elsewhere.
 
 - **In the App**: Settings › Workspaces › the workspace › Backups › Manage (its owner only). "Back up now and save here" makes one and saves it to `~/myco-backups/<workspace>/`; "Keep copies on this computer" does that every day while the App is open, keeping the last 3.
+  Manual creation and download run in the background: close the dialog or Settings,
+  keep the App running, and follow progress, results and retry on the workspace
+  card. Both success and failure send a desktop notification. Backup failure
+  does not change public access; opening access does not skip an active backup.
+
 - **On the server**: `sudo myco hub backup --db /var/lib/myco/hub.db --out /root/backups/` backs up the whole server (the Hub and its workspaces) into one file.
 - **From anywhere, as the owner**: `myco hub backup --download --out ~/myco-backups/ --admin-token-file hub.env` makes a new backup and downloads it (for a cron job on another machine).
 

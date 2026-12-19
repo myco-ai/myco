@@ -4,8 +4,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
-import androidx.activity.compose.setContent
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.network.HubClient
 import dev.myco.pages.PageScreen
@@ -20,7 +18,8 @@ import org.junit.Test
 
 /** Uses DocumentsUI itself and the real Downloads provider; no fake picker result. */
 class NativeSaveJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
     fun aPageCanSaveAFileThroughTheRealSystemDocumentPicker() {
@@ -44,7 +43,7 @@ class NativeSaveJourneyTest {
                 }
             val hub = HubClient(server.url("/").toString(), "fixture-only")
             app.runOnUiThread {
-                app.activity.setContent {
+                app.activity.setJourneyContent {
                     MycoTheme {
                         PageScreen(
                             buildJsonObject {

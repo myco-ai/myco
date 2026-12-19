@@ -1227,6 +1227,11 @@ const state = {
 if (!process.env.MOCK_OFFLINE_HUB) state.hubs = state.hubs.filter((h) => h.id !== "hub_lab");
 if (EMPTY) state.hubs = [];
 // MOCK_SHOWCASE=en|zh: the polished demo data for README screenshots.
+// The desktop Activity scenario needs these exact two notices even after
+// earlier scenarios have pushed them out of the bounded recent feed.
+const desktopActivityAtStart = structuredClone(state.hubs.find((h) => h.id === "hub_studio").recent
+  .filter((m) => ["th_docs_shots", "th_docs_sync"].includes(m.thread_id)));
+
 const SHOWCASE = process.env.MOCK_SHOWCASE;
 if (SHOWCASE) {
   const sc = showcase(SHOWCASE, { makeAgent, makeMessage, iso, CONSOLE });
@@ -2575,6 +2580,19 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, connectView(job));
   }
 
+  // Deterministic backup delays/failures for the existing UI smoke.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "backup-job" && parts.length === 3) {
+    const body = method === "POST" ? await readBody(req) : {};
+    const hub = state.hubs.find(h => h.id === (body.hub || url.searchParams.get("hub")));
+    if (!hub) return fail(res, 404, "not_found", "fixture workspace not found");
+    if (method === "POST") {
+      if (body.release) { hub.backupRelease?.(); hub.backupRelease = null; }
+      else if (body.reset_job) { if (hub.backupState && !["creating","downloading"].includes(hub.backupState.job?.state)) hub.backupState.job = null; }
+      else hub.backupFixture = { hold: !!body.hold, fail: body.fail || "" };
+    }
+    return send(res, 200, { notices: hub.backupNotices || [] });
+  }
+
   // /app/mock/run-connect — the UI smoke "runs" the last connect command on
   // a computer: it shows up as a computer of the workspace.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "run-connect" && parts.length === 3 && method === "POST") {
@@ -2586,6 +2604,13 @@ const server = http.createServer(async (req, res) => {
     const m = { ...vpsMachine(), id: `m_vps${state.counter}`, name: `新服务器 ${state.counter}`, hostname: `new-vps-${state.counter}`, last_seen_at: iso(0) };
     hub.machines = [...(hub.machines || []), m];
     return send(res, 200, { machine: m.id });
+  }
+
+  if (parts.join("/") === "app/mock/desktop-activity" && method === "POST") {
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    const ids = new Set(desktopActivityAtStart.map((m) => m.id));
+    hub.recent = [...structuredClone(desktopActivityAtStart), ...(hub.recent || []).filter((m) => !ids.has(m.id))].slice(0, 20);
+    return send(res, 200, { ok: true });
   }
 
   // /app/mock/stuck — the smoke test puts the stale demo task back: it stops
@@ -2815,6 +2840,26 @@ const server = http.createServer(async (req, res) => {
   // test): the entry's commands and the value's length, never the value.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "secrets" && parts.length === 3 && method === "GET") {
     return send(res, 200, { entry: state.lastSecretEntry || null, command: state.lastSecretCommand || null });
+  }
+
+  // Secret-card latency/error fixtures contain metadata only, never values.
+  if (parts.join("/") === "app/mock/secrets" && method === "POST") {
+    const body = await readBody(req);
+    state.secretCardFixture = { delay: Math.min(5000, Math.max(0, Number(body?.delay) || 0)), fail: !!body?.fail };
+    if (body?.cleanup) {
+      const hub = state.hubs.find((h) => h.id === "hub_studio");
+      delete hub.threads.th_secret_compare;
+    }
+    if (body?.compare) {
+      const hub = state.hubs.find((h) => h.id === "hub_studio");
+      const agent = "pm-codex", thread = "th_secret_compare";
+      const task = makeMessage({ thread_id: thread, from: CONSOLE, to: agent, type: "task", status: "held", body: "准备发布，先确认范围。", created_at: iso(3), updated_at: iso(2) });
+      const question = makeMessage({ thread_id: thread, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id, ask: true,
+        body: "这次发布包含文档更新吗？\n\n1. 一起发布 — 应用和文档使用同一个版本\n2. 只发布应用 — 文档下次再更新", created_at: iso(2), updated_at: iso(2) });
+      task.asking = question.id;
+      hub.threads[thread] = [task, question];
+    }
+    return send(res, 200, { ok: true });
   }
 
   // /app/mock/superagent-ask — the superagent asks to do something that
@@ -4449,6 +4494,8 @@ const server = http.createServer(async (req, res) => {
         const a = (state.approvals?.[hub.id] || []).find((x) => x.id === body?.approval_id && x.kind === "secret_request");
         if (!a || a.status !== "pending") return fail(res, 404, "not_found", "this request is no longer waiting");
         if (!body?.value) return fail(res, 400, "invalid_argument", "type the secret's value");
+        if (state.secretCardFixture?.delay) await new Promise((done) => setTimeout(done, state.secretCardFixture.delay));
+        if (state.secretCardFixture?.fail) return fail(res, 503, "unavailable", "mock save unavailable");
         const asked = a.payload.commands || [];
         const commands = body.commands?.length ? body.commands : asked;
         if (commands.some((c) => !asked.includes(c))) return fail(res, 400, "invalid_argument", "only the commands it asked for");
@@ -4496,8 +4543,8 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (parts[3] === "approvals" && parts.length === 4 && method === "GET") {
-        const status = url.searchParams.get("status") || "pending";
-        return send(res, 200, { approvals: list.filter((x) => status === "all" || x.status === status) });
+        const status = url.searchParams.get("status") || "";
+        return send(res, 200, { approvals: list.filter((x) => !status || status === "all" || x.status === status) });
       }
       if (parts[3] === "approvals" && parts.length === 6 && method === "POST") {
         const a = list.find((x) => x.id === parts[4]);
@@ -4830,7 +4877,31 @@ const server = http.createServer(async (req, res) => {
       const bk = (hub.backupState ||= { server: [{ name: "myco-backup-hub-20261121-031502.tar.gz", size: 18_400_000, created_at: iso(5 * 3600) }], local: [], auto: false });
       const dir = `/Users/alice/myco-backups/${hub.name}`;
       if (parts.length === 4 && method === "GET") {
-        return send(res, 200, { backups: bk.server, keep: 7, daily: true, restore: "on the server, with the hub stopped: myco hub restore --from <backup> --db /var/lib/myco/hub.db", local: bk.local, dir, auto: bk.auto });
+        return send(res, 200, { backups: bk.server, keep: 7, daily: true, restore: "on the server, with the hub stopped: myco hub restore --from <backup> --db /var/lib/myco/hub.db", local: bk.local, dir, auto: bk.auto, job: bk.job });
+      }
+      if (parts.length === 5 && parts[4] === "job" && method === "GET") return send(res, 200, bk.job || null);
+      if (parts.length === 5 && parts[4] === "job" && method === "POST") {
+        if (bk.job && ["creating", "downloading"].includes(bk.job.state)) return send(res, 202, bk.job);
+        const fixture = hub.backupFixture || {}; hub.backupFixture = null;
+        const retained = bk.job?.state === "failed" ? bk.job.name : "";
+        const job = bk.job = { id: `bkj_${hub.id}_${bk.jobSerial = (bk.jobSerial || 0) + 1}`, state: retained ? "downloading" : "creating", started_at: iso(0), ...(retained ? { name: retained } : {}) };
+        const gate = fixture.hold ? new Promise(resolve => { hub.backupRelease = resolve; }) : Promise.resolve();
+        void (async () => {
+          await gate; await sleep(150);
+          if (fixture.fail === "create" && !retained) throw Error("The workspace backup could not be created.");
+          if (!retained) {
+            const backup = { name: `myco-backup-hub-${Date.now()}.tar.gz`, size: 18_600_000, created_at: iso(0) };
+            bk.server.unshift(backup); bk.server = bk.server.slice(0, 7); job.name = backup.name;
+          }
+          job.state = "downloading"; await sleep(300);
+          if (fixture.fail === "download") throw Error("The local backup copy was interrupted.");
+          const backup = bk.server.find(x => x.name === job.name);
+          if (!bk.local.some(x => x.name === job.name)) bk.local.unshift({ ...backup });
+          bk.local = bk.local.slice(0, 3); job.path = `${dir}/${job.name}`; job.state = "done";
+        })().catch(error => { job.state = "failed"; job.error = error.message; }).finally(() => {
+          job.finished_at = iso(0); (hub.backupNotices ||= []).push({ id: job.id, state: job.state });
+        });
+        return send(res, 202, job);
       }
       if (parts.length === 4 && method === "POST") {
         await sleep(600);

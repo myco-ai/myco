@@ -6,12 +6,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -29,7 +27,8 @@ import org.junit.Rule
 import org.junit.Test
 
 class PageExportJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
 
     @Test
     fun preferencesReachTheFirstScriptAndSaveResultsSurviveTheSystemPickerPause() {
@@ -72,7 +71,7 @@ class PageExportJourneyTest {
             val show = mutableStateOf(true)
             val hub = HubClient(server.url("/").toString(), "fixture-only")
             app.runOnUiThread {
-                app.activity.setContent {
+                app.activity.setJourneyContent {
                     MycoTheme(preferences = preferences.value) {
                         CompositionLocalProvider(
                             LocalActivityResultRegistryOwner provides registryOwner

@@ -166,6 +166,15 @@ myco hub connect disable
 仅在自行管理 Hub 进程时使用 `--no-start`。在原有 `myco hub serve` 命令中加入
 `--tunnel connect`，保留已授权的本机回环 `--addr` 和管理员认证参数；`--db`
 所在目录必须是含有 `connect.json` 的主机状态目录。
+
+Cloudflare 失败会区分阶段：SRV DNS 发现、fake-ip 路由、实际边缘建连或公网健康检查。
+SRV 失败时，请在代理的 DNS 规则中让 `argotunnel.com` 及其子域名使用直连 DNS；
+仅配置流量 DIRECT 规则，DNS 仍可能失败。发现明确的 SRV 失败后，若 cloudflared
+支持显式边缘地址，myco 会通过正常验证证书的 HTTPS DNS 查询两个公开边缘区域后重试，
+不改系统 DNS 和代理设置。边缘建连失败时，让 `argotunnel.com`、`cftunnel.com`
+走允许 TCP 和 UDP 7844 的节点或直连。HTTP/2 使用 TCP 7844，不是 443；
+HTTPS DNS 不是 443 隧道回退。见 [Cloudflare 防火墙要求](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/)。
+
 账号工作区必须支持 Connect。管理员所需环境变量见[API 文档](docs/api.md#myco-connect)。
 下方其他隧道方式仍可使用。
 
@@ -1150,6 +1159,10 @@ Hub 每天自动备份一次自己的数据（v0.21.12 起）：运行中也能�
 备份留在服务器自己的磁盘上，磁盘坏了也就一起没了：要在别处另存一份。
 
 - **在 App 里**：设置 › 工作区 › 对应的工作区 › 备份 › 管理（只有主人看得到）。「立即备份并存到这台电脑」会做一份并存到 `~/myco-backups/<工作区>/`；打开「在这台电脑上也留一份」，App 开着时每天自动存一份，留最近 3 份。
+  手动生成和下载会在后台继续，可关闭弹窗或设置页，但请保持 App 运行。
+  工作区卡片显示进度、结果和重试入口，成功或失败都会发桌面通知。
+  备份失败不改变公网访问状态；开放公网也不会跳过正在进行的备份。
+
 - **在服务器上**：`sudo myco hub backup --db /var/lib/myco/hub.db --out /root/backups/` 把整个服务器（Hub 和所有工作区）备份成一个文件。
 - **在任何地方、以主人身份**：`myco hub backup --download --out ~/myco-backups/ --admin-token-file hub.env` 会新做一份并下载下来（适合在另一台机器上用定时任务跑）。
 

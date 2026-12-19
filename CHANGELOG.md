@@ -4,29 +4,72 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.17
+## v0.25.21
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- Runner, CLI: ` Runner: fetch entered secret values before each turn ` (5566b70d)
-- App: ` Enter secrets in the App: sealed for the agent's computer ` (ae34cec8)
-- CLI, Hub: ` Add myco secret: request, run, list, show, revoke, set ` (6c028f64)
-- Hub: ` Secrets on the hub: sealed delivery, allowed commands, approvals, audit ` (57cb36b8)
-- Android: ` Verify Android photo selection and scroll retention with native controls ` (d23fad9e)
-- Android: ` Keep Android workspace preferences scoped to verified accounts ` (6826fc7b)
-- Android: ` Align Android workspace and conversation presentation with iOS ` (8265cde6)
+- App: ` Connect card: show the QUIC to HTTP/2 fallback states ` (641881a2)
+- App: ` App: one status in the myco Connect card, plain reasons, smaller buttons ` (0353c198)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 任务执行器、命令行：` Runner: fetch entered secret values before each turn ` (5566b70d)
-- 桌面应用：` Enter secrets in the App: sealed for the agent's computer ` (ae34cec8)
-- 命令行、Hub：` Add myco secret: request, run, list, show, revoke, set ` (6c028f64)
-- Hub：` Secrets on the hub: sealed delivery, allowed commands, approvals, audit ` (57cb36b8)
-- 安卓客户端：` Verify Android photo selection and scroll retention with native controls ` (d23fad9e)
-- 安卓客户端：` Keep Android workspace preferences scoped to verified accounts ` (6826fc7b)
-- 安卓客户端：` Align Android workspace and conversation presentation with iOS ` (8265cde6)
+- 桌面应用：` Connect card: show the QUIC to HTTP/2 fallback states ` (641881a2)
+- 桌面应用：` App: one status in the myco Connect card, plain reasons, smaller buttons ` (0353c198)
 
-https://github.com/myco-ai/myco/compare/044ce943b443eeba52287328e1f31d2aae78ad3d...5566b70d485f1275f3df95bc6bcb365c9cc99c38
+https://github.com/myco-ai/myco/compare/a8856ef25104ffd9f4f368edec2181b9785791f9...641881a2d5dc9f5179bcefcddc2be36d32701629
+
+## v0.25.19
+
+
+- App: a manual workspace backup continues after you close its dialog while the App remains open. Its progress and result appear in workspace settings.
+- Connect: after an explicit Cloudflare SRV discovery failure, it can try HTTPS edge discovery when the installed cloudflared supports it.
+- App: a pending chat message remains visible when you leave and return to the conversation; an earlier request finishing no longer clears a newer pending send.
+- App: an explicitly held task with no active background task or later work stops showing the active-work indicator without waiting through the answer handoff delay.
+- Android: tapping Create while a draft is being saved now waits for that save; repeated taps do not queue another creation.
+- Android: local workspace preferences, drafts, pending sends and chat history now coordinate file access across storage instances.
+- Android: workspace icon and conversation pin controls wait for saved workspace preferences to load before accepting changes.
+
+**中文**
+
+- 桌面应用：只要应用仍在运行，关闭弹窗后手动工作区备份仍会继续；进度和结果可在工作区设置中查看。
+- Connect：明确遇到 Cloudflare SRV 发现失败时，若已安装的 cloudflared 支持，可尝试通过 HTTPS 发现边缘节点。
+- 桌面应用：离开聊天后再返回，待发送消息仍会显示；较早请求结束时也不会清除较新的待发送消息。
+- 桌面应用：明确暂停且没有正在运行的后台任务或后续工作的任务，无须等待回答交接延时，就会停止显示正在工作的指示。
+- Android：保存草稿期间点击创建，会先等待保存完成；重复点击不会再排队创建一次。
+- Android：本地工作区偏好、草稿、待发送消息和聊天记录现在会在多个存储实例之间协调文件访问。
+- Android：工作区图标和会话置顶控件会等已保存的工作区偏好加载完成后，再接受修改。
+
+## v0.25.18
+
+
+- App: secret requests and command approvals now appear alongside questions in the conversation. Completed decisions remain visible there as receipts.
+- App: a failed Connect start remains visible in its settings, even if a later connectivity reading looks healthy.
+- App: Connect offers a closing retry when cloud cleanup is pending and a separate connection retry when the tunnel is disconnected.
+- Connect: the App and CLI now report recent tunnel readiness, distinguishing a live connection from disconnected or unconfirmed access.
+
+**中文**
+
+- 桌面应用：密钥请求和命令审批现与普通问题一起显示在聊天中；处理后的决定仍会作为回执留在对话里。
+- 桌面应用：Connect 启动失败会继续显示在设置中，即使之后的连通状态读数看起来正常。
+- 桌面应用：Connect 云端清理未完成时可重试关闭；隧道断开时则可单独重试连接。
+- Connect：桌面应用和命令行现会报告近期隧道连通状态，区分已连通、已断开和尚未确认连通的公网访问。
+
+## v0.25.17
+
+
+- Runner: before each agent turn, it checks for newly entered secret values and fetches those it can store on the agent’s computer.
+- App: a secret request now shows a password field, the reason and the requested commands in chat. You can choose which requested commands to allow; a later command can be allowed once or always.
+- CLI: an agent can request a secret for named commands, then use `myco secret run` to pass its locally stored value to an allowed command through the environment. A command without permission asks the owner first.
+- Android: joining the same workspace reuses local preferences only when the verified member matches. A different member gets a separate local workspace record.
+- Android: recognized goal, workflow, wakeup and automation messages now appear as structured cards in chat.
+
+**中文**
+
+- 任务执行器：每轮 Agent 任务开始前，会检查新填写的密钥值，并将能够保存的值取到 Agent 所在电脑。
+- 桌面应用：聊天中的密钥请求现会显示密码输入框、请求原因和拟使用的命令。你可以选择允许哪些命令；之后遇到其他命令时，可选择仅允许一次或一直允许。
+- 命令行：Agent 可申请供指定命令使用的密钥，再用 `myco secret run` 通过环境变量将本机保存的值传给获准命令。未获准的命令会先请求主人同意。
+- Android：重新加入同一工作区时，只有核实的成员身份相同才会复用本地偏好；不同成员会使用独立的本地工作区记录。
+- Android：识别出的目标、工作流、定时唤醒和自动化消息现会在聊天中以结构化卡片显示。
 
 ## v0.25.16
 

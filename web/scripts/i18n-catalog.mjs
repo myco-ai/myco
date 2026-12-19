@@ -72,8 +72,10 @@ for (const name of ["cmd/myco-app/appmenu_darwin.go","cmd/myco-app/traystatus.go
     add(chinese,JSON.parse(m[1]),file); add(english,JSON.parse(m[2]),file);
   }
 }
-const noticesFile=path.join(root,"internal/console/notices/notices.go");
-for(const m of fs.readFileSync(noticesFile,"utf8").matchAll(/uilocale\.Text\(language,\s*("(?:\\.|[^"\\])*")\s*,\s*("(?:\\.|[^"\\])*")/g)) {add(chinese,JSON.parse(m[1]),noticesFile);add(english,JSON.parse(m[2]),noticesFile);}
+for(const nativeFile of ["internal/console/notices/notices.go","internal/console/backup_jobs.go"]) {
+  const file=path.join(root,nativeFile);
+  for(const m of fs.readFileSync(file,"utf8").matchAll(/uilocale\.Text\(language,\s*("(?:\\.|[^"\\])*")\s*,\s*("(?:\\.|[^"\\])*")/g)) {add(chinese,JSON.parse(m[1]),file);add(english,JSON.parse(m[2]),file);}
+}
 for (const entry of Object.values(JSON.parse(fs.readFileSync(path.join(src,"lib/app-locales.json"),"utf8")))) {
   for (const key of ["name","description"]) {
     if(entry.en?.[key]) add(english,entry.en[key],path.join(src,"lib/app-locales.json"));

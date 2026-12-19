@@ -4,6 +4,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -29,13 +30,14 @@ type Spec struct {
 
 // Status reports the service state.
 type Status struct {
-	Manager   string `json:"manager"`
-	File      string `json:"file"`
-	Installed bool   `json:"installed"`
-	Running   bool   `json:"running"`
-	PID       int    `json:"pid,omitempty"`
-	LogPath   string `json:"log_path,omitempty"`
-	Detail    string `json:"detail,omitempty"`
+	Manager      string `json:"manager"`
+	File         string `json:"file"`
+	Installed    bool   `json:"installed"`
+	Running      bool   `json:"running"`
+	PID          int    `json:"pid,omitempty"`
+	LogPath      string `json:"log_path,omitempty"`
+	Detail       string `json:"detail,omitempty"`
+	LastExitCode int    `json:"last_exit_code,omitempty"`
 }
 
 // Plan is what Install/Uninstall will do (also used for --dry-run).
@@ -62,10 +64,15 @@ type Runner interface {
 }
 
 // ExecRunner runs real commands.
-type ExecRunner struct{}
+type ExecRunner struct{ Context context.Context }
 
-func (ExecRunner) Run(name string, args ...string) (string, error) {
-	out, err := exec.Command(name, args...).CombinedOutput()
+func (r ExecRunner) Run(name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	if r.Context != nil {
+		cmd = exec.CommandContext(r.Context, name, args...)
+		cmd.WaitDelay = time.Second
+	}
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}

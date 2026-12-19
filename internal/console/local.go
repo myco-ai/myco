@@ -36,6 +36,9 @@ type Local struct {
 	Run func(ctx context.Context, env []string, name string, args ...string) ([]byte, error)
 	// LookPath finds a program (tests replace it); default exec.LookPath.
 	LookPath func(string) (string, error)
+	// ToolStat checks fallback install locations; default os.Stat. Tests can
+	// isolate discovery from tools installed outside their fixture PATH.
+	ToolStat func(string) (os.FileInfo, error)
 	// Remote runs ssh or wsl.exe for reaching another computer (remote.go;
 	// tests replace it).
 	Remote remoteExec
@@ -122,9 +125,13 @@ func (l *Local) find(name string, extra ...string) string {
 	if p, err := l.lookPath(name); err == nil {
 		return p
 	}
+	stat := l.ToolStat
+	if stat == nil {
+		stat = os.Stat
+	}
 	for _, p := range extra {
 		// Windows has no executable bit: any file there counts.
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && (!osutil.UnixPermissions || st.Mode()&0o111 != 0) {
+		if st, err := stat(p); err == nil && !st.IsDir() && (!osutil.UnixPermissions || st.Mode()&0o111 != 0) {
 			return p
 		}
 	}
@@ -682,7 +689,15 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := l.run(ctx, args...)
 	if err != nil {
-		writeErr(w, err)
+		// A quick tunnel may fail before reporting its first public URL.
+		// Preserve installation/authentication errors; only refine a CLI
+		// readiness failure when the local Hub actually answers health.
+		var ce *client.Error
+		if errors.As(err, &ce) && ce.Code == "hub_not_ready" && (in.Tunnel == "cloudflare" || in.Tunnel == "connect") && localHubHealthy(ctx, l.hubEnvFor(in.Name)[config.EnvHub]) {
+			writeTunnelNotReady(w, l.hubDir(in.Name), in.Tunnel, err)
+		} else {
+			writeErr(w, err)
+		}
 		return
 	}
 	if l.NoServiceManager {
@@ -699,11 +714,11 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 		}
 		public := ""
 		if in.Tunnel != "none" {
-			readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
-			public, err = waitPublicAccess(readyCtx, 250*time.Millisecond, func(c context.Context) string { return l.publicURLNowFor(c, in.Name) })
-			readyCancel()
+			public, err = waitPublicAccessRecovering(ctx, 30*time.Second, 60*time.Second, 250*time.Millisecond,
+				func(c context.Context) string { return l.publicURLNowFor(c, in.Name) },
+				func() bool { return cloudflareRecoveryPending(l.hubDir(in.Name), in.Tunnel) })
 			if err != nil {
-				writePublicAccessNotReady(w, err)
+				writeTunnelNotReady(w, l.hubDir(in.Name), in.Tunnel, err)
 				return
 			}
 		}
@@ -726,7 +741,7 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 		up.Reachable = &ready
 	}
 	if in.Tunnel != "none" && (!validPublicURL(up.PublicURL) || up.Reachable == nil || !*up.Reachable) {
-		writePublicAccessNotReady(w, errors.New("the public address is missing, invalid, or not reachable yet"))
+		writeTunnelNotReady(w, l.hubDir(in.Name), in.Tunnel, errors.New("the public address is missing, invalid, or not reachable yet"))
 		return
 	}
 	res := StartLocalResult{PublicURL: up.PublicURL, JoinURL: up.JoinURL, Warnings: []string{}}

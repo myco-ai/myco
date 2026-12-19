@@ -131,6 +131,7 @@ DATA_DIR=/var/lib/myco
 UNIT=myco-hub.service
 STATE_DIR=myco
 SITE=default
+# Guard empty option-array expansions below for Bash 3.2 with set -u.
 HUB_NAME_ARGS=()
 if [[ -n "$NAME" ]]; then
   ENV_REAL="/etc/myco/hubs/$NAME/hub.env"
@@ -211,7 +212,7 @@ holder_words() {
 quick_tunnel_url() {
   local since=() u
   [[ -n "${1:-}" ]] && since=(--since "@$1")
-  u="$(journalctl -u "$UNIT" "${since[@]}" -n 400 --no-pager -o cat 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | grep -v '^https://api\.' | tail -1 || true)"
+  u="$(journalctl -u "$UNIT" ${since[@]+"${since[@]}"} -n 400 --no-pager -o cat 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | grep -v '^https://api\.' | tail -1 || true)"
   printf '%s' "$u"
 }
 
@@ -1289,9 +1290,9 @@ echo "Admin token:  stored in $ENV_REAL (root only; never paste it into chats)"
 JOIN_URL=""
 APP_LINK=""
 if [[ -n "${NEW_TOKEN:-}" ]]; then
-  LINK_JSON="$("$MYCO" link create "${HUB_NAME_ARGS[@]}" --note "created by install-hub.sh" --format json 2>/dev/null || true)"
+  LINK_JSON="$("$MYCO" link create ${HUB_NAME_ARGS[@]+"${HUB_NAME_ARGS[@]}"} --note "created by install-hub.sh" --format json 2>/dev/null || true)"
   JOIN_URL="$(printf '%s' "$LINK_JSON" | sed -n 's/.*"join_url": *"\([^"]*\)".*/\1/p' | head -1)"
-  APP_JSON="$("$MYCO" console link "${HUB_NAME_ARGS[@]}" --name app --format json 2>/dev/null || true)"
+  APP_JSON="$("$MYCO" console link ${HUB_NAME_ARGS[@]+"${HUB_NAME_ARGS[@]}"} --name app --format json 2>/dev/null || true)"
   APP_LINK="$(printf '%s' "$APP_JSON" | sed -n 's/.*"link": *"\([^"]*\)".*/\1/p' | head -1)"
 fi
 echo
@@ -1300,7 +1301,7 @@ if [[ -n "$APP_LINK" ]]; then
   echo "  $APP_LINK"
   echo
 else
-  echo "To add this hub to the myco app, make an app link: sudo /usr/local/bin/myco console link ${HUB_NAME_ARGS[*]}"
+  echo "To add this hub to the myco app, make an app link: sudo /usr/local/bin/myco console link ${HUB_NAME_ARGS[*]:-}"
   echo
 fi
 if [[ -n "$JOIN_URL" ]]; then
@@ -1314,7 +1315,7 @@ if [[ -n "$JOIN_URL" ]]; then
 else
   echo "To add computers and AI sessions, create a join link:"
 fi
-echo "  sudo /usr/local/bin/myco link create ${HUB_NAME_ARGS[*]}"
+echo "  sudo /usr/local/bin/myco link create ${HUB_NAME_ARGS[*]:-}"
 echo
 echo "Next, your own agent (Claude Code, Codex…) can add computers and agents for you. Tell it:"
 echo "Next, your agent can add computers and agents for you. Send it this sentence:"

@@ -809,7 +809,8 @@ type AliasList struct {
 	Aliases []Alias `json:"aliases"`
 }
 
-// PullRequest is the body of POST /v1/inbox/pull.
+// PullRequest is the body of POST /v1/inbox/pull. Session pulls consume
+// informational messages as done; tasks, steers and all runner pulls use leases.
 type PullRequest struct {
 	Limit       int `json:"limit,omitempty"`
 	WaitSeconds int `json:"wait_seconds,omitempty"`
@@ -888,6 +889,7 @@ type WaitResponse struct {
 
 // Error is the JSON error body for every non-2xx response.
 type Error struct {
+	Reason     string `json:"reason,omitempty"` // optional safe diagnostic; older clients may ignore it
 	ErrorNode  string `json:"error_node,omitempty"`
 	Code       string `json:"error"`
 	Message    string `json:"message"`

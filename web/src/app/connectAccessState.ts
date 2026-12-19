@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { appApi, errorMessage } from "@/appapi";
+import { appApi, ApiError, errorMessage } from "@/appapi";
 import type { LocalConnectStatus } from "@/lib/connect";
 
 export type ConnectPhase = "idle" | "preparing" | "registering" | "installing" | "starting" | "waiting" | "closing" | "done" | "failed";
@@ -74,7 +74,9 @@ export async function changeConnect(name: string, enabled: boolean, account: str
     const status = await appApi.localConnect(name).catch(() => e.value.status);
     // Edge health cannot acknowledge a failed start/configuration request.
     // Only a connectivity wait after a successful start may recover by polling.
-    update(name, { status, phase: "failed", canRecover: started && errorMessage(error) === "connect_not_ready", error: errorMessage(error) });
+    const diagnostic = error instanceof ApiError && error.code === "tunnel_not_ready" ? error.reason : "";
+    const message = diagnostic === "cloudflare_dns_error" ? "connect_dns_error" : diagnostic === "cloudflare_fake_ip" ? "connect_fake_ip" : diagnostic === "cloudflare_public_unreachable" ? "connect_public_not_ready" : diagnostic === "cloudflare_http2_unreachable" ? "connect_http2_unreachable" : diagnostic === "cloudflare_edge_unreachable" ? "connect_not_ready" : diagnostic === "cloudflare_unknown" ? diagnostic : errorMessage(error);
+    update(name, { status, phase: "failed", canRecover: started && message === "connect_not_ready", error: message });
   } finally {
     update(name, { busy: false });
     window.dispatchEvent(new Event("myco-connect-change"));

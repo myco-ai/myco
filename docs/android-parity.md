@@ -34,6 +34,10 @@ shows the account name when available. Workspaces are ordered by recent use.
 The workspace menu offers a choice of eight icon colours, symbols, a local
 photo or the default icon. Photos are cropped to a 256-pixel square and stored
 encrypted on this device. Project rows have their own identifying marks.
+Icon and pin controls wait for local preferences to finish loading, so editing
+does not begin with default values or mistake a saved pin for an unpinned chat.
+Refresh retries a failed preference read. Local file access is serialized across
+store instances so a screen refresh cannot interrupt an in-progress save.
 
 Rejoining a known person at the same workspace keeps their local identity;
 a different person receives a separate one. Older saved entries whose person
@@ -81,7 +85,8 @@ conversation attachment. Duplicate or path-like file names are refused. Files
 are read one at a time, with a size bound even when the provider omits metadata.
 
 The frozen draft, uploaded file IDs and confirmed results are encrypted on this
-device. Leaving the form does not cancel an active creation while the workspace
+device. Submitting waits for pending draft writes instead of dropping the tap;
+repeat taps do not queue duplicate requests. Leaving the form does not cancel an active creation while the workspace
 is open. Reopening after an interruption requires **Continue**; it never retries
 a spawn automatically. A lost spawn response leaves the draft locked: refresh
 the conversation list and inspect what the computer created before starting

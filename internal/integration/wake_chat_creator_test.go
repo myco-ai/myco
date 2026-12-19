@@ -186,6 +186,10 @@ func TestWakeShowsInItsSettersChat(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, m := range got {
+			// Pull consumes informational notices; only wake tasks need replies.
+			if m.Type != "task" {
+				continue
+			}
 			if _, err := x.bot.Reply(c, m.ID, "done", false); err != nil {
 				t.Fatal(err)
 			}

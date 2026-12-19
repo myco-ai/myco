@@ -4,6 +4,7 @@ import { READ_TIMEOUT_MS } from "./lib/read-timeout";
 import type { DeferredWake, SkippedAutomation, Wake, WakeInput, WakeResult, WakeRuns } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
+import type { LocalBackupJob } from "@/lib/backups";
 import type { UsageResponse } from "@/lib/usage";
 import type { Roster } from "@/lib/coordination-stats";
 import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
@@ -637,7 +638,7 @@ export class ApiError extends Error {
   consent?: OsConsent;
   code?: string;
   suggestion?: string;
-  /** Safe browser profile recovery reason, when available. */
+  /** Safe operation diagnostic or recovery reason, when available. */
   reason?: string;
   /** The request's id (X-Request-Id): the same in the App backend's and
    *  the hub's logs, to find this request there. */
@@ -676,7 +677,7 @@ export function isTransient(e: unknown): boolean {
  *  unknown path with 404 ("no route for …", or Go's plain "404 page not
  *  found") or 405. A real "agent x not found" is not this. */
 /** A workspace's backups with the copies on this computer. */
-export interface BackupsView extends Backups { local: Backup[]; dir: string; auto: boolean }
+export interface BackupsView extends Backups { local: Backup[]; dir: string; auto: boolean; job?: LocalBackupJob }
 
 export function isOldHub(e: unknown): boolean {
   if (!(e instanceof ApiError)) return false;
@@ -1146,6 +1147,8 @@ export const appApi = {
     request<ProjectDoc>("POST", `app/hubs/${enc(hubId)}/projects/${enc(name)}/memory`, { text }),
   backups: (hubId: string) => request<BackupsView>("GET", `app/hubs/${enc(hubId)}/backups`),
   createBackup: (hubId: string) => request<Backup>("POST", `app/hubs/${enc(hubId)}/backups`),
+  startBackupJob: (hubId: string) => request<LocalBackupJob>("POST", `app/hubs/${enc(hubId)}/backups/job`),
+  backupJob: (hubId: string) => request<LocalBackupJob | null>("GET", `app/hubs/${enc(hubId)}/backups/job`),
   saveBackup: (hubId: string, name?: string) => request<{ path: string; dir: string }>("POST", `app/hubs/${enc(hubId)}/backups/save`, { name: name || "" }),
   setBackupAuto: (hubId: string, on: boolean) => request<{ auto: boolean }>("PUT", `app/hubs/${enc(hubId)}/backups/auto`, { on }),
   revealBackups: (hubId: string) => request<{ dir: string }>("POST", `app/hubs/${enc(hubId)}/backups/reveal`),
@@ -1535,16 +1538,16 @@ export const appApi = {
   superagent: (hubId: string) => request<SuperagentState>("GET", `app/hubs/${enc(hubId)}/superagent`),
   setSuperagent: (hubId: string, agent: string) => request<SuperagentState>("PUT", `app/hubs/${enc(hubId)}/superagent`, { agent }),
   clearSuperagent: (hubId: string) => request<void>("DELETE", `app/hubs/${enc(hubId)}/superagent`),
-  approvals: (hubId: string, status = "pending") =>
-    request<{ approvals: Approval[] }>("GET", `app/hubs/${enc(hubId)}/approvals${status ? `?status=${enc(status)}` : ""}`),
-  decideApproval: (hubId: string, id: string, approve: boolean, narrow?: { permissions?: string[]; ttl_seconds?: number; hosts?: string[]; remember?: boolean }) =>
-    request<Approval>("POST", `app/hubs/${enc(hubId)}/approvals/${enc(id)}/${approve ? "approve" : "deny"}`, narrow || {}),
+  approvals: (hubId: string, status = "pending", signal?: AbortSignal) =>
+    request<{ approvals: Approval[] }>("GET", `app/hubs/${enc(hubId)}/approvals${status ? `?status=${enc(status)}` : ""}`, undefined, signal),
+  decideApproval: (hubId: string, id: string, approve: boolean, narrow?: { permissions?: string[]; ttl_seconds?: number; hosts?: string[]; remember?: boolean }, signal?: AbortSignal, timeoutMs?: number) =>
+    request<Approval>("POST", `app/hubs/${enc(hubId)}/approvals/${enc(id)}/${approve ? "approve" : "deny"}`, narrow || {}, signal, timeoutMs),
   /** Enter a secret an agent asked for: this App seals it for the agent and approves the request
    *  with the sealed form (the value never leaves this computer in the clear). v0.25.17 hubs. */
   enterSecret: (hubId: string, input: { approval_id: string; value: string; commands?: string[] }) =>
-    request<Approval>("POST", `app/hubs/${enc(hubId)}/secrets/enter`, input),
+    request<Approval>("POST", `app/hubs/${enc(hubId)}/secrets/enter`, input, undefined, 30_000),
   /** The secrets you own (records, never values). */
-  secrets: (hubId: string) => request<{ secrets: Secret[] }>("GET", `app/hubs/${enc(hubId)}/secrets`),
+  secrets: (hubId: string, signal?: AbortSignal) => request<{ secrets: Secret[] }>("GET", `app/hubs/${enc(hubId)}/secrets`, undefined, signal),
   revokeSecret: (hubId: string, id: string) => request<Secret>("DELETE", `app/hubs/${enc(hubId)}/secrets/${enc(id)}`),
   /** What agents may do on computers you decide for (v0.21.21 hubs). */
   actionGrants: (hubId: string, state = "active") =>

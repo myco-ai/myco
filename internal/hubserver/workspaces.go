@@ -153,6 +153,7 @@ func (ws *workspaces) open(name string) (*workspaceHub, error) {
 	w.run(ctx, func(ctx context.Context) { h.Automations.Run(ctx, AutomationTick) })
 	w.run(ctx, func(ctx context.Context) { h.Workflows.Run(ctx, WorkflowTick) })
 	w.run(ctx, h.TaskMonitor.Run)
+	w.run(ctx, func(ctx context.Context) { h.RunnerRestarts.Run(ctx, o.Log) })
 	w.run(ctx, h.Calls.Run)
 	w.run(ctx, h.Push.Run)
 	w.run(ctx, h.Watches.Run)

@@ -368,9 +368,10 @@ func (s *MessageService) checkProjectRecipient(ctx context.Context, project stri
 	return nil
 }
 
-// Pull leases up to limit due messages for agent, long-polling up to wait.
+// Pull claims up to limit due messages for a session, long-polling up to wait.
+// Informational messages are consumed; tasks and steers keep their leases.
 func (s *MessageService) Pull(ctx context.Context, agent *domain.Agent, limit int, waitFor time.Duration, types ...domain.MessageType) ([]*domain.Message, error) {
-	return s.pull(ctx, agent, limit, waitFor, nil, false, types)
+	return s.pull(ctx, agent, limit, waitFor, nil, false, true, types)
 }
 
 // PullForRunner is Pull for an agent's runner: while a session of the agent
@@ -392,12 +393,12 @@ func (s *MessageService) pullRunner(ctx context.Context, agent *domain.Agent, li
 		s.presence.RunnerPulled(agent.Name)
 		yield = func() bool { return s.presence.Live(agent.Name) }
 	}
-	return s.pull(ctx, agent, limit, waitFor, yield, wakeHeld, types)
+	return s.pull(ctx, agent, limit, waitFor, yield, wakeHeld, false, types)
 }
 
 // pull leases due messages; when yield reports true it claims nothing and
 // sleeps until the deadline instead.
-func (s *MessageService) pull(ctx context.Context, agent *domain.Agent, limit int, waitFor time.Duration, yield func() bool, wakeHeld bool, types []domain.MessageType) ([]*domain.Message, error) {
+func (s *MessageService) pull(ctx context.Context, agent *domain.Agent, limit int, waitFor time.Duration, yield func() bool, wakeHeld, consumeNotices bool, types []domain.MessageType) ([]*domain.Message, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 10
 	}
@@ -411,7 +412,7 @@ func (s *MessageService) pull(ctx context.Context, agent *domain.Agent, limit in
 		}
 		ch, cancel := s.notifier.Subscribe(inboxTopic(string(agent.Name)))
 		now := s.clock.Now()
-		msgs, err := s.claimDue(ctx, agent.Name, now, limit, types, wakeHeld)
+		msgs, err := s.claimDue(ctx, agent.Name, now, limit, types, wakeHeld, consumeNotices)
 		if err != nil || len(msgs) > 0 {
 			cancel()
 			return msgs, err
@@ -439,12 +440,12 @@ func (s *MessageService) pull(ctx context.Context, agent *domain.Agent, limit in
 				return nil, nil
 			}
 			now := s.clock.Now()
-			return s.claimDue(ctx, agent.Name, now, limit, types, wakeHeld)
+			return s.claimDue(ctx, agent.Name, now, limit, types, wakeHeld, consumeNotices)
 		}
 	}
 }
 
-func (s *MessageService) claimDue(ctx context.Context, recipient domain.AgentName, now time.Time, limit int, types []domain.MessageType, wakeHeld bool) ([]*domain.Message, error) {
+func (s *MessageService) claimDue(ctx context.Context, recipient domain.AgentName, now time.Time, limit int, types []domain.MessageType, wakeHeld, consumeNotices bool) ([]*domain.Message, error) {
 	if wakeHeld {
 		changed, created, err := s.messages.WakeHeld(ctx, recipient, now, now.Add(-30*time.Minute), limit, func(m *domain.Message) *domain.Message {
 			p, _ := m.Progress(recipient, s.ids.New("msg"), "自动唤醒：暂挂后没有能叫醒你的回复或回答。\nAutomatically resumed: this task was held without a reply or answer that could wake it.", now)
@@ -462,6 +463,16 @@ func (s *MessageService) claimDue(ctx context.Context, recipient domain.AgentNam
 	}
 	var expired []string
 	msgs, err := s.messages.ClaimDue(ctx, recipient, now, limit, types, func(m *domain.Message) bool {
+		// A session pull is the delivery of an informational message. There is
+		// no outstanding task to acknowledge. Keep runner claims leased until
+		// its durable handoff, and keep steers leased until applied to the task.
+		if consumeNotices && m.Type != domain.TypeTask && m.Type != domain.TypeSteer {
+			m.Status, m.LeaseUntil = domain.StatusDone, time.Time{}
+			m.EverDelivered = true
+			m.Attempts++
+			m.UpdatedAt = now
+			return true
+		}
 		if m.Claim(now, s.policy.Lease, s.policy.MaxAttempts) {
 			return true
 		}
@@ -775,7 +786,8 @@ func (s *MessageService) Steers(ctx context.Context, recipient *domain.Agent, id
 		return nil, domain.Errf(domain.CodePermissionDenied, "only the recipient of %s may read its steers", id)
 	}
 	if task.Type != domain.TypeTask {
-		return nil, domain.Errf(domain.CodeInvalidArgument, "%s is not a task", id)
+		// Older CLIs query steers after every ack, including informational mail.
+		return []*domain.Message{}, nil
 	}
 	return s.messages.ListOpenSteers(ctx, id, consume, s.clock.Now())
 }

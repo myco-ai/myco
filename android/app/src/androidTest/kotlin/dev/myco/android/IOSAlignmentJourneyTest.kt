@@ -6,21 +6,16 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
-import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
-import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import android.widget.VideoView
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.chat.ChatScreen
@@ -42,17 +37,18 @@ import org.junit.Test
  * opened.
  */
 class IOSAlignmentJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private val id = "align" + UUID.randomUUID().toString().replace("-", "")
     private val preferences = mutableStateOf(AppPreferences("light", "en"))
     private val selected =
         mutableStateOf(Workspace(id, "Design studio", "https://demo.example/w/studio"))
     private val other = Workspace(id + "b", "Other studio", "https://demo.example/w/other")
 
-    private fun workspace(hub: Server) {
+    private fun workspace(hub: Server, store: ConversationStore = DeviceStore(app.activity)) {
         hub.language = preferences.value.language
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 val p = preferences.value
                 val current = selected.value
                 key(current.id, p) {
@@ -60,7 +56,7 @@ class IOSAlignmentJourneyTest {
                         WorkspaceScreen(
                             current,
                             hub,
-                            DeviceStore(app.activity),
+                            store,
                             listOf(
                                 Workspace(id, "Design studio", "https://demo.example/w/studio"),
                                 other,
@@ -82,13 +78,22 @@ class IOSAlignmentJourneyTest {
         }
     }
 
+    private fun openIconEditor() {
+        app.onNodeWithText("Design studio").performClick()
+        app.waitUntil(5_000) {
+            app.onAllNodes(hasText("Workspace icon") and isEnabled()).fetchSemanticsNodes().size ==
+                1
+        }
+        app.onNodeWithText("Workspace icon").assertIsEnabled().performClick()
+    }
+
     private lateinit var controller: ConversationController
 
     private fun chat(hub: Server) {
         hub.language = preferences.value.language
         val previous = if (::controller.isInitialized) controller else null
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 val p = preferences.value
                 key(p) {
                     val scope = rememberCoroutineScope()
@@ -126,21 +131,6 @@ class IOSAlignmentJourneyTest {
     private fun clean() = runBlocking {
         DeviceStore(app.activity).remove(id)
         DeviceStore(app.activity).remove(id + "b")
-    }
-
-    private fun findText(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (
-            node.text?.toString() == text ||
-                node.contentDescription?.toString()?.let {
-                    it == text || it.startsWith("$text,")
-                } == true
-        )
-            return node
-        for (i in 0 until node.childCount) findText(node.getChild(i), text)?.let {
-            return it
-        }
-        return null
     }
 
     @Test
@@ -196,7 +186,6 @@ class IOSAlignmentJourneyTest {
                     put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
                 },
             )!!
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         try {
             val image = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(image)
@@ -206,29 +195,9 @@ class IOSAlignmentJourneyTest {
                 image.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
             workspace(Server())
-            app.onNodeWithText("Design studio").performClick()
-            app.onNodeWithText("Workspace icon").performClick()
+            openIconEditor()
             app.onNodeWithText("Use a photo").performScrollTo().performClick()
-            app.waitUntil(15_000) { findText(automation.rootInActiveWindow, name) != null }
-            findText(automation.rootInActiveWindow, "List view")?.let {
-                assertTrue(it.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                app.waitUntil(5_000) {
-                    findText(automation.rootInActiveWindow, "Grid view") != null
-                }
-            }
-            val target = findText(automation.rootInActiveWindow, name)!!
-            val bounds = Rect().also { target.getBoundsInScreen(it) }
-            assertTrue(
-                "The selected document must have a visible hit target",
-                bounds.width() > 0 && bounds.height() > 0,
-            )
-            android.util.Log.i("MycoPhotoTest", "Selecting document at $bounds")
-            ParcelFileDescriptor.AutoCloseInputStream(
-                    automation.executeShellCommand(
-                        "input tap ${bounds.centerX()} ${bounds.centerY()}"
-                    )
-                )
-                .use { it.readBytes() }
+            NativeDocumentPicker.chooseDownload(app, name)
             try {
                 app.waitUntil(10_000) {
                     runCatching {
@@ -239,7 +208,8 @@ class IOSAlignmentJourneyTest {
                         .getOrDefault(false)
                 }
             } catch (failure: Throwable) {
-                automation.takeScreenshot()?.let { bitmap ->
+                InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let {
+                    bitmap ->
                     File(app.activity.getExternalFilesDir(null), "photo-picker-debug.png")
                         .outputStream()
                         .use {
@@ -260,13 +230,7 @@ class IOSAlignmentJourneyTest {
             assertEquals(Color.RED, square.getPixel(20, 128))
             assertEquals(Color.BLUE, square.getPixel(236, 128))
         } finally {
-            if (
-                automation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui") ==
-                    true
-            )
-                automation.performGlobalAction(
-                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
-                )
+            NativeDocumentPicker.dismissIfOpen()
             resolver.delete(uri, null, null)
             clean()
         }
@@ -306,7 +270,12 @@ class IOSAlignmentJourneyTest {
         try {
             workspace(hub)
             app.onNodeWithText("Alpha").performTouchInput { longClick() }
-            app.onNodeWithText("Pin to the top").performClick()
+            app.waitUntil(5_000) {
+                app.onAllNodes(hasText("Pin to the top") and isEnabled())
+                    .fetchSemanticsNodes()
+                    .size == 1
+            }
+            app.onNodeWithText("Pin to the top").assertIsEnabled().performClick()
             app.waitUntil(5_000) {
                 runBlocking { DeviceStore(app.activity).workspaceUi(id).pinned == listOf("alpha") }
             }
@@ -333,6 +302,49 @@ class IOSAlignmentJourneyTest {
     }
 
     @Test
+    fun workspaceIconEditingWaitsForItsSavedPreferences() {
+        val backing = DeviceStore(app.activity)
+        val release = CompletableDeferred<Unit>()
+        val delayed =
+            object : ConversationStore by backing, WorkspaceUiStore {
+                override suspend fun workspaceUi(workspace: String): WorkspaceUi {
+                    release.await()
+                    return backing.workspaceUi(workspace)
+                }
+
+                override suspend fun updateWorkspaceUi(
+                    workspace: String,
+                    change: (WorkspaceUi) -> WorkspaceUi,
+                ) = backing.updateWorkspaceUi(workspace, change)
+            }
+        try {
+            runBlocking {
+                backing.updateWorkspaceUi(id) { it.copy(pinned = listOf("alpha"), mark = "star") }
+            }
+            workspace(Server(), delayed)
+            app.onNodeWithText("Beta").performTouchInput { longClick() }
+            app.onNodeWithText("Pin to the top").assertIsNotEnabled()
+            app.onNodeWithText("Cancel").performClick()
+            app.onNodeWithText("Design studio").performClick()
+            app.onNodeWithText("Workspace icon").assertIsNotEnabled()
+            release.complete(Unit)
+            app.waitUntil(5_000) {
+                app.onAllNodes(hasText("Workspace icon") and isEnabled())
+                    .fetchSemanticsNodes()
+                    .size == 1
+            }
+            app.onNodeWithText("Workspace icon").performClick()
+            app.onNodeWithTag("workspace_mark_leaf").performClick()
+            app.onNodeWithTag("workspace_icon_save").performScrollTo().performClick()
+            app.waitUntil(5_000) { runBlocking { backing.workspaceUi(id).mark == "leaf" } }
+            assertEquals(listOf("alpha"), runBlocking { backing.workspaceUi(id).pinned })
+        } finally {
+            release.complete(Unit)
+            clean()
+        }
+    }
+
+    @Test
     fun workspaceIdentityIsSavedWithItsExistingPins() {
         try {
             runBlocking {
@@ -341,8 +353,7 @@ class IOSAlignmentJourneyTest {
                 }
             }
             workspace(Server())
-            app.onNodeWithText("Design studio").performClick()
-            app.onNodeWithText("Workspace icon").performClick()
+            openIconEditor()
             app.onNodeWithTag("workspace_tint_3").performClick()
             app.onNodeWithTag("workspace_mark_leaf").performClick()
             app.onNodeWithTag("workspace_icon_save").performScrollTo().performClick()

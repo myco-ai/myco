@@ -3,7 +3,9 @@ package tunnel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -83,13 +85,13 @@ func (c *Cloudflare) tunnelID(ctx context.Context) (string, error) {
 
 func (c *Cloudflare) Run(ctx context.Context, local string, onURL func(string)) error {
 	if c.o.Hostname != "" {
-		return supervise(ctx, c.o.Log, c.bin, []string{"tunnel", "--no-autoupdate", "--config", c.cfg, "run", c.id}, nil)
+		return c.superviseCloudflare(ctx, []string{"tunnel", "--no-autoupdate", "--config", c.cfg, "run", c.id}, nil)
 	}
 	var (
 		mu   sync.Mutex
 		last string
 	)
-	return supervise(ctx, c.o.Log, c.bin, []string{"tunnel", "--no-autoupdate", "--url", local}, func(line string) {
+	return c.superviseCloudflare(ctx, []string{"tunnel", "--no-autoupdate", "--url", local}, func(line string) {
 		u := quickTunnelURL(line)
 		if u == "" {
 			return
@@ -103,6 +105,68 @@ func (c *Cloudflare) Run(ctx context.Context, local string, onURL func(string)) 
 			onURL(u)
 		}
 	})
+}
+
+// Temporary and named Cloudflare tunnels need the same observable edge
+// readiness as Connect. Their file is separate from Connect's authorization.
+func (c *Cloudflare) superviseCloudflare(ctx context.Context, args []string, onLine func(string)) error {
+	if c.o.StateDir == "" {
+		return supervise(ctx, c.o.Log, c.bin, args, onLine)
+	}
+	if err := os.MkdirAll(c.o.StateDir, 0700); err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("cannot allocate Cloudflare metrics listener")
+	}
+	metrics := listener.Addr().String()
+	listener.Close()
+	logs, err := newConnectLog(c.o.StateDir, "")
+	if err != nil {
+		return fmt.Errorf("cannot open private Cloudflare log")
+	}
+	defer logs.Close()
+	recovery := &cloudflareRecovery{}
+	logs.onLine = func(line string) {
+		recovery.observe(line)
+		if onLine != nil {
+			onLine(line)
+		}
+	}
+	monitorCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	updates := make(chan string, 1)
+	updates <- metrics
+	go func() {
+		defer close(done)
+		monitorCloudflareReadiness(monitorCtx, c.o.StateDir, "cloudflare", updates, recovery)
+	}()
+	defer func() { cancel(); <-done }()
+	args = append([]string{"tunnel", "--metrics", metrics}, args[1:]...)
+	backoff := time.Second
+	for ctx.Err() == nil {
+		start := time.Now()
+		err := runCloudflareChild(ctx, c.bin, args, os.Environ(), logs, metrics, recovery, nil)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, errCloudflareRestart) {
+			backoff = time.Second
+			continue
+		}
+		if time.Since(start) > time.Minute {
+			backoff = time.Second
+		}
+		c.o.Log.Warn("Cloudflare client exited; retrying", "err", errString(err), "retry_in", backoff)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, time.Minute)
+	}
+	return nil
 }
 
 var quickURL = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)

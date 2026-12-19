@@ -3,6 +3,7 @@ package tunnel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -70,11 +71,15 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 		return fmt.Errorf("Connect has not been prepared")
 	}
 	backoff := time.Second
+	recovery := &cloudflareRecovery{}
 	// Readiness must keep advancing even while the account service is slow.
 	metricsUpdates := make(chan string)
 	monitorCtx, stopMonitor := context.WithCancel(ctx)
 	monitorDone := make(chan struct{})
-	go func() { defer close(monitorDone); c.monitorReadiness(monitorCtx, metricsUpdates) }()
+	go func() {
+		defer close(monitorDone)
+		monitorCloudflareReadiness(monitorCtx, c.o.StateDir, "connect", metricsUpdates, recovery)
+	}()
 	defer func() { stopMonitor(); <-monitorDone }()
 	setMetrics := func(address string) {
 		select {
@@ -115,37 +120,19 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 			}
 			metrics := listener.Addr().String()
 			listener.Close()
-			cmd := exec.CommandContext(ctx, c.bin, "tunnel", "--metrics", metrics, "--no-autoupdate", "run", "--token-file", name)
-			cmd.Env = connectEnv()
-			cmd.Stdout = logs
-			cmd.Stderr = logs
-			cmd.WaitDelay = 2 * time.Second
+			logs.onLine = recovery.observe
 			setMetrics(metrics)
-			if e = cmd.Start(); e == nil {
-				done := make(chan error, 1)
-				go func() { done <- cmd.Wait() }()
-				tick := time.NewTicker(time.Minute)
-				_ = c.state.Heartbeat(ctx)
-			wait:
-				for {
-					select {
-					case <-done:
-						break wait
-					case <-tick.C:
-						_ = c.state.Heartbeat(ctx)
-					case <-ctx.Done():
-						<-done
-						break wait
-					}
-				}
-				tick.Stop()
-			}
+			_ = runCloudflareChild(ctx, c.bin, []string{"tunnel", "--metrics", metrics, "--no-autoupdate", "run", "--token-file", name}, connectEnv(), logs, metrics, recovery, c.state.Heartbeat)
 			logs.Close()
 			setMetrics("")
 			os.Remove(name)
 		}
 		if ctx.Err() != nil {
 			return nil
+		}
+		if errors.Is(err, errCloudflareRestart) {
+			backoff = time.Second
+			continue
 		}
 		c.o.Log.Warn("Connect client retry", "retry_in", backoff)
 		select {
@@ -159,14 +146,54 @@ func (c *Connect) Run(ctx context.Context, local string, onURL func(string)) err
 }
 
 func (c *Connect) monitorReadiness(ctx context.Context, updates <-chan string) {
+	monitorCloudflareReadiness(ctx, c.o.StateDir, "connect", updates, nil)
+}
+
+func monitorCloudflareReadiness(ctx context.Context, dir, kind string, updates <-chan string, recovery *cloudflareRecovery) {
 	tracker := &connecthost.ReadinessTracker{}
 	metrics := ""
+	lastDNS := time.Time{}
+	fakeIP := false
 	observe := func() {
 		connections := 0
 		if metrics != "" {
 			connections = connecthost.ProbeReady(ctx, metrics)
 		}
-		_ = connecthost.SaveReadiness(c.o.StateDir, tracker.Observe(time.Now(), connections))
+		now := time.Now()
+		r := tracker.Observe(now, connections)
+		r.Stage, r.DNSFallback = recovery.snapshot(connections > 0)
+		var protocolDiagnostic string
+		r.Protocol, r.ProtocolFallback, protocolDiagnostic = recovery.protocolStatus()
+		if connections > 0 {
+			r.Stage = "connected"
+		}
+		if r.Stage == "" {
+			r.Stage = "starting"
+		}
+		if r.State == "disconnected" {
+			if r.Stage != "dns" && now.Sub(lastDNS) >= 30*time.Second {
+				fakeIP = connecthost.CloudflareFakeIP(ctx, nil)
+				lastDNS = now
+			}
+			r.Diagnostic = "unknown"
+			if r.Stage == "edge" {
+				r.Diagnostic = "edge_unreachable"
+			}
+			if r.Stage == "dns" {
+				r.Diagnostic = "dns_error"
+			} else if fakeIP {
+				r.Diagnostic = "fake_ip"
+			}
+		}
+		if protocolDiagnostic != "" && r.State != "connected" {
+			r.Diagnostic = protocolDiagnostic
+			r.Stage = "edge"
+		}
+		if kind == "connect" {
+			_ = connecthost.SaveReadiness(dir, r)
+		} else {
+			_ = connecthost.SaveCloudflareReadiness(dir, r)
+		}
 	}
 	observe()
 	tick := time.NewTicker(2 * time.Second)

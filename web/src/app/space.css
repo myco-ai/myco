@@ -3684,8 +3684,6 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .sa-approval-hosts label { display: flex; gap: 6px; align-items: flex-start; }
 .sa-approval-hosts input { flex: none; margin-top: 3px; accent-color: var(--accent); }
 .sa-approval-meta { margin-top: 2px; font-size: 11.5px; color: var(--muted); }
-.sa-secret-form { margin: 6px 0 2px; max-width: 360px; }
-.sa-secret-form .app-input { width: 100%; }
 .sa-approval-actions { flex: none; display: flex; gap: 6px; align-self: center; }
 .sa-approval.sa-grant { background: color-mix(in srgb, var(--accent) 6%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, var(--line)); }
 .sa-grant-icon { color: var(--accent); }
@@ -4079,3 +4077,22 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .sp-nav-state-name { color: var(--fg-2); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 .dictate-note { min-width: 0; max-width: min(25vw, 240px); overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+
+/* Secrets use the question's in-message frame and keep its answered receipt. */
+.secret-ask { min-width: 0; overflow-wrap: anywhere; }
+.secret-note { margin: 6px 0 0; color: var(--fg-2); line-height: 1.5; }
+.secret-note > svg { display: inline; width: 13px; height: 13px; vertical-align: text-bottom; margin-right: 4px; }
+.secret-commands { border: 0; padding: 0; margin: 10px 0; min-inline-size: 0; }
+.secret-commands legend { color: var(--muted); padding: 0; margin-bottom: 6px; }
+.secret-command-option { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; margin: 0 6px 6px 0; border-radius: 6px; background: var(--nav-hover); }
+.secret-command-option input { appearance: none; width: 14px; height: 14px; margin: 0; border: 1px solid var(--muted); border-radius: 3px; background: var(--card); }
+.secret-command-option input:checked { background: var(--fg-2); box-shadow: inset 0 0 0 3px var(--card); }
+.secret-command-option input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.secret-entry { margin-top: 10px; }
+.secret-entry > .app-input { width: 100%; max-width: 420px; }
+.secret-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.secret-status { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0; }
+.secret-actions > .secret-status { flex: 1 1 0; }
+.secret-ask .ask-answer { align-items: flex-start; }
+.secret-ask .ask-answer-text { white-space: normal; overflow: visible; }
+.secret-ask .ask-answer > svg { flex: none; margin-top: 2px; }

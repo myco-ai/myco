@@ -24,6 +24,7 @@ import (
 	"github.com/myco-ai/myco/internal/console"
 	"github.com/myco-ai/myco/internal/hubserver"
 	"github.com/myco-ai/myco/internal/osutil"
+	"github.com/myco-ai/myco/internal/testutil"
 	"github.com/zalando/go-keyring"
 )
 
@@ -67,7 +68,7 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	h, err := hubserver.Build(hubserver.Options{DBPath: filepath.Join(t.TempDir(), "hub.db"), AdminToken: adminToken,
-		Policy: app.DefaultMessagePolicy(), OnlineWindow: time.Minute, FilesDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		ReadStorageSpace: testutil.AmpleDiskSpace, Policy: app.DefaultMessagePolicy(), OnlineWindow: time.Minute, FilesDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

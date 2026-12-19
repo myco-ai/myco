@@ -82,6 +82,31 @@ service tests explicitly load the tiny fixtures in
 Go tests work in a fresh checkout without preparing a bundle or installing Node.
 After preparation, a Go test also checks embedded bytes against the lock.
 
+A developer checkout can retain ignored `internal/templates/builtin.zip` and
+`builtin_generated.go` from an older pin after a pull or rebase. If
+`TestPreparedBundleMatchesLock` rejects them, run `make prepare-apps` again
+(or `make prepare-apps APPS_PREPARE_FLAGS=--offline` with the verified cache).
+Keep the consistency assertion: do not edit hashes or delete the check to
+accept a stale distribution bundle.
+
+On a developer Mac, run Go and browser performance checks sequentially:
+
+```sh
+GOMAXPROCS=2 GOFLAGS=-p=1 make vet
+GOMAXPROCS=2 GOFLAGS=-p=1 make test
+cd web && npm run test:ui -- --no-retry
+```
+
+The UI suite still checks both widths and themes, with the original latency
+limits. A performance result measured while a second full suite is compiling
+and running race-instrumented binaries also includes host contention; retain
+that failed sample and compare an isolated run before attributing it to a
+product regression. Test fixtures use physical temporary paths on macOS
+(`/var` is a symlink), platform-specific service identifiers, isolated tool
+discovery and a deterministic volume probe with the default storage policy.
+Production path checks, disk reserves
+and CLI capability-probe budgets remain in force.
+
 CI divides the Linux race suite into three package shards using the measured
 weights in `scripts/ci-race-weights.json`. Every worker runs `go list -race -json ./...` on
 the exact source, then `go test -race -count=1 -json` for its assigned packages.

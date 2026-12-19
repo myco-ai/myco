@@ -15,6 +15,15 @@ export function pausedRun(events: TraceEvent[], task: Message, reports: Message[
   // Waiting on its helpers (background tasks it started): at work, though
   // it may say nothing until they are done.
   if (runningTasks(events).length) return false;
+  // Set aside (held): waiting, until a step after it was held does some
+  // work. What it says it waits for (a progress), the work it hands out,
+  // the hold itself: none of these (an agent holds, then says so).
+  if (task.status === "held") {
+    const heldAt = lastAt(task.updated_at);
+    if (!events.some((e) => lastAt(e.at) > heldAt && e.data.kind === "tool" && !isWaitStep(e.data.input))) return true;
+  }
+  // The answer-handover grace below applies only while it has not explicitly
+  // held, or work actually resumed after that hold.
   const ev = events[events.length - 1];
   const report = reports.reduce<Message | undefined>((last, p) => !last || p.created_at > last.created_at ? p : last, undefined);
   // Its run over (usage ends a runner's run: the answer is on its way),
@@ -27,13 +36,6 @@ export function pausedRun(events: TraceEvent[], task: Message, reports: Message[
   for (let k = events.length - 1; k >= 0; k--) if (events[k].data.kind === "turn_end") { end = k; break; }
   if (end >= 0 && lastAt(report?.created_at) <= lastAt(events[end].at)
     && !events.slice(end + 1).some((e) => (e.data.kind === "tool" && !isChore(e.data.input)) || (e.data.kind === "status" && e.data.status === "processing"))) return now - lastAt(events[end].at) > ANSWER_ON_ITS_WAY_MS;
-  // Set aside (held): waiting, until a step after it was held does some
-  // work. What it says it waits for (a progress), the work it hands out,
-  // the hold itself: none of these (an agent holds, then says so).
-  if (task.status === "held") {
-    const heldAt = lastAt(task.updated_at);
-    return !events.some((e) => lastAt(e.at) > heldAt && e.data.kind === "tool" && !isWaitStep(e.data.input));
-  }
   return false;
 }
 

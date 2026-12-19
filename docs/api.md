@@ -45,6 +45,35 @@ check. The Windows App-managed path waits for the delayed tunnel URL, then
 checks that address; local readiness alone is insufficient. A missing or
 unreachable public address returns HTTP 503 `tunnel_not_ready` (`retryable: true`)
 while leaving the local Hub running. Local-only starts remain supported.
+Cloudflare failures additionally include an optional `reason`:
+`cloudflare_dns_error`, `cloudflare_fake_ip`, `cloudflare_edge_unreachable`,
+`cloudflare_http2_unreachable`,
+`cloudflare_public_unreachable`, or `cloudflare_unknown`. DNS failure does not
+prove port 7844 is blocked. A detected in-flight DNS recovery gets one additional
+bounded readiness wait; cancellation and other failures do not extend it.
+
+### Desktop background backups
+
+These routes belong to the local desktop backend, not the remote Hub API:
+
+| Method & path | Description |
+|---|---|
+| `POST /app/hubs/{id}/backups/job` | Checks the remote owner's backup permission, then returns HTTP 202 `LocalBackupJob`. Reuses an active job for this saved workspace and credential. |
+| `GET /app/hubs/{id}/backups/job` | The latest local job for the current saved credential, or `null`; remains readable if the remote Hub is unreachable. |
+
+`LocalBackupJob` is `{id,state,name?,path?,error?,started_at,finished_at?}`.
+`state` is `creating`, `downloading`, `done`, or `failed`. A job is `done` only
+after both archive creation and atomic local download complete. A download
+retry reuses its already-created archive. Starting a new manual backup always
+fetches fresh bytes, including when its second-resolution name matches an older
+local copy. Errors are bounded; OS notifications omit raw errors and paths.
+The backup listing adds optional `job`; existing synchronous creation and save
+routes remain compatible. Closing a dialog or navigating does not cancel jobs;
+quitting the App does. Jobs are local in-memory state, isolated by workspace and
+credential. Completion and failure notify through the desktop presenter and
+appear on the workspace card. Backups and opening public access are independent:
+a backup failure neither opens access nor rolls back an existing tunnel.
+
 
 Agent detail and overview entries include `resume: {created_at, last_used_at?, last_used_env?}` only when the caller manages that agent (or is the agent itself). The Hub stores only a hash of each recovery token, one per agent. Creating, revoking and using a link are audited without its token.
 
@@ -177,7 +206,7 @@ shows this snapshot when available and still works against older Hubs.
 | `GET /v1/messages/{id}` | agent | A message you sent or received. For `acked`/`held` tasks, `active_at` is the recipient's latest observed activity (recipient GET, progress, trace, steer receipt); Hub restart without in-memory activity falls back to `updated_at`. Sender reads do not advance it |
 | `GET /v1/messages/{id}/tree?limit=200` | participant, project coordinator or admin | Metadata-only nested task tree → `{root, as_of, truncated}`. Nodes contain `id, from, agent, status, age_seconds, thread_id, project?, parent_id?, relation, reference?, waiting_on, children`. Limit 1–500, depth ≤32; private descendants are filtered. [Task coordination](message-coordination.md) describes parent, hold and inferred thread links. |
 | `POST /v1/messages/{id}/reassign?dry_run=1` | sender, project coordinator or admin | `{to, note?}` → `{id, from, to, previous_to, thread_id, project?, status, dry_run?}`. Atomically moves an unclaimed queued task, its attachment grants and an audit record. Previously delivered tasks return `invalid_state` (stop + send); E2E tasks return `unsupported` (sender must re-encrypt via stop + send). Note ≤2,000 characters; agent-origin tasks retain the original sender’s recipient permissions; project tasks require a recipient in that unarchived project. [Details](message-coordination.md). |
-| `POST /v1/inbox/pull` | agent | `{limit?, wait_seconds?, types?, via?}` → `{messages}`; leases messages (long-poll ≤ 60s); each message from a node carries `from_display`, that node's display name, when it has one (from v0.18.36). With `via: "runner"` it returns nothing while a session of the agent keeps `inbox wait` running (and for 30 minutes after, so a session that is still open between two waits is not resumed behind it) |
+| `POST /v1/inbox/pull` | agent | `{limit?, wait_seconds?, types?, via?}` → `{messages}`; leases tasks and steers; a session pull consumes informational notes, replies, events and progress questions as `done` (long-poll ≤ 60s). Runner pulls retain leases for all types until acknowledged. Consuming a question does not close or answer its task; each message from a node carries `from_display`, that node's display name, when it has one (from v0.18.36). With `via: "runner"` it returns nothing while a session of the agent keeps `inbox wait` running (and for 30 minutes after, so a session that is still open between two waits is not resumed behind it) |
 | `POST /v1/messages/{id}/ack` | recipient | Start work on a pulled task (stops redelivery and makes it `working` in overview); an inbox-wait session should ack before doing the work |
 | `POST /v1/messages/{id}/hold` | recipient | Legacy hold. With `?manual=1`, mark an intentional hold outside a runner. |
 | `POST /v1/messages/{id}/hold-until` | recipient | `{until}`: hold the task until the delegated task ends. The caller must have sent that task to another agent. The held message reports `held_for: "reply"`. Supports `dry_run`. |
@@ -2211,6 +2240,12 @@ member view reads:
   `environment`); `cli`, `model`, `effort`, `access` and `max_access`; `state`,
   `online`, `away`; load (`queued`, `in_progress`, `held`, `stale`,
   `open_tasks`); and `quota`.
+
+  `away: "updating"` is returned only while the runtime restart lease is valid
+  (at most 90 seconds). An expired restart does not keep an updating label; the
+  normal offline/queued-work state still applies. Upgrade the Hub for this roster
+  projection fix; clients do not need a new response field.
+
 - `quota`: `availability` (`available`, `blocked`, `unknown`, or `not_applicable`
   for people, shell and machine nodes), `visible` (false for another member's
   paid account: the numbers stay hidden, as everywhere else), `at` and
@@ -2508,7 +2543,25 @@ already signed-in compatible account Hubs), `GET /app/local/connect`,
 selects a managed local Hub; POST/DELETE accept `dry_run=true`. Account URLs and
 console credentials come exclusively from the native connection store. The
 local listener supplies the port. GET returns `{enabled,host?,cleanup_pending?,readiness?}`;
-when enabled, `readiness` contains `{state,ready_connections,checked_at,since?}`.
+when enabled, `readiness` contains
+`{state,ready_connections,checked_at,since?,diagnostic?,stage?,dns_fallback?,protocol?,protocol_fallback?}`.
+`stage` is `starting`, `dns`, `switching_protocol`, `edge`, or `connected`. `diagnostic` can be
+`dns_error`, `fake_ip`, `edge_unreachable`, `http2_unreachable`, or `unknown`; it distinguishes an
+observed DNS discovery failure from an actual edge connection failure.
+`dns_fallback` is `resolving`, `ready`, `active`, `unavailable`, or `unsupported`.
+`protocol` optionally reports `auto`, `quic`, or `http2`; `protocol_fallback:
+quic_unavailable` records a local transport recovery. A degraded precheck with
+HTTP/2 success and QUIC failure selects explicit `--protocol http2` on the next
+child. Sustained QUIC timeouts without a ready connection also select it after
+about 25 seconds. Readiness is rechecked before restarting; healthy tunnels are
+preserved. The selection stays HTTP/2 for this supervisor lifetime, avoiding
+QUIC retry loops; restarting the Hub permits fresh transport discovery.
+`stage: switching_protocol` distinguishes the restart from DNS recovery.
+`diagnostic: http2_unreachable` and local error reason
+`cloudflare_http2_unreachable` identify a failed TCP attempt after fallback.
+Both protocols continue to use port 7844. No proxy or system network setting is
+changed. Old clients can ignore these optional fields.
+
 Its state is `unknown` without a fresh local observation, `connecting` during
 the first 20 seconds without an edge connection, `disconnected` after that,
 and `connected` only when the child metrics `/ready` responds HTTP 200 with
@@ -2529,6 +2582,19 @@ Local Connect diagnostics: the managed cloudflared child uses an explicitly
 assigned loopback metrics port. `myco hub connect status` includes the same
 `readiness` object and a port-7844 routing hint when disconnected. Older local
 Hubs report unknown connectivity until restarted with the updated binary.
+Only explicit SRV discovery failures trigger DNS recovery. Cloudflared's own
+DoT fallback can fail while its log still reports the original local resolver
+error; that log alone does not establish why DoT failed. On compatible binaries,
+myco obtains fresh public A/AAAA records for both fixed Cloudflare edge regions
+using standard certificate-verified HTTPS DNS, then passes bounded explicit edge
+addresses to the child. The hidden `--edge` capability is checked before use;
+unsupported or unavailable recovery stays a visible DNS failure. Addresses are
+kept in memory for at most five minutes for subsequent starts. Healthy children
+are never restarted for DNS recovery. This does not modify system DNS, proxy
+rules, tunnel authentication, or TLS certificate verification. HTTPS port 443
+is used only for DNS queries: QUIC still uses UDP 7844 and HTTP/2 TCP 7844.
+The same readiness and bounded log machinery also covers managed quick and
+named Cloudflare tunnels, using a separate local health file.
 Child output is stored privately in `~/.myco/hub/connect-cloudflared.log`
 (or the named Hub directory), bounded to approximately 1 MiB. Runtime tokens
 are redacted before writes; credential-bearing lines are omitted.

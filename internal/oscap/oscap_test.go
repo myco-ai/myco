@@ -13,11 +13,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/myco-ai/myco/internal/testutil"
 )
 
 func testEnv(t *testing.T) *Env {
 	t.Helper()
-	home := t.TempDir()
+	home := testutil.TempDir(t)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	return &Env{Home: home}
 }

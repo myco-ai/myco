@@ -72,7 +72,7 @@ Each has a copy button. With the one-click way, a note below reminds you the add
 
 ## Closing it again
 
-There is no separate "close" button. To bring the workspace back to this computer and local network only:
+For myco Connect, use **Close public access** on the workspace card. Closing its dialog keeps the operation running; reopen Settings to see its progress and live connectivity. For the other tunnel methods, bring the workspace back to local access as follows:
 
 1. Click **Stop** on the workspace in Settings › Workspaces.
 2. Click **Start**. It starts again as "This computer and local network only".
@@ -94,6 +94,36 @@ If you have a Linux server with a public IP, you can put the workspace there ins
 - Everyone who joins gets credentials of their own. Admins can remove a person in Settings › People at any time, and all of their devices stop working at once. See [People and access](#help/members).
 - On the local network only, connections are plain HTTP; use that only on networks you trust. Once open to the internet, the outside address is HTTPS.
 - For a shared workspace whose own server should not read messages, turn on end-to-end encryption in Settings › Workspaces.
+
+## Backups can continue in the background
+
+In Settings › Workspaces › Backups › Manage, **Back up now and save here** still
+creates the complete archive and downloads it to this computer. You can close
+the dialog or Settings immediately; **keep the App running**. The workspace card
+shows creation, download, completion or failure, and a desktop notification
+reports either result. A failed download can retry the already-created archive.
+Quitting the App stops this local operation.
+
+Backing up and opening public access are separate operations. A backup failure
+does not open access or close a working tunnel. Opening access does not skip a
+backup already in progress.
+
+## Cloudflare DNS and proxy problems
+
+**DNS resolution failed** means the proxy's DNS could not discover
+`argotunnel.com` SRV records. Port 7844 has not yet been tested. Let
+`argotunnel.com` and its subdomains use **direct DNS** in the proxy's DNS rules;
+a traffic-only DIRECT rule is not enough if DNS still fails. Myco can recover
+explicit SRV failures using certificate-verified HTTPS DNS for Cloudflare's two
+public edge regions when the installed cloudflared supports it. This changes
+only the tunnel child; it does not change this computer's DNS or proxy settings.
+
+**Fake-IP or edge connection failure** needs a different rule: let
+`argotunnel.com` and `cftunnel.com` go directly or through a node allowing
+**both TCP and UDP port 7844**. HTTP/2 uses TCP 7844, not 443. HTTPS DNS uses 443
+only for name lookup and cannot bypass a blocked tunnel port. Other failures
+remain visible separately. Use `myco hub connect status` and the private bounded
+`~/.myco/hub/connect-cloudflared.log` to check the failing stage.
 
 ## Questions
 

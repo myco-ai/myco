@@ -215,10 +215,10 @@ after changing it. Re-running is safe.`,
 				}
 			}
 
-			if err := m.Restart(); err != nil {
-				return errorf("service_failed", ExitError, "is it installed? myco runner service status", "%v", err)
+			st, err := e.restartManagedRunner(m, e.in.String("idle-request"), e.in.String("idle-instance"))
+			if err != nil {
+				return err
 			}
-			st := waitRunning(m)
 			return e.p.Print(map[string]any{"restarted": true, "status": st}, func(w io.Writer) { printStatus(w, st) })
 		}),
 	}

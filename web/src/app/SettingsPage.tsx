@@ -2,7 +2,7 @@ import { AgentCallSettings } from "@/app/AgentCalls";
 import { ManagedMcp } from "@/app/ManagedMcp";
 import { ConversationImportSetting } from "@/app/ConversationImport";
 import { voiceModelPresets, voicePresetForURL, applyVoicePreset } from "@/lib/voice-presets";
-import { ConnectAccess, ConnectSummary, ConnectEntry } from "@/app/ConnectAccess";
+import { ConnectAccess, ConnectSummary, ConnectEntry, connectWarning } from "@/app/ConnectAccess";
 import { LanguageSelect } from "@/app/LanguageSelect";
 import { localPreferences, saveWorkspaceAppearance } from "@/lib/localPreferences";
 import { clearAll, forgetHub, recall, remember } from "@/lib/memo";
@@ -1053,7 +1053,7 @@ export function PublicAccessDialog({ open, onOpenChange, local, name, onDone }: 
       onDone();
     } catch (e) {
       if (!ctl.signal.aborted) setError(e instanceof ApiError && e.code === "tunnel_not_ready"
-        ? new Error(L("公网连接尚未就绪，本机工作区仍在运行。请稍后重试；如果持续失败，可查看本机工作区日志。", "Public access is not ready. The workspace is still running on this computer. Try again shortly; if it keeps failing, check the local Hub log.")) : e);
+        ? new Error(choice !== 2 ? connectWarning(e.reason) : L("公网连接尚未就绪，本机工作区仍在运行。请稍后重试；如果持续失败，可查看本机工作区日志。", "Public access is not ready. The workspace is still running on this computer. Try again shortly; if it keeps failing, check the local Hub log.")) : e);
     } finally {
       if (abort.current === ctl) {
         abort.current = null;

@@ -26,9 +26,9 @@ func TestReusedEnvironmentBindsSecondTaskAndRejectsStaleGrants(t *testing.T) {
 	var mu sync.Mutex
 	var requests []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
+		body := map[string]any{} // GET capability checks have no JSON request body.
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		body["path"] = r.URL.Path
+		body["path"], body["method"] = r.URL.Path, r.Method
 		mu.Lock()
 		requests = append(requests, body)
 		mu.Unlock()
@@ -78,7 +78,15 @@ func TestReusedEnvironmentBindsSecondTaskAndRejectsStaleGrants(t *testing.T) {
 			}
 		}
 		mu.Lock()
-		got := append([]map[string]any{}, requests[len(requests)-4:]...)
+		// Bindings belong to mutations; retain discovery GETs in requests so
+		// the stale-authorization assertion below still rejects ANY HTTP call.
+		var got []map[string]any
+		for _, request := range requests {
+			if request["method"] == http.MethodPost {
+				got = append(got, request)
+			}
+		}
+		got = got[len(got)-4:]
 		mu.Unlock()
 		if got[0]["parent_id"] != id || got[1]["message"] != id || got[2]["message_id"] != id || got[3]["message_id"] != id {
 			t.Fatalf("wrong binding: %+v", got)

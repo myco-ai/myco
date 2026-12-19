@@ -35,9 +35,10 @@ type backupState struct {
 type localBackupsView struct {
 	api.Backups
 	// Local are the copies on this computer, in Dir, newest first.
-	Local []backup.Info `json:"local"`
-	Dir   string        `json:"dir"`
-	Auto  bool          `json:"auto"`
+	Local []backup.Info       `json:"local"`
+	Dir   string              `json:"dir"`
+	Auto  bool                `json:"auto"`
+	Job   *api.LocalBackupJob `json:"job,omitempty"`
 }
 
 var backupMu sync.Mutex // backups.json, and one download at a time
@@ -102,7 +103,13 @@ func (b *Backend) backupRoutes(m *http.ServeMux) {
 		}
 		dir := b.localBackupDir(h)
 		local, _ := backup.List(dir)
-		writeJSON(w, http.StatusOK, localBackupsView{Backups: *list, Local: local, Dir: dir, Auto: b.loadBackupState().Auto[h.ID]})
+		writeJSON(w, http.StatusOK, localBackupsView{Backups: *list, Local: local, Dir: dir, Auto: b.loadBackupState().Auto[h.ID], Job: b.backupJob(h, c)})
+	}))
+	m.HandleFunc("POST /app/hubs/{id}/backups/job", b.withHubAndHubTimeout(30*time.Second, b.startBackupJob))
+	// This is the current credential's own local job, not remote backup data.
+	// Its failure remains readable even when the workspace is unreachable.
+	m.HandleFunc("GET /app/hubs/{id}/backups/job", b.withHubAndHubTimeout(30*time.Second, func(w http.ResponseWriter, r *http.Request, c *client.Client, h Hub) {
+		writeJSON(w, http.StatusOK, b.backupJob(h, c))
 	}))
 	m.HandleFunc("POST /app/hubs/{id}/backups", b.withHubTimeout(30*time.Minute, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		bk, err := c.CreateBackup(r.Context())
@@ -179,6 +186,10 @@ func (b *Backend) backupRoutes(m *http.ServeMux) {
 // saveBackup downloads backup name (the newest when "") of hub h into its
 // folder here and keeps the newest localBackups there.
 func (b *Backend) saveBackup(ctx context.Context, c *client.Client, h Hub, name string) (string, error) {
+	return b.saveBackupCopy(ctx, c, h, name, false)
+}
+
+func (b *Backend) saveBackupCopy(ctx context.Context, c *client.Client, h Hub, name string, fresh bool) (string, error) {
 	if name == "" {
 		list, err := c.Backups(ctx)
 		if err != nil {
@@ -195,7 +206,7 @@ func (b *Backend) saveBackup(ctx context.Context, c *client.Client, h Hub, name 
 		}
 	}
 	dir := b.localBackupDir(h)
-	if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, name)); err == nil && !fresh {
 		return filepath.Join(dir, name), nil // already here
 	}
 	backupMu.Lock()

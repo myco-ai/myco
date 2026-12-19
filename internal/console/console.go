@@ -160,8 +160,9 @@ func randomHex(n int) string {
 // Backend serves the /app/ API.
 type Backend struct {
 	preferenceMu  sync.Mutex
-	files         fileMemo  // message files fetched lately (filememo.go)
-	backupLoop    sync.Once // the hourly copy of backups to this computer
+	files         fileMemo   // message files fetched lately (filememo.go)
+	backupLoop    sync.Once  // the hourly copy of backups to this computer
+	backupJobs    backupJobs // manual backups survive closing their dialog
 	remoteDesktop remoteDesktop
 	browser       browserState
 	actionHosts   actionHosts // agent actions on this computer (action_host.go)

@@ -73,13 +73,16 @@ fun WorkspaceScreen(
     val context = LocalContext.current.applicationContext
     val uiStore = conversations as? WorkspaceUiStore
     var uiChoices by remember(workspace.id) { mutableStateOf(WorkspaceUi()) }
+    var uiReady by remember(workspace.id) { mutableStateOf(uiStore == null) }
     var chooseWorkspace by remember { mutableStateOf(false) }
     var editIcon by remember { mutableStateOf(false) }
     var chatMenu by remember { mutableStateOf<AgentStatus?>(null) }
     var opening by rememberSaveable(workspace.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(workspace.id) {
+    LaunchedEffect(workspace.id, refresh) {
+        uiReady = false
         try {
             uiChoices = uiStore?.workspaceUi(workspace.id) ?: WorkspaceUi()
+            uiReady = true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -325,6 +328,7 @@ fun WorkspaceScreen(
                             if (uiStore != null)
                                 DropdownMenuItem(
                                     text = { Text(words("工作区图标", "Workspace icon")) },
+                                    enabled = uiReady,
                                     onClick = {
                                         workspaceMenu = false
                                         editIcon = true
@@ -593,6 +597,7 @@ fun WorkspaceScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = uiReady,
                     onClick = {
                         chatMenu = null
                         scope.launch {
@@ -610,7 +615,7 @@ fun WorkspaceScreen(
                                 error = "Could not save the pin. Try again."
                             }
                         }
-                    }
+                    },
                 ) {
                     Text(if (pinned) words("取消置顶", "Unpin") else words("置顶", "Pin to the top"))
                 }

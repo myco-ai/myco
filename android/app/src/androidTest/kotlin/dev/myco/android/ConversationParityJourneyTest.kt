@@ -2,11 +2,9 @@ package dev.myco.android
 
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.chat.ChatScreen
 import dev.myco.conversation.ConversationController
@@ -26,7 +24,8 @@ import org.junit.Test
  * The real native chat, controller and encrypted preference store, with an isolated Hub fixture.
  */
 class ConversationParityJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private lateinit var controller: ConversationController
     private val show = mutableStateOf(true)
     private val identity = "parity" + UUID.randomUUID().toString().replace("-", "")
@@ -36,8 +35,9 @@ class ConversationParityJourneyTest {
         preferences: State<AppPreferences> = mutableStateOf(AppPreferences("light", "en")),
     ) {
         hub.language = preferences.value.language
+        val previous = if (::controller.isInitialized) controller else null
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 val p = preferences.value
                 key(p) {
                     val scope = rememberCoroutineScope()
@@ -65,7 +65,9 @@ class ConversationParityJourneyTest {
                 }
             }
         }
-        app.waitUntil(10_000) { ::controller.isInitialized && controller.state.value.loaded }
+        app.waitUntil(10_000) {
+            ::controller.isInitialized && controller !== previous && controller.state.value.loaded
+        }
     }
 
     private fun shell(command: String): String =
@@ -104,7 +106,7 @@ class ConversationParityJourneyTest {
             assertEquals(listOf("new"), hub.stops)
             app.onNode(hasSetTextAction()).assertTextContains("2")
             app.onNodeWithTag("pinned_plan").assertIsDisplayed()
-            app.onNode(hasSetTextAction()).performClick().assertIsFocused()
+            app.onNode(hasSetTextAction()).performTouchInput { click() }.assertIsFocused()
             app.waitUntil(5_000) {
                 app.onAllNodesWithTag("pinned_plan").fetchSemanticsNodes().isEmpty()
             }
@@ -140,6 +142,7 @@ class ConversationParityJourneyTest {
                         "q"
                 }
             }
+            val previous = controller
             app.runOnUiThread {
                 show.value = false
                 hub.questionId = "q-new"
@@ -147,7 +150,9 @@ class ConversationParityJourneyTest {
             app.waitForIdle()
             app.runOnUiThread { show.value = true }
             app.waitUntil(10_000) {
-                controller.state.value.messages.any { it.id == "old" && it.asking == "q-new" }
+                controller !== previous &&
+                    controller.state.value.loaded &&
+                    controller.state.value.messages.any { it.id == "old" && it.asking == "q-new" }
             }
             app.onNode(hasSetTextAction()).assertTextContains("2")
             app.onNodeWithContentDescription("Send answer").performClick()
@@ -178,10 +183,11 @@ class ConversationParityJourneyTest {
                 "new.plan",
                 runBlocking { DeviceStore(app.activity).closedPlan("$identity:agent:en:light") },
             )
+            val previous = controller
             app.runOnUiThread { show.value = false }
             app.waitForIdle()
             app.runOnUiThread { show.value = true }
-            app.waitUntil(5_000) { controller.state.value.loaded }
+            app.waitUntil(5_000) { controller !== previous && controller.state.value.loaded }
             app.onNodeWithTag("pinned_plan").assertDoesNotExist()
             app.waitUntil(10_000) {
                 app.onAllNodesWithTag("usage_bar").fetchSemanticsNodes().isNotEmpty()
@@ -234,7 +240,7 @@ class ConversationParityJourneyTest {
                     )
             }
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
                 MycoTheme(preferences = AppPreferences("light", "en")) {
                     WorkspaceScreen(
                         Workspace("fixture", "Workspace", "https://workspace.example"),

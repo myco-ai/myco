@@ -67,6 +67,14 @@ func ProbeReady(ctx context.Context, address string) int {
 }
 
 func SaveReadiness(dir string, r api.ConnectReadiness) error {
+	return saveReadiness(dir, "connect-health.json", r)
+}
+
+func SaveCloudflareReadiness(dir string, r api.ConnectReadiness) error {
+	return saveReadiness(dir, "cloudflare-health.json", r)
+}
+
+func saveReadiness(dir, name string, r api.ConnectReadiness) error {
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -86,14 +94,22 @@ func SaveReadiness(dir string, r api.ConnectReadiness) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), filepath.Join(dir, "connect-health.json"))
+	return os.Rename(f.Name(), filepath.Join(dir, name))
 }
 
 // Missing/old observations never inherit a green registration status. An old
 // Hub can still be enabled, but must restart before its connectivity is known.
 func ReadReadiness(dir string, now time.Time) api.ConnectReadiness {
+	return readReadiness(dir, "connect-health.json", now)
+}
+
+func ReadCloudflareReadiness(dir string, now time.Time) api.ConnectReadiness {
+	return readReadiness(dir, "cloudflare-health.json", now)
+}
+
+func readReadiness(dir, name string, now time.Time) api.ConnectReadiness {
 	r := api.ConnectReadiness{State: "unknown"}
-	b, err := os.ReadFile(filepath.Join(dir, "connect-health.json"))
+	b, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil || json.Unmarshal(b, &r) != nil || r.CheckedAt.IsZero() || now.Sub(r.CheckedAt) > 10*time.Second || r.CheckedAt.After(now.Add(time.Second)) {
 		return api.ConnectReadiness{State: "unknown"}
 	}

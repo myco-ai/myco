@@ -46,6 +46,7 @@ jobs:
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/myco-avd
         run: |
+          set -o pipefail
           sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64'
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd --name myco-ci --package 'system-images;android-35;google_apis;x86_64' --device pixel_7 --path "$ANDROID_AVD_HOME/myco-ci.avd"
@@ -54,6 +55,18 @@ jobs:
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -avd myco-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan -memory 2048 -cores 2 > "$RUNNER_TEMP/myco-emulator.log" 2>&1 &
           emulator_pid=$!
+          collect_native_results() {
+            result=$?
+            timeout 10s adb -s emulator-5554 shell dumpsys window > "$RUNNER_TEMP/myco-window.log" 2>&1 || true
+            if [ -n "${logcat_pid:-}" ]; then
+              kill "$logcat_pid" 2>/dev/null || true
+            else
+              timeout 15s adb -s emulator-5554 logcat -d -v threadtime > "$RUNNER_TEMP/myco-native-logcat.log" 2>&1 || true
+            fi
+            kill "$emulator_pid" 2>/dev/null || true
+            exit "$result"
+          }
+          trap collect_native_results EXIT
           adb start-server
           for attempt in $(seq 1 120); do
             if ! kill -0 "$emulator_pid" 2>/dev/null; then cat "$RUNNER_TEMP/myco-emulator.log"; exit 1; fi
@@ -62,10 +75,32 @@ jobs:
             sleep 2
           done
           test "${booted:-}" = 1
-          adb shell input keyevent 82
+          # boot_completed precedes the launcher's first usable window. Injecting a key
+          # at that point can ANR the cold launcher and leave its dialog above every test.
+          adb -s emulator-5554 shell wm dismiss-keyguard
+          adb -s emulator-5554 shell svc power stayon true
+          home_ready=0
+          for attempt in $(seq 1 60); do
+            home_component="$(adb -s emulator-5554 shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -n 1)"
+            home_package="${home_component%%/*}"
+            focus="$(adb -s emulator-5554 shell dumpsys window | grep mCurrentFocus || true)"
+            if [[ "$focus" == *"Application Not Responding"* ]]; then echo "$focus"; exit 1; fi
+            if [[ "$home_component" == */* && "$home_component" != *FallbackHome* && "$focus" == *"$home_package/"* ]]; then
+              home_ready=$((home_ready + 1))
+              if [ "$home_ready" = 2 ]; then break; fi
+            else
+              home_ready=0
+            fi
+            sleep 1
+          done
+          test "$home_ready" = 2
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          bash tools/prepare-native-ui-emulator.sh emulator-5554
+          adb -s emulator-5554 logcat -c
+          adb -s emulator-5554 logcat -v threadtime > "$RUNNER_TEMP/myco-native-logcat.log" 2>&1 &
+          logcat_pid=$!
           ./gradlew :app:connectedDebugAndroidTest
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -80,5 +115,8 @@ jobs:
             android/**/build/reports/tests/
             android/app/build/reports/lint-results-debug.*
             android/app/build/reports/androidTests/
+            android/app/build/outputs/androidTest-results/
+            ${{ runner.temp }}/myco-native-logcat.log
             ${{ runner.temp }}/myco-emulator.log
+            ${{ runner.temp }}/myco-window.log
           retention-days: 14

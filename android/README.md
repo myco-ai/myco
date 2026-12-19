@@ -56,7 +56,14 @@ message. Its credentials and database are temporary and are never printed.
 Without the fixture, this one integration test is explicitly skipped.
 Native tests cover multiline sending/background drafts, a readable join failure,
 and a real WebView bridge with credential-free networking and cookie isolation
-between pages. CI builds the APK and runs these checks on an API 35 emulator.
+between pages. Feature fixtures use the debug-only `NativeJourneyActivity`, with
+an ordinary native lifecycle and the same edge-to-edge/keyboard window setup.
+The host sets its root once and changes fixture content through state, rather
+than replacing a live composition. They do not replace the production app's root
+while it is restoring preferences and workspaces. Launch, backgrounding and settings recreation journeys still
+exercise `MainActivity`. CI builds the APK and runs every journey on an API 35
+emulator; failure artifacts retain connected-test results and the complete
+native logcat, including errors that precede Activity destruction.
 
 A real sharing host is still needed to validate remote video and input. A mocked
 signaling response only tests consent and lifecycle rules. Physical devices are

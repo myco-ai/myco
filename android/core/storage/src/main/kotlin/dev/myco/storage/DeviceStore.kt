@@ -31,8 +31,13 @@ private val Context.settings by preferencesDataStore("device")
 class DeviceStore(context: Context) :
     WorkspaceStore, ConversationStore, CreationStore, WorkspaceUiStore {
     private val context = context.applicationContext
-    private val lock = Mutex()
-    private val crypto = DeviceCipher()
+
+    // AtomicFile has no locking of its own. Every instance uses these same app-private files.
+    private companion object {
+        val lock = Mutex()
+        val crypto = DeviceCipher()
+    }
+
     private val accountsKey = stringPreferencesKey("workspaces")
     private val selectedKey = stringPreferencesKey("selected")
     private val recentKey = stringPreferencesKey("recent_workspaces")

@@ -36,6 +36,7 @@ import http from "node:http";
 import ts from "typescript";
 import { appsPath } from "../apps-paths.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { mkdir, access, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -45,11 +46,13 @@ import { reloadCancellation } from "./language-gate-reload.mjs";
 import { smokeSteps, shardCuts } from "./ui-smoke-shards.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./ui-smoke-shards.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./pending-sends.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./composer-queue.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./runner-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -292,6 +295,7 @@ const intentionalConnectFailure = new WeakSet();
 const intentionalPageOriginBusy = new WeakSet();
 const intentionalUpgradeAckLoss = new WeakSet();
 const intentionalDraftSendFailure = new WeakSet();
+const intentionalSecretSaveFailure = new WeakSet();
 const intentionalImportUnsupported = new WeakSet();
 const intentionalFolderUpgrade = new WeakSet();
 // Pages whose app library is made to fail on purpose (出错 · 显示请求编号).
@@ -345,6 +349,8 @@ function watchPage(page, size, scheme) {
     // The receipt test records success before deliberately losing the POST acknowledgement.
     if (intentionalUpgradeAckLoss.has(page) && msg.text().includes("503") && /\/app\/local\/upgrade:\d/.test(where)) return;
     if (intentionalDraftSendFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/[^/]+\/messages:\d/.test(where)) return;
+    // Only this page's controlled secret-save failure window, never other 503s.
+    if (intentionalSecretSaveFailure.has(page) && msg.text().includes("503") && /\/app\/hubs\/hub_studio\/secrets\/enter:\d+:\d+$/.test(where)) return;
     // Only the Orca unsupported-source fixture deliberately returns this 400.
     if (intentionalFolderUpgrade.has(page) && /403|409/.test(msg.text()) && /\/machines\/m_vps\/(dirs|upgrade)|\/hubs\/hub_studio\/upgrade/.test(where)) return;
     if (intentionalImportUnsupported.has(page) && msg.text().includes("400") && /\/app\/local\/import-sessions\?from=orca:/.test(where)) return;
@@ -431,9 +437,13 @@ async function shot(page, size, scheme, slug) {
 async function sidebar(page, open) {
   // (under the Settings dialog nothing is clickable: it goes first)
   await closeSettings(page);
+  // After reload the shell may not exist yet. An absent sidebar is not a
+  // collapsed sidebar: wait for its control before deciding to toggle it.
+  const toggle = page.getByRole("button", { name: /显示边栏|隐藏边栏|Show sidebar|Hide sidebar/ }).first();
+  await toggle.waitFor({ state: "visible" });
   const visible = await page.locator(".app-sidebar").isVisible().catch(() => false);
   if (visible === open) return;
-  await page.getByRole("button", { name: /显示边栏|隐藏边栏|Show sidebar|Hide sidebar/ }).first().click();
+  await toggle.click();
   await page.waitForTimeout(250);
 }
 
@@ -470,14 +480,14 @@ async function sendFromElsewhere(hubId, agent, body, extra = {}) {
 
 /** Waits until no round is running: what was said is on screen and the box
  *  says "发给" again, not "补充给". */
-async function noRound(page) {
+async function noRound(page, timeout = 30_000) {
   await page.waitForFunction(() => {
     const d = document.querySelector(".conv-detail");
     const el = d?.querySelector(".conv-compose-input");
     // Loaded (some messages, or the empty chat when a step runs alone).
     return !!d && !!el && (d.querySelectorAll(".conv-msg").length > 0 || !!d.querySelector(".conv-empty"))
       && !(el.getAttribute("placeholder") || "").includes("补充");
-  }, null, { timeout: 30_000 });
+  }, null, { timeout });
 }
 
 /** Opens every run's process in the chat: answered ones fold to one line,
@@ -563,10 +573,33 @@ async function closeSettings(page) {
 async function pcTab(page, name) {
   await clickVisible(page, page.locator("[data-testid=pc-tabs]").getByRole("tab", { name: new RegExp(`^${name}`) }));
 }
+async function selectedPcTabLabel(page) {
+  // Counts are separate badges, not part of the selected view's caption.
+  return page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).evaluate((el) => {
+    const label = el.cloneNode(true);
+    label.querySelectorAll("small").forEach((badge) => badge.remove());
+    return (label.textContent || "").trim();
+  });
+}
 // A computer's page: an item of its ⋯ (改名, 移除).
 async function pcMore(page, item) {
   await clickVisible(page, page.locator("[data-testid=computer-more]"));
   await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: item, exact: true }));
+}
+
+// Identify the exact rendered node without putting message contents in logs.
+async function languageMessageSnapshot(page, message) {
+  // Loading older/project messages can change the first rendered row while
+  // Settings is open. Compare the same message, not two positions in the list.
+  const node = message ? page.locator(`.conv-detail [data-msg=${JSON.stringify(message)}] .md`) : page.locator(".conv-detail .md");
+  const view = await node.first().evaluate((el) => ({
+    text: el.innerText,
+    message: el.closest("[data-msg]")?.getAttribute("data-msg") || null,
+    context: el.closest(".trace") ? "process" : el.closest(".conv-bubble") ? "message" : "other",
+    heading: document.querySelector(".conv-detail .conv-head h2")?.textContent || null,
+  }));
+  const { text, ...identity } = view;
+  return { text, identity: { ...identity, characters: text.length, sha256: createHash("sha256").update(text).digest("hex") } };
 }
 
 // Pointer events must exercise the real control. selectOption skips the native
@@ -740,6 +773,18 @@ async function runMatrix(browser, size, scheme) {
         });
         await preview.route("**/app/hubs",route=>route.fulfill({status:200,contentType:"application/json",body:"[]"}));
         await preview.addInitScript(({scheme})=>localStorage.setItem("myco-theme",scheme),{scheme});
+        // Retain input lifecycle evidence for WebKit failures, never link values.
+        await preview.addInitScript(() => {
+          const ids = new WeakMap(), events = []; let nextId = 0;
+          const idOf = (el) => { if (!el) return null; if (!ids.has(el)) ids.set(el, ++nextId); return ids.get(el); };
+          const current = () => document.querySelector(".app-modal input");
+          window.__mycoLanguageInputSnapshot = () => ({ current: idOf(current()), characters: current()?.value.length, active: document.activeElement === current(), events: events.slice(-12) });
+          for (const type of ["focusin", "input", "change", "focusout"]) document.addEventListener(type, (event) => {
+            const el = event.target; if (!(el instanceof HTMLInputElement)) return;
+            const record = (phase) => events.push({ type, phase, at: Math.round(performance.now()), target: idOf(el), current: idOf(current()), characters: el.value.length, connected: el.isConnected, active: document.activeElement === el });
+            record("capture"); queueMicrotask(() => { record("microtask"); if (events.length > 24) events.splice(0, events.length - 24); });
+          }, true);
+        });
         try {
           await check.goto(`${r.base}/?lang=${language}`);await check.getByTestId("welcome").waitFor();
           const catalog=language==="zh"||language==="en"?null:JSON.parse(await readFile(path.join(WEB,"../internal/uilocale/catalogs",`${language}.json`),"utf8"));
@@ -756,9 +801,9 @@ async function runMatrix(browser, size, scheme) {
           const example="https://example.com/c/myco_console_demo";
           await input.fill(example);
           const actual=await input.inputValue();
-          if(actual!==example)throw new Error(`Connection input changed in ${language}: expected ${JSON.stringify(example)}, got ${JSON.stringify(actual)}`);
+          if(actual!==example)throw new Error(`Connection input changed in ${language}: expected ${example.length} characters, got ${actual.length}; lifecycle=${JSON.stringify(await check.evaluate(() => window.__mycoLanguageInputSnapshot?.()))}`);
           await input.press("Tab");
-          if(await input.inputValue()!==example)throw new Error(`Connection input was lost after blur in ${language}`);
+          if(await input.inputValue()!==example)throw new Error(`Connection input was lost after blur in ${language}; lifecycle=${JSON.stringify(await check.evaluate(() => window.__mycoLanguageInputSnapshot?.()))}`);
           await check.keyboard.press("Escape");
           if(await check.evaluate(w=>document.documentElement.scrollWidth>w+1,size.width))throw new Error(`Welcome overflow in ${language}`);
           if(errors.length)throw new Error(errors.join("\n"));
@@ -865,7 +910,9 @@ async function runMatrix(browser, size, scheme) {
           await settle(check);
         }
         await go(check,"官网改版",narrow);
-        const original = await check.locator(".conv-detail .md").first().innerText();
+        await check.locator(".sp-head h2").filter({hasText:/^官网改版$/}).waitFor();
+        const original = await languageMessageSnapshot(check);
+        if (!original.identity.message) throw Error("Language source has no message identity");
         for (const language of ["zh-Hant","en","ja","ko","es","pt-BR","zh"]) {
           nextPhase("settings-roundtrip", language);
           // Start from Chinese navigation, then retain the open settings section.
@@ -895,7 +942,8 @@ async function runMatrix(browser, size, scheme) {
           if(navigatedToLanguage)throw Error("Selecting a language reloaded the page");
           await shot(check,size,scheme,`language-${language}`);
           await closeSettings(check);
-          if(await check.locator(".conv-detail .md").first().innerText()!==original) throw new Error("Language selection changed the original message");
+          const actual = await languageMessageSnapshot(check, original.identity.message);
+          if(actual.text!==original.text) throw new Error(`Language selection changed the original message: ${JSON.stringify({ language, before: original.identity, after: actual.identity })}`);
           await reloadSavedPage();
           if(await check.locator("html").getAttribute("lang")!==(language==="zh"?"zh-CN":language))throw new Error("Language was lost after reload");
           // Return through the UI, without replacing the profile or reloading
@@ -3901,10 +3949,14 @@ async function runMatrix(browser, size, scheme) {
         if (!r.ok) throw new Error(`${path}：HTTP ${r.status}`);
         return r.json();
       };
+      let failure;
+      try {
+      await mockApi("/app/mock/secrets", { compare: true });
+      await page.locator(".sp-home .ask:not(.secret-ask)").getByText("这次发布包含文档更新吗？", { exact: true }).waitFor({ timeout: 15_000 });
       // An agent asks for a secret: you type it in a card, and can keep it
       // to fewer commands than it asked for.
       await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "DEPLOY_TOKEN", commands: ["gh", "curl"], reason: "发布要用 GitHub 令牌。" });
-      const card = page.locator(".sp-home [data-testid=approvals] [data-testid=secret-request]");
+      const card = page.locator(".sp-home .conv-ask [data-testid=secret-request]");
       await card.waitFor({ timeout: 25_000 });
       const text = compactText(await card.innerText());
       for (const fragment of ["DEPLOY_TOKEN", "发布要用 GitHub 令牌", "工作区看不到它"]) {
@@ -3918,8 +3970,15 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, card.getByRole("checkbox", { name: "curl" }));
       await settle(page, 200);
       await shot(page, size, scheme, "secret-request");
+      await mockApi("/app/mock/secrets", { delay: 1800 });
       await clickVisible(page, save);
-      await card.waitFor({ state: "hidden", timeout: 10_000 });
+      await card.getByRole("status").getByText("正在加密保存…", { exact: true }).waitFor();
+      if (await value.inputValue()) throw new Error("submitting must clear the password field immediately");
+      if (await save.isEnabled()) throw new Error("a pending save must not be submitted twice");
+      await card.locator(".ask-answer").getByText(/已保存.*gh/).waitFor({ timeout: 10_000 });
+      if (await card.locator("input[type=password]").count()) throw new Error("answered secrets must not keep an input");
+      if (await card.locator(".ask-answer").getByText(/curl/).count()) throw new Error("receipt must show the narrowed commands only");
+      await mockApi("/app/mock/secrets", { delay: 0 });
       const sent = await mockApi("/app/mock/secrets");
       if (sent.entry?.length !== "fake-value-for-ui-smoke".length || JSON.stringify(sent.entry?.commands) !== JSON.stringify(["gh"])) {
         throw new Error(`密钥应只给 gh 用：${JSON.stringify(sent.entry)}`);
@@ -3927,14 +3986,41 @@ async function runMatrix(browser, size, scheme) {
       // It wants to use the secret with a command outside the list: allow
       // it for good.
       await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_command", name: "DEPLOY_TOKEN", command: "wget" });
-      const ask = page.locator(".sp-home [data-testid=approvals] .sa-approval", { hasText: "wget" });
+      const ask = page.locator(".sp-home .conv-ask [data-testid=secret-command]", { hasText: "wget" });
       await ask.waitFor({ timeout: 25_000 });
       if (!compactText(await ask.innerText()).includes("不在这个密钥允许的命令里")) throw new Error("命令审批卡应说明它不在允许的命令里");
       await shot(page, size, scheme, "secret-command");
       await clickVisible(page, ask.locator("[data-testid=secret-command-always]"));
-      await ask.waitFor({ state: "hidden", timeout: 10_000 });
+      await ask.locator(".ask-answer").getByText(/已允许.*wget/).waitFor({ timeout: 10_000 });
       const decided = await mockApi("/app/mock/secrets");
       if (!decided.command?.remember || decided.command?.status !== "done") throw new Error(`「一直允许」应记下这条命令：${JSON.stringify(decided.command)}`);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await card.locator(".ask-answer").getByText(/已保存.*gh/).waitFor({ timeout: 15_000 });
+      await ask.locator(".ask-answer").getByText(/已允许.*wget/).waitFor();
+      // A failed save never echoes the value or re-enables blind resubmission.
+      const failed = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "RETRY_TOKEN", commands: ["git"], reason: "验证失败状态" });
+      const retryCard = page.locator(`[data-secret-approval="${failed.id}"]`);
+      await retryCard.waitFor({ timeout: 15_000 });
+      await mockApi("/app/mock/secrets", { fail: true });
+      await retryCard.getByTestId("secret-value").fill("fixture-retry-only");
+      intentionalSecretSaveFailure.add(page);
+      try {
+        await clickVisible(page, retryCard.getByTestId("secret-save"));
+        await retryCard.getByRole("alert").waitFor();
+      } finally { intentionalSecretSaveFailure.delete(page); }
+      if (await retryCard.getByTestId("secret-value").inputValue()) throw new Error("failed saves must clear the value");
+      if (await retryCard.getByTestId("secret-save").isEnabled()) throw new Error("unconfirmed saves must require a status check");
+      await mockApi("/app/mock/secrets", { fail: false });
+      await clickVisible(page, retryCard.getByRole("button", { name: "检查状态", exact: true }));
+      await retryCard.getByRole("button", { name: "拒绝", exact: true }).waitFor({ state: "visible" });
+      await clickVisible(page, retryCard.getByRole("button", { name: "拒绝", exact: true }));
+      await retryCard.locator(".ask-answer").getByText("已拒绝", { exact: true }).waitFor();
+      } catch (e) { failure = e; }
+      finally {
+        intentionalSecretSaveFailure.delete(page);
+        try { await mockApi("/app/mock/secrets", { cleanup: true }); } catch (e) { failure ??= e; }
+      }
+      if (failure) throw failure;
     });
 
     await step("agent 浏览器授权 · 版本快照 · 收回", async () => {
@@ -4372,7 +4458,6 @@ async function runMatrix(browser, size, scheme) {
         await box0.press("Enter");
         await page.locator(".conv-detail .conv-msg.is-me", { hasText: "先打个招呼" }).first().waitFor({ timeout: 15_000 });
       }
-      await page.waitForFunction(() => !/排到下一条/.test(document.querySelector(".conv-detail .conv-compose-input")?.getAttribute("placeholder") || ""), null, { timeout: 60_000 });
       const text = `发送中只出现一次 ${size.width} ${scheme}`;
       const slowSend = async (route) => {
         if (route.request().method() !== "POST") return route.continue();
@@ -4383,6 +4468,9 @@ async function runMatrix(browser, size, scheme) {
       await page.route("**/app/hubs/*/messages", slowSend);
       const box = page.locator(".conv-detail .conv-compose-input");
       await box.fill(text);
+      // The box can paint before history. Enter must be a new task, not a
+      // steer that bypasses the slow /messages fixture below.
+      await noRound(page, 60_000);
       await box.press("Enter");
       const sending = page.locator(".conv-detail [data-testid=chat-sending]");
       await sending.waitFor({ timeout: 5_000 });
@@ -4404,7 +4492,6 @@ async function runMatrix(browser, size, scheme) {
     // page) and back: it is still there, faint, then the hub's copy.
     await step("单聊 · 发送中离开再回来", async () => {
       await openMember(page, narrow, "聊天", "MCP Claude");
-      await page.waitForFunction(() => !/排到下一条/.test(document.querySelector(".conv-detail .conv-compose-input")?.getAttribute("placeholder") || ""), null, { timeout: 60_000 });
       const text = `离开再回来还在 ${size.width} ${scheme}`;
       // (held before the hub has it, as a slow network does)
       let release;
@@ -4418,6 +4505,9 @@ async function runMatrix(browser, size, scheme) {
       try {
         const box = page.locator(".conv-detail .conv-compose-input");
         await box.fill(text);
+        // The box can paint before history. Enter must be a new task, not a
+        // steer that bypasses the slow /messages fixture below.
+        await noRound(page, 60_000);
         await box.press("Enter");
         await page.locator(".conv-detail [data-testid=chat-sending]", { hasText: text }).waitFor({ timeout: 5_000 });
         await go(page, "自动化", narrow);
@@ -5193,6 +5283,7 @@ async function runMatrix(browser, size, scheme) {
       await box.locator(".att-chip").nth(2).locator(".att-x").click();
       await page.waitForFunction(() => document.querySelectorAll(".conv-compose-box .att-chip").length === 2, null, { timeout: 5_000 });
       await page.locator(".conv-compose-input").focus();
+      await noRound(page);
       await page.locator(".conv-compose-input").press("Enter");
       const sent = page.locator(".conv-msg.is-me", { hasText: "发来 2 个文件" }).last();
       await sent.waitFor({ timeout: 20_000 });
@@ -5202,10 +5293,21 @@ async function runMatrix(browser, size, scheme) {
       // under the task, not a loose grey line; while it works, the
       // mushroom stays at the very bottom.
       const run = page.locator(".conv-detail .trace").last();
+      // The mock answers after 6s. A slower renderer may reach this check
+      // after the process correctly folded; explicitly open it for inspection.
+      // Wait for the existing plan first, so the trace has loaded its controls.
+      await run.locator(".trace-plan .trace-plan-item", { hasText: "读一下相关代码" }).waitFor({ timeout: 10_000 });
+      const processToggle = run.locator(":scope > .trace-fold");
+      if (await processToggle.count()) {
+        // Choose open explicitly, so a reply arriving during the assertions
+        // cannot fold it. A running process initially opens by default only.
+        await processToggle.click();
+        if ((await processToggle.getAttribute("aria-expanded")) !== "true") await processToggle.click();
+        if ((await processToggle.getAttribute("aria-expanded")) !== "true") throw new Error("检查进展前应展开这条任务的过程");
+      }
       await run.locator(".trace-reports .trace-report", { hasText: "正在处理" }).waitFor({ timeout: 10_000 });
       // A plan reported as a checklist is a to-do card at the top of the
       // run (ticked off as it goes), not a line of text.
-      await run.locator(".trace-plan .trace-plan-item", { hasText: "读一下相关代码" }).waitFor({ timeout: 10_000 });
       if (await run.locator(".trace-reports .trace-report", { hasText: "读一下相关代码" }).count()) throw new Error("清单式的进展应显示成计划卡片，不再是一行文字");
       if (await page.locator(".conv-detail .conv-progress", { hasText: "正在处理" }).count()) throw new Error("进展应写在任务的工作过程里，不是单独一行");
       const wrongOrder = await run.evaluate((el) => {
@@ -8734,8 +8836,8 @@ async function runMatrix(browser, size, scheme) {
       };
       await clear();
       await go(page, "官网改版", narrow);
-      if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
-      else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+      // Split panes can make this project compact even in a wide window.
+      await clickVisible(page, page.locator(".sp-strip-face.is-add:visible, .sp-side .sp-side-add:visible"));
       // (+ opens a draft; the dialog is its 导入已有会话)
       await clickVisible(page, page.locator("[data-testid=draft-import]"));
       const dialog = page.locator(".app-modal-add");
@@ -10419,7 +10521,8 @@ async function runMatrix(browser, size, scheme) {
       await someRow();
       await clickVisible(page, page.locator(".pc-term").first().getByRole("button", { name: "打开", exact: true }));
       await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
-      if ((await page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).innerText()).trim() !== "终端") throw new Error("打开终端应切到电脑页的「终端」");
+      const terminalLabel = await selectedPcTabLabel(page);
+      if (terminalLabel !== "终端") throw new Error(`打开终端应切到电脑页的「终端」，实际「${terminalLabel}」`);
       if (await page.locator(".pcd-head").getByRole("button", { name: "开终端" }).count()) throw new Error("电脑页顶上不该再有「开终端」：终端是电脑的一个视图");
       await page.locator("[data-testid=pc-terminal] .term-input").waitFor({ timeout: 10_000 });
       await settle(page, 300);
@@ -11586,7 +11689,8 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, set.getByRole("button", { name: "打开终端" }));
       await set.waitFor({ state: "hidden", timeout: 5_000 });
       await page.locator("[data-testid=pc-terminal] .conv-detail").waitFor({ timeout: 20_000 });
-      if ((await page.locator("[data-testid=pc-tabs]").getByRole("tab", { selected: true }).innerText()).trim() !== "终端") throw new Error("设置里的「打开终端」应切到电脑页的「终端」");
+      const terminalLabel = await selectedPcTabLabel(page);
+      if (terminalLabel !== "终端") throw new Error(`设置里的「打开终端」应切到电脑页的「终端」，实际「${terminalLabel}」`);
     });
 
     // A command another agent left on a computer: the sidebar dot turns
@@ -11645,15 +11749,69 @@ async function runMatrix(browser, size, scheme) {
       const bd = page.locator("[data-testid=backup-dialog]");
       await bd.waitFor();
       const modal = page.getByRole("dialog", { name: "工作区备份" });
-      await clickVisible(page, modal.getByRole("switch"));
+      const hub = await row.getAttribute("data-hub-id");
+      const fixture = async input => {
+        const response = await page.request.post(`${r.base}/app/mock/backup-job`, {data:{hub,...input}});
+        if (!response.ok()) throw Error("Could not configure backup fixture");
+      };
+      // A retry only cleans up this scenario's previous delayed job, keeping
+      // its archives, workspace membership and all unrelated fixtures intact.
+      await fixture({release:true});
+      await page.waitForFunction(async hub => !["creating","downloading"].includes((await (await fetch(`/app/hubs/${encodeURIComponent(hub)}/backups/job`)).json())?.state),hub,{timeout:15000});
+      await fixture({reset_job:true});
+      const capture = async slug => {
+        await settle(page,300);await page.evaluate(() => document.fonts.ready);
+        if(BROWSER!=="chromium"){await shot(page,size,scheme,slug);return;}
+        const session=await context.newCDPSession(page);
+        try {const {data}=await session.send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false,clip:{x:0,y:0,width:size.width,height:size.height,scale:2}});await writeFile(path.join(OUT,`${size.width}x${size.height}-${scheme}-${slug}-2x.png`),Buffer.from(data,"base64"));}
+        finally {await session.detach();}
+      };
+      if (await modal.getByRole("switch").getAttribute("aria-checked")!=="true") await clickVisible(page, modal.getByRole("switch"));
       await modal.locator("[role=switch][aria-checked=true]").waitFor({ timeout: 10_000 });
+      await fixture({hold:true});
       await clickVisible(page, modal.getByRole("button", { name: "立即备份并存到这台电脑" }));
+      await modal.getByTestId("backup-progress").waitFor();
+      if(await modal.getByRole("button",{name:"关闭",exact:true}).isDisabled()) throw Error("Background backup prevented closing its dialog");
+      await clickVisible(page,modal.getByRole("button",{name:"关闭",exact:true}));
+      await modal.waitFor({state:"hidden"});
+      let progress=dialog.getByTestId("backup-progress").first();
+      await progress.filter({hasText:"正在后台生成备份"}).waitFor();
+      await progress.scrollIntoViewIfNeeded();await capture("settings-backup-background");
+      // Closing Settings and returning must recover the backend's job.
+      await closeSettings(page);await go(page,"设置",narrow);
+      await clickVisible(page,page.locator(".app-settings-tab",{hasText:"工作区"}).first());
+      progress=page.getByTestId("settings-dialog").getByTestId("backup-progress").first();
+      await progress.filter({hasText:"正在后台生成备份"}).waitFor();
+      await fixture({release:true});
+      await progress.filter({hasText:"备份已完成并存到这台电脑"}).waitFor({timeout:15000});
+      await page.waitForFunction(async hub => (await (await fetch(`/app/mock/backup-job?hub=${encodeURIComponent(hub)}`)).json()).notices.at(-1)?.state==="done",hub);
+      await progress.scrollIntoViewIfNeeded();await capture("settings-backup-complete");
+      await clickVisible(page,row.getByRole("button",{name:"管理"}));
+      await fixture({hold:true,fail:"download"});
+      await clickVisible(page,modal.getByRole("button",{name:"立即备份并存到这台电脑"}));
+      await modal.getByTestId("backup-progress").filter({hasText:"正在后台生成备份"}).waitFor();
+      await clickVisible(page,modal.getByRole("button",{name:"关闭",exact:true}));
+      await fixture({release:true});
+      await progress.filter({hasText:"备份未完成"}).waitFor({timeout:15000});
+      await page.waitForFunction(async hub => (await (await fetch(`/app/mock/backup-job?hub=${encodeURIComponent(hub)}`)).json()).notices.at(-1)?.state==="failed",hub);
+      await progress.scrollIntoViewIfNeeded();await capture("settings-backup-failed");
+      await clickVisible(page,page.getByRole("button",{name:"重试备份",exact:true}).first());
+      await progress.filter({hasText:"备份已完成并存到这台电脑"}).waitFor({timeout:15000});
+      await clickVisible(page,row.getByRole("button",{name:"管理"}));
       await modal.locator("[data-testid=backup-saved]", { hasText: "myco-backups" }).waitFor({ timeout: 15_000 });
       await modal.getByRole("button", { name: "在文件夹中显示" }).waitFor({ timeout: 10_000 });
       await settle(page, 300);
       await shot(page, size, scheme, "settings-backups");
       await clickVisible(page, modal.getByRole("button", { name: "关闭" }));
       await closeSettings(page);
+      await page.goto(`${r.base}/?lang=en`);await page.locator(".app-shell").waitFor();await settle(page,300);
+      await go(page,"Settings",narrow);
+      await clickVisible(page,page.locator(".app-settings-tab",{hasText:"Workspaces"}).first());
+      const englishProgress=page.getByTestId("settings-dialog").getByTestId("backup-progress").first();
+      await englishProgress.filter({hasText:"The backup is complete and saved on this computer."}).waitFor({timeout:15000});
+      await englishProgress.scrollIntoViewIfNeeded();await capture("settings-backup-complete-en");
+      await closeSettings(page);
+      await page.goto(`${r.base}/?lang=zh`);await page.locator(".app-shell").waitFor();await settle(page,300);
     });
 
     await step("设置 · 升级工作区", async () => {
@@ -11900,6 +12058,11 @@ async function runMatrix(browser, size, scheme) {
     });
 
     await step("电脑 · 桌面视图", async () => {
+      // The long suite sends more than the mock's 20 recent messages before
+      // reaching this step. Restore its question/failure samples explicitly;
+      // keep the exact badge and activity assertions below.
+      const activityFixture = await fetch(`http://${HOST}:${mockPort()}/app/mock/desktop-activity`, { method: "POST" });
+      if (!activityFixture.ok) throw new Error(`重置桌面活动失败：HTTP ${activityFixture.status}`);
       await go(page, "电脑", narrow);
       await clickVisible(page, page.locator(".pc-card", { hasText: "Studio Mac" }));
       const detail = page.locator("[data-testid=pc-detail]");
@@ -12111,7 +12274,8 @@ async function runMatrix(browser, size, scheme) {
         on: e.getAttribute("aria-checked") === "true", ok: !!e.querySelector(".dot.working"), key: e.querySelector(".app-hub-menu-key")?.textContent || "",
         name: e.querySelector(".app-hub-menu-name")?.textContent || "",
       })));
-      if (hubs.some((h, i) => i < 9 && h.key !== `Ctrl+${i + 1}`)) throw new Error(`工作区菜单应标出切换快捷键，实际 ${hubs.map((h) => h.key).join(" / ")}`);
+      const modifier = process.platform === "darwin" ? "⌘" : "Ctrl+";
+      if (hubs.some((h, i) => i < 9 && h.key !== `${modifier}${i + 1}`)) throw new Error(`工作区菜单应标出切换快捷键，实际 ${hubs.map((h) => h.key).join(" / ")}`);
       await settle(page, 300);
       await shot(page, size, scheme, "workspace-switch");
       await page.keyboard.press("Escape");
@@ -12120,9 +12284,9 @@ async function runMatrix(browser, size, scheme) {
       const here = hubs.findIndex((h) => h.on);
       const other = hubs.findIndex((h, i) => i !== here && h.ok);
       if (here >= 0 && other >= 0) {
-        await page.keyboard.press(`Control+${other + 1}`);
+        await page.keyboard.press(`ControlOrMeta+${other + 1}`);
         await page.locator(".sp-switch .app-hub-name", { hasText: hubs[other].name }).waitFor({ timeout: 10_000 });
-        await page.keyboard.press(`Control+${here + 1}`);
+        await page.keyboard.press(`ControlOrMeta+${here + 1}`);
         await page.locator(".sp-switch .app-hub-name", { hasText: hubs[here].name }).waitFor({ timeout: 10_000 });
         if (narrow) await sidebar(page, false);
         await page.locator(".conv-detail .conv-head h2", { hasText: "Review" }).waitFor({ timeout: 10_000 });
@@ -12166,6 +12330,16 @@ async function runMatrix(browser, size, scheme) {
     // top; or by name. Kept on this computer; back as it was after.
     if (!narrow) await step("项目 · 会话按状态分组", async () => {
       await go(page, "官网改版", narrow);
+      // This scenario inspects the full column. Earlier conversations can
+      // leave split panes open, which correctly replace it with a strip.
+      await page.locator(".pg-pane[data-pane=main]").waitFor({ timeout: 10_000 });
+      for (let i = 0; i < 4; i++) {
+        const close = page.locator(".pg-pane.sp-pane-right:not(.is-hidden)").getByRole("button", { name: "关掉这一栏" }).first();
+        if (!(await close.count())) break;
+        await close.click();
+        await page.waitForTimeout(200);
+      }
+      if (await page.locator(".sp-side.is-folded").count()) await page.locator(".sp-side.is-folded .sp-side-fold").click();
       const side = page.locator(".sp-side").first();
       await side.locator(".sp-member").first().waitFor({ timeout: 10_000 });
       const pick = async (name) => {
@@ -12191,10 +12365,10 @@ async function runMatrix(browser, size, scheme) {
         await page.keyboard.press("Escape");
         const here = hubs.findIndex((h) => h.on), other = hubs.findIndex((h, i) => i !== here && h.ok);
         if (here >= 0 && other >= 0) {
-          await page.keyboard.press(`Control+${other + 1}`);
+          await page.keyboard.press(`ControlOrMeta+${other + 1}`);
           await page.locator(".sp-switch .app-hub-name", { hasText: hubs[other].name }).waitFor({ timeout: 10_000 });
           await settle(page, 300);
-          await page.keyboard.press(`Control+${here + 1}`);
+          await page.keyboard.press(`ControlOrMeta+${here + 1}`);
           await page.locator(".sp-switch .app-hub-name", { hasText: hubs[here].name }).waitFor({ timeout: 10_000 });
           await go(page, "官网改版", narrow);
           await side.locator(".sp-member").first().waitFor({ timeout: 10_000 });
@@ -12414,11 +12588,11 @@ async function runMatrix(browser, size, scheme) {
       await page.keyboard.press("Escape");
       const here = hubs.findIndex((h) => h.on);
       const other = hubs.findIndex((h, i) => i !== here && h.ok);
-      await page.keyboard.press(`Control+${other + 1}`);
+      await page.keyboard.press(`ControlOrMeta+${other + 1}`);
       await page.locator(".sp-switch .app-hub-name", { hasText: hubs[other].name }).waitFor({ timeout: 10_000 });
       await settle(page, 300);
       await page.evaluate(() => { window.__paneWidths.push("|back|"); });
-      await page.keyboard.press(`Control+${here + 1}`);
+      await page.keyboard.press(`ControlOrMeta+${here + 1}`);
       await page.locator(".sp-switch .app-hub-name", { hasText: hubs[here].name }).waitFor({ timeout: 10_000 });
       await page.locator(".pg-pane.sp-pane-right").nth(1).waitFor({ timeout: 10_000 });
       await settle(page, 600);
@@ -13238,7 +13412,7 @@ async function runMatrix(browser, size, scheme) {
       const start = async route => {
         if (route.request().method() === "POST" && route.request().postDataJSON()?.tunnel === "connect" && startFailure) {
           startFailure=false;
-          await route.fulfill({status:503,json:{error:"tunnel_not_ready",message:"Temporary public reachability failure"}});return;
+          await route.fulfill({status:503,json:{error:"tunnel_not_ready",reason:"cloudflare_public_unreachable",message:"Temporary public reachability failure"}});return;
         }
         await route.continue();
       };
@@ -13254,7 +13428,9 @@ async function runMatrix(browser, size, scheme) {
         await shot(page,size,scheme,"connect-retry");
         await press(toggle);
         await bounded(ready, "Connect registration did not reach route");
-        if (!(await toggle.isDisabled()) || !await toggle.locator(".app-spinner").count()) throw new Error("Connect enable has no immediate disabled spinner");
+        // One state at a time: the status line has the only spinner; the
+        // switch is disabled, with no second one.
+        if (!(await toggle.isDisabled()) || await toggle.locator(".app-spinner").count() || await panel.locator(".app-spinner").count() !== 1) throw new Error("Connect enable should show one spinner, in its status, with the switch disabled");
         await panel.getByText("申请地址…",{exact:true}).first().waitFor();
         await shot(page,size,scheme,"connect-opening");
         await page.keyboard.press("Escape");
@@ -13264,9 +13440,14 @@ async function runMatrix(browser, size, scheme) {
         if (!(await toggle.isDisabled())) throw new Error("Reopened dialog lost pending Connect operation");
         release();
         await bounded(drained, "Connect registration handler did not drain");
-        // A healthy edge count must not swallow a failed public/start request.
-        const startError = panel.getByRole("alert").filter({hasText:"Temporary public reachability failure"});
+        // A healthy edge count must not swallow a failed public/start request:
+        // the address check failed, in words, with a next step.
+        const startError = panel.getByText("隧道已连上，但从公网还打不开这个地址。",{exact:true});
         await startError.waitFor();
+        await panel.getByText("未连通",{exact:true}).waitFor();
+        await panel.getByRole("button",{name:"在浏览器里打开",exact:true}).waitFor();
+        if (await panel.getByText("已连通",{exact:true}).count()) throw new Error("A failed address check also shows Connected");
+        await capture("connect-public-failed");
         const observed = await bounded(page.waitForResponse(response => pattern.test(response.url()) && response.request().method()==="GET"),"Connectivity poll did not finish");
         await observed.finished();
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -13299,17 +13480,71 @@ async function runMatrix(browser, size, scheme) {
       if(width>size.width) throw new Error(`Connect overflow: ${width} > ${size.width}`);
       await capture("connect-public-access");
       let unhealthy = true;
+      let diagnostic = "edge_unreachable";
       const health = async route => {
         if (route.request().method() !== "GET") {await route.continue();return;}
         const response = await route.fetch(); const data = await response.json();
-        if (data.enabled && unhealthy) data.readiness = {state:"disconnected",ready_connections:0,checked_at:new Date().toISOString()};
+        const checked_at = new Date().toISOString();
+        const http2 = {protocol:"http2",protocol_fallback:"quic_unavailable"};
+        // The shapes monitorCloudflareReadiness writes while QUIC falls back to HTTP/2.
+        if (data.enabled && unhealthy) data.readiness = diagnostic === "connecting" ? {state:"connecting",stage:"starting",ready_connections:0,checked_at}
+          : diagnostic === "switching" ? {state:"disconnected",stage:"switching_protocol",diagnostic:"unknown",...http2,ready_connections:0,checked_at}
+          : diagnostic === "http2_unreachable" ? {state:"disconnected",stage:"edge",diagnostic,...http2,ready_connections:0,checked_at}
+          : diagnostic === "connected_http2" ? {state:"connected",stage:"connected",...http2,ready_connections:2,checked_at}
+          : {state:"disconnected",...(diagnostic ? {stage:diagnostic==="dns_error"?"dns":"edge",diagnostic} : {}),ready_connections:0,checked_at};
         await route.fulfill({response,json:data});
+      };
+      const oneState = async (label) => {
+        const spinners = await panel.locator(".app-spinner").count();
+        const statuses = await panel.locator(".connect-status").count();
+        if (statuses !== 1 || spinners > (label === "connecting" ? 1 : 0)) throw new Error(`Connect ${label}: ${statuses} status lines, ${spinners} spinners`);
       };
       await page.route(pattern,health);
       try {
         await panel.getByText("未连通",{exact:true}).waitFor({timeout:10000});
-        await panel.getByText(/无法连到 Cloudflare（端口 7844）/).first().waitFor();
+        await panel.getByText("连不上 Cloudflare 的 7844 端口，多半是代理的 TUN（增强）模式或防火墙拦住了。",{exact:true}).waitFor();
+        await oneState("edge");
+        await panel.getByRole("button",{name:"复制域名",exact:true}).waitFor();
+        if (await panel.getByText(/无法连到 Cloudflare（TCP\/UDP 端口 7844）/).first().isVisible()) throw new Error("Technical text should wait under Details");
         await shot(page,size,scheme,"connect-not-connected");
+        diagnostic="fake_ip";
+        await panel.getByText(/换成了假 IP（fake-IP）/).first().waitFor({timeout:10000});
+        await press(panel.locator(".connect-more summary"));
+        await panel.getByText(/198\.18\.0\.0\/15/).first().waitFor({timeout:10000});
+        await panel.getByText(/connect-cloudflared\.log/).first().waitFor();
+        await capture("connect-fake-ip");
+        diagnostic="dns_error";
+        await panel.getByText(/代理的 DNS 查不到 Cloudflare 的地址/).first().waitFor({timeout:10000});
+        await capture("connect-dns-failed");
+        diagnostic="";
+        await panel.getByText(/还没查出是哪一步出了问题/).first().waitFor({timeout:10000});
+        await oneState("unknown");
+        await capture("connect-unknown-stage");
+        diagnostic="connecting";
+        await panel.getByText("正在检查连接…",{exact:true}).waitFor({timeout:10000});
+        await oneState("connecting");
+        if (await panel.getByRole("button",{name:"重试连接",exact:true}).count()) throw new Error("Connecting should not offer a retry");
+        await capture("connect-connecting");
+        diagnostic="switching";
+        await panel.getByText("UDP 7844 连接失败，正在改用 HTTP/2（TCP）…",{exact:true}).waitFor({timeout:10000});
+        await oneState("connecting");
+        if (await panel.getByText("未连通",{exact:true}).count()) throw new Error("Switching to HTTP/2 is still connecting");
+        if (await panel.getByRole("button",{name:"重试连接",exact:true}).count()) throw new Error("Switching should not offer a retry");
+        await capture("connect-switching-protocol");
+        diagnostic="http2_unreachable";
+        await panel.getByText("通过 HTTP/2（TCP 7844）也无法连接 Cloudflare。",{exact:true}).waitFor({timeout:10000});
+        await panel.getByText("未连通",{exact:true}).waitFor();
+        await oneState("http2");
+        await panel.getByRole("button",{name:"复制域名",exact:true}).waitFor();
+        await capture("connect-http2-unreachable");
+        diagnostic="connected_http2";
+        await panel.getByText("已连通",{exact:true}).waitFor({timeout:10000});
+        await oneState("connected-http2");
+        if (await panel.locator('[role="alert"], .connect-help-what').count()) throw new Error("HTTP/2 connection is not a warning");
+        await press(panel.locator(".connect-more summary"));
+        await panel.getByText(/经 HTTP\/2（TCP）连接/).first().waitFor();
+        await capture("connect-connected-http2");
+        diagnostic="dns_error";
         await page.goto(`${r.base}/?lang=en`);
         await page.locator(".app-shell").waitFor();
         await settle(page,300);
@@ -13317,7 +13552,20 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page,page.locator(".app-settings-tab",{hasText:"Workspaces"}).first());
         await clickVisible(page,page.getByTestId("connect-entry").first());
         await panel.getByText("Not connected",{exact:true}).waitFor();
-        await panel.getByText(/Cannot connect to Cloudflare \(port 7844\)/).first().waitFor();
+        await panel.getByText(/Your proxy's DNS can't find Cloudflare's address/).first().waitFor();
+        await press(panel.locator(".connect-more summary"));
+        await panel.getByText(/port 7844 has not been tested/).first().waitFor();
+        await capture("connect-dns-failed-en");
+        diagnostic="fake_ip";
+        await panel.getByText(/swaps Cloudflare's address for a fake IP/).first().waitFor({timeout:10000});
+        diagnostic="switching";
+        await panel.getByText("UDP port 7844 is unavailable. Switching to HTTP/2 over TCP…",{exact:true}).waitFor({timeout:10000});
+        await oneState("connecting");
+        await capture("connect-switching-protocol-en");
+        diagnostic="http2_unreachable";
+        await panel.getByText("Cloudflare can't be reached over HTTP/2 (TCP port 7844) either.",{exact:true}).waitFor({timeout:10000});
+        diagnostic="edge_unreachable";
+        await panel.getByText(/Can't reach Cloudflare on port 7844/).first().waitFor({timeout:10000});
         await capture("connect-not-connected-en");
         unhealthy = false;
         await panel.getByText("Connected",{exact:true}).waitFor({timeout:10000});
@@ -13371,7 +13619,7 @@ async function runMatrix(browser, size, scheme) {
         try {
           await press(toggle);
           await bounded(closingReady,"Connect cleanup did not start");
-          if (!(await toggle.isDisabled()) || !await toggle.locator(".app-spinner").count()) throw new Error("Connect close has no disabled spinner");
+          if (!(await toggle.isDisabled()) || await toggle.locator(".app-spinner").count() || await panel.locator(".app-spinner").count() !== 1) throw new Error("Connect close should show one spinner, in its status, with the switch disabled");
           await panel.getByText("正在关闭公网访问…",{exact:true}).first().waitFor();
           await shot(page,size,scheme,"connect-closing");
           releaseClose();
@@ -13493,11 +13741,12 @@ async function runMatrix(browser, size, scheme) {
       let publicResponse = "empty";
       const localHubRoute = /\/app\/local\/hub$/;
       const publicHandler = async (route) => {
-        const body = publicResponse === "pending"
-          ? { error: "tunnel_not_ready", message: "tunnel not ready", retryable: true }
+        const notReady = publicResponse === "pending" || publicResponse === "edge";
+        const body = notReady
+          ? { error: "tunnel_not_ready", reason: publicResponse === "pending" ? "cloudflare_dns_error" : "cloudflare_edge_unreachable", message: "tunnel not ready", retryable: true }
           : { hub: {}, public_url: publicResponse === "ready" ? "https://ready.example.test" : "", warnings: [] };
-        if (publicResponse === "pending") intentionalPublicNotReady.add(page);
-        await route.fulfill({ status: publicResponse === "pending" ? 503 : 200, contentType: "application/json", body: JSON.stringify(body) });
+        if (notReady) intentionalPublicNotReady.add(page);
+        await route.fulfill({ status: notReady ? 503 : 200, contentType: "application/json", body: JSON.stringify(body) });
       };
       await page.route(localHubRoute, publicHandler);
       try {
@@ -13506,9 +13755,13 @@ async function runMatrix(browser, size, scheme) {
         if (await pub.locator("[data-testid=opened]").count()) throw new Error("空地址不能显示已开放");
         publicResponse = "pending";
         await clickVisible(page, pub.getByRole("button", { name: "开放", exact: true }));
-        await pub.getByText("公网连接尚未就绪", { exact: false }).waitFor({ timeout: 5_000 });
+        await pub.getByText("失败阶段：DNS 解析", { exact: false }).waitFor({ timeout: 5_000 });
+        await pub.getByText("尚未测试 7844 端口", { exact: false }).waitFor();
         if (await pub.locator("[data-testid=opened]").count()) throw new Error("公网未就绪不能显示已开放");
         await shot(page, size, scheme, "open-to-internet-not-ready");
+        publicResponse="edge";
+        await clickVisible(page,pub.getByRole("button",{name:"开放",exact:true}));
+        await pub.getByText(/无法连到 Cloudflare（TCP\/UDP 端口 7844）/).waitFor({timeout:5000});
         publicResponse = "ready";
         await clickVisible(page, pub.getByRole("button", { name: "开放", exact: true }));
         await pub.locator("[data-testid=opened]").waitFor({ timeout: 5_000 });

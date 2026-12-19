@@ -8,6 +8,11 @@ type ConnectReadiness struct {
 	ReadyConnections int       `json:"ready_connections"`
 	CheckedAt        time.Time `json:"checked_at"`
 	Since            time.Time `json:"since,omitempty"`
+	Diagnostic       string    `json:"diagnostic,omitempty"`        // dns_error, fake_ip, edge_unreachable, http2_unreachable
+	Stage            string    `json:"stage,omitempty"`             // starting, dns, switching_protocol, edge, connected
+	DNSFallback      string    `json:"dns_fallback,omitempty"`      // resolving, ready, active, unavailable, unsupported
+	Protocol         string    `json:"protocol,omitempty"`          // auto, quic, http2
+	ProtocolFallback string    `json:"protocol_fallback,omitempty"` // quic_unavailable
 }
 
 // ConnectHost intentionally excludes host secrets, Cloudflare resource IDs, and

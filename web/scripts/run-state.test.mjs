@@ -24,6 +24,11 @@ for (const kind of ["usage", "turn_end"]) {
 assert.equal(pausedRun([event("turn_end", 30_000), event("tool", 20_000, "make test")], task, [], now), false, "new execution after prior turn");
 assert.equal(pausedRun([event("turn_end", 30_000), event("tool", 20_000, "myco inbox wait")], task, [], now), true, "inbox upkeep stays paused");
 const held = { ...task, status: "held", updated_at: iso(10_000) };
+for (const kind of ["usage", "turn_end"]) {
+  const justHeld = { ...held, updated_at: iso(100) };
+  assert.equal(pausedRun([event(kind, 1_000)], justHeld, [], now), true, "an explicit hold is not an answer still on its way");
+  assert.equal(pausedRun([event("tool", 9_000, "make test"), event(kind, 1_000)], held, [], now + 20_000), true, "resumed work can end again");
+}
 assert.equal(pausedRun([], held, [report(1_000)], now), true, "held progress alone does not resume");
 assert.equal(pausedRun([event("tool", 1_000, "myco message progress --body waiting")], held, [], now), true);
 assert.equal(pausedRun([event("tool", 1_000, "make test")], held, [], now), false);

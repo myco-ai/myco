@@ -219,7 +219,7 @@ func (m *Message) Ack(by AgentName, now time.Time) error {
 	if err := m.requireRecipient(by); err != nil {
 		return err
 	}
-	if m.Status == StatusAcked {
+	if m.Status == StatusAcked || (m.Status == StatusDone && !m.Type.ExpectsReply()) {
 		return nil // idempotent
 	}
 	if err := m.requireOpen("ack", StatusDelivered); err != nil {

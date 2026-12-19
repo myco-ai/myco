@@ -20,6 +20,7 @@ type connectLog struct {
 	line         []byte
 	dropping     bool
 	f            *os.File
+	onLine       func(string) // receives only the redacted, bounded line
 }
 
 func newConnectLog(dir, secret string) (*connectLog, error) {
@@ -53,6 +54,9 @@ func (l *connectLog) appendLine(line []byte) error {
 		text = "[credential-bearing log line omitted]"
 	}
 	b := append([]byte(text), '\n')
+	if l.onLine != nil {
+		l.onLine(text)
+	}
 	st, err := l.f.Stat()
 	if err != nil {
 		return err

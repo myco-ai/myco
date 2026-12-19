@@ -44,6 +44,7 @@ dependencies {
     androidTestImplementation(project(":feature:pages"))
     androidTestImplementation(project(":feature:chat"))
     androidTestImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)
     androidTestImplementation(libs.androidx.test.runner)

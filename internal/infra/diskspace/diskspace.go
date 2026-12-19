@@ -25,6 +25,16 @@ func Check(s Space, incoming int64, minBytes int64, minPercent int) error {
 	return nil
 }
 func Guard(paths []string, minBytes int64, minPercent int) func(int64) error {
+	return GuardWithReader(paths, minBytes, minPercent, Read)
+}
+
+// GuardWithReader keeps the same admission policy with an injected volume
+// probe. Tests can describe a volume without depending on the host's free
+// space. A nil reader uses the native probe, exactly as Guard does.
+func GuardWithReader(paths []string, minBytes int64, minPercent int, read func(string) (Space, error)) func(int64) error {
+	if read == nil {
+		read = Read
+	}
 	return func(incoming int64) error {
 		for _, path := range paths {
 			p := path
@@ -38,7 +48,7 @@ func Guard(paths []string, minBytes int64, minPercent int) func(int64) error {
 				}
 				p = parent
 			}
-			s, err := Read(p)
+			s, err := read(p)
 			if err != nil {
 				return fmt.Errorf("cannot check Hub storage volume: %w", err)
 			}

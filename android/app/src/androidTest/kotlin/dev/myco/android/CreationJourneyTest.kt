@@ -2,15 +2,16 @@ package dev.myco.android
 
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
-import android.view.accessibility.AccessibilityNodeInfo
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myco.model.*
@@ -20,6 +21,7 @@ import dev.myco.workspace.WorkspaceScreen
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -27,9 +29,11 @@ import org.junit.Test
 
 /** Native forms, encrypted recovery and actual document-provider reads; no real AI is started. */
 class CreationJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val app = createNativeComposeRule<NativeJourneyActivity>()
+    @get:Rule(order = 1) val firstFailure = NativeJourneyFailure()
     private val identity = "create" + UUID.randomUUID().toString().replace("-", "")
     private val preferences = mutableStateOf(AppPreferences("light", "en"))
+    private var clearInputFocus: () -> Unit = {}
 
     private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(
@@ -49,9 +53,11 @@ class CreationJourneyTest {
         return visible
     }
 
-    private fun mount(hub: Server) {
+    private fun mount(hub: Server, store: ConversationStore = DeviceStore(app.activity)) {
         app.runOnUiThread {
-            app.activity.setContent {
+            app.activity.setJourneyContent {
+                val focus = LocalFocusManager.current
+                SideEffect { clearInputFocus = { focus.clearFocus(force = true) } }
                 val p = preferences.value
                 key(p) {
                     MycoTheme(preferences = p) {
@@ -62,7 +68,7 @@ class CreationJourneyTest {
                                 "https://workspace.example/w/demo",
                             ),
                             hub,
-                            DeviceStore(app.activity),
+                            store,
                             emptyList(),
                             {},
                             {},
@@ -84,13 +90,80 @@ class CreationJourneyTest {
     }
 
     private fun type(tag: String, text: String) {
-        val field = hasTestTag(tag) and hasSetTextAction()
+        val field = hasTestTag(tag) and hasSetTextAction() and isEnabled()
         app.waitUntil(10_000) { app.onAllNodes(field).fetchSemanticsNodes().size == 1 }
         app.onNode(field).performScrollTo().performTextInput(text)
     }
 
-    private fun submit() {
-        app.onNodeWithTag("creation_submit").performScrollTo().performClick()
+    private fun submit(keepKeyboard: Boolean = false) {
+        // Releasing Compose focus first cancels the text field's pending IME show and
+        // bring-into-view requests. A one-shot hide followed by !isVisible can pass before
+        // the queued show even starts, leaving a later resize to invalidate performScrollTo.
+        if (!keepKeyboard) {
+            app.runOnIdle { clearInputFocus() }
+            app.onAllNodes(hasSetTextAction() and isFocused()).assertCountEquals(0)
+            app.runOnUiThread {
+                WindowCompat.getInsetsController(app.activity.window, app.activity.window.decorView)
+                    .hide(WindowInsetsCompat.Type.ime())
+            }
+        }
+        app.waitUntil(10_000) {
+            app.onAllNodes(hasTestTag("creation_submit") and isEnabled())
+                .fetchSemanticsNodes()
+                .size == 1
+        }
+        // Native IME/layout work is outside Compose idling. Re-resolve and scroll the
+        // target after each viewport change, then require a quiet, visible hit target.
+        // This retries positioning only; the actual submit is clicked exactly once.
+        var previous: Pair<Rect, androidx.compose.ui.geometry.Rect>? = null
+        var stableSince = SystemClock.uptimeMillis()
+        app.waitUntil(5_000) {
+            val viewport = Rect()
+            var ready = false
+            app.runOnUiThread {
+                val view = app.activity.window.decorView
+                val insets = ViewCompat.getRootWindowInsets(view)
+                view.getWindowVisibleDisplayFrame(viewport)
+                ready =
+                    insets != null && !view.isLayoutRequested &&
+                        insets.isVisible(WindowInsetsCompat.Type.ime()) == keepKeyboard &&
+                        (keepKeyboard || insets.getInsets(WindowInsetsCompat.Type.ime()).bottom == 0)
+            }
+            if (ready) {
+                val target = app.onNodeWithTag("creation_submit").performScrollTo()
+                val sample = viewport to target.fetchSemanticsNode().boundsInRoot
+                if (target.isDisplayed() && sample == previous) {
+                    SystemClock.uptimeMillis() - stableSince >= 100
+                } else {
+                    previous = if (target.isDisplayed()) sample else null
+                    stableSince = SystemClock.uptimeMillis()
+                    false
+                }
+            } else {
+                previous = null
+                stableSince = SystemClock.uptimeMillis()
+                false
+            }
+        }
+        app.onNodeWithTag("creation_submit").assertIsEnabled().assertIsDisplayed().performClick()
+    }
+
+    private fun waitForCreationError(hub: Server) {
+        try {
+            app.waitUntil(10_000) {
+                app.onAllNodesWithTag("creation_error").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: Throwable) {
+            // Only this test's synthetic fixtures are printed, never production credentials.
+            runCatching {
+                android.util.Log.e(
+                    "MycoCreationFailure",
+                    "effects=${hub.effects}; projects=${hub.projectList.size}; sent=${hub.sent.size}",
+                )
+                app.onRoot(useUnmergedTree = true).printToLog("MycoCreationFailure")
+            }
+            throw failure
+        }
     }
 
     private fun ready() {
@@ -105,6 +178,35 @@ class CreationJourneyTest {
 
     private fun back() {
         app.onNodeWithContentDescription("Back").performClick()
+    }
+
+    @Test
+    fun aCreationDraftWaitsForRestoreBeforeItCanBeEdited() {
+        val backing = DeviceStore(app.activity)
+        val release = CompletableDeferred<Unit>()
+        val delayed =
+            object : ConversationStore by backing, CreationStore by backing {
+                override suspend fun creation(key: String): CreationDraft? {
+                    release.await()
+                    return backing.creation(key)
+                }
+            }
+        try {
+            mount(Server(), delayed)
+            app.onNodeWithContentDescription("New conversation").performClick()
+            app.onNodeWithTag("creation_body").assertDoesNotExist()
+            release.complete(Unit)
+            app.waitUntil(10_000) {
+                app.onAllNodes(hasTestTag("creation_body") and isEnabled())
+                    .fetchSemanticsNodes()
+                    .size == 1
+            }
+            type("creation_body", "Keep the first message")
+            app.onNodeWithTag("creation_body").assertTextContains("Keep the first message")
+        } finally {
+            release.complete(Unit)
+            runBlocking { backing.remove(identity) }
+        }
     }
 
     @Test
@@ -126,7 +228,8 @@ class CreationJourneyTest {
             app.onNodeWithTag("creation_body").performScrollTo().performClick().assertIsFocused()
             app.waitUntil(5_000) { keyboardVisible() }
             type("creation_body", "Build the accessible landing page")
-            submit()
+            // Preserve the explicit keyboard-open submission journey as well.
+            submit(keepKeyboard = true)
             app.waitUntil(10_000) { hub.sent.isNotEmpty() }
             assertEquals(hub.projectList.single().name, hub.sent.single().project)
             assertEquals(listOf("spawn", "join:member", "join:coordinator", "send"), hub.effects)
@@ -157,9 +260,7 @@ class CreationJourneyTest {
             ready()
             type("creation_body", "Build a demo")
             submit()
-            app.waitUntil(10_000) {
-                app.onAllNodesWithTag("creation_error").fetchSemanticsNodes().isNotEmpty()
-            }
+            waitForCreationError(hub)
             back()
             hub.failJoin = false
             app.onNodeWithContentDescription("New conversation").performClick()
@@ -182,9 +283,7 @@ class CreationJourneyTest {
             ready()
             type("creation_body", "Make one conversation")
             submit()
-            app.waitUntil(10_000) {
-                app.onAllNodesWithTag("creation_error").fetchSemanticsNodes().isNotEmpty()
-            }
+            waitForCreationError(hub)
             back()
             app.onNodeWithContentDescription("New conversation").performClick()
             app.onNodeWithTag("creation_submit").performScrollTo().assertIsNotEnabled()
@@ -221,18 +320,12 @@ class CreationJourneyTest {
             type("creation_title", "Native files")
             type("creation_body", "Read these documents")
             app.onNodeWithText("Add files").performScrollTo().performClick()
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            app.waitUntil(15_000) { findText(automation.rootInActiveWindow, documentName) != null }
-            var target = findText(automation.rootInActiveWindow, documentName)!!
-            while (!target.isClickable && target.parent != null) target = target.parent
-            assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            NativeDocumentPicker.chooseDownload(app, documentName)
             app.waitUntil(15_000) {
                 app.onAllNodesWithText(documentName).fetchSemanticsNodes().isNotEmpty()
             }
             submit()
-            app.waitUntil(10_000) {
-                app.onAllNodesWithTag("creation_error").fetchSemanticsNodes().isNotEmpty()
-            }
+            waitForCreationError(hub)
             assertEquals(1, hub.projectList.size)
             hub.failFile = false
             submit()
@@ -240,6 +333,7 @@ class CreationJourneyTest {
             assertEquals(1, hub.projectList.size)
             assertEquals("Native project document", hub.uploaded.single())
         } finally {
+            NativeDocumentPicker.dismissIfOpen()
             resolver.delete(uri, null, null)
             runBlocking { DeviceStore(app.activity).remove(identity) }
         }
@@ -296,15 +390,6 @@ class CreationJourneyTest {
         } finally {
             runBlocking { DeviceStore(app.activity).remove(identity) }
         }
-    }
-
-    private fun findText(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (node.text?.toString() == text) return node
-        for (i in 0 until node.childCount) findText(node.getChild(i), text)?.let {
-            return it
-        }
-        return null
     }
 
     private class Server : Hub by DemoHub() {
