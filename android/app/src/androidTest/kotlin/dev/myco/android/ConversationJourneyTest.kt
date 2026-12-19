@@ -31,9 +31,19 @@ class ConversationJourneyTest {
         }
         app.onNodeWithText("First line\nSecond line").assertIsDisplayed()
         app.onNode(hasSetTextAction()).performTextInput("Keep this thought")
+        waitForDraft()
         app.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         app.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitForDraft()
         app.onNode(hasSetTextAction()).assertTextContains("Keep this thought")
+    }
+
+    private fun waitForDraft() {
+        app.waitUntil(10_000) {
+            app.onAllNodes(hasSetTextAction() and hasText("Keep this thought"))
+                .fetchSemanticsNodes()
+                .size == 1
+        }
     }
 
     @Test
