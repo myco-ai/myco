@@ -1254,7 +1254,7 @@ func (b *Backend) Handler() http.Handler {
 		if !decode(w, r, &in) {
 			return
 		}
-		res, err := c.ConsoleSteerWith(r.Context(), r.PathValue("mid"), in.Body, in.Attachments)
+		res, err := c.ConsoleAnswer(r.Context(), r.PathValue("mid"), in)
 		if err != nil {
 			writeErr(w, err)
 			return

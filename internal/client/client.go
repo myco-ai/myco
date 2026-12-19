@@ -1170,12 +1170,19 @@ func (c *Client) ConsoleSteer(ctx context.Context, id, body string) (*api.Messag
 }
 
 func (c *Client) ConsoleSteerWith(ctx context.Context, id, body string, attachments []string) (*api.Message, error) {
-	body, err := c.sealAbout(ctx, id, true, "steer", body, attachments)
+	return c.ConsoleAnswer(ctx, id, api.SteerRequest{Body: body, Attachments: attachments})
+}
+
+// ConsoleAnswer binds an answer to its question and preserves its retry key.
+// Empty Answers and IdempotencyKey retain ordinary console steer behavior.
+func (c *Client) ConsoleAnswer(ctx context.Context, id string, in api.SteerRequest) (*api.Message, error) {
+	body, err := c.sealAbout(ctx, id, true, "steer", in.Body, in.Attachments)
 	if err != nil {
 		return nil, err
 	}
 	var out api.Message
-	if err := c.do(ctx, http.MethodPost, "/v1/console/messages/"+esc(id)+"/steer", nil, api.SteerRequest{Body: body, Attachments: attachments}, &out); err != nil {
+	in.Body = body
+	if err := c.do(ctx, http.MethodPost, "/v1/console/messages/"+esc(id)+"/steer", nil, in, &out); err != nil {
 		return &out, err
 	}
 	c.open(ctx, &out)
