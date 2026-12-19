@@ -16,7 +16,7 @@ import org.junit.Test
 
 /** Simulated conversation and dictated draft, never a real account or recording. */
 class VoiceScreenshots {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
 
     @Test
     fun captureTheChatComposerInBothLanguagesAndThemes() {

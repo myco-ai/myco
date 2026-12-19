@@ -29,7 +29,7 @@ import org.junit.Test
  * Real document-start bridge, CSP, Range fetch and Chromium audio decoder through the App proxy.
  */
 class PageMediaJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
 
     @Test
     fun publicMediaStreamsInTheWebViewAndStopsWhenItsPageCloses() {

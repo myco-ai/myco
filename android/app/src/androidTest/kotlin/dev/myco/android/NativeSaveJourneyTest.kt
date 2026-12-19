@@ -20,7 +20,7 @@ import org.junit.Test
 
 /** Uses DocumentsUI itself and the real Downloads provider; no fake picker result. */
 class NativeSaveJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
 
     @Test
     fun aPageCanSaveAFileThroughTheRealSystemDocumentPicker() {

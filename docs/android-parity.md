@@ -34,6 +34,9 @@ shows the account name when available. Workspaces are ordered by recent use.
 The workspace menu offers a choice of eight icon colours, symbols, a local
 photo or the default icon. Photos are cropped to a 256-pixel square and stored
 encrypted on this device. Project rows have their own identifying marks.
+Icon and pin controls wait for local preferences to finish loading, so a late
+read cannot reset an edit or mistake a saved pin for an unpinned chat. Refresh
+retries a failed preference read.
 
 Rejoining a known person at the same workspace keeps their local identity;
 a different person receives a separate one. Older saved entries whose person

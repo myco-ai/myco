@@ -29,7 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class PageExportJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
 
     @Test
     fun preferencesReachTheFirstScriptAndSaveResultsSurviveTheSystemPickerPause() {

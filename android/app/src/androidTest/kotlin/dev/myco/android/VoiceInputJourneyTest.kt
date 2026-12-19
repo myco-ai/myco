@@ -27,7 +27,7 @@ import org.junit.Test
  * Real Compose launcher and chat/controller; only the external recognition provider is scripted.
  */
 class VoiceInputJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
     private val registry = SpeechRegistry()
     private val show = mutableStateOf(true)
     private lateinit var controller: ConversationController

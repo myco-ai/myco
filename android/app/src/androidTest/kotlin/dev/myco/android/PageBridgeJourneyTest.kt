@@ -20,7 +20,7 @@ import org.junit.Test
 
 /** Exercises the real WebView document-start bridge, not a JavaScript stand-in. */
 class PageBridgeJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
 
     @Test
     fun pageBridgeCanReadAndFetchWithoutSharingCredentialsOrAnotherPagesCookies() {

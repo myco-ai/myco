@@ -58,6 +58,10 @@ class SettingsJourneyTest {
             runBlocking { store.updatePreferences { original } }
         }
     }
+}
+
+class SettingsFixtureJourneyTest {
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
 
     @Test
     fun renamingChangesOnlyTheLocalAliasAndKeepsTheSameCredentialAndSelection() {

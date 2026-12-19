@@ -29,7 +29,7 @@ import org.junit.Test
 
 /** A real Markdown tap enters the existing host; further locations keep its document alive. */
 class PageLinksJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
 
     @Test
     fun chatLinksUseTheExistingHostWithoutSendingFragmentsToTheHubOrReloading() {

@@ -17,7 +17,7 @@ import org.junit.Test
 
 /** Controlled, bilingual fixtures for release material; no connected workspace is shown. */
 class SettingsScreenshots {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
 
     @Test
     fun capturePreferencesInBothLanguagesAndAppearances() {

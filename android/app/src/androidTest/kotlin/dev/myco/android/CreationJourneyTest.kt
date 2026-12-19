@@ -20,6 +20,7 @@ import dev.myco.workspace.WorkspaceScreen
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -27,7 +28,7 @@ import org.junit.Test
 
 /** Native forms, encrypted recovery and actual document-provider reads; no real AI is started. */
 class CreationJourneyTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule val app = createAndroidComposeRule<NativeJourneyActivity>()
     private val identity = "create" + UUID.randomUUID().toString().replace("-", "")
     private val preferences = mutableStateOf(AppPreferences("light", "en"))
 
@@ -49,7 +50,7 @@ class CreationJourneyTest {
         return visible
     }
 
-    private fun mount(hub: Server) {
+    private fun mount(hub: Server, store: ConversationStore = DeviceStore(app.activity)) {
         app.runOnUiThread {
             app.activity.setContent {
                 val p = preferences.value
@@ -62,7 +63,7 @@ class CreationJourneyTest {
                                 "https://workspace.example/w/demo",
                             ),
                             hub,
-                            DeviceStore(app.activity),
+                            store,
                             emptyList(),
                             {},
                             {},
@@ -84,13 +85,19 @@ class CreationJourneyTest {
     }
 
     private fun type(tag: String, text: String) {
-        val field = hasTestTag(tag) and hasSetTextAction()
+        val field = hasTestTag(tag) and hasSetTextAction() and isEnabled()
         app.waitUntil(10_000) { app.onAllNodes(field).fetchSemanticsNodes().size == 1 }
         app.onNode(field).performScrollTo().performTextInput(text)
     }
 
     private fun submit() {
-        app.onNodeWithTag("creation_submit").performScrollTo().performClick()
+        app.onNodeWithTag("creation_submit").performScrollTo()
+        app.waitUntil(10_000) {
+            app.onAllNodes(hasTestTag("creation_submit") and isEnabled())
+                .fetchSemanticsNodes()
+                .size == 1
+        }
+        app.onNodeWithTag("creation_submit").assertIsEnabled().performClick()
     }
 
     private fun ready() {
@@ -105,6 +112,35 @@ class CreationJourneyTest {
 
     private fun back() {
         app.onNodeWithContentDescription("Back").performClick()
+    }
+
+    @Test
+    fun aCreationDraftWaitsForRestoreBeforeItCanBeEdited() {
+        val backing = DeviceStore(app.activity)
+        val release = CompletableDeferred<Unit>()
+        val delayed =
+            object : ConversationStore by backing, CreationStore by backing {
+                override suspend fun creation(key: String): CreationDraft? {
+                    release.await()
+                    return backing.creation(key)
+                }
+            }
+        try {
+            mount(Server(), delayed)
+            app.onNodeWithContentDescription("New conversation").performClick()
+            app.onNodeWithTag("creation_body").assertDoesNotExist()
+            release.complete(Unit)
+            app.waitUntil(10_000) {
+                app.onAllNodes(hasTestTag("creation_body") and isEnabled())
+                    .fetchSemanticsNodes()
+                    .size == 1
+            }
+            type("creation_body", "Keep the first message")
+            app.onNodeWithTag("creation_body").assertTextContains("Keep the first message")
+        } finally {
+            release.complete(Unit)
+            runBlocking { backing.remove(identity) }
+        }
     }
 
     @Test
