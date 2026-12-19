@@ -76,7 +76,10 @@ public enum Scenario: Sendable {
                     effort: cli.hasPrefix("codex") ? "high" : nil))
         }
 
-        let lead = agent("agt_lead0001", "cloud-lead", "协调者", "拆任务、派活、审查合入", cli: "claude-cloud", dir: "/home/user/myco", days: 12)
+        var lead = agent("agt_lead0001", "cloud-lead", "协调者", "拆任务、派活、审查合入", cli: "claude-cloud", dir: "/home/user/myco", days: 12)
+        // The claude.ai account it runs on, and its session there.
+        lead.runtime?.account = "alice@example.com"
+        lead.binding.sessionId = "session_01DemoLead"
         let backend = agent("agt_back0002", "studio-codex-7f3a", "后端工程师", "改 Go：Hub、CLI 和 runner", cli: "codex", dir: "~/code/myco", days: 11)
         let frontend = agent("agt_front003", "studio-claude-2b9c", "前端工程师", "App 界面和构建验证", cli: "claude", dir: "~/code/myco/web", days: 10)
         var tester = agent("agt_test0004", "studio-claude-55d0", "测试", "写测试、跑冒烟、看 CI", cli: "claude", dir: "~/code/myco", days: 9)
@@ -338,6 +341,7 @@ public enum Scenario: Sendable {
             // waiting for me there: the page points to the session.
             var mobile = agent("agt_mobi0009", "cloud-claude-9d1e", "移动端", "iOS App", cli: "claude-cloud", dir: "/home/user/myco/ios", days: 4)
             mobile.binding.sessionId = "session_01DemoAwayMobile"
+            mobile.runtime?.account = "mobile@example.com"
             world.agents.append(AgentStatus(
                 agent: mobile, state: "working", inProgress: 1, receiving: "session",
                 inboxWait: "closed", inboxWaitAt: ago(960)))

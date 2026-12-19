@@ -55,12 +55,7 @@ struct MemberCardSheet: View {
                         }
                     }
 
-                    CardSection(title: L("它是谁", "Who it is")) {
-                        KeyValueRow(L("在哪", "Where"), place(of: agent))
-                        KeyValueRow(L("用的 AI", "AI"), Words.ai(agent))
-                        if let owner = agent.owner, !owner.isEmpty { KeyValueRow(L("主人", "Owner"), owner) }
-                        KeyValueRow(L("加入", "Joined"), RelativeTime.short(agent.createdAt))
-                    }
+                    WhoItIs(status: status)
 
                     // Its account's usage limits (only its owner sees them).
                     if let quota = agent.runtime?.quota, QuotaWords.hasNumbers(quota) || QuotaWords.status(quota) != nil {
@@ -94,6 +89,9 @@ struct MemberCardSheet: View {
                     if Naming.kind(of: agent) == .agent, session.manages(agent) {
                         HandoverCardSections(agent: agent)
                     }
+
+                    // The rest, folded away as on the desktop's card.
+                    MemberDetails(agent: agent)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
@@ -105,14 +103,6 @@ struct MemberCardSheet: View {
         .background(MycoColor.bg)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private func place(of agent: Agent) -> String {
-        let dir = agent.binding.workdir ?? ""
-        if Naming.cli(of: agent).hasSuffix("-cloud") { return L("云端", "In the cloud") }
-        let machine = session.machines.first { $0.id == agent.machineId }?.name
-        let parts = [machine, dir.isEmpty ? nil : dir].compactMap { $0 }
-        return parts.isEmpty ? L("未上报", "Not reported") : parts.joined(separator: " · ")
     }
 }
 
@@ -154,20 +144,132 @@ extension CardSection where Trailing == EmptyView {
 struct KeyValueRow: View {
     let key: String
     let value: String
+    /// An id or a path: in a fixed-width face, and can be copied.
+    var mono = false
 
-    init(_ key: String, _ value: String) {
+    init(_ key: String, _ value: String, mono: Bool = false) {
         self.key = key
         self.value = value
+        self.mono = mono
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(key).foregroundStyle(MycoColor.muted)
             Spacer(minLength: 12)
-            Text(value).foregroundStyle(MycoColor.fg).multilineTextAlignment(.trailing)
+            if mono {
+                Text(value).font(.footnote.monospaced()).foregroundStyle(MycoColor.fg)
+                    .multilineTextAlignment(.trailing).textSelection(.enabled)
+            } else {
+                Text(value).foregroundStyle(MycoColor.fg).multilineTextAlignment(.trailing)
+            }
         }
         .font(.subheadline)
         .padding(.vertical, 10)
+    }
+}
+
+/// Who a member is, as the desktop's card says it: where it runs (in the
+/// cloud, on which account), what it runs, whose it is, since when.
+private struct WhoItIs: View {
+    let status: AgentStatus
+    @Environment(WorkspaceSession.self) private var session
+
+    var body: some View {
+        let agent = status.agent
+        let shell = Naming.kind(of: agent) != .agent
+        CardSection(title: L("它是谁", "Who it is")) {
+            KeyValueRow(L("在哪", "Where"), AgentFacts.place(of: agent, machines: session.machines))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("member.where")
+            if !shell {
+                KeyValueRow(L("用的", "Runs"), AgentFacts.runs(agent))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("member.runs")
+            }
+            if AgentFacts.isInbox(agent) {
+                KeyValueRow(L("会话", "Session"), L("只在它的会话开着时收消息", "Receives only while its session is open"))
+            }
+            if !session.owns(agent), let owner = agent.owner {
+                KeyValueRow(L("主人", "Owner"), owner)
+            }
+            KeyValueRow(L("加入", "Joined"), joined(agent))
+        }
+    }
+
+    private func joined(_ agent: Agent) -> String {
+        let since = RelativeTime.short(agent.createdAt)
+        guard status.state == "offline", let seen = agent.lastSeenAt else { return since }
+        return since + L(" · 上次在线 \(RelativeTime.short(seen))", " · last online \(RelativeTime.short(seen))")
+    }
+}
+
+/// The desktop card's 详细信息, folded: its names, the CLI it runs, the
+/// session and folder it works in, and its ids.
+private struct MemberDetails: View {
+    let agent: Agent
+    @Environment(WorkspaceSession.self) private var session
+    @Environment(\.openURL) private var openURL
+    @State private var open = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { open.toggle() }
+            } label: {
+                HStack {
+                    Text(L("详细信息", "Details")).font(.footnote).foregroundStyle(MycoColor.muted)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(MycoColor.faint)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Spacer()
+                }
+                .padding(.leading, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("member.details")
+            if open {
+                VStack(spacing: 18) {
+                    CardSection(title: L("基本", "Basics")) {
+                        KeyValueRow(L("CLI", "CLI"), AgentFacts.cliWithVersion(agent))
+                        KeyValueRow(L("工作区", "Workspace"), session.name)
+                        if let seen = agent.lastSeenAt {
+                            KeyValueRow(L("最近在线", "Last online"), RelativeTime.short(seen))
+                        }
+                        KeyValueRow(L("加入时间", "Joined"), agent.createdAt.formatted(
+                            .dateTime.year().month().day().hour().minute()
+                                .locale(Locale(identifier: AppLanguage.current == .zh ? "zh-Hans" : "en"))))
+                    }
+                    CardSection(title: L("技术信息", "Technical")) {
+                        KeyValueRow(L("agent 名", "Node name"), agent.name, mono: true)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("member.name")
+                        KeyValueRow("Agent ID", agent.id, mono: true)
+                        KeyValueRow(L("会话 ID", "Session ID"), agent.binding.sessionId ?? "—", mono: true)
+                        if let link = AgentFacts.sessionLink(agent) {
+                            Button {
+                                openURL(link)
+                            } label: {
+                                HStack {
+                                    Text(L("在 claude.ai 打开这个会话", "Open this session on claude.ai")).foregroundStyle(MycoColor.fg)
+                                    Spacer()
+                                    Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(MycoColor.faint)
+                                }
+                                .font(.subheadline)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("member.session.link")
+                        }
+                        KeyValueRow(L("工作目录", "Working directory"), agent.binding.workdir ?? "—", mono: true)
+                    }
+                }
+                .padding(.top, 6)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

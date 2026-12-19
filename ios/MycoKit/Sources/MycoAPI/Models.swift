@@ -73,6 +73,10 @@ public struct Runtime: Codable, Sendable, Hashable {
     /// The account's usage limits, as last reported (only its owner sees
     /// them).
     public var quota: Quota? = nil
+    /// The account it runs on, e.g. the claude.ai sign-in of a cloud
+    /// session. Private: the workspace sends it only to its owner and
+    /// admins.
+    public var account: String? = nil
 
     public init(
         cli: String? = nil, cliVersion: String? = nil, model: String? = nil, modelSource: String? = nil,

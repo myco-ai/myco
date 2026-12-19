@@ -380,6 +380,16 @@ public final class WorkspaceSession {
         return agent.ownerId == mine
     }
 
+    /// I added this agent, or nobody says who did: its card then names no
+    /// owner (the desktop card's rule).
+    public func owns(_ agent: Agent) -> Bool {
+        let owner = agent.owner ?? ""
+        if owner.isEmpty { return true }
+        if let mine = whoami?.member?.id, !mine.isEmpty, agent.ownerId == mine { return true }
+        if let name = whoami?.member?.name, !name.isEmpty, owner == name { return true }
+        return false
+    }
+
     /// What an agent may touch when it runs, as its message box shows it.
     public func accessChoice(of name: String) -> AccessChoice? {
         guard let agent = agent(name) else { return nil }

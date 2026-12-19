@@ -88,13 +88,4 @@ enum Words {
         if let watching = status.watching, watching > 0 { return state + " · " + L("盯着 \(watching)", "watching \(watching)") }
         return state
     }
-
-    /// Which AI a member is: "Claude Code · claude-opus-5-5".
-    static func ai(_ agent: Agent) -> String {
-        let cli = Naming.cli(of: agent)
-        let names = ["claude": "Claude Code", "claude-cloud": "Claude (claude.ai)", "codex": "Codex", "codex-cloud": "Codex (cloud)"]
-        let name = names[cli] ?? (cli.isEmpty ? L("未上报", "Not reported") : cli)
-        guard let model = agent.runtime?.model, !model.isEmpty else { return name }
-        return name + " · " + model
-    }
 }

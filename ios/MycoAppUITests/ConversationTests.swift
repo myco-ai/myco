@@ -1130,6 +1130,32 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testACloudAgentsCardSaysWhichAccountItRunsOn() {
+        for appearance in ["light", "dark"] {
+            let app = launch(["-myco-route", "member:cloud-lead"], language: "zh", appearance: appearance)
+            // Where it runs, as the desktop's card says it: the service and
+            // the account it is signed in with.
+            let place = app.descendants(matching: .any)["member.where"]
+            XCTAssertTrue(place.waitForExistence(timeout: 15))
+            XCTAssertTrue(place.label.contains("云端（claude.ai · alice@example.com）"), place.label)
+            XCTAssertTrue(app.descendants(matching: .any)["member.runs"].firstMatch.label.contains("Claude Code"))
+            snap("member-cloud-\(appearance)")
+
+            // The rest is folded, as on the desktop.
+            app.swipeUp()
+            let details = app.buttons["member.details"]
+            for _ in 0..<3 where !details.isHittable { app.swipeUp() }
+            details.tap()
+            let link = app.buttons["member.session.link"]
+            for _ in 0..<3 where !(link.exists && link.isHittable) { app.swipeUp() }
+            XCTAssertTrue(link.isHittable, "its claude.ai session is a tap away")
+            XCTAssertTrue(app.descendants(matching: .any)["member.name"].firstMatch.label.contains("cloud-lead"))
+            snap("member-details-\(appearance)")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testASecretIsEnteredHereAndACommandIsAllowed() {
         // An agent's question, its secret request and a command outside
         // what a secret allows: boxes in its conversation, alike. The
