@@ -354,6 +354,7 @@ func (b *Backend) Handler() http.Handler {
 	b.automationRoutes(m)
 	b.workflowRoutes(m)
 	b.superagentRoutes(m)
+	b.taskWaitingRoutes(m)
 	b.secretRoutes(m)
 	b.usageRoutes(m)
 	b.pageRoutes(m)

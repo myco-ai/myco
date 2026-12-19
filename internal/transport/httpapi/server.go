@@ -39,6 +39,7 @@ type Server struct {
 	connect        *app.ConnectService
 	connectProxies []netip.Prefix
 	taskMonitor    *app.TaskMonitorService
+	taskWaiting    *app.TaskWaitingService
 
 	asides        *app.AsideService
 	forks         *app.ForkService
@@ -170,6 +171,9 @@ func New(agents *app.AgentService, messages *app.MessageService, enroll *app.Enr
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if id := r.Header.Get(api.ApprovalTaskHeader); id != "" {
+		r = r.WithContext(app.WithApprovalTask(r.Context(), id))
+	}
 	if perf.RequestStart(r.Context()).IsZero() {
 		r = r.WithContext(perf.WithRoute(r.Context()))
 	}

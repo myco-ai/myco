@@ -255,6 +255,9 @@ func (e *env) agentClient() (*client.Client, error) {
 	c.Reason = strings.TrimSpace(e.in.Getenv(EnvApprovalReason))
 	if !explicitTaskContext(e.in.Ctx) {
 		c.ParentMessage = strings.TrimSpace(e.in.Getenv("MYCO_MESSAGE_ID"))
+		if typ := e.in.Getenv("MYCO_MESSAGE_TYPE"); typ == "task" || typ == "" {
+			c.ApprovalTask = c.ParentMessage
+		}
 	}
 	return e.withSealer(c, e.cfgPath, e.cfg), nil
 }

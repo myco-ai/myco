@@ -47,9 +47,11 @@ type Client struct {
 	// ParentMessage is the optional task provenance supplied by the CLI's
 	// current runner context. Explicit SendRequest.ParentID takes precedence.
 	ParentMessage string
-	base          *url.URL
-	token         string
-	http          *http.Client
+	// ApprovalTask is explicit task provenance for approvals, independent of message delegation.
+	ApprovalTask string
+	base         *url.URL
+	token        string
+	http         *http.Client
 	// Via marks this client's pulls (e.g. "runner"; see api.PullRequest.Via).
 	Via string
 	// WakeHeld opts a conversational runner into receiving resumptions.
@@ -151,6 +153,9 @@ func (c *Client) auth(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	req.Header.Set("User-Agent", "myco-cli")
+	if c.ApprovalTask != "" && req.Method != http.MethodGet {
+		req.Header.Set(api.ApprovalTaskHeader, c.ApprovalTask)
+	}
 	if c.Reason != "" {
 		req.Header.Set("X-Myco-Reason", strings.ReplaceAll(c.Reason, "\n", " "))
 	}

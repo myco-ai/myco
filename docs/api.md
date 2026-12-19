@@ -3056,3 +3056,69 @@ voice-stop behavior. This local bridge never accepts a telephone number.
 Incoming-session mute changes use `POST /app/voice/mute {call_id, muted}`;
 a different call ID, or an incoming microphone still starting, cannot be unmuted
 by an old window. Manual voice sessions retain the existing mute API.
+
+### Project tasks waiting for input
+
+`GET /v1/tasks/waiting?project=acme&for=%40console%3Aalice&limit=100`
+returns the Hub's read-only projection of open tasks waiting for an answer,
+approval or secret entry. `project` is required. `for` is an agent address or
+`@console:<member-name>`; it defaults to the authenticated member's console
+address or the authenticated agent. `limit` defaults to 100 (1–500). Results
+are oldest first, ordered by `since`, kind and source ID. `truncated` signals
+additional items beyond the limit.
+
+```json
+{
+  "observed_at": "2026-12-20T00:00:00Z",
+  "project": "acme",
+  "for": "@console:alice",
+  "truncated": false,
+  "items": [{
+    "id": "question:msg_question", "kind": "question",
+    "task_id": "msg_task", "thread_id": "msg_root", "project": "acme",
+    "from": "@console:alice", "to": "worker", "waiting_for": "@console:alice",
+    "since": "2026-12-19T23:55:00Z", "summary": "Which environment should I use?",
+    "question_id": "msg_question",
+    "agent": {"name": "worker", "display_name": "Worker", "machine_id": "mch_example",
+      "binding": {"harness": "codex", "session_id": "thread_example", "environment": "WSL", "workdir": "/work/acme"}}
+  }]
+}
+```
+
+`kind` is `question`, `approval` or `secret`. Approval rows include `approval_id`;
+secret rows also include `secret_id` and are not duplicated as approval rows.
+The task's current `asking` pointer is authoritative, even when its progress
+notification is already `done`. Answers, task completion, approval decisions
+and expiry remove the corresponding waits. A question summary is clipped after 240
+characters, with an ellipsis when truncated; sealed questions return `summary: "(encrypted)"`, `encrypted: true`.
+The projection never includes approval bodies, payloads or secret values.
+Use `question_id` to bind an answer to the original question, and the existing
+console steer, approval and secret-entry endpoints to act. Querying does not
+acknowledge, answer, expire or otherwise mutate a record.
+
+Project visibility is required. Members can inspect their own waits; owners and
+administrators can inspect another member's. Agents can inspect only tasks they
+participate in and their own approval requests, including when querying their
+owner's console address. An agent's coordinator role does not grant access to
+other agents' question bodies. Native session bindings and machine IDs are
+included only for the executing agent itself, its owner or an administrator;
+otherwise the binding is empty. Bindings describe the agent's current session,
+not a reconstructed historical session. Finished tasks remain accessible through
+the existing message/thread APIs with their normal authorization.
+
+New agent clients send optional `X-Myco-Task` task provenance with mutations.
+When creating an approval, the Hub verifies that it is an open task assigned to
+that requesting agent and stores its ID with the approval. This header never
+grants permission. Invalid provenance refuses the approval; old clients can
+continue to create unbound approvals, which do not appear in a project query.
+Unbound historical approvals are never guessed onto a recent task. Reusing an
+existing pending secret request keeps its original approval/task association.
+Upgrade the CLI to associate new secret and approval requests with runner tasks.
+Upgrade the Hub to enable the projection. Missing-route responses are reported
+as an upgrade-required capability, without assembling a fallback from other APIs.
+
+The App proxies the same contract through
+`GET /app/hubs/{id}/tasks/waiting?project=...&for=...&limit=...`.
+The CLI is `myco task waiting --project acme [--for @console:alice] [--limit 100]`;
+its piped output is the same JSON, including an empty `items: []` when nobody is
+waiting.
