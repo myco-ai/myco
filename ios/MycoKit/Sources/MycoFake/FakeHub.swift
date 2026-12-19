@@ -980,11 +980,10 @@ public actor FakeHub: HubAPI {
         return approval
     }
 
-    /// The demo's (`-myco-secrets`): 后端工程师 asks me a question, asks for
-    /// a secret, and to use one with a command it is not allowed with; all
-    /// at once, so a page never sees half of it.
-    public func addSecretDemo(at now: Date = Date()) {
-        let agent = "studio-codex-7f3a"
+    /// The demo's (`-myco-secrets`): 翻译 asks me a question, asks for a
+    /// secret, and to use one with a command it is not allowed with; all at
+    /// once, so a page never sees half of it.
+    public func addSecretDemo(agent: String = "studio-codex-e07b", at now: Date = Date()) {
         var task = Message(
             id: "msg_ask_task", from: Self.me, to: agent, body: "把评测跑一遍，看看新模型怎么样",
             status: "held", createdAt: now.addingTimeInterval(-300))

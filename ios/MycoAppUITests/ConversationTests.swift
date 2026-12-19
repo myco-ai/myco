@@ -1137,7 +1137,7 @@ final class ConversationTests: XCTestCase {
         // out here) and the computer; 保存 seals what was typed here, and
         // the box becomes a receipt with what the workspace allows. Then
         // 一直允许 on the command.
-        let app = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-7f3a"], language: "zh")
+        let app = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-e07b"], language: "zh")
         let boxes = app.descendants(matching: .any).matching(identifier: "secret.box")
         XCTAssertTrue(boxes.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(boxes.count, 2)
@@ -1147,7 +1147,7 @@ final class ConversationTests: XCTestCase {
         }
         XCTAssertTrue(text("评测用哪个数据集").exists)
         XCTAssertTrue(text("需要你填入密钥").exists)
-        XCTAssertTrue(text("后端工程师 请求使用密钥").exists, app.debugDescription)
+        XCTAssertTrue(text("翻译 请求使用密钥").exists, app.debugDescription)
         XCTAssertTrue(text("OPENAI_API_KEY").exists)
         XCTAssertTrue(text("跑评测脚本要调模型接口").exists)
         XCTAssertTrue(app.descendants(matching: .any)["secret.computer"].exists)
@@ -1162,6 +1162,10 @@ final class ConversationTests: XCTestCase {
         snap("secret-command-light")
         showQuestionAbove(app)
         snap("secret-light")
+        // (back to the end, still)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        sleep(2)
 
         // One of the two commands, and a value that is not shown.
         app.buttons.matching(identifier: "secret.command").element(boundBy: 0).tap()
@@ -1183,7 +1187,7 @@ final class ConversationTests: XCTestCase {
 
         // The same, dark.
         app.terminate()
-        let dark = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-7f3a"], language: "zh", appearance: "dark")
+        let dark = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-e07b"], language: "zh", appearance: "dark")
         XCTAssertTrue(dark.descendants(matching: .any).matching(identifier: "secret.box").firstMatch.waitForExistence(timeout: 30))
         snap("secret-command-dark")
         showQuestionAbove(dark)
@@ -1194,9 +1198,9 @@ final class ConversationTests: XCTestCase {
     @MainActor
     private func showQuestionAbove(_ app: XCUIApplication) {
         let ask = app.descendants(matching: .any)["ask"]
-        for _ in 0..<6 where !(ask.exists && ask.frame.minY > 170) {
+        for _ in 0..<6 where !(ask.exists && ask.frame.minY > 115) {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 110)))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 80)))
         }
     }
 

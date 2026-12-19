@@ -128,8 +128,8 @@ struct MycoApp: App {
         if UserDefaults.standard.bool(forKey: "myco-forget-closed-plans") { ClosedPlans.forgetAll() }
         // (the demo's superagent asks for something once it is named)
         Task { await hub.setDemoApprovals(true) }
-        // `-myco-secrets YES`: 后端工程师 asks for a secret, and to use
-        // secrets with a command they are not allowed with (for UI tests).
+        // `-myco-secrets YES`: 翻译 asks a question, asks for a secret, and
+        // to use secrets with a command they are not allowed with (for UI tests).
         if UserDefaults.standard.bool(forKey: "myco-secrets") {
             Task { await hub.addSecretDemo() }
         }

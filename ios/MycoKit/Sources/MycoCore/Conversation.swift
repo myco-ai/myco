@@ -725,7 +725,8 @@ public enum ConversationBuilder {
         var added: [RunReport] = []
         for m in messages.sorted(by: { $0.createdAt < $1.createdAt }) {
             switch m.type {
-            case "progress" where m.from == agent && windows.run(of: m.replyTo ?? m.threadId, at: m.createdAt) == taskID:
+            // (a question to me is a box of its own in the conversation, not a step)
+            case "progress" where m.from == agent && m.ask != true && windows.run(of: m.replyTo ?? m.threadId, at: m.createdAt) == taskID:
                 var said = text(of: m)
                 if let split = RunProcess.splitPlan(m.body) {
                     if split.rest.isEmpty { continue }
