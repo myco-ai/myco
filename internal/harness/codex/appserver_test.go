@@ -100,6 +100,10 @@ func fakeAppServer() {
 		}
 		if len(msg.ID) > 0 && msg.Method == "" {
 			log("answer", msg.Result)
+			if mode == "native-approval" {
+				notify("item/completed", map[string]any{"threadId": "thread-1", "turnId": "turn-1", "item": map[string]any{"id": "done", "type": "agentMessage", "text": "continued after decision"}})
+				notify("turn/completed", map[string]any{"threadId": "thread-1", "turn": map[string]any{"id": "turn-1", "status": "completed"}})
+			}
 			continue
 		}
 		log(msg.Method, msg.Params)
@@ -184,6 +188,9 @@ func fakeAppServer() {
 			if msg.Method != "thread/resume" {
 				count++
 				id = fmt.Sprintf("thread-%d-%d", os.Getpid(), count)
+				if mode == "native-approval" {
+					id = "thread-1"
+				}
 			}
 			if loadedEnv[id] == nil {
 				var env map[string]string
@@ -219,6 +226,10 @@ func fakeAppServer() {
 			mu.Unlock()
 			turnID := fmt.Sprintf("turn-%d", n)
 			response(msg.ID, map[string]any{"turn": map[string]any{"id": turnID, "status": "inProgress"}})
+			if mode == "native-approval" {
+				send(map[string]any{"id": "native-1", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": p.ThreadID, "turnId": turnID, "itemId": "command-1", "command": "echo fixture", "cwd": p.Cwd, "reason": "retry outside sandbox", "availableDecisions": []string{"accept", "decline"}, "proposedExecpolicyAmendment": []string{"echo"}}})
+				continue
+			}
 			text := ""
 			if len(p.Input) > 0 {
 				text = p.Input[0].Text

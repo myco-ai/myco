@@ -54,6 +54,7 @@ type liveProcess struct {
 	done, exited   chan struct{}
 	processDone    chan struct{}
 	cancel         context.CancelFunc
+	writeMu        sync.Mutex
 	once           sync.Once
 	idle           *time.Timer
 	idleGeneration uint64
@@ -131,7 +132,7 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 	if req.Provider != nil {
 		provider = []any{req.Provider.Model, req.Provider.Env, req.Provider.ConfigArgs}
 	}
-	data, err := json.Marshal([]any{binary, dir, c.opts.Args, firstOf(req.Model, c.opts.Model), req.Effort, req.AccessOr(c.opts.Access), req.MCPTools, req.ExtraDirs, cfg.env, provider, private, owner, fmt.Sprintf("%p", manager)})
+	data, err := json.Marshal([]any{binary, dir, c.opts.Args, firstOf(req.Model, c.opts.Model), req.Effort, req.AccessOr(c.opts.Access), req.NativeApprovalPolicy, req.MCPTools, req.ExtraDirs, cfg.env, provider, private, owner, fmt.Sprintf("%p", manager)})
 	if err != nil {
 		return cfg, err
 	}
@@ -539,6 +540,8 @@ func (p *liveProcess) writeLine(ctx context.Context, v any, dispatch bool) (int,
 		if dispatch {
 			p.dispatched.Store(true)
 		}
+		p.writeMu.Lock()
+		defer p.writeMu.Unlock()
 		n, e := p.stdin.Write(b)
 		if e == nil && n != len(b) {
 			e = io.ErrShortWrite
@@ -694,6 +697,21 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 		return harness.Result{}, n > 0, errLiveUnavailable
 	}
 	// From this point every error is final for this invocation, never replayed.
+	approvalCtx, stopApprovals := context.WithCancel(ctx)
+	var approvalWorkers sync.WaitGroup
+	pendingApprovals := map[string]context.CancelFunc{}
+	defer func() {
+		stopApprovals()
+		for _, cancel := range pendingApprovals {
+			cancel()
+		}
+		done := make(chan struct{})
+		go func() { approvalWorkers.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(12 * time.Second):
+		}
+	}()
 	var out bytes.Buffer
 	var live liveParser
 	timingReq := req
@@ -743,6 +761,32 @@ func (c *claude) runLive(ctx context.Context, req harness.Request) (harness.Resu
 				continue
 			}
 			data := line.data
+			if req.NativeApprovalPolicy != "" {
+				var control nativeControl
+				if json.Unmarshal(data, &control) == nil && control.Type == "control_cancel_request" {
+					if cancel := pendingApprovals[control.ID]; cancel != nil {
+						cancel()
+						delete(pendingApprovals, control.ID)
+					}
+					continue
+				}
+				if control.Type == "control_request" {
+					if silent != nil {
+						timer.Stop()
+						silent = nil
+					}
+					if cancel := pendingApprovals[control.ID]; cancel != nil {
+						cancel()
+						_, _ = p.send(ctx, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": control.ID, "error": "duplicate native approval request"}})
+						continue
+					}
+					actx, cancel := context.WithCancel(approvalCtx)
+					pendingApprovals[control.ID] = cancel
+					approvalWorkers.Add(1)
+					go func(control nativeControl) { defer approvalWorkers.Done(); p.answerNative(actx, req, control) }(control)
+					continue
+				}
+			}
 			var ev event
 			if json.Unmarshal(data, &ev) != nil || ev.Type == "" || strings.HasPrefix(ev.Type, "control_") {
 				continue

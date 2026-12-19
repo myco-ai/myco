@@ -48,6 +48,7 @@ if [ "$stream" = 0 ]; then
  exit
 fi
 count=0
+native=0
 while IFS= read -r line; do
  case "$line" in
  *'"subtype":"initialize"'*)
@@ -58,9 +59,25 @@ while IFS= read -r line; do
    printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"prepared-marker","response":{}}}'
   fi
   ;;
+ *'"type":"control_response"'*)
+  if [ "$TEST_MODE" = native ]; then
+   printf 'native-response:%s\n' "$line" >> "$TEST_LOG"
+   if [ "$native" = 1 ]; then
+    native=2
+    printf '%s\n' '{"type":"control_request","request_id":"native-2","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tool-2","input":{"command":"echo fixture retry","dangerouslyDisableSandbox":true},"permission_suggestions":[{"type":"setMode","mode":"bypassPermissions"}]}}'
+   else
+    printf '{"type":"result","session_id":"%s","result":"continued after decision"}\n' "$sid"
+   fi
+  fi
+  ;;
  *'"subtype":"interrupt"'*) printf 'interrupt\n' >> "$TEST_LOG"; exit;;
  *'"type":"user"'*)
   printf 'user:%s\n' "$MYCO_MESSAGE_ID" >> "$TEST_LOG"
+  if [ "$TEST_MODE" = native ]; then
+   native=1
+   printf '%s\n' '{"type":"control_request","request_id":"native-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tool-1","input":{"command":"echo fixture"}}}'
+   continue
+  fi
   if [ "$TEST_MODE" = crash ]; then exit 3; fi
   if [ "$TEST_MODE" = escaped ]; then "$TEST_HELPER_BIN" -test.run=^TestLiveEscapedPipeHelper$; fi
   if [ "$TEST_MODE" = secret ]; then

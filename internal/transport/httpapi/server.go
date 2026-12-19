@@ -1699,6 +1699,10 @@ func (s *Server) followUp(kind string) func(http.ResponseWriter, *http.Request, 
 			return
 		}
 		dry := dryRun(r)
+		if (req.AskRunning && (!req.Ask || req.CancelAsk != "" || kind != "progress")) || (req.CancelAsk != "" && (req.Ask || kind != "progress")) {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "ask_running requires ask on progress; cancel_ask is separate"))
+			return
+		}
 		var m *domain.Message
 		var err error
 		if kind == "steer" {
@@ -1708,7 +1712,14 @@ func (s *Server) followUp(kind string) func(http.ResponseWriter, *http.Request, 
 			if req.Ask {
 				progress = s.messages.Ask
 			}
-			m, err = progress(r.Context(), a, r.PathValue("id"), req.Body, req.Attachments, dry)
+			if req.AskRunning {
+				progress = s.messages.AskRunning
+			}
+			if req.CancelAsk != "" {
+				m, err = s.messages.CancelAsk(r.Context(), a, r.PathValue("id"), req.Body, req.CancelAsk, dry)
+			} else {
+				m, err = progress(r.Context(), a, r.PathValue("id"), req.Body, req.Attachments, dry)
+			}
 		}
 		if err != nil {
 			writeError(w, err)
@@ -1721,7 +1732,7 @@ func (s *Server) followUp(kind string) func(http.ResponseWriter, *http.Request, 
 		if dry {
 			status = http.StatusOK
 		}
-		writeJSON(w, status, api.MessageResult{Message: s.messageDTO(m), DryRun: dry})
+		writeJSON(w, status, api.MessageResult{Message: s.messageDTO(m), DryRun: dry, AskRunning: req.AskRunning})
 	}
 }
 

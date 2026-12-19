@@ -56,6 +56,8 @@ func (r *Runner) asideRequest(thread string) harness.Request {
 	req.From = ""
 	req.Type = ""
 	req.GrantedBy = ""
+	req.NativeApprovalPolicy = ""
+	req.OnNativeApproval = nil
 	req.OnEvent = nil
 	req.OnTiming = nil
 	return req
@@ -67,6 +69,8 @@ func (r *Runner) rememberAside(key string, req harness.Request) {
 	req.Type = ""
 	req.GrantedBy = ""
 	req.MCP = nil
+	req.NativeApprovalPolicy = ""
+	req.OnNativeApproval = nil
 	req.OnEvent = nil
 	req.OnTiming = nil
 	req.Env = nil

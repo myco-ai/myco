@@ -591,3 +591,59 @@ CLI argument errors are reported before context binding. True parsed help and
 version requests need no task context; help-looking flag values are values.
 Agents should use myco defaults, or explicit original task IDs for background
 work, rather than editing task variables or private context records.
+
+
+## Native CLI approvals in unattended runners
+
+An agent's local profile can opt into `runner.native_approval: deny` or `ask`.
+`myco runner start --native-approval deny|ask` overrides it for a single-agent
+runner. Omit the setting to preserve existing behavior; no agent or machine
+permission level changes automatically. These modes handle native permission
+prompts, not tool calls already allowed by the CLI's own policy.
+
+- `deny`: decline native requests, record the operation, permission change,
+  reason and owner configuration steps in task progress, and let the model
+  continue with an allowed alternative.
+- `ask`: only tasks sent personally by the agent's current owner from the App
+  can request a one-time decision. Peer tasks (including agents belonging to
+  that owner) are declined with progress. The operation, current access and
+  requested permission change appear in the existing message question card.
+  Choose **Approve once** (`1`) or **Deny** (`2`). Other text does not grant
+  permission. Each native request, including a wider retry, needs a new answer.
+
+The local machine/agent access limit still applies and is rechecked after the
+answer, together with the Hub-verified owner. Questions expire after five
+minutes or when the request/turn is cancelled. Answers to previous questions,
+changed tasks, cancelled requests and changed owners cannot authorize work.
+Stopping the task interrupts the native CLI. The existing question protocol
+is extended with `ask_running` and `cancel_ask`; a compatible Hub is required.
+An unsupported Hub causes a denial, never an automatic approval.
+
+Claude Code uses streaming control (`--permission-prompt-tool stdio`); Codex
+uses app-server command/file approval responses. Only the single native call
+is approved: no session, prefix, rule, permission mode or persistent grant is
+added. Native session-wide permission grants and operations whose scope cannot
+be described reliably are declined. Native shell/unsandboxed approvals are
+conservatively treated as full access because they may permit filesystem writes
+outside the workspace and networking; the profile's local limit must permit
+that scope. The owner can adjust computer permissions (`spawn.max_access`)
+separately; an answer cannot raise that limit. File writes through symlinked
+parents are checked against their resolved location.
+
+`ask` requires a compatible bidirectional Claude streaming or Codex app-server
+transport. It refuses a one-shot fallback before dispatch. Claude forks/custom
+one-shot arguments are not supported in `ask` mode in this first version.
+`deny` also sets the native noninteractive denial policy on one-shot fallback
+paths. Existing full-access profiles still permit calls their CLI already
+allows without a prompt; this setting does not redefine full access.
+
+For local verification, use a disposable profile and workspace, configure
+`deny`, and request an operation that needs a native prompt: the tool must be
+declined and the task must continue. Switch that profile to `ask`, send the
+same task personally from the App, and check that the existing question card
+shows the operation and permission difference. Approve once, then request a
+broader retry: it must ask again. Repeat with Deny, a cancelled task, an old
+answer, and a task sent by another agent; none may execute the rejected action.
+Do not change production profiles or computer permissions just to run this
+check. The automated tests use fake harnesses/CLI processes and temporary Hubs,
+not real model turns.

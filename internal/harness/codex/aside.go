@@ -70,6 +70,8 @@ func (c *codex) CheckAside(ctx context.Context, req harness.Request) error {
 var asideDisabledFeatures = []string{"shell_tool", "unified_exec", "code_mode", "code_mode_host", "multi_agent", "multi_agent_v2", "apps", "plugins", "hooks", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "computer_use", "in_app_browser", "in_app_local_automation", "image_generation", "view_image", "tool_search", "request_permissions_tool"}
 
 func (c *codex) RunAside(ctx context.Context, req harness.Request) (harness.Result, error) {
+	req.NativeApprovalPolicy = ""
+	req.OnNativeApproval = nil
 	if e := c.CheckAside(ctx, req); e != nil {
 		return harness.Result{}, e
 	}

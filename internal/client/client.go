@@ -873,6 +873,31 @@ func (c *Client) Ask(ctx context.Context, id, body string, attachments []string,
 	return &out.Message, false, err
 }
 
+// AskRunning requests a single-use native decision without holding/replaying
+// the running task. Unsupported Hubs fail closed; never fall back to Ask.
+func (c *Client) AskRunning(ctx context.Context, id, body string) (*api.Message, error) {
+	sealed, err := c.sealAbout(ctx, id, false, "progress", body, nil)
+	if err != nil {
+		return nil, err
+	}
+	var out api.MessageResult
+	if err = c.do(ctx, http.MethodPost, "/v1/messages/"+esc(id)+"/progress", nil, api.ReplyRequest{Body: sealed, Ask: true, AskRunning: true}, &out); err != nil {
+		return nil, err
+	}
+	if !out.AskRunning {
+		return nil, errors.New("Hub did not confirm a live native question; approval was not granted")
+	}
+	c.open(ctx, &out.Message)
+	return &out.Message, nil
+}
+func (c *Client) CancelAsk(ctx context.Context, id, question, body string) error {
+	sealed, err := c.sealAbout(ctx, id, false, "progress", body, nil)
+	if err != nil {
+		return err
+	}
+	return c.do(ctx, http.MethodPost, "/v1/messages/"+esc(id)+"/progress", nil, api.ReplyRequest{Body: sealed, CancelAsk: question}, nil)
+}
+
 // ProgressWith reports progress with uploaded files (their ids). Hubs
 // before progress attachments keep the text and drop the files: the
 // answer then has none.

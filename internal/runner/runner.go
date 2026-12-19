@@ -24,8 +24,9 @@ import (
 // Options tunes the runner.
 type Options struct {
 	// InitialContext is included only while creating a spawned session.
-	InitialContext string
-	MCP            *mcp.Manager
+	InitialContext       string
+	NativeApprovalPolicy harness.NativeApprovalPolicy
+	MCP                  *mcp.Manager
 	// AuthorizeRun rechecks managed-copy ownership before every turn.
 	AuthorizeRun     func(context.Context, string) error
 	Processes        *processwatch.Manager
@@ -181,7 +182,9 @@ type Runner struct {
 type activeTask struct {
 	steers []api.Message
 	// cancel interrupts the harness run in progress (nil between runs).
-	cancel context.CancelCauseFunc
+	cancel          context.CancelCauseFunc
+	approval        *nativeApprovalWait
+	nativeQuestions map[string]bool
 }
 
 // errIdle is the cancel cause of a run that reported no activity for the
@@ -782,6 +785,10 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		lastActive.Store(time.Now().UnixNano())
 		req.Model, req.Effort, req.Access = run.Model, run.Effort, harness.Access(run.Access)
 		req.MCPTools = run.MCPTools != nil && *run.MCPTools
+		req.NativeApprovalPolicy = r.opts.NativeApprovalPolicy
+		if req.NativeApprovalPolicy != "" {
+			req.OnNativeApproval = r.nativeApprovalHandler(m, &req, &lastActive)
+		}
 		usage := &runUsage{}
 		req.OnEvent = func(ev harness.Event) {
 			if ev.Kind == "fork_support" {
@@ -1294,6 +1301,18 @@ func (r *Runner) routeSteer(ctx context.Context, log *slog.Logger, m api.Message
 	}
 	r.mu.Lock()
 	if t := r.tasks[m.ReplyTo]; t != nil {
+		if m.Answers != "" && t.nativeQuestions[m.Answers] && (t.approval == nil || t.approval.question != m.Answers) {
+			r.mu.Unlock()
+			return done("expired native approval answer ignored")
+		}
+		if t.approval != nil && m.Answers != "" && (t.approval.question == "" || t.approval.question == m.Answers) {
+			select {
+			case t.approval.answers <- m:
+			default:
+			}
+			r.mu.Unlock()
+			return done("native approval answer received")
+		}
 		t.steers = append(t.steers, m)
 		cancel := t.cancel
 		r.mu.Unlock()

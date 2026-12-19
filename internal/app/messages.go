@@ -669,16 +669,34 @@ func (s *MessageService) Ask(ctx context.Context, agent *domain.Agent, id, body 
 	return s.update(ctx, agent, id, body, attachIDs, true, dryRun)
 }
 
+func (s *MessageService) AskRunning(ctx context.Context, agent *domain.Agent, id, body string, attachIDs []string, dryRun bool) (*domain.Message, error) {
+	return s.updateQuestion(ctx, agent, id, body, attachIDs, true, true, "", dryRun)
+}
+func (s *MessageService) CancelAsk(ctx context.Context, agent *domain.Agent, id, body, question string, dryRun bool) (*domain.Message, error) {
+	return s.updateQuestion(ctx, agent, id, body, nil, false, false, question, dryRun)
+}
+
 func (s *MessageService) update(ctx context.Context, agent *domain.Agent, id, body string, attachIDs []string, ask, dryRun bool) (*domain.Message, error) {
+	return s.updateQuestion(ctx, agent, id, body, attachIDs, ask, false, "", dryRun)
+}
+func (s *MessageService) updateQuestion(ctx context.Context, agent *domain.Agent, id, body string, attachIDs []string, ask, running bool, cancelAsk string, dryRun bool) (*domain.Message, error) {
 	atts, err := resolveAttachments(ctx, s.files, s.clock, agent.Name, attachIDs)
 	if err != nil {
 		return nil, err
 	}
 	var out *domain.Message
 	err = s.mutateOrPreview(ctx, id, dryRun, func(m *domain.Message) ([]*domain.Message, error) {
+		if cancelAsk != "" {
+			if err := m.CancelRunningQuestion(agent.Name, cancelAsk, s.clock.Now()); err != nil {
+				return nil, err
+			}
+		}
 		progress := m.Progress
 		if ask {
 			progress = m.AskSender
+		}
+		if running {
+			progress = m.AskSenderRunning
 		}
 		p, err := progress(agent.Name, s.ids.New("msg"), body, s.clock.Now())
 		if err != nil {

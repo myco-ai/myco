@@ -856,6 +856,11 @@ type ReplyRequest struct {
 	// Ask (progress only): the update asks the task's sender to decide, and
 	// the task waits (held) until they answer. Older hubs refuse the field.
 	Ask bool `json:"ask,omitempty"`
+	// AskRunning (progress only) keeps an acked task running while its native
+	// CLI awaits a single-use answer. Requires Ask; older Hubs refuse it.
+	AskRunning bool `json:"ask_running,omitempty"`
+	// CancelAsk clears only this question ID, never a newer question.
+	CancelAsk string `json:"cancel_ask,omitempty"`
 }
 
 // ReleaseRequest is the body of POST /v1/messages/{id}/release.
@@ -873,8 +878,10 @@ type FailRequest struct {
 
 // MessageResult wraps a single message result of a state change.
 type MessageResult struct {
-	Message Message `json:"message"`
-	DryRun  bool    `json:"dry_run,omitempty"`
+	// AskRunning confirms the Hub kept the native invocation running.
+	AskRunning bool    `json:"ask_running,omitempty"`
+	Message    Message `json:"message"`
+	DryRun     bool    `json:"dry_run,omitempty"`
 }
 
 // WaitResponse is returned by GET /v1/messages/{id}/reply. Reply is nil when
