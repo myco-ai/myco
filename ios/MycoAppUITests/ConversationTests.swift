@@ -1131,48 +1131,58 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testASecretIsEnteredHereAndACommandIsAllowed() {
-        // An agent asks for a secret: its name, what for, the computer it
-        // goes to and the commands it may be used with, a field that hides
-        // what is typed; 加密保存 seals it here. Then a command outside
-        // those allowed: 不同意 / 仅这一次 / 一直允许.
+        // An agent's question, its secret request and a command outside
+        // what a secret allows: boxes in its conversation, alike. The
+        // request says who asks, the name, why, the commands (one is left
+        // out here) and the computer; 保存 seals what was typed here, and
+        // the box becomes a receipt with what the workspace allows. Then
+        // 一直允许 on the command.
         let app = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-7f3a"], language: "zh")
-        let cards = app.descendants(matching: .any).matching(identifier: "approval")
-        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
-        XCTAssertEqual(cards.count, 2)
+        let boxes = app.descendants(matching: .any).matching(identifier: "secret.box")
+        XCTAssertTrue(boxes.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(boxes.count, 2)
+        XCTAssertTrue(app.descendants(matching: .any)["ask"].exists, "its question, in the same kind of box")
         func text(_ part: String) -> XCUIElement {
             app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
         }
-        XCTAssertTrue(text("使用密钥「OPENAI_API_KEY」").exists, app.debugDescription)
+        XCTAssertTrue(text("评测用哪个数据集").exists)
+        XCTAssertTrue(text("需要你填入密钥").exists)
+        XCTAssertTrue(text("后端工程师 请求使用密钥").exists, app.debugDescription)
+        XCTAssertTrue(text("OPENAI_API_KEY").exists)
         XCTAssertTrue(text("跑评测脚本要调模型接口").exists)
         XCTAssertTrue(app.descendants(matching: .any)["secret.computer"].exists)
-        XCTAssertTrue(text("只能用于这些命令").exists)
         XCTAssertTrue(text("接收密钥指纹 CB32 31AD 404F 75F3 22E9").exists)
-        XCTAssertTrue(text("用密钥「GITHUB_TOKEN」运行").exists)
+        XCTAssertTrue(text("想用密钥「GITHUB_TOKEN」运行这条命令").exists)
         XCTAssertTrue(text("curl https://api.github.com/user").exists)
+        XCTAssertTrue(app.buttons["secret.deny"].exists)
         XCTAssertTrue(app.buttons["secret.once"].exists)
-        XCTAssertTrue(app.buttons["secret.always"].exists)
         let save = app.buttons["secret.save"]
+        XCTAssertTrue(app.buttons["secret.refuse"].exists)
         XCTAssertFalse(save.isEnabled, "nothing typed yet")
         snap("secret-light")
 
-        // Only one of the two commands, and a value that is not shown.
+        // One of the two commands, and a value that is not shown.
         app.buttons.matching(identifier: "secret.command").element(boundBy: 0).tap()
         let field = app.secureTextFields["secret.value"]
         XCTAssertTrue(field.exists)
         field.tap()
         field.typeText("sk-test-123")
         XCTAssertFalse((field.value as? String ?? "").contains("sk-test"), "what is typed is not shown")
-        snap("secret-typed")
         save.tap()
-        XCTAssertTrue(text("使用密钥「OPENAI_API_KEY」").waitForNonExistence(timeout: 10))
+        let receipt = app.descendants(matching: .any).matching(identifier: "ask.receipt").firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        XCTAssertTrue(text("已加密保存「OPENAI_API_KEY」，可用于：make bench").exists, "what the workspace allows")
+        XCTAssertFalse(text("sk-test").exists)
 
         app.buttons["secret.always"].tap()
-        XCTAssertTrue(cards.firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(text("一直允许用「GITHUB_TOKEN」运行").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "ask.receipt").count, 2)
+        snap("secret-done")
 
         // The same, dark.
         app.terminate()
         let dark = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-7f3a"], language: "zh", appearance: "dark")
-        XCTAssertTrue(dark.descendants(matching: .any).matching(identifier: "approval").firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(dark.descendants(matching: .any).matching(identifier: "secret.box").firstMatch.waitForExistence(timeout: 30))
         snap("secret-dark")
     }
 
