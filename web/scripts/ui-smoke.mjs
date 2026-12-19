@@ -478,14 +478,14 @@ async function sendFromElsewhere(hubId, agent, body, extra = {}) {
 
 /** Waits until no round is running: what was said is on screen and the box
  *  says "发给" again, not "补充给". */
-async function noRound(page) {
+async function noRound(page, timeout = 30_000) {
   await page.waitForFunction(() => {
     const d = document.querySelector(".conv-detail");
     const el = d?.querySelector(".conv-compose-input");
     // Loaded (some messages, or the empty chat when a step runs alone).
     return !!d && !!el && (d.querySelectorAll(".conv-msg").length > 0 || !!d.querySelector(".conv-empty"))
       && !(el.getAttribute("placeholder") || "").includes("补充");
-  }, null, { timeout: 30_000 });
+  }, null, { timeout });
 }
 
 /** Opens every run's process in the chat: answered ones fold to one line,
@@ -4426,7 +4426,6 @@ async function runMatrix(browser, size, scheme) {
         await box0.press("Enter");
         await page.locator(".conv-detail .conv-msg.is-me", { hasText: "先打个招呼" }).first().waitFor({ timeout: 15_000 });
       }
-      await page.waitForFunction(() => !/排到下一条/.test(document.querySelector(".conv-detail .conv-compose-input")?.getAttribute("placeholder") || ""), null, { timeout: 60_000 });
       const text = `发送中只出现一次 ${size.width} ${scheme}`;
       const slowSend = async (route) => {
         if (route.request().method() !== "POST") return route.continue();
@@ -4437,6 +4436,9 @@ async function runMatrix(browser, size, scheme) {
       await page.route("**/app/hubs/*/messages", slowSend);
       const box = page.locator(".conv-detail .conv-compose-input");
       await box.fill(text);
+      // The box can paint before history. Enter must be a new task, not a
+      // steer that bypasses the slow /messages fixture below.
+      await noRound(page, 60_000);
       await box.press("Enter");
       const sending = page.locator(".conv-detail [data-testid=chat-sending]");
       await sending.waitFor({ timeout: 5_000 });
@@ -4458,7 +4460,6 @@ async function runMatrix(browser, size, scheme) {
     // page) and back: it is still there, faint, then the hub's copy.
     await step("单聊 · 发送中离开再回来", async () => {
       await openMember(page, narrow, "聊天", "MCP Claude");
-      await page.waitForFunction(() => !/排到下一条/.test(document.querySelector(".conv-detail .conv-compose-input")?.getAttribute("placeholder") || ""), null, { timeout: 60_000 });
       const text = `离开再回来还在 ${size.width} ${scheme}`;
       // (held before the hub has it, as a slow network does)
       let release;
@@ -4472,6 +4473,9 @@ async function runMatrix(browser, size, scheme) {
       try {
         const box = page.locator(".conv-detail .conv-compose-input");
         await box.fill(text);
+        // The box can paint before history. Enter must be a new task, not a
+        // steer that bypasses the slow /messages fixture below.
+        await noRound(page, 60_000);
         await box.press("Enter");
         await page.locator(".conv-detail [data-testid=chat-sending]", { hasText: text }).waitFor({ timeout: 5_000 });
         await go(page, "自动化", narrow);
@@ -5247,6 +5251,7 @@ async function runMatrix(browser, size, scheme) {
       await box.locator(".att-chip").nth(2).locator(".att-x").click();
       await page.waitForFunction(() => document.querySelectorAll(".conv-compose-box .att-chip").length === 2, null, { timeout: 5_000 });
       await page.locator(".conv-compose-input").focus();
+      await noRound(page);
       await page.locator(".conv-compose-input").press("Enter");
       const sent = page.locator(".conv-msg.is-me", { hasText: "发来 2 个文件" }).last();
       await sent.waitFor({ timeout: 20_000 });
@@ -5256,10 +5261,21 @@ async function runMatrix(browser, size, scheme) {
       // under the task, not a loose grey line; while it works, the
       // mushroom stays at the very bottom.
       const run = page.locator(".conv-detail .trace").last();
+      // The mock answers after 6s. A slower renderer may reach this check
+      // after the process correctly folded; explicitly open it for inspection.
+      // Wait for the existing plan first, so the trace has loaded its controls.
+      await run.locator(".trace-plan .trace-plan-item", { hasText: "读一下相关代码" }).waitFor({ timeout: 10_000 });
+      const processToggle = run.locator(":scope > .trace-fold");
+      if (await processToggle.count()) {
+        // Choose open explicitly, so a reply arriving during the assertions
+        // cannot fold it. A running process initially opens by default only.
+        await processToggle.click();
+        if ((await processToggle.getAttribute("aria-expanded")) !== "true") await processToggle.click();
+        if ((await processToggle.getAttribute("aria-expanded")) !== "true") throw new Error("检查进展前应展开这条任务的过程");
+      }
       await run.locator(".trace-reports .trace-report", { hasText: "正在处理" }).waitFor({ timeout: 10_000 });
       // A plan reported as a checklist is a to-do card at the top of the
       // run (ticked off as it goes), not a line of text.
-      await run.locator(".trace-plan .trace-plan-item", { hasText: "读一下相关代码" }).waitFor({ timeout: 10_000 });
       if (await run.locator(".trace-reports .trace-report", { hasText: "读一下相关代码" }).count()) throw new Error("清单式的进展应显示成计划卡片，不再是一行文字");
       if (await page.locator(".conv-detail .conv-progress", { hasText: "正在处理" }).count()) throw new Error("进展应写在任务的工作过程里，不是单独一行");
       const wrongOrder = await run.evaluate((el) => {
