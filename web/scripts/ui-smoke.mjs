@@ -587,8 +587,11 @@ async function pcMore(page, item) {
 }
 
 // Identify the exact rendered node without putting message contents in logs.
-async function languageMessageSnapshot(page) {
-  const view = await page.locator(".conv-detail .md").first().evaluate((el) => ({
+async function languageMessageSnapshot(page, message) {
+  // Loading older/project messages can change the first rendered row while
+  // Settings is open. Compare the same message, not two positions in the list.
+  const node = message ? page.locator(`.conv-detail [data-msg=${JSON.stringify(message)}] .md`) : page.locator(".conv-detail .md");
+  const view = await node.first().evaluate((el) => ({
     text: el.innerText,
     message: el.closest("[data-msg]")?.getAttribute("data-msg") || null,
     context: el.closest(".trace") ? "process" : el.closest(".conv-bubble") ? "message" : "other",
@@ -906,7 +909,9 @@ async function runMatrix(browser, size, scheme) {
           await settle(check);
         }
         await go(check,"官网改版",narrow);
+        await check.locator(".sp-head h2").filter({hasText:/^官网改版$/}).waitFor();
         const original = await languageMessageSnapshot(check);
+        if (!original.identity.message) throw Error("Language source has no message identity");
         for (const language of ["zh-Hant","en","ja","ko","es","pt-BR","zh"]) {
           nextPhase("settings-roundtrip", language);
           // Start from Chinese navigation, then retain the open settings section.
@@ -936,7 +941,7 @@ async function runMatrix(browser, size, scheme) {
           if(navigatedToLanguage)throw Error("Selecting a language reloaded the page");
           await shot(check,size,scheme,`language-${language}`);
           await closeSettings(check);
-          const actual = await languageMessageSnapshot(check);
+          const actual = await languageMessageSnapshot(check, original.identity.message);
           if(actual.text!==original.text) throw new Error(`Language selection changed the original message: ${JSON.stringify({ language, before: original.identity, after: actual.identity })}`);
           await reloadSavedPage();
           if(await check.locator("html").getAttribute("lang")!==(language==="zh"?"zh-CN":language))throw new Error("Language was lost after reload");
