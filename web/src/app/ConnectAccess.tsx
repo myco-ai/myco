@@ -55,7 +55,7 @@ function connectView(v: ReturnType<typeof useConnectAccess>): ConnectView | null
   // QUIC was blocked and the tunnel is moving to HTTP/2: still connecting,
   // even while the edge count reads disconnected (it is recovering).
   const switching = !!r && r.state !== "connected" && r.stage === "switching_protocol" && r.diagnostic !== "http2_unreachable";
-  const switchingLabel = L("UDP 7844 被拦，正在改用 HTTP/2（TCP）连接…", "UDP port 7844 is blocked. Switching to HTTP/2 over TCP…");
+  const switchingLabel = L("UDP 7844 连接失败，正在改用 HTTP/2（TCP）…", "UDP port 7844 is unavailable. Switching to HTTP/2 over TCP…");
   // A failed check while waiting is the answer: no spinner beside it.
   if (busy && !(phase === "waiting" && r?.state === "disconnected" && !switching)) return { kind: "working", label: phase === "waiting" && switching ? switchingLabel : connectPhaseLabel(phase), note: dnsNote(v) };
   if (!status.enabled) return null;
@@ -84,7 +84,7 @@ function FailureHelp({ failure, message, url, http2 }: { failure: ConnectFailure
   const what = message ? null
     : failure === "dns" ? L("代理的 DNS 查不到 Cloudflare 的地址，隧道还没开始连。", "Your proxy's DNS can't find Cloudflare's address, so the tunnel hasn't started.")
     : failure === "fake_ip" ? L("代理把 Cloudflare 的地址换成了假 IP（fake-IP），隧道连不上。", "Your proxy swaps Cloudflare's address for a fake IP, so the tunnel can't connect.")
-    : failure === "http2" ? L("QUIC 和 HTTP/2 都连不上 Cloudflare（7844）。", "Neither QUIC nor HTTP/2 can reach Cloudflare (port 7844).")
+    : failure === "http2" ? L("通过 HTTP/2（TCP 7844）也无法连接 Cloudflare。", "Cloudflare can't be reached over HTTP/2 (TCP port 7844) either.")
     : failure === "edge" ? L("连不上 Cloudflare 的 7844 端口，多半是代理的 TUN（增强）模式或防火墙拦住了。", "Can't reach Cloudflare on port 7844. A proxy in TUN (enhanced) mode or a firewall is probably blocking it.")
     : failure === "public" ? L("隧道已连上，但从公网还打不开这个地址。", "The tunnel is up, but the address doesn't open from the internet yet.")
     : L("正在检查连接…还没查出是哪一步出了问题。", "Checking the connection… which step fails isn't known yet.");

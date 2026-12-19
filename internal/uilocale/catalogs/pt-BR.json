@@ -4482,7 +4482,7 @@
   "Your proxy swaps Cloudflare's address for a fake IP, so the tunnel can't connect.": "Seu proxy troca o endereço da Cloudflare por um IP falso, então o túnel não conecta.",
   "Your proxy's DNS can't find Cloudflare's address, so the tunnel hasn't started.": "O DNS do seu proxy não encontra o endereço da Cloudflare, então o túnel não começou.",
   "Connected over HTTP/2 (TCP): UDP port 7844 is blocked.": "Conectado via HTTP/2 (TCP): a porta UDP 7844 está bloqueada.",
-  "Neither QUIC nor HTTP/2 can reach Cloudflare (port 7844).": "Nem QUIC nem HTTP/2 conseguem alcançar a Cloudflare (porta 7844).",
   "QUIC (UDP 7844) failed and the tunnel switched to HTTP/2, but TCP port 7844 cannot reach Cloudflare either. Route argotunnel.com and cftunnel.com directly, or through a node allowing port 7844 over both TCP and UDP.": "O QUIC (UDP 7844) falhou e o túnel mudou para HTTP/2, mas a porta TCP 7844 também não alcança a Cloudflare. Faça argotunnel.com e cftunnel.com usarem conexão direta, ou um nó que permita a porta 7844 em TCP e UDP.",
-  "UDP port 7844 is blocked. Switching to HTTP/2 over TCP…": "A porta UDP 7844 está bloqueada. Mudando para HTTP/2 via TCP…"
+  "UDP port 7844 is unavailable. Switching to HTTP/2 over TCP…": "A porta UDP 7844 não está disponível. Mudando para HTTP/2 via TCP…",
+  "Cloudflare can't be reached over HTTP/2 (TCP port 7844) either.": "Também não é possível alcançar a Cloudflare via HTTP/2 (porta TCP 7844)."
 }
