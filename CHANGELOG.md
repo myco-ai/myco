@@ -4,27 +4,48 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.18
+## v0.25.19
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Embed secret requests and command approvals in conversation threads ` (17d8efca)
-- App: ` Keep Connect start failures visible despite healthy edge metrics ` (a8bacb58)
-- App: ` Wait for Connect cold-start navigation and isolate expected failures ` (d52c66f4)
-- Hub: ` Keep Connect log rotation portable and verify closed settings state ` (b504807c)
-- App: ` Keep Connect cleanup retries distinct from reconnecting ` (96cee842)
-- App, CLI, Hub: ` Report live Connect readiness and preserve public access progress ` (1e36f188)
+- App, CLI, Hub: ` Run desktop backups in background and recover Cloudflare DNS discovery ` (d823524e)
+- App: ` Keep pending sends owned by their request across navigation ` (801b7472)
+- Android: ` Settle IME before creation retry journeys and retain failure context ` (3a58bf79)
+- App: ` Respect explicit held state before answer handover grace ` (91457915)
+- App, Hub: ` Isolate macOS test fixtures from host paths, tools and disk state ` (0804dc88)
+- Android: ` Wait for pending Android draft writes before submitting creation ` (7bda4a09)
+- Android: ` Keep one native fixture root and synchronize system picker navigation ` (4497fa65)
+- Android: ` Serialize Android private file access across store instances ` (6740c5ff)
+- Android: ` Isolate Android native journeys and wait for restored workspace preferences ` (20abc597)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Embed secret requests and command approvals in conversation threads ` (17d8efca)
-- 桌面应用：` Keep Connect start failures visible despite healthy edge metrics ` (a8bacb58)
-- 桌面应用：` Wait for Connect cold-start navigation and isolate expected failures ` (d52c66f4)
-- Hub：` Keep Connect log rotation portable and verify closed settings state ` (b504807c)
-- 桌面应用：` Keep Connect cleanup retries distinct from reconnecting ` (96cee842)
-- 桌面应用、命令行、Hub：` Report live Connect readiness and preserve public access progress ` (1e36f188)
+- 桌面应用、命令行、Hub：` Run desktop backups in background and recover Cloudflare DNS discovery ` (d823524e)
+- 桌面应用：` Keep pending sends owned by their request across navigation ` (801b7472)
+- 安卓客户端：` Settle IME before creation retry journeys and retain failure context ` (3a58bf79)
+- 桌面应用：` Respect explicit held state before answer handover grace ` (91457915)
+- 桌面应用、Hub：` Isolate macOS test fixtures from host paths, tools and disk state ` (0804dc88)
+- 安卓客户端：` Wait for pending Android draft writes before submitting creation ` (7bda4a09)
+- 安卓客户端：` Keep one native fixture root and synchronize system picker navigation ` (4497fa65)
+- 安卓客户端：` Serialize Android private file access across store instances ` (6740c5ff)
+- 安卓客户端：` Isolate Android native journeys and wait for restored workspace preferences ` (20abc597)
 
-https://github.com/myco-ai/myco/compare/5566b70d485f1275f3df95bc6bcb365c9cc99c38...17d8efca4d3391586e7d2ccf1f3da5dd638377ee
+https://github.com/myco-ai/myco/compare/17d8efca4d3391586e7d2ccf1f3da5dd638377ee...74d974bef3ce4f6114a0cb5edf63f45d634a8fe2
+
+## v0.25.18
+
+
+- App: secret requests and command approvals now appear alongside questions in the conversation. Completed decisions remain visible there as receipts.
+- App: a failed Connect start remains visible in its settings, even if a later connectivity reading looks healthy.
+- App: Connect offers a closing retry when cloud cleanup is pending and a separate connection retry when the tunnel is disconnected.
+- Connect: the App and CLI now report recent tunnel readiness, distinguishing a live connection from disconnected or unconfirmed access.
+
+**中文**
+
+- 桌面应用：密钥请求和命令审批现与普通问题一起显示在聊天中；处理后的决定仍会作为回执留在对话里。
+- 桌面应用：Connect 启动失败会继续显示在设置中，即使之后的连通状态读数看起来正常。
+- 桌面应用：Connect 云端清理未完成时可重试关闭；隧道断开时则可单独重试连接。
+- Connect：桌面应用和命令行现会报告近期隧道连通状态，区分已连通、已断开和尚未确认连通的公网访问。
 
 ## v0.25.17
 
