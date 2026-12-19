@@ -4464,5 +4464,21 @@
   "Workspace backup complete": "작업 공간 백업 완료",
   "The backup is saved on this computer. View it in Settings › Workspaces.": "백업이 이 컴퓨터에 저장되었습니다. 설정 › 작업 공간에서 확인하세요.",
   "Workspace backup failed": "작업 공간 백업 실패",
-  "The backup or local copy could not finish. Check Settings › Workspaces and retry.": "백업 또는 로컬 저장을 완료하지 못했습니다. 설정 › 작업 공간에서 확인하고 다시 시도하세요."
+  "The backup or local copy could not finish. Check Settings › Workspaces and retry.": "백업 또는 로컬 저장을 완료하지 못했습니다. 설정 › 작업 공간에서 확인하고 다시 시도하세요.",
+  "Can't reach Cloudflare on port 7844. A proxy in TUN (enhanced) mode or a firewall is probably blocking it.": "Cloudflare의 7844 포트에 연결할 수 없습니다. TUN(확장) 모드 프록시나 방화벽이 막고 있을 가능성이 큽니다.",
+  "Checking the connection…": "연결 확인 중…",
+  "Checking the connection… which step fails isn't known yet.": "연결 확인 중… 어느 단계에서 실패하는지 아직 모릅니다.",
+  "Connectivity unknown": "연결 상태 알 수 없음",
+  "Copy domains": "도메인 복사",
+  "Diagnostic log: ~/.myco/hub/connect-cloudflared.log (a named workspace keeps it in its own folder)": "진단 로그: ~/.myco/hub/connect-cloudflared.log (이름 있는 워크스페이스는 각자의 폴더에)",
+  "DNS lookup failed; retrying.": "DNS 조회 실패, 다시 시도하는 중입니다.",
+  "Give it a moment; if it stays like this, retry the connection.": "잠시 기다려 주세요. 계속 이대로면 연결을 다시 시도하세요.",
+  "In your proxy's DNS rules, let these two domains use direct DNS, then retry.": "프록시 DNS 규칙에서 이 두 도메인이 직접 DNS를 쓰도록 한 뒤 다시 시도하세요.",
+  "Route these two domains directly, or through a node that allows port 7844 (TCP and UDP), then retry.": "이 두 도메인을 직접 연결하거나 7844 포트(TCP와 UDP)를 허용하는 노드로 보낸 뒤 다시 시도하세요.",
+  "The tunnel is up, but the address doesn't open from the internet yet.": "터널은 연결됐지만 인터넷에서 이 주소가 아직 열리지 않습니다.",
+  "This workspace hasn't reported its connectivity yet. You can retry the connection.": "이 워크스페이스가 아직 연결 상태를 보고하지 않았습니다. 연결을 다시 시도할 수 있습니다.",
+  "Trying another DNS server for this tunnel only.": "이 터널에만 다른 DNS 서버로 시도하는 중입니다.",
+  "Wait a moment and retry; if it still won't open, check whether this computer's proxy can open it.": "잠시 후 다시 시도하세요. 계속 열리지 않으면 이 컴퓨터의 프록시로 열 수 있는지 확인하세요.",
+  "Your proxy swaps Cloudflare's address for a fake IP, so the tunnel can't connect.": "프록시가 Cloudflare 주소를 가짜 IP로 바꿔서 터널이 연결되지 않습니다.",
+  "Your proxy's DNS can't find Cloudflare's address, so the tunnel hasn't started.": "프록시 DNS가 Cloudflare 주소를 찾지 못해 터널이 시작되지 않았습니다."
 }

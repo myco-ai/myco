@@ -13411,7 +13411,7 @@ async function runMatrix(browser, size, scheme) {
       const start = async route => {
         if (route.request().method() === "POST" && route.request().postDataJSON()?.tunnel === "connect" && startFailure) {
           startFailure=false;
-          await route.fulfill({status:503,json:{error:"tunnel_not_ready",message:"Temporary public reachability failure"}});return;
+          await route.fulfill({status:503,json:{error:"tunnel_not_ready",reason:"cloudflare_public_unreachable",message:"Temporary public reachability failure"}});return;
         }
         await route.continue();
       };
@@ -13427,7 +13427,9 @@ async function runMatrix(browser, size, scheme) {
         await shot(page,size,scheme,"connect-retry");
         await press(toggle);
         await bounded(ready, "Connect registration did not reach route");
-        if (!(await toggle.isDisabled()) || !await toggle.locator(".app-spinner").count()) throw new Error("Connect enable has no immediate disabled spinner");
+        // One state at a time: the status line has the only spinner; the
+        // switch is disabled, with no second one.
+        if (!(await toggle.isDisabled()) || await toggle.locator(".app-spinner").count() || await panel.locator(".app-spinner").count() !== 1) throw new Error("Connect enable should show one spinner, in its status, with the switch disabled");
         await panel.getByText("申请地址…",{exact:true}).first().waitFor();
         await shot(page,size,scheme,"connect-opening");
         await page.keyboard.press("Escape");
@@ -13437,9 +13439,14 @@ async function runMatrix(browser, size, scheme) {
         if (!(await toggle.isDisabled())) throw new Error("Reopened dialog lost pending Connect operation");
         release();
         await bounded(drained, "Connect registration handler did not drain");
-        // A healthy edge count must not swallow a failed public/start request.
-        const startError = panel.getByRole("alert").filter({hasText:"Temporary public reachability failure"});
+        // A healthy edge count must not swallow a failed public/start request:
+        // the address check failed, in words, with a next step.
+        const startError = panel.getByText("隧道已连上，但从公网还打不开这个地址。",{exact:true});
         await startError.waitFor();
+        await panel.getByText("未连通",{exact:true}).waitFor();
+        await panel.getByRole("button",{name:"在浏览器里打开",exact:true}).waitFor();
+        if (await panel.getByText("已连通",{exact:true}).count()) throw new Error("A failed address check also shows Connected");
+        await capture("connect-public-failed");
         const observed = await bounded(page.waitForResponse(response => pattern.test(response.url()) && response.request().method()==="GET"),"Connectivity poll did not finish");
         await observed.finished();
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -13476,20 +13483,42 @@ async function runMatrix(browser, size, scheme) {
       const health = async route => {
         if (route.request().method() !== "GET") {await route.continue();return;}
         const response = await route.fetch(); const data = await response.json();
-        if (data.enabled && unhealthy) data.readiness = {state:"disconnected",stage:diagnostic==="dns_error"?"dns":"edge",diagnostic,ready_connections:0,checked_at:new Date().toISOString()};
+        if (data.enabled && unhealthy) data.readiness = diagnostic === "connecting" ? {state:"connecting",stage:"starting",ready_connections:0,checked_at:new Date().toISOString()}
+          : {state:"disconnected",...(diagnostic ? {stage:diagnostic==="dns_error"?"dns":"edge",diagnostic} : {}),ready_connections:0,checked_at:new Date().toISOString()};
         await route.fulfill({response,json:data});
+      };
+      const oneState = async (label) => {
+        const spinners = await panel.locator(".app-spinner").count();
+        const statuses = await panel.locator(".connect-status").count();
+        if (statuses !== 1 || spinners > (label === "connecting" ? 1 : 0)) throw new Error(`Connect ${label}: ${statuses} status lines, ${spinners} spinners`);
       };
       await page.route(pattern,health);
       try {
         await panel.getByText("未连通",{exact:true}).waitFor({timeout:10000});
-        await panel.getByText(/无法连到 Cloudflare（TCP\/UDP 端口 7844）/).first().waitFor();
+        await panel.getByText("连不上 Cloudflare 的 7844 端口，多半是代理的 TUN（增强）模式或防火墙拦住了。",{exact:true}).waitFor();
+        await oneState("edge");
+        await panel.getByRole("button",{name:"复制域名",exact:true}).waitFor();
+        if (await panel.getByText(/无法连到 Cloudflare（TCP\/UDP 端口 7844）/).first().isVisible()) throw new Error("Technical text should wait under Details");
         await shot(page,size,scheme,"connect-not-connected");
         diagnostic="fake_ip";
+        await panel.getByText(/换成了假 IP（fake-IP）/).first().waitFor({timeout:10000});
+        await press(panel.locator(".connect-more summary"));
         await panel.getByText(/198\.18\.0\.0\/15/).first().waitFor({timeout:10000});
+        await panel.getByText(/connect-cloudflared\.log/).first().waitFor();
         await capture("connect-fake-ip");
         diagnostic="dns_error";
-        await panel.getByText(/失败阶段：DNS 解析/).first().waitFor({timeout:10000});
+        await panel.getByText(/代理的 DNS 查不到 Cloudflare 的地址/).first().waitFor({timeout:10000});
         await capture("connect-dns-failed");
+        diagnostic="";
+        await panel.getByText(/还没查出是哪一步出了问题/).first().waitFor({timeout:10000});
+        await oneState("unknown");
+        await capture("connect-unknown-stage");
+        diagnostic="connecting";
+        await panel.getByText("正在检查连接…",{exact:true}).waitFor({timeout:10000});
+        await oneState("connecting");
+        if (await panel.getByRole("button",{name:"重试连接",exact:true}).count()) throw new Error("Connecting should not offer a retry");
+        await capture("connect-connecting");
+        diagnostic="dns_error";
         await page.goto(`${r.base}/?lang=en`);
         await page.locator(".app-shell").waitFor();
         await settle(page,300);
@@ -13497,13 +13526,14 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page,page.locator(".app-settings-tab",{hasText:"Workspaces"}).first());
         await clickVisible(page,page.getByTestId("connect-entry").first());
         await panel.getByText("Not connected",{exact:true}).waitFor();
-        await panel.getByText(/Failed during DNS resolution/).first().waitFor();
+        await panel.getByText(/Your proxy's DNS can't find Cloudflare's address/).first().waitFor();
+        await press(panel.locator(".connect-more summary"));
         await panel.getByText(/port 7844 has not been tested/).first().waitFor();
         await capture("connect-dns-failed-en");
         diagnostic="fake_ip";
-        await panel.getByText(/198\.18\.0\.0\/15/).first().waitFor({timeout:10000});
+        await panel.getByText(/swaps Cloudflare's address for a fake IP/).first().waitFor({timeout:10000});
         diagnostic="edge_unreachable";
-        await panel.getByText(/Cannot connect to Cloudflare on TCP\/UDP port 7844/).first().waitFor({timeout:10000});
+        await panel.getByText(/Can't reach Cloudflare on port 7844/).first().waitFor({timeout:10000});
         await capture("connect-not-connected-en");
         unhealthy = false;
         await panel.getByText("Connected",{exact:true}).waitFor({timeout:10000});
@@ -13557,7 +13587,7 @@ async function runMatrix(browser, size, scheme) {
         try {
           await press(toggle);
           await bounded(closingReady,"Connect cleanup did not start");
-          if (!(await toggle.isDisabled()) || !await toggle.locator(".app-spinner").count()) throw new Error("Connect close has no disabled spinner");
+          if (!(await toggle.isDisabled()) || await toggle.locator(".app-spinner").count() || await panel.locator(".app-spinner").count() !== 1) throw new Error("Connect close should show one spinner, in its status, with the switch disabled");
           await panel.getByText("正在关闭公网访问…",{exact:true}).first().waitFor();
           await shot(page,size,scheme,"connect-closing");
           releaseClose();

@@ -4464,5 +4464,21 @@
   "Workspace backup complete": "Copia del espacio completada",
   "The backup is saved on this computer. View it in Settings › Workspaces.": "La copia está guardada en este equipo. Consúltala en Ajustes › Espacios de trabajo.",
   "Workspace backup failed": "Falló la copia del espacio",
-  "The backup or local copy could not finish. Check Settings › Workspaces and retry.": "No se pudo terminar la copia o su guardado local. Revisa Ajustes › Espacios de trabajo y reintenta."
+  "The backup or local copy could not finish. Check Settings › Workspaces and retry.": "No se pudo terminar la copia o su guardado local. Revisa Ajustes › Espacios de trabajo y reintenta.",
+  "Can't reach Cloudflare on port 7844. A proxy in TUN (enhanced) mode or a firewall is probably blocking it.": "No se puede llegar a Cloudflare por el puerto 7844. Probablemente lo bloquea un proxy en modo TUN (mejorado) o un cortafuegos.",
+  "Checking the connection…": "Comprobando la conexión…",
+  "Checking the connection… which step fails isn't known yet.": "Comprobando la conexión… aún no se sabe en qué paso falla.",
+  "Connectivity unknown": "Conectividad desconocida",
+  "Copy domains": "Copiar dominios",
+  "Diagnostic log: ~/.myco/hub/connect-cloudflared.log (a named workspace keeps it in its own folder)": "Registro de diagnóstico: ~/.myco/hub/connect-cloudflared.log (un espacio de trabajo con nombre lo guarda en su propia carpeta)",
+  "DNS lookup failed; retrying.": "Falló la consulta DNS; reintentando.",
+  "Give it a moment; if it stays like this, retry the connection.": "Espera un momento; si sigue así, reintenta la conexión.",
+  "In your proxy's DNS rules, let these two domains use direct DNS, then retry.": "En las reglas DNS de tu proxy, deja que estos dos dominios usen DNS directo y reintenta.",
+  "Route these two domains directly, or through a node that allows port 7844 (TCP and UDP), then retry.": "Envía estos dos dominios en directo, o por un nodo que permita el puerto 7844 (TCP y UDP), y reintenta.",
+  "The tunnel is up, but the address doesn't open from the internet yet.": "El túnel está activo, pero la dirección aún no abre desde internet.",
+  "This workspace hasn't reported its connectivity yet. You can retry the connection.": "Este espacio de trabajo aún no ha informado de su conectividad. Puedes reintentar la conexión.",
+  "Trying another DNS server for this tunnel only.": "Probando otro servidor DNS solo para este túnel.",
+  "Wait a moment and retry; if it still won't open, check whether this computer's proxy can open it.": "Espera un momento y reintenta; si sigue sin abrir, comprueba si el proxy de este ordenador puede abrirla.",
+  "Your proxy swaps Cloudflare's address for a fake IP, so the tunnel can't connect.": "Tu proxy cambia la dirección de Cloudflare por una IP falsa, así que el túnel no puede conectar.",
+  "Your proxy's DNS can't find Cloudflare's address, so the tunnel hasn't started.": "El DNS de tu proxy no encuentra la dirección de Cloudflare, así que el túnel no ha empezado."
 }

@@ -4464,5 +4464,21 @@
   "Workspace backup complete": "ワークスペースのバックアップ完了",
   "The backup is saved on this computer. View it in Settings › Workspaces.": "バックアップをこのコンピューターに保存しました。設定 › ワークスペースで確認できます。",
   "Workspace backup failed": "ワークスペースのバックアップ失敗",
-  "The backup or local copy could not finish. Check Settings › Workspaces and retry.": "バックアップまたはローカルへの保存が完了しませんでした。設定 › ワークスペースで確認し、再試行してください。"
+  "The backup or local copy could not finish. Check Settings › Workspaces and retry.": "バックアップまたはローカルへの保存が完了しませんでした。設定 › ワークスペースで確認し、再試行してください。",
+  "Can't reach Cloudflare on port 7844. A proxy in TUN (enhanced) mode or a firewall is probably blocking it.": "Cloudflare の 7844 番ポートに接続できません。TUN（拡張）モードのプロキシかファイアウォールが遮断している可能性があります。",
+  "Checking the connection…": "接続を確認しています…",
+  "Checking the connection… which step fails isn't known yet.": "接続を確認しています… どの段階で失敗しているかはまだ分かりません。",
+  "Connectivity unknown": "接続状態は不明",
+  "Copy domains": "ドメインをコピー",
+  "Diagnostic log: ~/.myco/hub/connect-cloudflared.log (a named workspace keeps it in its own folder)": "診断ログ：~/.myco/hub/connect-cloudflared.log（名前付きワークスペースはそれぞれのフォルダー内）",
+  "DNS lookup failed; retrying.": "DNS の解決に失敗しました。再試行しています。",
+  "Give it a moment; if it stays like this, retry the connection.": "少し待ってください。このままなら接続を再試行してください。",
+  "In your proxy's DNS rules, let these two domains use direct DNS, then retry.": "プロキシの DNS ルールで、この 2 つのドメインに直接 DNS を使わせてから再試行してください。",
+  "Route these two domains directly, or through a node that allows port 7844 (TCP and UDP), then retry.": "この 2 つのドメインを直接接続にするか、7844 番ポート（TCP と UDP）を許可するノード経由にしてから再試行してください。",
+  "The tunnel is up, but the address doesn't open from the internet yet.": "トンネルはつながりましたが、インターネットからこのアドレスをまだ開けません。",
+  "This workspace hasn't reported its connectivity yet. You can retry the connection.": "このワークスペースはまだ接続状態を報告していません。接続を再試行できます。",
+  "Trying another DNS server for this tunnel only.": "このトンネルだけ、別の DNS サーバーで試しています。",
+  "Wait a moment and retry; if it still won't open, check whether this computer's proxy can open it.": "少し待ってから再試行してください。開けないままなら、このコンピューターのプロキシで開けるか確認してください。",
+  "Your proxy swaps Cloudflare's address for a fake IP, so the tunnel can't connect.": "プロキシが Cloudflare のアドレスを偽の IP に置き換えているため、トンネルが接続できません。",
+  "Your proxy's DNS can't find Cloudflare's address, so the tunnel hasn't started.": "プロキシの DNS で Cloudflare のアドレスが見つからないため、トンネルを開始できていません。"
 }
