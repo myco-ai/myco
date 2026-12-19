@@ -36,6 +36,7 @@ import http from "node:http";
 import ts from "typescript";
 import { appsPath } from "../apps-paths.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { mkdir, access, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -585,6 +586,18 @@ async function pcMore(page, item) {
   await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: item, exact: true }));
 }
 
+// Identify the exact rendered node without putting message contents in logs.
+async function languageMessageSnapshot(page) {
+  const view = await page.locator(".conv-detail .md").first().evaluate((el) => ({
+    text: el.innerText,
+    message: el.closest("[data-msg]")?.getAttribute("data-msg") || null,
+    context: el.closest(".trace") ? "process" : el.closest(".conv-bubble") ? "message" : "other",
+    heading: document.querySelector(".conv-detail .conv-head h2")?.textContent || null,
+  }));
+  const { text, ...identity } = view;
+  return { text, identity: { ...identity, characters: text.length, sha256: createHash("sha256").update(text).digest("hex") } };
+}
+
 // Pointer events must exercise the real control. selectOption skips the native
 // WebKit popup lifecycle that crashed when a language remount removed it.
 async function languageClick(page, locator) {
@@ -756,6 +769,18 @@ async function runMatrix(browser, size, scheme) {
         });
         await preview.route("**/app/hubs",route=>route.fulfill({status:200,contentType:"application/json",body:"[]"}));
         await preview.addInitScript(({scheme})=>localStorage.setItem("myco-theme",scheme),{scheme});
+        // Retain input lifecycle evidence for WebKit failures, never link values.
+        await preview.addInitScript(() => {
+          const ids = new WeakMap(), events = []; let nextId = 0;
+          const idOf = (el) => { if (!el) return null; if (!ids.has(el)) ids.set(el, ++nextId); return ids.get(el); };
+          const current = () => document.querySelector(".app-modal input");
+          window.__mycoLanguageInputSnapshot = () => ({ current: idOf(current()), characters: current()?.value.length, active: document.activeElement === current(), events: events.slice(-12) });
+          for (const type of ["focusin", "input", "change", "focusout"]) document.addEventListener(type, (event) => {
+            const el = event.target; if (!(el instanceof HTMLInputElement)) return;
+            const record = (phase) => events.push({ type, phase, at: Math.round(performance.now()), target: idOf(el), current: idOf(current()), characters: el.value.length, connected: el.isConnected, active: document.activeElement === el });
+            record("capture"); queueMicrotask(() => { record("microtask"); if (events.length > 24) events.splice(0, events.length - 24); });
+          }, true);
+        });
         try {
           await check.goto(`${r.base}/?lang=${language}`);await check.getByTestId("welcome").waitFor();
           const catalog=language==="zh"||language==="en"?null:JSON.parse(await readFile(path.join(WEB,"../internal/uilocale/catalogs",`${language}.json`),"utf8"));
@@ -772,9 +797,9 @@ async function runMatrix(browser, size, scheme) {
           const example="https://example.com/c/myco_console_demo";
           await input.fill(example);
           const actual=await input.inputValue();
-          if(actual!==example)throw new Error(`Connection input changed in ${language}: expected ${JSON.stringify(example)}, got ${JSON.stringify(actual)}`);
+          if(actual!==example)throw new Error(`Connection input changed in ${language}: expected ${example.length} characters, got ${actual.length}; lifecycle=${JSON.stringify(await check.evaluate(() => window.__mycoLanguageInputSnapshot?.()))}`);
           await input.press("Tab");
-          if(await input.inputValue()!==example)throw new Error(`Connection input was lost after blur in ${language}`);
+          if(await input.inputValue()!==example)throw new Error(`Connection input was lost after blur in ${language}; lifecycle=${JSON.stringify(await check.evaluate(() => window.__mycoLanguageInputSnapshot?.()))}`);
           await check.keyboard.press("Escape");
           if(await check.evaluate(w=>document.documentElement.scrollWidth>w+1,size.width))throw new Error(`Welcome overflow in ${language}`);
           if(errors.length)throw new Error(errors.join("\n"));
@@ -881,7 +906,7 @@ async function runMatrix(browser, size, scheme) {
           await settle(check);
         }
         await go(check,"官网改版",narrow);
-        const original = await check.locator(".conv-detail .md").first().innerText();
+        const original = await languageMessageSnapshot(check);
         for (const language of ["zh-Hant","en","ja","ko","es","pt-BR","zh"]) {
           nextPhase("settings-roundtrip", language);
           // Start from Chinese navigation, then retain the open settings section.
@@ -911,7 +936,8 @@ async function runMatrix(browser, size, scheme) {
           if(navigatedToLanguage)throw Error("Selecting a language reloaded the page");
           await shot(check,size,scheme,`language-${language}`);
           await closeSettings(check);
-          if(await check.locator(".conv-detail .md").first().innerText()!==original) throw new Error("Language selection changed the original message");
+          const actual = await languageMessageSnapshot(check);
+          if(actual.text!==original.text) throw new Error(`Language selection changed the original message: ${JSON.stringify({ language, before: original.identity, after: actual.identity })}`);
           await reloadSavedPage();
           if(await check.locator("html").getAttribute("lang")!==(language==="zh"?"zh-CN":language))throw new Error("Language was lost after reload");
           // Return through the UI, without replacing the profile or reloading
