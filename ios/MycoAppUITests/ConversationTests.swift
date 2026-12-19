@@ -1202,6 +1202,14 @@ final class ConversationTests: XCTestCase {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 80)))
         }
+        // Its top just under the bar, so the secret's box below shows whole.
+        sleep(1)
+        let extra = ask.frame.minY - 112
+        if ask.exists, extra > 8 {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -extra)))
+            sleep(1)
+        }
     }
 
     @MainActor

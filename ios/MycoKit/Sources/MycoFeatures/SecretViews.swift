@@ -78,7 +78,7 @@ struct SecretBoxes: View {
                 }
             }
         }
-        .padding(.top, list.isEmpty || agent == nil ? 0 : Space.xl)
+        .padding(.top, list.isEmpty || agent == nil ? 0 : Space.l)
         .task(id: agent) {
             // (in a conversation: a new request shows without waiting for
             // the app's own minute)
