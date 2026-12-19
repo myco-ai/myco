@@ -4484,5 +4484,7 @@
   "Connected over HTTP/2 (TCP): UDP port 7844 is blocked.": "Conectado por HTTP/2 (TCP): el puerto UDP 7844 está bloqueado.",
   "QUIC (UDP 7844) failed and the tunnel switched to HTTP/2, but TCP port 7844 cannot reach Cloudflare either. Route argotunnel.com and cftunnel.com directly, or through a node allowing port 7844 over both TCP and UDP.": "QUIC (UDP 7844) falló y el túnel cambió a HTTP/2, pero el puerto TCP 7844 tampoco llega a Cloudflare. Haz que argotunnel.com y cftunnel.com vayan en conexión directa, o por un nodo que permita el puerto 7844 en TCP y UDP.",
   "UDP port 7844 is unavailable. Switching to HTTP/2 over TCP…": "El puerto UDP 7844 no está disponible. Cambiando a HTTP/2 por TCP…",
-  "Cloudflare can't be reached over HTTP/2 (TCP port 7844) either.": "Tampoco se puede llegar a Cloudflare por HTTP/2 (puerto TCP 7844)."
+  "Cloudflare can't be reached over HTTP/2 (TCP port 7844) either.": "Tampoco se puede llegar a Cloudflare por HTTP/2 (puerto TCP 7844).",
+  "Looking further back…": "Buscando más atrás…",
+  "None further back": "No hay más atrás"
 }

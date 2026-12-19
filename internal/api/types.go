@@ -1637,6 +1637,10 @@ type RecentItem struct {
 	// (a task stuck behind a newer one that finished). Hubs before v0.18.40
 	// leave it out.
 	Open *Message `json:"open,omitempty"`
+	// Match is, with q, the newest message whose body contains it: a search
+	// opens there. Absent when only a name matched; hubs before v0.25.22
+	// leave it out.
+	Match *Message `json:"match,omitempty"`
 	// State: "queued", "held", "working", "done", "failed" or "" (no task). A shell
 	// command that exited non-zero is "done" here; its exit code is in
 	// Answer's body.

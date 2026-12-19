@@ -168,6 +168,8 @@ const coordSays = (type, task, body, ago) => makeMessage({ thread_id: "th_coord"
 // release notes: the docs page is done, the deploy check is under way.
 const dispatchDocs = [
   makeMessage({ thread_id: "th_dispatch_docs", project: "website", from: "pm-codex", to: "docs-claude", type: "task", status: "done", body: "把文档站首页的「升级注意事项」按 v0.16.8 的发布说明更新一下。", created_at: iso(6900), updated_at: iso(6900) }),
+  // (Markdown, as agents write progress: the folded list renders it)
+  makeMessage({ thread_id: "th_dispatch_docs", project: "website", from: "docs-claude", to: "pm-codex", type: "progress", status: "done", body: "- [x] 读完 v0.16.8 的发布说明\n- [ ] 在 `docs/upgrade.md` 加一节 **v0.16.8**", created_at: iso(6700), updated_at: iso(6700) }),
   makeMessage({ thread_id: "th_dispatch_docs", project: "website", from: "docs-claude", to: "pm-codex", type: "reply", status: "done", body: "改好了：`docs/upgrade.md` 加了 v0.16.8 一节，首页的链接也指过去了。", created_at: iso(6500), updated_at: iso(6500) }),
 ];
 const dispatchRelease = [
@@ -5078,10 +5080,19 @@ const server = http.createServer(async (req, res) => {
         const keep = items.filter((it) => (sp.get("side") === "me") === mineSide(it));
         items.splice(0, items.length, ...keep);
       }
+      // With q, each item says which message matched (the newest), as the
+      // hub does (v0.25.22).
+      if (q) for (const it of items) {
+        const msgs = it.kind === "pair" && it.other !== undefined
+          ? Object.values(hub.threads || {}).flat().filter((m) => [it.other, it.node].includes(m.from) && [it.other, it.node].includes(m.to))
+          : hub.threads?.[it.thread_id] || [];
+        const match = msgs.filter((m) => (m.body || "").toLowerCase().includes(q)).sort((x, y) => new Date(y.created_at) - new Date(x.created_at))[0];
+        if (match) it.match = match;
+      }
       const list = items
         .filter((it) => !mine || it.participants.some((p) => p.startsWith("@console:")) || it.kind === "pair")
         .filter((it) => labelOk(it.participants))
-        .filter((it) => !q || it.participants.some((p) => p.toLowerCase().includes(q)) ||
+        .filter((it) => !q || it.participants.some((p) => p.toLowerCase().includes(q)) || it.match ||
           [it.first, it.last, it.task, it.answer].some((m) => (m?.body || "").toLowerCase().includes(q)))
         .filter((it) => !before || new Date(it.updated_at).getTime() < before)
         .filter((it) => !sp.get("project") || it.project === sp.get("project"))
@@ -5162,7 +5173,8 @@ const server = http.createServer(async (req, res) => {
           .filter((m) => pair.includes(m.from) && pair.includes(m.to))
           .filter((m) => !before || new Date(m.created_at).getTime() < before)
           .sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
-        return send(res, 200, { messages: all.slice(0, 50), more: all.length > 50 });
+        const limit = Math.min(Number(q.get("limit")) || 50, 200);
+        return send(res, 200, { messages: all.slice(0, limit), more: all.length > limit });
       }
       // The canned history plus what was typed in this session.
       const typed = Object.values(hub.threads || {}).flat()

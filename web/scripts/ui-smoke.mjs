@@ -2441,6 +2441,16 @@ async function runMatrix(browser, size, scheme) {
       }, text, { timeout: 10_000 });
       const head = compactText(await right.locator(".conv-head h2").innerText());
       if (!/docs-claude/.test(head) || !/PM/.test(head)) throw new Error(`派活卡片应打开它们俩的往来，实际是「${head}」`);
+      // What docs-claude reported on the way, folded above its answer:
+      // opened, it is rendered Markdown (a checklist, code, bold), not its source.
+      await clickVisible(page, right.locator(".conv-steps-toggle", { hasText: "1 条进展" }).first());
+      const steps = right.locator(".conv-steps-list .trace-report").first();
+      await steps.waitFor({ timeout: 5_000 });
+      const stepText = await steps.locator(".trace-report-text").innerText();
+      if (/- \[|\*\*|`/.test(stepText) || (await steps.locator(".md-check").count()) !== 2 || !(await steps.locator("strong").count()) || !(await steps.locator("code").count()))
+        throw new Error(`旁观两个成员时，折起的进展应渲染 Markdown，实际是「${stepText}」`);
+      await shot(page, size, scheme, "project-member-work-progress");
+      await clickVisible(page, right.locator(".conv-steps-toggle", { hasText: "1 条进展" }).first());
       // Wide enough, the coordinator stays on the left.
       if (!narrow && !(await page.locator(".sp-pane-left .sp-home").isVisible())) throw new Error("打开成员时，和协调者的对话应该还在左边");
       // Side by side, the two headers are one height: their lines meet.
@@ -2634,6 +2644,68 @@ async function runMatrix(browser, size, scheme) {
         if(failures.length)throw Error(`切换脚本错误：${failures.join(",")}`);
         await shot(check,size,scheme,"loose-chat-switch");
       }catch(e){ if(check){await check.screenshot({path:path.join(OUT,`failed-loose-${size.width}-${scheme}.png`)});}throw e;}finally{release();await preview.close();}
+    });
+
+    // ⌘K finds a message far back in a long chat (the hub says which one
+    // matched) and opens the chat there: older pages load, 200 at a time,
+    // until it is shown, marked, with the words in the chat's search; there,
+    // 再往前找 goes on back until it finds another.
+    await step("全局搜索 · 很早以前的消息", async () => {
+      const preview=await browser.newContext({viewport:size,colorScheme:scheme,locale:"zh-CN"});
+      let check;const failures=[];const limits=[];
+      const me="@console:alice-mac",agent="pm-codex",t0=Date.now()-700*60_000;
+      // 600 notes, oldest first: the words twice, long ago (300 back, and
+      // nearly at the start).
+      const history=Array.from({length:600},(_,i)=>({id:`far-${i}`,thread_id:`far-th-${i}`,from:i%2?agent:me,to:i%2?me:agent,type:"note",status:"done",
+        body:i===3?"很早以前的第一句：榴莲酥":i===300?"很早以前说过：榴莲酥要趁热":`第 ${i} 条`,created_at:new Date(t0+i*60_000).toISOString(),updated_at:new Date(t0+i*60_000).toISOString()}));
+      try {
+        await preview.addInitScript(({scheme})=>{
+          localStorage.setItem("myco-lang","zh");localStorage.setItem("myco-theme",scheme);
+          const fetch=window.fetch.bind(window);window.fetch=(input,init)=>String(input).includes("app/notices/focus")?Promise.resolve(new Response(null,{status:204})):fetch(input,init);
+        },{scheme});
+        check=await preview.newPage();check.on("pageerror",e=>failures.push(e.message));
+        await check.route(/\/app\/cache(?:[/?]|$)/,route=>route.fulfill({json:{enabled:false,entries:[]}}));
+        await check.route(/\/app\/hubs\/[^/]+\/recent(?:\?|$)/,async route=>{
+          const url=new URL(route.request().url());
+          if(!(url.searchParams.get("q")||"").includes("榴莲")){await route.continue();return;}
+          const last=history[history.length-1];
+          await route.fulfill({json:{items:[{kind:"pair",thread_id:last.thread_id,other:me,node:agent,participants:[me,agent],updated_at:last.updated_at,
+            messages:history.length,first:history[0],last,match:history[300]}],more:false}});
+        });
+        await check.route(/\/app\/hubs\/[^/]+\/exchanges(?:\?|$)/,route=>{
+          const url=new URL(route.request().url()),pair=[url.searchParams.get("a"),url.searchParams.get("b")];
+          if(!pair.includes(agent)||!pair.includes(me))return route.continue();
+          if(url.searchParams.get("updated_since"))return route.fulfill({json:{messages:[],more:false,since:Number(url.searchParams.get("updated_since"))}});
+          const before=Number(url.searchParams.get("before")||0),limit=Number(url.searchParams.get("limit")||50);
+          if(before)limits.push(limit);
+          const page=history.filter(m=>!before||new Date(m.created_at).getTime()<before).reverse();
+          return route.fulfill({json:{messages:page.slice(0,limit),more:page.length>limit}});
+        });
+        await check.goto(`${r.base}/?lang=zh`);await check.locator(".app-shell").waitFor();await check.locator(".sp-home, .sp-group, .sp-first").first().waitFor();
+        await check.keyboard.press("Control+k");
+        const cp=check.locator(".cp");await cp.waitFor({timeout:5_000});
+        await cp.locator("input").fill("榴莲酥");
+        const hit=cp.locator(".cp-item",{hasText:"榴莲酥要趁热"}).first();
+        await hit.waitFor({timeout:8_000});
+        await hit.click();
+        // Shown and lit up where it is, 300 messages back (50, then 200s).
+        await check.locator(".conv-detail .conv-msg.is-flash",{hasText:"榴莲酥要趁热"}).first().waitFor({timeout:15_000});
+        if(!limits.length||limits.some(n=>n!==200))throw Error(`找旧消息应一次加载 200 条，实际 ${limits.join("、")||"没有往前加载"}`);
+        const bar=check.locator(".conv-detail .conv-search");
+        if((await bar.locator("input").inputValue())!=="榴莲酥")throw Error("从搜索打开的对话应标出搜的词");
+        await bar.locator(".conv-search-count",{hasText:"1/1"}).waitFor({timeout:5_000});
+        if(await check.locator(".app-error-text, [role=alert]",{hasText:"没找到这条消息"}).count())throw Error("找到了就不该说没找到");
+        await settle(check,300);
+        await shot(check,size,scheme,"search-far-back");
+        // The first time it was said is further back than what is loaded:
+        // one click on 再往前找 goes back until it turns up.
+        const asked=limits.length;
+        await bar.getByRole("button",{name:"再往前找"}).click();
+        await check.locator(".conv-detail .conv-msg.is-flash",{hasText:"第一句"}).first().waitFor({timeout:15_000});
+        await bar.locator(".conv-search-count",{hasText:"1/2"}).waitFor({timeout:5_000});
+        if(limits.slice(asked).some(n=>n!==200))throw Error(`再往前找应一次加载 200 条，实际 ${limits.slice(asked).join("、")}`);
+        if(failures.length)throw Error(`页面脚本错误：${failures.join(",")}`);
+      }catch(e){ if(check){await check.screenshot({path:path.join(OUT,`failed-far-search-${size.width}-${scheme}.png`)});}throw e;}finally{await preview.close();}
     });
 
     // A member opens on the right; either pane can take the whole width.

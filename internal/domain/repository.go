@@ -103,6 +103,9 @@ type MessageRepository interface {
 	// ListBetweenSince returns the messages between a and b that changed
 	// after since (unix ms, updated_at), oldest change first.
 	ListBetweenSince(ctx context.Context, a, b AgentName, since int64, limit int) ([]*Message, error)
+	// NewestMatchBetween returns the newest message between a and b (either
+	// direction) whose body contains query, or nil when none does.
+	NewestMatchBetween(ctx context.Context, a, b AgentName, query string) (*Message, error)
 	// ListWakes returns the wake tasks agent sent itself (self-addressed,
 	// from a wake automation), newest first; before pages back as in
 	// ListBetween. With wakes non-nil, only those wakes' tasks (none when

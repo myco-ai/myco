@@ -2648,6 +2648,10 @@ func (s *Server) consoleRecent(w http.ResponseWriter, r *http.Request) {
 			m := s.messageDTO(it.Open)
 			ri.Open = &m
 		}
+		if it.Match != nil {
+			m := s.messageDTO(it.Match)
+			ri.Match = &m
+		}
 		out.Items = append(out.Items, ri)
 	}
 	writeJSON(w, http.StatusOK, out)

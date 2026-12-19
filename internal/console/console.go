@@ -1418,7 +1418,9 @@ func (b *Backend) Handler() http.Handler {
 			return
 		}
 		before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
-		ex, err := c.Exchanges(r.Context(), q.Get("a"), q.Get("b"), before, 0)
+		// (bigger pages when looking for an old message: the hub caps it)
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		ex, err := c.Exchanges(r.Context(), q.Get("a"), q.Get("b"), before, limit)
 		if err != nil {
 			writeErr(w, err)
 			return

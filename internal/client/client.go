@@ -1310,6 +1310,7 @@ func (c *Client) RecentGrouped(ctx context.Context, group, side, project, scope,
 		c.open(ctx, &it.Last)
 		c.open(ctx, it.Task)
 		c.open(ctx, it.Answer)
+		c.open(ctx, it.Match)
 	}
 	return &out, nil
 }

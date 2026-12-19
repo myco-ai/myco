@@ -131,12 +131,17 @@ export function toggleFocus(el?: Element | null) {
 // A pause this long between two messages gets a divider with the time.
 const GAP_MS = 30 * 60 * 1000;
 
+// Looking for an old message (opened from search, a quote, 再往前找): pages
+// this big (the hub's most), this many at most (some 5000 messages back).
+const SEEK_PAGE = 200;
+const SEEK_PAGES = 25;
+
 // A task open longer than this is not being worked on any more.
 const OPEN_FOR_MS = 12 * 3600 * 1000;
 
 /** What a node reported while working on a task, folded to one line ("3 条
  * 进展") that opens to the list. */
-function ProgressFold({ items }: { items: Message[] }) {
+function ProgressFold({ items, hubId }: { items: Message[]; hubId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={cn("conv-steps", open && "is-open")}>
@@ -145,9 +150,25 @@ function ProgressFold({ items }: { items: Message[] }) {
         {L(E`${items.length} 条进展`, items.length === 1 ? "1 progress update" : E`${items.length} progress updates`)}
       </button>
       {open && (
-        <ul className="conv-steps-list">
-          {items.map((p) => <li key={p.id} title={clockTime(p.created_at)}>{p.body}</li>)}
-        </ul>
+        // Rendered as the node's own run draws them (Markdown, checklists,
+        // components, files), not as their source.
+        <ol className="trace-reports conv-steps-list" aria-label={L("进展", "Progress")}>
+          {items.map((p) => {
+            const files = filesFor(hubId, p.attachments);
+            const rest = filesBelow(p.body, files);
+            return (
+              <li key={p.id} className="trace-report">
+                <span className="trace-report-dot" aria-hidden />
+                <div className="trace-report-text">
+                  <TranslatableBody id={p.id} body={p.body} files={files} />
+                  {rest.length > 0 && <div className="trace-report-files"><MessageAttachments hubId={hubId} items={rest} /></div>}
+                  <PageCards body={p.body} />
+                </div>
+                <time className="trace-report-time" dateTime={p.created_at}>{clockTime(p.created_at)}</time>
+              </li>
+            );
+          })}
+        </ol>
       )}
     </div>
   );
@@ -759,7 +780,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target.hubId, target.threadId, target.agent, target.peer, othersKey]);
 
-  const loadOlder = async () => {
+  // (looking for an old message, a page is bigger: fewer round trips)
+  const loadOlder = async (limit?: number) => {
     const first = older[0] || messages?.[0];
     if (!target.peer || !first || loadingOlder) return;
     setLoadingOlder(true);
@@ -769,7 +791,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       // The page before the oldest shown, with the person and with each of
       // the others (a member's view): one older stretch, in time order.
       const before = new Date(first.created_at).getTime();
-      const pages = await Promise.all([target.peer, ...(others || [])].map((p) => appApi.exchanges(target.hubId, target.agent, p, before)
+      const pages = await Promise.all([target.peer, ...(others || [])].map((p) => appApi.exchanges(target.hubId, target.agent, p, before, undefined, limit)
         .catch(() => ({ messages: [] as Message[], more: false }))));
       const got = mergeById([], pages.flatMap((x) => x.messages)).sort((a, b) => a.created_at.localeCompare(b.created_at));
       setOlder((prev) => [...got, ...prev]);
@@ -1774,8 +1796,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     m.type !== "progress" && !(m.reply_to === liveId && (m.type === "reply" || m.type === "event" || m.type === "steer")))
     || (allInserts || []).some((x) => x.at > shown![liveIndex].created_at));
   // Jump to a message (from a quote of it) and light it up for a moment.
+  // (a progress or supplement drawn inside its task's run has no place of
+  // its own: its task is where it is)
   const jumpTo = (id: string, smooth = true) => {
-    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(id)}"]`);
+    const at = (x?: string) => x ? scrollRef.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(x)}"]`) : null;
+    const el = at(id) || at(taskOfProgress.get(id)) || at(byId.get(id)?.reply_to);
     if (!el) return false;
     atBottom.current = false;
     restoreBelow.current = 0;
@@ -1803,15 +1828,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         if (q) { setFindFirst(q); setSearching(true); }
         return;
       }
-      if (exchange && more && !loadingOlder && focusTries.current < 10) {
+      if (exchange && more && !loadingOlder && focusTries.current < SEEK_PAGES) {
         focusTries.current++;
-        void loadOlder();
-      } else if (!more || focusTries.current >= 10) {
-        // Not found: show the newest, as usual.
+        void loadOlder(SEEK_PAGE);
+      } else if (!loadingOlder && (!more || focusTries.current >= SEEK_PAGES)) {
+        // Not found: show the newest, as usual, and say so; found by
+        // search, the search stays open on its words (it can look further).
         focusDone.current = true;
         atBottom.current = true;
         const el = scrollRef.current;
         if (el) el.scrollTop = el.scrollHeight;
+        const q = takePendingFind(id);
+        if (q) {
+          setFindFirst(q);
+          setSearching(true);
+          setSendError(new Error(L("没找到这条消息：可能被删了，或者太早了", "Could not find that message: it may be deleted, or too far back")));
+        }
       }
     });
     return () => cancelAnimationFrame(t);
@@ -1821,9 +1853,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (!seek || shown === null) return;
     const t = requestAnimationFrame(() => {
       if (jumpTo(seek.id)) { setSeek(null); return; }
-      if (exchange && more && !loadingOlder && seek.tries < 10) {
+      if (exchange && more && !loadingOlder && seek.tries < SEEK_PAGES) {
         setSeek({ id: seek.id, tries: seek.tries + 1 });
-        void loadOlder();
+        void loadOlder(SEEK_PAGE);
       } else if (!loadingOlder) {
         setSeek(null);
         setSendError(new Error(L("没找到这条消息：可能被删了，或者太早了", "Could not find that message: it may be deleted, or too far back")));
@@ -2670,7 +2702,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         return (
           <div key={m.id} className={cn("conv-msg is-progress", m.from === target.agent ? "is-me" : "is-agent")}>
             {showName && <div className="conv-msg-name">{nameOf(m.from)}</div>}
-            <ProgressFold items={items} />
+            <ProgressFold items={items} hubId={target.hubId} />
           </div>
         );
       }
@@ -2762,7 +2794,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             : alsoSet.size > 0 && isMe(m.from, row?.hub) ? (showName ? <div className="conv-msg-name">{L("你", "You")}</div> : null)
             : toOther ? <div className="conv-msg-name">{L(E`回复 ${nameOf(m.to)}`, E`To ${nameOf(m.to)}`)}</div>
             : showName && <div className="conv-msg-name">{nameOf(m.from)}</div>}
-          {steps && steps.length > 0 && <ProgressFold items={steps} />}
+          {steps && steps.length > 0 && <ProgressFold items={steps} hubId={target.hubId} />}
           <div className="conv-bubble">
             {quote && (asked ? (
               <button type="button" className="conv-quote" onClick={() => jumpTo(asked.id)} title={L("跳到这条消息", "Go to this message")}>
@@ -3173,7 +3205,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       {hasRail && <TurnRail turns={turns} scroller={scrollRef} />}
       {searching && !termMode && (
         <ChatSearch items={searchItems} root={timelineRef} initial={findFirst} onJump={(id) => jumpTo(id)} onClose={() => { setSearching(false); setFindFirst(""); }}
-          onLoadMore={exchange && more ? () => void loadOlder() : undefined} loading={loadingOlder} />
+          onLoadMore={exchange && more ? () => void loadOlder(SEEK_PAGE) : undefined} loading={loadingOlder} />
       )}
       {undo && (
         <div className="conv-undo" role="status">
