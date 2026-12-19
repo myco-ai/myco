@@ -150,6 +150,9 @@ public final class AppModel {
         (notifier as? SystemNotifier)?.onRemote = { [weak self] route in
             await self?.receiveRemoteNotice(route) ?? false
         }
+        (notifier as? SystemNotifier)?.onReply = { [weak self] reply in
+            _ = await self?.answer(reply)
+        }
         if notifier is SystemNotifier {
             PushRegistration.shared.changed = { [weak self] in
                 self?.pushRevision += 1
@@ -1074,7 +1077,7 @@ public final class AppModel {
                     notificationPrefs: PushNotificationPreferences(
                         enabled: alertEnabled, progressToo: notifications.progressToo, quietHours: notifications.quietHours,
                         quietFrom: notifications.quietFrom, quietTo: notifications.quietTo, zone: TimeZone.current.identifier,
-                        mutedTargets: mutedTargets.sorted()))
+                        mutedTargets: mutedTargets.sorted(), preview: notifications.showsPreview ? "full" : "none"))
                 if let previous = pushSent[one.id], previous.request == request, Date().timeIntervalSince(previous.at) < 24 * 60 * 60 { continue }
                 let result = try await one.hub.registerPushDevice(request)
                 guard sessions[one.id] === one else { continue }
@@ -1105,6 +1108,37 @@ public final class AppModel {
     nonisolated static func callsReady(_ request: PushDeviceRequest, _ result: PushDeviceResult) -> Bool {
         request.callMode == "voip" && result.voip == true && result.supported && result.configured
             && (result.callDelivery ?? "voip") == "voip" && result.callReregister != true
+    }
+
+    /// Sends an answer typed into a question's notification, once, to the
+    /// question it answers; says so when it was answered elsewhere or could
+    /// not be sent. The app may have been started just for this.
+    @discardableResult
+    public func answer(_ reply: NotificationReply) async -> NotificationReply.Outcome {
+        await loadWithoutUI()
+        var failure: (any Error)? = HubError(error: "not_found", message: "workspace not found")
+        if let one = knownSession(reply.workspace) {
+            failure = nil
+            // One more try after a moment when the network dropped: the key
+            // keeps the two from becoming two answers.
+            for attempt in 0..<2 {
+                do {
+                    try await one.hub.answer(reply.task, question: reply.question, body: reply.text, idempotencyKey: reply.key)
+                    failure = nil
+                    break
+                } catch {
+                    failure = error
+                    guard attempt == 0, NotificationReply.outcome(of: error) == .failed else { break }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+            if failure == nil { Task { await one.refresh() } }
+        }
+        let outcome = NotificationReply.outcome(of: failure)
+        if let words = NotificationReply.words(outcome) {
+            await (notifier as? SystemNotifier)?.tell(words, workspace: reply.workspace)
+        }
+        return outcome
     }
 
     public func receiveRemoteNotice(_ route: RemoteNoticeRoute) async -> Bool {

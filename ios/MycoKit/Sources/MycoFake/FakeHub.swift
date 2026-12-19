@@ -701,6 +701,30 @@ public actor FakeHub: HubAPI {
         if simulated[messageID] != nil { simulated[messageID] = Date().addingTimeInterval(-Self.ackAfter) }
     }
 
+    /// Answers sent from notifications, by key (each once).
+    public private(set) var answeredWithKey: [String: String] = [:]
+
+    public func answer(_ messageID: String, question: String, body: String, idempotencyKey: String) async throws {
+        try await check()
+        if answeredWithKey[idempotencyKey] != nil { return }
+        guard let index = messages.firstIndex(where: { $0.id == messageID }), messages[index].isOpen else {
+            throw HubError(error: "invalid_state", message: "the task is not open")
+        }
+        guard messages[index].asking == question else {
+            throw HubError(error: "conflict", message: "this question was already answered", status: 409)
+        }
+        messages[index].asking = nil
+        let task = messages[index]
+        let id = nextID()
+        var steer = Message(
+            id: id, from: Self.me, to: task.to, threadId: task.threadId, type: "steer", body: body,
+            status: "done", project: task.project, createdAt: Date())
+        steer.replyTo = task.id
+        messages.append(steer)
+        answeredWithKey[idempotencyKey] = id
+        if simulated[messageID] != nil { simulated[messageID] = Date().addingTimeInterval(-Self.ackAfter) }
+    }
+
     // MARK: Workflows
 
     private var workflowList: [Workflow] = []

@@ -162,6 +162,11 @@ public protocol HubAPI: Sendable {
     /// `POST /v1/console/messages/{id}/steer`: adds to a task being worked
     /// on, with files if any (their ids).
     func steer(_ messageID: String, body: String, attachments: [String]) async throws
+    /// The same, as a notification's reply sends it: it answers question
+    /// `question` of task `messageID`, and the same key sends once. The hub
+    /// answers `conflict` when the task no longer waits on that question
+    /// (answered elsewhere). Hubs before v0.25.22 take it as a correction.
+    func answer(_ messageID: String, question: String, body: String, idempotencyKey: String) async throws
     /// `POST /v1/console/files?name=`: keeps a file in the workspace as
     /// mine, to attach to what I send next. A workspace too old for this
     /// answers `not_found`.

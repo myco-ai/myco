@@ -29,6 +29,21 @@ type AutomationService struct {
 	workflows    *WorkflowService
 	projectGuard func(context.Context, *domain.Automation) error
 	wakes        *WakeService
+	// events hears of runs that could not start (nil: nobody).
+	events *EventBus
+}
+
+// SetEvents lets runs that could not start be told to their owner.
+func (s *AutomationService) SetEvents(bus *EventBus) { s.events = bus }
+
+// failed tells the owner a run on its own (a schedule, a webhook) could not
+// start: a run started by hand shows its outcome where it was started.
+func (s *AutomationService) failed(ctx context.Context, a *domain.Automation, r *domain.AutomationRun) {
+	if s.events == nil || r.Outcome != domain.RunFailed || r.Trigger == domain.TriggerManual || a.OwnerID == "" {
+		return
+	}
+	s.events.Publish(ctx, domain.AutomationFailed{Owner: a.OwnerID, Automation: a.ID, Run: r.ID, Name: a.Name,
+		Agent: string(a.To), Workflow: a.Workflow, Project: a.Project, Error: r.Error})
 }
 
 // SetWorkflows lets automations start workflows.
@@ -619,6 +634,7 @@ func (s *AutomationService) run(ctx context.Context, a *domain.Automation, trigg
 		if err := s.repo.AddRun(ctx, r, domain.MaxAutomationRuns); err != nil {
 			return nil, err
 		}
+		s.failed(ctx, a, r)
 		return r, nil
 	}
 	if a.SkipIfBusy && a.LastTask != "" {
@@ -650,6 +666,7 @@ func (s *AutomationService) run(ctx context.Context, a *domain.Automation, trigg
 	if err := s.repo.AddRun(ctx, r, domain.MaxAutomationRuns); err != nil {
 		return nil, err
 	}
+	s.failed(ctx, a, r)
 	return r, nil
 }
 

@@ -78,6 +78,9 @@ func (s *PushService) Register(ctx context.Context, owner, id string, in api.Pus
 	if p.QuietFrom < 0 || p.QuietFrom >= 1440 || p.QuietTo < 0 || p.QuietTo >= 1440 || len(p.MutedTargets) > 500 {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "invalid push notification preferences")
 	}
+	if p.Preview != "" && p.Preview != domain.PushPreviewFull && p.Preview != domain.PushPreviewNone {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "notification_prefs.preview must be full, none or empty")
+	}
 	if p.QuietHours && p.Zone == "" {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "quiet hours require an IANA time zone")
 	}
@@ -179,10 +182,12 @@ func (s *PushService) Deliver(ctx context.Context, n *domain.Notice) {
 	if err != nil {
 		return
 	}
-	// Send only bounded caller and task-title metadata, never full task bodies.
+	// Send only bounded caller and task-title metadata, never full task
+	// bodies: the start of a message only to devices that chose previews.
 	now := s.clock.Now()
 	metadata := api.PushNoticeMetadata{Kind: "notice", Page: n.Target, Target: n.Target, NoticeID: n.ID, MessageID: n.MessageID, Actor: n.Actor, Project: n.Project, AgentName: s.agentName(ctx, n.Actor), NoticeType: string(n.Kind), Summary: s.noticeSummary(ctx, n)}
 	metadata.AgentDisplayName = metadata.AgentName
+	content := s.noticeContent(ctx, n)
 	for _, d := range ds {
 		if d.AlertToken == "" || !pushDeviceAllowsNotice(d, metadata, now) || n.Kind == domain.NoticeProgress && !d.Preferences.ProgressToo {
 			continue
@@ -194,12 +199,7 @@ func (s *PushService) Deliver(ctx context.Context, n *domain.Notice) {
 		} else if !n.Announce || n.Quiet != "" {
 			continue
 		}
-		metadata.WorkspaceID, metadata.Workspace = d.WorkspaceID, d.WorkspaceID
-		title, body := noticePushText(d.Locale, metadata.AgentName, n.Kind, metadata.Summary)
-		payload, _ := json.Marshal(struct {
-			APS map[string]any `json:"aps"`
-			api.PushNoticeMetadata
-		}{map[string]any{"alert": map[string]string{"title": title, "body": body}, "sound": "default"}, metadata})
+		payload := noticePayload(d, n.Kind, metadata, content)
 		s.enqueue(ctx, d, "alert", fmt.Sprint(n.Seq), n.Actor, payload, now.Add(5*time.Minute))
 	}
 }

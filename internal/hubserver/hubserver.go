@@ -435,6 +435,8 @@ func Build(o Options) (*Hub, error) {
 	notices.AddSource(app.MessageNotices{Person: person})
 	notices.AddSource(app.ApprovalNotices{})
 	notices.AddSource(app.WorkflowNotices{Runs: workflowRepo, Person: person})
+	notices.AddSource(app.AutomationNotices{})
+	automations.SetEvents(bus)
 	runnerRestarts := app.NewRunnerRestartMonitor(sqlite.NewMachineRepo(db), agentsRepo, sqlite.NewMemberRepo(db), clock, bus)
 	notices.AddSource(runnerRestarts)
 	notices.Listen(bus)

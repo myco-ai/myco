@@ -36,3 +36,11 @@ func (RunChanged) EventName() string      { return "workflow.run" }
 type WakeNotice struct{ Owner, Agent, Key, Subject string }
 
 func (WakeNotice) EventName() string { return "wake.notice" }
+
+// AutomationFailed: an automation (定时任务, webhook) could not start what
+// it runs. Bounded: its name and the hub's own error, no task contents.
+type AutomationFailed struct {
+	Owner, Automation, Run, Name, Agent, Workflow, Project, Error string
+}
+
+func (AutomationFailed) EventName() string { return "automation.failed" }

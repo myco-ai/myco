@@ -70,6 +70,78 @@ func (s *MessageService) SteerFromConsoleWith(ctx context.Context, name string, 
 	return s.SteerWith(ctx, &domain.Agent{Name: m.From}, id, body, attachments, false)
 }
 
+// ConsoleAnswer is a steer from the console that answers a question, as a
+// notification sends it: at most once per key, and only while the task
+// still waits on that question.
+type ConsoleAnswer struct {
+	Body           string
+	Attachments    []string
+	Answers        string
+	IdempotencyKey string
+}
+
+// AnswerFromConsole steers task id like SteerFromConsoleWith. With a key, a
+// repeat returns the steer sent the first time. With Answers, it sends only
+// while the task waits on that question: otherwise conflict, nothing sent.
+func (s *MessageService) AnswerFromConsole(ctx context.Context, name string, manages bool, id string, in ConsoleAnswer) (*domain.Message, error) {
+	if len(in.IdempotencyKey) > 200 || len(in.Answers) > 200 {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "answers and idempotency_key are at most 200 characters")
+	}
+	task, err := s.messages.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !IsConsoleSender(task.From) {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only tasks sent from the console can be corrected here")
+	}
+	if !manages && task.From != ConsoleSender(name) {
+		return nil, domain.Errf(domain.CodePermissionDenied, "only the person who sent this task can correct it")
+	}
+	key := ""
+	if in.IdempotencyKey != "" {
+		// Scoped to the task, so one key cannot match a steer of another.
+		key = "steer:" + id + ":" + in.IdempotencyKey
+		if prev, err := s.messages.FindByIdempotencyKey(ctx, task.From, key); err == nil && prev != nil {
+			return prev, nil
+		}
+	}
+	atts, err := resolveAttachments(ctx, s.files, s.clock, task.From, in.Attachments)
+	if err != nil {
+		return nil, err
+	}
+	var out *domain.Message
+	_, err = s.messages.Mutate(ctx, id, func(m *domain.Message) ([]*domain.Message, error) {
+		if in.Answers != "" && m.Asking != in.Answers {
+			return nil, domain.Errf(domain.CodeConflict, "this question was already answered").
+				WithSuggestion("open the conversation to see the answer and what it asks now")
+		}
+		st, err := m.Steer(m.From, s.ids.New("msg"), in.Body, s.clock.Now())
+		if err != nil {
+			return nil, err
+		}
+		st.Attachments = atts
+		st.IdempotencyKey = key
+		out = st
+		return []*domain.Message{st}, nil
+	})
+	if err != nil {
+		if domain.IsCode(err, domain.CodeConflict) && key != "" {
+			// The same answer, sent twice at once: the first one stands.
+			if prev, ferr := s.messages.FindByIdempotencyKey(ctx, task.From, key); ferr == nil && prev != nil {
+				return prev, nil
+			}
+		}
+		return nil, err
+	}
+	if s.files != nil {
+		if err := grantAttachments(ctx, s.files, atts, out.To); err != nil {
+			return nil, err
+		}
+	}
+	s.queued(out.To)
+	return out, nil
+}
+
 // StopFromConsole stops a running task sent from the console, for the
 // person who sent it (or someone who manages the hub).
 func (s *MessageService) StopFromConsole(ctx context.Context, name string, manages bool, id string, mayCloseFor func(to domain.AgentName) error) (*domain.Message, error) {

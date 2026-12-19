@@ -176,3 +176,34 @@ func (s WorkflowNotices) person(ctx context.Context, name string) string {
 func runTarget(r *domain.WorkflowRun) string {
 	return "workflow:" + r.WorkflowID + "?run=" + r.ID
 }
+
+// AutomationNotices tells an automation's owner that a run on its own (a
+// schedule, a webhook) could not start what it runs.
+type AutomationNotices struct{}
+
+func (AutomationNotices) Name() string { return "automations" }
+
+func (AutomationNotices) Notices(_ context.Context, e domain.Event) NoticeChange {
+	ev, ok := e.(domain.AutomationFailed)
+	if !ok || ev.Owner == "" {
+		return NoticeChange{}
+	}
+	target := "agent:" + ev.Agent
+	if ev.Workflow != "" {
+		target = "workflow:" + ev.Workflow
+	}
+	subject := ev.Name
+	if ev.Error != "" && subject != "" {
+		subject += ": " + ev.Error
+	} else if ev.Error != "" {
+		subject = ev.Error
+	}
+	actor := ev.Agent
+	if ev.Workflow != "" {
+		actor = ""
+	}
+	return NoticeChange{Add: []*domain.Notice{{
+		Recipient: ev.Owner, Key: "arun:" + ev.Run + ":failed", Ref: "automation:" + ev.Automation, Kind: domain.NoticeRunFail,
+		Target: target, Project: ev.Project, Actor: actor, Subject: subject,
+	}}}
+}

@@ -43,7 +43,19 @@ type PushNoticeMetadata struct {
 	Target           string `json:"target"`
 	Actor            string `json:"actor,omitempty"`
 	Project          string `json:"project,omitempty"`
+	// Preview is the start of the message (devices that chose "full"
+	// previews only; never a sealed body).
+	Preview string `json:"preview,omitempty"`
+	// TaskID and QuestionID, on a question ("asking") the device may answer
+	// from the notification: POST /v1/console/messages/{task_id}/steer with
+	// answers=question_id and an idempotency_key. Only with "full" previews.
+	TaskID     string `json:"task_id,omitempty"`
+	QuestionID string `json:"question_id,omitempty"`
 }
+
+// PushAskCategory is the alert category of a question that can be answered
+// from the notification.
+const PushAskCategory = "MYCO_ASK"
 
 // PushCallMetadata is bounded caller information, never task/question bodies.
 type PushCallMetadata struct {

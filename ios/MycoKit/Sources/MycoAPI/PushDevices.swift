@@ -9,8 +9,12 @@ public struct PushNotificationPreferences: Codable, Sendable, Hashable {
     public var quietTo: Int
     public var zone: String
     public var mutedTargets: [String]
+    /// What an alert shows of a message: "full" (its start), "none" (only
+    /// that there is news). Hubs before v0.25.22 ignore it.
+    public var preview: String?
 
-    public init(enabled: Bool, progressToo: Bool, quietHours: Bool, quietFrom: Int, quietTo: Int, zone: String, mutedTargets: [String]) {
+    public init(enabled: Bool, progressToo: Bool, quietHours: Bool, quietFrom: Int, quietTo: Int, zone: String, mutedTargets: [String], preview: String? = nil) {
+        self.preview = preview
         self.enabled = enabled
         self.progressToo = progressToo
         self.quietHours = quietHours
