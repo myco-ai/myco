@@ -44,7 +44,7 @@ export function ConnectSummary({ name = "", installed }: { name?: string; instal
   const { status, busy, phase, error, intent } = useConnectAccess(name);
   if (!status.enabled && !busy && !status.cleanup_pending) return phase === "done" && intent === "disable" ? <p className="app-small-note" role="status">{L("公网访问已关闭，本机工作区仍可用。", "Public access is closed. The local workspace remains available.")}</p> : null;
   return <div className="connect-summary" data-testid="connect-summary">
-    <div className="connect-summary-head"><span>{status.readiness?.state === "connected" ? L("已开放", "Open to the internet") : "myco Connect"}</span>
+    <div className="connect-summary-head"><span>{status.readiness?.state === "connected" && phase !== "failed" ? L("已开放", "Open to the internet") : "myco Connect"}</span>
       <button className="app-btn app-btn-small" disabled={busy} onClick={() => void changeConnect(name, false, "", installed)}>{busy && phase === "closing" ? <><span className="app-spinner" />{L("正在关闭…", "Closing…")}</> : L("关闭公网访问", "Close public access")}</button>
     </div>
     <ConnectionDetails name={name} />

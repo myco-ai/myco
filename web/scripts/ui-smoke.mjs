@@ -13233,9 +13233,20 @@ async function runMatrix(browser, size, scheme) {
         try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 15000); })]); }
         finally { clearTimeout(timer); }
       };
+      const startPattern = /\/app\/local\/hub(?:\?.*)?$/;
+      let startFailure = true;
+      const start = async route => {
+        if (route.request().method() === "POST" && route.request().postDataJSON()?.tunnel === "connect" && startFailure) {
+          startFailure=false;
+          await route.fulfill({status:503,json:{error:"tunnel_not_ready",message:"Temporary public reachability failure"}});return;
+        }
+        await route.continue();
+      };
       let primary;
       try {
         intentionalConnectFailure.add(page);
+        intentionalPublicNotReady.add(page);
+        await page.route(startPattern,start);
         await page.route(pattern, hold);
         await press(toggle);
         await panel.getByRole("alert").filter({hasText:"Temporary account service failure"}).waitFor();
@@ -13253,6 +13264,15 @@ async function runMatrix(browser, size, scheme) {
         if (!(await toggle.isDisabled())) throw new Error("Reopened dialog lost pending Connect operation");
         release();
         await bounded(drained, "Connect registration handler did not drain");
+        // A healthy edge count must not swallow a failed public/start request.
+        const startError = panel.getByRole("alert").filter({hasText:"Temporary public reachability failure"});
+        await startError.waitFor();
+        const observed = await bounded(page.waitForResponse(response => pattern.test(response.url()) && response.request().method()==="GET"),"Connectivity poll did not finish");
+        await observed.finished();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        if (!(await startError.isVisible())) throw new Error("Healthy metrics hid a failed start request");
+        await press(panel.getByRole("button",{name:"重试连接",exact:true}));
+
         await page.waitForFunction(() => {const b=document.querySelector('[data-testid="connect-access"] [role="switch"]');return b?.getAttribute("aria-checked") === "true" && !b.disabled;},null,{timeout:20000});
       } catch (error) { primary = error; throw error; }
       finally {
@@ -13260,7 +13280,7 @@ async function runMatrix(browser, size, scheme) {
         let cleanup;
         try { await bounded(drained, "Connect registration cleanup did not drain"); } catch (error) { cleanup = error; }
         try { await bounded(page.unroute(pattern, hold), "Connect route cleanup timed out"); } catch (error) { cleanup ||= error; }
-        intentionalConnectFailure.delete(page);
+        try {await page.unroute(startPattern,start);} finally {intentionalPublicNotReady.delete(page);intentionalConnectFailure.delete(page);}
         if (cleanup && !primary) throw cleanup;
       }
       await panel.getByText("已连通",{exact:true}).waitFor();
