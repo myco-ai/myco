@@ -240,6 +240,7 @@ private struct MemberDetails: View {
                     }
                     CardSection(title: L("技术信息", "Technical")) {
                         KeyValueRow(L("agent 名", "Node name"), agent.name, mono: true)
+                            .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("member.name")
                         KeyValueRow("Agent ID", agent.id, mono: true)
                         KeyValueRow(L("会话 ID", "Session ID"), agent.binding.sessionId ?? "—", mono: true)

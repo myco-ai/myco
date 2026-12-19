@@ -1138,7 +1138,7 @@ final class ConversationTests: XCTestCase {
             let place = app.descendants(matching: .any)["member.where"]
             XCTAssertTrue(place.waitForExistence(timeout: 15))
             XCTAssertTrue(place.label.contains("云端（claude.ai · alice@example.com）"), place.label)
-            XCTAssertTrue(app.descendants(matching: .any)["member.runs"].label.contains("Claude Code"))
+            XCTAssertTrue(app.descendants(matching: .any)["member.runs"].firstMatch.label.contains("Claude Code"))
             snap("member-cloud-\(appearance)")
 
             // The rest is folded, as on the desktop.
@@ -1149,7 +1149,7 @@ final class ConversationTests: XCTestCase {
             let link = app.buttons["member.session.link"]
             for _ in 0..<3 where !(link.exists && link.isHittable) { app.swipeUp() }
             XCTAssertTrue(link.isHittable, "its claude.ai session is a tap away")
-            XCTAssertTrue(app.descendants(matching: .any)["member.name"].label.contains("cloud-lead"))
+            XCTAssertTrue(app.descendants(matching: .any)["member.name"].firstMatch.label.contains("cloud-lead"))
             snap("member-details-\(appearance)")
             app.terminate()
         }
