@@ -91,6 +91,11 @@ struct SecretsTests {
         #expect(approval.secret?.name == "OPENAI_API_KEY")
         #expect(await model.enterSecret(approval, value: "sk-live-123\n", kept: ["make bench"]))
         #expect(model.approvals.isEmpty)
+        // The box stays, as a receipt with what the workspace allows.
+        guard case .done(let receipt) = model.secretBoxes[asked.id] else { Issue.record("no receipt"); return }
+        #expect(receipt.commands == ["make bench"])
+        #expect(receipt.allowed)
+        #expect(model.secretApprovals(of: "studio-codex-7f3a").map(\.id) == [asked.id])
         let entered = try #require(await hub.enteredSecrets[asked.id])
         #expect(entered.version == 1)
         #expect(entered.commands == ["make bench"])
@@ -117,16 +122,16 @@ struct SecretsTests {
         let asked = await hub.addSecretRequest(agent: "studio-codex-7f3a", name: "K", reason: "", commands: ["a"], fingerprint: "0000 0000 0000 0000 0000")
         await model.load()
         #expect(!(await model.enterSecret(try #require(model.approvals.first), value: "v", kept: ["a"])))
-        #expect(model.failure == SecretEntry.words(.keyChanged))
+        #expect(model.secretBoxes[asked.id] == .failed(SecretEntry.words(.keyChanged)))
         #expect(await hub.enteredSecrets[asked.id] == nil)
         #expect(model.approvals.count == 1)
         // No key at all, or nothing typed: the same.
         let noKey = await hub.addSecretRequest(agent: "studio-codex-7f3a", name: "K2", reason: "", commands: ["a"], recipient: nil)
         await model.load()
         #expect(!(await model.enterSecret(try #require(model.approvals.first { $0.id == noKey.id }), value: "v", kept: ["a"])))
-        #expect(model.failure == SecretEntry.words(.noKey))
+        #expect(model.secretBoxes[noKey.id] == .failed(SecretEntry.words(.noKey)))
         #expect(!(await model.enterSecret(try #require(model.approvals.first { $0.id == noKey.id }), value: "\n", kept: ["a"])))
-        #expect(model.failure == SecretEntry.words(.empty))
+        #expect(model.secretBoxes[noKey.id] == .failed(SecretEntry.words(.empty)))
     }
 
     @Test func aCommandIsAllowedOnceOrAlways() async throws {
@@ -142,6 +147,68 @@ struct SecretsTests {
         let allowed = await hub.allowedCommands
         #expect(allowed.map(\.approval) == [once.id, always.id])
         #expect(allowed.map(\.remember) == [false, true])
+        guard case .done(let receipt) = model.secretBoxes[always.id] else { Issue.record("no receipt"); return }
+        #expect(receipt.commands == ["gh pr list"] && receipt.allowed)
+    }
+
+    @Test func aRefusedRequestBecomesAReceipt() async throws {
+        let hub = FakeHub()
+        let model = SuperagentModel(hub: hub)
+        let asked = await hub.addSecretRequest(agent: "studio-codex-7f3a", name: "K", reason: "", commands: ["a"])
+        await model.load()
+        await model.refuseSecret(model.approvals[0])
+        guard case .done(let receipt) = model.secretBoxes[asked.id] else { Issue.record("no receipt"); return }
+        #expect(!receipt.allowed)
+        #expect(try await hub.approvals().isEmpty)
+        #expect(await hub.enteredSecrets.isEmpty)
+    }
+
+    @Test func anAnswerLostAfterTheWorkspaceTookItIsCheckedNotSentAgain() async throws {
+        let hub = FakeHub()
+        let model = SuperagentModel(hub: hub)
+        let asked = await hub.addSecretRequest(agent: "studio-codex-7f3a", name: "K", reason: "", commands: ["a", "b"])
+        await model.load()
+        await hub.setLostAnswer(.after)
+        #expect(await model.enterSecret(model.approvals[0], value: "v", kept: ["b"]))
+        guard case .done(let receipt) = model.secretBoxes[asked.id] else { Issue.record("not settled"); return }
+        #expect(receipt.commands == ["b"])
+        #expect(await hub.enteredSecrets.count == 1)
+    }
+
+    @Test func anAnswerLostBeforeTheWorkspaceTookItLeavesTheBoxWaiting() async throws {
+        let hub = FakeHub()
+        let model = SuperagentModel(hub: hub)
+        let asked = await hub.addSecretRequest(agent: "studio-codex-7f3a", name: "K", reason: "", commands: ["a"])
+        let command = await hub.addSecretCommand(agent: "studio-codex-7f3a", names: ["K"], command: "x")
+        await model.load()
+        await hub.setLostAnswer(.before)
+        #expect(!(await model.enterSecret(try #require(model.approvals.first { $0.id == asked.id }), value: "v", kept: ["a"])))
+        guard case .failed = model.secretBoxes[asked.id] else { Issue.record("not failed"); return }
+        #expect(await hub.enteredSecrets.isEmpty)
+        #expect(model.approvals.contains { $0.id == asked.id })
+        // Only that box was held up: the other one goes as before.
+        await model.allowCommand(try #require(model.approvals.first { $0.id == command.id }), remember: false)
+        guard case .done = model.secretBoxes[command.id] else { Issue.record("not settled"); return }
+        // And it can be tried again by hand.
+        #expect(await model.enterSecret(try #require(model.approvals.first { $0.id == asked.id }), value: "v", kept: ["a"]))
+    }
+
+    @Test func aSettledBoxTakesNothingMore() async throws {
+        let hub = FakeHub()
+        let model = SuperagentModel(hub: hub)
+        let asked = await hub.addSecretRequest(agent: "studio-codex-7f3a", name: "K", reason: "", commands: ["a"])
+        await model.load()
+        let approval = model.approvals[0]
+        #expect(await model.enterSecret(approval, value: "v", kept: ["a"]))
+        #expect(!(await model.enterSecret(approval, value: "w", kept: ["a"])))
+        #expect(await hub.enteredSecrets[asked.id] != nil)
+    }
+
+    @Test func lostAnswersAreUnclearRefusalsAreNot() {
+        #expect(SecretBox.unclear(HubError.unreachable("lost")))
+        #expect(SecretBox.unclear(HubError(error: "http_502", message: "", status: 502)))
+        #expect(!SecretBox.unclear(HubError(error: "invalid_argument", message: "", status: 400)))
+        #expect(!SecretBox.unclear(HubError(error: "invalid_state", message: "", status: 409)))
     }
 
     @Test func aSecretApprovalIsReadFromTheHubsJSON() throws {

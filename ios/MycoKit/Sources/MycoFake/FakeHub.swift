@@ -913,6 +913,7 @@ public actor FakeHub: HubAPI {
         }
         approvalList[i].status = approve ? "done" : "denied"
         if approve { approvalList[i].result = 204 }
+        try lose(.after)
         return approvalList[i]
     }
 
@@ -925,6 +926,21 @@ public actor FakeHub: HubAPI {
     public private(set) var enteredSecrets: [String: SecretValue] = [:]
     /// Each command allowed: once, or always (for tests).
     public private(set) var allowedCommands: [(approval: String, remember: Bool)] = []
+
+    /// The next approval decided is lost on the way: before the workspace
+    /// carries it out, or after (its answer does not come back).
+    public enum LostAnswer: Sendable { case before, after }
+    private var lostAnswer: LostAnswer?
+
+    public func setLostAnswer(_ value: LostAnswer?) {
+        lostAnswer = value
+    }
+
+    private func lose(_ when: LostAnswer) throws {
+        guard lostAnswer == when else { return }
+        lostAnswer = nil
+        throw HubError.unreachable("The network connection was lost.")
+    }
 
     /// The receiving key fake agents seal secrets for: the public halves
     /// of the Go package's test identity (internal/e2e TestVector), so a
@@ -972,6 +988,7 @@ public actor FakeHub: HubAPI {
 
     public func enterSecret(approval id: String, _ value: SecretValue) async throws -> Approval {
         try await check()
+        try lose(.before)
         guard let i = approvalList.firstIndex(where: { $0.id == id && $0.status == "pending" && $0.kind == "secret_request" }),
               let secretID = approvalList[i].secret?.secretId, var secret = ownedSecretList[secretID]
         else { throw HubError(error: "invalid_state", message: "approval \(id) is not pending", status: 409) }
@@ -988,16 +1005,19 @@ public actor FakeHub: HubAPI {
         ownedSecretList[secretID] = secret
         enteredSecrets[id] = value
         approvalList[i].status = "done"
+        try lose(.after)
         return approvalList[i]
     }
 
     public func allowSecretCommand(approval id: String, remember: Bool) async throws -> Approval {
         try await check()
+        try lose(.before)
         guard let i = approvalList.firstIndex(where: { $0.id == id && $0.status == "pending" && $0.kind == "secret_command" }) else {
             throw HubError(error: "invalid_state", message: "approval \(id) is not pending", status: 409)
         }
         allowedCommands.append((id, remember))
         approvalList[i].status = "done"
+        try lose(.after)
         return approvalList[i]
     }
 

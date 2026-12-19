@@ -411,6 +411,11 @@ struct ConversationBody: View {
                         }
                         .padding(.top, model.items.isEmpty ? 0 : Space.xl)
                     }
+                    // What it asks of me about secrets: boxes in the
+                    // conversation, like its questions, newest last.
+                    if !model.readOnly {
+                        SecretBoxes(agent: model.agent)
+                    }
                     // Marks the end. It is also the room between the last
                     // thing said and the input, so "the end" includes it.
                     // On screen (or nearly) means "at the bottom".
@@ -1056,7 +1061,7 @@ struct ConversationBody: View {
     }
 
     private func isProgress(_ index: Int) -> Bool {
-        guard model.items.indices.contains(index), case .progress = model.items[index].kind else { return false }
+        guard model.items.indices.contains(index), case .progress = model.items[index].kind, !model.items[index].ask else { return false }
         return true
     }
 
@@ -1184,6 +1189,13 @@ struct ConversationBody: View {
                 pinButton(item.id, text: text)
                 deleteButton(item.id)
             }
+        case .progress(let text, _) where item.ask:
+            QuestionBox(
+                text: text, at: item.at, live: !model.readOnly && model.waitingQuestion == item.id,
+                answer: { label in
+                    model.draft = label
+                    Task { await model.submit() }
+                })
         case .progress(let text, let latest):
             VStack(alignment: .leading, spacing: Space.s) {
                 ProgressLine(
@@ -1415,7 +1427,8 @@ struct ConversationBody: View {
         VStack(spacing: 0) {
             // What it asks of me (my superagent, a coordinator wanting a
             // computer), to approve or deny.
-            if !model.readOnly, session.superagent.agent == model.agent || session.superagent.approvals.contains(where: { $0.agent == model.agent }) {
+            if !model.readOnly, session.superagent.agent == model.agent
+                || session.superagent.approvals.contains(where: { $0.agent == model.agent && !SecretBox.kinds.contains($0.kind ?? "") }) {
                 ApprovalStrip(model: session.superagent, agent: model.agent, name: session.displayName(of: model.agent))
                     .padding(.horizontal, Space.page).padding(.top, Space.s)
             }
@@ -1814,15 +1827,10 @@ struct ApprovalStrip: View {
 
     var body: some View {
         VStack(spacing: Space.s) {
-            ForEach(model.approvals.filter { agent == nil || $0.agent == agent }) { approval in
+            // (a secret's request is a box in its agent's conversation instead)
+            ForEach(model.approvals.filter { (agent == nil || $0.agent == agent) && !SecretBox.kinds.contains($0.kind ?? "") }) { approval in
                 let who = agent == nil ? session.displayName(of: approval.agent) : name
-                Group {
-                    switch approval.kind {
-                    case "secret_request": SecretRequestCard(model: model, approval: approval, who: who)
-                    case "secret_command": SecretCommandCard(model: model, approval: approval, who: who)
-                    default: request(approval, who: who)
-                    }
-                }
+                request(approval, who: who)
                 .padding(12)
                 .background(MycoColor.amberSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityElement(children: .contain)
@@ -1830,6 +1838,10 @@ struct ApprovalStrip: View {
             }
             if let failure = model.failure {
                 FailureLine(failure: failure)
+            }
+            // Everyone's, where all that waits for me is listed.
+            if agent == nil {
+                SecretBoxes(agent: nil)
             }
         }
         .task {
@@ -1865,191 +1877,6 @@ struct ApprovalStrip: View {
                 }
                 .buttonStyle(.borderedProminent).tint(MycoColor.accent)
                 .accessibilityIdentifier("approval.approve")
-            }
-            .font(.footnote.weight(.medium))
-            .disabled(model.busy != nil)
-        }
-    }
-}
-
-/// An agent asks me for a secret's value (`myco secret request`): its
-/// name, what for, the computer it goes to and the commands it may be used
-/// with (fewer can be kept). What I type stays in this card: it is sealed
-/// here for the agent's receiving key and only the sealed form leaves the
-/// phone. It is never put in a draft, and is gone once the card is.
-struct SecretRequestCard: View {
-    let model: SuperagentModel
-    let approval: Approval
-    let who: String
-    @Environment(WorkspaceSession.self) private var session
-    @State private var value = ""
-    @State private var kept: Set<String>?
-    @FocusState private var typing: Bool
-
-    private var asked: [String] { SecretEntry.asked(approval) }
-    private var keeping: Set<String> { kept ?? Set(asked) }
-    private var name: String { approval.secret?.name ?? "" }
-    /// The computer the agent is on (nil: a session in the cloud, or not known).
-    private var computer: String? {
-        guard let id = session.agent(approval.agent)?.machineId else { return nil }
-        return session.machines.first { $0.id == id }?.name
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "key.fill").font(.footnote).foregroundStyle(MycoColor.amber)
-                (Text(L("\(who) 想：", "\(who) wants to: ")).foregroundStyle(MycoColor.fg2)
-                    + Text(L("使用密钥「\(name)」，请你填入它的值", "use the secret \(name); enter its value")).foregroundStyle(MycoColor.fg))
-                    .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let reason = approval.reason, !reason.isEmpty {
-                Text(reason).font(.footnote).foregroundStyle(MycoColor.fg2).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("secret.reason")
-            }
-            row(L("目标电脑", "Goes to"), computer ?? L("\(who) 所在的电脑", "\(who)'s computer"), id: "secret.computer")
-            commands
-            SecureField(L("粘贴或输入密钥的值", "Paste or type the value"), text: $value)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .privacySensitive()
-                .focused($typing)
-                .submitLabel(.done)
-                .font(.body.monospaced())
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(MycoColor.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .accessibilityLabel(L("密钥的值", "The secret's value"))
-                .accessibilityIdentifier("secret.value")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L("在这台手机上加密后，只发往 \(who) 所在的电脑：工作区看不到它，\(who) 也读不到原文。",
-                       "Encrypted on this phone and sent only to \(who)'s computer: the workspace cannot see it, and \(who) cannot read it."))
-                if let fingerprint = approval.secret?.fingerprint, !fingerprint.isEmpty {
-                    Text(L("接收密钥指纹 \(fingerprint)", "Receiving key fingerprint \(fingerprint)"))
-                        .font(.caption2.monospaced())
-                        .accessibilityIdentifier("secret.fingerprint")
-                }
-            }
-            .font(.caption).foregroundStyle(MycoColor.muted).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                Text(SuperagentModel.left(approval)).font(.caption).foregroundStyle(MycoColor.muted)
-                Spacer(minLength: 0)
-                Button(L("不同意", "Deny")) {
-                    value = ""
-                    Task { await model.decide(approval, approve: false) }
-                }
-                .buttonStyle(.bordered).tint(MycoColor.fg2)
-                .accessibilityIdentifier("approval.deny")
-                Button {
-                    typing = false
-                    let typed = value
-                    Task {
-                        if await model.enterSecret(approval, value: typed, kept: keeping) { value = "" }
-                    }
-                } label: {
-                    if model.busy == approval.id { ProgressView() } else { Text(L("加密保存", "Encrypt and save")) }
-                }
-                .buttonStyle(.borderedProminent).tint(MycoColor.accent)
-                .disabled(value.isEmpty || keeping.isEmpty)
-                .accessibilityIdentifier("secret.save")
-            }
-            .font(.footnote.weight(.medium))
-            .disabled(model.busy != nil)
-        }
-        // (the value goes with the card: never kept for later)
-        .onDisappear { value = "" }
-    }
-
-    @ViewBuilder private var commands: some View {
-        if asked.count > 1 {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L("只能用于这些命令", "Only with these commands")).font(.caption).foregroundStyle(MycoColor.fg2)
-                ForEach(asked, id: \.self) { command in
-                    let on = keeping.contains(command)
-                    Button {
-                        var next = keeping
-                        if on { next.remove(command) } else { next.insert(command) }
-                        kept = next
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: on ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(on ? MycoColor.accent : MycoColor.muted)
-                            Text(command).font(.footnote.monospaced()).foregroundStyle(MycoColor.fg)
-                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityIdentifier("secret.command")
-                }
-                if keeping.isEmpty {
-                    Text(L("至少留一条命令", "Keep at least one command")).font(.caption).foregroundStyle(MycoColor.red)
-                }
-            }
-        } else if let only = asked.first {
-            row(L("只能用于", "Only with"), only, id: "secret.command", mono: true)
-        }
-    }
-
-    private func row(_ label: String, _ text: String, id: String, mono: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).font(.caption).foregroundStyle(MycoColor.fg2)
-            Text(text).font(mono ? .footnote.monospaced() : .footnote).foregroundStyle(MycoColor.fg)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(id)
-    }
-}
-
-/// An agent wants to use secrets with a command they are not allowed with
-/// yet: deny, allow this once, or always (the command is added to what
-/// they may be used with).
-struct SecretCommandCard: View {
-    let model: SuperagentModel
-    let approval: Approval
-    let who: String
-
-    var body: some View {
-        let names = (approval.secret?.names ?? []).joined(separator: "、")
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "key.fill").font(.footnote).foregroundStyle(MycoColor.amber)
-                (Text(L("\(who) 想：", "\(who) wants to: ")).foregroundStyle(MycoColor.fg2)
-                    + Text(L("用密钥「\(names)」运行", "run with the secret \(names)")).foregroundStyle(MycoColor.fg))
-                    .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(approval.secret?.command ?? approval.what)
-                .font(.footnote.monospaced()).foregroundStyle(MycoColor.fg)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(MycoColor.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .accessibilityIdentifier("secret.command")
-            Text(L("这条命令不在这个密钥允许的命令里。同意前想一想：它能把密钥发到哪里。",
-                   "This command is not among those the secret is allowed with. Before allowing it, think about where it could send the secret."))
-                .font(.footnote).foregroundStyle(MycoColor.fg2).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Text(SuperagentModel.left(approval)).font(.caption).foregroundStyle(MycoColor.muted)
-                    .lineLimit(1).layoutPriority(-1)
-                Spacer(minLength: 0)
-                Button(L("不同意", "Deny")) { Task { await model.decide(approval, approve: false) } }
-                    .buttonStyle(.bordered).tint(MycoColor.fg2)
-                    .accessibilityIdentifier("approval.deny")
-                Button(L("仅这一次", "Just once")) { Task { await model.allowCommand(approval, remember: false) } }
-                    .buttonStyle(.bordered).tint(MycoColor.accent)
-                    .accessibilityIdentifier("secret.once")
-                Button {
-                    Task { await model.allowCommand(approval, remember: true) }
-                } label: {
-                    if model.busy == approval.id { ProgressView() } else { Text(L("一直允许", "Always")) }
-                }
-                .buttonStyle(.borderedProminent).tint(MycoColor.accent)
-                .accessibilityIdentifier("secret.always")
             }
             .font(.footnote.weight(.medium))
             .disabled(model.busy != nil)

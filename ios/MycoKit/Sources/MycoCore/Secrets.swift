@@ -80,3 +80,55 @@ public enum SecretEntry {
         }
     }
 }
+
+/// How a secret box stands once I acted on it (a box I have not touched
+/// has no state: it waits).
+public enum SecretBox: Hashable, Sendable {
+    /// Going to the workspace: only this box is locked, with these words.
+    case sending(String)
+    /// Sent, with no clear answer: the workspace is asked how it stands.
+    case checking
+    /// Not done; the box waits again (a value typed is not kept).
+    case failed(Failure)
+    /// The workspace took it: the box gives way to a receipt.
+    case done(SecretReceipt)
+
+    public static let kinds: Set<String> = ["secret_request", "secret_command"]
+    /// How often a box with no clear answer asks again.
+    static let checkEvery: Duration = .seconds(3)
+
+    /// The request may or may not have reached the workspace: it did not
+    /// answer, or something in front of it answered for it.
+    public static func unclear(_ error: any Error) -> Bool {
+        if error is CancellationError { return true }
+        guard let error = error as? HubError else { return false }
+        if error.error == "unreachable" || error.error == "bad_response" { return true }
+        return [408, 502, 503, 504].contains(error.status ?? 0)
+    }
+
+    static func commandReceipt(_ approval: Approval, remember: Bool) -> SecretReceipt {
+        let names = (approval.secret?.names ?? []).joined(separator: "、")
+        let command = approval.secret?.command ?? ""
+        let words = remember
+            ? L("一直允许用「\(names)」运行：\(command)", "Always allowed with \(names): \(command)")
+            : L("仅这一次允许用「\(names)」运行：\(command)", "Allowed once with \(names): \(command)")
+        return SecretReceipt(words: words, at: Date(), commands: command.isEmpty ? nil : [command], allowed: true)
+    }
+}
+
+/// What a settled secret box says in its place.
+public struct SecretReceipt: Hashable, Sendable {
+    public var words: String
+    public var at: Date
+    /// The commands the workspace allows now (its answer, not the ticks).
+    public var commands: [String]?
+    /// Allowed (or entered), not refused.
+    public var allowed: Bool
+
+    public init(words: String, at: Date, commands: [String]? = nil, allowed: Bool) {
+        self.words = words
+        self.at = at
+        self.commands = commands
+        self.allowed = allowed
+    }
+}
