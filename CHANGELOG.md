@@ -4,33 +4,40 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.19
+## v0.25.21
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App, CLI, Hub: ` Run desktop backups in background and recover Cloudflare DNS discovery ` (d823524e)
-- App: ` Keep pending sends owned by their request across navigation ` (801b7472)
-- Android: ` Settle IME before creation retry journeys and retain failure context ` (3a58bf79)
-- App: ` Respect explicit held state before answer handover grace ` (91457915)
-- App, Hub: ` Isolate macOS test fixtures from host paths, tools and disk state ` (0804dc88)
-- Android: ` Wait for pending Android draft writes before submitting creation ` (7bda4a09)
-- Android: ` Keep one native fixture root and synchronize system picker navigation ` (4497fa65)
-- Android: ` Serialize Android private file access across store instances ` (6740c5ff)
-- Android: ` Isolate Android native journeys and wait for restored workspace preferences ` (20abc597)
+- App: ` Connect card: show the QUIC to HTTP/2 fallback states ` (641881a2)
+- App: ` App: one status in the myco Connect card, plain reasons, smaller buttons ` (0353c198)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用、命令行、Hub：` Run desktop backups in background and recover Cloudflare DNS discovery ` (d823524e)
-- 桌面应用：` Keep pending sends owned by their request across navigation ` (801b7472)
-- 安卓客户端：` Settle IME before creation retry journeys and retain failure context ` (3a58bf79)
-- 桌面应用：` Respect explicit held state before answer handover grace ` (91457915)
-- 桌面应用、Hub：` Isolate macOS test fixtures from host paths, tools and disk state ` (0804dc88)
-- 安卓客户端：` Wait for pending Android draft writes before submitting creation ` (7bda4a09)
-- 安卓客户端：` Keep one native fixture root and synchronize system picker navigation ` (4497fa65)
-- 安卓客户端：` Serialize Android private file access across store instances ` (6740c5ff)
-- 安卓客户端：` Isolate Android native journeys and wait for restored workspace preferences ` (20abc597)
+- 桌面应用：` Connect card: show the QUIC to HTTP/2 fallback states ` (641881a2)
+- 桌面应用：` App: one status in the myco Connect card, plain reasons, smaller buttons ` (0353c198)
 
-https://github.com/myco-ai/myco/compare/17d8efca4d3391586e7d2ccf1f3da5dd638377ee...74d974bef3ce4f6114a0cb5edf63f45d634a8fe2
+https://github.com/myco-ai/myco/compare/a8856ef25104ffd9f4f368edec2181b9785791f9...641881a2d5dc9f5179bcefcddc2be36d32701629
+
+## v0.25.19
+
+
+- App: a manual workspace backup continues after you close its dialog while the App remains open. Its progress and result appear in workspace settings.
+- Connect: after an explicit Cloudflare SRV discovery failure, it can try HTTPS edge discovery when the installed cloudflared supports it.
+- App: a pending chat message remains visible when you leave and return to the conversation; an earlier request finishing no longer clears a newer pending send.
+- App: an explicitly held task with no active background task or later work stops showing the active-work indicator without waiting through the answer handoff delay.
+- Android: tapping Create while a draft is being saved now waits for that save; repeated taps do not queue another creation.
+- Android: local workspace preferences, drafts, pending sends and chat history now coordinate file access across storage instances.
+- Android: workspace icon and conversation pin controls wait for saved workspace preferences to load before accepting changes.
+
+**中文**
+
+- 桌面应用：只要应用仍在运行，关闭弹窗后手动工作区备份仍会继续；进度和结果可在工作区设置中查看。
+- Connect：明确遇到 Cloudflare SRV 发现失败时，若已安装的 cloudflared 支持，可尝试通过 HTTPS 发现边缘节点。
+- 桌面应用：离开聊天后再返回，待发送消息仍会显示；较早请求结束时也不会清除较新的待发送消息。
+- 桌面应用：明确暂停且没有正在运行的后台任务或后续工作的任务，无须等待回答交接延时，就会停止显示正在工作的指示。
+- Android：保存草稿期间点击创建，会先等待保存完成；重复点击不会再排队创建一次。
+- Android：本地工作区偏好、草稿、待发送消息和聊天记录现在会在多个存储实例之间协调文件访问。
+- Android：工作区图标和会话置顶控件会等已保存的工作区偏好加载完成后，再接受修改。
 
 ## v0.25.18
 
