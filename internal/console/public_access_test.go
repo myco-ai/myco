@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -74,5 +75,32 @@ func TestPublicAccessHonorsCancellation(t *testing.T) {
 	_, err := waitPublicAccess(ctx, time.Second, func(context.Context) string { return "" })
 	if err == nil || !strings.Contains(err.Error(), "canceled") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestPublicAccessExtendsOnlyAnActiveDNSRecovery(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"ok":true}`)) }))
+	defer server.Close()
+	for _, active := range []bool{false, true} {
+		t.Run(fmt.Sprint(active), func(t *testing.T) {
+			var recoveryEntered atomic.Bool
+			got, err := waitPublicAccessRecovering(context.Background(), 20*time.Millisecond, time.Second, time.Millisecond, func(context.Context) string {
+				if recoveryEntered.Load() {
+					return server.URL
+				}
+				return ""
+			}, func() bool { recoveryEntered.Store(active); return active })
+			if active && (err != nil || got != server.URL) {
+				t.Fatal("active DNS recovery was cut off", got, err)
+			}
+			if !active && (err == nil || got != "") {
+				t.Fatal("ordinary failure received extra time", got, err)
+			}
+		})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := waitPublicAccessRecovering(ctx, time.Second, time.Second, time.Millisecond, func(context.Context) string { return "" }, func() bool { t.Fatal("cancelled request considered recovery"); return true }); err == nil {
+		t.Fatal("cancelled request succeeded")
 	}
 }

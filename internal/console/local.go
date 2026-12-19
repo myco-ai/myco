@@ -689,7 +689,15 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := l.run(ctx, args...)
 	if err != nil {
-		writeErr(w, err)
+		// A quick tunnel may fail before reporting its first public URL.
+		// Preserve installation/authentication errors; only refine a CLI
+		// readiness failure when the local Hub actually answers health.
+		var ce *client.Error
+		if errors.As(err, &ce) && ce.Code == "hub_not_ready" && (in.Tunnel == "cloudflare" || in.Tunnel == "connect") && localHubHealthy(ctx, l.hubEnvFor(in.Name)[config.EnvHub]) {
+			writeTunnelNotReady(w, l.hubDir(in.Name), in.Tunnel, err)
+		} else {
+			writeErr(w, err)
+		}
 		return
 	}
 	if l.NoServiceManager {
@@ -706,11 +714,11 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 		}
 		public := ""
 		if in.Tunnel != "none" {
-			readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
-			public, err = waitPublicAccess(readyCtx, 250*time.Millisecond, func(c context.Context) string { return l.publicURLNowFor(c, in.Name) })
-			readyCancel()
+			public, err = waitPublicAccessRecovering(ctx, 30*time.Second, 60*time.Second, 250*time.Millisecond,
+				func(c context.Context) string { return l.publicURLNowFor(c, in.Name) },
+				func() bool { return cloudflareRecoveryPending(l.hubDir(in.Name), in.Tunnel) })
 			if err != nil {
-				writePublicAccessNotReady(w, err)
+				writeTunnelNotReady(w, l.hubDir(in.Name), in.Tunnel, err)
 				return
 			}
 		}
@@ -733,7 +741,7 @@ func (b *Backend) startLocal(w http.ResponseWriter, r *http.Request) {
 		up.Reachable = &ready
 	}
 	if in.Tunnel != "none" && (!validPublicURL(up.PublicURL) || up.Reachable == nil || !*up.Reachable) {
-		writePublicAccessNotReady(w, errors.New("the public address is missing, invalid, or not reachable yet"))
+		writeTunnelNotReady(w, l.hubDir(in.Name), in.Tunnel, errors.New("the public address is missing, invalid, or not reachable yet"))
 		return
 	}
 	res := StartLocalResult{PublicURL: up.PublicURL, JoinURL: up.JoinURL, Warnings: []string{}}

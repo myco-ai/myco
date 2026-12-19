@@ -16,11 +16,16 @@ export function connectPhaseLabel(phase: ConnectPhase) {
     default: return L("正在更新公网访问…", "Updating public access…");
   }
 }
-export function connectWarning() {
-  return L("无法连到 Cloudflare（端口 7844）。如果开着代理（TUN/增强模式），请让 argotunnel.com、cftunnel.com 走允许 7844 的节点或直连。", "Cannot connect to Cloudflare (port 7844). If a proxy uses TUN/enhanced mode, route argotunnel.com and cftunnel.com through a node that allows port 7844, or connect directly.");
+export function connectWarning(reason?: string) {
+  if (reason === "dns_error" || reason === "cloudflare_dns_error" || reason === "connect_dns_error") return L("失败阶段：DNS 解析。代理的 DNS 无法解析 argotunnel.com 的 SRV 记录，尚未测试 7844 端口。请在代理的 DNS 规则里让 argotunnel.com 使用直连 DNS，再重试。", "Failed during DNS resolution. The proxy DNS cannot resolve argotunnel.com's SRV records; port 7844 has not been tested. Let argotunnel.com use direct DNS in your proxy's DNS rules, then retry.");
+  if (reason === "fake_ip" || reason === "cloudflare_fake_ip" || reason === "connect_fake_ip") return L("检测到 Cloudflare 边缘地址被解析到 TUN/fake-IP（198.18.0.0/15），隧道尚未连通。请让 argotunnel.com、cftunnel.com 走允许 7844（TCP 和 UDP）的节点或直连。", "Cloudflare edge DNS resolves to the TUN/fake-IP range (198.18.0.0/15), and the tunnel is not connected. Route argotunnel.com and cftunnel.com through a node allowing port 7844 over both TCP and UDP, or connect directly.");
+  if (reason === "cloudflare_public_unreachable" || reason === "connect_public_not_ready") return L("Cloudflare 隧道已连通，但公网地址验证失败。请检查公网地址的 DNS，以及本机代理是否能访问该地址。", "The Cloudflare tunnel is connected, but the public address check failed. Check public DNS and whether this computer's proxy can reach the address.");
+  if (reason === "unknown" || reason === "cloudflare_unknown") return L("Cloudflare 公网连接尚未就绪，失败阶段还未确认。请查看本机 connect-cloudflared.log；若使用代理，先检查 argotunnel.com 的 SRV 解析，再检查 TCP/UDP 7844 是否可用。", "Cloudflare public access is not ready and the failure stage is unconfirmed. Check connect-cloudflared.log. If using a proxy, check argotunnel.com SRV resolution first, then TCP/UDP port 7844.");
+  return L("无法连到 Cloudflare（TCP/UDP 端口 7844），可能被代理（TUN/增强模式）或防火墙拦截。请让 argotunnel.com、cftunnel.com 走允许 7844（TCP 和 UDP）的节点或直连。", "Cannot connect to Cloudflare on TCP/UDP port 7844. A TUN/enhanced-mode proxy or firewall may be blocking it. Route argotunnel.com and cftunnel.com through a node allowing port 7844 over both TCP and UDP, or connect directly.");
 }
+const isConnectError = (error: string) => ["connect_not_ready", "connect_fake_ip", "connect_dns_error", "connect_public_not_ready", "cloudflare_unknown"].includes(error);
 function ConnectionDetails({ name = "" }: { name?: string }) {
-  const { status, qr, busy, phase } = useConnectAccess(name);
+  const { status, qr, busy, phase, error } = useConnectAccess(name);
   const connected = status.readiness?.state === "connected";
   const disconnected = status.readiness?.state === "disconnected";
   return <>
@@ -29,7 +34,9 @@ function ConnectionDetails({ name = "" }: { name?: string }) {
       <span className={cn("dot", connected ? "working" : disconnected ? "failed" : "pending")} />
       <b>{connected ? L("已连通", "Connected") : disconnected ? L("未连通", "Not connected") : L("正在确认连通状态…", "Checking connectivity…")}</b>
     </div>}
-    {status.enabled && disconnected && <p className="app-small-note connect-warning">{connectWarning()}</p>}
+    {status.enabled && disconnected && !error && <p className="app-small-note connect-warning">{connectWarning(status.readiness?.diagnostic)}</p>}
+    {status.enabled && !disconnected && status.readiness?.stage === "dns" && <p className="app-small-note">{L("正在处理 DNS 解析失败…", "Recovering from a DNS resolution failure…")}</p>}
+    {status.enabled && status.readiness?.dns_fallback === "resolving" && <p className="app-small-note">{L("正在用备用 DNS 解析重试，仅影响此隧道…", "Retrying with fallback DNS for this tunnel only…")}</p>}
     {status.enabled && !busy && (!status.readiness || status.readiness.state === "unknown") && <p className="app-small-note">{L("连通状态尚未确认，请重试连接。", "Connectivity is unconfirmed. Retry the connection.")}</p>}
     {status.enabled && status.host?.url && <div className="pub-link connect-link">
       <code title={status.host.url}>{status.host.url}</code>
@@ -48,7 +55,7 @@ export function ConnectSummary({ name = "", installed }: { name?: string; instal
       <button className="app-btn app-btn-small" disabled={busy} onClick={() => void changeConnect(name, false, "", installed)}>{busy && phase === "closing" ? <><span className="app-spinner" />{L("正在关闭…", "Closing…")}</> : L("关闭公网访问", "Close public access")}</button>
     </div>
     <ConnectionDetails name={name} />
-    {error && <p className="app-error-text" role="alert">{error === "connect_not_ready" ? connectWarning() : error}</p>}
+    {error && <p className="app-error-text" role="alert">{isConnectError(error) ? connectWarning(error === "connect_not_ready" ? status.readiness?.diagnostic : error) : error}</p>}
   </div>;
 }
 
@@ -75,7 +82,7 @@ export function ConnectAccess({ name = "", installed = false, onChanged, onBusyC
     {!loading && !accounts.length && !status.enabled && <p className="app-small-note">{L("先连接一个支持 Connect 的账号工作区。", "First connect to an account workspace that supports Connect.")}</p>}
     {!status.enabled && accounts.length > 1 && <label className="app-field"><span className="app-field-label">{L("账号工作区", "Account workspace")}</span><select className="app-input" aria-label={L("账号工作区", "Account workspace")} value={account} disabled={busy || externalBusy} onChange={e => setAccount(e.target.value)}>{accounts.map(a => <option key={a.id} value={a.id}>{a.name || a.id}</option>)}</select></label>}
     {status.cleanup_pending && <p className="app-small-note">{L("云端清理尚未完成，请重试关闭。", "Cloud cleanup is pending. Retry turning Connect off.")}</p>}
-    {(error || accountError) && <p className="app-error-text" role="alert">{error === "connect_not_ready" ? connectWarning() : error || accountError}</p>}
+    {(error || accountError) && <p className="app-error-text" role="alert">{isConnectError(error) ? connectWarning(error === "connect_not_ready" ? status.readiness?.diagnostic : error) : error || accountError}</p>}
     {phase === "done" && intent === "disable" && !status.enabled && <p className="app-small-note" role="status">{L("公网访问已关闭，本机工作区仍可用。", "Public access is closed. The local workspace remains available.")}</p>}
     <div className="connect-actions">
       {error && intent === "disable" && <button className="app-btn" disabled={busy || externalBusy} onClick={() => void changeConnect(name, false, account, installed)}><RotateCcw />{L("重试关闭", "Retry closing")}</button>}

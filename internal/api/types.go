@@ -888,6 +888,7 @@ type WaitResponse struct {
 
 // Error is the JSON error body for every non-2xx response.
 type Error struct {
+	Reason     string `json:"reason,omitempty"` // optional safe diagnostic; older clients may ignore it
 	ErrorNode  string `json:"error_node,omitempty"`
 	Code       string `json:"error"`
 	Message    string `json:"message"`

@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { appApi, isOldHub, type BackupsView } from "@/appapi";
 import type { Whoami } from "@/api";
+import type { LocalBackupJob } from "@/lib/backups";
 import { CopyButton } from "@/app/copy";
 import { ErrorText, Modal } from "@/app/dialogs";
 import { L, E } from "@/lib/i18n";
@@ -14,6 +15,11 @@ export function BackupRow({ hubId, me }: { hubId: string; me?: Whoami }) {
   const [view, setView] = useState<BackupsView | null>(null);
   const [hidden, setHidden] = useState(false);
   const [open, setOpen] = useState(false);
+  const [job, setJob] = useState<LocalBackupJob | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<unknown>(null);
+  const epoch = useRef(0);
+  const currentHub = useRef(hubId); currentHub.current = hubId;
   const load = async () => {
     try {
       setView(await appApi.backups(hubId));
@@ -22,33 +28,68 @@ export function BackupRow({ hubId, me }: { hubId: string; me?: Whoami }) {
     }
   };
   useEffect(() => {
-    if (owner) void load();
+    if (!owner) return;
+    void load();
+    let live = true;
+    const read = async () => {
+      const generation = ++epoch.current;
+      try {
+        const j = await appApi.backupJob(hubId);
+        if (live && generation === epoch.current) setJob(j);
+      } catch { /* The saved view and native completion notice remain available. */ }
+    };
+    void read();
+    const timer = setInterval(() => void read(), 2500);
+    return () => { live = false; epoch.current++; clearInterval(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hubId, owner]);
-  if (!owner || hidden || !view) return null;
-  const last = view.backups[0];
+  useEffect(() => { if (job?.state === "done" || job?.state === "failed") void load(); }, [job?.id, job?.state]);
+  const backUp = async () => {
+    const target = hubId;
+    setStarting(true); setStartError(null); epoch.current++;
+    try {
+      const j = await appApi.startBackupJob(target);
+      if (currentHub.current === target) { epoch.current++; setJob(j); }
+    } catch (e) { if (currentHub.current === target) setStartError(e); }
+    finally { if (currentHub.current === target) setStarting(false); }
+  };
+  if (!owner || hidden || (!view && !job && !starting)) return null;
+  const last = view?.backups[0];
   return (
     <>
-      <div className="app-kv" data-testid="backup-row">
+      <div className="app-kv" data-testid="backup-row" data-hub-id={hubId}>
         <span className="app-kv-label">{L("备份", "Backups")}</span>
         <span className="app-kv-value">
           <span className="app-status-text">
             {last ? L(E`最近一次 ${timeAgo(last.created_at)}`, E`Last ${timeAgo(last.created_at)}`) : L("还没有", "None yet")}
-            {view.auto && L(" · 这台电脑也留了一份", " · copies kept here")}
+            {view?.auto && L(" · 这台电脑也留了一份", " · copies kept here")}
           </span>
-          <button type="button" className="app-link-btn" onClick={() => setOpen(true)}>{L("管理", "Manage")}</button>
+          <button type="button" className="app-link-btn" disabled={!view} onClick={() => setOpen(true)}>{L("管理", "Manage")}</button>
         </span>
       </div>
-      {open && <BackupDialog hubId={hubId} view={view} onClose={() => setOpen(false)} onChanged={load} />}
+      <BackupProgress job={job} starting={starting} />
+      <ErrorText error={startError} />
+      {job?.state === "failed" && <button className="app-btn app-btn-small" disabled={starting} onClick={() => void backUp()}>{L("重试备份", "Retry backup")}</button>}
+      {open && view && <BackupDialog hubId={hubId} view={view} job={job} starting={starting} startError={startError} onBackup={backUp} onClose={() => setOpen(false)} onChanged={load} />}
     </>
   );
 }
 
-function BackupDialog({ hubId, view, onClose, onChanged }: { hubId: string; view: BackupsView; onClose: () => void; onChanged: () => Promise<void> }) {
-  const [busy, setBusy] = useState<"" | "now" | "auto" | "show">("");
+function BackupProgress({ job, starting }: { job: LocalBackupJob | null; starting: boolean }) {
+  if (!job && !starting) return null;
+  const running = starting || job?.state === "creating" || job?.state === "downloading";
+  return <div className={cn("app-small-note", job?.state === "failed" && !starting && "app-error-text")} role={job?.state === "failed" && !starting ? "alert" : "status"} data-testid="backup-progress">
+    {running && <span className="app-spinner" />} {starting ? L("正在启动后台备份…", "Starting a background backup…") : job?.state === "creating" ? L("正在后台生成备份…", "Creating a backup in the background…") : job?.state === "downloading" ? L("正在后台保存到这台电脑…", "Saving the backup on this computer…") : job?.state === "done" ? L("备份已完成并存到这台电脑。", "The backup is complete and saved on this computer.") : L("备份未完成，请重试。", "The backup did not finish. Please retry.")}
+    {running && <p>{L("可关闭此弹窗，保持 App 运行。进度和结果会显示在工作区卡片，并在完成时通知你。", "You can close this dialog. Keep the App running; the workspace card shows progress and results, with a notification when finished.")}</p>}
+    {!starting && job?.state === "failed" && job.error && <p>{job.error}</p>}
+    {!starting && job?.state === "done" && job.path && <p className="mono clip" data-testid="backup-saved" title={job.path}>{job.path}</p>}
+  </div>;
+}
+
+function BackupDialog({ hubId, view, job, starting, startError, onBackup, onClose, onChanged }: { hubId: string; view: BackupsView; job: LocalBackupJob | null; starting: boolean; startError: unknown; onBackup: () => Promise<void>; onClose: () => void; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState<"" | "auto" | "show">("");
   const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState("");
-  const run = async (what: "now" | "auto" | "show", fn: () => Promise<unknown>) => {
+  const run = async (what: "auto" | "show", fn: () => Promise<unknown>) => {
     setBusy(what);
     setError(null);
     try {
@@ -60,15 +101,11 @@ function BackupDialog({ hubId, view, onClose, onChanged }: { hubId: string; view
       setBusy("");
     }
   };
-  const backUpNow = () => run("now", async () => {
-    const b = await appApi.createBackup(hubId);
-    const r = await appApi.saveBackup(hubId, b.name);
-    setSaved(r.path);
-  });
+  const backingUp = starting || job?.state === "creating" || job?.state === "downloading";
   const last = view.backups[0];
   const local = view.local[0];
   return (
-    <Modal open onOpenChange={(o) => !o && !busy && onClose()} title={L("工作区备份", "Workspace backups")}
+    <Modal open onOpenChange={(o) => !o && onClose()} title={L("工作区备份", "Workspace backups")}
       description={L(E`工作区每天自动备份一份，在服务器上保留最近 ${view.keep} 份。备份里有所有对话和文件，只有你（主人）能看到和下载。`,
         E`The workspace backs itself up once a day and keeps the last ${view.keep} on its server. A backup holds every conversation and file; only you, its owner, can see and download them.`)}>
       <div className="app-setting-rows" data-testid="backup-dialog">
@@ -108,17 +145,17 @@ function BackupDialog({ hubId, view, onClose, onChanged }: { hubId: string; view
           "Put the backup file on the server and run this with the workspace stopped (a server installed with install-hub.sh stops and starts it for you). What was there is moved aside, not deleted.")}</p>
         <div className="app-command"><code>{restoreCommand(view)}</code><CopyButton value={restoreCommand(view)} /></div>
       </details>
-      {saved && <p className="app-small-note" data-testid="backup-saved">{L(E`已保存到 ${saved}`, E`Saved to ${saved}`)}</p>}
-      <ErrorText error={error} />
+      <BackupProgress job={job} starting={starting} />
+      <ErrorText error={error || startError} />
       <div className="app-modal-actions">
         {view.local.length > 0 && (
           <button type="button" className="app-btn" disabled={busy !== ""} onClick={() => void run("show", () => appApi.revealBackups(hubId))} style={{ marginRight: "auto" }}>
             {L("在文件夹中显示", "Show in folder")}
           </button>
         )}
-        <button type="button" className="app-btn" onClick={onClose} disabled={busy !== ""}>{L("关闭", "Close")}</button>
-        <button type="button" className="app-btn app-btn-primary" disabled={busy !== ""} onClick={() => void backUpNow()}>
-          {busy === "now" ? <><span className="app-spinner" />{L("正在备份…", "Backing up…")}</> : L("立即备份并存到这台电脑", "Back up now and save here")}
+        <button type="button" className="app-btn" onClick={onClose}>{L("关闭", "Close")}</button>
+        <button type="button" className="app-btn app-btn-primary" disabled={busy !== "" || backingUp} onClick={() => void onBackup()}>
+          {backingUp ? <><span className="app-spinner" />{L("正在备份…", "Backing up…")}</> : L("立即备份并存到这台电脑", "Back up now and save here")}
         </button>
       </div>
     </Modal>

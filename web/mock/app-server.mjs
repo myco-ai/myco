@@ -2580,6 +2580,19 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, connectView(job));
   }
 
+  // Deterministic backup delays/failures for the existing UI smoke.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "backup-job" && parts.length === 3) {
+    const body = method === "POST" ? await readBody(req) : {};
+    const hub = state.hubs.find(h => h.id === (body.hub || url.searchParams.get("hub")));
+    if (!hub) return fail(res, 404, "not_found", "fixture workspace not found");
+    if (method === "POST") {
+      if (body.release) { hub.backupRelease?.(); hub.backupRelease = null; }
+      else if (body.reset_job) { if (hub.backupState && !["creating","downloading"].includes(hub.backupState.job?.state)) hub.backupState.job = null; }
+      else hub.backupFixture = { hold: !!body.hold, fail: body.fail || "" };
+    }
+    return send(res, 200, { notices: hub.backupNotices || [] });
+  }
+
   // /app/mock/run-connect — the UI smoke "runs" the last connect command on
   // a computer: it shows up as a computer of the workspace.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "run-connect" && parts.length === 3 && method === "POST") {
@@ -4864,7 +4877,31 @@ const server = http.createServer(async (req, res) => {
       const bk = (hub.backupState ||= { server: [{ name: "myco-backup-hub-20261121-031502.tar.gz", size: 18_400_000, created_at: iso(5 * 3600) }], local: [], auto: false });
       const dir = `/Users/alice/myco-backups/${hub.name}`;
       if (parts.length === 4 && method === "GET") {
-        return send(res, 200, { backups: bk.server, keep: 7, daily: true, restore: "on the server, with the hub stopped: myco hub restore --from <backup> --db /var/lib/myco/hub.db", local: bk.local, dir, auto: bk.auto });
+        return send(res, 200, { backups: bk.server, keep: 7, daily: true, restore: "on the server, with the hub stopped: myco hub restore --from <backup> --db /var/lib/myco/hub.db", local: bk.local, dir, auto: bk.auto, job: bk.job });
+      }
+      if (parts.length === 5 && parts[4] === "job" && method === "GET") return send(res, 200, bk.job || null);
+      if (parts.length === 5 && parts[4] === "job" && method === "POST") {
+        if (bk.job && ["creating", "downloading"].includes(bk.job.state)) return send(res, 202, bk.job);
+        const fixture = hub.backupFixture || {}; hub.backupFixture = null;
+        const retained = bk.job?.state === "failed" ? bk.job.name : "";
+        const job = bk.job = { id: `bkj_${hub.id}_${bk.jobSerial = (bk.jobSerial || 0) + 1}`, state: retained ? "downloading" : "creating", started_at: iso(0), ...(retained ? { name: retained } : {}) };
+        const gate = fixture.hold ? new Promise(resolve => { hub.backupRelease = resolve; }) : Promise.resolve();
+        void (async () => {
+          await gate; await sleep(150);
+          if (fixture.fail === "create" && !retained) throw Error("The workspace backup could not be created.");
+          if (!retained) {
+            const backup = { name: `myco-backup-hub-${Date.now()}.tar.gz`, size: 18_600_000, created_at: iso(0) };
+            bk.server.unshift(backup); bk.server = bk.server.slice(0, 7); job.name = backup.name;
+          }
+          job.state = "downloading"; await sleep(300);
+          if (fixture.fail === "download") throw Error("The local backup copy was interrupted.");
+          const backup = bk.server.find(x => x.name === job.name);
+          if (!bk.local.some(x => x.name === job.name)) bk.local.unshift({ ...backup });
+          bk.local = bk.local.slice(0, 3); job.path = `${dir}/${job.name}`; job.state = "done";
+        })().catch(error => { job.state = "failed"; job.error = error.message; }).finally(() => {
+          job.finished_at = iso(0); (hub.backupNotices ||= []).push({ id: job.id, state: job.state });
+        });
+        return send(res, 202, job);
       }
       if (parts.length === 4 && method === "POST") {
         await sleep(600);

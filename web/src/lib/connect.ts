@@ -6,6 +6,9 @@ export interface ConnectHost {
 export interface ConnectReadiness {
   state: "unknown" | "connecting" | "connected" | "disconnected";
   ready_connections: number; checked_at: string; since?: string;
+  diagnostic?: "dns_error" | "fake_ip" | "edge_unreachable" | "unknown";
+  stage?: "starting" | "dns" | "edge" | "connected";
+  dns_fallback?: "resolving" | "ready" | "active" | "unavailable" | "unsupported";
 }
 export interface LocalConnectStatus { enabled: boolean; host?: ConnectHost; cleanup_pending?: boolean; readiness?: ConnectReadiness }
 export interface ConnectRegister { public_key: string; label: string; port: number }

@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/connecthost"
 )
 
 func validPublicURL(raw string) bool {
@@ -59,10 +61,88 @@ func probePublicHealth(ctx context.Context, public string) error {
 	return nil
 }
 
+// A real DNS recovery may outlast the ordinary startup window. Extend it
+// once only when the child reports that recovery is underway; ordinary
+// failures, invalid addresses and cancellation retain their original bounds.
+func waitPublicAccessRecovering(ctx context.Context, first, recovery, poll time.Duration, read func(context.Context) string, recovering func() bool) (string, error) {
+	initial, cancel := context.WithTimeout(ctx, first)
+	public, err := waitPublicAccess(initial, poll, read)
+	timedOut := errors.Is(initial.Err(), context.DeadlineExceeded)
+	cancel()
+	if err == nil || ctx.Err() != nil || !timedOut || !recovering() {
+		return public, err
+	}
+	extra, stop := context.WithTimeout(ctx, recovery)
+	defer stop()
+	return waitPublicAccess(extra, poll, read)
+}
+
+func cloudflareReadiness(dir, kind string) api.ConnectReadiness {
+	if kind == "connect" {
+		return connecthost.ReadReadiness(dir, time.Now())
+	}
+	if kind == "cloudflare" {
+		return connecthost.ReadCloudflareReadiness(dir, time.Now())
+	}
+	return api.ConnectReadiness{State: "unknown"}
+}
+
+func cloudflareRecoveryPending(dir, kind string) bool {
+	health := cloudflareReadiness(dir, kind)
+	if health.State == "connected" || health.Stage == "edge" {
+		return false
+	}
+	switch health.DNSFallback {
+	case "resolving", "ready", "active":
+		return true
+	}
+	return false
+}
+
 func writePublicAccessNotReady(w http.ResponseWriter, reason error) {
 	writeJSON(w, http.StatusServiceUnavailable, api.Error{
 		Code: "tunnel_not_ready", Retryable: true,
 		Message:    "the local workspace is running, but public access is not ready: " + reason.Error(),
 		Suggestion: "retry public access or inspect hub.log; local access remains available",
 	})
+}
+
+func writeTunnelNotReady(w http.ResponseWriter, dir, kind string, reason error) {
+	if kind != "cloudflare" && kind != "connect" {
+		writePublicAccessNotReady(w, reason)
+		return
+	}
+	health := cloudflareReadiness(dir, kind)
+	code := "cloudflare_unknown"
+	message := "Cloudflare public access is not ready. The failure stage is not yet confirmed; inspect connect-cloudflared.log."
+	if health.Stage == "dns" || health.Diagnostic == "dns_error" {
+		code = "cloudflare_dns_error"
+		message = "Cloudflare edge discovery failed during DNS resolution, before a connection on port 7844 could be tested. The proxy DNS cannot resolve argotunnel.com's SRV records."
+		writeJSON(w, http.StatusServiceUnavailable, api.Error{Code: "tunnel_not_ready", Reason: code, Retryable: true, Message: message, Suggestion: "Let argotunnel.com use a direct DNS resolver in your proxy's DNS rules, then retry. No machine DNS or proxy setting was changed by myco. See connect-cloudflared.log for the failure stage."})
+		return
+	} else if health.State == "disconnected" && health.Diagnostic == "fake_ip" {
+		code = "cloudflare_fake_ip"
+		message = "Cloudflare edge DNS resolves to the TUN/fake-IP range 198.18.0.0/15, and the tunnel is not connected. Check the proxy's edge routing."
+	} else if health.Diagnostic == "edge_unreachable" || health.Stage == "edge" {
+		code = "cloudflare_edge_unreachable"
+		message = "Cloudflare edge connection on TCP/UDP port 7844 failed after DNS resolution. Check whether a TUN proxy or firewall blocks this port."
+	} else if health.State == "connected" {
+		code = "cloudflare_public_unreachable"
+		message = "The Cloudflare edge tunnel is connected, but the public address health check failed. Check public DNS and whether this computer's proxy can reach the public address."
+	}
+	writeJSON(w, http.StatusServiceUnavailable, api.Error{Code: "tunnel_not_ready", Reason: code, Retryable: true, Message: message,
+		Suggestion: connecthost.CloudflareRoutingHint + " Local access remains available; see connect-cloudflared.log for diagnostics."})
+}
+
+// A CLI readiness error may mean only that a quick tunnel has no URL yet.
+// Never claim local access remains available without a successful local probe.
+func localHubHealthy(ctx context.Context, address string) bool {
+	c, err := client.New(address, "")
+	if err != nil {
+		return false
+	}
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	h, err := c.Health(probe)
+	return err == nil && h.OK
 }

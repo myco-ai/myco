@@ -11743,15 +11743,69 @@ async function runMatrix(browser, size, scheme) {
       const bd = page.locator("[data-testid=backup-dialog]");
       await bd.waitFor();
       const modal = page.getByRole("dialog", { name: "工作区备份" });
-      await clickVisible(page, modal.getByRole("switch"));
+      const hub = await row.getAttribute("data-hub-id");
+      const fixture = async input => {
+        const response = await page.request.post(`${r.base}/app/mock/backup-job`, {data:{hub,...input}});
+        if (!response.ok()) throw Error("Could not configure backup fixture");
+      };
+      // A retry only cleans up this scenario's previous delayed job, keeping
+      // its archives, workspace membership and all unrelated fixtures intact.
+      await fixture({release:true});
+      await page.waitForFunction(async hub => !["creating","downloading"].includes((await (await fetch(`/app/hubs/${encodeURIComponent(hub)}/backups/job`)).json())?.state),hub,{timeout:15000});
+      await fixture({reset_job:true});
+      const capture = async slug => {
+        await settle(page,300);await page.evaluate(() => document.fonts.ready);
+        if(BROWSER!=="chromium"){await shot(page,size,scheme,slug);return;}
+        const session=await context.newCDPSession(page);
+        try {const {data}=await session.send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false,clip:{x:0,y:0,width:size.width,height:size.height,scale:2}});await writeFile(path.join(OUT,`${size.width}x${size.height}-${scheme}-${slug}-2x.png`),Buffer.from(data,"base64"));}
+        finally {await session.detach();}
+      };
+      if (await modal.getByRole("switch").getAttribute("aria-checked")!=="true") await clickVisible(page, modal.getByRole("switch"));
       await modal.locator("[role=switch][aria-checked=true]").waitFor({ timeout: 10_000 });
+      await fixture({hold:true});
       await clickVisible(page, modal.getByRole("button", { name: "立即备份并存到这台电脑" }));
+      await modal.getByTestId("backup-progress").waitFor();
+      if(await modal.getByRole("button",{name:"关闭",exact:true}).isDisabled()) throw Error("Background backup prevented closing its dialog");
+      await clickVisible(page,modal.getByRole("button",{name:"关闭",exact:true}));
+      await modal.waitFor({state:"hidden"});
+      let progress=dialog.getByTestId("backup-progress").first();
+      await progress.filter({hasText:"正在后台生成备份"}).waitFor();
+      await progress.scrollIntoViewIfNeeded();await capture("settings-backup-background");
+      // Closing Settings and returning must recover the backend's job.
+      await closeSettings(page);await go(page,"设置",narrow);
+      await clickVisible(page,page.locator(".app-settings-tab",{hasText:"工作区"}).first());
+      progress=page.getByTestId("settings-dialog").getByTestId("backup-progress").first();
+      await progress.filter({hasText:"正在后台生成备份"}).waitFor();
+      await fixture({release:true});
+      await progress.filter({hasText:"备份已完成并存到这台电脑"}).waitFor({timeout:15000});
+      await page.waitForFunction(async hub => (await (await fetch(`/app/mock/backup-job?hub=${encodeURIComponent(hub)}`)).json()).notices.at(-1)?.state==="done",hub);
+      await progress.scrollIntoViewIfNeeded();await capture("settings-backup-complete");
+      await clickVisible(page,row.getByRole("button",{name:"管理"}));
+      await fixture({hold:true,fail:"download"});
+      await clickVisible(page,modal.getByRole("button",{name:"立即备份并存到这台电脑"}));
+      await modal.getByTestId("backup-progress").filter({hasText:"正在后台生成备份"}).waitFor();
+      await clickVisible(page,modal.getByRole("button",{name:"关闭",exact:true}));
+      await fixture({release:true});
+      await progress.filter({hasText:"备份未完成"}).waitFor({timeout:15000});
+      await page.waitForFunction(async hub => (await (await fetch(`/app/mock/backup-job?hub=${encodeURIComponent(hub)}`)).json()).notices.at(-1)?.state==="failed",hub);
+      await progress.scrollIntoViewIfNeeded();await capture("settings-backup-failed");
+      await clickVisible(page,page.getByRole("button",{name:"重试备份",exact:true}).first());
+      await progress.filter({hasText:"备份已完成并存到这台电脑"}).waitFor({timeout:15000});
+      await clickVisible(page,row.getByRole("button",{name:"管理"}));
       await modal.locator("[data-testid=backup-saved]", { hasText: "myco-backups" }).waitFor({ timeout: 15_000 });
       await modal.getByRole("button", { name: "在文件夹中显示" }).waitFor({ timeout: 10_000 });
       await settle(page, 300);
       await shot(page, size, scheme, "settings-backups");
       await clickVisible(page, modal.getByRole("button", { name: "关闭" }));
       await closeSettings(page);
+      await page.goto(`${r.base}/?lang=en`);await page.locator(".app-shell").waitFor();await settle(page,300);
+      await go(page,"Settings",narrow);
+      await clickVisible(page,page.locator(".app-settings-tab",{hasText:"Workspaces"}).first());
+      const englishProgress=page.getByTestId("settings-dialog").getByTestId("backup-progress").first();
+      await englishProgress.filter({hasText:"The backup is complete and saved on this computer."}).waitFor({timeout:15000});
+      await englishProgress.scrollIntoViewIfNeeded();await capture("settings-backup-complete-en");
+      await closeSettings(page);
+      await page.goto(`${r.base}/?lang=zh`);await page.locator(".app-shell").waitFor();await settle(page,300);
     });
 
     await step("设置 · 升级工作区", async () => {
@@ -13413,17 +13467,24 @@ async function runMatrix(browser, size, scheme) {
       if(width>size.width) throw new Error(`Connect overflow: ${width} > ${size.width}`);
       await capture("connect-public-access");
       let unhealthy = true;
+      let diagnostic = "edge_unreachable";
       const health = async route => {
         if (route.request().method() !== "GET") {await route.continue();return;}
         const response = await route.fetch(); const data = await response.json();
-        if (data.enabled && unhealthy) data.readiness = {state:"disconnected",ready_connections:0,checked_at:new Date().toISOString()};
+        if (data.enabled && unhealthy) data.readiness = {state:"disconnected",stage:diagnostic==="dns_error"?"dns":"edge",diagnostic,ready_connections:0,checked_at:new Date().toISOString()};
         await route.fulfill({response,json:data});
       };
       await page.route(pattern,health);
       try {
         await panel.getByText("未连通",{exact:true}).waitFor({timeout:10000});
-        await panel.getByText(/无法连到 Cloudflare（端口 7844）/).first().waitFor();
+        await panel.getByText(/无法连到 Cloudflare（TCP\/UDP 端口 7844）/).first().waitFor();
         await shot(page,size,scheme,"connect-not-connected");
+        diagnostic="fake_ip";
+        await panel.getByText(/198\.18\.0\.0\/15/).first().waitFor({timeout:10000});
+        await capture("connect-fake-ip");
+        diagnostic="dns_error";
+        await panel.getByText(/失败阶段：DNS 解析/).first().waitFor({timeout:10000});
+        await capture("connect-dns-failed");
         await page.goto(`${r.base}/?lang=en`);
         await page.locator(".app-shell").waitFor();
         await settle(page,300);
@@ -13431,7 +13492,13 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page,page.locator(".app-settings-tab",{hasText:"Workspaces"}).first());
         await clickVisible(page,page.getByTestId("connect-entry").first());
         await panel.getByText("Not connected",{exact:true}).waitFor();
-        await panel.getByText(/Cannot connect to Cloudflare \(port 7844\)/).first().waitFor();
+        await panel.getByText(/Failed during DNS resolution/).first().waitFor();
+        await panel.getByText(/port 7844 has not been tested/).first().waitFor();
+        await capture("connect-dns-failed-en");
+        diagnostic="fake_ip";
+        await panel.getByText(/198\.18\.0\.0\/15/).first().waitFor({timeout:10000});
+        diagnostic="edge_unreachable";
+        await panel.getByText(/Cannot connect to Cloudflare on TCP\/UDP port 7844/).first().waitFor({timeout:10000});
         await capture("connect-not-connected-en");
         unhealthy = false;
         await panel.getByText("Connected",{exact:true}).waitFor({timeout:10000});
@@ -13607,11 +13674,12 @@ async function runMatrix(browser, size, scheme) {
       let publicResponse = "empty";
       const localHubRoute = /\/app\/local\/hub$/;
       const publicHandler = async (route) => {
-        const body = publicResponse === "pending"
-          ? { error: "tunnel_not_ready", message: "tunnel not ready", retryable: true }
+        const notReady = publicResponse === "pending" || publicResponse === "edge";
+        const body = notReady
+          ? { error: "tunnel_not_ready", reason: publicResponse === "pending" ? "cloudflare_dns_error" : "cloudflare_edge_unreachable", message: "tunnel not ready", retryable: true }
           : { hub: {}, public_url: publicResponse === "ready" ? "https://ready.example.test" : "", warnings: [] };
-        if (publicResponse === "pending") intentionalPublicNotReady.add(page);
-        await route.fulfill({ status: publicResponse === "pending" ? 503 : 200, contentType: "application/json", body: JSON.stringify(body) });
+        if (notReady) intentionalPublicNotReady.add(page);
+        await route.fulfill({ status: notReady ? 503 : 200, contentType: "application/json", body: JSON.stringify(body) });
       };
       await page.route(localHubRoute, publicHandler);
       try {
@@ -13620,9 +13688,13 @@ async function runMatrix(browser, size, scheme) {
         if (await pub.locator("[data-testid=opened]").count()) throw new Error("空地址不能显示已开放");
         publicResponse = "pending";
         await clickVisible(page, pub.getByRole("button", { name: "开放", exact: true }));
-        await pub.getByText("公网连接尚未就绪", { exact: false }).waitFor({ timeout: 5_000 });
+        await pub.getByText("失败阶段：DNS 解析", { exact: false }).waitFor({ timeout: 5_000 });
+        await pub.getByText("尚未测试 7844 端口", { exact: false }).waitFor();
         if (await pub.locator("[data-testid=opened]").count()) throw new Error("公网未就绪不能显示已开放");
         await shot(page, size, scheme, "open-to-internet-not-ready");
+        publicResponse="edge";
+        await clickVisible(page,pub.getByRole("button",{name:"开放",exact:true}));
+        await pub.getByText(/无法连到 Cloudflare（TCP\/UDP 端口 7844）/).waitFor({timeout:5000});
         publicResponse = "ready";
         await clickVisible(page, pub.getByRole("button", { name: "开放", exact: true }));
         await pub.locator("[data-testid=opened]").waitFor({ timeout: 5_000 });

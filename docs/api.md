@@ -45,6 +45,34 @@ check. The Windows App-managed path waits for the delayed tunnel URL, then
 checks that address; local readiness alone is insufficient. A missing or
 unreachable public address returns HTTP 503 `tunnel_not_ready` (`retryable: true`)
 while leaving the local Hub running. Local-only starts remain supported.
+Cloudflare failures additionally include an optional `reason`:
+`cloudflare_dns_error`, `cloudflare_fake_ip`, `cloudflare_edge_unreachable`,
+`cloudflare_public_unreachable`, or `cloudflare_unknown`. DNS failure does not
+prove port 7844 is blocked. A detected in-flight DNS recovery gets one additional
+bounded readiness wait; cancellation and other failures do not extend it.
+
+### Desktop background backups
+
+These routes belong to the local desktop backend, not the remote Hub API:
+
+| Method & path | Description |
+|---|---|
+| `POST /app/hubs/{id}/backups/job` | Checks the remote owner's backup permission, then returns HTTP 202 `LocalBackupJob`. Reuses an active job for this saved workspace and credential. |
+| `GET /app/hubs/{id}/backups/job` | The latest local job for the current saved credential, or `null`; remains readable if the remote Hub is unreachable. |
+
+`LocalBackupJob` is `{id,state,name?,path?,error?,started_at,finished_at?}`.
+`state` is `creating`, `downloading`, `done`, or `failed`. A job is `done` only
+after both archive creation and atomic local download complete. A download
+retry reuses its already-created archive. Starting a new manual backup always
+fetches fresh bytes, including when its second-resolution name matches an older
+local copy. Errors are bounded; OS notifications omit raw errors and paths.
+The backup listing adds optional `job`; existing synchronous creation and save
+routes remain compatible. Closing a dialog or navigating does not cancel jobs;
+quitting the App does. Jobs are local in-memory state, isolated by workspace and
+credential. Completion and failure notify through the desktop presenter and
+appear on the workspace card. Backups and opening public access are independent:
+a backup failure neither opens access nor rolls back an existing tunnel.
+
 
 Agent detail and overview entries include `resume: {created_at, last_used_at?, last_used_env?}` only when the caller manages that agent (or is the agent itself). The Hub stores only a hash of each recovery token, one per agent. Creating, revoking and using a link are audited without its token.
 
@@ -2508,7 +2536,13 @@ already signed-in compatible account Hubs), `GET /app/local/connect`,
 selects a managed local Hub; POST/DELETE accept `dry_run=true`. Account URLs and
 console credentials come exclusively from the native connection store. The
 local listener supplies the port. GET returns `{enabled,host?,cleanup_pending?,readiness?}`;
-when enabled, `readiness` contains `{state,ready_connections,checked_at,since?}`.
+when enabled, `readiness` contains
+`{state,ready_connections,checked_at,since?,diagnostic?,stage?,dns_fallback?}`.
+`stage` is `starting`, `dns`, `edge`, or `connected`. `diagnostic` can be
+`dns_error`, `fake_ip`, `edge_unreachable`, or `unknown`; it distinguishes an
+observed DNS discovery failure from an actual edge connection failure.
+`dns_fallback` is `resolving`, `ready`, `active`, `unavailable`, or `unsupported`.
+The optional fields preserve old-client compatibility.
 Its state is `unknown` without a fresh local observation, `connecting` during
 the first 20 seconds without an edge connection, `disconnected` after that,
 and `connected` only when the child metrics `/ready` responds HTTP 200 with
@@ -2529,6 +2563,19 @@ Local Connect diagnostics: the managed cloudflared child uses an explicitly
 assigned loopback metrics port. `myco hub connect status` includes the same
 `readiness` object and a port-7844 routing hint when disconnected. Older local
 Hubs report unknown connectivity until restarted with the updated binary.
+Only explicit SRV discovery failures trigger DNS recovery. Cloudflared's own
+DoT fallback can fail while its log still reports the original local resolver
+error; that log alone does not establish why DoT failed. On compatible binaries,
+myco obtains fresh public A/AAAA records for both fixed Cloudflare edge regions
+using standard certificate-verified HTTPS DNS, then passes bounded explicit edge
+addresses to the child. The hidden `--edge` capability is checked before use;
+unsupported or unavailable recovery stays a visible DNS failure. Addresses are
+kept in memory for at most five minutes for subsequent starts. Healthy children
+are never restarted for DNS recovery. This does not modify system DNS, proxy
+rules, tunnel authentication, or TLS certificate verification. HTTPS port 443
+is used only for DNS queries: QUIC still uses UDP 7844 and HTTP/2 TCP 7844.
+The same readiness and bounded log machinery also covers managed quick and
+named Cloudflare tunnels, using a separate local health file.
 Child output is stored privately in `~/.myco/hub/connect-cloudflared.log`
 (or the named Hub directory), bounded to approximately 1 MiB. Runtime tokens
 are redacted before writes; credential-bearing lines are omitted.

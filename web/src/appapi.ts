@@ -4,6 +4,7 @@ import { READ_TIMEOUT_MS } from "./lib/read-timeout";
 import type { DeferredWake, SkippedAutomation, Wake, WakeInput, WakeResult, WakeRuns } from "@/api";
 import type { ManagedMcpServer, McpAction, McpActionResult, McpMachineStatus, McpServers, ProjectMcpSettings } from "@/lib/managedMcp";
 import type { LocalConnectStatus } from "@/lib/connect";
+import type { LocalBackupJob } from "@/lib/backups";
 import type { UsageResponse } from "@/lib/usage";
 import type { Roster } from "@/lib/coordination-stats";
 import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
@@ -637,7 +638,7 @@ export class ApiError extends Error {
   consent?: OsConsent;
   code?: string;
   suggestion?: string;
-  /** Safe browser profile recovery reason, when available. */
+  /** Safe operation diagnostic or recovery reason, when available. */
   reason?: string;
   /** The request's id (X-Request-Id): the same in the App backend's and
    *  the hub's logs, to find this request there. */
@@ -676,7 +677,7 @@ export function isTransient(e: unknown): boolean {
  *  unknown path with 404 ("no route for …", or Go's plain "404 page not
  *  found") or 405. A real "agent x not found" is not this. */
 /** A workspace's backups with the copies on this computer. */
-export interface BackupsView extends Backups { local: Backup[]; dir: string; auto: boolean }
+export interface BackupsView extends Backups { local: Backup[]; dir: string; auto: boolean; job?: LocalBackupJob }
 
 export function isOldHub(e: unknown): boolean {
   if (!(e instanceof ApiError)) return false;
@@ -1146,6 +1147,8 @@ export const appApi = {
     request<ProjectDoc>("POST", `app/hubs/${enc(hubId)}/projects/${enc(name)}/memory`, { text }),
   backups: (hubId: string) => request<BackupsView>("GET", `app/hubs/${enc(hubId)}/backups`),
   createBackup: (hubId: string) => request<Backup>("POST", `app/hubs/${enc(hubId)}/backups`),
+  startBackupJob: (hubId: string) => request<LocalBackupJob>("POST", `app/hubs/${enc(hubId)}/backups/job`),
+  backupJob: (hubId: string) => request<LocalBackupJob | null>("GET", `app/hubs/${enc(hubId)}/backups/job`),
   saveBackup: (hubId: string, name?: string) => request<{ path: string; dir: string }>("POST", `app/hubs/${enc(hubId)}/backups/save`, { name: name || "" }),
   setBackupAuto: (hubId: string, on: boolean) => request<{ auto: boolean }>("PUT", `app/hubs/${enc(hubId)}/backups/auto`, { on }),
   revealBackups: (hubId: string) => request<{ dir: string }>("POST", `app/hubs/${enc(hubId)}/backups/reveal`),
