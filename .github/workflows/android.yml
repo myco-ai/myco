@@ -46,6 +46,7 @@ jobs:
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/myco-avd
         run: |
+          set -o pipefail
           sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64'
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd --name myco-ci --package 'system-images;android-35;google_apis;x86_64' --device pixel_7 --path "$ANDROID_AVD_HOME/myco-ci.avd"
