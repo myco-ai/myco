@@ -114,6 +114,7 @@ class CreationController(
     private val readFile: suspend (CreationFile) -> ByteArray,
 ) {
     private val mutex = Mutex()
+    private val submission = Mutex()
     private val mutable = MutableStateFlow(CreationState(draft = CreationDraft(project = project)))
     val state: StateFlow<CreationState> = mutable.asStateFlow()
 
@@ -188,10 +189,15 @@ class CreationController(
     }
 
     suspend fun run(info: MachineInfo? = null, machine: Machine? = null) {
-        if (!mutex.tryLock()) return
+        // Draft persistence may hold mutex when the person taps Submit. Wait for that write,
+        // but keep a separate admission guard so a second tap cannot queue a duplicate request.
+        if (!submission.tryLock()) return
+        var draftLocked = false
         try {
             if (!mutable.value.loaded || mutable.value.busy || mutable.value.draft.done) return
             mutable.update { it.copy(busy = true, error = null) }
+            mutex.lock()
+            draftLocked = true
             var d = mutable.value.draft
             if (!mutable.value.frozen) {
                 require(CreationRules.allowedFiles(d.files)) {
@@ -348,7 +354,8 @@ class CreationController(
             }
         } finally {
             mutable.update { it.copy(busy = false) }
-            mutex.unlock()
+            if (draftLocked) mutex.unlock()
+            submission.unlock()
         }
     }
 }

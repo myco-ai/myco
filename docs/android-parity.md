@@ -85,7 +85,8 @@ conversation attachment. Duplicate or path-like file names are refused. Files
 are read one at a time, with a size bound even when the provider omits metadata.
 
 The frozen draft, uploaded file IDs and confirmed results are encrypted on this
-device. Leaving the form does not cancel an active creation while the workspace
+device. Submitting waits for pending draft writes instead of dropping the tap;
+repeat taps do not queue duplicate requests. Leaving the form does not cancel an active creation while the workspace
 is open. Reopening after an interruption requires **Continue**; it never retries
 a spawn automatically. A lost spawn response leaves the draft locked: refresh
 the conversation list and inspect what the computer created before starting

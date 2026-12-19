@@ -13,10 +13,12 @@ class CreationTest {
     private class Store : CreationStore {
         var value: CreationDraft? = null
         var fail = false
+        var saveGate: CompletableDeferred<Unit>? = null
 
         override suspend fun creation(key: String) = value
 
         override suspend fun saveCreation(key: String, draft: CreationDraft) {
+            saveGate?.await()
             if (fail) throw IOException("Disk full")
             value = draft
         }
@@ -128,6 +130,55 @@ class CreationTest {
     private suspend fun prepare(c: CreationController) {
         c.load()
         c.edit { it.copy(machine = "mac", body = "Build a demo", title = "Website") }
+    }
+
+    @Test
+    fun submittingWhileTheDraftIsSavingWaitsAndDoesNotDuplicateTheRequest() = runTest {
+        for (projectMode in listOf(false, true)) {
+            val server = Server()
+            val store = Store().apply { saveGate = CompletableDeferred() }
+            val c = controller(server, store, this, projectMode)
+            prepare(c)
+            runCurrent()
+            val first = launch { c.run(info, machine) }
+            runCurrent()
+            assertTrue(
+                "Submitting must be visible while the draft save is pending",
+                c.state.value.busy,
+            )
+            assertFalse("Submission must wait for the pending draft", first.isCompleted)
+            val duplicate = launch { c.run(info, machine) }
+            runCurrent()
+            assertTrue("A second click must not queue another submission", duplicate.isCompleted)
+            assertTrue(server.effects.isEmpty())
+            store.saveGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(c.state.value.draft.done)
+            assertFalse(c.state.value.busy)
+            if (projectMode) assertEquals(1, server.effects.count { it.startsWith("project:") })
+            else {
+                assertEquals(1, server.spawns)
+                assertEquals(1, server.effects.count { it == "send" })
+            }
+        }
+    }
+
+    @Test
+    fun cancellingASubmissionWaitingForTheDraftAllowsALaterSubmission() = runTest {
+        val server = Server()
+        val store = Store().apply { saveGate = CompletableDeferred() }
+        val c = controller(server, store, this, true)
+        prepare(c)
+        runCurrent()
+        val first = launch { c.run() }
+        runCurrent()
+        first.cancelAndJoin()
+        assertFalse(c.state.value.busy)
+        store.saveGate!!.complete(Unit)
+        advanceUntilIdle()
+        c.run()
+        assertTrue(c.state.value.draft.done)
+        assertEquals(1, server.effects.count { it.startsWith("project:") })
     }
 
     @Test
