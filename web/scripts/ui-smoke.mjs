@@ -8779,8 +8779,8 @@ async function runMatrix(browser, size, scheme) {
       };
       await clear();
       await go(page, "官网改版", narrow);
-      if (narrow) await clickVisible(page, page.locator(".sp-strip-face.is-add"));
-      else await clickVisible(page, page.locator(".sp-side .sp-side-add").first());
+      // Split panes can make this project compact even in a wide window.
+      await clickVisible(page, page.locator(".sp-strip-face.is-add:visible, .sp-side .sp-side-add:visible"));
       // (+ opens a draft; the dialog is its 导入已有会话)
       await clickVisible(page, page.locator("[data-testid=draft-import]"));
       const dialog = page.locator(".app-modal-add");
@@ -12161,7 +12161,8 @@ async function runMatrix(browser, size, scheme) {
         on: e.getAttribute("aria-checked") === "true", ok: !!e.querySelector(".dot.working"), key: e.querySelector(".app-hub-menu-key")?.textContent || "",
         name: e.querySelector(".app-hub-menu-name")?.textContent || "",
       })));
-      if (hubs.some((h, i) => i < 9 && h.key !== `Ctrl+${i + 1}`)) throw new Error(`工作区菜单应标出切换快捷键，实际 ${hubs.map((h) => h.key).join(" / ")}`);
+      const modifier = process.platform === "darwin" ? "⌘" : "Ctrl+";
+      if (hubs.some((h, i) => i < 9 && h.key !== `${modifier}${i + 1}`)) throw new Error(`工作区菜单应标出切换快捷键，实际 ${hubs.map((h) => h.key).join(" / ")}`);
       await settle(page, 300);
       await shot(page, size, scheme, "workspace-switch");
       await page.keyboard.press("Escape");
@@ -12170,9 +12171,9 @@ async function runMatrix(browser, size, scheme) {
       const here = hubs.findIndex((h) => h.on);
       const other = hubs.findIndex((h, i) => i !== here && h.ok);
       if (here >= 0 && other >= 0) {
-        await page.keyboard.press(`Control+${other + 1}`);
+        await page.keyboard.press(`ControlOrMeta+${other + 1}`);
         await page.locator(".sp-switch .app-hub-name", { hasText: hubs[other].name }).waitFor({ timeout: 10_000 });
-        await page.keyboard.press(`Control+${here + 1}`);
+        await page.keyboard.press(`ControlOrMeta+${here + 1}`);
         await page.locator(".sp-switch .app-hub-name", { hasText: hubs[here].name }).waitFor({ timeout: 10_000 });
         if (narrow) await sidebar(page, false);
         await page.locator(".conv-detail .conv-head h2", { hasText: "Review" }).waitFor({ timeout: 10_000 });
@@ -12216,6 +12217,16 @@ async function runMatrix(browser, size, scheme) {
     // top; or by name. Kept on this computer; back as it was after.
     if (!narrow) await step("项目 · 会话按状态分组", async () => {
       await go(page, "官网改版", narrow);
+      // This scenario inspects the full column. Earlier conversations can
+      // leave split panes open, which correctly replace it with a strip.
+      await page.locator(".pg-pane[data-pane=main]").waitFor({ timeout: 10_000 });
+      for (let i = 0; i < 4; i++) {
+        const close = page.locator(".pg-pane.sp-pane-right:not(.is-hidden)").getByRole("button", { name: "关掉这一栏" }).first();
+        if (!(await close.count())) break;
+        await close.click();
+        await page.waitForTimeout(200);
+      }
+      if (await page.locator(".sp-side.is-folded").count()) await page.locator(".sp-side.is-folded .sp-side-fold").click();
       const side = page.locator(".sp-side").first();
       await side.locator(".sp-member").first().waitFor({ timeout: 10_000 });
       const pick = async (name) => {
@@ -12241,10 +12252,10 @@ async function runMatrix(browser, size, scheme) {
         await page.keyboard.press("Escape");
         const here = hubs.findIndex((h) => h.on), other = hubs.findIndex((h, i) => i !== here && h.ok);
         if (here >= 0 && other >= 0) {
-          await page.keyboard.press(`Control+${other + 1}`);
+          await page.keyboard.press(`ControlOrMeta+${other + 1}`);
           await page.locator(".sp-switch .app-hub-name", { hasText: hubs[other].name }).waitFor({ timeout: 10_000 });
           await settle(page, 300);
-          await page.keyboard.press(`Control+${here + 1}`);
+          await page.keyboard.press(`ControlOrMeta+${here + 1}`);
           await page.locator(".sp-switch .app-hub-name", { hasText: hubs[here].name }).waitFor({ timeout: 10_000 });
           await go(page, "官网改版", narrow);
           await side.locator(".sp-member").first().waitFor({ timeout: 10_000 });
@@ -12464,11 +12475,11 @@ async function runMatrix(browser, size, scheme) {
       await page.keyboard.press("Escape");
       const here = hubs.findIndex((h) => h.on);
       const other = hubs.findIndex((h, i) => i !== here && h.ok);
-      await page.keyboard.press(`Control+${other + 1}`);
+      await page.keyboard.press(`ControlOrMeta+${other + 1}`);
       await page.locator(".sp-switch .app-hub-name", { hasText: hubs[other].name }).waitFor({ timeout: 10_000 });
       await settle(page, 300);
       await page.evaluate(() => { window.__paneWidths.push("|back|"); });
-      await page.keyboard.press(`Control+${here + 1}`);
+      await page.keyboard.press(`ControlOrMeta+${here + 1}`);
       await page.locator(".sp-switch .app-hub-name", { hasText: hubs[here].name }).waitFor({ timeout: 10_000 });
       await page.locator(".pg-pane.sp-pane-right").nth(1).waitFor({ timeout: 10_000 });
       await settle(page, 600);
