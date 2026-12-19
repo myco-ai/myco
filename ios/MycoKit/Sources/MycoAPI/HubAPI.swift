@@ -247,6 +247,16 @@ public protocol HubAPI: Sendable {
     func usage(from: String, to: String, project: String?) async throws -> UsageReport
     /// `POST /v1/console/approvals/{id}/approve` or `/deny`.
     func decide(approval id: String, approve: Bool) async throws -> Approval
+    /// `GET /v1/console/secrets/{id}`: a secret I own, with the agent's
+    /// receiving key (v0.25.17+).
+    func ownedSecret(_ id: String) async throws -> OwnedSecret
+    /// `POST /v1/console/approvals/{id}/approve` with a sealed value: enters
+    /// the secret a "secret_request" asks for.
+    func enterSecret(approval id: String, _ value: SecretValue) async throws -> Approval
+    /// `POST /v1/console/approvals/{id}/approve` `{remember}`: a
+    /// "secret_command" allowed once, or always (added to the secrets'
+    /// commands).
+    func allowSecretCommand(approval id: String, remember: Bool) async throws -> Approval
     /// `POST /v1/machines/{id}/spawn`: a session on a computer, or its myco
     /// brought up to date (`cli: "upgrade"`).
     func spawn(on machine: String, _ request: SpawnRequest) async throws -> SpawnResult

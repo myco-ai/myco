@@ -7,9 +7,9 @@ final class ConversationTests: XCTestCase {
     static let lastReply = "这是最后一条回复。"
 
     @MainActor
-    private func launch(_ arguments: [String], language: String = "en") -> XCUIApplication {
+    private func launch(_ arguments: [String], language: String = "en", appearance: String = "light") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-myco-lang", language, "-myco-appearance", "light"] + (arguments.contains("-myco-start") ? arguments : ["-myco-start", "demo"] + arguments)
+        app.launchArguments = ["-myco-lang", language, "-myco-appearance", appearance] + (arguments.contains("-myco-start") ? arguments : ["-myco-start", "demo"] + arguments)
         app.launch()
         return app
     }
@@ -1127,6 +1127,53 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertTrue(NSPredicate(format: "label CONTAINS %@", "后端工程师").evaluate(with: title)
                       || app.navigationBars.staticTexts["后端工程师"].waitForExistence(timeout: 5), "its chat is open")
+    }
+
+    @MainActor
+    func testASecretIsEnteredHereAndACommandIsAllowed() {
+        // An agent asks for a secret: its name, what for, the computer it
+        // goes to and the commands it may be used with, a field that hides
+        // what is typed; 加密保存 seals it here. Then a command outside
+        // those allowed: 不同意 / 仅这一次 / 一直允许.
+        let app = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-7f3a"], language: "zh")
+        let cards = app.descendants(matching: .any).matching(identifier: "approval")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(cards.count, 2)
+        func text(_ part: String) -> XCUIElement {
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+        }
+        XCTAssertTrue(text("使用密钥「OPENAI_API_KEY」").exists, app.debugDescription)
+        XCTAssertTrue(text("跑评测脚本要调模型接口").exists)
+        XCTAssertTrue(app.descendants(matching: .any)["secret.computer"].exists)
+        XCTAssertTrue(text("只能用于这些命令").exists)
+        XCTAssertTrue(text("接收密钥指纹 CB32 31AD 404F 75F3 22E9").exists)
+        XCTAssertTrue(text("用密钥「GITHUB_TOKEN」运行").exists)
+        XCTAssertTrue(text("curl https://api.github.com/user").exists)
+        XCTAssertTrue(app.buttons["secret.once"].exists)
+        XCTAssertTrue(app.buttons["secret.always"].exists)
+        let save = app.buttons["secret.save"]
+        XCTAssertFalse(save.isEnabled, "nothing typed yet")
+        snap("secret-light")
+
+        // Only one of the two commands, and a value that is not shown.
+        app.buttons.matching(identifier: "secret.command").element(boundBy: 0).tap()
+        let field = app.secureTextFields["secret.value"]
+        XCTAssertTrue(field.exists)
+        field.tap()
+        field.typeText("sk-test-123")
+        XCTAssertFalse((field.value as? String ?? "").contains("sk-test"), "what is typed is not shown")
+        snap("secret-typed")
+        save.tap()
+        XCTAssertTrue(text("使用密钥「OPENAI_API_KEY」").waitForNonExistence(timeout: 10))
+
+        app.buttons["secret.always"].tap()
+        XCTAssertTrue(cards.firstMatch.waitForNonExistence(timeout: 10))
+
+        // The same, dark.
+        app.terminate()
+        let dark = launch(["-myco-secrets", "YES", "-myco-route", "agent:studio-codex-7f3a"], language: "zh", appearance: "dark")
+        XCTAssertTrue(dark.descendants(matching: .any).matching(identifier: "approval").firstMatch.waitForExistence(timeout: 30))
+        snap("secret-dark")
     }
 
     @MainActor

@@ -348,6 +348,24 @@ public struct HubClient: HubAPI {
         return try Self.decode(Approval.self, from: data)
     }
 
+    public func ownedSecret(_ id: String) async throws -> OwnedSecret {
+        try await get("/v1/console/secrets/\(Self.segment(id))")
+    }
+
+    public func enterSecret(approval id: String, _ value: SecretValue) async throws -> Approval {
+        let data = try await call(
+            "POST", "/v1/console/approvals/\(Self.segment(id))/approve", body: HubJSON.encoder().encode(value), timeout: 60)
+        return try Self.decode(Approval.self, from: data)
+    }
+
+    public func allowSecretCommand(approval id: String, remember: Bool) async throws -> Approval {
+        struct Body: Encodable { var remember: Bool }
+        let data = try await call(
+            "POST", "/v1/console/approvals/\(Self.segment(id))/approve",
+            body: remember ? HubJSON.encoder().encode(Body(remember: true)) : Data("{}".utf8), timeout: 60)
+        return try Self.decode(Approval.self, from: data)
+    }
+
     public func spawn(on machine: String, _ request: SpawnRequest) async throws -> SpawnResult {
         let data = try await call(
             "POST", "/v1/machines/\(Self.segment(machine))/spawn", body: HubJSON.encoder().encode(request), timeout: 330)

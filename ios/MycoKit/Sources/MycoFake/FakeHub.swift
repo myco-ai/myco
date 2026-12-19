@@ -916,6 +916,91 @@ public actor FakeHub: HubAPI {
         return approvalList[i]
     }
 
+    // MARK: Secrets (v0.25.17+)
+
+    /// The secrets I keep for agents, by id.
+    private var ownedSecretList: [String: OwnedSecret] = [:]
+    /// What each entered secret was approved with, by approval id (for
+    /// tests: sealed, never the value).
+    public private(set) var enteredSecrets: [String: SecretValue] = [:]
+    /// Each command allowed: once, or always (for tests).
+    public private(set) var allowedCommands: [(approval: String, remember: Bool)] = []
+
+    /// The receiving key fake agents seal secrets for: the public halves
+    /// of the Go package's test identity (internal/e2e TestVector), so a
+    /// test can open what was sealed with its private half.
+    public static let secretRecipient = OwnedSecret.Recipient(
+        encKey: "V3EXuPa4xBTW2S8Av0Vv_8rxBgvTlzE9o6YdazqJMUA", signKey: "TTsz34XgoinTM9my75yi1Z3FSt0ClAxrQtUbmqriznw",
+        fingerprint: "CB32 31AD 404F 75F3 22E9")
+
+    /// An agent asks me to enter a secret (`myco secret request`).
+    @discardableResult
+    public func addSecretRequest(
+        agent: String, name: String, reason: String, commands: [String], fingerprint: String? = FakeHub.secretRecipient.fingerprint,
+        recipient: OwnedSecret.Recipient? = FakeHub.secretRecipient, at: Date = Date()
+    ) -> Approval {
+        seq += 1
+        let secretID = "sec_\(seq)"
+        ownedSecretList[secretID] = OwnedSecret(
+            id: secretID, name: name, agent: agent, ownerId: "mem_me", commands: commands, version: 0, recipient: recipient)
+        seq += 1
+        let approval = Approval(
+            id: "apr_\(seq)", agent: agent, what: "保存密钥 \(name)（用于 \(commands.joined(separator: "、"))）", reason: reason,
+            method: "", createdAt: at, expiresAt: at.addingTimeInterval(86_400), kind: "secret_request",
+            secret: SecretApproval(secretId: secretID, name: name, commands: commands, fingerprint: fingerprint))
+        approvalList.append(approval)
+        return approval
+    }
+
+    /// An agent wants to use secrets with a command they are not allowed with.
+    @discardableResult
+    public func addSecretCommand(agent: String, names: [String], command: String, at: Date = Date()) -> Approval {
+        seq += 1
+        let approval = Approval(
+            id: "apr_\(seq)", agent: agent, what: "用密钥 \(names.joined(separator: "、")) 运行 \(command)",
+            reason: "这条命令不在允许的命令里", method: "", createdAt: at, expiresAt: at.addingTimeInterval(3_600),
+            kind: "secret_command", secret: SecretApproval(secretIds: names.map { "sec_\($0)" }, names: names, command: command))
+        approvalList.append(approval)
+        return approval
+    }
+
+    public func ownedSecret(_ id: String) async throws -> OwnedSecret {
+        try await check()
+        guard let secret = ownedSecretList[id] else { throw HubError(error: "not_found", message: "secret \(id) not found", status: 404) }
+        return secret
+    }
+
+    public func enterSecret(approval id: String, _ value: SecretValue) async throws -> Approval {
+        try await check()
+        guard let i = approvalList.firstIndex(where: { $0.id == id && $0.status == "pending" && $0.kind == "secret_request" }),
+              let secretID = approvalList[i].secret?.secretId, var secret = ownedSecretList[secretID]
+        else { throw HubError(error: "invalid_state", message: "approval \(id) is not pending", status: 409) }
+        guard value.sealed.hasPrefix("myco-e2e:v1:"), !value.signKey.isEmpty, value.version == secret.version + 1 else {
+            throw HubError(error: "invalid_argument", message: "the value must be sealed for the agent's receiving key", status: 400)
+        }
+        let asked = secret.commands ?? []
+        if let commands = value.commands, commands.isEmpty || !commands.allSatisfy(asked.contains) {
+            throw HubError(error: "invalid_argument", message: "commands must be among those asked for", status: 400)
+        }
+        secret.version = value.version
+        secret.state = "active"
+        if let commands = value.commands { secret.commands = commands }
+        ownedSecretList[secretID] = secret
+        enteredSecrets[id] = value
+        approvalList[i].status = "done"
+        return approvalList[i]
+    }
+
+    public func allowSecretCommand(approval id: String, remember: Bool) async throws -> Approval {
+        try await check()
+        guard let i = approvalList.firstIndex(where: { $0.id == id && $0.status == "pending" && $0.kind == "secret_command" }) else {
+            throw HubError(error: "invalid_state", message: "approval \(id) is not pending", status: 409)
+        }
+        allowedCommands.append((id, remember))
+        approvalList[i].status = "done"
+        return approvalList[i]
+    }
+
     /// The computers it started sessions on, and what (for tests).
     public private(set) var spawned: [(machine: String, request: SpawnRequest)] = []
     /// What each computer says it allows and has, when asked.

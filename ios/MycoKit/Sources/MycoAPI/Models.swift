@@ -1026,15 +1026,43 @@ public struct Approval: Codable, Sendable, Hashable, Identifiable {
     public var resultBody: String?
     public var createdAt: Date
     public var expiresAt: Date
-    /// nil for a superagent's held request, or a typed kind: "secret_request"
-    /// asks its owner to type a secret, which only the computer App can
-    /// encrypt (the phone says so instead of offering to approve).
+    /// nil for a superagent's held request, or a typed kind:
+    /// "secret_request" asks its owner to enter a secret (sealed here for
+    /// the agent's computer); "secret_command" asks to use secrets with a
+    /// command they are not allowed with yet.
     public var kind: String?
+    /// What a secret request is about (the approval's `payload`); nil for
+    /// other kinds, or a payload this app does not read.
+    public var secret: SecretApproval?
+
+    enum CodingKeys: String, CodingKey {
+        case id, agent, what, reason, method, path, status, result, resultBody, createdAt, expiresAt, kind
+        case secret = "payload"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        agent = try c.decode(String.self, forKey: .agent)
+        what = try c.decode(String.self, forKey: .what)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        method = try c.decodeIfPresent(String.self, forKey: .method) ?? ""
+        path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
+        status = try c.decode(String.self, forKey: .status)
+        result = try c.decodeIfPresent(Int.self, forKey: .result)
+        resultBody = try c.decodeIfPresent(String.self, forKey: .resultBody)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        expiresAt = try c.decode(Date.self, forKey: .expiresAt)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        // Another kind's payload has another shape: not a reason to drop the approval.
+        secret = (kind == "secret_request" || kind == "secret_command")
+            ? (try? c.decodeIfPresent(SecretApproval.self, forKey: .secret)) ?? nil : nil
+    }
 
     public init(
         id: String, agent: String, what: String, reason: String? = nil, method: String = "DELETE", path: String = "",
         status: String = "pending", result: Int? = nil, resultBody: String? = nil, createdAt: Date, expiresAt: Date,
-        kind: String? = nil
+        kind: String? = nil, secret: SecretApproval? = nil
     ) {
         self.id = id
         self.agent = agent
@@ -1048,6 +1076,94 @@ public struct Approval: Codable, Sendable, Hashable, Identifiable {
         self.createdAt = createdAt
         self.expiresAt = expiresAt
         self.kind = kind
+        self.secret = secret
+    }
+}
+
+/// The payload of a secret approval (hub v0.25.17+). A "secret_request"
+/// names the secret, the commands it is for and the fingerprint of the
+/// agent's receiving key when it asked; a "secret_command" names the
+/// secrets and the command they are not allowed with yet.
+public struct SecretApproval: Codable, Sendable, Hashable {
+    public var secretId: String?
+    public var name: String?
+    public var commands: [String]?
+    public var ttlSeconds: Int?
+    public var fingerprint: String?
+    public var secretIds: [String]?
+    public var names: [String]?
+    public var command: String?
+
+    public init(
+        secretId: String? = nil, name: String? = nil, commands: [String]? = nil, ttlSeconds: Int? = nil,
+        fingerprint: String? = nil, secretIds: [String]? = nil, names: [String]? = nil, command: String? = nil
+    ) {
+        self.secretId = secretId
+        self.name = name
+        self.commands = commands
+        self.ttlSeconds = ttlSeconds
+        self.fingerprint = fingerprint
+        self.secretIds = secretIds
+        self.names = names
+        self.command = command
+    }
+}
+
+/// A secret its owner keeps for an agent (`GET /v1/console/secrets/{id}`):
+/// the record, never the value, and the agent's receiving key to seal a
+/// value for.
+public struct OwnedSecret: Codable, Sendable, Hashable, Identifiable {
+    public struct Recipient: Codable, Sendable, Hashable {
+        public var encKey: String
+        public var signKey: String
+        public var fingerprint: String?
+
+        public init(encKey: String, signKey: String, fingerprint: String? = nil) {
+            self.encKey = encKey
+            self.signKey = signKey
+            self.fingerprint = fingerprint
+        }
+    }
+
+    public var id: String
+    public var name: String
+    public var agent: String
+    /// The owner's member id: part of a sealed value's signed header.
+    public var ownerId: String?
+    public var commands: [String]?
+    public var state: String?
+    public var version: Int
+    public var recipient: Recipient?
+
+    public init(
+        id: String, name: String, agent: String, ownerId: String?, commands: [String]? = nil, state: String? = "pending",
+        version: Int = 0, recipient: Recipient?
+    ) {
+        self.id = id
+        self.name = name
+        self.agent = agent
+        self.ownerId = ownerId
+        self.commands = commands
+        self.state = state
+        self.version = version
+        self.recipient = recipient
+    }
+}
+
+/// The body that approves a "secret_request": the value sealed for the
+/// agent's receiving key, the one-time key it was signed with, its version
+/// and the commands allowed (none: all it asked for).
+public struct SecretValue: Codable, Sendable, Hashable {
+    public var sealed: String
+    public var signKey: String
+    public var version: Int
+    public var commands: [String]?
+
+    public init(sealed: String, signKey: String, version: Int, commands: [String]? = nil) {
+        self.sealed = sealed
+        self.signKey = signKey
+        self.version = version
+        self.commands = commands
     }
 }
 
