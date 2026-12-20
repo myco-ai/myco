@@ -39,6 +39,8 @@
 	<false/>
 	<key>MycoAPNSEnvironment</key>
 	<string>$(MYCO_APNS_ENVIRONMENT)</string>
+	<key>MycoKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)dev.myco.ios.shared</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -59,6 +61,7 @@
 		<string>fetch</string>
 		<string>voip</string>
 		<string>audio</string>
+		<string>remote-notification</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
