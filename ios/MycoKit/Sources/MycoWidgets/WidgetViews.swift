@@ -171,7 +171,7 @@ struct WaitingFace: View {
 
     var waiting: WidgetSnapshot.Waiting { snapshot.waiting }
     var count: String { waiting.more ? "\(waiting.count)+" : "\(waiting.count)" }
-    static let upgrade = L("需要升级 hub", "Hub upgrade needed")
+    static var upgrade: String { L("需要升级 hub", "Hub upgrade needed") }
 
     var body: some View {
         switch family {
