@@ -41,6 +41,10 @@ type lanHub struct {
 	probe func(ctx context.Context, scheme, local, path, auth string) bool
 }
 
+// noReplayKey marks a single-use mutation whose first destination may already
+// have applied it. It stays local to the request context, never on the wire.
+type noReplayKey struct{}
+
 // forLANHub wraps base when u is a hub at a private IPv4 address and port.
 func forLANHub(u *url.URL, base http.RoundTripper) http.RoundTripper {
 	ip := net.ParseIP(u.Hostname())
@@ -58,6 +62,7 @@ func (t *lanHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.mu.Lock()
 	via := t.via
 	t.mu.Unlock()
+	noReplay := req.Context().Value(noReplayKey{}) != nil
 	if via {
 		res, err := loopbackTransport.RoundTrip(t.toLocal(req))
 		if err == nil {
@@ -67,6 +72,9 @@ func (t *lanHub) RoundTrip(req *http.Request) (*http.Response, error) {
 		t.mu.Lock()
 		t.via = false
 		t.mu.Unlock()
+		if noReplay {
+			return res, err
+		}
 		if req, err = again(req); err != nil {
 			return nil, err
 		}
@@ -77,6 +85,9 @@ func (t *lanHub) RoundTrip(req *http.Request) (*http.Response, error) {
 		return res, nil
 	}
 	if req.Context().Err() != nil {
+		return res, err
+	}
+	if noReplay {
 		return res, err
 	}
 	auth := req.Header.Get("Authorization")
