@@ -272,6 +272,47 @@ Before inviting testers, check on a real phone: registration after enabling noti
 
 Apple references: [APNs registration](https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns), [notification interruption levels](https://developer.apple.com/documentation/usernotifications/unnotificationinterruptionlevel), and [PushKit call handling requirements](https://developer.apple.com/documentation/pushkit/responding-to-voip-notifications-from-pushkit).
 
+## Widgets
+
+Three widgets, for the Home Screen (small, medium) and the Lock Screen
+(circular, rectangular, inline), in a widget extension (`MycoWidgetsExtension`,
+drawn by MycoKit's `MycoWidgets`, read by MycoCore's `WidgetFeed`):
+
+- **等你处理 / Waiting for you**: how many questions, approvals and secrets
+  wait for me in the workspace's projects (`GET /v1/tasks/waiting`, one call
+  per project, newest first), and the newest one: which agent, what it asks,
+  how long it has waited. A tap opens that agent's conversation at the task,
+  where the question box answers it. The Lock Screen's circle and line show
+  the number. A workspace whose hub has no such route (404 naming no route,
+  405, 501) says "需要升级 hub"; nothing is pieced together from other calls.
+- **正在干活 / At work**: how many agents are at work and what each says it
+  is doing (its status line, else its task's first line).
+- **额度 / Quota**: the tightest limit of each account the agents report
+  (`runtime.quota`), with what is left and when it resets.
+
+They show the workspace on screen in the app. The app hands it over when it
+changes, along with the language and the **显示内容预览** setting: with
+previews off, the widgets show numbers and names, never a question's or a
+task's words, and what was read before loses them too. The workspace's address
+and token go to a keychain group shared with the extension
+(`$(AppIdentifierPrefix)dev.myco.ios.shared`, readable after the first unlock,
+this device only); its name and settings, and what the widgets read last (shown
+with an offline mark when the workspace cannot be reached), go to the App Group
+`group.dev.myco.ios`. No token is ever written to a file, `UserDefaults` or a log.
+
+A widget reads the workspace when the system asks, at most every twenty
+minutes (a timeline of entries five minutes apart keeps "7 分钟" moving in
+between). The app asks for a reading at once when the workspace, its name, the
+language or the preview setting changes and when it leaves the front, and at
+most once a minute when a notification arrives (in the background too: see
+docs/ios-push.md) or a background refresh runs. The system's daily budget
+still decides.
+
+`-myco-widgets YES` shows every widget at every size inside the app, read
+from the demo workspace as the extension reads a real one, with previews on and
+off, an older hub, and nothing joined (`-myco-widgets-case preview|private|oldhub|signedout`
+shows one). `testWidgetsShowWhatWaitsWhoWorksAndQuota` checks them.
+
 ## Loading
 
 Nothing pops in. A list that waits for its first answer shows rows in its shape (`SkeletonRows`), breathing, and the list fades in over them. A conversation is laid out and scrolled to where it opens before it is shown, then fades in whole; one that takes longer than a moment shows `ConversationSkeleton` meanwhile, and one kept on the device opens before that. Its parts (what was asked, how it was worked on, the agent's other work) are asked for together and shown together; only after 1.5 seconds is the part that is here shown first. What comes once a page is open (a new message, an older page) arrives with `Arrival`: it fades in and rises a little, and the page glides to follow it.

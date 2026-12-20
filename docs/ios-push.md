@@ -83,6 +83,9 @@ on, `task_id`, `question_id` and category `MYCO_ASK`, whose text-input action
 answers it with an idempotent steer naming the question (the Hub refuses with
 409 when it was answered elsewhere, and the App says so); `none` shows only
 "有新消息" / "New message". Devices that do not say keep the task-title alert.
+Devices that say (`full` or `none`) also get `content-available: 1`, so the App
+can have its Home and Lock Screen widgets read again in the background; the
+alert and its fields are unchanged, and older Apps get the payload they knew.
 See [the API](api.md#ios-push-devices) for the fields.
 Alert intents survive restarts, expire after five minutes and retry up to three
 attempts with bounded backoff. APNs acceptance does not prove a person saw it.
