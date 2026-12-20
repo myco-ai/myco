@@ -1,6 +1,7 @@
 import BackgroundTasks
 import SwiftUI
 import UIKit
+import WidgetKit
 import MycoAPI
 import MycoCore
 import MycoFake
@@ -21,7 +22,8 @@ import MycoStore
 /// recorded` keeps notifications from reaching the system, `-myco-trouble
 /// links` makes the demo's first join link fail as a gateway would, and
 /// `-myco-voice scripted|denied` makes a voice call a script (a microphone
-/// that hears two sentences, a model that answers them, a silent voice);
+/// that hears two sentences, a model that answers them, a silent voice),
+/// `-myco-widgets YES` shows the Home and Lock Screen widgets instead;
 /// `-myco-voice probe` opens a call's real microphone and speaker alone
 /// for a few seconds and says in the system's log what happened.
 @main
@@ -172,14 +174,19 @@ struct MycoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AppRootView(
-                model: model, initialRoute: UserDefaults.standard.string(forKey: "myco-route"),
-                restoring: start != "welcome", joinLink: UserDefaults.standard.string(forKey: "myco-join"))
-                .task {
-                    // `-myco-voice probe`: a call's microphone and speaker
-                    // alone, for a few seconds, into the system's log.
-                    if UserDefaults.standard.string(forKey: "myco-voice") == "probe" { await VoiceProbe.run() }
-                }
+            if UserDefaults.standard.bool(forKey: "myco-widgets") {
+                // `-myco-widgets YES`: the widgets, to see and test them.
+                WidgetGalleryScreen()
+            } else {
+                AppRootView(
+                    model: model, initialRoute: UserDefaults.standard.string(forKey: "myco-route"),
+                    restoring: start != "welcome", joinLink: UserDefaults.standard.string(forKey: "myco-join"))
+                    .task {
+                        // `-myco-voice probe`: a call's microphone and speaker
+                        // alone, for a few seconds, into the system's log.
+                        if UserDefaults.standard.string(forKey: "myco-voice") == "probe" { await VoiceProbe.run() }
+                    }
+            }
         }
         // Now and then the system gives the app a moment while it is not in
         // front: it looks at every workspace and announces what is new.
@@ -271,6 +278,22 @@ final class MycoOrientationDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         PushRegistration.shared.received(deviceToken)
     }
+
+    /// A notice came while the app was not in front (its push says
+    /// content-available): the widgets read again, at most once a minute
+    /// (the system counts these reloads against their budget).
+    func application(
+        _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        if Date().timeIntervalSince(widgetsReloadedAt) > 60 {
+            widgetsReloadedAt = Date()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        completionHandler(.newData)
+    }
+
+    private var widgetsReloadedAt = Date.distantPast
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
         // No token, identity, network URL or underlying credential is logged.

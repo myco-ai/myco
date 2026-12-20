@@ -3,6 +3,7 @@ import PackageDescription
 
 // The iOS app's code, split by responsibility. Dependencies point down only:
 //
+//   MycoWidgets   the Home and Lock Screen widgets' faces (MycoCore, MycoUI)
 //   MycoFeatures  pages, their view models' wiring, navigation
 //     ├─ MycoUI     reusable views; plain values in, no network, no storage
 //     └─ MycoCore   conversation and run state, sync, naming rules
@@ -19,6 +20,7 @@ let package = Package(
         .library(name: "MycoStore", targets: ["MycoStore"]),
         .library(name: "MycoAPI", targets: ["MycoAPI"]),
         .library(name: "MycoFake", targets: ["MycoFake"]),
+        .library(name: "MycoWidgets", targets: ["MycoWidgets"]),
     ],
     targets: [
         .target(name: "MycoAPI"),
@@ -28,6 +30,7 @@ let package = Package(
         .target(name: "MycoFake", dependencies: ["MycoAPI"]),
         .target(name: "MycoUI"),
         .target(name: "MycoFeatures", dependencies: ["MycoCore", "MycoUI", "MycoAPI", "MycoStore"]),
+        .target(name: "MycoWidgets", dependencies: ["MycoCore", "MycoUI"]),
         .testTarget(name: "MycoAPITests", dependencies: ["MycoAPI"], resources: [.copy("Fixtures")]),
         .testTarget(name: "MycoCoreTests", dependencies: ["MycoCore", "MycoCrypto", "MycoFake"]),
         .testTarget(name: "MycoFeaturesTests", dependencies: ["MycoFeatures", "MycoCore", "MycoFake"]),

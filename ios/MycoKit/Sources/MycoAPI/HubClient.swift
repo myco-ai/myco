@@ -116,6 +116,10 @@ public struct HubClient: HubAPI {
         return envelope.projects
     }
 
+    public func tasksWaiting(project: String, limit: Int) async throws -> TasksWaiting {
+        try await get("/v1/tasks/waiting", ["project": project, "limit": String(max(1, min(500, limit)))], timeout: Self.pollTimeout)
+    }
+
     /// How long what is asked for again and again (the lists, a
     /// conversation's messages) may go without a byte before it is given
     /// up: the time between packets, not the whole request. The next

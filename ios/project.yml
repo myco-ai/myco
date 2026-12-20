@@ -31,9 +31,10 @@ targets:
         # A workspace on a computer at home, or a proxy set in Settings on one.
         NSLocalNetworkUsageDescription: "连接局域网里的 myco 工作区，或你在设置里填的局域网代理。 myco connects to workspaces on your local network, and to a proxy there that you set in Settings."
         # Now and then the system lets the app look for new messages while
-        # it is not in front, to announce them (MycoApp.refreshTask).
+        # it is not in front, to announce them (MycoApp.refreshTask); a
+        # notice's push has the widgets read again (remote-notification).
         BGTaskSchedulerPermittedIdentifiers: [dev.myco.ios.refresh]
-        UIBackgroundModes: [fetch, voip, audio]
+        UIBackgroundModes: [fetch, voip, audio, remote-notification]
         # Asked the first time the camera is opened from the input, and the
         # first time a picture is saved from a preview.
         NSCameraUsageDescription: "拍照片发给你的 agent。 Take photos to send to your agents."
@@ -49,12 +50,21 @@ targets:
         # the keychain, both the system's, which is exempt. Change this the
         # day the app does its own encryption (end-to-end messages).
         ITSAppUsesNonExemptEncryption: false
+        # The keychain group the widgets read the workspace's token from
+        # (MycoStore SharedPlace); the entitlements below grant it.
+        MycoKeychainGroup: $(AppIdentifierPrefix)dev.myco.ios.shared
     entitlements:
       path: Myco/Myco.entitlements
       properties:
         aps-environment: $(APS_ENVIRONMENT)
         com.apple.developer.usernotifications.time-sensitive: true
+        # Shared with the widgets: settings and what they read last in the
+        # App Group, the token in the keychain group. The app's own group
+        # comes first, so its other secrets stay its own.
+        com.apple.security.application-groups: [group.dev.myco.ios]
+        keychain-access-groups: [$(AppIdentifierPrefix)dev.myco.ios, $(AppIdentifierPrefix)dev.myco.ios.shared]
     dependencies:
+      - target: MycoWidgetsExtension
       - package: MycoKit
         product: MycoFeatures
       - package: MycoKit
@@ -65,6 +75,8 @@ targets:
         product: MycoStore
       - package: MycoKit
         product: MycoAPI
+      - package: MycoKit
+        product: MycoWidgets
     settings:
       base:
         # A placeholder until the real bundle id is chosen.
@@ -83,6 +95,44 @@ targets:
         Release:
           APS_ENVIRONMENT: production
           MYCO_APNS_ENVIRONMENT: production
+  # The Home and Lock Screen widgets (MycoKit's MycoWidgets draws them).
+  MycoWidgetsExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - MycoWidgetsExtension
+    info:
+      path: MycoWidgetsExtension/Info.plist
+      properties:
+        CFBundleDisplayName: myco
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        MycoKeychainGroup: $(AppIdentifierPrefix)dev.myco.ios.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: MycoWidgetsExtension/MycoWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.myco.ios]
+        keychain-access-groups: [$(AppIdentifierPrefix)dev.myco.ios.shared]
+    dependencies:
+      - package: MycoKit
+        product: MycoWidgets
+      - package: MycoKit
+        product: MycoCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.myco.ios.widgets
+        PRODUCT_NAME: MycoWidgets
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        # The system's timeline API takes completion handlers.
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
   # Walks the app in a simulator, on the demo workspace.
   MycoAppUITests:
     type: bundle.ui-testing

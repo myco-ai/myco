@@ -1566,4 +1566,35 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(web.waitForNonExistence(timeout: 10), "confirmed exit closes a connected remote page")
     }
 
+
+    /// The Home and Lock Screen widgets (`-myco-widgets`), read from the
+    /// demo workspace as the extension reads a real one: what waits for me
+    /// with the newest question, who is at work, quota; only numbers with
+    /// previews off; an older hub says it needs upgrading.
+    @MainActor
+    func testWidgetsShowWhatWaitsWhoWorksAndQuota() {
+        var app = launch(["-myco-widgets", "YES", "-myco-widgets-case", "preview"], language: "zh")
+        XCTAssertTrue(app.otherElements["widgets.preview"].waitForExistence(timeout: 20), "the widgets are read from the demo")
+        XCTAssertTrue(app.staticTexts["导航栏放底部还是顶部？"].firstMatch.exists, "the newest question, with previews on")
+        XCTAssertTrue(app.staticTexts["在改推送接口的测试"].firstMatch.exists, "what a busy agent says it does")
+        XCTAssertTrue(app.staticTexts["14%"].firstMatch.exists, "the tightest quota left")
+        snap("widgets-preview")
+
+        app = launch(["-myco-widgets", "YES", "-myco-widgets-case", "private"], language: "zh")
+        XCTAssertTrue(app.otherElements["widgets.private"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["导航栏放底部还是顶部？"].firstMatch.exists, "no question's words with previews off")
+        XCTAssertFalse(app.staticTexts["在改推送接口的测试"].firstMatch.exists, "nor what an agent works on")
+        XCTAssertTrue(app.staticTexts["在问你"].firstMatch.exists, "only that something asks")
+        snap("widgets-private")
+
+        app = launch(["-myco-widgets", "YES", "-myco-widgets-case", "oldhub"], language: "zh")
+        XCTAssertTrue(app.otherElements["widgets.oldhub"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["需要升级 hub"].firstMatch.exists, "an older hub needs upgrading, nothing pieced together")
+        snap("widgets-oldhub")
+
+        app = launch(["-myco-widgets", "YES", "-myco-widgets-case", "preview"], language: "en", appearance: "dark")
+        XCTAssertTrue(app.otherElements["widgets.preview"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Waiting for you"].firstMatch.exists)
+        snap("widgets-preview-en-dark")
+    }
 }

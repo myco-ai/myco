@@ -177,7 +177,7 @@ public final class Router {
 
     /// Opens a place named in words, for UI tests and screenshots
     /// (`-myco-route project:myco-ios`): `tab:<name>`, `project:<name>`,
-    /// `info:<project>`, `agent:<name>`, `member:<name>`, `sheet:workspace`,
+    /// `info:<project>`, `agent:<name>` (`agent:<name>#<task>` at a task), `member:<name>`, `sheet:workspace`,
     /// `sheet:add`, `sheet:computer`, `sheet:newProject`, `sheet:import`, `addTo:<project>`,
     /// `draft:` (`draft:<project>` in one), `page:automations`, `page:apps`. Returns false for anything else.
     @discardableResult
@@ -193,7 +193,11 @@ public final class Router {
             show([], in: tab)
         case "project": show([.project(name)], in: .projects)
         case "info": show([.project(name), .projectInfo(name)], in: .projects)
-        case "agent": show([.agent(name, focus: nil)], in: .chats)
+        case "agent":
+            // (`agent:<name>#<task>`: landed on that task)
+            let parts = name.split(separator: "#", maxSplits: 1).map(String.init)
+            guard let agent = parts.first, !agent.isEmpty else { return false }
+            show([.agent(agent, focus: parts.count > 1 ? parts[1] : nil)], in: .chats)
         case "draft":
             if name.isEmpty { show([.draft(project: nil)], in: .chats) } else { show([.project(name), .draft(project: name)], in: .projects) }
         case "addTo":
