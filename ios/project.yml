@@ -125,7 +125,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.myco.ios.widgets
-        PRODUCT_NAME: MycoWidgets
+        PRODUCT_NAME: MycoWidgetsExtension
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         # The system's timeline API takes completion handlers.
