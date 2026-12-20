@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -288,12 +289,23 @@ func TestAskingBridgeUncertainSendIsNotReplayed(t *testing.T) {
 	var posts atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" && r.URL.Path == "/v1/messages/"+x.task.ID+"/progress" {
-			posts.Add(1)
-			rec := httptest.NewRecorder()
-			x.hub.h.Handler.ServeHTTP(rec, r)
-			// Hub applied the question, but its response was lost.
-			w.WriteHeader(http.StatusBadGateway)
-			return
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			var in api.ReplyRequest
+			if json.Unmarshal(body, &in) == nil && in.AskRunning {
+				posts.Add(1)
+				rec := httptest.NewRecorder()
+				x.hub.h.Handler.ServeHTTP(rec, r)
+				// Only lose the native question's response. Denial reports
+				// share this endpoint but are not duplicate questions.
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 		}
 		x.hub.h.Handler.ServeHTTP(w, r)
 	}))
@@ -328,5 +340,34 @@ func TestAskingBridgeDryRunDoesNotAsk(t *testing.T) {
 	task, err := x.worker.GetMessage(x.ctx, x.task.ID)
 	if err != nil || task.Asking != "" {
 		t.Fatalf("dry run changed task %+v %v", task, err)
+	}
+}
+
+func TestAskingBridgeMissingInputDeniesTaskDialog(t *testing.T) {
+	for _, tool := range []string{"AskUserQuestion", "ExitPlanMode"} {
+		t.Run(tool, func(t *testing.T) {
+			x := newAskingBridgeFixture(t, false)
+			// A malformed or older hook payload must not reopen the
+			// session-only dialog while an owner task is active.
+			payload, _ := json.Marshal(map[string]any{
+				"hook_event_name": "PreToolUse", "tool_name": tool,
+				"session_id": "local-hook-uuid", "tool_use_id": "missing-input",
+			})
+			var out, stderr bytes.Buffer
+			code := cli.Run(x.ctx, []string{"agent", "runtime", "asking-hook"}, bytes.NewReader(payload), &out, &stderr, func(k string) string { return x.env.env[k] }, false)
+			var result struct {
+				Output struct {
+					Decision string `json:"permissionDecision"`
+					Reason   string `json:"permissionDecisionReason"`
+				} `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil || code != 0 || result.Output.Decision != "deny" || !strings.Contains(result.Output.Reason, "Cannot read the native question") {
+				t.Fatalf("missing input must deny: exit=%d output=%s stderr=%s decode=%v", code, out.String(), stderr.String(), err)
+			}
+			task, err := x.worker.GetMessage(x.ctx, x.task.ID)
+			if err != nil || task.Asking != "" || task.Status != "acked" {
+				t.Fatalf("missing input changed the task: %+v %v", task, err)
+			}
+		})
 	}
 }

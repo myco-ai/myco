@@ -158,7 +158,10 @@ func (e *env) askingHook() {
 		os.Remove(marker)
 		return
 	}
-	if p.Event == "PreToolUse" && len(p.ToolInput) > 0 && e.bridgeAskingTool(p, session, live) {
+	// A task-bound dialog with missing input must be denied by the bridge,
+	// not fall back to the session-only prompt observer. Unbound sessions
+	// still return false from the bridge and keep their existing behavior.
+	if p.Event == "PreToolUse" && e.bridgeAskingTool(p, session, live) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(e.in.Ctx, 4*time.Second)
