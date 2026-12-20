@@ -8748,6 +8748,38 @@ async function runMatrix(browser, size, scheme) {
       await page.keyboard.press("Escape");
     });
 
+    // A claude.ai session agent's profile gives its session address, which
+    // opens in the browser.
+    await step("成员 · 云端会话链接", async () => {
+      const away = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/away`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+      await away();
+      try {
+        await page.reload();
+        await page.locator(".app-shell").waitFor();
+        await go(page, "成员", narrow);
+        await clickVisible(page, page.locator(".mb-card", { hasText: "Release (Claude 云端)" }).first());
+        const link = page.locator('.ms [data-testid="cloud-session-link"]');
+        await link.waitFor({ timeout: 10_000 });
+        if ((await link.innerText()).trim() !== "claude.ai/code/session_01MockReleaseNotes") throw new Error("Profile must show the claude.ai session address");
+        await settle(page, 250); // the profile's entrance animation
+        await shot(page, size, scheme, "member-cloud-session");
+        await link.click();
+        await page.waitForFunction(async () => {
+          const r = await (await fetch("/app/mock/opened")).json();
+          return r.urls.includes("https://claude.ai/code/session_01MockReleaseNotes");
+        }, null, { timeout: 5_000 });
+        await page.keyboard.press("Escape");
+        await clickVisible(page, page.locator(".mb-card", { hasText: "PM (Codex)" }).first());
+        await page.locator(".ms .ms-fact").first().waitFor();
+        if (await page.locator('.ms [data-testid="cloud-session-link"]').count()) throw new Error("A local agent has no claude.ai session link");
+        await page.keyboard.press("Escape");
+      } finally {
+        await away({ close: true });
+        await page.reload();
+        await page.locator(".app-shell").waitFor();
+      }
+    });
+
     await step("成员 · 离线原因", async () => {
       await go(page, "成员", narrow);
       await clickVisible(page, page.locator(".mb-card", { hasText: "docs-claude" }).first());

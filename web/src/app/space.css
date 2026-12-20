@@ -1504,6 +1504,22 @@
   white-space: nowrap;
 }
 .ms-fact-account { white-space: normal; overflow-wrap: anywhere; }
+.ms-fact-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.ms-fact-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-fact-link svg { flex: none; width: 13px; height: 13px; }
+.ms-fact-link:hover span { text-decoration: underline; }
+.ms-fact-link:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }
 /* Lately: three numbers, then the last few tasks. */
 .ms-stats {
   display: flex;
