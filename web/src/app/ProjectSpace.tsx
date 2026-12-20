@@ -17,7 +17,8 @@ import { keepSent, keptSent, useInputHistory } from "@/app/inputHistory";
 import { DictateButton } from "@/app/Dictate";
 import { callWhenOpened, useVoiceCall, useVoiceReady } from "@/app/VoiceBar";
 import { Avatar, AvatarStack, isWorkspace, stateWords, whereOf } from "@/app/persona";
-import { ConversationDetail, type ConversationTarget } from "@/app/ConversationDetail";
+import { ConversationDetail, type ConversationTarget, type TaskOrigin } from "@/app/ConversationDetail";
+import { ProjectAttention } from "@/app/ProjectAttention";
 import { AttachButton, AttachList, dropFiles, pastedFiles, useAttachments } from "@/app/attach";
 import { addToProject } from "@/app/AddToProject";
 import { StateGroups, byState, sortRows, useArrange, type ArrangeGroup, type ArrangeSort } from "@/app/memberArrange";
@@ -45,7 +46,7 @@ export function isLoose(s: SpaceRef): s is { hubId: string; loose: true } {
 }
 
 /** What the right pane shows: a member's work, or a computer's terminal. */
-type Side = { agent: string; peer?: string; focus?: string; also?: string[]; back?: Side };
+type Side = { agent: string; peer?: string; focus?: string; also?: string[]; back?: Side; taskOrigin?: TaskOrigin };
 /** A pane holding a new conversation before it exists (DraftConversation). */
 const DRAFT_AGENT = "\u0000draft";
 
@@ -87,7 +88,7 @@ const PANE_MIN = PANE_MIN_W;
 type View =
   | { kind: "home" }
   | { kind: "activity" }
-  | { kind: "chat"; agent: string; peer?: string; focus?: string; also?: string[] }
+  | { kind: "chat"; agent: string; peer?: string; focus?: string; also?: string[]; taskOrigin?: TaskOrigin }
   | { kind: "thread"; threadId: string; agent: string }
   | { kind: "pair"; agent: string; peer: string; focus?: string; back?: View };
 
@@ -117,7 +118,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   /** open the chat with this member (n: each request anew) */
   /** reveal: from the notch's island; if that chat is on screen already,
    *  it stays (the pane is pointed out), nothing moves */
-  openChat?: { agent: string; peer?: string; n: number; focus?: string; reveal?: boolean };
+  openChat?: { agent: string; peer?: string; n: number; focus?: string; reveal?: boolean; taskOrigin?: TaskOrigin };
   /** bumped when the space is picked again: back to its group */
   home?: number;
   onAddAgent: () => void;
@@ -295,7 +296,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   // takes it.
   // What a pane showed, to go back to once something else took its place
   // (a conversation between two agents opened from the main chat).
-  const backOf = (x: Side): Side => ({ agent: x.agent, peer: x.peer, focus: x.focus, also: x.also, back: x.back });
+  const backOf = (x: Side): Side => ({ agent: x.agent, peer: x.peer, focus: x.focus, also: x.also, back: x.back, taskOrigin: x.taskOrigin });
   // (remember: keep what it showed, for a back button there)
   const showSide = (next: Side, remember = false) => setGrid((g) => {
     const there = g.sides.find((x) => sameSide(x, next)) || g.sides.find((x) => x.agent === next.agent);
@@ -447,6 +448,14 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     }
     setView({ kind: "pair", agent, peer: other, focus });
   };
+  const openTaskConversation = (task: TaskOrigin) => {
+    const agent = task.to;
+    const next = { agent, peer: peerIn(recall(pairsKey), agent) || me,
+      also: [...new Set([...(project ? othersOf(agent) : []), task.from])].filter((name) => !isMe(name, hubRows[0]?.hub)),
+      taskOrigin: { id: task.id, from: task.from, to: task.to, thread_id: task.thread_id } };
+    if (split) { setView({ kind: "home" }); showSide(next, true); }
+    else setView({ kind: "chat", ...next });
+  };
   // A voice chat from the project's box: the chat with that agent, the
   // call on (the coordinator's too, not the home view).
   const callWith = async (agent: string) => {
@@ -519,6 +528,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
     // shows its home, not the chat asked for back then.
     if (!openChat || openChat.n <= openedChatN) return;
     openedChatN = openChat.n;
+    if (openChat.taskOrigin) { openTaskConversation(openChat.taskOrigin); return; }
     // Asked from the island: if you can see that chat already, it stays
     // where it is (you may be reading back in it); the pane is pointed out.
     if (openChat.reveal) {
@@ -540,6 +550,10 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
       }
     }
     // At a message (found by search): that conversation, there.
+    if (openChat.focus && openChat.peer) {
+      openExchange(openChat.agent, openChat.peer, openChat.focus);
+      return;
+    }
     if (openChat.focus) { void chatWith(openChat.agent, openChat.focus); return; }
     if (openChat.peer) {
       setView({ kind: "chat", agent: openChat.agent, peer: openChat.peer });
@@ -558,7 +572,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   };
 
   const target = (v: View): ConversationTarget | null => {
-    if (v.kind === "chat") return { hubId, hubName, threadId: "", agent: v.agent, peer: v.peer, project: project?.name, focus: v.focus, also: v.also };
+    if (v.kind === "chat") return { hubId, hubName, threadId: "", agent: v.agent, peer: v.peer, project: project?.name, focus: v.focus, also: v.also, taskOrigin: v.taskOrigin };
     if (v.kind === "thread") return { hubId, hubName, threadId: v.threadId, agent: v.agent };
     if (v.kind === "pair") return { hubId, hubName, threadId: "", agent: v.agent, peer: v.peer, focus: v.focus };
     return null;
@@ -669,6 +683,8 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   const mainTitle = t ? (t.peer && !youPeer(t.peer) ? `${nameOf(t.agent)} · ${nameOf(t.peer)}` : nameOf(t.agent))
     : split && view.kind === "home" ? `${nameOf(coordinator!)} · ${L("协调者", "Coordinator")}`
     : loose ? L("会话", "Conversations") : project?.title || project?.name || "";
+  const attention = project && <ProjectAttention hubId={hubId} project={project.name} rows={rows} now={now}
+    onOpenTask={(task) => openExchange(task.to, task.from, task.id)} onOpenConversation={openTaskConversation} />;
   const slots: PaneSlot[] = [
     {
       key: MAIN,
@@ -690,6 +706,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
             onNewConversation={(_h, agent) => void chatWith(agent)}
             onOpen={(_h, agent, peer) => (peer ? setView({ kind: "pair", agent, peer, back: view }) : void chatWith(agent))}
             onOpenExchange={(agent, other, focus) => setView({ kind: "pair", agent, peer: other, focus, back: view })}
+            onOpenTaskConversation={openTaskConversation}
             onRefresh={onRefresh}
             headActions={actions}
           />
@@ -713,6 +730,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
             onChat={(agent) => void chatWith(agent)}
             strip={strip}
             fullToggle={actions}
+            attention={attention}
           />
       ) : (
           <GroupView
@@ -756,6 +774,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
             onAbout={onAbout}
             onSent={onRefresh}
             feed={feed}
+            attention={attention}
             // In a project with a coordinator this is All activity: a record
             // to look back at, with no box to write in.
             activity={!!project && !!coordinator}
@@ -782,7 +801,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
       ) : (
           <ConversationDetail
             key={`${side.id}\u0000${JSON.stringify({ ...side, id: undefined })}`}
-            target={{ hubId, hubName, threadId: "", agent: side.agent, peer: side.peer, project: project?.name, focus: side.focus, also: side.also }}
+            target={{ hubId, hubName, threadId: "", agent: side.agent, peer: side.peer, project: project?.name, focus: side.focus, also: side.also, taskOrigin: side.taskOrigin }}
             rows={rows}
             now={now}
             showBack={!!side.back}
@@ -795,6 +814,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
             onNewConversation={(_h, agent) => void chatWith(agent)}
             onOpen={(_h, agent) => void chatWith(agent)}
             onOpenExchange={(agent, other, focus) => updateSide(side.id, (x) => ({ id: x.id, agent, peer: other, focus, back: backOf(x) }))}
+            onOpenTaskConversation={openTaskConversation}
             onRefresh={onRefresh}
           />
       ),
@@ -917,7 +937,7 @@ function useFeed(hubId: string, project: Project | undefined, memberNames: Set<s
  * were given, with how each is going; a card opens that member's work at
  * that task.
  */
-function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items, rowOf, nameOf, onOpenExchange, onActivity, onAbout, onRefresh, strip, fullToggle }: {
+function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items, rowOf, nameOf, onOpenExchange, onActivity, onAbout, onRefresh, strip, fullToggle, attention }: {
   hubId: string;
   hubName: string;
   project: Project;
@@ -939,6 +959,7 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
   strip?: React.ReactNode;
   /** with a member open beside it: take the whole width, or give it back */
   fullToggle?: React.ReactNode;
+  attention?: React.ReactNode;
 }) {
   // What the coordinator handed out, and what the members sent it: a card
   // each, at the time, with what came back (Handoff.tsx).
@@ -980,6 +1001,7 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
           </button>
         </span>
       </header>
+      {attention}
       <div className="sp-intro"><IntroCard id="projects" {...introOf("projects")} /></div>
       {strip}
       <ConversationDetail
@@ -1000,7 +1022,7 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
   );
 }
 
-function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, nameOf, now, onOpenThread, onAddAgent, onAddWorkspace, onNewProject, onAbout, onSent, onCall, strip, feed, activity, onBack }: {
+function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, nameOf, now, onOpenThread, onAddAgent, onAddWorkspace, onNewProject, onAbout, onSent, onCall, strip, feed, activity, onBack, attention }: {
   hubId: string;
   project?: Project;
   loose: boolean;
@@ -1011,6 +1033,7 @@ function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, n
   nameOf: (n: string) => string;
   now: number;
   onOpenThread: (it: RecentItem) => void;
+  attention?: React.ReactNode;
   onAddAgent: () => void;
   onAddWorkspace?: () => void;
   onNewProject?: () => void;
@@ -1086,6 +1109,7 @@ function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, n
           </div>
         )}
       </header>
+      {attention}
       {strip}
 
       <div className="sp-feed" ref={scrollRef} onScroll={() => {
@@ -1170,7 +1194,7 @@ function TaskCard({ it, rowOf, nameOf, now, onOpen }: {
   const verb = useVerb(state === "working");
   const workspace = !!toRow && isWorkspace(toRow.st.agent);
   return (
-    <button type="button" className={cn("sp-card", state && `is-${state}`)} onClick={onOpen}>
+    <button type="button" className={cn("sp-card", state && `is-${state}`)} data-task={first.type === "task" ? first.id : undefined} onClick={onOpen}>
       <div className="sp-card-who">
         <Who row={fromRow} name={nameOf(from)} />
         <span className="sp-card-arrow">→</span>
@@ -1245,7 +1269,7 @@ function GroupChat({ items, rowOf, nameOf, now, onOpen }: {
         return (
           <Fragment key={x.key}>
             {divider && <div className="sp-gchat-day">{divider}</div>}
-            <button type="button" className={cn("sp-gchat-line", x.state && `is-${x.state}`)} onClick={() => onOpen(x.it)}>
+            <button type="button" className={cn("sp-gchat-line", x.state && `is-${x.state}`)} data-task={x.m.type === "task" ? x.m.id : undefined} onClick={() => onOpen(x.it)}>
               {row ? <Avatar agent={row.st.agent} size={28} badge={false} /> : <span className="sp-who-me sp-gchat-me">{nameOf(x.m.from).slice(0, 1)}</span>}
               <span className="sp-gchat-main">
                 <span className="sp-gchat-head">

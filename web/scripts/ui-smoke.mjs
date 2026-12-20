@@ -724,6 +724,9 @@ async function runMatrix(browser, size, scheme) {
     try {
       await fn();
     } catch (first) {
+      // Report before the other matrices finish, including when the outer
+      // process is interrupted before it can flush their buffered summaries.
+      console.error(`[${r.matrix}] ${label}\n${String(first?.stack || first)}`);
       if (NO_RETRY || label === "会话导入 · t3code" || label === "会话导入 · 允许文件夹" || label === "项目 · 添加 agent") {
         await page.screenshot({ path: path.join(OUT, `failed-${size.width}x${size.height}-${scheme}-${no}.png`) }).catch(() => undefined);
         throw first;
@@ -4013,6 +4016,95 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".sp-home").waitFor({ timeout: 10_000 });
     });
 
+    await step("项目 · 等你处理和任务会话往返", async () => {
+      await go(page, "官网改版", narrow);
+      const fixture = async (action) => {
+        const response = await fetch(`http://${HOST}:${mockPort()}/app/mock/project-attention`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+        if (!response.ok) throw Error(`attention fixture: HTTP ${response.status}`);
+        return response.json();
+      };
+      let failure;
+      try {
+        await fixture("reset");
+        await fixture("create");
+        const panel = page.getByTestId("project-attention");
+        await panel.locator("[data-attention]").nth(2).waitFor({ timeout: 15_000 });
+        if (await panel.locator("[data-attention]").count() !== 3) throw Error("the project must aggregate its three pending actions");
+        await panel.getByText("已等 10 分钟", { exact: true }).waitFor();
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-list");
+        const ask = panel.locator('[data-attention-kind="ask"]');
+        await clickVisible(page, ask.locator(".project-attention-toggle"));
+        const draft = ask.locator(".ask-say-input");
+        await draft.fill("先核对发布目录");
+        await fixture("next-question");
+        const changed = ask.getByTestId("attention-question-changed");
+        await changed.waitFor({ timeout: 15_000 });
+        if (await changed.innerText() !== "问题已更新，你的回答草稿仍留在原问题下。") throw Error("the changed-question explanation is missing");
+        if (await draft.inputValue() !== "先核对发布目录") throw Error("a changed question lost the original draft");
+        if (await ask.locator(".ask-say-send").isEnabled()) throw Error("a stale question can still submit its draft");
+        await draft.scrollIntoViewIfNeeded();
+        if (!await draft.evaluate((el) => { const r = el.getBoundingClientRect(), p = el.closest('.project-attention').getBoundingClientRect(); return r.top >= p.top && r.bottom <= p.bottom + 1; })) throw Error("the question draft is clipped after scrolling");
+        await clickVisible(page, ask.getByRole("button", { name: "查看新问题", exact: true }));
+        await ask.locator(".project-attention-detail .ask-question").getByText("预览先发给谁？", { exact: true }).waitFor();
+        const exactAnswer = page.waitForRequest((request) => request.method() === "POST" && /\/messages\/[^/]+\/answer$/.test(new URL(request.url()).pathname));
+        await clickVisible(page, ask.getByRole("button", { name: /先发给维护者/ }));
+        const answerRequest = (await exactAnswer).postDataJSON();
+        if (!answerRequest.question_id || !answerRequest.idempotency_key) throw Error("project answers require an exact question and stable retry key");
+        await ask.waitFor({ state: "hidden", timeout: 15_000 });
+        const answered = await fixture("inspect");
+        if (answered.answers.length !== 1 || answered.answers[0].reply_to !== answered.questionTask.id || answered.answers[0].answers !== answered.ask.id) throw Error("the answer was not bound to the exact task and question");
+        if (!answered.answers[0].idempotency_key) throw Error("the answer must carry a stable submission key");
+        const consent = panel.locator('[data-attention-kind="approval"]');
+        await clickVisible(page, consent.locator(".project-attention-toggle"));
+        await clickVisible(page, consent.getByRole("button", { name: "不同意", exact: true }));
+        await consent.waitFor({ state: "hidden", timeout: 15_000 });
+        const secret = panel.locator('[data-attention-kind="secret"]');
+        await clickVisible(page, secret.locator(".project-attention-toggle"));
+        const value = secret.getByTestId("secret-value");
+        if (await value.getAttribute("type") !== "password" || await value.getAttribute("autocomplete") !== "off") throw Error("the inline secret must stay private");
+        await value.fill("fake-attention-value");
+        await clickVisible(page, secret.getByRole("checkbox", { name: "curl", exact: true }));
+        await value.scrollIntoViewIfNeeded();
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-secret");
+        await clickVisible(page, secret.getByTestId("secret-save"));
+        await panel.waitFor({ state: "hidden", timeout: 15_000 });
+        // The real query categorizes a secret-command request as approval;
+        // its loaded kind must still select the three-button secret form.
+        const commandFixture = await fixture("command");
+        const command = panel.locator('[data-attention-kind="approval"]');
+        await command.waitFor({ timeout: 15_000 });
+        await clickVisible(page, command.locator(".project-attention-toggle"));
+        await command.getByTestId("secret-command-always").waitFor({ timeout: 10_000 });
+        await clickVisible(page, command.getByTestId("secret-command-once"));
+        await panel.waitFor({ state: "hidden", timeout: 15_000 });
+        const commandResult = await fixture("inspect");
+        if (commandResult.commandDecision?.approval_id !== commandFixture.command.id || commandResult.commandDecision?.remember !== false) throw Error("the pending secret command was not approved once");
+        const finished = await fixture("finish");
+        if (finished.questionTask.status !== "done" || finished.questionTask.asking) throw Error("the navigation fixture must be a completed task");
+        await go(page, "官网改版", narrow);
+        await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "全部动态", exact: true }));
+        const taskRow = page.locator(`.sp-card[data-task="${finished.questionTask.id}"], .sp-gchat-line[data-task="${finished.questionTask.id}"]`);
+        await taskRow.waitFor({ timeout: 15_000 });
+        await clickVisible(page, taskRow);
+        await clickVisible(page, page.getByTestId("task-open-conversation").last());
+        await page.getByTestId("back-to-task").waitFor({ timeout: 15_000 });
+        await settle(page, 200); await shot(page, size, scheme, "task-conversation-return");
+        await clickVisible(page, page.getByTestId("back-to-task"));
+        await page.getByTestId("task-open-conversation").last().waitFor({ timeout: 15_000 });
+      } catch (error) {
+        failure = error;
+        try { await shot(page, size, scheme, "project-attention-failure-before-cleanup"); } catch (captureError) { console.warn("attention failure capture also failed:", captureError); }
+        throw error;
+      }
+      finally {
+        let cleanupError;
+        for (const cleanup of [() => fixture("reset"), () => go(page, "官网改版", narrow)]) {
+          try { await cleanup(); } catch (error) { cleanupError ||= error; }
+        }
+        if (cleanupError) { if (failure) console.warn("attention cleanup also failed:", cleanupError); else throw cleanupError; }
+      }
+    });
+
     await step("单聊 · 填入密钥", async () => {
       await go(page, "官网改版", narrow);
       await page.locator(".sp-home .conv-detail").waitFor({ timeout: 10_000 });
@@ -4022,13 +4114,22 @@ async function runMatrix(browser, size, scheme) {
         return r.json();
       };
       let failure;
+      const approvalReads = [];
+      const observeApprovals = async (response) => {
+        if (!/\/app\/hubs\/[^/]+\/approvals(?:\?|$)/.test(response.url()) || response.request().method() !== "GET") return;
+        try {
+          const result = await response.json();
+          approvalReads.push({ path: new URL(response.url()).pathname, status: response.status(), items: result.approvals?.map((a) => ({ id: a.id, agent: a.agent, kind: a.kind, status: a.status })) });
+        } catch { /* A failed read is diagnosed by the existing page watcher. */ }
+      };
+      page.on("response", observeApprovals);
       try {
-      await mockApi("/app/mock/secrets", { compare: true });
-      await page.locator(".sp-home .ask:not(.secret-ask)").getByText("这次发布包含文档更新吗？", { exact: true }).waitFor({ timeout: 15_000 });
+      const comparison = await mockApi("/app/mock/secrets", { compare: true });
+      await page.locator(`.sp-home [data-ask="${comparison.question_id}"] .ask-question`).getByText("这次发布包含文档更新吗？", { exact: true }).waitFor({ timeout: 15_000 });
       // An agent asks for a secret: you type it in a card, and can keep it
       // to fewer commands than it asked for.
-      await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "DEPLOY_TOKEN", commands: ["gh", "curl"], reason: "发布要用 GitHub 令牌。" });
-      const card = page.locator(".sp-home .conv-ask [data-testid=secret-request]");
+      const requested = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "DEPLOY_TOKEN", commands: ["gh", "curl"], reason: "发布要用 GitHub 令牌。" });
+      const card = page.locator(`.sp-home [data-secret-approval="${requested.id}"] [data-testid=secret-request]`);
       await card.waitFor({ timeout: 25_000 });
       const text = compactText(await card.innerText());
       for (const fragment of ["DEPLOY_TOKEN", "发布要用 GitHub 令牌", "工作区看不到它"]) {
@@ -4057,8 +4158,8 @@ async function runMatrix(browser, size, scheme) {
       }
       // It wants to use the secret with a command outside the list: allow
       // it for good.
-      await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_command", name: "DEPLOY_TOKEN", command: "wget" });
-      const ask = page.locator(".sp-home .conv-ask [data-testid=secret-command]", { hasText: "wget" });
+      const commandRequest = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_command", name: "DEPLOY_TOKEN", command: "wget" });
+      const ask = page.locator(`.sp-home [data-secret-approval="${commandRequest.id}"] [data-testid=secret-command]`);
       await ask.waitFor({ timeout: 25_000 });
       if (!compactText(await ask.innerText()).includes("不在这个密钥允许的命令里")) throw new Error("命令审批卡应说明它不在允许的命令里");
       await shot(page, size, scheme, "secret-command");
@@ -4071,7 +4172,7 @@ async function runMatrix(browser, size, scheme) {
       await ask.locator(".ask-answer").getByText(/已允许.*wget/).waitFor();
       // A failed save never echoes the value or re-enables blind resubmission.
       const failed = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "RETRY_TOKEN", commands: ["git"], reason: "验证失败状态" });
-      const retryCard = page.locator(`[data-secret-approval="${failed.id}"]`);
+      const retryCard = page.locator(`.sp-home [data-secret-approval="${failed.id}"]`);
       await retryCard.waitFor({ timeout: 15_000 });
       await mockApi("/app/mock/secrets", { fail: true });
       await retryCard.getByTestId("secret-value").fill("fixture-retry-only");
@@ -4087,8 +4188,19 @@ async function runMatrix(browser, size, scheme) {
       await retryCard.getByRole("button", { name: "拒绝", exact: true }).waitFor({ state: "visible" });
       await clickVisible(page, retryCard.getByRole("button", { name: "拒绝", exact: true }));
       await retryCard.locator(".ask-answer").getByText("已拒绝", { exact: true }).waitFor();
-      } catch (e) { failure = e; }
+      } catch (e) {
+        failure = e;
+        try {
+          await shot(page, size, scheme, "secret-failure-before-cleanup");
+          const metadata = await page.evaluate(() => ({
+            cards: [...document.querySelectorAll("[data-secret-approval]")].map((el) => ({ id: el.getAttribute("data-secret-approval"), text: el.textContent })),
+            requests: [...performance.getEntriesByType("resource")].filter((r) => /\/approvals(?:\?|$)|\/secrets(?:\?|$)/.test(r.name)).map((r) => ({ name: r.name, duration: r.duration })),
+          }));
+          console.warn("secret-card failure metadata:", JSON.stringify({ ...metadata, approvalReads }));
+        } catch (captureError) { console.warn("secret-card failure capture also failed:", captureError); }
+      }
       finally {
+        page.off("response", observeApprovals);
         intentionalSecretSaveFailure.delete(page);
         try { await mockApi("/app/mock/secrets", { cleanup: true }); } catch (e) { failure ??= e; }
       }
@@ -7159,7 +7271,10 @@ async function runMatrix(browser, size, scheme) {
       await card.scrollIntoViewIfNeeded();
       await settle(page, 300);
       await shot(page, size, scheme, "ask-late");
+      const exactAnswer = page.waitForRequest((request) => request.method() === "POST" && /\/messages\/[^/]+\/answer$/.test(new URL(request.url()).pathname));
       await card.getByRole("button", { name: /收紧成这 11 个/ }).click();
+      const answerRequest = (await exactAnswer).postDataJSON();
+      if (answerRequest.question_id !== made.ask || !answerRequest.idempotency_key) throw Error("chat answers must bind the displayed question and carry a retry key");
       await page.locator(`.conv-detail .ask.is-answered[data-ask="${made.ask}"] .ask-answer`, { hasText: "你选了：收紧成这 11 个" }).waitFor({ timeout: 10_000 });
       await clickVisible(page, page.locator(".conv-head button").first());
     });
@@ -10652,7 +10767,7 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page,toggle);await page.waitForFunction(()=>document.querySelector("[data-testid=project-automation-permission] [role=switch]")?.getAttribute("aria-checked")==="false");
       await group.scrollIntoViewIfNeeded();await settle(page,200);await shot(page,size,scheme,"coordinator-permissions");
       await navBackClick(page);await page.locator(".sp-home .conv-detail").waitFor();
-      const ask=async()=>{const response=await fetch(`http://${HOST}:${mockPort()}/app/mock/superagent-ask`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agent:"pm-codex",kind:"project_automation",payload:{project:"website",action:"create",input:{name:"发布检查",body:"核对项目发布状态，列出检查清单。",to:"docs-claude",cron:"0 9 * * *",tz:"Asia/Shanghai",starts_at:"2026-11-26T00:00:00Z",ends_at:"2026-11-29T00:00:00Z",once:true}}})});if(!response.ok)throw Error("Automation approval mock failed")};
+      const ask=async()=>{const response=await fetch(`http://${HOST}:${mockPort()}/app/mock/superagent-ask`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agent:"pm-codex",kind:"project_automation",payload:{project:"website",action:"create",input:{name:"发布检查",body:"核对项目发布状态，列出检查清单。",to:"docs-claude",cron:"0 9 * * *",tz:"Asia/Shanghai",starts_at:"2026-11-26T00:00:00Z",ends_at:"2026-11-29T00:00:00Z",once:true}}})});if(!response.ok)throw Error("Automation approval mock failed");return response.json()};
       const card=page.locator(".sp-home [data-testid=approvals] .sa-approval");await ask();await card.waitFor();
       const text=await card.innerText();if(!text.includes("发布检查")||!text.includes("只跑一次")||!text.includes("2026-11-26"))throw Error("Approval must show the specific task and timing");
       await clickVisible(page,card.getByText("查看任务内容",{exact:true}));await card.locator(".sa-approval-content",{hasText:"核对项目发布状态"}).waitFor();
@@ -10667,15 +10782,37 @@ async function runMatrix(browser, size, scheme) {
       await line.scrollIntoViewIfNeeded();await settle(page,200);await shot(page,size,scheme,"approval-decided-line");
       // Two at once, the workspace slow to answer: deciding one leaves the
       // other to click (they all went grey until it answered).
-      const slowDecide=async(route)=>{await new Promise((ok)=>setTimeout(ok,2500));await route.continue();};
-      await page.route("**/app/hubs/*/approvals/*/approve",slowDecide);
-      await ask();await ask();await card.nth(1).waitFor();
-      await clickVisible(page,card.first().getByRole("button",{name:"同意",exact:true}));
-      await card.first().locator(".app-spinner").waitFor({timeout:2_000});
-      if(await card.nth(1).getByRole("button",{name:"同意",exact:true}).isDisabled())throw Error("同意了一条，另一条的「同意」不该变灰");
-      await clickVisible(page,card.nth(1).getByRole("button",{name:"同意",exact:true}));
-      await page.waitForFunction(()=>!document.querySelector(".sp-home [data-testid=approvals] .sa-approval"),null,{timeout:10_000});
-      await page.unroute("**/app/hubs/*/approvals/*/approve",slowDecide);
+      const first = await ask(), second = await ask();
+      const firstCard = page.locator(`.sp-home .sa-approval[data-approval="${first.id}"]`);
+      const secondCard = page.locator(`.sp-home .sa-approval[data-approval="${second.id}"]`);
+      await secondCard.waitFor();
+      let release, firstArrived, secondArrived;
+      const held = new Promise((resolve) => { release = resolve; });
+      const sawFirst = new Promise((resolve) => { firstArrived = resolve; });
+      const sawSecond = new Promise((resolve) => { secondArrived = resolve; });
+      const slowDecide = async (route) => {
+        const id = new URL(route.request().url()).pathname.split("/").at(-2);
+        if (id !== first.id && id !== second.id) return route.continue();
+        (id === first.id ? firstArrived : secondArrived)();
+        await held;
+        await route.continue();
+      };
+      const approvalRoute = "**/app/hubs/*/approvals/*/approve";
+      await page.route(approvalRoute, slowDecide);
+      try {
+        await clickVisible(page, firstCard.getByRole("button", { name: "同意", exact: true }));
+        await Promise.race([sawFirst, delay(10_000).then(() => { throw Error("First approval request did not arrive"); })]);
+        await firstCard.locator(".app-spinner").waitFor();
+        if (await secondCard.getByRole("button", { name: "同意", exact: true }).isDisabled()) throw Error("同意了一条，另一条的「同意」不该变灰");
+        await clickVisible(page, secondCard.getByRole("button", { name: "同意", exact: true }));
+        await Promise.race([sawSecond, delay(10_000).then(() => { throw Error("Second approval request did not arrive"); })]);
+        release();
+        await firstCard.waitFor({ state: "hidden", timeout: 10_000 });
+        await secondCard.waitFor({ state: "hidden", timeout: 10_000 });
+      } finally {
+        release();
+        await page.unroute(approvalRoute, slowDecide);
+      }
     });
 
     await step("自动化 · 起止日期",async()=>{

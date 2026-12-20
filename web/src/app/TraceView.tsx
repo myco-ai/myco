@@ -294,7 +294,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
    *  run's task, or, as a function, for the task each question is on */
   canAnswer?: boolean | ((task: Message) => boolean);
   /** answers a question, for the task it was asked on */
-  onAnswer?: (text: string, task: Message) => Promise<void>;
+  onAnswer?: (text: string, task: Message, questionId: string, idempotencyKey: string) => Promise<void>;
   /** other tasks whose reports show here (the open run this part cut, the
    *  earlier ones it goes on with): a question one of them asks is open,
    *  and answered, for that task, not this one */
@@ -788,7 +788,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
             <SteerBubble key={seg.msg.id} hubId={hubId} msg={seg.msg} />
           ) : seg.kind === "ask" ? (
             <AskCard key={seg.msg.id} hubId={hubId} ask={seg.msg} answer={answers?.get(seg.msg.id)}
-              open={askOpen(seg.msg)} canAnswer={mayAnswer(seg.msg)} onAnswer={onAnswer && ((text) => onAnswer(text, ownerOf(seg.msg)))} />
+              open={askOpen(seg.msg)} canAnswer={mayAnswer(seg.msg)} onAnswer={onAnswer && ((text, key) => onAnswer(text, ownerOf(seg.msg), seg.msg.id, key))} />
           ) : seg.kind === "reports" ? (
             // What it reported (myco message progress): a small timeline of its
             // own, quieter than the answer, each with when.
@@ -841,7 +841,7 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
       )}
       {!open && waitAsk.map((seg) => (
         <AskCard key={seg.msg.id} hubId={hubId} ask={seg.msg} answer={answers?.get(seg.msg.id)}
-          open canAnswer={mayAnswer(seg.msg)} onAnswer={onAnswer && ((text) => onAnswer(text, ownerOf(seg.msg)))} />
+          open canAnswer={mayAnswer(seg.msg)} onAnswer={onAnswer && ((text, key) => onAnswer(text, ownerOf(seg.msg), seg.msg.id, key))} />
       ))}
       {open && (
         <>

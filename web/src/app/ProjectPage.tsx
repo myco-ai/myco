@@ -15,6 +15,8 @@ import { ConfirmDialog, ErrorText, Modal } from "@/app/dialogs";
 import { Markdown } from "@/app/Markdown";
 import { ProjectSkills } from "@/app/ProjectSkills";
 import { ProjectRoster } from "@/app/ProjectRoster";
+import { ProjectAttention } from "@/app/ProjectAttention";
+import type { TaskOrigin } from "@/app/ConversationDetail";
 import { NodePicker } from "@/app/NodePicker";
 import { RowsSkeleton, TextSkeleton } from "@/app/Skeleton";
 import { stateMeta } from "@/components/status";
@@ -99,7 +101,7 @@ function MoreRow({ open, total, what, onToggle }: { open: boolean; total: number
   );
 }
 
-export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMachineNodes, rows, now, onOpenNode, onNewNode, onChanged, onDeleted, onOpenConversation, onAllConversations, onNewConversation }: {
+export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMachineNodes, rows, now, onOpenNode, onNewNode, onChanged, onDeleted, onOpenConversation, onOpenTask, onAllConversations, onNewConversation }: {
   target: ProjectRef;
   /** Changes when something outside the page changed the project. */
   reloadKey?: number;
@@ -114,6 +116,7 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
   onChanged: () => void;
   onDeleted: () => void;
   onOpenConversation: (row: ConversationRow) => void;
+  onOpenTask: (task: TaskOrigin, conversation: boolean) => void;
   /** The conversations page, filtered to this project. */
   onAllConversations: () => void;
   /** A new conversation in this project (with a member, when given). */
@@ -276,6 +279,8 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
         </div>
       </header>
       <p className={cn("wf-desc app-project-goal", !p.goal && "is-empty")}>{p.goal || L("还没有写目标。", "No goal yet.")}</p>
+      <ProjectAttention hubId={target.hubId} project={p.name} rows={rows} now={now}
+        onOpenTask={(task) => onOpenTask(task, false)} onOpenConversation={(task) => onOpenTask(task, true)} />
 
       <div className="wf-tabs" role="tablist" aria-label={L("看什么", "View")} data-testid="project-tabs">
         {tabs.map((t) => (

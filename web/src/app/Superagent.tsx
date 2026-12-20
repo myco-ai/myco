@@ -400,7 +400,11 @@ function invitationWhat(a: Approval, grants?: ActionGrant[]): string {
   return L(E`邀请「${name}」加入项目「${project}」`, E`Invite ${name} to project “${project}”`);
 }
 
-export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: string; name?: string }) {
+export function ApprovalStrip({ hubId, agent, name, approval, onHandled }: { hubId: string; agent: string; name?: string;
+  /** A project attention item: show this request only, using the same consent UI. */
+  approval?: Approval;
+  onHandled?: (approval: Approval) => void;
+}) {
   const s = useSuperagent(hubId);
   // Each request on its own: deciding one leaves the others to click
   // (a slow workspace used to grey them all out until it answered). One
@@ -409,7 +413,7 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
   const [done, setDone] = useState<Set<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, unknown>>({});
   const [excludedHosts, setExcludedHosts] = useState<Record<string, string[]>>({});
-  const items = (s?.approvals || []).filter((a) => a.agent === agent && a.status === "pending" && !done.has(a.id) && a.kind !== "secret_request" && a.kind !== "secret_command");
+  const items = (approval ? [approval] : s?.approvals || []).filter((a) => a.agent === agent && a.status === "pending" && !done.has(a.id) && a.kind !== "secret_request" && a.kind !== "secret_command");
   const who = name || (s?.state?.agent?.name === agent ? SHROOM : agent);
   if (!items.length) return null;
   const now = Date.now();
@@ -419,8 +423,9 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
     mark(setBusy, a.id, true);
     setErrors(({ [a.id]: _, ...rest }) => rest);
     try {
-      await appApi.decideApproval(hubId, a.id, ok, narrow);
+      const result = await appApi.decideApproval(hubId, a.id, ok, narrow);
       mark(setDone, a.id, true);
+      onHandled?.(result);
       void refreshSuperagent(hubId).catch(() => undefined);
     } catch (e) {
       setErrors((x) => ({ ...x, [a.id]: e }));
@@ -438,7 +443,7 @@ export function ApprovalStrip({ hubId, agent, name }: { hubId: string; agent: st
         const excluded = excludedHosts[a.id] ?? [];
         const hosts = scoped.filter(host => !excluded.includes(host));
         const canApprove = !busy.has(a.id) && (!control || (!!grant && (!scoped.length || !!hosts.length)));
-        return <div className="sa-approval" key={a.id}>
+        return <div className="sa-approval" key={a.id} data-approval={a.id}>
           <ShieldQuestion className="sa-approval-icon" />
           <div className="sa-approval-text">
             <div className="sa-approval-what">{L(E`${who} 想：`, E`${who} wants to: `)}{invitationWhat(a, s?.grants)}</div>

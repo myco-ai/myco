@@ -2212,6 +2212,29 @@
   flex: 1;
   min-height: 0;
 }
+/* Project attention stays above the chat; long forms scroll within the
+   section so the conversation and its composer remain reachable. */
+.project-attention {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: 8px 20px;
+}
+.app-project > .project-attention { max-height: none; padding: 0; margin-bottom: 16px; }
+.project-attention-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: inherit; font-weight: 600; }
+.project-attention-title > span { color: var(--muted); font-weight: 400; }
+.project-attention-row { display: flex; align-items: center; gap: 4px; }
+.project-attention-toggle { flex: 1; min-width: 0; text-align: left; }
+.project-attention-toggle .app-row-name { display: flex; gap: 8px; flex-wrap: wrap; }
+.project-attention-age { color: var(--muted); font-weight: 400; }
+.project-attention-toggle .app-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-attention-chevron, .project-attention-kind { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.project-attention-chevron.is-open { transform: rotate(180deg); }
+.project-attention-detail { padding: 4px 0 12px; }
+.project-attention-detail .conv-ask { margin: 0; }
+.project-attention-detail .sa-approvals { padding: 0; }
+.project-attention-links { display: flex; flex-wrap: wrap; gap: 16px; padding: 8px 0 0; }
 /* In a member's view: what others asked it, named, on the asking side. */
 .conv-msg.is-other .conv-msg-name {
   display: block;

@@ -4486,5 +4486,21 @@
   "UDP port 7844 is unavailable. Switching to HTTP/2 over TCP…": "UDP 7844 포트에 연결할 수 없습니다. HTTP/2(TCP)로 전환하는 중…",
   "Cloudflare can't be reached over HTTP/2 (TCP port 7844) either.": "HTTP/2(TCP 7844 포트)로도 Cloudflare에 연결할 수 없습니다.",
   "Looking further back…": "더 이전 기록을 찾는 중…",
-  "None further back": "더 이전 기록에도 없습니다"
+  "None further back": "더 이전 기록에도 없습니다",
+  "Back to task": "원래 작업으로 돌아가기",
+  "Just started waiting": "방금 대기 시작",
+  "Open task": "작업 열기",
+  "Waiting {0} d": "{0}일째 대기 중",
+  "Waiting {0} h": "{0}시간째 대기 중",
+  "Waiting {0} min": "{0}분째 대기 중",
+  "Checking what needs you…": "처리가 필요한 항목 확인 중…",
+  "The question changed. Your draft stays with the original question.": "질문이 변경되었습니다. 답변 초안은 원래 질문에 남아 있습니다.",
+  "Review new question": "새 질문 확인",
+  "Encrypted request": "암호화된 요청",
+  "Showing the oldest items first; more appear as you handle them.": "가장 오래된 항목부터 표시합니다. 처리하면 다음 항목이 표시됩니다.",
+  "The question changed": "질문이 변경되었습니다",
+  "The request changed. Check the pending items again.": "요청이 변경되었습니다. 처리 대기 항목을 다시 확인하세요.",
+  "This computer cannot read the question. Open the conversation on a computer that can.": "이 컴퓨터에서는 질문을 읽을 수 없습니다. 읽을 수 있는 컴퓨터에서 대화를 여세요.",
+  "This question changed. Check the pending items again.": "이 질문이 변경되었습니다. 처리 대기 항목을 다시 확인하세요.",
+  "Update this workspace to see what needs you.": "처리가 필요한 항목을 보려면 워크스페이스를 업데이트하세요."
 }

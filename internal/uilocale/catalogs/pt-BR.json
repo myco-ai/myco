@@ -4486,5 +4486,21 @@
   "UDP port 7844 is unavailable. Switching to HTTP/2 over TCP…": "A porta UDP 7844 não está disponível. Mudando para HTTP/2 via TCP…",
   "Cloudflare can't be reached over HTTP/2 (TCP port 7844) either.": "Também não é possível alcançar a Cloudflare via HTTP/2 (porta TCP 7844).",
   "Looking further back…": "Procurando mais para trás…",
-  "None further back": "Nada mais para trás"
+  "None further back": "Nada mais para trás",
+  "Back to task": "Voltar à tarefa",
+  "Just started waiting": "Acabou de começar a esperar",
+  "Open task": "Abrir tarefa",
+  "Waiting {0} d": "Aguardando há {0} d",
+  "Waiting {0} h": "Aguardando há {0} h",
+  "Waiting {0} min": "Aguardando há {0} min",
+  "Checking what needs you…": "Verificando o que precisa de você…",
+  "The question changed. Your draft stays with the original question.": "A pergunta mudou. Seu rascunho continua vinculado à pergunta original.",
+  "Review new question": "Revisar nova pergunta",
+  "Encrypted request": "Solicitação criptografada",
+  "Showing the oldest items first; more appear as you handle them.": "Os itens mais antigos aparecem primeiro; outros serão exibidos conforme você os tratar.",
+  "The question changed": "A pergunta mudou",
+  "The request changed. Check the pending items again.": "A solicitação mudou. Verifique os itens pendentes novamente.",
+  "This computer cannot read the question. Open the conversation on a computer that can.": "Este computador não consegue ler a pergunta. Abra a conversa em um que consiga.",
+  "This question changed. Check the pending items again.": "Esta pergunta mudou. Verifique os itens pendentes novamente.",
+  "Update this workspace to see what needs you.": "Atualize este espaço de trabalho para ver o que precisa de você."
 }

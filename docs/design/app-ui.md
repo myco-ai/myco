@@ -779,3 +779,24 @@ card or the guide, closing its dialog, or importing successfully dismisses the
 offer in this computer’s durable preferences; reopening the guide does not reset
 it. Settings › Agents keeps one quiet Import conversations entry when source
 data exists. New conversation keeps only its existing/new choices.
+
+### Project attention and task conversations
+
+The project home and notes page place **等你处理 / Needs you** above their
+content. The Hub supplies only the current person's pending questions,
+approvals and secret requests for that project; the browser does not infer
+the list from loaded chat history. Each row names the waiting conversation,
+its elapsed waiting time and a short summary. Clicking expands the existing
+question, consent or secret form in place. Empty results occupy no space;
+loading and failed reads have explicit feedback. Long expanded forms scroll
+without pushing the chat composer out of reach. Rows offer Open task and
+Open conversation in their context menu as well as the expanded content.
+
+A task's exchange has Open conversation. A conversation opened this way
+keeps Back to task, bound to the original task's reference rather than the
+currently active task. Completion does not remove either navigation path.
+Question answers are bound to the particular task and question being shown;
+if the question changes, preserve the draft and ask the person to review it.
+Requests from older clients that have no task association stay in their
+original conversation; project membership alone never assigns a request.
+An older workspace shows an upgrade note instead of an inferred pending list.

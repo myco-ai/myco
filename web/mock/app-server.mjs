@@ -2482,11 +2482,65 @@ const cacheStore = new Map(); // key -> {key, hub, data}, oldest first
 // /app/mock/message-delay: the next message takes this long to reach the
 // hub (a slow workspace, for the UI smoke).
 let nextMessageDelay = 0;
+// Only this scenario's records are removed on cleanup; other UI steps share
+// the mock and may have changed project membership or joined conversations.
+let projectAttentionFixture;
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const method = req.method || "GET";
   console.error(`${method} ${url.pathname}`);
+
+  if (parts.join("/") === "app/mock/project-attention" && method === "POST") {
+    const body = (await readBody(req)) || {};
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    if (body.action === "reset" || !projectAttentionFixture) {
+      for (const id of projectAttentionFixture?.threads || []) delete hub.threads[id];
+      state.approvals[hub.id] = (state.approvals[hub.id] || []).filter((a) => !projectAttentionFixture?.approvals.includes(a.id));
+      if (state.secrets?.[hub.id]) state.secrets[hub.id] = state.secrets[hub.id].filter((s) => !projectAttentionFixture?.approvals.includes(s.approval_id));
+      projectAttentionFixture = undefined;
+      if (body.action === "reset") return send(res, 200, { ok: true });
+      const task = (suffix, to, text, seconds) => makeMessage({ id: `msg_attention_${suffix}`, thread_id: `th_attention_${suffix}`, from: CONSOLE, to,
+        project: "website", type: "task", status: "held", body: text, created_at: iso(seconds + 120), updated_at: iso(seconds) });
+      const questionTask = task("question", "pm-codex", "确认本次发布范围", 600);
+      const ask = makeMessage({ id: "msg_attention_ask", thread_id: questionTask.thread_id, from: questionTask.to, to: CONSOLE, type: "progress", status: "done", ask: true,
+        reply_to: questionTask.id, project: "website", body: "这次发布包含文档更新吗？\n\n1. 包含文档更新\n2. 只发布界面", created_at: iso(600), updated_at: iso(600) });
+      questionTask.asking = ask.id;
+      const approvalTask = task("approval", "release-cloud", "确认工作区清理范围", 300);
+      const secretTask = task("secret", "pm-codex", "准备发布需要的密钥", 180);
+      const approval = { id: "apr_attention_consent", agent: approvalTask.to, what: "清理旧预览文件", reason: "保留发布产物，只删除已确认的临时文件。", kind: "", method: "DELETE", path: "/v1/projects/preview-fixture",
+        status: "pending", created_at: iso(300), expires_at: iso(-86400) };
+      const secret = { id: "apr_attention_secret", agent: secretTask.to, what: "use secret PREVIEW_TOKEN", reason: "上传本次预览需要发布密钥。", kind: "secret_request", method: "", path: "",
+        status: "pending", created_at: iso(180), expires_at: iso(-86400), payload: { secret_id: "sec_attention_fixture", name: "PREVIEW_TOKEN", commands: ["gh", "curl"], fingerprint: "fixture-key-fingerprint" } };
+      hub.threads ||= {};
+      hub.threads[questionTask.thread_id] = [questionTask, ask];
+      hub.threads[approvalTask.thread_id] = [approvalTask];
+      hub.threads[secretTask.thread_id] = [secretTask];
+      (state.approvals[hub.id] ||= []).push(approval, secret);
+      projectAttentionFixture = { questionTask, ask, approvalTask, secretTask, approval, secret,
+        threads: [questionTask.thread_id, approvalTask.thread_id, secretTask.thread_id], approvals: [approval.id, secret.id] };
+    }
+    if (body.action === "finish") {
+      for (const task of [projectAttentionFixture.questionTask, projectAttentionFixture.approvalTask, projectAttentionFixture.secretTask]) {
+        task.status = "done"; task.updated_at = iso(0); delete task.asking;
+      }
+    }
+    if (body.action === "next-question") {
+      const task = projectAttentionFixture.questionTask;
+      const ask = makeMessage({ thread_id: task.thread_id, from: task.to, to: CONSOLE, type: "progress", status: "done", ask: true,
+        reply_to: task.id, project: "website", body: "预览先发给谁？\n\n1. 先发给维护者\n2. 发给全部参与者", created_at: iso(0), updated_at: iso(0) });
+      task.asking = ask.id; task.updated_at = iso(0);
+      hub.threads[task.thread_id].push(ask); projectAttentionFixture.ask = ask;
+    }
+    if (body.action === "command" && !projectAttentionFixture.command) {
+      const command = { id: "apr_attention_command", agent: projectAttentionFixture.secretTask.to, kind: "secret_command", method: "", path: "", what: "用密钥运行 curl", reason: "上传预览所需的命令不在允许列表中。",
+        status: "pending", created_at: iso(0), expires_at: iso(-86400), payload: { secret_ids: ["sec_attention_fixture"], names: ["PREVIEW_TOKEN"], command: "curl" } };
+      projectAttentionFixture.command = command;
+      projectAttentionFixture.approvals.push(command.id);
+      (state.approvals[hub.id] ||= []).push(command);
+    }
+    return send(res, 200, { ...projectAttentionFixture, answers: hub.threads[projectAttentionFixture.questionTask.thread_id].filter((m) => m.type === "steer"), commandDecision: state.lastSecretCommand });
+  }
 
   // The public one-time exchange used by `myco join` in another session.
   // These tokens and credentials are mock-only; never call a real hub here.
@@ -2860,6 +2914,7 @@ const server = http.createServer(async (req, res) => {
         body: "这次发布包含文档更新吗？\n\n1. 一起发布 — 应用和文档使用同一个版本\n2. 只发布应用 — 文档下次再更新", created_at: iso(2), updated_at: iso(2) });
       task.asking = question.id;
       hub.threads[thread] = [task, question];
+      return send(res, 200, { ok: true, question_id: question.id });
     }
     return send(res, 200, { ok: true });
   }
@@ -4548,6 +4603,10 @@ const server = http.createServer(async (req, res) => {
         const status = url.searchParams.get("status") || "";
         return send(res, 200, { approvals: list.filter((x) => !status || status === "all" || x.status === status) });
       }
+      if (parts[3] === "approvals" && parts.length === 5 && method === "GET") {
+        const approval = list.find((a) => a.id === parts[4]);
+        return approval ? send(res, 200, approval) : fail(res, 404, "not_found", "no such approval");
+      }
       if (parts[3] === "approvals" && parts.length === 6 && method === "POST") {
         const a = list.find((x) => x.id === parts[4]);
         if (!a) return fail(res, 404, "not_found", "no such approval");
@@ -4824,8 +4883,33 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, task);
     }
 
-    // /app/hubs/{id}/messages/{mid}/steer — correct an unfinished task.
-    if (parts.length === 6 && parts[3] === "messages" && parts[5] === "steer" && method === "POST") {
+    // The waiting query returns references and short metadata only. Detail
+    // reads below supply the existing question/approval consent UI.
+    if (parts.length === 5 && parts[3] === "tasks" && parts[4] === "waiting" && method === "GET") {
+      const project = url.searchParams.get("project");
+      if (!project) return fail(res, 400, "invalid_argument", "project is required");
+      const forWhom = url.searchParams.get("for") || CONSOLE;
+      const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
+      const items = [];
+      if (hub.id === "hub_studio" && project === "website" && projectAttentionFixture && forWhom === CONSOLE) {
+        const f = projectAttentionFixture;
+        const row = (task, kind, id, since, summary, refs) => {
+          const agent = hub.agents.find((a) => a.name === task.to);
+          return { id, kind, task_id: task.id, thread_id: task.thread_id, project, from: task.from, to: task.to, waiting_for: forWhom, since, summary: summary.slice(0, 160),
+            agent: { name: task.to, display_name: agent?.display_name, machine_id: agent?.machine_id, binding: agent?.binding }, ...refs };
+        };
+        if (f.questionTask.asking && !["done", "failed"].includes(f.questionTask.status)) items.push(row(f.questionTask, "question", `question:${f.ask.id}`, f.ask.created_at, f.ask.body.split("\n")[0], { question_id: f.ask.id }));
+        for (const [task, approval, kind] of [[f.approvalTask, f.approval, "approval"], [f.secretTask, f.secret, "secret"], ...(f.command ? [[f.secretTask, f.command, "approval"]] : [])]) {
+          if (approval.status === "pending" && Date.parse(approval.expires_at) > Date.now()) items.push(row(task, kind, `${kind}:${approval.id}`, approval.created_at, approval.reason || approval.what,
+            { approval_id: approval.id, ...(kind === "secret" ? { secret_id: approval.payload.secret_id } : {}) }));
+        }
+      }
+      items.sort((a, b) => a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
+      return send(res, 200, { observed_at: iso(0), project, for: forWhom, truncated: items.length >= limit, items: items.slice(0, limit) });
+    }
+
+    // Exact answers use their own route so an old Hub cannot ignore the guard.
+    if (parts.length === 6 && parts[3] === "messages" && ["steer", "answer"].includes(parts[5]) && method === "POST") {
       if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");
       const body = await readBody(req);
       const text = typeof body?.body === "string" ? body.body.trim() : "";
@@ -4837,6 +4921,11 @@ const server = http.createServer(async (req, res) => {
         if (found) { msgs = arr; task = found; break; }
       }
       if (!msgs || !task) return fail(res, 404, "not_found", "没有这条消息");
+      const exactAnswer = parts[5] === "answer";
+      if (exactAnswer && !body.question_id) return fail(res, 400, "invalid_argument", "question_id is required");
+      const previous = body.idempotency_key && msgs.find((m) => m.type === "steer" && m.reply_to === task.id && m.idempotency_key === body.idempotency_key);
+      if (previous) return send(res, 201, previous);
+      if (exactAnswer && task.asking !== body.question_id) return fail(res, 409, "conflict", "the question changed; review it before answering");
       if (!task.from.startsWith("@console:")) {
         return fail(res, 403, "permission_denied", "只有从 App 发出的任务可以这样修正。");
       }
@@ -4845,7 +4934,7 @@ const server = http.createServer(async (req, res) => {
       }
       const steer = makeMessage({
         thread_id: task.thread_id, from: CONSOLE, to: task.to, type: "steer", status: "done",
-        body: text, reply_to: task.id, created_at: iso(0), updated_at: iso(0),
+        body: text, reply_to: task.id, idempotency_key: body.idempotency_key, created_at: iso(0), updated_at: iso(0),
       });
       // While it waits on a question, whatever you say answers it.
       if (task.asking) {
