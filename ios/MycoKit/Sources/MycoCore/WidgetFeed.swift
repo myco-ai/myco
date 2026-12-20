@@ -4,7 +4,7 @@ import MycoStore
 
 /// What the Home and Lock Screen widgets show of one workspace: what waits
 /// for me, which agents are at work, and how much quota is left. Read by
-/// `WidgetFeed.load`; kept in the App Group so a widget that cannot reach
+/// `WidgetFeed.load`; kept in the shared keychain group so a widget that cannot reach
 /// the workspace still shows what it read last.
 public struct WidgetSnapshot: Codable, Sendable, Hashable {
     public var workspace: String
@@ -329,8 +329,8 @@ public struct WidgetLink: Sendable, Hashable {
 }
 
 /// The workspace the widgets show, as the app hands it to them: its name
-/// and settings in the App Group, its address and token in the shared
-/// keychain group. Only the workspace on screen is shared.
+/// and settings, beside its address and token, all in the keychain group
+/// shared with the widget extension. Only the workspace on screen is shared.
 public struct WidgetSource: Codable, Sendable, Hashable {
     public var id: String
     public var name: String
@@ -346,8 +346,10 @@ public struct WidgetSource: Codable, Sendable, Hashable {
     }
 }
 
-/// The widgets' half of the App Group: what the app shares, and what was
-/// read last. Files are protected until the first unlock, like the app's.
+/// What the app and its widgets share: the workspace, its token, and what
+/// the widgets read last. All of it is in the shared keychain group
+/// (`SharedPlace.secrets()`: readable after the first unlock, on this device
+/// only), so nothing they share is a plain file or in `UserDefaults`.
 public enum WidgetShelf {
     struct Credential: Codable {
         var id: String
@@ -356,78 +358,68 @@ public enum WidgetShelf {
     }
 
     static let credentialKey = "widget.workspace"
+    static let sourceKey = "widget.source"
+    static let snapshotKey = "widget.snapshot"
 
-    static func file(_ name: String, in folder: URL?) -> URL? {
-        folder?.appending(path: "widgets").appending(path: name)
+    static func put<T: Encodable>(_ value: T?, _ key: String, in store: (any SecretStore)?, encoder: JSONEncoder = JSONEncoder()) async {
+        let text = value.flatMap { try? encoder.encode($0) }.flatMap { String(data: $0, encoding: .utf8) }
+        try? await store?.setSecret(text, for: key)
     }
 
-    static func write(_ data: Data?, to file: URL?) {
-        guard let file else { return }
-        guard let data else {
-            try? FileManager.default.removeItem(at: file)
-            return
-        }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    static func get<T: Decodable>(_ type: T.Type, _ key: String, in store: (any SecretStore)?, decoder: JSONDecoder = JSONDecoder()) async -> T? {
+        guard let text = try? await store?.secret(for: key) else { return nil }
+        return try? decoder.decode(type, from: Data(text.utf8))
     }
 
     /// Shares a workspace with the widgets (nil: none). What was read of
     /// another workspace, or with previews since turned off, is dropped.
-    public static func publish(
-        _ source: WidgetSource?, url: URL?, token: String?, folder: URL? = SharedPlace.folder,
-        secrets: (any SecretStore)? = SharedPlace.secrets()
-    ) async {
-        if let source, let url, let token {
-            let credential = try? JSONEncoder().encode(Credential(id: source.id, url: url, token: token))
-            try? await secrets?.setSecret(credential.flatMap { String(data: $0, encoding: .utf8) }, for: credentialKey)
-        } else {
-            try? await secrets?.setSecret(nil, for: credentialKey)
-        }
+    public static func publish(_ source: WidgetSource?, url: URL?, token: String?, store: (any SecretStore)? = SharedPlace.secrets()) async {
         let shared = source.flatMap { url != nil && token != nil ? $0 : nil }
-        write(shared.flatMap { try? JSONEncoder().encode($0) }, to: file("source.json", in: folder))
-        if let last = lastSnapshot(folder: folder), last.workspace != shared?.id || shared?.showsPreview != true {
-            saveSnapshot(shared?.id == last.workspace ? last.withoutPreview : nil, folder: folder)
+        if let shared, let url, let token {
+            await put(Credential(id: shared.id, url: url, token: token), credentialKey, in: store)
+        } else {
+            await put(Credential?.none, credentialKey, in: store)
+        }
+        await put(shared, sourceKey, in: store)
+        if let last = await lastSnapshot(store: store), last.workspace != shared?.id || shared?.showsPreview != true {
+            await saveSnapshot(shared?.id == last.workspace ? last.withoutPreview : nil, store: store)
         }
     }
 
-    public static func source(folder: URL? = SharedPlace.folder) -> WidgetSource? {
-        guard let file = file("source.json", in: folder), let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(WidgetSource.self, from: data)
+    public static func source(store: (any SecretStore)? = SharedPlace.secrets()) async -> WidgetSource? {
+        await get(WidgetSource.self, sourceKey, in: store)
     }
 
     /// A client for the shared workspace; nil when none is shared or its
     /// token is not there (the app was never opened since it was joined).
-    public static func hub(for source: WidgetSource, secrets: (any SecretStore)? = SharedPlace.secrets(), network: URLSession? = nil) async -> (any HubAPI)? {
-        guard let text = try? await secrets?.secret(for: credentialKey),
-              let credential = try? JSONDecoder().decode(Credential.self, from: Data(text.utf8)),
-              credential.id == source.id else { return nil }
+    public static func hub(for source: WidgetSource, store: (any SecretStore)? = SharedPlace.secrets(), network: URLSession? = nil) async -> (any HubAPI)? {
+        guard let credential = await get(Credential.self, credentialKey, in: store), credential.id == source.id else { return nil }
         return HubClient(baseURL: credential.url, token: credential.token, session: network)
     }
 
-    public static func lastSnapshot(folder: URL? = SharedPlace.folder) -> WidgetSnapshot? {
-        guard let file = file("snapshot.json", in: folder), let data = try? Data(contentsOf: file) else { return nil }
-        return try? HubJSON.decoder().decode(WidgetSnapshot.self, from: data)
+    public static func lastSnapshot(store: (any SecretStore)? = SharedPlace.secrets()) async -> WidgetSnapshot? {
+        await get(WidgetSnapshot.self, snapshotKey, in: store, decoder: HubJSON.decoder())
     }
 
-    public static func saveSnapshot(_ snapshot: WidgetSnapshot?, folder: URL? = SharedPlace.folder) {
-        write(snapshot.flatMap { try? HubJSON.encoder().encode($0) }, to: file("snapshot.json", in: folder))
+    public static func saveSnapshot(_ snapshot: WidgetSnapshot?, store: (any SecretStore)? = SharedPlace.secrets()) async {
+        await put(snapshot, snapshotKey, in: store, encoder: HubJSON.encoder())
     }
 
     /// What a widget shows now: read afresh, else what was read last with
     /// why it is not fresh. Never throws.
-    public static func current(now: Date = Date(), folder: URL? = SharedPlace.folder, secrets: (any SecretStore)? = SharedPlace.secrets()) async -> WidgetSnapshot {
-        guard let source = source(folder: folder), let hub = await hub(for: source, secrets: secrets) else {
+    public static func current(now: Date = Date(), store: (any SecretStore)? = SharedPlace.secrets()) async -> WidgetSnapshot {
+        guard let source = await source(store: store), let hub = await hub(for: source, store: store) else {
             return .signedOut(at: now)
         }
         do {
             let fresh = try await WidgetFeed.load(hub, workspace: source.id, name: source.name, showsPreview: source.showsPreview, now: now)
-            saveSnapshot(fresh, folder: folder)
+            await saveSnapshot(fresh, store: store)
             return fresh
         } catch let error as HubError where error.error == "unauthenticated" || error.status == 401 {
-            saveSnapshot(nil, folder: folder)
+            await saveSnapshot(nil, store: store)
             return .signedOut(at: now)
         } catch {
-            var last = lastSnapshot(folder: folder).flatMap { $0.workspace == source.id ? $0 : nil }
+            var last = await lastSnapshot(store: store).flatMap { $0.workspace == source.id ? $0 : nil }
                 ?? WidgetSnapshot(workspace: source.id, workspaceName: source.name, at: now)
             if !source.showsPreview { last = last.withoutPreview }
             last.problem = .unreachable

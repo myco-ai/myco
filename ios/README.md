@@ -293,12 +293,13 @@ drawn by MycoKit's `MycoWidgets`, read by MycoCore's `WidgetFeed`):
 They show the workspace on screen in the app. The app hands it over when it
 changes, along with the language and the **显示内容预览** setting: with
 previews off, the widgets show numbers and names, never a question's or a
-task's words, and what was read before loses them too. The workspace's address
-and token go to a keychain group shared with the extension
-(`$(AppIdentifierPrefix)dev.myco.ios.shared`, readable after the first unlock,
-this device only); its name and settings, and what the widgets read last (shown
-with an offline mark when the workspace cannot be reached), go to the App Group
-`group.dev.myco.ios`. No token is ever written to a file, `UserDefaults` or a log.
+task's words, and what was read before loses them too. All they share goes
+through a keychain group both are in (`$(AppIdentifierPrefix)dev.myco.ios.shared`,
+readable after the first unlock, this device only): the workspace's address and
+token, its name and settings, and what the widgets read last (shown with an
+offline mark when the workspace cannot be reached). Nothing is shared through a
+file, `UserDefaults` or a log. (No App Group: automatic signing with the App Store
+Connect key cannot register one, and the keychain group needs no registration.)
 
 A widget reads the workspace when the system asks, at most every twenty
 minutes (a timeline of entries five minutes apart keeps "7 分钟" moving in
