@@ -38,17 +38,17 @@ const askingHookArgs = "agent runtime asking-hook"
 func askingHookCommand() *Command {
 	return &Command{
 		Name:     "asking-hook",
-		Summary:  "Claude Code hook: tell the hub when this session waits on a question to you in the session",
+		Summary:  "Claude Code hook: route task questions through myco, report other session prompts",
 		Mutating: true,
-		Long: `When a Claude Code session asks its person something in the session itself (AskUserQuestion, or
-a plan to approve with ExitPlanMode), it stops until they answer there; myco messages cannot reach
-it meanwhile. With this hook the hub knows, and the App says "waiting for your answer in the session"
-with a link to it, instead of guessing that the session may be away.
+		Long: `For an unambiguous active myco task sent by the agent's owner in the App, this hook routes
+AskUserQuestion and ExitPlanMode to that task's myco question. It waits at most 45 seconds for
+an answer bound to that exact question, then returns Claude Code's updatedInput once. A timeout or
+unsupported context denies the native dialog and tells Claude how to continue asynchronously.
+It never grants permissions from a peer's answer, or changes tool/sandbox permission settings.
 
 Claude Code runs it with the hook's JSON on stdin (PreToolUse and PostToolUse for those two tools,
-UserPromptSubmit and Stop to clear it). It reports for the agents this session joined as, and only
-them; it prints nothing, gives up after a few seconds and always succeeds, so it never holds up the
-session (myco missing, offline or an older hub: nothing happens).
+UserPromptSubmit and Stop to clear it). Outside a task it keeps reporting session-only prompts
+for this session's identities, with a four-second network deadline. Non-tool events stay silent.
 
 myco join sets it up in ~/.claude/settings.json for Claude Code sessions, next to the hooks already
 there. --install sets it up; --uninstall removes it (and myco join will not add it again until
@@ -60,10 +60,14 @@ there. --install sets it up; --uninstall removes it (and myco join will not add 
 		Flags: []Flag{
 			{Name: "install", Kind: Bool, Help: "Set the hooks up in ~/.claude/settings.json"},
 			{Name: "uninstall", Kind: Bool, Help: "Remove myco's hooks from ~/.claude/settings.json"},
+			{Name: "wait", Kind: String, Default: "45s", Help: "Maximum task-answer wait (positive duration, at most 45s)"},
 		},
 		Run: handler(func(e *env) error {
 			install, uninstall := e.in.Bool("install"), e.in.Bool("uninstall")
 			if !install && !uninstall {
+				if e.in.Bool("dry-run") {
+					return e.dryRun(map[string]any{"action": "asking_hook_event", "changed": false})
+				}
 				e.askingHook()
 				return nil
 			}
@@ -95,9 +99,12 @@ there. --install sets it up; --uninstall removes it (and myco join will not add 
 
 // askingHookPayload is the part of Claude Code's hook JSON the hook reads.
 type askingHookPayload struct {
-	Event     string `json:"hook_event_name"`
-	Tool      string `json:"tool_name"`
-	SessionID string `json:"session_id"`
+	Event     string          `json:"hook_event_name"`
+	Tool      string          `json:"tool_name"`
+	SessionID string          `json:"session_id"`
+	ToolUseID string          `json:"tool_use_id"`
+	AgentID   string          `json:"agent_id"`
+	ToolInput json.RawMessage `json:"tool_input"`
 }
 
 // askingHookAction is what an event means: set the question's tool, clear
@@ -118,8 +125,8 @@ func askingHookAction(p askingHookPayload) (tool string, ok bool) {
 	return "", false
 }
 
-// askingHook runs as Claude Code's hook. It never fails and prints
-// nothing: a hook's output and exit status are Claude Code's to act on.
+// askingHook emits Claude Code decision JSON only for task dialogs. The
+// legacy session-state observer stays silent and best effort.
 func (e *env) askingHook() {
 	b, _ := io.ReadAll(io.LimitReader(e.in.Stdin, 1<<20))
 	var p askingHookPayload
@@ -149,6 +156,9 @@ func (e *env) askingHook() {
 	live := e.sessionHookProfiles(session)
 	if len(live) == 0 {
 		os.Remove(marker)
+		return
+	}
+	if p.Event == "PreToolUse" && len(p.ToolInput) > 0 && e.bridgeAskingTool(p, session, live) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(e.in.Ctx, 4*time.Second)
@@ -274,7 +284,11 @@ func askingHooksApply(dir string, getenv func(string) string, uninstall, explici
 	}
 	if !uninstall {
 		for _, ev := range askingHookEvents {
-			g := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": res.Command, "timeout": 10}}}
+			timeout := 10
+			if ev.event == "PreToolUse" {
+				timeout = 60 // includes the bounded answer wait and setup/read-back
+			}
+			g := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": res.Command, "timeout": timeout}}}
 			if ev.matcher != "" {
 				g["matcher"] = ev.matcher
 			}

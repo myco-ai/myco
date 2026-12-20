@@ -695,14 +695,14 @@ Safe to re-run: the same session gets the same agent back.`,
 					}
 				}
 			}
-			// The hub learns when the session stops on a question to its
-			// person (AskUserQuestion, a plan to approve), so the App says
-			// to answer in the session.
+			// Task dialogs route through myco; other session prompts are
+			// still observed. Never install hooks in the user's repository.
 			if b.Harness == "claude" || b.Harness == "claude-cloud" {
 				if hr, err := askingHooksApply(config.Dir(e.defaultPath), e.in.Getenv, false, false, false); err != nil {
 					out["asking_hook_error"] = err.Error()
-				} else if hr.Changed {
-					out["asking_hook"] = map[string]any{"path": hr.Path}
+				} else if hr.Changed || cloud {
+					out["asking_hook"] = map[string]any{"path": hr.Path, "changed": hr.Changed,
+						"verify": "Check /hooks in this Claude session for myco agent runtime asking-hook; writing a file alone does not prove the cloud host loaded it. Do not override managed hook restrictions."}
 				}
 			}
 			if len(elsewhere) > 0 {
