@@ -34,3 +34,9 @@ type NativeApproval struct {
 	RejectReason string
 }
 type NativeApprovalHandler func(context.Context, NativeApproval) bool
+
+// OwnerSentTask requires the Hub's current owner identity and a personally
+// authored task. A peer's FromOwner provenance never grants authorization.
+func OwnerSentTask(ownerID, owner, taskType, from string) bool {
+	return ownerID != "" && owner != "" && taskType == "task" && from == "@console:"+owner
+}

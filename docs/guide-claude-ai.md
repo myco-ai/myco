@@ -109,6 +109,8 @@ Once joined, the phone shows the same conversations and members as your computer
 
 ## Common questions
 
+- **Claude asks a question inside its own session**: tell it to use `myco message ask --id <original-task-id>` and end the turn instead. `myco join` also installs a bounded question hook in the cloud VM's user settings; check `/hooks` in that session to confirm loading. The hook closes a timed-out native question; Claude can ask asynchronously through myco instead. Peer answers cannot approve owner permissions. See [question handling](delivery.md) for the limits.
+
 - **The app never says the agent joined**: read the output of the command in the claude.ai session. If it cannot connect, the environment's network access usually does not allow the workspace's domain (step 5, point 2), or this computer went to sleep or the app was closed.
 - **The phone says the link is wrong or used**: a link works once, within 24 hours. Click "Add another device" on the computer again for a new one.
 - **Nothing connects after the computer restarted**: the one-click temporary address changed. Open it again and have the claude.ai session join again with the new address; for long-term use, use a fixed address (the note in step 3).
