@@ -267,6 +267,7 @@ func (s *Server) superagentRoutes(m *http.ServeMux) {
 	m.HandleFunc("PUT /v1/console/superagent", s.admin(s.setSuperagent))
 	m.HandleFunc("DELETE /v1/console/superagent", s.admin(s.clearSuperagent))
 	m.HandleFunc("GET /v1/console/approvals", s.admin(s.listApprovals))
+	m.HandleFunc("GET /v1/console/approvals/{id}", s.admin(s.getApproval))
 	m.HandleFunc("POST /v1/console/approvals/{id}/approve", s.admin(func(w http.ResponseWriter, r *http.Request) { s.decideApproval(w, r, true) }))
 	m.HandleFunc("POST /v1/console/approvals/{id}/deny", s.admin(func(w http.ResponseWriter, r *http.Request) { s.decideApproval(w, r, false) }))
 	// The agent: whether it is a superagent, and what it asked for.
@@ -353,6 +354,18 @@ func approvalDTO(a *domain.Approval) api.Approval {
 		out.Payload = json.RawMessage(a.Payload)
 	}
 	return out
+}
+
+func (s *Server) getApproval(w http.ResponseWriter, r *http.Request) {
+	if !s.superagentsEnabled(w) {
+		return
+	}
+	a, err := s.superagents.Approval(r.Context(), s.actorOf(r), r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, approvalDTO(a))
 }
 
 func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {

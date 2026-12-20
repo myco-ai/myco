@@ -36,3 +36,12 @@ type TaskWaitingAgent struct {
 
 // ApprovalTaskHeader binds newly requested approvals to a task. It grants no authority.
 const ApprovalTaskHeader = "X-Myco-Task"
+
+// QuestionAnswerRequest requires an exact question on the dedicated answer route.
+// Older Hubs have no such route and must never receive a fallback steer.
+type QuestionAnswerRequest struct {
+	Body           string   `json:"body"`
+	QuestionID     string   `json:"question_id"`
+	IdempotencyKey string   `json:"idempotency_key,omitempty"`
+	Attachments    []string `json:"attachments,omitempty"`
+}

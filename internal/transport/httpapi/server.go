@@ -268,6 +268,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /v1/console/files", s.admin(s.consoleUpload))
 	m.HandleFunc("GET /v1/console/files/{id}", s.admin(s.consoleDownload))
 	m.HandleFunc("POST /v1/console/messages/{id}/steer", s.admin(s.consoleSteer))
+	m.HandleFunc("POST /v1/console/messages/{id}/answer", s.admin(s.consoleAnswer))
 	m.HandleFunc("POST /v1/console/messages/{id}/stop", s.admin(s.consoleStop))
 	m.HandleFunc("POST /v1/console/messages/{id}/withdraw", s.admin(s.consoleWithdraw))
 	m.HandleFunc("GET /v1/console/messages/{id}/trace", s.admin(s.consoleTrace))
@@ -2379,6 +2380,25 @@ func (s *Server) consoleIdentity(r *http.Request) (string, string) {
 		}
 	}
 	return s.consoleDevice(r), ""
+}
+
+func (s *Server) consoleAnswer(w http.ResponseWriter, r *http.Request) {
+	var req api.QuestionAnswerRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.QuestionID) == "" {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "question_id is required"))
+		return
+	}
+	name, _ := s.consoleIdentity(r)
+	m, err := s.messages.AnswerFromConsole(r.Context(), name, s.actorOf(r).Manages(), r.PathValue("id"), app.ConsoleAnswer{
+		Body: req.Body, Attachments: req.Attachments, Answers: req.QuestionID, IdempotencyKey: req.IdempotencyKey})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, s.messageDTO(m))
 }
 
 func (s *Server) consoleSteer(w http.ResponseWriter, r *http.Request) {

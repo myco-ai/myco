@@ -1,12 +1,13 @@
 import { runnerUpdating } from "@/lib/runner-state";
 import { QuotaTag } from "@/app/QuotaTag";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { LocalSession, LocalState, RecentItem } from "@/appapi";
-import { Camera, MessageCircle, Plus, Search, X } from "lucide-react";
+import { ArrowUpRight, Camera, MessageCircle, Plus, Search, X } from "lucide-react";
 import { appApi } from "@/appapi";
 import type { Project } from "@/api";
 import type { AgentRow } from "@/app/types";
-import { agentKind, cliName, cloudLabel, isCloud, isInbox, isMe, machineOfRow, nodeName, thisComputerId } from "@/app/nodes";
+import { agentKind, cliName, cloudLabel, isCloud, isInbox, isMe, machineOfRow, nodeName, sessionLink, thisComputerId } from "@/app/nodes";
+import { openOutside } from "@/app/links";
 import { shortDir } from "@/app/AddToProject";
 import { Avatar, isWorkspace, stateWords, whereOf } from "@/app/persona";
 import { shareWorkspaces } from "@/app/AddToProject";
@@ -289,10 +290,17 @@ function WhoItIs({ row, now }: { row: AgentRow; now: number }) {
     : [machine ? (here ? L("这台电脑", "This computer") : machine.name) : "", a.binding.workdir ? shortDir(a.binding.workdir) : "", a.runtime?.account].filter(Boolean).join(" · ") || "—";
   const model = a.runtime?.model;
   const mine = !a.owner || row.hub.me?.member?.id === a.owner_id || isMe(a.owner, row.hub);
-  const rows: [string, string, string?][] = [
+  // A claude.ai session: its address, opened in the browser on a click.
+  const link = sessionLink(a);
+  const rows: [string, ReactNode, string?][] = [
     [L("在哪", "Where"), where, [a.binding.workdir, a.runtime?.account].filter(Boolean).join(" · ") || undefined],
     ...(!ws ? [[L("用的", "Runs"), [cliName(a), model].filter(Boolean).join(" · ")] as [string, string]] : []),
-    ...(session ? [[L("会话", "Session"), L(E`「${session.title || folderOfDir(session.workdir)}」· ${timeAgo(session.last_active, now)}用过`, E`“${session.title || folderOfDir(session.workdir)}” · used ${timeAgo(session.last_active, now)}`), session.title] as [string, string, string?]]
+    ...(link ? [[L("会话", "Session"), (
+      <button type="button" className="ms-fact-link" data-testid="cloud-session-link" onClick={() => openOutside(link)}>
+        <span>{link.replace(/^https:\/\//, "")}</span><ArrowUpRight aria-hidden />
+      </button>
+    ), link] as [string, ReactNode, string]]
+      : session ? [[L("会话", "Session"), L(E`「${session.title || folderOfDir(session.workdir)}」· ${timeAgo(session.last_active, now)}用过`, E`“${session.title || folderOfDir(session.workdir)}” · used ${timeAgo(session.last_active, now)}`), session.title] as [string, string, string?]]
       : isInbox(a) ? [[L("会话", "Session"), L("只在它的会话开着时收消息", "Receives only while its session is open")] as [string, string]] : []),
     ...(!mine ? [[L("主人", "Owner"), a.owner || ""] as [string, string]] : []),
     [L("加入", "Joined"), L(E`${timeAgo(a.created_at, now)}`, timeAgo(a.created_at, now)) + (row.st.state === "offline" && a.last_seen_at ? L(E` · 上次在线 ${timeAgo(a.last_seen_at, now)}`, E` · last online ${timeAgo(a.last_seen_at, now)}`) : "")],
@@ -304,7 +312,7 @@ function WhoItIs({ row, now }: { row: AgentRow; now: number }) {
         {rows.map(([k, v, full]) => (
           <div key={k} className="ms-fact">
             <span className="ms-fact-k">{k}</span>
-            <span className={`ms-fact-v${a.runtime?.account && k === L("在哪", "Where") ? " ms-fact-account" : ""}`} title={full || v}>{v}</span>
+            <span className={`ms-fact-v${a.runtime?.account && k === L("在哪", "Where") ? " ms-fact-account" : ""}`} title={full || (typeof v === "string" ? v : undefined)}>{v}</span>
           </div>
         ))}
       </div>
