@@ -7,15 +7,23 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		073B1718BC5AA2138D5C8FDD /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 01E3AFD61BA582C2F100678B /* WidgetKit.framework */; };
 		121A24BFD60DBE7DC6B9D14B /* MycoCore in Frameworks */ = {isa = PBXBuildFile; productRef = F0A8F987EE5174C9680E74F9 /* MycoCore */; };
 		123BFA56FB552E17C9F39C66 /* WalkthroughTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24A5FD33A357ADE84D32FFC7 /* WalkthroughTests.swift */; };
 		1D545EB0684148316F38D89D /* MycoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18020A27DDD396B1B7EE0BDB /* MycoApp.swift */; };
+		1E28BB5C7A4D022F430C19ED /* MycoWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3F4AEF035BA4F5A34BF1A4 /* MycoWidgetBundle.swift */; };
+		33FDEA6FD48CAD8E7978DF09 /* MycoWidgets in Frameworks */ = {isa = PBXBuildFile; productRef = 02E349BD47A0E258BF60C4F4 /* MycoWidgets */; };
+		3C04C9AA533EC4262FF7DAAC /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A9FB9E6F09B683F9B5BC466F /* SwiftUI.framework */; };
 		4275D257DAC509927CB68B15 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 49AA4339FCD427180BB2B4E3 /* PrivacyInfo.xcprivacy */; };
+		4E7C026071EC7A9C0082C0D6 /* MycoCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7D78520E68AF321FD05D077D /* MycoCore */; };
 		4EC293FC5B3BD6E5FC180110 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 886FD6187A4B3C8B0BD050C3 /* Assets.xcassets */; };
+		64BF3CC48E99CB7D1F89E66D /* WidgetGalleryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2931FA2AF96DF6517F8E9635 /* WidgetGalleryScreen.swift */; };
+		72EADABD60DBA82067B87058 /* MycoWidgets in Frameworks */ = {isa = PBXBuildFile; productRef = 835BED904B7C00573073E58D /* MycoWidgets */; };
 		7AC8FDEBBB6425345FF33D1E /* MycoFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = 085F2D73144060F86EE604FE /* MycoFeatures */; };
 		83854068EBC85383E1D126EE /* MycoStore in Frameworks */ = {isa = PBXBuildFile; productRef = 20963E2AF56CF797BFFFCF13 /* MycoStore */; };
 		A89039A655C885BF3E5DCDE2 /* MycoFake in Frameworks */ = {isa = PBXBuildFile; productRef = 76BE5F4AA9E3F0885FE556CE /* MycoFake */; };
 		BF25CC0A2487CCA0CA2595B6 /* ConversationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 007DD7BA2A2C98B9AB1F5FDD /* ConversationTests.swift */; };
+		D9425E80CFF5718092A7E040 /* MycoWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6864DEA1A392DBFCCABC10EC /* MycoWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D9A353D01344365DA094920D /* MycoAPI in Frameworks */ = {isa = PBXBuildFile; productRef = EDAAA6909CF8A431ECCE0A3C /* MycoAPI */; };
 /* End PBXBuildFile section */
 
@@ -27,22 +35,61 @@
 			remoteGlobalIDString = 83315C5135EC93F5652C1F13;
 			remoteInfo = Myco;
 		};
+		AF2B104ABE203464C5C43AF1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5EF6602D2BF34207657B6821 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 888CDC6228C525D7574BB599;
+			remoteInfo = MycoWidgetsExtension;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D0617AC1112BFB1E36D43948 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D9425E80CFF5718092A7E040 /* MycoWidgetsExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		007DD7BA2A2C98B9AB1F5FDD /* ConversationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationTests.swift; sourceTree = "<group>"; };
+		01E3AFD61BA582C2F100678B /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		05A684EBD68740CF6B348967 /* MycoKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MycoKit; path = MycoKit; sourceTree = SOURCE_ROOT; };
 		18020A27DDD396B1B7EE0BDB /* MycoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MycoApp.swift; sourceTree = "<group>"; };
 		23448C88988322580323A2D7 /* Myco.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Myco.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		24A5FD33A357ADE84D32FFC7 /* WalkthroughTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughTests.swift; sourceTree = "<group>"; };
+		2931FA2AF96DF6517F8E9635 /* WidgetGalleryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetGalleryScreen.swift; sourceTree = "<group>"; };
 		49AA4339FCD427180BB2B4E3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4D0FBB181679672E5351419A /* MycoAppUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MycoAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		65571760B7CCB34D232D0809 /* Myco.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Myco.entitlements; sourceTree = "<group>"; };
+		6864DEA1A392DBFCCABC10EC /* MycoWidgetsExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = MycoWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		6C51E2F3BEBBBB47B0EC9B47 /* MycoWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MycoWidgets.entitlements; sourceTree = "<group>"; };
 		886FD6187A4B3C8B0BD050C3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9C3F4AEF035BA4F5A34BF1A4 /* MycoWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MycoWidgetBundle.swift; sourceTree = "<group>"; };
+		A9FB9E6F09B683F9B5BC466F /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		CB46834E6F9C7052F7503569 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		DD3595920B606A9CFB9F69F4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		67F61B23AC25B09E44A92ADF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				33FDEA6FD48CAD8E7978DF09 /* MycoWidgets in Frameworks */,
+				4E7C026071EC7A9C0082C0D6 /* MycoCore in Frameworks */,
+				073B1718BC5AA2138D5C8FDD /* WidgetKit.framework in Frameworks */,
+				3C04C9AA533EC4262FF7DAAC /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A21B97B04741466D2E0976B6 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -52,12 +99,22 @@
 				A89039A655C885BF3E5DCDE2 /* MycoFake in Frameworks */,
 				83854068EBC85383E1D126EE /* MycoStore in Frameworks */,
 				D9A353D01344365DA094920D /* MycoAPI in Frameworks */,
+				72EADABD60DBA82067B87058 /* MycoWidgets in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		2783CEE55A15DCAFF0A1633B /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				A9FB9E6F09B683F9B5BC466F /* SwiftUI.framework */,
+				01E3AFD61BA582C2F100678B /* WidgetKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		408CD8755B251B091E06B2F1 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -80,7 +137,9 @@
 			children = (
 				AAB123FDBC8FF19ED8416896 /* Myco */,
 				4163C16B152BB1C011811440 /* MycoAppUITests */,
+				F27E2A2D0369F7AD9C9E9B01 /* MycoWidgetsExtension */,
 				408CD8755B251B091E06B2F1 /* Packages */,
+				2783CEE55A15DCAFF0A1633B /* Frameworks */,
 				E88353F7B8B398BE36465AAA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -93,6 +152,7 @@
 				65571760B7CCB34D232D0809 /* Myco.entitlements */,
 				18020A27DDD396B1B7EE0BDB /* MycoApp.swift */,
 				49AA4339FCD427180BB2B4E3 /* PrivacyInfo.xcprivacy */,
+				2931FA2AF96DF6517F8E9635 /* WidgetGalleryScreen.swift */,
 			);
 			path = Myco;
 			sourceTree = "<group>";
@@ -102,8 +162,19 @@
 			children = (
 				23448C88988322580323A2D7 /* Myco.app */,
 				4D0FBB181679672E5351419A /* MycoAppUITests.xctest */,
+				6864DEA1A392DBFCCABC10EC /* MycoWidgetsExtension.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		F27E2A2D0369F7AD9C9E9B01 /* MycoWidgetsExtension */ = {
+			isa = PBXGroup;
+			children = (
+				DD3595920B606A9CFB9F69F4 /* Info.plist */,
+				9C3F4AEF035BA4F5A34BF1A4 /* MycoWidgetBundle.swift */,
+				6C51E2F3BEBBBB47B0EC9B47 /* MycoWidgets.entitlements */,
+			);
+			path = MycoWidgetsExtension;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -134,10 +205,12 @@
 				76777D17D8882094D7F6CFBD /* Sources */,
 				BAF5D8EF327CD23B9D95A174 /* Resources */,
 				A21B97B04741466D2E0976B6 /* Frameworks */,
+				D0617AC1112BFB1E36D43948 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				66ACDDE27F992484ACB0205F /* PBXTargetDependency */,
 			);
 			name = Myco;
 			packageProductDependencies = (
@@ -146,10 +219,31 @@
 				76BE5F4AA9E3F0885FE556CE /* MycoFake */,
 				20963E2AF56CF797BFFFCF13 /* MycoStore */,
 				EDAAA6909CF8A431ECCE0A3C /* MycoAPI */,
+				835BED904B7C00573073E58D /* MycoWidgets */,
 			);
 			productName = Myco;
 			productReference = 23448C88988322580323A2D7 /* Myco.app */;
 			productType = "com.apple.product-type.application";
+		};
+		888CDC6228C525D7574BB599 /* MycoWidgetsExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EB260C786449D1709F4AC2EB /* Build configuration list for PBXNativeTarget "MycoWidgetsExtension" */;
+			buildPhases = (
+				E760C20827E824D74F96F28B /* Sources */,
+				67F61B23AC25B09E44A92ADF /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MycoWidgetsExtension;
+			packageProductDependencies = (
+				02E349BD47A0E258BF60C4F4 /* MycoWidgets */,
+				7D78520E68AF321FD05D077D /* MycoCore */,
+			);
+			productName = MycoWidgetsExtension;
+			productReference = 6864DEA1A392DBFCCABC10EC /* MycoWidgetsExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -164,6 +258,9 @@
 						TestTargetID = 83315C5135EC93F5652C1F13;
 					};
 					83315C5135EC93F5652C1F13 = {
+						ProvisioningStyle = Automatic;
+					};
+					888CDC6228C525D7574BB599 = {
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -187,6 +284,7 @@
 			targets = (
 				83315C5135EC93F5652C1F13 /* Myco */,
 				2463A3F2E754A71DF6151C84 /* MycoAppUITests */,
+				888CDC6228C525D7574BB599 /* MycoWidgetsExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -209,6 +307,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1D545EB0684148316F38D89D /* MycoApp.swift in Sources */,
+				64BF3CC48E99CB7D1F89E66D /* WidgetGalleryScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -221,9 +320,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E760C20827E824D74F96F28B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1E28BB5C7A4D022F430C19ED /* MycoWidgetBundle.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		66ACDDE27F992484ACB0205F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 888CDC6228C525D7574BB599 /* MycoWidgetsExtension */;
+			targetProxy = AF2B104ABE203464C5C43AF1 /* PBXContainerItemProxy */;
+		};
 		BF1459188387042120F0D7B2 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 83315C5135EC93F5652C1F13 /* Myco */;
@@ -337,6 +449,28 @@
 			};
 			name = Release;
 		};
+		61C8B3B123B2BCB48E25C1E9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MycoWidgetsExtension/MycoWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = MycoWidgetsExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.myco.ios.widgets;
+				PRODUCT_NAME = MycoWidgetsExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 		AC45D9462876E1898760CD7C /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -417,6 +551,28 @@
 			};
 			name = Debug;
 		};
+		CBB3ABAA3CFCA05F277DD2BE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MycoWidgetsExtension/MycoWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = MycoWidgetsExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.myco.ios.widgets;
+				PRODUCT_NAME = MycoWidgetsExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 		CEDCE1F4B716F461DAC1E9B9 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -465,6 +621,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		EB260C786449D1709F4AC2EB /* Build configuration list for PBXNativeTarget "MycoWidgetsExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				61C8B3B123B2BCB48E25C1E9 /* Debug */,
+				CBB3ABAA3CFCA05F277DD2BE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -475,6 +640,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		02E349BD47A0E258BF60C4F4 /* MycoWidgets */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MycoWidgets;
+		};
 		085F2D73144060F86EE604FE /* MycoFeatures */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MycoFeatures;
@@ -486,6 +655,14 @@
 		76BE5F4AA9E3F0885FE556CE /* MycoFake */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MycoFake;
+		};
+		7D78520E68AF321FD05D077D /* MycoCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MycoCore;
+		};
+		835BED904B7C00573073E58D /* MycoWidgets */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MycoWidgets;
 		};
 		EDAAA6909CF8A431ECCE0A3C /* MycoAPI */ = {
 			isa = XCSwiftPackageProductDependency;

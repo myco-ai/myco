@@ -20,6 +20,14 @@ public protocol WorkspaceBook: Sendable {
     /// Leaves a workspace: signs this device out there when it can be
     /// reached, and forgets it here either way.
     func leave(_ id: String) async
+    /// Hands a workspace to the widgets (see the extension's default).
+    func shareWithWidgets(_ id: String?, showsPreview: Bool, language: String) async
+}
+
+extension WorkspaceBook {
+    /// Hands a workspace to the Home and Lock Screen widgets (nil: none).
+    /// Only the app's own joined workspaces are shared; demos are not.
+    public func shareWithWidgets(_ id: String?, showsPreview: Bool, language: String) async {}
 }
 
 /// Why joining did not work.
@@ -149,6 +157,18 @@ public struct Workspaces: WorkspaceBook {
         guard !name.isEmpty, let index = all.firstIndex(where: { $0.id == id }) else { return }
         all[index].name = name
         try? await records.save(all)
+    }
+
+    /// Shares a workspace with the widgets: its name and settings in the
+    /// App Group, its address and token in the keychain group they read.
+    public func shareWithWidgets(_ id: String?, showsPreview: Bool, language: String) async {
+        guard let id, let record = await all().first(where: { $0.id == id }),
+              let token = try? await secrets.secret(for: tokenKey(id)) else {
+            await WidgetShelf.publish(nil, url: nil, token: nil)
+            return
+        }
+        let source = WidgetSource(id: id, name: Self.displayName(of: record), showsPreview: showsPreview, language: language)
+        await WidgetShelf.publish(source, url: record.url, token: token)
     }
 
     public func leave(_ id: String) async {

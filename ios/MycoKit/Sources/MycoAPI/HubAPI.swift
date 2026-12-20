@@ -398,6 +398,16 @@ public protocol HubAPI: Sendable {
     /// `GET|PATCH /v1/wakes/policy?agent=`: whether it may set its own
     /// (only for its owner or an administrator). nil reads it.
     func wakePolicy(of agent: String, set policy: String?) async throws -> WakePolicy
+    /// `GET /v1/tasks/waiting?project=&limit=`: what in a project waits for
+    /// me (hubs from MYC-368). An older hub answers with an error whose
+    /// `needsNewerHub` is true; nothing is pieced together from elsewhere.
+    func tasksWaiting(project: String, limit: Int) async throws -> TasksWaiting
+}
+
+extension HubAPI {
+    public func tasksWaiting(project: String, limit: Int) async throws -> TasksWaiting {
+        throw HubError(error: "unsupported", message: "Upgrade the workspace to see what waits for you.", status: 501)
+    }
 }
 
 extension HubAPI {

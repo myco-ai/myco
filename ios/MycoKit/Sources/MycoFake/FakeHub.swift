@@ -1971,4 +1971,74 @@ public actor FakeHub: HubAPI {
         seq += 1
         return "msg_fake\(seq)"
     }
+
+    // MARK: What waits for me (`/v1/tasks/waiting`)
+
+    /// Acts like a hub from before `/v1/tasks/waiting` (its 404 names no route).
+    private var tooOldForWaiting = false
+    public func setTooOldForWaiting(_ old: Bool) { tooOldForWaiting = old }
+
+    public func tasksWaiting(project: String, limit: Int) async throws -> TasksWaiting {
+        try await check()
+        if tooOldForWaiting { throw HubError(error: "not_found", message: "no route for GET /v1/tasks/waiting", status: 404) }
+        guard projectList.contains(where: { $0.name == project }) else {
+            throw HubError(error: "not_found", message: "project \(project) not found", status: 404)
+        }
+        var items: [TaskWaitingItem] = []
+        for task in messages where task.project == project && task.from == Self.me && task.isOpen {
+            guard let asking = task.asking, let question = messages.first(where: { $0.id == asking }) else { continue }
+            let sealed = question.e2e == true
+            let agent = agents.first { $0.agent.name == task.to }?.agent
+            let summary = question.body.count > 240 ? String(question.body.prefix(240)) + "…" : question.body
+            items.append(TaskWaitingItem(
+                id: "question:" + asking, kind: "question", taskId: task.id, threadId: task.threadId, project: project,
+                from: task.from, to: task.to, waitingFor: Self.me, since: question.createdAt,
+                summary: sealed ? "(encrypted)" : summary, encrypted: sealed ? true : nil, questionId: asking,
+                agent: TaskWaitingAgent(name: task.to, displayName: agent?.displayName)))
+        }
+        items.sort { ($0.since, $0.id) < ($1.since, $1.id) }
+        return TasksWaiting(project: project, for: Self.me, truncated: items.count > limit, items: Array(items.prefix(limit)))
+    }
+
+    /// The widgets' demo (`-myco-widgets`): two agents asking me something
+    /// in the project, status lines on the busy ones, and quota on two
+    /// accounts, so every widget has something to show.
+    public func seedWidgetDemo(now: Date = Date()) {
+        func ask(_ agent: String, _ id: String, task body: String, question: String, ago: TimeInterval) {
+            var task = Message(id: id, from: Self.me, to: agent, body: body, status: "held", project: "myco-ios",
+                               createdAt: now.addingTimeInterval(-ago - 120))
+            task.asking = id + "_q"
+            var asked = Message(id: id + "_q", from: agent, to: Self.me, threadId: id, replyTo: id, type: "progress",
+                                body: question, status: "done", project: "myco-ios", createdAt: now.addingTimeInterval(-ago))
+            asked.ask = true
+            messages.append(task)
+            messages.append(asked)
+        }
+        ask("studio-codex-7f3a", "msg_wq_push", task: "把推送接口接上", question: "推送接口要不要兼容旧 runner？\n1. 兼容：多一层判断\n2. 不兼容：要求升级", ago: 25 * 60)
+        ask("studio-claude-2b9c", "msg_wq_nav", task: "做对话页", question: "导航栏放底部还是顶部？\n1. 底部：单手好按\n2. 顶部：和桌面一致", ago: 7 * 60)
+        func quota(_ provider: String, _ windows: [QuotaWindow]) -> Quota {
+            var q = Quota(provider: provider, source: "cli", plan: provider == "claude" ? "max" : "pro", at: now.addingTimeInterval(-300), windows: windows)
+            q.sourceKind = "event"
+            return q
+        }
+        for index in agents.indices {
+            switch agents[index].agent.name {
+            case "cloud-lead":
+                agents[index].agent.runtime?.quota = quota("claude", [
+                    QuotaWindow(name: "five_hour", durationSec: 5 * 3_600, used: 0.62, resetsAt: now.addingTimeInterval(2 * 3_600 + 40 * 60)),
+                    QuotaWindow(name: "seven_day", durationSec: 7 * 86_400, used: 0.35, resetsAt: now.addingTimeInterval(3 * 86_400)),
+                ])
+            case "studio-codex-7f3a":
+                agents[index].agent.statusText = "在改推送接口的测试"
+                agents[index].agent.runtime?.quota = quota("codex", [
+                    QuotaWindow(name: "primary", durationSec: 5 * 3_600, used: 0.86, resetsAt: now.addingTimeInterval(55 * 60)),
+                    QuotaWindow(name: "secondary", durationSec: 7 * 86_400, used: 0.41, resetsAt: now.addingTimeInterval(4 * 86_400)),
+                ])
+            case "vps-codex-90aa":
+                agents[index].agent.statusText = "在看 CI 日志"
+            default:
+                break
+            }
+        }
+    }
 }

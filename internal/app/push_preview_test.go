@@ -11,8 +11,9 @@ import (
 
 type previewAlert struct {
 	APS struct {
-		Alert    struct{ Title, Body string } `json:"alert"`
-		Category string                       `json:"category"`
+		Alert            struct{ Title, Body string } `json:"alert"`
+		Category         string                       `json:"category"`
+		ContentAvailable int                          `json:"content-available"`
 	} `json:"aps"`
 	api.PushNoticeMetadata
 }
@@ -145,5 +146,21 @@ func TestPushPreviewModeIsChecked(t *testing.T) {
 	ds, _ := r.repo.Devices(r.ctx, "owner")
 	if ds[0].Preferences.Preview != domain.PushPreviewFull {
 		t.Fatal("preview mode not kept")
+	}
+}
+
+// A phone that chose a preview mode refreshes its widgets on a notice
+// (content-available); an older app's payload stays as it was.
+func TestPushNoticeWakesWidgetsOnlyOnNewerApps(t *testing.T) {
+	for _, preview := range []string{domain.PushPreviewFull, domain.PushPreviewNone} {
+		r := pushPreviewRig(t, preview, "en")
+		if p := sendNotice(t, r, domain.NoticeAsking, "pv-ask", 1); p.APS.ContentAvailable != 1 {
+			t.Fatalf("%s: no background refresh: %s", preview, r.sender.messages[0].Payload)
+		}
+	}
+	r := pushPreviewRig(t, "", "en")
+	sendNotice(t, r, domain.NoticeAsking, "pv-ask", 1)
+	if strings.Contains(string(r.sender.messages[0].Payload), "content-available") {
+		t.Fatalf("legacy payload changed: %s", r.sender.messages[0].Payload)
 	}
 }

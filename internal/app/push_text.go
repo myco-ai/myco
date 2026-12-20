@@ -183,6 +183,12 @@ func noticePayload(d domain.PushDevice, kind domain.NoticeKind, meta api.PushNot
 		title, body = noticePushText(d.Locale, meta.AgentName, kind, meta.Summary)
 	}
 	aps["alert"] = map[string]string{"title": title, "body": body}
+	if d.Preferences.Preview != "" {
+		// Apps that chose a preview mode (MYC-369 and later) also refresh
+		// their Home and Lock Screen widgets when a notice arrives in the
+		// background. Older apps keep the payload they know.
+		aps["content-available"] = 1
+	}
 	payload, _ := json.Marshal(struct {
 		APS map[string]any `json:"aps"`
 		api.PushNoticeMetadata

@@ -2,6 +2,7 @@ import AVFoundation
 import Speech
 import SwiftUI
 import Observation
+import WidgetKit
 import MycoAPI
 import MycoCore
 import MycoStore
@@ -918,7 +919,15 @@ public final class AppModel {
     /// The app is in front.
     public var active = true {
         didSet {
-            if !active, oldValue { doors.leftFront() }
+            if !active, oldValue {
+                doors.leftFront()
+                // What is on screen now is what the widgets show next
+                // (in the language chosen meanwhile).
+                Task {
+                    await shareWithWidgets()
+                    reloadWidgets(force: true)
+                }
+            }
             if active != oldValue {
                 pushRevision += 1
                 Task { await syncPushDevices() }
@@ -944,6 +953,7 @@ public final class AppModel {
         UserDefaults.standard.set(try? JSONEncoder().encode(notifications), forKey: Self.notificationsKey)
         pushRevision += 1
         Task { await syncPushDevices() }
+        Task { await shareWithWidgets() }
     }
 
     /// Turns notifications on (the system asks the person the first time)
@@ -1015,6 +1025,14 @@ public final class AppModel {
         if session?.id != workspace { await switchTo(workspace) }
         guard session?.id == workspace else { return }
         _ = router.open(spec: page)
+    }
+
+    /// A widget was tapped: its workspace comes on screen, on the
+    /// conversation it showed, at the task that waits when it named one.
+    public func open(_ link: WidgetLink) async {
+        var page = link.page
+        if let focus = link.focus, page.hasPrefix("agent:"), !focus.contains("#") { page += "#" + focus }
+        await open(workspace: link.workspace, page: page)
     }
 
     public private(set) var pushStatus: [String: String] = [:]
@@ -1146,6 +1164,8 @@ public final class AppModel {
         if let call = route.callId, declinedCalls.contains(route.workspace + "|" + call) { return false }
         desk.onScreen = onScreen
         let show = await desk.receiveRemote(route, session: one, active: active)
+        // Something new came: the widgets' count may have changed.
+        reloadWidgets()
         if route.callId != nil { Task { await refreshIncomingCalls() } }
         return show
     }
@@ -1165,6 +1185,7 @@ public final class AppModel {
         }
         // A token that changed while nothing was on screen reaches the Hub.
         await syncPushDevices()
+        reloadWidgets()
     }
 
     /// Reads the workspaces once when the system runs the app without its
@@ -1195,6 +1216,7 @@ public final class AppModel {
         if restoring { await loadWorkspaces() }
         started = true
         workspacesLoaded = true
+        Task { await shareWithWidgets() }
         // What was set for voice on another device: here without asking.
         Task { await syncVoice() }
         Task { await syncPushDevices() }
@@ -1273,6 +1295,38 @@ public final class AppModel {
         recentWorkspaces = WorkspaceOrder.used(id, in: recentWorkspaces)
         UserDefaults.standard.set(recentWorkspaces, forKey: WorkspaceOrder.recentKey)
         await doors.book?.select(id)
+        await shareWithWidgets()
+    }
+
+    // MARK: Home and Lock Screen widgets
+
+    /// What the widgets were last given, to hand it over only on a change.
+    private var sharedWithWidgets: String?
+    private var widgetsReloadedAt = Date.distantPast
+
+    /// Gives the widgets the workspace on screen (the one chosen last when
+    /// the demo is up; none when nothing is joined) with the preview
+    /// setting and language, then has them read again.
+    func shareWithWidgets() async {
+        guard let book = doors.book else { return }
+        var id = session.flatMap { sessions[$0.id] != nil ? $0.id : nil }
+        if id == nil, !workspaces.isEmpty { id = await book.selected() }
+        let language = UserDefaults.standard.string(forKey: AppLanguage.defaultsKey) ?? "system"
+        let name = id.flatMap { one in workspaces.first { $0.id == one } }.map(Workspaces.displayName(of:))
+        let key = [id ?? "-", name ?? "", notifications.showsPreview ? "1" : "0", language].joined(separator: "|")
+        guard key != sharedWithWidgets else { return }
+        sharedWithWidgets = key
+        await book.shareWithWidgets(id, showsPreview: notifications.showsPreview, language: language)
+        reloadWidgets(force: true)
+    }
+
+    /// Has the widgets read again: at once when what they show changed,
+    /// else at most once a minute (the system counts reloads asked from
+    /// the background against their budget).
+    func reloadWidgets(force: Bool = false) {
+        guard doors.book != nil, force || Date().timeIntervalSince(widgetsReloadedAt) > 60 else { return }
+        widgetsReloadedAt = Date()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// The workspaces opened on this device, most recent first.
@@ -1306,6 +1360,7 @@ public final class AppModel {
         await book.rename(id, to: name)
         workspaces = await book.all().filter { sessions[$0.id] != nil }
         sessions[id]?.rename(name)
+        await shareWithWidgets()
     }
 
     /// Leaves a workspace. When it was the one on screen, another takes
@@ -1333,6 +1388,7 @@ public final class AppModel {
             await show(next.id)
         } else {
             session = nil
+            await shareWithWidgets()
         }
     }
 
@@ -1466,6 +1522,11 @@ public struct AppRootView: View {
             await model.start(restoring: restoring)
             if let joinLink, !joinLink.isEmpty { try? await model.join(link: joinLink) }
             if let initialRoute { model.router.open(spec: initialRoute) }
+        }
+        // A widget's tap (`myco://open?...`): only a joined workspace opens.
+        .onOpenURL { url in
+            guard let link = WidgetLink(url) else { return }
+            Task { await model.open(link) }
         }
     }
 }

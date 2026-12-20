@@ -6,9 +6,13 @@ import Security
 /// read after the first unlock, so a refresh in the background still works.
 public struct KeychainStore: SecretStore {
     private let service: String
+    /// A keychain group shared with the app's widgets (`SharedPlace`); nil
+    /// is the app's own.
+    private let accessGroup: String?
 
-    public init(service: String = "dev.myco.ios") {
+    public init(service: String = "dev.myco.ios", accessGroup: String? = nil) {
         self.service = service
+        self.accessGroup = accessGroup
     }
 
     public struct Failure: Error, Sendable {
@@ -16,7 +20,9 @@ public struct KeychainStore: SecretStore {
     }
 
     private func query(_ key: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
+        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
+        if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
+        return query
     }
 
     public func secret(for key: String) async throws -> String? {
