@@ -107,7 +107,7 @@ func (r *Runner) nativeApprovalHandler(task api.Message, req *harness.Request, l
 			return deny("the agent owner cannot be verified")
 		}
 		owner, ownerID := me.Owner, me.OwnerID
-		if task.Type != "task" || task.From != "@console:"+owner {
+		if !harness.OwnerSentTask(ownerID, owner, task.Type, task.From) {
 			return deny("only a task sent personally by this agent's owner may approve native permissions; peer tasks cannot authorize escalation")
 		}
 		if in.RequiredAccess.Rank() > r.accessLimit().Rank() {
