@@ -5,7 +5,7 @@ import MycoWidgets
 
 /// The app's Home and Lock Screen widgets. They read the workspace the app
 /// has on screen, with the token the app shares in the keychain group, and
-/// keep what they read last in the App Group (MycoCore `WidgetShelf`).
+/// keep what they read last there too (MycoCore `WidgetShelf`).
 @main
 struct MycoWidgetBundle: WidgetBundle {
     var body: some Widget {
@@ -79,7 +79,7 @@ struct Provider: TimelineProvider {
 
     /// The shared workspace now, in the language the app is in.
     static func read(now: Date = Date()) async -> WidgetSnapshot {
-        if let source = WidgetShelf.source() {
+        if let source = await WidgetShelf.source() {
             UserDefaults.standard.set(source.language, forKey: AppLanguage.defaultsKey)
         }
         return await WidgetShelf.current(now: now)

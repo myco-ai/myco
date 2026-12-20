@@ -159,8 +159,8 @@ public struct Workspaces: WorkspaceBook {
         try? await records.save(all)
     }
 
-    /// Shares a workspace with the widgets: its name and settings in the
-    /// App Group, its address and token in the keychain group they read.
+    /// Shares a workspace with the widgets: its name, settings, address and
+    /// token, in the keychain group they read.
     public func shareWithWidgets(_ id: String?, showsPreview: Bool, language: String) async {
         guard let id, let record = await all().first(where: { $0.id == id }),
               let token = try? await secrets.secret(for: tokenKey(id)) else {

@@ -58,10 +58,9 @@ targets:
       properties:
         aps-environment: $(APS_ENVIRONMENT)
         com.apple.developer.usernotifications.time-sensitive: true
-        # Shared with the widgets: settings and what they read last in the
-        # App Group, the token in the keychain group. The app's own group
+        # Shared with the widgets: the workspace on screen, its token and
+        # what they read last, in a keychain group. The app's own group
         # comes first, so its other secrets stay its own.
-        com.apple.security.application-groups: [group.dev.myco.ios]
         keychain-access-groups: [$(AppIdentifierPrefix)dev.myco.ios, $(AppIdentifierPrefix)dev.myco.ios.shared]
     dependencies:
       - target: MycoWidgetsExtension
@@ -113,7 +112,6 @@ targets:
     entitlements:
       path: MycoWidgetsExtension/MycoWidgets.entitlements
       properties:
-        com.apple.security.application-groups: [group.dev.myco.ios]
         keychain-access-groups: [$(AppIdentifierPrefix)dev.myco.ios.shared]
     dependencies:
       - package: MycoKit

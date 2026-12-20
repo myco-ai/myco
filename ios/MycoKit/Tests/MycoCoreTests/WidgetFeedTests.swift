@@ -101,44 +101,38 @@ struct WidgetFeedTests {
         #expect(WidgetLink(try #require(URL(string: "https://open?workspace=w1&page=agent:x"))) == nil)
     }
 
-    @Test func theAppSharesOneWorkspaceWithoutSecretsInFiles() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "widgets-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let secrets = MemoryStore()
+    @Test func theAppSharesOneWorkspaceAndTheTokenOnlyGoesWithIt() async throws {
+        let store = MemoryStore()
         let url = try #require(URL(string: "https://hub.example.com"))
         let source = WidgetSource(id: "w1", name: "团队", showsPreview: true, language: "zh")
-        await WidgetShelf.publish(source, url: url, token: "myco_console_secret", folder: folder, secrets: secrets)
-        #expect(WidgetShelf.source(folder: folder) == source)
-        #expect(await WidgetShelf.hub(for: source, secrets: secrets) != nil)
-        // The token is only in the keychain, never in the App Group's files.
-        let files = (try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []
-        #expect(!files.isEmpty)
-        for path in files {
-            let text = (try? String(contentsOf: folder.appending(path: path), encoding: .utf8)) ?? ""
-            #expect(!text.contains("myco_console_secret"), "\(path)")
-        }
+        await WidgetShelf.publish(source, url: url, token: "myco_console_secret", store: store)
+        #expect(await WidgetShelf.source(store: store) == source)
+        #expect(await WidgetShelf.hub(for: source, store: store) != nil)
+        // The token is only in the credential item, not beside the settings.
+        #expect(await store.secret(for: "widget.source")?.contains("myco_console_secret") == false)
         // Another workspace's token does not open this one.
-        #expect(await WidgetShelf.hub(for: WidgetSource(id: "w2", name: "x", showsPreview: true, language: "zh"), secrets: secrets) == nil)
+        #expect(await WidgetShelf.hub(for: WidgetSource(id: "w2", name: "x", showsPreview: true, language: "zh"), store: store) == nil)
 
         // What was read with previews on loses its words when they go off,
         // and goes when another workspace is shared or none.
         let read = try await WidgetFeed.load(await demo(), workspace: "w1", name: "团队", showsPreview: true, now: now)
-        WidgetShelf.saveSnapshot(read, folder: folder)
-        #expect(WidgetShelf.lastSnapshot(folder: folder)?.waiting.items.first?.summary != nil)
+        await WidgetShelf.saveSnapshot(read, store: store)
+        #expect(await WidgetShelf.lastSnapshot(store: store)?.waiting.items.first?.summary != nil)
         var off = source
         off.showsPreview = false
-        await WidgetShelf.publish(off, url: url, token: "myco_console_secret", folder: folder, secrets: secrets)
-        #expect(WidgetShelf.lastSnapshot(folder: folder)?.waiting.count == 2)
-        #expect(WidgetShelf.lastSnapshot(folder: folder)?.waiting.items.allSatisfy { $0.summary == nil } == true)
-        await WidgetShelf.publish(nil, url: nil, token: nil, folder: folder, secrets: secrets)
-        #expect(WidgetShelf.source(folder: folder) == nil)
-        #expect(WidgetShelf.lastSnapshot(folder: folder) == nil)
-        #expect(await secrets.secret(for: "widget.workspace") == nil)
+        await WidgetShelf.publish(off, url: url, token: "myco_console_secret", store: store)
+        let kept = await WidgetShelf.lastSnapshot(store: store)
+        #expect(kept?.waiting.count == 2)
+        #expect(kept?.waiting.items.allSatisfy { $0.summary == nil } == true)
+        #expect(await store.secret(for: "widget.snapshot")?.contains("导航栏") == false)
+        await WidgetShelf.publish(nil, url: nil, token: nil, store: store)
+        #expect(await WidgetShelf.source(store: store) == nil)
+        #expect(await WidgetShelf.lastSnapshot(store: store) == nil)
+        #expect(await store.secret(for: "widget.workspace") == nil)
     }
 
     @Test func nothingSharedReadsAsSignedOut() async {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "widgets-\(UUID().uuidString)")
-        let snapshot = await WidgetShelf.current(now: now, folder: folder, secrets: MemoryStore())
+        let snapshot = await WidgetShelf.current(now: now, store: MemoryStore())
         #expect(snapshot.problem == .signedOut)
     }
 }
