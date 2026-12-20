@@ -50,15 +50,18 @@ public struct WidgetGallery: View {
                             Text(kind.title).font(.system(size: 12)).foregroundStyle(MycoColor.muted)
                             let home = kind.families.filter { !$0.isAccessory }
                             let lock = kind.families.filter(\.isAccessory)
-                            HStack(alignment: .top, spacing: 10) {
-                                ForEach(home, id: \.self) { family in
-                                    HomeTile(kind: kind, snapshot: one.snapshot, family: family, now: now)
-                                }
+                            // (one under another: a phone is narrower than a
+                            // small and a medium widget side by side)
+                            ForEach(home, id: \.self) { family in
+                                HomeTile(kind: kind, snapshot: one.snapshot, family: family, now: now)
                             }
                             HStack(alignment: .center, spacing: 10) {
-                                ForEach(lock, id: \.self) { family in
+                                ForEach(lock.filter { $0 != .accessoryInline }, id: \.self) { family in
                                     LockTile(kind: kind, snapshot: one.snapshot, family: family, now: now)
                                 }
+                            }
+                            if lock.contains(.accessoryInline) {
+                                LockTile(kind: kind, snapshot: one.snapshot, family: .accessoryInline, now: now)
                             }
                         }
                     }
