@@ -285,6 +285,26 @@ func (s *SuperagentService) Approvals(ctx context.Context, by Actor, status stri
 	return out, nil
 }
 
+// Approval reads a person's own approval without the recent-list window.
+func (s *SuperagentService) Approval(ctx context.Context, by Actor, id string) (*domain.Approval, error) {
+	m, err := person(by, "see approvals")
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.approvals.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if a.Owner != m.ID {
+		return nil, domain.Errf(domain.CodeNotFound, "approval %s not found", id)
+	}
+	// Reading a card reports expiry without changing its stored receipt.
+	if a.Status == domain.ApprovalPending && s.clock.Now().Sub(a.CreatedAt) > domain.ApprovalTTL {
+		a.Status, a.DecidedAt = domain.ApprovalExpired, s.clock.Now()
+	}
+	return a, nil
+}
+
 // AgentApprovals lists what an agent asked for.
 func (s *SuperagentService) AgentApprovals(ctx context.Context, agent domain.AgentName) ([]*domain.Approval, error) {
 	list, err := s.approvals.ListByAgent(ctx, agent, 50)
