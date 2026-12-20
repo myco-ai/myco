@@ -333,7 +333,8 @@ CREATE TABLE IF NOT EXISTS approvals (
   created_at   INTEGER NOT NULL,
   decided_at   INTEGER NOT NULL DEFAULT 0,
   kind TEXT NOT NULL DEFAULT '',
-  payload TEXT NOT NULL DEFAULT ''
+  payload TEXT NOT NULL DEFAULT '',
+  task_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_approvals_owner ON approvals(owner, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_approvals_agent ON approvals(agent, created_at DESC);
@@ -631,9 +632,13 @@ func open(path string, t *Timing) (*sql.DB, error) {
 	}
 	// Live pages (a dev server forwarded): from the same release as pages.
 	// Typed approvals (v0.21.21): what kind of request, and its payload.
-	if err := addColumns(db, "approvals", [][2]string{{"kind", "TEXT NOT NULL DEFAULT ''"}, {"payload", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
+	if err := addColumns(db, "approvals", [][2]string{{"kind", "TEXT NOT NULL DEFAULT ''"}, {"payload", "TEXT NOT NULL DEFAULT ''"}, {"task_id", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_approvals_waiting_task ON approvals(task_id, created_at) WHERE status='pending' AND task_id!=''`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate approval tasks: %w", err)
 	}
 	if err := addColumns(db, "pages", [][2]string{{"live", "INTEGER NOT NULL DEFAULT 0"}, {"port", "INTEGER NOT NULL DEFAULT 0"},
 		{"template", "TEXT NOT NULL DEFAULT ''"}, {"template_version", "TEXT NOT NULL DEFAULT ''"}, {"manifest", "TEXT NOT NULL DEFAULT ''"},

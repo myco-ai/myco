@@ -57,6 +57,9 @@ function mark(root: HTMLElement | null, q: string, currentId: string) {
   hl.set("conv-search-current", new Highlight(...cur));
 }
 
+// 再往前找 loads at most this many pages (of 200) before it gives up.
+const LOOK_BACK_PAGES = 10;
+
 export function ChatSearch({ items, root, initial, onJump, onClose, onLoadMore, loading }: {
   /** what can be found, in the order shown (id: the message's data-msg) */
   items: SearchItem[];
@@ -99,6 +102,37 @@ export function ChatSearch({ items, root, initial, onJump, onClose, onLoadMore, 
   useEffect(() => () => mark(null, "", ""), []);
   useEffect(() => { input.current?.focus(); }, []);
 
+  // 再往前找: older pages, one after another, until something new is found
+  // (the newest of what it found is shown) or there is nothing older; a
+  // page per round, so it stops at most this many pages back.
+  const [seek, setSeek] = useState<{ base: number; pages: number } | null>(null);
+  const [none, setNone] = useState(false);
+  const lookBack = () => {
+    if (!onLoadMore || loading) return;
+    setNone(false);
+    setSeek({ base: hits.length, pages: 1 });
+    onLoadMore();
+  };
+  useEffect(() => {
+    if (!seek || loading) return;
+    if (hits.length > seek.base) {
+      // (older hits come first in the list)
+      const n = hits.length - seek.base - 1;
+      setSeek(null);
+      setAt(n);
+      onJump(hits[n].id);
+    } else if (onLoadMore && seek.pages < LOOK_BACK_PAGES) {
+      setSeek({ ...seek, pages: seek.pages + 1 });
+      onLoadMore();
+    } else {
+      // (out of pages for one click: another click goes on)
+      setSeek(null);
+      setNone(!onLoadMore);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seek, loading, hits.length, !!onLoadMore]);
+  useEffect(() => { setSeek(null); setNone(false); }, [q]);
+
   const go = (d: -1 | 1) => {
     if (!hits.length) return;
     const n = (at + d + hits.length) % hits.length;
@@ -118,8 +152,8 @@ export function ChatSearch({ items, root, initial, onJump, onClose, onLoadMore, 
         {!q.trim() ? "" : hits.length ? `${at + 1}/${hits.length}` : L("没找到", "No match")}
       </span>
       {onLoadMore && q.trim() && (
-        <button type="button" className="conv-search-more" disabled={loading} onClick={onLoadMore}>
-          {loading ? L("正在加载…", "Loading…") : L("再往前找", "Look further back")}
+        <button type="button" className="conv-search-more" disabled={loading || !!seek || none} onClick={lookBack}>
+          {loading || seek ? L("正在往前找…", "Looking further back…") : none ? L("更早的也没有", "None further back") : L("再往前找", "Look further back")}
         </button>
       )}
       <button type="button" className="app-btn app-btn-plain" disabled={!hits.length} onClick={() => go(-1)} title={L("上一个（Enter）", "Previous (Enter)")} aria-label={L("上一个", "Previous")}><ChevronUp /></button>

@@ -70,6 +70,10 @@ type Request struct {
 	Access Access
 	// MCPTools allows configured MCP servers in headless workspace/readonly runs.
 	MCPTools bool
+	// NativeApprovalPolicy and OnNativeApproval apply only to a runner's current
+	// invocation. Each retry must call the handler again; never cache approval.
+	NativeApprovalPolicy NativeApprovalPolicy  `json:"-"`
+	OnNativeApproval     NativeApprovalHandler `json:"-"`
 	// OnEvent, when set, gets the run's steps as they happen (what the
 	// agent says, thinks and does), for the live view in the app. Harnesses
 	// that cannot tell leave it uncalled. It may be called from several goroutines.

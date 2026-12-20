@@ -135,7 +135,9 @@ export function CommandPalette({ open, onOpenChange, rows, hubs, projects, now, 
         const row = rows.find((r) => r.hub.id === hub.id && r.st.agent.name === other);
         if (!row) continue;
         const msgs = [item.answer, item.task, item.last, item.first, item.open].filter(Boolean) as Message[];
-        const m = msgs.find((x) => norm(x.body || "").includes(text)) || item.last;
+        // (the hub says which message matched, however old; older hubs do
+        // not, and the newest of the few it sends that does is used)
+        const m = item.match || msgs.find((x) => norm(x.body || "").includes(text)) || item.last;
         out.push({
           key: `t:${hub.id}:${item.thread_id}:${other}`, group: L("消息", "Messages"), title: nodeName(row.st.agent, row.hub),
           sub: `${snippet(m.body || "", q.trim())} · ${timeAgo(item.updated_at, now)}`,

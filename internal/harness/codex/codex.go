@@ -103,6 +103,9 @@ func (c *codex) Run(ctx context.Context, req harness.Request) (result harness.Re
 	req, scrub := harness.PrivateMCP(req)
 	defer scrub(&result, &runError)
 	result, runError = c.runServer(ctx, req)
+	if errors.Is(runError, errServerUnavailable) && req.NativeApprovalPolicy == harness.NativeApprovalAsk {
+		return result, errors.New("native approval ask requires a supported Codex app-server; exec fallback was not dispatched")
+	}
 	if errors.Is(runError, errServerUnavailable) && ctx.Err() == nil {
 		if req.OnTiming != nil {
 			req.OnTiming("app_server_fallback")
@@ -157,6 +160,9 @@ func (c *codex) runExec(ctx context.Context, req harness.Request) (harness.Resul
 		return harness.Result{}, err
 	}
 	args = append(args, mcpArgs...)
+	if req.NativeApprovalPolicy != "" {
+		args = append(args, "-c", `approval_policy="never"`)
+	}
 	env = append(append([]string{}, env...), mcpEnv...)
 	switch {
 	case req.SessionID != "" && req.Fork:

@@ -181,6 +181,9 @@ func taskEnvironment(environ []string) map[string]string {
 
 // providerSettingsFile keeps credentials and task defaults out of argv.
 func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...string) (string, error) {
+	return providerSettingsFilePolicy(p, dir, false, inherited...)
+}
+func providerSettingsFilePolicy(p *harness.ProviderSettings, dir string, deny bool, inherited ...string) (string, error) {
 	env := map[string]string{}
 	if p != nil {
 		env = providerEnvironment(p, dir, inherited...)
@@ -193,6 +196,9 @@ func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...
 		}
 	}
 	s := map[string]any{"env": env}
+	if deny {
+		s["permissions"] = map[string]any{"denyInsteadOfPrompting": true}
+	}
 	if p != nil && p.Model != "" {
 		s["model"] = p.Model
 	}
@@ -253,6 +259,9 @@ func (c *claude) Run(ctx context.Context, req harness.Request) (result harness.R
 	if closed {
 		return harness.Result{}, errLiveClosed
 	}
+	if req.NativeApprovalPolicy == harness.NativeApprovalAsk {
+		return harness.Result{}, errors.New("native approval ask requires Claude streaming control; one-shot fallback was not dispatched")
+	}
 	return c.runOnce(ctx, req)
 }
 
@@ -305,8 +314,8 @@ func (c *claude) process(req harness.Request, streaming bool) (proc harness.Proc
 		args = append(args, "--include-partial-messages")
 	}
 	args = append(args, c.opts.Args...)
-	if req.Provider != nil || taskEnvironment(req.Env)["MYCO_MESSAGE_ID"] != "" {
-		file, err := providerSettingsFile(req.Provider, configDir(req.Env), append(os.Environ(), req.Env...)...)
+	if req.Provider != nil || req.NativeApprovalPolicy != "" || taskEnvironment(req.Env)["MYCO_MESSAGE_ID"] != "" {
+		file, err := providerSettingsFilePolicy(req.Provider, configDir(req.Env), req.NativeApprovalPolicy == harness.NativeApprovalDeny && !streaming, append(os.Environ(), req.Env...)...)
 		if err != nil {
 			return proc, clean, err
 		}
@@ -330,6 +339,9 @@ func (c *claude) process(req harness.Request, streaming bool) (proc harness.Proc
 	}
 	if streaming {
 		proc.Args = append(proc.Args, "--input-format", "stream-json")
+		if req.NativeApprovalPolicy != "" {
+			proc.Args = append(proc.Args, "--permission-prompt-tool", "stdio")
+		}
 	}
 	return proc, clean, nil
 }

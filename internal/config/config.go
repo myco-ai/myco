@@ -88,6 +88,8 @@ type Runner struct {
 	// Model and Access are mapped to CLI flags by the harness.
 	Model  string `yaml:"model,omitempty" json:"model,omitempty"`
 	Access string `yaml:"access,omitempty" json:"access,omitempty"`
+	// NativeApproval: deny or ask; empty preserves the existing native behavior.
+	NativeApproval string `yaml:"native_approval,omitempty" json:"native_approval,omitempty"`
 	// Template configures the "template" harness, or overrides fields of a
 	// preset (pi, kiro, cursor, gemini, opencode).
 	Template *harness.TemplateSpec `yaml:"template,omitempty" json:"template,omitempty"`

@@ -354,6 +354,7 @@ func (b *Backend) Handler() http.Handler {
 	b.automationRoutes(m)
 	b.workflowRoutes(m)
 	b.superagentRoutes(m)
+	b.taskWaitingRoutes(m)
 	b.secretRoutes(m)
 	b.usageRoutes(m)
 	b.pageRoutes(m)
@@ -1253,7 +1254,7 @@ func (b *Backend) Handler() http.Handler {
 		if !decode(w, r, &in) {
 			return
 		}
-		res, err := c.ConsoleSteerWith(r.Context(), r.PathValue("mid"), in.Body, in.Attachments)
+		res, err := c.ConsoleAnswer(r.Context(), r.PathValue("mid"), in)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -1417,7 +1418,9 @@ func (b *Backend) Handler() http.Handler {
 			return
 		}
 		before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
-		ex, err := c.Exchanges(r.Context(), q.Get("a"), q.Get("b"), before, 0)
+		// (bigger pages when looking for an old message: the hub caps it)
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		ex, err := c.Exchanges(r.Context(), q.Get("a"), q.Get("b"), before, limit)
 		if err != nil {
 			writeErr(w, err)
 			return

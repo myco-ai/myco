@@ -52,6 +52,7 @@ const ApprovalTTL = 24 * time.Hour
 // Approval is a request a superagent made that its owner must approve
 // first: kept as it came, carried out once when approved.
 type Approval struct {
+	TaskID      string // verified task provenance; empty for legacy/unbound approvals
 	ID          string
 	Owner       string // member id
 	Agent       AgentName

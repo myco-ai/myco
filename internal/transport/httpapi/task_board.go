@@ -13,6 +13,7 @@ import (
 func (s *Server) SetTaskMonitor(v *app.TaskMonitorService) { s.taskMonitor = v }
 func (s *Server) taskMonitorRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /v1/tasks/board", s.taskMonitorCaller)
+	m.HandleFunc("GET /v1/tasks/waiting", s.taskMonitorCaller)
 	m.HandleFunc("GET /v1/projects/{name}/task-alerts", s.taskMonitorCaller)
 	m.HandleFunc("PUT /v1/projects/{name}/task-alerts", s.taskMonitorCaller)
 }
@@ -39,6 +40,10 @@ func (s *Server) taskMonitorCaller(w http.ResponseWriter, r *http.Request) {
 	})(w, r)
 }
 func (s *Server) taskMonitorRequest(w http.ResponseWriter, r *http.Request, by app.Actor) {
+	if r.URL.Path == "/v1/tasks/waiting" {
+		s.taskWaitingRequest(w, r, by)
+		return
+	}
 	if r.URL.Path == "/v1/tasks/board" {
 		all := false
 		var err error

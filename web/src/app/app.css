@@ -4005,18 +4005,11 @@ textarea.app-input {
 .conv-steps.is-open .conv-steps-chev {
   transform: rotate(90deg);
 }
+/* (the rows are a run's progress rows, space.css .trace-report) */
 .conv-steps-list {
-  margin: 2px 0 4px 10px;
-  padding: 0 0 0 10px;
-  border-left: 1px solid var(--line);
-  list-style: none;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.55;
+  align-self: stretch;
+  margin: 2px 0 4px;
   text-align: left;
-}
-.conv-steps-list li + li {
-  margin-top: 3px;
 }
 /* An answer that does not come right after what it answers quotes it at
    the top of its bubble, as chat apps do; a click goes to it. */

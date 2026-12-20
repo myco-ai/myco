@@ -83,7 +83,11 @@ func (s *SuperagentService) AskTyped(ctx context.Context, owner *domain.Member, 
 	if _, ok := s.typed[kind]; !ok {
 		return nil, domain.Errf(domain.CodeInvalidArgument, "unknown approval kind %q", kind)
 	}
-	a := &domain.Approval{ID: s.ids.New("apr"), Owner: owner.ID, Agent: agent, What: what, Reason: clipRunes(strings.TrimSpace(reason), 500),
+	taskID, err := s.approvalTask(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	a := &domain.Approval{TaskID: taskID, ID: s.ids.New("apr"), Owner: owner.ID, Agent: agent, What: what, Reason: clipRunes(strings.TrimSpace(reason), 500),
 		Method: "", Path: "", Kind: kind, Payload: payload, Status: domain.ApprovalPending, CreatedAt: s.clock.Now()}
 	if err := s.approvals.Create(ctx, a); err != nil {
 		return nil, err
@@ -240,7 +244,11 @@ func (s *SuperagentService) withdraw(ctx context.Context, agent domain.AgentName
 
 // Ask holds a request of owner's superagent for its owner's approval.
 func (s *SuperagentService) Ask(ctx context.Context, owner *domain.Member, agent domain.AgentName, what, reason, method, path, contentType string, body []byte) (*domain.Approval, error) {
-	a := &domain.Approval{ID: s.ids.New("apr"), Owner: owner.ID, Agent: agent, What: what, Reason: clipRunes(strings.TrimSpace(reason), 500),
+	taskID, err := s.approvalTask(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	a := &domain.Approval{TaskID: taskID, ID: s.ids.New("apr"), Owner: owner.ID, Agent: agent, What: what, Reason: clipRunes(strings.TrimSpace(reason), 500),
 		Method: method, Path: path, Body: body, ContentType: contentType, Status: domain.ApprovalPending, CreatedAt: s.clock.Now()}
 	if err := s.approvals.Create(ctx, a); err != nil {
 		return nil, err

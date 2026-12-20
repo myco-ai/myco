@@ -443,3 +443,29 @@ func TestAskSenderWakesAgentSenders(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeApprovalQuestionRequiresRunningAndKeepsItsClaim(t *testing.T) {
+	now := time.Unix(100, 0)
+	m, _ := NewMessage("msg_task", "@console:owner", "agent", TypeTask, "work", "", "", "", now)
+	if _, err := m.AskSenderRunning("agent", "q0", "question", now); err == nil {
+		t.Fatal("live question on queued task")
+	}
+	m.Claim(now, time.Minute, 3)
+	_ = m.Ack("agent", now)
+	q, err := m.AskSenderRunning("agent", "q1", "question", now)
+	if err != nil || !q.Ask || m.Status != StatusAcked || m.Asking != "q1" {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if _, err = m.AskSenderRunning("agent", "q2", "replacement", now); err == nil {
+		t.Fatal("replaced question")
+	}
+	if err = m.CancelRunningQuestion("outsider", "q1", now); err == nil {
+		t.Fatal("outsider cancelled question")
+	}
+	if err = m.CancelRunningQuestion("agent", "q0", now); err != nil || m.Asking != "q1" {
+		t.Fatal("stale clear")
+	}
+	if err = m.CancelRunningQuestion("agent", "q1", now); err != nil || m.Asking != "" || m.Status != StatusAcked {
+		t.Fatal("cancel changed run")
+	}
+}

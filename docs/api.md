@@ -108,10 +108,10 @@ Agent detail and overview entries include `resume: {created_at, last_used_at?, l
 | `POST /v1/console/files?name=` | console (admin or member token) | Uploads a file (the body; `Content-Type` its type) for the app to attach to what it sends next: owned by its sender (`@console:<member>`), so only that sender may attach it, and the recipient may read it once attached. Same limits as `POST /v1/files` (50 MB, kept 7 days by default). With end-to-end encryption on, the app seals it first, as the CLI does. Older hubs answer 404: the app then says it cannot send files there |
 | `GET /v1/console/files/{id}` | console (admin or member token) | A file attached to a message the console may read: the same scope as its conversations (the whole hub for the admin token, owners and admins; otherwise a file shared with the member's console sender or one of their nodes). Same headers as `GET /v1/files/{id}`. An encrypted attachment comes back sealed; the app opens it with the key from its message. Older hubs answer 404 |
 | `POST /v1/console/messages` | console | Send `{to, body, after?, attachments?: [file_id], ...}`. `after` is a task id from the same console sender to the same recipient; delivery waits until it closes (from v0.19.2) |
-| `POST /v1/console/messages/{id}/steer` | task sender | `{body, attachments?: [file_id], answers?, idempotency_key?}` adds a correction to the current task and grants its recipient access to the files (from v0.19.2). From v0.25.22, as a notification's reply sends it: `answers` names the question it answers; when the task no longer waits on that question (answered elsewhere, or a newer question) nothing is sent and the call answers `409 conflict`. `idempotency_key` (at most 200 characters) sends once: a repeat returns the steer sent the first time. Older hubs ignore both fields and send it as a correction |
+| `POST /v1/console/messages/{id}/steer` | task sender | `{body, attachments?: [file_id], answers?, idempotency_key?}` adds a correction to the current task and grants its recipient access to the files (from v0.19.2). From v0.25.22, as a notification's reply sends it: `answers` names the question it answers; when the task no longer waits on that question (answered elsewhere, or a newer question) nothing is sent and the call answers `409 conflict`. `idempotency_key` (at most 200 characters) sends once: a repeat returns the steer sent the first time. Older hubs ignore both fields and send it as a correction. The App backend forwards these fields unchanged through `POST /app/hubs/{hub}/messages/{id}/steer`; callers answering a card must send its `question_id` as `answers` and keep one idempotency key across uncertain retries |
 | `POST /v1/console/messages/{id}/withdraw` | the person who sent the task, even for hub managers | Takes back a task only while `status=queued`, `attempts=0` and `ever_delivered` is false, checked atomically with the withdrawal. Returns the updated `Message` with `status=failed` and `error=stopped by the sender`. Another sender returns `permission_denied`; a claimed or ended task returns `invalid_state`. Used for composer Edit/Withdraw; available from v0.24.31. Older hubs reject this route; the App disables Edit/Withdraw when the older version is known and explains the minimum version if an unknown hub returns a missing-route error. The message and draft stay unchanged. Clients must not fall back to stopping a running task: a prior queued-state read cannot prevent a concurrent claim. No request body. `Message.ever_delivered` is an optional boolean, true once a task has been claimed, even if a busy release resets its attempts |
 | `POST /v1/console/messages/{id}/stop` | the task's sender (its app sender), or someone who manages the hub; for a task another agent sent, the recipient node's owner or someone who manages the hub | Stops an open task sent from the console: it is closed as `failed` with error `stopped by the sender`, without notifying the sender. The recipient's runner checks a running task's status every few seconds and ends the run (from v0.18.32; older runners finish the run and their reply is refused). A task another agent sent (from v0.19.2; older hubs answer `permission_denied`) fails as if its recipient gave up, with error `stopped in the app by <member>`: the sender gets the usual failure event. Audited as `message.stop` |
-| `GET /v1/console/recent?scope=&label=&q=&project=&before=&limit=` | admin | `{items, more}`: the recent list, newest first. Each item is a thread (`kind: "thread"`: people and agents, agents with each other) or the exchange between an agent (or a console) and a shell node (`kind: "pair"`, `other`, `node`: all commands of that pair in one row), with `participants`, `updated_at`, `messages`, `first`, `last`, the newest `task` and its `answer`, `open` (from v0.18.40: the newest task not finished yet, which can be older than `task`, e.g. a task stuck behind a newer one that finished; absent when none is open), and `state` (`queued`, `held`, `working`, `done`, `failed`; queued/delivered tasks show `queued`, acked tasks show `working`; a shell command that exited non-zero is `done` here, its exit code is in `answer`). `scope=mine`: only what the caller's console or nodes take part in. `label`: `group:<name>`, `group:` (no group) or `tag:<name>`, matched against the nodes' current labels; a row matches if any of its nodes does. `q`: a body, sender or recipient containing it. `project`: only that project's conversations (from v0.18.26; the caller must see the project); each item has its `project`. `group=pair` (from v0.18.28): one item per pair of parties instead of per thread, all their messages in every thread (`kind: "pair"`, `other`, `node`; a person's console is always `other`, two agents are in name order; `task`/`state` are the newest task either way); read the pair's messages with `GET /v1/console/exchanges?a=&b=`. With `group=pair`, `side=me` keeps the pairs the caller (its app sender, `@console:<member>`) is one side of, `side=others` the rest (from v0.18.32). Filters apply before paging; `before` = the last item's `updated_at` in unix ms |
+| `GET /v1/console/recent?scope=&label=&q=&project=&before=&limit=` | admin | `{items, more}`: the recent list, newest first. Each item is a thread (`kind: "thread"`: people and agents, agents with each other) or the exchange between an agent (or a console) and a shell node (`kind: "pair"`, `other`, `node`: all commands of that pair in one row), with `participants`, `updated_at`, `messages`, `first`, `last`, the newest `task` and its `answer`, `open` (from v0.18.40: the newest task not finished yet, which can be older than `task`, e.g. a task stuck behind a newer one that finished; absent when none is open), and `state` (`queued`, `held`, `working`, `done`, `failed`; queued/delivered tasks show `queued`, acked tasks show `working`; a shell command that exited non-zero is `done` here, its exit code is in `answer`). `scope=mine`: only what the caller's console or nodes take part in. `label`: `group:<name>`, `group:` (no group) or `tag:<name>`, matched against the nodes' current labels; a row matches if any of its nodes does. `q`: a body, sender or recipient containing it; each item then has `match` (from v0.25.22), the newest of its messages whose body contains `q` (absent when only a name matched), which a search opens at. `project`: only that project's conversations (from v0.18.26; the caller must see the project); each item has its `project`. `group=pair` (from v0.18.28): one item per pair of parties instead of per thread, all their messages in every thread (`kind: "pair"`, `other`, `node`; a person's console is always `other`, two agents are in name order; `task`/`state` are the newest task either way); read the pair's messages with `GET /v1/console/exchanges?a=&b=`. With `group=pair`, `side=me` keeps the pairs the caller (its app sender, `@console:<member>`) is one side of, `side=others` the rest (from v0.18.32). Filters apply before paging; `before` = the last item's `updated_at` in unix ms |
 
 Member names and agent names/aliases must be distinct across both namespaces (case-insensitive, including removed members); conflicting creation or renaming returns `409 conflict` with a suggestion and `retryable: false`. Existing collisions are logged at Hub startup without renaming data.
 
@@ -218,6 +218,8 @@ shows this snapshot when available and still works against older Hubs.
 | `POST /v1/messages/{id}/progress` | recipient | `{body, attachments?, ask?}` → interim update on an open task (type `progress`, stored closed: never pulled, never wakes the sender). With `ask: true` it is a question that holds the task until the sender answers (`myco message answer`); when the sender is an agent (not a person in the app) the question is stored `queued` instead, so it lands in that agent's inbox and wakes its session or runner (from v0.22.1). `attachments` are ids of files the recipient uploaded (a screenshot, a draft); the task's sender may read them. Hubs before this keep the text and drop the files (the answer has no `attachments`; the CLI says so) |
 | `POST /v1/messages/{id}/suggest` | recipient | `{text}` → the task (`message`) with `suggest`: what its sender may want to say next, one short line (the CLI cuts it at 80 characters; `myco message suggest`, `myco message reply --suggest`); `""` clears it. The app offers it in the empty input and Tab fills it in. Sealed for the sender like a body when end-to-end encryption is on. Older hubs answer 404 (the CLI then replies without it) |
 | `POST /v1/messages/{id}/progress` with `ask: true` | recipient | A question for the task's sender (`myco message ask`): the update has `ask: true`, its body is the question then the choices as a numbered list (`1. label — detail`); the task is held and its `asking` names the question. Whatever the sender says next (a steer) answers it: the steer has `answers` (the question's id) and the task's `asking` is cleared; the recipient's runner resumes the held task's session with it. Agents count such tasks as `asking` (also in `held`). Older hubs refuse the field (the CLI then sends plain progress and holds the task) |
+| `POST /v1/messages/{id}/progress` with `ask: true, ask_running: true` | recipient | A live native approval question on an `acked` task without an existing question. Keeps the task `acked` so its current CLI can wait and continue without a replay; the response confirms `ask_running: true` (required by native callers). The existing `ask`/`asking`/`answers` question IDs still bind the answer. No execution permission is granted by this endpoint: the runner verifies the current owner, local access limit, native request, and exact answer. Older Hubs reject the field; native callers must deny rather than fall back to a held/replayed turn. |
+| `POST /v1/messages/{id}/progress` with `cancel_ask: "<question id>"` | recipient | Reports the cancellation in `body` and clears `asking` only if it still matches that exact question. Does not clear a newer question or change task status. Mutually exclusive with `ask` and `ask_running`. A late message after cancellation is an ordinary steer, not an approval. |
 | `POST /v1/messages/{id}/steer` | sender | `{body, attachments?: [file_id]}` → correction for an open task (type `steer`, delivered to the recipient; runners interrupt and resume the task with it) |
 | `GET /v1/messages/{id}/steers?consume=` | task recipient | `{steers: [message...]}` lists unhandled corrections (from v0.19.2). `consume=true` atomically marks those corrections done; `consume=false` only reads. CLI ack/progress consume and show them, while CLI reply checks and refuses unread corrections unless `--anyway`. Older hubs return 404 and CLI skips the check |
 | `POST /v1/messages/{id}/stop?dry_run=` | sender | Stop a task you sent, including queued or running tasks → `{message,dry_run}`; task becomes failed with `error: "stopped by the sender"`. Another agent gets 403 |
@@ -3056,3 +3058,69 @@ voice-stop behavior. This local bridge never accepts a telephone number.
 Incoming-session mute changes use `POST /app/voice/mute {call_id, muted}`;
 a different call ID, or an incoming microphone still starting, cannot be unmuted
 by an old window. Manual voice sessions retain the existing mute API.
+
+### Project tasks waiting for input
+
+`GET /v1/tasks/waiting?project=acme&for=%40console%3Aalice&limit=100`
+returns the Hub's read-only projection of open tasks waiting for an answer,
+approval or secret entry. `project` is required. `for` is an agent address or
+`@console:<member-name>`; it defaults to the authenticated member's console
+address or the authenticated agent. `limit` defaults to 100 (1–500). Results
+are oldest first, ordered by `since`, kind and source ID. `truncated` signals
+additional items beyond the limit.
+
+```json
+{
+  "observed_at": "2026-12-20T00:00:00Z",
+  "project": "acme",
+  "for": "@console:alice",
+  "truncated": false,
+  "items": [{
+    "id": "question:msg_question", "kind": "question",
+    "task_id": "msg_task", "thread_id": "msg_root", "project": "acme",
+    "from": "@console:alice", "to": "worker", "waiting_for": "@console:alice",
+    "since": "2026-12-19T23:55:00Z", "summary": "Which environment should I use?",
+    "question_id": "msg_question",
+    "agent": {"name": "worker", "display_name": "Worker", "machine_id": "mch_example",
+      "binding": {"harness": "codex", "session_id": "thread_example", "environment": "WSL", "workdir": "/work/acme"}}
+  }]
+}
+```
+
+`kind` is `question`, `approval` or `secret`. Approval rows include `approval_id`;
+secret rows also include `secret_id` and are not duplicated as approval rows.
+The task's current `asking` pointer is authoritative, even when its progress
+notification is already `done`. Answers, task completion, approval decisions
+and expiry remove the corresponding waits. A question summary is clipped after 240
+characters, with an ellipsis when truncated; sealed questions return `summary: "(encrypted)"`, `encrypted: true`.
+The projection never includes approval bodies, payloads or secret values.
+Use `question_id` to bind an answer to the original question, and the existing
+console steer, approval and secret-entry endpoints to act. Querying does not
+acknowledge, answer, expire or otherwise mutate a record.
+
+Project visibility is required. Members can inspect their own waits; owners and
+administrators can inspect another member's. Agents can inspect only tasks they
+participate in and their own approval requests, including when querying their
+owner's console address. An agent's coordinator role does not grant access to
+other agents' question bodies. Native session bindings and machine IDs are
+included only for the executing agent itself, its owner or an administrator;
+otherwise the binding is empty. Bindings describe the agent's current session,
+not a reconstructed historical session. Finished tasks remain accessible through
+the existing message/thread APIs with their normal authorization.
+
+New agent clients send optional `X-Myco-Task` task provenance with mutations.
+When creating an approval, the Hub verifies that it is an open task assigned to
+that requesting agent and stores its ID with the approval. This header never
+grants permission. Invalid provenance refuses the approval; old clients can
+continue to create unbound approvals, which do not appear in a project query.
+Unbound historical approvals are never guessed onto a recent task. Reusing an
+existing pending secret request keeps its original approval/task association.
+Upgrade the CLI to associate new secret and approval requests with runner tasks.
+Upgrade the Hub to enable the projection. Missing-route responses are reported
+as an upgrade-required capability, without assembling a fallback from other APIs.
+
+The App proxies the same contract through
+`GET /app/hubs/{id}/tasks/waiting?project=...&for=...&limit=...`.
+The CLI is `myco task waiting --project acme [--for @console:alice] [--limit 100]`;
+its piped output is the same JSON, including an empty `items: []` when nobody is
+waiting.

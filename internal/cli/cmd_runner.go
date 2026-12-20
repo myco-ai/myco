@@ -50,6 +50,7 @@ notes are never auto-answered. Logs go to stderr.`,
 			{Name: "all", Kind: Bool, Help: "Serve every agent profile in ~/.myco/agents"},
 			{Name: "max-concurrent", Kind: Int, Default: "10", Help: "With --all: max agent CLIs running at once, shared fairly between workspaces; runner.max_concurrent in ~/.myco/machine.yaml, set later (myco machine concurrency, or the App), wins over it"},
 			{Name: "harness", Kind: Enum, Values: harnesses.Names(), Help: "Agent CLI adapter (default from config, else claude); see: myco harness list"},
+			{Name: "native-approval", Kind: Enum, Values: []string{"deny", "ask"}, Help: "Native CLI prompts: deny and continue, or ask the task owner once (default: runner.native_approval, else unchanged)"},
 			{Name: "access", Kind: Enum, Values: []string{"readonly", "workspace", "full"}, Help: "Permission level mapped to CLI flags (default: config, else the CLI's own headless default)"},
 			{Name: "model", Kind: String, Help: "Model in the CLI's own naming"},
 			{Name: "binary", Kind: String, Help: "Path to the agent CLI executable"},
@@ -174,16 +175,16 @@ type runnerShared struct {
 
 // runnerOverrides are per-invocation flags (single-agent mode only).
 type runnerOverrides struct {
-	harness, binary, command, workdir, access, model string
-	args                                             []string
-	argsSet                                          bool
-	timeout                                          time.Duration
+	harness, binary, command, workdir, access, model, nativeApproval string
+	args                                                             []string
+	argsSet                                                          bool
+	timeout                                                          time.Duration
 }
 
 func (e *env) overrides() runnerOverrides {
 	o := runnerOverrides{harness: e.in.String("harness"), binary: e.in.String("binary"), command: e.in.String("command"),
 		workdir: e.in.String("workdir"), args: e.in.List("arg"), argsSet: e.in.IsSet("arg"),
-		access: e.in.String("access"), model: e.in.String("model")}
+		nativeApproval: e.in.String("native-approval"), access: e.in.String("access"), model: e.in.String("model")}
 	if e.in.IsSet("timeout") {
 		o.timeout = e.in.Duration("timeout")
 	}
@@ -222,6 +223,10 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 	access, err := harness.ParseAccess(first(ov.access, rc.Access))
 	if err != nil {
 		return nil, errorf("invalid_config", ExitUsage, "use readonly, workspace or full", "%s: %v", cfgPath, err)
+	}
+	nativeApproval, err := harness.ParseNativeApprovalPolicy(first(ov.nativeApproval, rc.NativeApproval))
+	if err != nil {
+		return nil, errorf("invalid_config", ExitUsage, "set runner.native_approval to deny or ask", "%s: %v", cfgPath, err)
 	}
 	maxAccess := e.machineMaxAccess()
 	if cfg.Hub == "" || cfg.Token == "" {
@@ -477,6 +482,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 		ApplyProviderSettings: remoteProviderApplier(cfgPath, c),
 		OnQuota:               rep.Quota,
 		OnStop:                rep.Goodbye,
+		NativeApprovalPolicy:  nativeApproval,
 		Access:                access,
 		MaxAccess:             maxAccess,
 		MaxAccessFunc:         e.machineMaxAccess,

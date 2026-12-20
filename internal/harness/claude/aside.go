@@ -101,6 +101,8 @@ func (c *claude) CheckAside(ctx context.Context, req harness.Request) error {
 	return nil
 }
 func (c *claude) RunAside(ctx context.Context, req harness.Request) (harness.Result, error) {
+	req.NativeApprovalPolicy = ""
+	req.OnNativeApproval = nil
 	if e := c.CheckAside(ctx, req); e != nil {
 		return harness.Result{}, e
 	}

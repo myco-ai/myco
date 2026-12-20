@@ -19,6 +19,7 @@ func taskCommandError(err error) error {
 
 func taskCommands() *Command {
 	root := &Command{Name: "task", Summary: "Inspect sent tasks and configure coordinator alerts"}
+	root.Add(taskWaitingCommand())
 	project := Flag{Name: "project", Kind: String, Help: "Project name; required with --all and alert settings"}
 	root.Add(&Command{Name: "board", Summary: "All your unfinished sent tasks, stale first (metadata only)",
 		Long:     "Includes queued, delivered, acked and held tasks. queued_for_ms is age since creation when queued, not historical queue latency or a requeue-episode timer. Without --stale, each task uses its project's alert threshold (15m by default). --all requires a project and its coordinator/owner permissions.",

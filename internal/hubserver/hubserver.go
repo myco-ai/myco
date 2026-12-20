@@ -319,6 +319,7 @@ func Build(o Options) (*Hub, error) {
 	srv.SetSecrets(app.NewSecretService(sqlite.NewSecretRepo(db), superagents, members, audit, ids, clock))
 	taskMonitor := app.NewTaskMonitorService(sqlite.NewTaskMonitorRepo(db), projectSvc, messages, bus, ids, clock, agents.OnlineWindow())
 	srv.SetTaskMonitor(taskMonitor)
+	srv.SetTaskWaiting(app.NewTaskWaitingService(sqlite.NewTaskWaitingRepo(db), projectSvc, sqlite.NewMemberRepo(db), sqlite.NewAgentRepo(db), clock))
 	projectInvites := app.NewProjectInvitationService(sqlite.NewProjectInvitationRepo(db), projectSvc, sqlite.NewMemberRepo(db), superagents, enroll, audit, ids, clock)
 	srv.SetProjectInvitations(projectInvites)
 	enroll.SetDefaultVisibility(defaultVisibility)

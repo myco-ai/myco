@@ -30,6 +30,7 @@ type rpcMessage struct {
 type serverSubscription struct {
 	events chan rpcMessage
 	access harness.Access
+	native bool
 }
 type appServer struct {
 	cfg           serverConfig
@@ -248,7 +249,16 @@ func (s *appServer) receive(msg rpcMessage) {
 	sub := s.subscriptions[p.ThreadID]
 	s.mu.Unlock()
 	if len(msg.ID) > 0 {
-		s.answer(msg, sub)
+		if sub != nil && sub.native && nativeApprovalMethod(msg.Method) {
+			select {
+			case sub.events <- msg:
+			case <-s.done:
+			default:
+				s.close()
+			}
+		} else {
+			s.answer(msg, sub)
+		}
 		return
 	}
 	if p.ThreadID == "" && msg.Method == "account/rateLimits/updated" {

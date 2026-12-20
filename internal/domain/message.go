@@ -369,6 +369,34 @@ func (m *Message) AskSender(by AgentName, id, body string, now time.Time) (*Mess
 	return p, nil
 }
 
+// AskSenderRunning creates a native approval question without releasing the
+// running invocation. It must never replace another unanswered question.
+func (m *Message) AskSenderRunning(by AgentName, id, body string, now time.Time) (*Message, error) {
+	if m.Status != StatusAcked || m.Asking != "" {
+		return nil, Errf(CodeInvalidState, "a live question requires a running task without another question")
+	}
+	p, err := m.AskSender(by, id, body, now)
+	if err == nil {
+		m.Status = StatusAcked
+	}
+	return p, err
+}
+
+// CancelRunningQuestion only clears the exact question this invocation owns.
+func (m *Message) CancelRunningQuestion(by AgentName, question string, now time.Time) error {
+	if err := m.requireRecipient(by); err != nil {
+		return err
+	}
+	if question == "" {
+		return Errf(CodeInvalidArgument, "question id is required")
+	}
+	if m.Asking == question {
+		m.Asking = ""
+		m.UpdatedAt = now
+	}
+	return nil
+}
+
 // Steer returns a correction to open task m from its sender, delivered to
 // the recipient like any message. While m waits on a question, whatever its
 // sender says is the answer to it.

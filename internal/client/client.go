@@ -47,9 +47,11 @@ type Client struct {
 	// ParentMessage is the optional task provenance supplied by the CLI's
 	// current runner context. Explicit SendRequest.ParentID takes precedence.
 	ParentMessage string
-	base          *url.URL
-	token         string
-	http          *http.Client
+	// ApprovalTask is explicit task provenance for approvals, independent of message delegation.
+	ApprovalTask string
+	base         *url.URL
+	token        string
+	http         *http.Client
 	// Via marks this client's pulls (e.g. "runner"; see api.PullRequest.Via).
 	Via string
 	// WakeHeld opts a conversational runner into receiving resumptions.
@@ -151,6 +153,9 @@ func (c *Client) auth(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	req.Header.Set("User-Agent", "myco-cli")
+	if c.ApprovalTask != "" && req.Method != http.MethodGet {
+		req.Header.Set(api.ApprovalTaskHeader, c.ApprovalTask)
+	}
 	if c.Reason != "" {
 		req.Header.Set("X-Myco-Reason", strings.ReplaceAll(c.Reason, "\n", " "))
 	}
@@ -868,6 +873,31 @@ func (c *Client) Ask(ctx context.Context, id, body string, attachments []string,
 	return &out.Message, false, err
 }
 
+// AskRunning requests a single-use native decision without holding/replaying
+// the running task. Unsupported Hubs fail closed; never fall back to Ask.
+func (c *Client) AskRunning(ctx context.Context, id, body string) (*api.Message, error) {
+	sealed, err := c.sealAbout(ctx, id, false, "progress", body, nil)
+	if err != nil {
+		return nil, err
+	}
+	var out api.MessageResult
+	if err = c.do(ctx, http.MethodPost, "/v1/messages/"+esc(id)+"/progress", nil, api.ReplyRequest{Body: sealed, Ask: true, AskRunning: true}, &out); err != nil {
+		return nil, err
+	}
+	if !out.AskRunning {
+		return nil, errors.New("Hub did not confirm a live native question; approval was not granted")
+	}
+	c.open(ctx, &out.Message)
+	return &out.Message, nil
+}
+func (c *Client) CancelAsk(ctx context.Context, id, question, body string) error {
+	sealed, err := c.sealAbout(ctx, id, false, "progress", body, nil)
+	if err != nil {
+		return err
+	}
+	return c.do(ctx, http.MethodPost, "/v1/messages/"+esc(id)+"/progress", nil, api.ReplyRequest{Body: sealed, CancelAsk: question}, nil)
+}
+
 // ProgressWith reports progress with uploaded files (their ids). Hubs
 // before progress attachments keep the text and drop the files: the
 // answer then has none.
@@ -1140,12 +1170,19 @@ func (c *Client) ConsoleSteer(ctx context.Context, id, body string) (*api.Messag
 }
 
 func (c *Client) ConsoleSteerWith(ctx context.Context, id, body string, attachments []string) (*api.Message, error) {
-	body, err := c.sealAbout(ctx, id, true, "steer", body, attachments)
+	return c.ConsoleAnswer(ctx, id, api.SteerRequest{Body: body, Attachments: attachments})
+}
+
+// ConsoleAnswer binds an answer to its question and preserves its retry key.
+// Empty Answers and IdempotencyKey retain ordinary console steer behavior.
+func (c *Client) ConsoleAnswer(ctx context.Context, id string, in api.SteerRequest) (*api.Message, error) {
+	body, err := c.sealAbout(ctx, id, true, "steer", in.Body, in.Attachments)
 	if err != nil {
 		return nil, err
 	}
 	var out api.Message
-	if err := c.do(ctx, http.MethodPost, "/v1/console/messages/"+esc(id)+"/steer", nil, api.SteerRequest{Body: body, Attachments: attachments}, &out); err != nil {
+	in.Body = body
+	if err := c.do(ctx, http.MethodPost, "/v1/console/messages/"+esc(id)+"/steer", nil, in, &out); err != nil {
 		return &out, err
 	}
 	c.open(ctx, &out)
@@ -1305,6 +1342,7 @@ func (c *Client) RecentGrouped(ctx context.Context, group, side, project, scope,
 		c.open(ctx, &it.Last)
 		c.open(ctx, it.Task)
 		c.open(ctx, it.Answer)
+		c.open(ctx, it.Match)
 	}
 	return &out, nil
 }

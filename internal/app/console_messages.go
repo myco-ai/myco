@@ -392,6 +392,10 @@ type RecentItem struct {
 	// task. A shell command that exited non-zero is "done" here: its exit
 	// code is in Answer's body (possibly encrypted).
 	State string
+	// Match is, with a query, the newest message whose body contains it
+	// (nil when only a name matched, or the body is end-to-end encrypted):
+	// a search opens there.
+	Match *domain.Message
 }
 
 // Recent lists the threads and shell-node exchanges the input selects,
@@ -440,7 +444,9 @@ func (s *MessageService) Recent(ctx context.Context, agents []*domain.Agent, in 
 	}
 	for _, t := range threads {
 		if msgs := byThread[t.ID]; len(msgs) > 0 {
-			items = append(items, threadItem(t, msgs))
+			it := threadItem(t, msgs)
+			it.Match = newestMatch(msgs, f.Query)
+			items = append(items, it)
 		}
 	}
 	chats, err := s.pairChats(ctx, agents, pairs, 20)
@@ -449,7 +455,9 @@ func (s *MessageService) Recent(ctx context.Context, agents []*domain.Agent, in 
 	}
 	for i, p := range pairs {
 		if msgs := chats[i]; len(msgs) > 0 {
-			items = append(items, pairItem(p, msgs))
+			it := pairItem(p, msgs)
+			it.Match = s.pairMatch(ctx, p, f.Query)
+			items = append(items, it)
 		}
 	}
 	slices.SortStableFunc(items, func(a, b RecentItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
@@ -489,6 +497,7 @@ func (s *MessageService) recentPairs(ctx context.Context, agents []*domain.Agent
 		}
 		it := pairItem(p, msgs)
 		it.anyDirection(msgs)
+		it.Match = s.pairMatch(ctx, p, f.Query)
 		if msgs[0].UpdatedAt.After(it.UpdatedAt) {
 			it.UpdatedAt = msgs[0].UpdatedAt
 		}
@@ -501,6 +510,44 @@ func (s *MessageService) recentPairs(ctx context.Context, agents []*domain.Agent
 		items = items[:limit]
 	}
 	return items, more, nil
+}
+
+// newestMatch is the newest of msgs (oldest first) whose body contains
+// query, as SQL LIKE matches it (ASCII letters in any case); nil without a
+// query or a match.
+func newestMatch(msgs []*domain.Message, query string) *domain.Message {
+	if query == "" {
+		return nil
+	}
+	q := asciiLower(query)
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if strings.Contains(asciiLower(msgs[i].Body), q) {
+			return msgs[i]
+		}
+	}
+	return nil
+}
+
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
+// pairMatch is the newest message of a pair whose body contains query
+// (nil without a query, a match or on error: the row still shows).
+func (s *MessageService) pairMatch(ctx context.Context, p domain.PairRef, query string) *domain.Message {
+	if query == "" {
+		return nil
+	}
+	m, err := s.messages.NewestMatchBetween(ctx, p.Other, p.Node, query)
+	if err != nil {
+		return nil
+	}
+	return m
 }
 
 // anyDirection sets the row's task and state from the newest task either

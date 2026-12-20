@@ -39,6 +39,7 @@ type Server struct {
 	connect        *app.ConnectService
 	connectProxies []netip.Prefix
 	taskMonitor    *app.TaskMonitorService
+	taskWaiting    *app.TaskWaitingService
 
 	asides        *app.AsideService
 	forks         *app.ForkService
@@ -170,6 +171,9 @@ func New(agents *app.AgentService, messages *app.MessageService, enroll *app.Enr
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if id := r.Header.Get(api.ApprovalTaskHeader); id != "" {
+		r = r.WithContext(app.WithApprovalTask(r.Context(), id))
+	}
 	if perf.RequestStart(r.Context()).IsZero() {
 		r = r.WithContext(perf.WithRoute(r.Context()))
 	}
@@ -1695,6 +1699,10 @@ func (s *Server) followUp(kind string) func(http.ResponseWriter, *http.Request, 
 			return
 		}
 		dry := dryRun(r)
+		if (req.AskRunning && (!req.Ask || req.CancelAsk != "" || kind != "progress")) || (req.CancelAsk != "" && (req.Ask || kind != "progress")) {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "ask_running requires ask on progress; cancel_ask is separate"))
+			return
+		}
 		var m *domain.Message
 		var err error
 		if kind == "steer" {
@@ -1704,7 +1712,14 @@ func (s *Server) followUp(kind string) func(http.ResponseWriter, *http.Request, 
 			if req.Ask {
 				progress = s.messages.Ask
 			}
-			m, err = progress(r.Context(), a, r.PathValue("id"), req.Body, req.Attachments, dry)
+			if req.AskRunning {
+				progress = s.messages.AskRunning
+			}
+			if req.CancelAsk != "" {
+				m, err = s.messages.CancelAsk(r.Context(), a, r.PathValue("id"), req.Body, req.CancelAsk, dry)
+			} else {
+				m, err = progress(r.Context(), a, r.PathValue("id"), req.Body, req.Attachments, dry)
+			}
 		}
 		if err != nil {
 			writeError(w, err)
@@ -1717,7 +1732,7 @@ func (s *Server) followUp(kind string) func(http.ResponseWriter, *http.Request, 
 		if dry {
 			status = http.StatusOK
 		}
-		writeJSON(w, status, api.MessageResult{Message: s.messageDTO(m), DryRun: dry})
+		writeJSON(w, status, api.MessageResult{Message: s.messageDTO(m), DryRun: dry, AskRunning: req.AskRunning})
 	}
 }
 
@@ -2643,6 +2658,10 @@ func (s *Server) consoleRecent(w http.ResponseWriter, r *http.Request) {
 		if it.Open != nil {
 			m := s.messageDTO(it.Open)
 			ri.Open = &m
+		}
+		if it.Match != nil {
+			m := s.messageDTO(it.Match)
+			ri.Match = &m
 		}
 		out.Items = append(out.Items, ri)
 	}

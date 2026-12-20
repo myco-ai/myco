@@ -77,4 +77,19 @@ func TestRecentByPair(t *testing.T) {
 	if err != nil || len(ex.Messages) != 2 || ex.Messages[0].ThreadID == ex.Messages[1].ThreadID {
 		t.Fatalf("exchanges: %v %+v", err, ex)
 	}
+	// A search says which message matched, so the App opens there: an older
+	// one than the pair's newest (letters in any case), in each thread too;
+	// none when only a name matched.
+	found, err := admin.RecentGrouped(c, "pair", "me", "", "", "", "ONE", 0, 0)
+	if err != nil || len(found.Items) != 1 || found.Items[0].Match == nil || found.Items[0].Match.Body != "one" || found.Items[0].Last.Body == "one" {
+		t.Fatalf("pair match: %v %+v", err, found)
+	}
+	inThread, err := admin.Recent(c, "", "", "ques", 0, 0)
+	if err != nil || len(inThread.Items) != 1 || inThread.Items[0].Match == nil || inThread.Items[0].Match.Body != "question" {
+		t.Fatalf("thread match: %v %+v", err, inThread)
+	}
+	byName, err := admin.RecentGrouped(c, "pair", "", "", "", "", "work", 0, 0)
+	if err != nil || len(byName.Items) == 0 || byName.Items[0].Match != nil {
+		t.Fatalf("name-only match: %v %+v", err, byName)
+	}
 }

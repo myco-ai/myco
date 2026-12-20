@@ -85,7 +85,11 @@ func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, nativ
 	// Enforce the same noninteractive approval policy as exec. Sandboxes still
 	// constrain tools; an unexpected approval request is denied below full access.
 	access := req.AccessOr(c.opts.Access)
-	cfg.args = append(cfg.args, "-c", `approval_policy="never"`)
+	policy := "never"
+	if req.NativeApprovalPolicy != "" {
+		policy = "on-request"
+	}
+	cfg.args = append(cfg.args, "-c", "approval_policy="+strconv.Quote(policy))
 	if access == harness.AccessFull {
 		cfg.args = append(cfg.args, "-c", `sandbox_mode="danger-full-access"`)
 	} else {
@@ -123,6 +127,9 @@ func (c *codex) serverConfigMode(ctx context.Context, req harness.Request, nativ
 		cfg.args = append(cfg.args, "-c", "model_reasoning_effort="+strconv.Quote(req.Effort))
 	}
 	cfg.args = append(cfg.args, ma...)
+	if req.NativeApprovalPolicy != "" {
+		cfg.args = append(cfg.args, "-c", `approval_policy="on-request"`, "-c", `approvals_reviewer="user"`)
+	}
 	env = append(env, me...)
 	if req.EphemeralFork && len(c.asideWrapper) > 0 {
 		original := cfg.binary
@@ -691,7 +698,26 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 	}
 	stream := newServerStream(time.Now(), baseline, known, thread.Model)
 	sub := s.subscribe(result.SessionID, req.AccessOr(c.opts.Access))
+	s.mu.Lock()
+	sub.native = req.NativeApprovalPolicy != ""
+	s.mu.Unlock()
 	defer s.unsubscribe(result.SessionID, sub)
+	approvalCtx, stopApprovals := context.WithCancel(ctx)
+	var approvalWorkers sync.WaitGroup
+	pendingApprovals := map[string]context.CancelFunc{}
+	defer func() {
+		stopApprovals()
+		for _, cancel := range pendingApprovals {
+			cancel()
+		}
+		done := make(chan struct{})
+		go func() { approvalWorkers.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(12 * time.Second):
+		}
+	}()
+	previews := map[string]string{}
 	turn := map[string]any{"threadId": result.SessionID, "summary": summary, "input": []map[string]any{{"type": "text", "text": req.Prompt, "text_elements": []any{}}}}
 	if model != "" {
 		turn["model"] = model
@@ -713,6 +739,9 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 	case harness.AccessFull:
 		turn["sandboxPolicy"] = map[string]any{"type": "dangerFullAccess"}
 		turn["approvalPolicy"] = "never"
+	}
+	if req.NativeApprovalPolicy != "" {
+		turn["approvalPolicy"] = "on-request"
 	}
 	var started struct {
 		Turn struct {
@@ -795,6 +824,54 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 		case <-s.done:
 			return result, errors.New("codex app-server exited during the turn; task was not replayed")
 		case msg := <-sub.events:
+			if sub.native && len(msg.ID) > 0 && nativeApprovalMethod(msg.Method) {
+				id := string(msg.ID)
+				if cancel := pendingApprovals[id]; cancel != nil {
+					cancel()
+					_ = s.write(map[string]any{"id": msg.ID, "error": rpcFailure{Code: -32600, Message: "duplicate native approval request"}})
+					continue
+				}
+				actx, cancel := context.WithCancel(approvalCtx)
+				pendingApprovals[id] = cancel
+				var p struct {
+					ItemID string `json:"itemId"`
+				}
+				_ = json.Unmarshal(msg.Params, &p)
+				approvalWorkers.Add(1)
+				go func(message rpcMessage, preview string) {
+					defer approvalWorkers.Done()
+					s.answerNative(actx, req, message, result.SessionID, started.Turn.ID, preview)
+				}(msg, previews[p.ItemID])
+				continue
+			}
+			if sub.native && msg.Method == "serverRequest/resolved" {
+				var p struct {
+					RequestID json.RawMessage `json:"requestId"`
+				}
+				_ = json.Unmarshal(msg.Params, &p)
+				if cancel := pendingApprovals[string(p.RequestID)]; cancel != nil {
+					cancel()
+					delete(pendingApprovals, string(p.RequestID))
+				}
+			}
+			if sub.native && msg.Method == "item/started" {
+				var p struct {
+					Item struct {
+						ID      string `json:"id"`
+						Command string `json:"command"`
+						Changes []struct {
+							Path string `json:"path"`
+						} `json:"changes"`
+					} `json:"item"`
+				}
+				if json.Unmarshal(msg.Params, &p) == nil {
+					text := p.Item.Command
+					for _, ch := range p.Item.Changes {
+						text += "\n" + ch.Path
+					}
+					previews[p.Item.ID] = text
+				}
+			}
 			if msg.Method == "stderr/problem" {
 				emit(harness.Event{Kind: "error", Text: scrub(string(msg.Params))})
 				continue

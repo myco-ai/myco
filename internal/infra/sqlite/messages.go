@@ -817,6 +817,18 @@ func (r *MessageRepo) ListWakesOf(ctx context.Context, agents []domain.AgentName
 // ListBetween: the newest messages between a and b. Each direction is read
 // newest first from idx_messages_from, at most limit each, then merged: an
 // OR of the two would read and sort every message the pair ever sent.
+func (r *MessageRepo) NewestMatchBetween(ctx context.Context, a, b domain.AgentName, query string) (*domain.Message, error) {
+	if strings.TrimSpace(query) == "" {
+		return nil, nil
+	}
+	ms, err := r.many(ctx, r.db, `WHERE ((from_agent=? AND to_agent=?) OR (from_agent=? AND to_agent=?))
+		AND body LIKE ? ESCAPE '\' ORDER BY created_at DESC, id DESC LIMIT 1`, a, b, b, a, "%"+escapeLike(query)+"%")
+	if err != nil || len(ms) == 0 {
+		return nil, err
+	}
+	return ms[0], nil
+}
+
 func (r *MessageRepo) ListBetween(ctx context.Context, a, b domain.AgentName, before int64, limit int) ([]*domain.Message, error) {
 	side := `SELECT rowid FROM (SELECT rowid FROM messages WHERE from_agent=? AND to_agent=?`
 	if before > 0 {
