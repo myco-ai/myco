@@ -265,11 +265,12 @@ func kindWords(_ kind: String) -> String {
 struct BigCount: View {
     let count: String
     let caption: String
+    var tint: Color = MycoColor.amber
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(count).font(.system(size: 34, weight: .semibold, design: .rounded))
-                .foregroundStyle(count == "0" ? MycoColor.fg : MycoColor.amber)
+                .foregroundStyle(count == "0" ? MycoColor.fg : tint)
             Text(caption).font(.system(size: 12)).foregroundStyle(MycoColor.muted)
         }
     }
@@ -315,7 +316,7 @@ struct WorkingFace: View {
                     BigCount(count: "0", caption: L("没有 agent 在忙", "No agent is busy"))
                 } else {
                     HStack(alignment: .top, spacing: 12) {
-                        BigCount(count: "\(snapshot.workingCount)", caption: L("个在忙", "busy")).frame(width: 64, alignment: .leading)
+                        BigCount(count: "\(snapshot.workingCount)", caption: L("个在忙", "busy"), tint: MycoColor.green).frame(width: 64, alignment: .leading)
                         VStack(alignment: .leading, spacing: 5) {
                             ForEach(snapshot.working.prefix(family == .systemLarge ? 4 : 3)) { one in
                                 Link(destination: WidgetLink(workspace: snapshot.workspace, page: "agent:" + one.name).url) {
