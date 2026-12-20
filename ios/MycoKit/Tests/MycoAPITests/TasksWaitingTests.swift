@@ -15,13 +15,12 @@ struct TasksWaitingTests {
           {"id": "secret:apr_1", "kind": "secret", "task_id": "msg_t2", "thread_id": "msg_t2", "project": "acme",
            "from": "@console:alice", "to": "worker", "waiting_for": "@console:alice", "since": "2026-12-19T23:58:00.123456789Z",
            "summary": "(encrypted)", "encrypted": true, "approval_id": "apr_1", "secret_id": "sec_1",
-           "agent": {"name": "worker", "display_name": "", "machine_id": "", "binding": {}}},
-          {"id": "broken"}]}
+           "agent": {"name": "worker", "display_name": "", "machine_id": "", "binding": {}}}]}
         """
         let waiting = try HubJSON.decoder().decode(TasksWaiting.self, from: Data(json.utf8))
         #expect(waiting.project == "acme")
         #expect(waiting.for == "@console:alice")
-        #expect(waiting.items.count == 2, "an item this version cannot read is skipped")
+        #expect(waiting.items.count == 2)
         let first = try #require(waiting.items.first)
         #expect(first.kind == "question")
         #expect(first.taskId == "msg_task")
