@@ -9,23 +9,32 @@ import MycoWidgets
 @main
 struct MycoWidgetBundle: WidgetBundle {
     var body: some Widget {
-        MycoWidget(kind: .waiting)
-        MycoWidget(kind: .working)
-        MycoWidget(kind: .quota)
+        WaitingWidget()
+        WorkingWidget()
+        QuotaWidget()
     }
 }
 
-struct MycoWidget: Widget {
-    let kind: WidgetKind
+// (the system makes each widget with `init()`: one type per kind)
+struct WaitingWidget: Widget {
+    var body: some WidgetConfiguration { configuration(.waiting) }
+}
 
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind.rawValue, provider: Provider()) { entry in
-            MycoWidgetView(kind: kind, snapshot: entry.snapshot, family: entry.family, now: entry.date)
-        }
-        .configurationDisplayName(kind.title)
-        .description(kind.about)
-        .supportedFamilies(kind.families)
+struct WorkingWidget: Widget {
+    var body: some WidgetConfiguration { configuration(.working) }
+}
+
+struct QuotaWidget: Widget {
+    var body: some WidgetConfiguration { configuration(.quota) }
+}
+
+func configuration(_ kind: WidgetKind) -> some WidgetConfiguration {
+    StaticConfiguration(kind: kind.rawValue, provider: Provider()) { entry in
+        MycoWidgetView(kind: kind, snapshot: entry.snapshot, family: entry.family, now: entry.date)
     }
+    .configurationDisplayName(kind.title)
+    .description(kind.about)
+    .supportedFamilies(kind.families)
 }
 
 struct Entry: TimelineEntry {
