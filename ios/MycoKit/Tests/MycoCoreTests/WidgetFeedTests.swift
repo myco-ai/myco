@@ -111,9 +111,11 @@ struct WidgetFeedTests {
         #expect(WidgetShelf.source(folder: folder) == source)
         #expect(await WidgetShelf.hub(for: source, secrets: secrets) != nil)
         // The token is only in the keychain, never in the App Group's files.
-        for case let file as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) ?? .init() {
-            let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-            #expect(!text.contains("myco_console_secret"), "\(file.lastPathComponent)")
+        let files = (try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []
+        #expect(!files.isEmpty)
+        for path in files {
+            let text = (try? String(contentsOf: folder.appending(path: path), encoding: .utf8)) ?? ""
+            #expect(!text.contains("myco_console_secret"), "\(path)")
         }
         // Another workspace's token does not open this one.
         #expect(await WidgetShelf.hub(for: WidgetSource(id: "w2", name: "x", showsPreview: true, language: "zh"), secrets: secrets) == nil)
