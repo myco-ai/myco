@@ -83,7 +83,8 @@ struct WorkBars: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("work.goal")
-                Menu {
+                // (steady: the bar redraws every second)
+                SteadyMenu(key: [goal.id, goal.state]) {
                     if goal.state == "paused" {
                         Button(L("继续", "Resume"), systemImage: "play") { Task { await model.control("resume") } }
                     } else {
@@ -98,6 +99,7 @@ struct WorkBars: View {
                 } label: {
                     Image(systemName: "ellipsis").font(.subheadline).foregroundStyle(MycoColor.muted).frame(width: 32, height: 28)
                 }
+                .equatable()
                 .accessibilityLabel(L("目标操作", "Goal actions"))
                 .accessibilityIdentifier("work.goal.more")
             }
@@ -172,7 +174,8 @@ struct WorkBars: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Menu {
+            // (steady: the row redraws every second)
+            SteadyMenu(key: watch.id) {
                 Menu(L("延长", "Give it more time")) {
                     Button(L("30 分钟", "30 minutes")) { Task { await model.extend(watch, seconds: 1_800) } }
                     Button(L("1 小时", "1 hour")) { Task { await model.extend(watch, seconds: 3_600) } }
@@ -183,6 +186,7 @@ struct WorkBars: View {
             } label: {
                 Image(systemName: "ellipsis").font(.subheadline).foregroundStyle(MycoColor.muted).frame(width: 32, height: 28)
             }
+            .equatable()
             .accessibilityLabel(L("盯着的操作", "Wait actions"))
             .accessibilityIdentifier("work.watch.more")
         }

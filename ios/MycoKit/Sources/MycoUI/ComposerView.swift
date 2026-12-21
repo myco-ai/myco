@@ -208,14 +208,14 @@ public struct ComposerView: View {
     @ViewBuilder private var submitButton: some View {
         if mode == .steer {
             // A tap adds to the running task; a long press offers to send
-            // after it instead.
-            Menu {
+            // after it instead. (Steady: the page redraws as the task's
+            // steps come in, and a menu redrawn while open can lose the tap.)
+            SteadyMenu(key: [queueTitle, submitLabel, String(enabled)], primaryAction: onSubmit) {
                 Button(queueTitle, systemImage: "text.append", action: onQueue)
             } label: {
                 icon
-            } primaryAction: {
-                onSubmit()
             }
+            .equatable()
             .disabled(!enabled)
             .accessibilityLabel(submitLabel)
             .accessibilityIdentifier("composer.submit")
