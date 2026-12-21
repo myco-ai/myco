@@ -5680,15 +5680,18 @@ async function runMatrix(browser, size, scheme) {
         if (await box.inputValue() !== draft) throw Error("reload during disconnection lost or changed the draft");
         await check.getByTestId("chat-sync").waitFor();
         await settle(check, 200); await shot(check, size, scheme, "chat-offline-draft");
-        await openMember(check, narrow, "聊天", "Release (Claude 云端)");
+        await openMember(check, narrow, "聊天", "Myco (Grok)");
         if (await box.inputValue() === draft) throw Error("a draft leaked into another conversation");
         await box.fill("另一会话的草稿");
         await openMember(check, narrow, "聊天", "Review (Codex 云端)");
         if (await box.inputValue() !== draft) throw Error("switching conversations discarded the offline draft");
         // Reload had no durable message cache. Seed one successful snapshot
         // before disconnecting again, then exercise multi-page replay.
-        phase = "initial"; await check.evaluate(() => window.dispatchEvent(new Event("online")));
+        phase = "initial";
+        await check.evaluate(() => { Object.defineProperty(navigator,"onLine",{value:false,configurable:true}); window.dispatchEvent(new Event("online")); });
         await check.locator(`[data-msg="${baseline.id}"]`).waitFor();
+        await check.getByTestId("chat-sync").waitFor({state:"detached",timeout:15_000});
+        await check.evaluate(() => { delete navigator.onLine; });
         phase = "catch-up";
         await check.evaluate(() => window.dispatchEvent(new Event("online")));
         await check.locator('[data-testid=chat-sync][data-state=error]').waitFor({ timeout: 15_000 });
@@ -5711,6 +5714,22 @@ async function runMatrix(browser, size, scheme) {
         await check.getByTestId("chat-sync").waitFor({ state: "detached", timeout: 15_000 });
         if (await check.locator('[data-msg^="msg_reconnect_"]').count() !== 541) throw Error("overlapping replay duplicated messages");
         await settle(check, 200); await shot(check, size, scheme, "chat-caught-up");
+        if (!narrow && scheme === "light") {
+          const english = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "en-US", deviceScaleFactor: 2, storageState: await preview.storageState() });
+          await english.addInitScript(() => { localStorage.setItem("myco-lang", "en"); });
+          await english.route(/\/app\/cache(?:\?.*)?$/, route => route.fulfill({ json: { enabled: false, entries: [] } }));
+          await english.route(pattern, route => route.abort());
+          const ep = await english.newPage(); watchPage(ep, size, scheme);
+          try {
+            await ep.goto(`${r.base}/?lang=en`); await ep.locator(".app-shell").waitFor();
+            await sidebar(ep, true);
+            await ep.locator(".sp-nav-person", { hasText: "Review (Codex 云端)" }).click();
+            await ep.getByTestId("chat-sync").getByText("Connection interrupted", { exact: true }).waitFor();
+            if (await ep.locator(".conv-detail .conv-compose-input").inputValue() !== draft) throw Error("English capture did not restore the same mock draft");
+            await ep.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))); });
+            await ep.mouse.move(0,0); await settle(ep,800); await shot(ep,size,scheme,"chat-offline-draft-en");
+          } finally { await english.close(); }
+        }
       } finally { release(); await preview.close(); }
     });
 

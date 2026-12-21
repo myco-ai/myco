@@ -690,7 +690,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       remember(key, ms, m);
     };
     const runOnce = async (silent: boolean) => {
-      if (!navigator.onLine) { interrupted = true; setSyncState("offline"); return; }
+      // Browser offline hints do not imply the local workspace is unreachable.
+      // Always try the read; the actual response decides whether we are caught up.
       polls++;
       if (interrupted) setSyncState("catching-up");
       try {
@@ -734,8 +735,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         }
         if (cancelled) return;
         syncedAt.current = Date.now();
-        interrupted = !navigator.onLine;
-        setSyncState(interrupted ? "offline" : "idle");
+        interrupted = false;
+        setSyncState("idle");
       } catch (e) {
         if (cancelled) return;
         interrupted = true;
