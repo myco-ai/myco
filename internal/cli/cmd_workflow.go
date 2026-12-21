@@ -363,12 +363,18 @@ upper trim. Names that are not there are refused by validate.`,
 			Name: name, Summary: summary, Mutating: true, Examples: examples,
 			Flags: append([]Flag{runFlag, adminFlag}, extra...),
 			Run: handler(func(e *env) error {
+				if name == "retry" && e.in.String("step") != "" && (e.in.String("from") != "" || e.in.Bool("resume-cancelled")) {
+					return errorf("invalid_argument", ExitUsage, "choose one retry scope", "--step cannot be combined with --from or --resume-cancelled")
+				}
 				c, err := e.projectClient()
 				if err != nil {
 					return err
 				}
 				if e.in.Bool("dry-run") {
 					plan := map[string]any{"action": "workflow_run_" + name, "id": e.in.String("id")}
+					if step := e.in.String("step"); step != "" {
+						plan["step"] = step
+					}
 					if name == "retry" {
 						plan["from"] = e.in.String("from")
 						plan["resume_cancelled"] = e.in.Bool("resume-cancelled")
@@ -383,16 +389,23 @@ upper trim. Names that are not there are refused by validate.`,
 			}),
 		}
 	}
-	cancel := runAction("cancel", "Stop a run: its open tasks are stopped, its decisions withdrawn", nil,
-		[]string{"myco workflow run cancel --id run_abc123"},
+	stepFlag := Flag{Name: "step", Kind: String, Help: "Only this step (logical ID or latest run-step ID); siblings keep running"}
+	cancel := runAction("cancel", "Stop a run, or only one step with --step", []Flag{stepFlag},
+		[]string{"myco workflow run cancel --id run_abc123", "myco workflow run cancel --id run_abc123 --step verify"},
 		func(e *env, c *client.Client) (*api.WorkflowRun, error) {
+			if step := e.in.String("step"); step != "" {
+				return c.WorkflowStepAction(e.in.Ctx, e.in.String("id"), step, api.WorkflowStepCancel)
+			}
 			return c.CancelWorkflowRun(e.in.Ctx, e.in.String("id"))
 		})
-	retry := runAction("retry", "Start a failed or cancelled run again at a step (default: the one that failed), keeping earlier results",
-		[]Flag{{Name: "from", Kind: String, Help: "The step to start from"},
+	retry := runAction("retry", "Retry a run branch (default: the failure), or one failed/cancelled step with --step; keep earlier results",
+		[]Flag{stepFlag, {Name: "from", Kind: String, Help: "The step to start from (terminal run branch retry)"},
 			{Name: "resume-cancelled", Kind: Bool, Help: "Also resume siblings cancelled by the run ending (not manual or unknown cancellations)"}},
-		[]string{"myco workflow run retry --id run_abc123", "myco workflow run retry --id run_abc123 --from review", "myco workflow run retry --id run_abc123 --from verify --resume-cancelled"},
+		[]string{"myco workflow run retry --id run_abc123", "myco workflow run retry --id run_abc123 --from review", "myco workflow run retry --id run_abc123 --from verify --resume-cancelled", "myco workflow run retry --id run_abc123 --step verify"},
 		func(e *env, c *client.Client) (*api.WorkflowRun, error) {
+			if step := e.in.String("step"); step != "" {
+				return c.WorkflowStepAction(e.in.Ctx, e.in.String("id"), step, api.WorkflowStepRetry)
+			}
 			in := api.WorkflowRetry{From: e.in.String("from"), ResumeCancelled: e.in.Bool("resume-cancelled")}
 			if in.ResumeCancelled {
 				current, err := c.WorkflowRun(e.in.Ctx, e.in.String("id"))

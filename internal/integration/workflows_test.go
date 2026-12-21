@@ -16,6 +16,45 @@ import (
 	"github.com/myco-ai/myco/internal/config"
 )
 
+func TestWorkflowSingleStepRetryAcrossCLIAndHTTP(t *testing.T) {
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	worker := h.client(h.register(api.RegisterRequest{Name: "worker"}))
+	cli := newCLI(t, h, filepath.Join(t.TempDir(), "config.yaml"))
+	file := filepath.Join(t.TempDir(), "workflow.json")
+	def := `{"name":"step-resume","steps":[{"id":"first","agent":"worker","prompt":"first"},{"id":"second","agent":"worker","prompt":"{{steps.first.output.value}}"}],"edges":[{"from":"first","to":"second"},{"from":"second","to":"$end"}]}`
+	if err := os.WriteFile(file, []byte(def), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cli.must(c, "workflow", "apply", "--file", file)
+	run, _, err := h.admin().StartWorkflow(c, "step-resume", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := worker.Pull(c, 1, 0)
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("first task: %+v %v", ms, err)
+	}
+	if _, err := worker.ReplyResult(c, ms[0].ID, "first done", json.RawMessage(`{"value":"retained"}`), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	h.h.Workflows.Tick(c)
+	cli.must(c, "workflow", "run", "cancel", "--id", run.ID, "--step", "second")
+	cli.must(c, "workflow", "run", "retry", "--id", run.ID, "--step", "second")
+	ms, err = worker.Pull(c, 1, 0)
+	if err != nil || len(ms) != 1 || !strings.Contains(ms[0].Body, "retained") {
+		t.Fatalf("resumed task lost previous output: %+v %v", ms, err)
+	}
+	if _, err := worker.Reply(c, ms[0].ID, "done", false); err != nil {
+		t.Fatal(err)
+	}
+	h.h.Workflows.Tick(c)
+	got, err := h.admin().WorkflowRun(c, run.ID)
+	if err != nil || got.Status != "succeeded" || len(got.Steps) != 3 {
+		t.Fatalf("run repeated completed work: %+v %v", got, err)
+	}
+}
+
 // A computer step is sent by its owner's console, not by a listed agent.
 // Exercise the real Hub /me and runner wiring rather than injecting senders
 // directly into the exec harness.

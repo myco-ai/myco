@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,19 +25,47 @@ type WorkflowRetryReport struct {
 // the run. The latest attempt and recorded provenance are authoritative; legacy
 // error strings are never used to infer permission to resume work.
 func (s *WorkflowService) RetryWithOptions(ctx context.Context, c Caller, id, from string, opts WorkflowRetryOptions) (*domain.WorkflowRun, *WorkflowRetryReport, error) {
+	return s.retry(ctx, c, id, from, opts, false)
+}
+
+func (s *WorkflowService) retry(ctx context.Context, c Caller, id, from string, opts WorkflowRetryOptions, stepOnly bool) (*domain.WorkflowRun, *WorkflowRetryReport, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(ctx, c, id)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !domain.FlowOver(f.run.Status) {
+	if stepOnly {
+		st, err := f.currentStep(from)
+		if err != nil {
+			return nil, nil, err
+		}
+		if st.Status != domain.StepFailed && st.Status != domain.StepCancelled {
+			return nil, nil, domain.Errf(domain.CodeInvalidState, "step %s is not failed or cancelled", from)
+		}
+		from = st.StepID
+		scope := f.def.RetryScope(from)
+		for _, other := range f.steps {
+			if !domain.StepOver(other.Status) && scope[other.StepID] {
+				return nil, nil, domain.Errf(domain.CodeInvalidState, "step %s still has active work in its retry branch", from)
+			}
+		}
+	} else if !domain.FlowOver(f.run.Status) {
 		return nil, nil, domain.Errf(domain.CodeInvalidState, "run %s is still going", id).WithSuggestion("cancel it first, or wait for it to end")
 	}
 	if from == "" {
-		for i := len(f.steps) - 1; i >= 0; i-- {
-			if st := f.steps[i]; st.Status == domain.StepFailed || st.Status == domain.StepCancelled {
-				from = st.StepID
+		// Prefer the actual failure over a sibling cancelled by the run ending.
+		for _, status := range []string{domain.StepFailed, domain.StepCancelled} {
+			for i := len(f.steps) - 1; i >= 0; i-- {
+				if st := f.steps[i]; st.Status == status {
+					latest, _ := f.currentStep(st.StepID)
+					if latest == st {
+						from = st.StepID
+						break
+					}
+				}
+			}
+			if from != "" {
 				break
 			}
 		}
@@ -119,7 +148,14 @@ func (s *WorkflowService) RetryWithOptions(ctx context.Context, c Caller, id, fr
 			report.Resumed = append(report.Resumed, st.StepID)
 		}
 	}
-	if opts.ResumeCancelled {
+	f.settle()
+	err = f.save()
+	// A sibling queued after a failed dispatch was never actually resumed.
+	report.Resumed = slices.DeleteFunc(report.Resumed, func(id string) bool {
+		st, _ := f.currentStep(id)
+		return st == nil || (st.Kind != domain.StepHuman && st.MessageID == "")
+	})
+	if err == nil && opts.ResumeCancelled {
 		f.event(domain.EvRetry, "", "恢复因运行结束取消的步骤："+strings.Join(report.Resumed, ", "))
 		if len(report.SkippedUnknown) > 0 {
 			f.event(domain.EvRetry, "", "未恢复（没有已知取消原因）："+strings.Join(report.SkippedUnknown, ", "))
@@ -128,6 +164,5 @@ func (s *WorkflowService) RetryWithOptions(ctx context.Context, c Caller, id, fr
 			f.event(domain.EvRetry, "", "未恢复（人工取消）："+strings.Join(report.SkippedManual, ", "))
 		}
 	}
-	f.settle()
-	return f.run, report, f.save()
+	return f.run, report, err
 }

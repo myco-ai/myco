@@ -671,7 +671,7 @@ func (s *WorkflowService) open(ctx context.Context, run *domain.WorkflowRun) (*f
 // Tick moves every active run along: answered tasks, timeouts, decisions
 // that expired. It is also what picks runs up again after a restart.
 func (s *WorkflowService) Tick(ctx context.Context) {
-	runs, err := s.repo.ListRuns(ctx, domain.RunFilter{Active: true})
+	runs, err := s.repo.ListRuns(ctx, domain.RunFilter{Recoverable: true})
 	if err != nil {
 		s.log.Warn("workflows: reading active runs failed", "err", err)
 		return
@@ -690,12 +690,24 @@ func (s *WorkflowService) Tick(ctx context.Context) {
 
 func (s *WorkflowService) tickRun(ctx context.Context, id string) error {
 	run, err := s.repo.GetRun(ctx, id) // fresh, under the lock
-	if err != nil || domain.FlowOver(run.Status) {
+	if err != nil || (domain.FlowOver(run.Status) && len(run.State.Pending) == 0) {
 		return err
 	}
 	f, err := s.open(ctx, run)
 	if err != nil {
 		return err
+	}
+	// A crash may have followed CreateRun but preceded its first checkpoint.
+	if len(f.steps) == 0 && !domain.FlowOver(run.Status) {
+		f.activate(f.def.EntryStep(), f.run.Inputs)
+	}
+	if len(f.run.State.Pending) > 0 {
+		if err := f.save(); err != nil {
+			return err
+		}
+	}
+	if domain.FlowOver(f.run.Status) {
+		return nil
 	}
 	f.poll()
 	f.settle()
@@ -730,14 +742,23 @@ func (f *flow) event(kind, step, text string) {
 func (f *flow) touch(st *domain.RunStep) { f.dirty[st] = true }
 
 func (f *flow) save() error {
-	for st := range f.dirty {
-		if err := f.s.repo.SaveStep(f.ctx, st); err != nil {
+	for {
+		steps := make([]*domain.RunStep, 0, len(f.dirty))
+		for st := range f.dirty {
+			steps = append(steps, st)
+		}
+		f.run.UpdatedAt = f.now()
+		if err := f.s.repo.SaveProgress(f.ctx, f.run, steps); err != nil {
+			return err
+		}
+		f.dirty = map[*domain.RunStep]bool{}
+		if len(f.run.State.Pending) == 0 {
+			return nil
+		}
+		if err := f.dispatch(); err != nil {
 			return err
 		}
 	}
-	f.dirty = map[*domain.RunStep]bool{}
-	f.run.UpdatedAt = f.now()
-	return f.s.repo.SaveRun(f.ctx, f.run)
 }
 
 // env is what conditions and templates see. With st, output and status
@@ -874,10 +895,10 @@ func (f *flow) activateFrom(id string, input any, frozen *domain.RunStep, parent
 		return
 	}
 	if def.Role != "" {
-		f.event(domain.EvStep, id, fmt.Sprintf("按分工「%s」交给 %s（%s）", def.Role, target, f.picked))
+		f.run.State.Pending[len(f.run.State.Pending)-1].Event = fmt.Sprintf("按分工「%s」交给 %s（%s）", def.Role, target, f.picked)
 		return
 	}
-	f.event(domain.EvStep, id, "交给 "+target)
+	f.run.State.Pending[len(f.run.State.Pending)-1].Event = "交给 " + target
 }
 
 // compose renders a step: the task (or command, or question) and who it
@@ -969,19 +990,21 @@ func (f *flow) stepIndex(id string) int {
 	return 0
 }
 
-// send sends st's task (in thread, for a follow-up) and records its id.
+// send queues st's frozen task (in thread, for a follow-up). save checkpoints
+// the graph and intent before dispatching it and recording its message ID.
 func (f *flow) send(st *domain.RunStep, body, thread string) error {
-	out, err := f.s.messages.SendFromMember(f.ctx, f.run.Owner, f.run.OwnerID, SendInput{
-		To: st.Target, Type: string(domain.TypeTask), Body: body, ThreadID: thread, Project: f.projectFor(thread), Workflow: f.run.ID,
-	})
-	if err != nil {
-		return err
-	}
 	if len(st.Tasks) == 0 && st.MessageID != "" {
 		st.Tasks = []string{st.MessageID} // a step started before v0.21.1
 	}
-	st.MessageID = out.Message.ID
-	st.Tasks = append(st.Tasks, out.Message.ID)
+	name := f.run.Owner
+	if f.run.OwnerID != "" && f.s.messages.memberName != nil {
+		if current := f.s.messages.memberName(f.ctx, f.run.OwnerID); current != "" {
+			name = current
+		}
+	}
+	f.run.State.Pending = append(f.run.State.Pending, domain.WorkflowDispatch{
+		Key: f.s.ids.New("wd"), StepRunID: st.ID, From: ConsoleSender(name), To: st.Target, Body: body, Thread: thread,
+	})
 	f.touch(st)
 	return nil
 }
@@ -1045,6 +1068,13 @@ func (s *WorkflowService) pickByRole(ctx context.Context, run *domain.WorkflowRu
 			for _, n := range by {
 				open[name] += n
 			}
+		}
+	}
+	// Tasks composed earlier in the same fan-out are not on the message bus
+	// until its checkpoint commits, but already count as assigned work.
+	for _, pending := range run.State.Pending {
+		if pending.TaskID == "" {
+			open[domain.AgentName(pending.To)]++
 		}
 	}
 	now := s.clock.Now()
@@ -1218,11 +1248,11 @@ func (f *flow) bounce(st *domain.RunStep, def *domain.StepDef, reply *domain.Mes
 	f.event(domain.EvBounced, st.StepID, "结果不符合，退回重交："+strings.Join(problems, "；"))
 }
 
-// stopTask returns run_ended only when this call actually stopped the task.
-// A person may already have stopped it before the workflow polls that branch.
+// stopTask records a stop intent. Its cancellation provenance is confirmed by
+// dispatch; a task already stopped by a person stays a manual cancellation.
 func (f *flow) stopTask(st *domain.RunStep) string {
 	if st.MessageID == "" {
-		return ""
+		return domain.StepCancelRunEnded // its queued creation can be discarded
 	}
 	m, err := f.s.msgRepo.Get(f.ctx, st.MessageID)
 	if err != nil {
@@ -1234,15 +1264,10 @@ func (f *flow) stopTask(st *domain.RunStep) string {
 		}
 		return ""
 	}
-	if _, err := f.s.messages.StopFromConsole(f.ctx, f.run.Owner, true, st.MessageID, func(domain.AgentName) error { return nil }); err != nil {
-		f.s.log.Warn("workflows: stopping a step's task failed", "run", f.run.ID, "task", st.MessageID, "err", err)
-		// A concurrent person stop must never be relabelled as an engine stop.
-		if m, readErr := f.s.msgRepo.Get(f.ctx, st.MessageID); readErr == nil && m.Error == domain.StoppedBySender {
-			return domain.StepCancelManual
-		}
-		return ""
-	}
-	return domain.StepCancelRunEnded
+	f.run.State.Pending = append(f.run.State.Pending, domain.WorkflowDispatch{
+		Key: f.s.ids.New("wd"), StepRunID: st.ID, TaskID: st.MessageID,
+	})
+	return "" // confirmed provenance is stored when the stop is dispatched
 }
 
 // failed marks st failed: it is sent again while it has retries, else the

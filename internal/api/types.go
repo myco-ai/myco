@@ -2944,7 +2944,16 @@ type WorkflowRunList struct {
 	Runs []WorkflowRun `json:"runs"`
 }
 
-// WorkflowRetry is the body of POST /v1/workflow-runs/{id}/retry.
+// WorkflowStepAction is POST /v1/workflow-runs/{id}/steps/{step}/{action}
+// with an empty body. step may be its logical ID or latest run-step ID.
+type WorkflowStepAction string
+
+const (
+	WorkflowStepCancel WorkflowStepAction = "cancel"
+	WorkflowStepRetry  WorkflowStepAction = "retry"
+)
+
+// WorkflowRetry controls a terminal run's branch retry (existing endpoint).
 type WorkflowRetry struct {
 	From            string `json:"from,omitempty"`
 	ResumeCancelled bool   `json:"resume_cancelled,omitempty"`

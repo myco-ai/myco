@@ -568,6 +568,8 @@ Both people (a console or admin token) and agents (their own token, acting for t
 | `GET /v1/workflow-runs/compare?a=&b=` | v0.21.1+. Two runs side by side → `{a: {run, metrics}, b: {run, metrics}, same_version, steps: [{step, title?, a?, b?, faster_in?, delta_ms, delta_cost_usd?}], evaluations: [{name, unit?, direction?, a?, b?, delta, better?}]}`. A step's side (`{status, runs, attempts, duration_ms, usage?, summary?, error?}`) adds up all its starts in that run; deltas are B − A; a score is each run's latest of that name |
 | `GET /v1/workflows/{ref}/stats?limit=&version=` | v0.21.1+. A workflow's figures (below) |
 | `POST /v1/workflow-runs/{id}/cancel` | Stops it: open tasks are stopped, decisions withdrawn → the run |
+| `POST /v1/workflow-runs/{id}/steps/{step}/cancel` | Empty body → existing full run response. Same owner/manager permission as run cancellation. Stops only the current step and withdraws its task/decision; independent siblings continue. The step becomes `cancelled` with `cancel_reason: manual`, successors remain blocked, and no error edge is taken. Repeating cancellation of the same manually cancelled attempt is harmless. |
+| `POST /v1/workflow-runs/{id}/steps/{step}/retry` | Empty body → existing full run response. Retries only a latest `failed` or `cancelled` step, keeping previous results and independent siblings (including running siblings). Rejects completed steps or active work inside the retried branch with `invalid_state` (409). Both step actions accept a logical step ID or latest immutable `rs_…` instance ID; prefer `rs_…` to bind a UI action to the displayed attempt. An older instance returns 409; an absent step 404. Older Hubs have no such routes: show an upgrade hint, never fall back to a whole-run action or blindly replay an uncertain response. |
 | `POST /v1/workflow-runs/{id}/retry` | `{from?, resume_cancelled?: boolean}`: a terminal run starts again at that step (default: the step that failed), keeping earlier results and unresolved work in other branches → the run. With `resume_cancelled: true`, also restart latest cancelled sibling attempts outside that retry scope **only** when `cancel_reason` is `run_ended`; retain their frozen input, recipient/approval binding and workflow version. Completed attempts and independent failures are preserved. The response adds `retry: {resumed: string[], skipped_unknown: string[], skipped_manual: string[]}` and events name the resumed/skipped steps. `run_ended` is engine cancellation at run completion/failure; explicit run cancellation is `manual`. Legacy attempts without a reason are not inferred from error text and appear in `skipped_unknown`. Current run responses advertise `resume_cancelled_supported: true`; check it before using the option with older Hubs (which may reject or ignore unknown fields). The CLI warns and performs only the normal branch retry on an unsupported Hub; it never replays a retry whose response lacks confirmation. |
 | `POST /v1/workflow-runs/{id}/decide` | `{step, choice, note?}`: `choice` must be one of the step's `options` → the run |
 | `GET /v1/workflow-decisions` | `{decisions: [{run, step}]}`: decisions waiting for the caller |
@@ -583,6 +585,28 @@ To repair a failed branch and its engine-cancelled siblings together:
 ```sh
 myco workflow run retry --id <run> --from <step> --resume-cancelled
 ```
+
+To stop/retry one current step while independent siblings continue:
+
+```sh
+myco workflow run cancel --id <run> --step <step-or-rs-id>
+myco workflow run retry --id <run> --step <step-or-rs-id>
+```
+
+Workflow recovery uses SQLite checkpoints: completed step results, edge/join
+state and frozen dispatch intents are committed together before tasks are sent or
+stopped. The Hub startup/tick resumes existing task IDs and decisions, and drains
+unconfirmed intents using the same message idempotency key and sender. A crash
+after task creation cannot create a second task for that intent. This preserves
+workflow task creation across Hub restarts; it does not turn arbitrary agent or
+computer side effects into exactly-once operations (ordinary task leases and
+runner recovery still apply). A stopped/failed run requires explicit retry; a
+restart never automatically re-runs a failed or completed step. A single-step
+stop lets siblings finish, then leaves the run failed until the stopped work is
+explicitly retried. The existing whole-run retry/`--from` graph semantics remain
+available for deliberate branch re-execution; `--step` rejects completed work.
+Pending intents are internal bookkeeping, not returned in the run DTO. The
+engine continues to use one scheduler/writer per Hub database.
 
 Omit `--resume-cancelled` for the existing branch-only behavior. Inspect `retry.skipped_unknown` for old runs; an operator must explicitly name any such step in a separate retry. This option requires an upgraded Hub, not only a newer CLI.
 

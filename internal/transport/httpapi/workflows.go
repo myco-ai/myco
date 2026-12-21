@@ -32,6 +32,8 @@ func (s *Server) workflowRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /v1/workflow-runs/{id}", s.flow(s.getRun))
 	m.HandleFunc("POST /v1/workflow-runs/{id}/cancel", s.flow(s.cancelRun))
 	m.HandleFunc("POST /v1/workflow-runs/{id}/retry", s.flow(s.retryRun))
+	m.HandleFunc("POST /v1/workflow-runs/{id}/steps/{step}/cancel", s.flow(s.cancelRunStep))
+	m.HandleFunc("POST /v1/workflow-runs/{id}/steps/{step}/retry", s.flow(s.retryRunStep))
 	m.HandleFunc("POST /v1/workflow-runs/{id}/decide", s.flow(s.decideRun))
 	m.HandleFunc("GET /v1/workflow-decisions", s.flow(s.listDecisions))
 }
@@ -311,6 +313,16 @@ func (s *Server) runAfter(w http.ResponseWriter, r *http.Request, c app.Caller, 
 
 func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request, c app.Caller) {
 	_, err := s.workflows.Cancel(r.Context(), c, r.PathValue("id"))
+	s.runAfter(w, r, c, err)
+}
+
+func (s *Server) cancelRunStep(w http.ResponseWriter, r *http.Request, c app.Caller) {
+	_, err := s.workflows.CancelStep(r.Context(), c, r.PathValue("id"), r.PathValue("step"))
+	s.runAfter(w, r, c, err)
+}
+
+func (s *Server) retryRunStep(w http.ResponseWriter, r *http.Request, c app.Caller) {
+	_, err := s.workflows.RetryStep(r.Context(), c, r.PathValue("id"), r.PathValue("step"))
 	s.runAfter(w, r, c, err)
 }
 
