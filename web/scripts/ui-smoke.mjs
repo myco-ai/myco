@@ -5677,7 +5677,13 @@ async function runMatrix(browser, size, scheme) {
       const pattern = /\/app\/hubs\/hub_studio\/exchanges\?/;
       await preview.route(pattern, async route => {
         const u = new URL(route.request().url());
-        if (!u.searchParams.get("a")?.includes("review-cloud") && !u.searchParams.get("b")?.includes("review-cloud")) return route.continue();
+        const pair = [u.searchParams.get("a"), u.searchParams.get("b")];
+        const owner = pair.find(p => p?.startsWith("@console:"));
+        if (!pair.includes("review-cloud") || !owner) return route.continue();
+        // Bind fixtures to the pane's actual viewer (@console:alice-mac in
+        // this mock). Per-peer checkpoints must not accept another identity's
+        // messages, even when they have the expected body and timestamp.
+        for (const m of [baseline, ...backlog, tail]) m.to = owner;
         inFlight++; maximum = Math.max(maximum, inFlight); requests++;
         try {
           if (phase === "offline") return await route.abort();
@@ -5752,9 +5758,10 @@ async function runMatrix(browser, size, scheme) {
         // head must never move the checkpoint past the interval to replay.
         phase = "reopen";
         await openMember(check, narrow, "聊天", "Myco (Grok)");
+        await check.waitForFunction(() => document.querySelector(".conv-detail .conv-compose-input")?.value === "另一会话的草稿", null, {timeout:15_000});
         await openMember(check, narrow, "聊天", "Review (Codex 云端)");
         await check.locator(`[data-msg="${tail.id}"]`).waitFor({timeout:15_000});
-        if (reopenSince !== at - 2000) throw Error("the clipped first-open snapshot advanced over the original checkpoint");
+        if (reopenSince !== at - 2000) throw Error(`the clipped first-open snapshot advanced over the original checkpoint: since=${reopenSince}, snapshot=${reopenSnapshotRead}`);
         if (await check.locator('[data-msg^="msg_reconnect_"]').count() !== 542 || await box.inputValue() !== draft || sent !== 0) throw Error("cached reopen lost history, duplicated it, or submitted the draft");
         if (!narrow && scheme === "light") {
           const english = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "en-US", deviceScaleFactor: 2, storageState: await preview.storageState() });
