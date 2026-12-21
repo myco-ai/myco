@@ -170,7 +170,9 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testIncomingCallWaitsForAnswerAndStopsInBackground() {
-        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
+        // (`-myco-notifications fresh`: a call from a muted chat or in quiet
+        // hours never rings, so what an earlier run chose must not count.)
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-notifications", "fresh", "-myco-incoming", "pending"])
         let offer = app.alerts["Agent calling"]
         XCTAssertTrue(offer.waitForExistence(timeout: 20))
         XCTAssertFalse(app.descendants(matching: .any)["voice.full"].exists, "an alert never opens the microphone")
@@ -189,7 +191,7 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testDecliningIncomingCallDoesNotStartVoiceOrRedial() {
-        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-notifications", "fresh", "-myco-incoming", "pending"])
         let offer = app.alerts["Agent calling"]
         XCTAssertTrue(offer.waitForExistence(timeout: 20))
         offer.buttons["Decline"].tap()
@@ -416,8 +418,13 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testASlowConversationShowsItsShapeThenFadesIn() {
-        // Every answer of the demo takes a while, as on a bad connection.
-        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-latency", "1500"])
+        // Every answer of the demo takes a while, as on a bad connection:
+        // the shape shows (after 160 ms) for a good two seconds, and the
+        // steps (one answer) still come well within the first look's
+        // patience (1.5 s after the page). At 1500 ms an answer took as
+        // long as that patience, and whether the steps came with the page
+        // was a coin toss.
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-latency", "1000"])
         let skeleton = app.descendants(matching: .any)["conversation.skeleton"]
         XCTAssertTrue(skeleton.waitForExistence(timeout: 20), "while it loads, the page shows the shape of a conversation")
         snap("loading-skeleton")
@@ -1406,14 +1413,16 @@ final class ConversationTests: XCTestCase {
         // the app over the phone's own network (this needs the internet).
         // MYCO_MEDIA_TRACK: a public audio address to play instead of the
         // feed's first episode (where the feed's host is not reachable
-        // directly, as behind a desktop proxy).
+        // directly, as behind a desktop proxy whose DNS gives stand-in
+        // addresses, which the stream refuses: "State: error 4"; see
+        // ios/README.md).
         let track = ProcessInfo.processInfo.environment["MYCO_MEDIA_TRACK"].flatMap { $0.isEmpty ? nil : $0 }
         let app = launch(["-myco-start", "media", "-myco-route", "page:pg_media" + (track.map { "#track=" + $0 } ?? "")])
         let web = app.webViews.firstMatch
         func line(_ prefix: String) -> XCUIElement {
             web.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
         }
-        let feed = line("Feed: "), state = line("State: "), time = line("Time: ")
+        let feed = line("Feed: "), state = line("State: "), time = line("Time: "), events = line("Events:")
         XCTAssertTrue(feed.waitForExistence(timeout: 20), web.debugDescription)
         expectation(for: NSPredicate(format: "label CONTAINS 'episodes' OR label CONTAINS 'failed'"), evaluatedWith: feed)
         waitForExpectations(timeout: 45)
@@ -1430,9 +1439,10 @@ final class ConversationTests: XCTestCase {
         web.buttons["Pause"].tap()
         expectation(for: NSPredicate(format: "label == 'State: pause'"), evaluatedWith: state)
         waitForExpectations(timeout: 10)
+        XCTAssertEqual(state.label, "State: pause", events.label)
         let paused = seconds(time)
         Thread.sleep(forTimeInterval: 3)
-        XCTAssertLessThanOrEqual(abs(seconds(time) - paused), 1, "paused: \(paused), now \(time.label)")
+        XCTAssertLessThanOrEqual(abs(seconds(time) - paused), 1, "paused: \(paused), now \(time.label); \(events.label)")
         // Play again: on from where it was.
         web.buttons["Play"].tap()
         expectation(for: NSPredicate { _, _ in self.seconds(time) >= paused + 2 }, evaluatedWith: nil)
@@ -1441,7 +1451,7 @@ final class ConversationTests: XCTestCase {
         web.buttons["Seek 180"].tap()
         expectation(for: NSPredicate { _, _ in self.seconds(time) >= 182 }, evaluatedWith: nil)
         waitForExpectations(timeout: 45)
-        XCTAssertTrue(["State: playing", "State: seeked"].contains(state.label), state.label)
+        XCTAssertTrue(["State: playing", "State: seeked"].contains(state.label), state.label + "; " + events.label)
         snap("media-seeked")
         // What the stream refuses: a private address, and what is not media.
         web.buttons["Try private"].tap()

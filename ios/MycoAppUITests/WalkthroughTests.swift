@@ -187,7 +187,12 @@ final class WalkthroughTests: XCTestCase {
         for _ in 0..<3 where !zone.isHittable { app.swipeUp() }
         XCTAssertTrue(zone.waitForExistence(timeout: 5), "the time zone they follow")
         XCTAssertTrue(app.descendants(matching: .any)["settings.callQuietFrom"].exists)
-        XCTAssertTrue(app.staticTexts["Agent calls do not ring during 22:00–08:00 (Asia/Shanghai)."].exists)
+        // (a row of a lazy list: brought into view before it is read, else
+        // whether it is there yet depends on where the scrolling stopped)
+        let summary = app.staticTexts["settings.callQuietSummary"]
+        for _ in 0..<3 where !(summary.exists && summary.isHittable) { app.swipeUp() }
+        XCTAssertTrue(summary.exists, "what the quiet hours mean is said")
+        XCTAssertEqual(summary.label, "Agent calls do not ring during 22:00–08:00 (Asia/Shanghai).")
         shot("call-quiet-hours")
         let held = app.descendants(matching: .any).matching(identifier: "settings.recentCall").firstMatch
         for _ in 0..<3 where !held.isHittable { app.swipeUp() }
@@ -412,7 +417,8 @@ final class WalkthroughTests: XCTestCase {
         // Nothing reaches the system here: the test only sets what the person chooses.
         // (`-myco-notifications` hides what an earlier run chose: an argument
         // comes before what the app saved, and is not settings it can read,
-        // so every run starts with nothing muted and notifications off.)
+        // so every run starts with nothing muted and notifications off. What
+        // is chosen under it is not saved, so later tests do not inherit it.)
         let app = launch(["-myco-notifier", "recorded", "-myco-notifications", "fresh"])
         XCTAssertTrue(app.buttons["chat.project:myco-ios"].waitForExistence(timeout: 15))
         // A long press on a chat mutes it: a crossed bell by its name.

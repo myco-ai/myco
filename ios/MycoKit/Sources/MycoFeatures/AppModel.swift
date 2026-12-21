@@ -950,7 +950,12 @@ public final class AppModel {
     public func setNotifications(_ change: (inout NotificationSettings) -> Void) {
         change(&notifications)
         desk.settings = notifications
-        UserDefaults.standard.set(try? JSONEncoder().encode(notifications), forKey: Self.notificationsKey)
+        // A launch argument (`-myco-notifications fresh`, the UI tests')
+        // stands in for what was saved: this run reads the argument, so a
+        // save would only reach the next launch, which never chose it.
+        if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[Self.notificationsKey] == nil {
+            UserDefaults.standard.set(try? JSONEncoder().encode(notifications), forKey: Self.notificationsKey)
+        }
         pushRevision += 1
         Task { await syncPushDevices() }
         Task { await shareWithWidgets() }

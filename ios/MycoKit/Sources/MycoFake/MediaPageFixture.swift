@@ -11,7 +11,7 @@ enum MediaPageFixture {
     <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <style>body{font:16px -apple-system;padding:20px;color:#222;background:#fafafa}button{font:inherit;min-height:44px;margin:6px 6px 0 0;padding:6px 12px;border:1px solid #bbb;border-radius:10px;background:#fff;color:#222}p{margin:8px 0}</style></head><body>
     <h1>Media probe</h1>
-    <p id="feed">Feed: reading</p><p id="state">State: idle</p><p id="time">Time: 0</p><p id="note">Note: none</p>
+    <p id="feed">Feed: reading</p><p id="state">State: idle</p><p id="time">Time: 0</p><p id="note">Note: none</p><p id="events">Events:</p>
     <button id="play">Play</button><button id="pause">Pause</button><button id="seek">Seek 180</button>
     <p id="private">Private: not tried</p><p id="type">Type: not tried</p>
     <button id="tryPrivate">Try private</button><button id="tryType">Try feed as media</button>
@@ -19,9 +19,13 @@ enum MediaPageFixture {
     <script>
     var FEED = "FEED_URL", player = document.getElementById('player'), episode = null;
     function say(id, text) { document.getElementById(id).textContent = text; }
+    // What the player did, newest last (what a failed check shows).
+    var seen = [];
+    function saw(name) { seen.push(name + '@' + Math.floor(player.currentTime)); say('events', 'Events: ' + seen.slice(-12).join(' ')); }
     ['playing','pause','waiting','seeked','ended'].forEach(function (name) {
-      player.addEventListener(name, function () { say('state', 'State: ' + name); });
+      player.addEventListener(name, function () { say('state', 'State: ' + name); saw(name); });
     });
+    ['play','stalled','abort','emptied'].forEach(function (name) { player.addEventListener(name, function () { saw(name); }); });
     player.addEventListener('error', function () { say('state', 'State: error ' + (player.error && player.error.code)); });
     setInterval(function () { say('time', 'Time: ' + Math.floor(player.currentTime)); }, 300);
     if (!(myco.features || []).includes('net-media')) say('note', 'Note: no net-media');
@@ -37,11 +41,12 @@ enum MediaPageFixture {
     }).catch(function (e) { say('feed', 'Feed: failed ' + (e.message || e)); });
     document.getElementById('play').onclick = function () {
       if (!episode) return;
+      saw('tap-play');
       if (!player.src) player.src = myco.media.url(episode);
       player.play().catch(function (e) { say('note', 'Note: play refused ' + e.name); });
     };
-    document.getElementById('pause').onclick = function () { player.pause(); };
-    document.getElementById('seek').onclick = function () { player.currentTime = 180; player.play(); };
+    document.getElementById('pause').onclick = function () { saw('tap-pause'); player.pause(); };
+    document.getElementById('seek').onclick = function () { saw('tap-seek'); player.currentTime = 180; player.play(); };
     function tryStream(id, address) {
       fetch(myco.media.url(address)).then(function (r) {
         return r.text().then(function (t) { say(id, id[0].toUpperCase() + id.slice(1) + ': ' + r.status + ' ' + t.slice(0, 80)); });

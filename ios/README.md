@@ -96,6 +96,8 @@ cd ios && xcodegen generate            # after changing project.yml or adding a 
 node ios/scripts/gen-look-fixtures.mjs # after changing how faces are drawn in web/src/app/persona.tsx
 ```
 
+A few UI tests use the internet. `testPublicMediaPlaysPausesSeeksAndStaysPublic` streams a public podcast the way the app streams media: it resolves the host itself and connects only to public addresses. Behind a desktop proxy that answers DNS with stand-in addresses (`198.18.0.0/15`, `fc00::/7`, the "fake IP" mode), the stream refuses them, as it should, and the test fails with `State: error 4`. There, pass a public audio or video file of at least four minutes, on a host the proxy resolves to its real address, with Range support: `TEST_RUNNER_MYCO_MEDIA_TRACK=https://… xcodebuild test …`. Check the host with `dscacheutil -q host -a name <host>` first. `testTheWorldPodcastsAppPlaysAFeed` runs only with `TEST_RUNNER_MYCO_PODCAST_DIR` set, and the proxy test only while `ios/scripts/test-proxies.py` runs; both skip otherwise.
+
 ## Releasing to TestFlight
 
 What is installed from Xcode is a development build: it runs only on devices registered in the developer account. Other people get the app through TestFlight.
