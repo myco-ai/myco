@@ -479,9 +479,6 @@ jobs:
             web/ui-smoke/*wake*.png
             web/ui-smoke/*agent-call-*.png
             web/ui-smoke/*connect-*.png
-            web/ui-smoke/*chat-offline-draft*.png
-            web/ui-smoke/*chat-catching-up*.png
-            web/ui-smoke/*chat-caught-up*.png
             web/ui-smoke/*settings-backup*.png
             web/ui-smoke/*open-to-internet*.png
           retention-days: 7

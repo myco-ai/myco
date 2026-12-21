@@ -2,7 +2,6 @@ import { SecretApprovalCard, useSecretApprovals } from "@/app/SecretApprovalCard
 import { composerQueue, queuedEditNeedsUpgrade, queuedEditRouteUnavailable } from "@/lib/composer-queue";
 import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
-import { ConversationSyncUpgrade, conversationWatermark as changedUntil, mergeConversationMessages as mergeById, readConversationChanges } from "@/app/conversation-sync";
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -71,7 +70,7 @@ import { isPicture } from "@/app/attachments";
  *  and when this App first had each message. */
 const revealed = new Set<string>();
 const firstSeen = new Map<string, number>();
-import { chatDraftKey, draftOf, keepDraft, restoreDraft } from "@/app/drafts";
+import { chatDraftKey, draftOf, keepDraft } from "@/app/drafts";
 import { clearPendingSend, landPendingSend, setPendingSend, usePendingSend } from "@/app/pendingSends";
 import { chatQueueKey, keepQueue, queueOf, queuedId, type Queued } from "@/app/queued";
 import { hubAtLeast, hubHasHandover } from "@/app/hubVersion";
@@ -223,8 +222,42 @@ function remember(key: string, messages: Message[], more: boolean) {
   rememberMemo<SeenConversation>(key, { messages, more });
 }
 
-// Threads have no page cap; occasionally refresh their full snapshot.
+// A full refresh every this many polls, whatever changed.
 const FULL_EVERY = 20;
+
+/** The newest change among messages, less 2 s (unix ms; 0 for none). */
+function changedUntil(ms: Message[]): number {
+  let t = 0;
+  for (const m of ms) t = Math.max(t, new Date(m.updated_at || m.created_at).getTime() || 0);
+  return t > 0 ? t - 2000 : 0;
+}
+
+/** Whether a is a later copy of the same message than b. */
+function newerThan(a: Message, b: Message): boolean {
+  const ta = new Date(a.updated_at || a.created_at).getTime();
+  const tb = new Date(b.updated_at || b.created_at).getTime();
+  if (ta !== tb) return ta > tb;
+  // The same message, its worker seen on it since (a long, quiet command:
+  // the work goes on).
+  return new Date(a.active_at || 0).getTime() > new Date(b.active_at || 0).getTime();
+}
+
+/** Messages with changed ones put in (by id), in the order they were sent.
+ *  Also how a message just sent goes in: the poll may have brought it
+ *  already, and a plain append would show it twice. */
+function mergeById(ms: Message[], changed: Message[]): Message[] {
+  const by = new Map(ms.map((m) => [m.id, m]));
+  // The newer of two copies stays: the answer to a send can come after a
+  // poll that already brought the same message further along (taken,
+  // answered); it must not put it back to 还没开始 and hide the reply.
+  for (const m of changed) {
+    const had = by.get(m.id);
+    if (had && newerThan(had, m)) continue;
+    by.set(m.id, m);
+  }
+  const at = (m: Message) => new Date(m.created_at).getTime();
+  return [...by.values()].sort((a, b) => at(a) - at(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
 
 // What an empty chat asks, one picked at random each time: about the
 // project when this is its coordinator, else about the agent.
@@ -620,12 +653,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   }, [messages, loadedTimingKey, timingKey, target.hubId, target.agent]);
   const repoll = useRef<() => Promise<void>>(async () => undefined);
   const [repolling, setRepolling] = useState(false);
-  const [syncState, setSyncState] = useState<"idle" | "offline" | "catching-up" | "error" | "upgrade">("idle");
   useEffect(() => {
     let cancelled = false;
-    const controller = new AbortController();
-    let interrupted = !navigator.onLine;
-    setSyncState(interrupted ? "offline" : "idle");
     syncedAt.current = 0;
     syncOpened.current = Date.now();
     // Seen before in this window: show it at once, refresh behind it.
@@ -648,9 +677,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
 
     focusDone.current = false;
     focusTries.current = 0;
-    // Exchanges drain changes from their last complete batch. Threads also
-    // refresh their complete snapshot periodically; legacy exchanges retain
-    // recent-page reads until the workspace supports change pagination.
+    // Polls ask only for what changed since the newest change they have
+    // (hubs from v0.18.35; 2 s back, for changes in the same moment); every
+    // FULL_EVERY-th poll, and on older hubs, the whole view again.
     // A new conversation (no thread, no peer yet): nothing to load until the
     // first message, which then opens the whole conversation.
     if (!target.peer && !target.threadId) {
@@ -660,20 +689,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     let current: Message[] = hit ? hit.messages : [];
     let more = hit?.more ?? false;
     let since = hit ? changedUntil(hit.messages) : 0;
-    // Each exchange has its own checkpoint: a faster peer must not advance
-    // another peer past changes it has not received yet.
-    const marks = new Map<string, number>();
-    for (const peer of [target.peer, ...(others || [])]) if (peer) {
-      marks.set(peer, changedUntil(current.filter((m) => (m.from === peer && m.to === target.agent)
-        || (m.to === peer && m.from === target.agent)
-        || (peer === target.peer && m.from === target.agent && m.to === target.agent))));
-    }
     let polls = 0;
     let incremental = true;
     // A poll that brings nothing new changes nothing on screen (no new
     // array, no re-render, no scroll).
     const sameAs = (a: Message[], b: Message[]) => a.length === b.length
-      && a.every((x, i) => x.id === b[i].id && x.status === b[i].status && x.updated_at === b[i].updated_at && x.active_at === b[i].active_at && x.body === b[i].body);
+      && a.every((x, i) => x.id === b[i].id && x.status === b[i].status && x.updated_at === b[i].updated_at && x.body === b[i].body);
     // (Only once something is on screen: the first answer, even an empty
     // one, always replaces the loading state.)
     let onScreen = !!hit;
@@ -682,6 +703,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       onScreen = true;
       current = ms;
       more = m;
+      since = changedUntil(ms);
       setLoadError(null);
       if (same) return;
       conversationStage(target.hubId, target.agent, "history_received", { cache: false, messages: ms.length });
@@ -689,74 +711,62 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       setMessages(ms);
       remember(key, ms, m);
     };
-    const runOnce = async (silent: boolean) => {
-      // Browser offline hints do not imply the local workspace is unreachable.
-      // Always try the read; the actual response decides whether we are caught up.
+    const run = async (silent: boolean) => {
       polls++;
-      if (interrupted) setSyncState("catching-up");
+      const delta = silent && incremental && since > 0 && polls % FULL_EVERY !== 0;
       try {
         if (target.peer) {
-          const readPeer = async (peer: string) => {
-            const mark = marks.get(peer) || 0;
-            const delta = incremental && mark > 0;
-            // Keep the existing first-open snapshot (including imported history
-            // with older timestamps), then replay from the ORIGINAL checkpoint.
-            // A recent window must never advance us over the missing interval.
-            const snapshot = !silent && mark > 0
-              ? await appApi.exchanges(target.hubId, target.agent, peer, undefined, undefined, undefined, controller.signal)
-              : undefined;
-            const r = await readConversationChanges((cursor) => appApi.exchanges(target.hubId,
-              target.agent, peer, undefined, delta ? mark : undefined, undefined, controller.signal, cursor),
-            controller.signal, () => setSyncState("catching-up"));
+          // The newest page, polled; older pages stay as loaded. With also,
+          // the newest page of each of those is merged in once it comes:
+          // yours shows first, the others do not hold it up.
+          const extra = others?.length
+            ? Promise.all(others.map((p) => appApi.exchanges(target.hubId, target.agent, p, undefined, delta ? since : undefined)
+              .catch(() => ({ messages: [] as Message[], more: false }))))
+            : null;
+          const mergeExtra = () => extra?.then((pages) => {
+            const theirs = pages.flatMap((x) => x.messages);
+            // Older pages of any of them: the chat can page back too.
+            const moreThere = !delta && pages.some((x) => x.more);
             if (cancelled) return;
-            if (!r.since && mark > 0 && r.more && !r.messages.some((m) => current.some((had) => had.id === m.id))) {
-              throw new ConversationSyncUpgrade("This workspace cannot recover the missing message interval");
-            }
-            if (delta && !r.since) incremental = false;
-            marks.set(peer, Math.max(mark, changedUntil(r.messages)));
-            const hasOlder = !!snapshot?.more || (!r.since && r.more);
-            // Snapshot and changes commit together. Previously replayed history
-            // remains; a clipped recent window cannot erase the middle.
-            show(mergeById(current, mergeById(snapshot?.messages || [], r.messages)), more || hasOlder);
-            if (hasOlder) setMore(true);
-            if (peer === target.peer) {
-              const deferred = r.deferred_wakes || [];
-              setDeferredWakes((was) => (was.map((w) => w.id).join() === deferred.map((w) => w.id).join() ? was : deferred));
-              const skipped = r.skipped_automations || [];
-              setSkippedAutos((was) => (was.map((k) => k.id + k.at).join() === skipped.map((k) => k.id + k.at).join() ? was : skipped));
-            }
-          };
-          // Show your chat first; another conversation never holds it up.
-          await readPeer(target.peer);
-          const extra = await Promise.allSettled((others || []).map(readPeer));
-          const failed = extra.find((r): r is PromiseRejectedResult => r.status === "rejected");
-          if (failed) throw failed.reason;
-        } else {
-          const delta = silent && incremental && since > 0 && (interrupted || polls % FULL_EVERY !== 0);
-          const r = await appApi.thread(target.hubId, target.threadId, delta ? since : undefined, controller.signal);
+            if (moreThere && !more) { more = true; setMore(true); }
+            if (theirs.length) show(mergeById(current, theirs), more);
+          });
+          const r = await appApi.exchanges(target.hubId, target.agent, target.peer, undefined, delta ? since : undefined);
           if (cancelled) return;
-          if (delta && !r.since) incremental = false;
-          show(mergeById(current, r.messages), false);
-          since = changedUntil(current);
+          const deferred = r.deferred_wakes || [];
+          setDeferredWakes((was) => (was.map((w) => w.id).join() === deferred.map((w) => w.id).join() ? was : deferred));
+          const skipped = r.skipped_automations || [];
+          setSkippedAutos((was) => (was.map((k) => k.id + k.at).join() === skipped.map((k) => k.id + k.at).join() ? was : skipped));
+          syncedAt.current = Date.now();
+          if (delta && r.since) {
+            // Many changes at once: the whole page next time.
+            if (r.more) polls = FULL_EVERY - 1;
+            if (r.messages.length) show(mergeById(current, r.messages), more);
+            void mergeExtra();
+            return;
+          }
+          if (delta) incremental = false; // an older hub: whole pages
+          // A whole page replaces what was shown, keeping what the others
+          // said (merged in again just after).
+          const mine = [...r.messages].reverse();
+          const keep = others?.length ? current.filter((m) => others.includes(m.from) || others.includes(m.to)) : [];
+          show(keep.length ? mergeById(mine, keep) : mine, silent ? more : r.more);
+          void mergeExtra();
+          if (!silent) setMore(r.more);
+          return;
         }
+        const r = await appApi.thread(target.hubId, target.threadId, delta ? since : undefined);
         if (cancelled) return;
         syncedAt.current = Date.now();
-        interrupted = false;
-        setSyncState("idle");
+        if (delta && r.since) {
+          if (r.messages.length) show(mergeById(current, r.messages), false);
+          return;
+        }
+        if (delta) incremental = false;
+        show(r.messages, false);
       } catch (e) {
-        if (cancelled) return;
-        interrupted = true;
-        setSyncState(e instanceof ConversationSyncUpgrade ? "upgrade" : navigator.onLine ? "error" : "offline");
-        if (!silent && !(e instanceof ConversationSyncUpgrade)) setLoadError(e);
+        if (!cancelled && !silent) setLoadError(e);
       }
-    };
-    let busy: Promise<void> | null = null;
-    const run = (silent: boolean): Promise<void> => {
-      // Timers, visibility and reconnect events share one read. A slower
-      // earlier response can never overwrite a later batch or checkpoint.
-      if (busy) return busy;
-      busy = runOnce(silent).finally(() => { busy = null; });
-      return busy;
     };
     void run(false);
     repoll.current = () => run(true);
@@ -766,18 +776,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     const onVisible = () => {
       if (document.visibilityState === "visible") void run(true);
     };
-    const onOffline = () => { interrupted = true; setSyncState("offline"); };
-    const onOnline = () => { interrupted = true; setSyncState("catching-up"); void run(true); };
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("offline", onOffline);
-    window.addEventListener("online", onOnline);
     return () => {
       cancelled = true;
-      controller.abort();
       window.clearInterval(poll);
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("offline", onOffline);
-      window.removeEventListener("online", onOnline);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target.hubId, target.threadId, target.agent, target.peer, othersKey]);
@@ -1906,8 +1909,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const cleared = !!shown && !!onScreen && onScreen.length < shown.length;
 
   const send = async (mode: "now" | "next" = "now") => {
-    const unsent = draft;
-    const typed = unsent.trim();
+    const typed = draft.trim();
     if (shellMode && (typed === "clear" || typed === "cls")) { clearScreen(); return; }
     // Pressed while the one before is still on its way (a slow workspace):
     // not dropped; it goes once that one is through, if the box still says
@@ -1940,9 +1942,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     const putBack = () => {
       putBackDone = true;
       // (anything typed meanwhile stays, after it)
-      const restored = restoreDraft(sendKey, unsent);
-      if (draftKeyRef.current === sendKey) setDraft(restored);
-      att.restore(files, sendKey);
+      const now = inputRef.current?.value || "";
+      writeDraft(now.trim() ? `${typed}\n${now}` : typed);
+      att.restore(files);
     };
     try {
       if (!target.peer && !target.threadId) {
@@ -3540,23 +3542,6 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         <GrantStrip hubId={target.hubId} agent={target.agent} name={agentName} />
         <SendTrouble error={sendError} stop={stopError} onRetry={sendError ? () => void send() : undefined}
           onClose={() => { setSendError(null); setStopError(null); }} />
-        {syncState !== "idle" && (
-          <div className="conv-trouble conv-behind" role="status" aria-live="polite" data-testid="chat-sync" data-state={syncState}>
-            <WifiOff />
-            <span className="conv-trouble-text">
-              <b>{syncState === "catching-up" ? L("正在补齐消息…", "Catching up on messages…")
-                : syncState === "upgrade" ? L("请升级工作区以补齐消息", "Update the workspace to catch up")
-                  : L("连接已中断", "Connection interrupted")}</b>
-              {syncState === "catching-up" ? L("按顺序更新中，草稿仍在。", "Updating in order. Your draft is kept.")
-                : syncState === "upgrade" ? L("保留已有消息和草稿；升级后重试。", "Messages and draft are kept. Retry after updating.")
-                  : L("草稿已保留，重连后会补齐消息。", "Your draft is kept. Messages will catch up when reconnected.")}
-            </span>
-            {syncState !== "catching-up" && <button type="button" className="app-btn app-btn-small" disabled={repolling}
-              onClick={() => { setRepolling(true); void repoll.current().finally(() => setRepolling(false)); }}>
-              {repolling ? L("正在重试…", "Retrying…") : L("重试", "Retry")}
-            </button>}
-          </div>
-        )}
         {/* Only while it is at work: a chat that has ended has nothing to
             wait for, whatever the network. */}
         {behind && !!atWorkId && !sendError && !stopError && (

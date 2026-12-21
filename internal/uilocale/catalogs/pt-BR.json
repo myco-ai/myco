@@ -4502,11 +4502,5 @@
   "The request changed. Check the pending items again.": "A solicitação mudou. Verifique os itens pendentes novamente.",
   "This computer cannot read the question. Open the conversation on a computer that can.": "Este computador não consegue ler a pergunta. Abra a conversa em um que consiga.",
   "This question changed. Check the pending items again.": "Esta pergunta mudou. Verifique os itens pendentes novamente.",
-  "Update this workspace to see what needs you.": "Atualize este espaço de trabalho para ver o que precisa de você.",
-  "Catching up on messages…": "Sincronizando mensagens…",
-  "Connection interrupted": "Conexão interrompida",
-  "Messages and draft are kept. Retry after updating.": "As mensagens e o rascunho são mantidos. Tente novamente após atualizar.",
-  "Update the workspace to catch up": "Atualize o espaço de trabalho para sincronizar",
-  "Updating in order. Your draft is kept.": "Atualizando em ordem. Seu rascunho é mantido.",
-  "Your draft is kept. Messages will catch up when reconnected.": "Seu rascunho é mantido. As mensagens serão sincronizadas ao reconectar."
+  "Update this workspace to see what needs you.": "Atualize este espaço de trabalho para ver o que precisa de você."
 }
