@@ -3698,7 +3698,14 @@ const server = http.createServer(async (req, res) => {
     if (method === "GET") return send(res,200,{calls:state.agentCalls.hub_studio||[],voice_starts:state.voice?.incomingStarts||0});
     if (method === "DELETE") {
       state.agentCalls.hub_studio = [];
-      for (const [id,ms] of Object.entries(hub.threads)) if(ms.some(m=>m.call_fixture)) delete hub.threads[id];
+      // Finish fixture tasks without deleting the update a cached exchange
+      // still needs to read. Clearing a call is test cleanup, not removal of
+      // a live Hub task's history.
+      for (const ms of Object.values(hub.threads)) for (const m of ms) {
+        if (m.call_fixture && !["done", "failed", "cancelled"].includes(m.status)) {
+          Object.assign(m, {status:"done",updated_at:iso(0)});
+        }
+      }
       hub.recent=(hub.recent||[]).filter(m=>!m.call_fixture);
       return send(res,200,{ok:true});
     }
