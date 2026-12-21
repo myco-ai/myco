@@ -170,7 +170,9 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testIncomingCallWaitsForAnswerAndStopsInBackground() {
-        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
+        // (`-myco-notifications fresh`: a call from a muted chat or in quiet
+        // hours never rings, so what an earlier run chose must not count.)
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-notifications", "fresh", "-myco-incoming", "pending"])
         let offer = app.alerts["Agent calling"]
         XCTAssertTrue(offer.waitForExistence(timeout: 20))
         XCTAssertFalse(app.descendants(matching: .any)["voice.full"].exists, "an alert never opens the microphone")
@@ -189,7 +191,7 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testDecliningIncomingCallDoesNotStartVoiceOrRedial() {
-        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-incoming", "pending"])
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-voice", "scripted", "-myco-notifier", "recorded", "-myco-notifications", "fresh", "-myco-incoming", "pending"])
         let offer = app.alerts["Agent calling"]
         XCTAssertTrue(offer.waitForExistence(timeout: 20))
         offer.buttons["Decline"].tap()

@@ -1,4 +1,6 @@
 import SwiftUI
+import os
+let dbgLog = Logger(subsystem: "dev.myco.ios", category: "scrolldebug")
 import PhotosUI
 import QuickLook
 import UniformTypeIdentifiers
@@ -443,6 +445,7 @@ struct ConversationBody: View {
                         .onGeometryChange(for: Bool.self) { proxy in
                             proxy.frame(in: .named(Self.space)).minY <= viewport + 40
                         } action: { there in
+                            dbgLog.notice("DBG bottom there=\(there) touched=\(touched) pinned=\(pinned)")
                             atBottom = there
                             if there {
                                 pinned = true
@@ -465,8 +468,9 @@ struct ConversationBody: View {
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
-                    .onChanged { _ in touched = true }
+                    .onChanged { _ in if !touched { dbgLog.notice("DBG drag began") }; touched = true }
                     .onEnded { _ in
+                        dbgLog.notice("DBG drag ended")
                         // The glide after a flick still counts as the person's.
                         Task {
                             try? await Task.sleep(for: .seconds(1.2))
@@ -498,6 +502,7 @@ struct ConversationBody: View {
             // apart, as rows take their real heights; never in answer to
             // the layout itself, which would chase its own tail.
             .onChange(of: model.revision) {
+                dbgLog.notice("DBG revision landed=\(landed) pinned=\(pinned)")
                 guard landed, pinned else { return }
                 Task {
                     // Once the page is open, what comes at its end is
@@ -527,6 +532,7 @@ struct ConversationBody: View {
                 }
             }
             .onChange(of: newestMine) { old, new in
+                dbgLog.notice("DBG newestMine \(old ?? "-") -> \(new ?? "-")")
                 // What I just said comes into view even if I had scrolled up.
                 guard old != nil, new != nil else { return }
                 pinned = true
