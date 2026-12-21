@@ -1376,6 +1376,20 @@ struct ConversationBody: View {
                     ? L("\(quiet)没有动静，它也不在线：这条任务没收尾", "No activity for \(quiet) and it is offline: this task was left open")
                     : L("\(quiet)没有动静：可能做完了没收尾，也可能卡住了", "No activity for \(quiet): it may be done but left open, or stuck"),
                 actions: [nudgeAction(taskID)], more: stuckMore(taskID))
+        case .leftOpen(let quietSince):
+            // Back in its inbox, quiet a while: probably done, only not
+            // closed. Said quietly, with closing it the one link (the
+            // desktop's line).
+            let quiet = RelativeTime.elapsed(since: quietSince)
+            NoticeLine(
+                .idle,
+                L("它已经回到收件箱等新消息了（\(quiet)没动静）：这条大概做完了，只是没关",
+                  "It is back in its inbox waiting for messages (quiet for \(quiet)): this is probably done, just not closed"),
+                actions: model.canMarkDone
+                    ? [.init(L("标记完成", "Mark done")) { Task { await model.markDone(taskID) } }]
+                    : [askAction(taskID)],
+                more: model.canMarkDone ? [askAction(taskID)] : [])
+                .accessibilityIdentifier("task.leftOpen")
         case .away:
             // Not a failure: its session is out of its inbox, waiting for
             // me there or busy with something else (the desktop's line).
@@ -1410,6 +1424,13 @@ struct ConversationBody: View {
     /// or stop it.
     private func nudgeAction(_ taskID: String) -> NoticeLine.Action {
         .init(model.nudged.contains(taskID) ? L("已经催了", "Asked") : L("催一下", "Nudge")) {
+            Task { await model.nudge(taskID) }
+        }
+    }
+
+    /// Ask whether a task left open is done (it replies with the result).
+    private func askAction(_ taskID: String) -> NoticeLine.Action {
+        .init(model.nudged.contains(taskID) ? L("已经问了", "Asked") : L("问一下", "Ask")) {
             Task { await model.nudge(taskID) }
         }
     }

@@ -799,7 +799,10 @@ public final class ConversationModel {
             guard (task.asking ?? "").isEmpty else { return false }
             let offline = session.status(of: agent).map { $0.state == "offline" || !$0.agent.online } ?? false
             return offline || built.contains {
-                if case .status(.maybeStuck, let id) = $0.kind { return id == task.id } else { return false }
+                switch $0.kind {
+                case .status(.maybeStuck, let id), .status(.leftOpen, let id): return id == task.id
+                default: return false
+                }
             }
         } ?? false
         if quiet != dormant { dormant = quiet }

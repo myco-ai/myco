@@ -514,6 +514,46 @@ struct ConversationBuilderTests {
         #expect(!items.contains { $0.at == .distantFuture })
     }
 
+    /// Glenn's phone: "1 分钟没有动静" twice, a nudge under each. The
+    /// hub counts a task stale the moment its session goes back to its
+    /// inbox; that is a task left open, not stuck, and says nothing until
+    /// it has been quiet half an hour, then a quiet line (the desktop's).
+    @Test func aTaskLeftOpenIsNotStuckAndSaysSoOnlyAfterAWhile() {
+        func items(quietFor seconds: TimeInterval) -> [ConversationItem] {
+            let task = Message(id: "t1", from: "me", to: "coder", body: "ship it", status: "acked",
+                               createdAt: at(-seconds - 60), updatedAt: at(-seconds), activeAt: at(-seconds))
+            let coder = AgentStatus(agent: Agent(id: "a", name: "coder"), state: "idle", receiving: "session",
+                                    staleTasks: ["t1"], inboxWait: "open", inboxWaitAt: at(-seconds + 5))
+            return ConversationBuilder.items(me: "me", agent: "coder", messages: [task], status: { _ in coder }, now: now)
+        }
+        func line(_ items: [ConversationItem]) -> RunState? {
+            for item in items { if case .status(let state, "t1") = item.kind { return state } }
+            return nil
+        }
+        #expect(line(items(quietFor: 60)) == nil, "a minute after it went back to its inbox: no line")
+        #expect(line(items(quietFor: 31 * 60)) == .leftOpen(quietSince: at(-31 * 60)))
+        // Its session out of the inbox again (at work): the hub's word stands.
+        let task = Message(id: "t1", from: "me", to: "coder", body: "ship it", status: "acked",
+                           createdAt: at(-120), updatedAt: at(-60), activeAt: at(-60))
+        let busy = AgentStatus(agent: Agent(id: "a", name: "coder"), state: "working", receiving: "session",
+                               staleTasks: ["t1"], inboxWait: "open", inboxWaitAt: at(-600))
+        guard case .maybeStuck? = line(ConversationBuilder.items(me: "me", agent: "coder", messages: [task], status: { _ in busy }, now: now)) else {
+            Issue.record("a task that moved after its session began waiting is the hub's to call stale")
+            return
+        }
+    }
+
+    /// Whether a colleague's task may be stuck is theirs to say: no line,
+    /// no nudge under it (the desktop shows these under my own tasks only).
+    @Test func aColleaguesQuietTaskHasNoStuckLine() {
+        let theirs = Message(id: "t9", from: "lead", to: "coder", body: "fix the canvas", status: "acked",
+                             createdAt: at(-4_000), updatedAt: at(-3_600), activeAt: at(-3_600))
+        let coder = AgentStatus(agent: Agent(id: "a", name: "coder"), state: "working", staleTasks: ["t9"])
+        let items = ConversationBuilder.items(me: "me", agent: "coder", messages: [theirs], status: { _ in coder }, now: now)
+        #expect(items.contains { $0.id == "t9" })
+        #expect(!items.contains { if case .status(.maybeStuck, _) = $0.kind { return true }; return false })
+    }
+
     /// What I added to a task with other messages since starts a run of
     /// its own: what the task did after it shows under it.
     @Test func anAdditionCarriesItsTasksRunOn() {

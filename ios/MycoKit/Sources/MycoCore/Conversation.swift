@@ -194,6 +194,10 @@ public enum ConversationBuilder {
             let observedNow = seenAt.map { now.timeIntervalSince($0) > 20 ? $0 : now } ?? now
             // Its session went away from its inbox: pointed to, not stuck.
             if let left = RunState.away(task, recipient: recipient, now: observedNow) { return .away(since: left) }
+            // Back in its inbox after the task last moved: left open, not
+            // stuck, though the hub counts it stale at once (as the
+            // desktop app reads it).
+            if RunState.backInInbox(task, recipient: recipient, active: last) { return .leftOpen(quietSince: last) }
             if statusFresh, task.status == "acked", recipient?.staleTasks?.contains(task.id) == true {
                 return .maybeStuck(quietSince: last)
             }
@@ -214,7 +218,7 @@ public enum ConversationBuilder {
                   (task.asking ?? "").isEmpty
             else { return nil }
             switch state(of: task) {
-            case .maybeStuck, .away: return nil
+            case .maybeStuck, .away, .leftOpen: return nil
             default: break
             }
             if task.status == "held" { return .later }
@@ -277,7 +281,7 @@ public enum ConversationBuilder {
                         kind: .process(taskID: m.id, live: state.isOpen && !state.isAway)))
                 }
                 switch state {
-                case .queued, .working, .maybeStuck, .away:
+                case .queued, .working, .maybeStuck, .away, .leftOpen:
                     // My open task's status closes the page (one line,
                     // added below, however many are open); a colleague's
                     // stays with its task.
@@ -379,6 +383,13 @@ public enum ConversationBuilder {
             if case .maybeStuck = open.state, open.task.status != "held" { return .status(open.state, taskID: open.task.id) }
             // Its session is away: the line points to it.
             if case .away = open.state { return .status(open.state, taskID: open.task.id) }
+            // Left open: said quietly once it has been quiet a while;
+            // until then nothing (it is not at work, and a working line
+            // would say it is).
+            if case .leftOpen(let quietSince) = open.state {
+                guard open.task.status != "held", now.timeIntervalSince(quietSince) >= RunState.leftOpenAfter else { return nil }
+                return .status(open.state, taskID: open.task.id)
+            }
             if paused.contains(open.task.id) { return nil }
             // Set aside, then at it again (new steps since): at work.
             if open.task.status == "held" {
@@ -390,6 +401,14 @@ public enum ConversationBuilder {
         // Where a colleague's open task stands comes under its work: after
         // its newest update, never above it.
         for open in theirOpen {
+            // Whether it may be stuck, or was left open, is for whoever gave
+            // it to say: a line (and a nudge) under each of a colleague's
+            // tasks read like an ad on the phone. The desktop app says it
+            // under the viewer's own tasks only.
+            switch open.state {
+            case .maybeStuck, .leftOpen: continue
+            default: break
+            }
             guard let line = standing(open) else { continue }
             let under = max(open.task.createdAt.addingTimeInterval(0.002), (newestUpdate[open.task.id]?.at ?? .distantPast).addingTimeInterval(0.001))
             items.append(.init(id: open.task.id + ".status", at: under, kind: line))
