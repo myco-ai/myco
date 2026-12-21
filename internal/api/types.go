@@ -1588,8 +1588,11 @@ type PeerList struct {
 // Exchange is the body of GET /v1/console/exchanges: messages between two
 // nodes, newest first; more says older ones exist (page with before).
 type Exchange struct {
-	Messages []Message `json:"messages"`
-	More     bool      `json:"more"`
+	// CursorVersion positively identifies incremental keyset pagination.
+	CursorVersion int       `json:"cursor_version,omitempty"`
+	NextCursor    string    `json:"next_cursor,omitempty"`
+	Messages      []Message `json:"messages"`
+	More          bool      `json:"more"`
 	// Since: as in MessageList. With it, Messages are the changes after it,
 	// oldest change first, and More means there are more changes.
 	Since int64 `json:"since,omitempty"`

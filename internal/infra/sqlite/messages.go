@@ -845,3 +845,23 @@ func (r *MessageRepo) ListBetween(ctx context.Context, a, b domain.AgentName, be
 	}
 	return r.many(ctx, r.db, `WHERE rowid IN (`+side+` UNION ALL `+side+`) ORDER BY created_at DESC, id DESC LIMIT ?`, append(args, limit)...)
 }
+
+// ListExchangeChanges merges the pair and its visible self-wake messages in
+// one query, before applying the page limit (also deduplicating self-pairs).
+func (r *MessageRepo) ListExchangeChanges(ctx context.Context, a, b, wakeAgent domain.AgentName, wakes []string, page domain.ExchangeChangesPage, limit int) ([]*domain.Message, error) {
+	which := `((from_agent=? AND to_agent=?) OR (from_agent=? AND to_agent=?))`
+	args := []any{a, b, b, a}
+	if wakeAgent != "" {
+		wake, more := wakeOrAnswer(wakes, []any{wakeAgent, wakeAgent})
+		which = `(` + which + ` OR (from_agent=? AND to_agent=? AND ` + wake + `))`
+		args = append(args, more...)
+	}
+	const changed = `CASE WHEN status IN ('acked','held') THEN MAX(updated_at,active_at) ELSE updated_at END`
+	q := `WHERE ` + which + ` AND (updated_at > ? OR (status IN ('acked','held') AND active_at > ?)) AND ` + changed + ` <= ?`
+	args = append(args, page.Since, page.Since, page.Until)
+	if page.AfterID != "" {
+		q += ` AND (` + changed + ` > ? OR (` + changed + ` = ? AND id > ?))`
+		args = append(args, page.AfterTime, page.AfterTime, page.AfterID)
+	}
+	return r.many(ctx, r.db, q+` ORDER BY `+changed+` ASC, id ASC LIMIT ?`, append(args, limit)...)
+}

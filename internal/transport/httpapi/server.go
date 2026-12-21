@@ -2533,14 +2533,20 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 	if since, _ := strconv.ParseInt(q.Get("updated_since"), 10, 64); since > 0 {
 		// Only what changed: oldest change first; more means ask again.
 		const most = 500
-		ms, err := s.messages.BetweenSince(r.Context(), sc, a, b, wakes, since, most+1)
+		position, err := readExchangeCursor(q.Get("cursor"), string(a), string(b), since, s.messages.ExchangeChangesUntil())
 		if err != nil {
 			writeError(w, err)
 			return
 		}
-		out := api.Exchange{Messages: make([]api.Message, 0, len(ms)), Since: since}
+		ms, err := s.messages.BetweenChanges(r.Context(), sc, a, b, wakes, domain.ExchangeChangesPage{Since: since, Until: position.Until, AfterTime: position.At, AfterID: position.ID}, most+1)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		out := api.Exchange{Messages: make([]api.Message, 0, len(ms)), Since: since, CursorVersion: 1}
 		if len(ms) > most {
 			ms, out.More = ms[:most], true
+			out.NextCursor = position.next(ms[len(ms)-1])
 		}
 		for _, m := range ms {
 			out.Messages = append(out.Messages, s.messageDTO(m))
@@ -2548,6 +2554,10 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 		out.DeferredWakes = s.deferredWakes(r, wakes)
 		out.SkippedAutomations = s.skippedAutomations(r, q.Get("a"), q.Get("b"))
 		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	if q.Get("cursor") != "" {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "cursor requires positive updated_since"))
 		return
 	}
 	ms, err := s.messages.Between(r.Context(), sc, a, b, wakes, before, limit+1)

@@ -1406,7 +1406,7 @@ func (b *Backend) Handler() http.Handler {
 	m.HandleFunc("GET /app/hubs/{id}/exchanges", b.withHubTimeout(chatReadTimeout, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		q := r.URL.Query()
 		if since, _ := strconv.ParseInt(q.Get("updated_since"), 10, 64); since > 0 {
-			ex, err := c.ExchangesSince(r.Context(), q.Get("a"), q.Get("b"), since)
+			ex, err := c.ExchangesSince(r.Context(), q.Get("a"), q.Get("b"), since, q.Get("cursor"))
 			if err != nil {
 				writeErr(w, err)
 				return
@@ -1415,6 +1415,10 @@ func (b *Backend) Handler() http.Handler {
 				ex.Messages = []api.Message{}
 			}
 			writeJSON(w, http.StatusOK, ex)
+			return
+		}
+		if q.Get("cursor") != "" {
+			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "cursor requires positive updated_since"})
 			return
 		}
 		before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
