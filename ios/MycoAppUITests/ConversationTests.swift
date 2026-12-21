@@ -1406,7 +1406,9 @@ final class ConversationTests: XCTestCase {
         // the app over the phone's own network (this needs the internet).
         // MYCO_MEDIA_TRACK: a public audio address to play instead of the
         // feed's first episode (where the feed's host is not reachable
-        // directly, as behind a desktop proxy).
+        // directly, as behind a desktop proxy whose DNS gives stand-in
+        // addresses, which the stream refuses: "State: error 4"; see
+        // ios/README.md).
         let track = ProcessInfo.processInfo.environment["MYCO_MEDIA_TRACK"].flatMap { $0.isEmpty ? nil : $0 }
         let app = launch(["-myco-start", "media", "-myco-route", "page:pg_media" + (track.map { "#track=" + $0 } ?? "")])
         let web = app.webViews.firstMatch
