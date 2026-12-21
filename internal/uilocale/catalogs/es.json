@@ -4510,5 +4510,11 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "Los mensajes anteriores aún no se han cargado; lo que eliminaste ahí no aparece.",
   "Recently deleted": "Eliminados recientemente",
   "Recently deleted ({0})": "Eliminados recientemente ({0})",
-  "Restore all ({0})": "Restaurar todo ({0})"
+  "Restore all ({0})": "Restaurar todo ({0})",
+  "Catching up on messages…": "Sincronizando mensajes…",
+  "Connection interrupted": "Conexión interrumpida",
+  "Messages and draft are kept. Retry after updating.": "Se conservan los mensajes y el borrador. Reintenta después de actualizar.",
+  "Update the workspace to catch up": "Actualiza el espacio de trabajo para sincronizar",
+  "Updating in order. Your draft is kept.": "Actualizando en orden. Tu borrador se conserva.",
+  "Your draft is kept. Messages will catch up when reconnected.": "Tu borrador se conserva. Los mensajes se sincronizarán al reconectar."
 }

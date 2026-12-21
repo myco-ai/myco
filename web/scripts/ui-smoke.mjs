@@ -66,6 +66,9 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./wake-text.test.mjs",impo
 execFileSync(process.execPath,[fileURLToPath(new URL("./read-later.test.mjs",import.meta.url))],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
 
+execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-sync.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./drafts.test.mjs",import.meta.url))],{stdio:"inherit"});
+
 const pageRouteScript = ts.transpileModule(await readFile(appsPath("templates", "src", "_lib", "page-route.ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^export /gm,"") + "\nwindow.__routeModule={subscribeAppRoute};";
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // UI_SMOKE_OUT: where screenshots and the built App go (default web/ui-smoke;
@@ -460,6 +463,32 @@ async function clickVisible(page, locator) {
 
 function compactText(s) {
   return (s || "").replace(/\s+/g, " ").trim();
+}
+
+// Response-only messages never exist in the mock Hub. Exclude just their
+// explicit IDs from durable conversation snapshots, including late writes
+// after the scene ends; a reload must not resurrect an imaginary open task.
+const syntheticConversationIds = new WeakMap();
+async function isolateSyntheticConversationCache(page, ids) {
+  const context = page.context();
+  let excluded = syntheticConversationIds.get(context);
+  if (!excluded) {
+    excluded = new Set();
+    syntheticConversationIds.set(context, excluded);
+    // Keep this guard through page.unrouteAll() and reloads. The matrix's
+    // browser context owns it and disposes it when the matrix ends.
+    await context.route(/\/app\/cache$/, async route => {
+      if (route.request().method() !== "PUT") return route.continue();
+      const body = route.request().postDataJSON();
+      for (const entry of body?.entries || []) {
+        if (entry.key.startsWith("conv\0") && Array.isArray(entry.data?.messages)) {
+          entry.data.messages = entry.data.messages.filter(m => !excluded.has(m.id));
+        }
+      }
+      return route.continue({postData:JSON.stringify(body)});
+    });
+  }
+  for (const id of ids) excluded.add(id);
 }
 
 // ⌘ on a Mac, Ctrl elsewhere: the key that puts the next message behind the
@@ -5545,6 +5574,7 @@ async function runMatrix(browser, size, scheme) {
       const old = { ...progress, id: `${tid}-old`, body: "旧任务的过时状态", created_at: stamp(180_000) };
       const newer = { ...task, id: `${tid}-newer`, status: "done", body: "另一件已完成的小事", created_at: stamp(120_000) };
       const answer = { ...note, id: `${tid}-answer`, reply_to: newer.id, type: "reply", body: "另一件已完成", created_at: stamp(90_000) };
+      await isolateSyntheticConversationCache(page, [task, note, progress, old, newer, answer].map(m => m.id));
       const polls = /\/app\/hubs\/hub_studio\/exchanges(\?|$)/;
       const trace = `**/app/hubs/hub_studio/messages/${tid}*/trace*`;
       const overview = /\/app\/overview(\?|$)/;
@@ -5624,6 +5654,125 @@ async function runMatrix(browser, size, scheme) {
         await page.unroute(polls, messages); await page.unroute(trace, traces); await page.unroute(overview, status);
         await clickVisible(page, page.locator(".conv-head button").first());
       }
+    });
+
+    await step("单聊 · 断线草稿和按序补齐", async () => {
+      const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "zh-CN", deviceScaleFactor: 2 });
+      await preview.addInitScript(({ scheme }) => {
+        localStorage.setItem("myco-lang", "zh"); localStorage.setItem("myco-theme", scheme);
+      }, { scheme });
+      const check = await preview.newPage(); watchPage(check, size, scheme);
+      // Keep this mock history out of the shared backend cache and later scenes.
+      await preview.route(/\/app\/cache(?:\?.*)?$/, route => route.fulfill({ json: { enabled: false, entries: [] } }));
+      const at = Date.now() - 1000;
+      const make = (id, body, time) => ({ id, thread_id: "th_reconnect_fixture", from: "review-cloud", to: "@console:alice", type: "note", status: "done", body,
+        created_at: new Date(time).toISOString(), updated_at: new Date(time).toISOString() });
+      const baseline = make("msg_reconnect_anchor", "断线前的消息", at - 60_000);
+      const backlog = Array.from({ length: 540 }, (_, i) => make(`msg_reconnect_${String(i).padStart(4,"0")}`, `补齐消息 ${String(i).padStart(4,"0")}`, at));
+      const tail = make("msg_reconnect_tail", "重开后收到的新消息", at + 10_000);
+      let phase = "initial", attempt = 0, inFlight = 0, maximum = 0, requests = 0, sent = 0, release;
+      const secondPage = new Promise(resolve => { release = resolve; });
+      const marks = [];
+      let reopenSnapshotRead = false, reopenSince;
+      const pattern = /\/app\/hubs\/hub_studio\/exchanges\?/;
+      await preview.route(pattern, async route => {
+        const u = new URL(route.request().url());
+        if (!u.searchParams.get("a")?.includes("review-cloud") && !u.searchParams.get("b")?.includes("review-cloud")) return route.continue();
+        inFlight++; maximum = Math.max(maximum, inFlight); requests++;
+        try {
+          if (phase === "offline") return await route.abort();
+          if (phase === "initial") return await route.fulfill({ json: { messages: [baseline], more: false, ...(u.searchParams.has("updated_since") ? { since: Number(u.searchParams.get("updated_since")) } : {}) } });
+          const since = Number(u.searchParams.get("updated_since"));
+          if (!since && phase === "reopen") {
+            reopenSnapshotRead = true;
+            return await route.fulfill({json:{messages:[...backlog.slice(-49),tail].reverse(),more:true}});
+          }
+          if (!since) throw Error("catch-up must retain its acknowledged checkpoint, not fall back to a recent page");
+          if (!u.searchParams.has("cursor")) {
+            if (phase === "reopen" && reopenSnapshotRead && reopenSince === undefined) reopenSince = since;
+            attempt++; marks.push(since);
+            return await route.fulfill({ json: { messages: backlog.slice(0,500).reverse(), since, more: true, next_cursor: "same-time:0499", cursor_version: 1 } });
+          }
+          if (u.searchParams.get("cursor") !== "same-time:0499") throw Error("wrong continuation cursor");
+          if (attempt === 1) return await route.abort(); // page two drops: no partial checkpoint may commit
+          if (phase !== "complete") await secondPage;
+          return await route.fulfill({ json: { messages: [...backlog.slice(500).reverse(), backlog[0], ...(phase === "reopen" ? [tail] : [])], since, more: false, cursor_version: 1 } });
+        } finally { inFlight--; }
+      });
+      check.on("request", request => { if (request.method() === "POST" && /\/app\/hubs\/[^/]+\/messages(?:\/[^/]+\/(?:steer|answer))?$/.test(new URL(request.url()).pathname)) sent++; });
+      try {
+        await check.goto(`${r.base}/?lang=zh`); await check.locator(".app-shell").waitFor();
+        await openMember(check, narrow, "聊天", "Review (Codex 云端)");
+        await check.locator(`[data-msg="${baseline.id}"]`).waitFor();
+        const box = check.locator(".conv-detail .conv-compose-input");
+        const draft = "  发布前先核对\n第二行，保持原样 😀  ";
+        phase = "offline";
+        await box.fill(draft);
+        // Reload immediately after input, before the old 300ms write delay.
+        await check.reload(); await check.locator(".app-shell").waitFor();
+        await openMember(check, narrow, "聊天", "Review (Codex 云端)");
+        if (await box.inputValue() !== draft) throw Error("reload during disconnection lost or changed the draft");
+        await check.getByTestId("chat-sync").waitFor();
+        await settle(check, 200); await shot(check, size, scheme, "chat-offline-draft");
+        await openMember(check, narrow, "聊天", "Myco (Grok)");
+        if (await box.inputValue() === draft) throw Error("a draft leaked into another conversation");
+        await box.fill("另一会话的草稿");
+        await openMember(check, narrow, "聊天", "Review (Codex 云端)");
+        if (await box.inputValue() !== draft) throw Error("switching conversations discarded the offline draft");
+        // Reload had no durable message cache. Seed one successful snapshot
+        // before disconnecting again, then exercise multi-page replay.
+        phase = "initial";
+        await check.evaluate(() => { Object.defineProperty(navigator,"onLine",{value:false,configurable:true}); window.dispatchEvent(new Event("online")); });
+        await check.locator(`[data-msg="${baseline.id}"]`).waitFor();
+        await check.getByTestId("chat-sync").waitFor({state:"detached",timeout:15_000});
+        await check.evaluate(() => { delete navigator.onLine; });
+        phase = "catch-up";
+        await check.evaluate(() => window.dispatchEvent(new Event("online")));
+        await check.locator('[data-testid=chat-sync][data-state=error]').waitFor({ timeout: 15_000 });
+        if (await check.locator('[data-msg^="msg_reconnect_0"]').count()) throw Error("partial catch-up was committed before all pages arrived");
+        await check.getByTestId("chat-sync").getByRole("button", { name: "重试", exact: true }).click();
+        await check.locator('[data-testid=chat-sync][data-state=catching-up]').waitFor();
+        await check.waitForFunction(() => document.querySelector('[data-testid=chat-sync]')?.textContent.includes("正在补齐消息"));
+        await check.evaluate(() => { window.dispatchEvent(new Event("online")); document.dispatchEvent(new Event("visibilitychange")); });
+        await settle(check, 200); await shot(check, size, scheme, "chat-catching-up");
+        if (await box.inputValue() !== draft) throw Error("catch-up changed unsent text");
+        release(); phase = "complete";
+        await check.locator(`[data-msg="${backlog.at(-1).id}"]`).waitFor({ timeout: 15_000 });
+        await check.getByTestId("chat-sync").waitFor({ state: "detached", timeout: 15_000 });
+        const ids = await check.locator('[data-msg^="msg_reconnect_"]').evaluateAll(els => els.map(el => el.dataset.msg));
+        const expected = [...backlog.map(m => m.id),baseline.id].sort((a,b) => a === baseline.id ? -1 : b === baseline.id ? 1 : a.localeCompare(b));
+        if (JSON.stringify(ids) !== JSON.stringify(expected)) throw Error(`catch-up order/coverage mismatch: ${ids.length} / ${expected.length}`);
+        if (maximum !== 1 || marks[0] !== marks[1] || requests < 4) throw Error("reads overlapped, or a failed partial batch advanced its checkpoint");
+        if (await box.inputValue() !== draft || sent !== 0) throw Error("reconnect must not send or erase a draft");
+        await check.evaluate(() => window.dispatchEvent(new Event("online")));
+        await check.getByTestId("chat-sync").waitFor({ state: "detached", timeout: 15_000 });
+        if (await check.locator('[data-msg^="msg_reconnect_"]').count() !== 541) throw Error("overlapping replay duplicated messages");
+        await settle(check, 200); await shot(check, size, scheme, "chat-caught-up");
+        // A cached reopen still reads the latest snapshot, but its newer
+        // head must never move the checkpoint past the interval to replay.
+        phase = "reopen";
+        await openMember(check, narrow, "聊天", "Myco (Grok)");
+        await openMember(check, narrow, "聊天", "Review (Codex 云端)");
+        await check.locator(`[data-msg="${tail.id}"]`).waitFor({timeout:15_000});
+        if (reopenSince !== at - 2000) throw Error("the clipped first-open snapshot advanced over the original checkpoint");
+        if (await check.locator('[data-msg^="msg_reconnect_"]').count() !== 542 || await box.inputValue() !== draft || sent !== 0) throw Error("cached reopen lost history, duplicated it, or submitted the draft");
+        if (!narrow && scheme === "light") {
+          const english = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "en-US", deviceScaleFactor: 2, storageState: await preview.storageState() });
+          await english.addInitScript(() => { localStorage.setItem("myco-lang", "en"); });
+          await english.route(/\/app\/cache(?:\?.*)?$/, route => route.fulfill({ json: { enabled: false, entries: [] } }));
+          await english.route(pattern, route => route.abort());
+          const ep = await english.newPage(); watchPage(ep, size, scheme);
+          try {
+            await ep.goto(`${r.base}/?lang=en`); await ep.locator(".app-shell").waitFor();
+            await sidebar(ep, true);
+            await ep.locator(".sp-nav-person", { hasText: "Review (Codex 云端)" }).click();
+            await ep.getByTestId("chat-sync").getByText("Connection interrupted", { exact: true }).waitFor();
+            if (await ep.locator(".conv-detail .conv-compose-input").inputValue() !== draft) throw Error("English capture did not restore the same mock draft");
+            await ep.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))); });
+            await ep.mouse.move(0,0); await settle(ep,800); await shot(ep,size,scheme,"chat-offline-draft-en");
+          } finally { await english.close(); }
+        }
+      } finally { release(); await preview.close(); }
     });
 
     // A poor network: the chat's polls get no answer. After a few polls
@@ -7312,6 +7461,7 @@ async function runMatrix(browser, size, scheme) {
         { ...base, id: "queue-peer-first", from: "pm", body: "PM 正在交接", status: "acked", attempts: 1 },
         { ...base, id: "queue-peer", from: "pm", body: "PM 排队交来的任务", status: "queued", attempts: 0, after: "queue-peer-first" },
       ];
+      await isolateSyntheticConversationCache(page, messages.map(m => m.id));
       // Use the real recipient address selected by this pane.
       await page.route(polls, async (route) => {
         const response = await route.fetch(); const data = await response.json();
@@ -7354,6 +7504,7 @@ async function runMatrix(browser, size, scheme) {
         { id: "queue-old-first", from: "@console:alice", to: "review", type: "task", body: "正在整理说明", status: "acked", attempts: 1, created_at: stamp, updated_at: stamp },
         { id: "queue-old", from: "@console:alice", to: "review", type: "task", body: "保留原样的排队消息", status: "queued", attempts: 0, after: "queue-old-first", attachments: [{ file_id: "f_queue_old", name: "notes.txt", size: 12 }], created_at: stamp, updated_at: stamp },
       ];
+      await isolateSyntheticConversationCache(page, messages.map(m => m.id));
       let unknown = false, withdrawals = 0, stops = 0;
       const stop = (req) => { if (req.method() === "POST" && /\/messages\/queue-old(?:-first)?\/stop$/.test(req.url())) stops++; };
       page.on("request", stop);
@@ -8732,12 +8883,12 @@ async function runMatrix(browser, size, scheme) {
     // session when it is a claude.ai one.
     await step("单聊 · 会话里可能在等你", async () => {
       const away = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/away`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-      await away();
+      const { task } = await (await away()).json();
       try {
         await go(page, "官网改版", narrow);
         if (narrow) await clickVisible(page, page.locator('.sp-strip-face[title="Release (Claude 云端)"]'));
         else await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
-        const note = page.locator(".conv-detail [data-testid=task-away]");
+        const note = page.locator(`.conv-detail [data-testid=task-away][data-stuck="${task}"]`);
         await note.waitFor({ timeout: 10_000 });
         const text = compactText(await note.innerText());
         if (!text.includes("可能在会话里等你，或在忙别的") || !text.includes("去会话看看") || text.includes("卡住")) throw new Error(`离开收件箱的会话应说「可能在会话里等你，或在忙别的：去会话看看」，不说卡住，实际「${text}」`);
@@ -8758,13 +8909,16 @@ async function runMatrix(browser, size, scheme) {
     // line says so for sure (no waiting for a quiet while) and how to answer.
     await step("单聊 · 会话里等你回答", async () => {
       const away = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/away`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-      await away({ asking: "AskUserQuestion" });
+      const { task } = await (await away({ asking: "AskUserQuestion" })).json();
       try {
         await go(page, "官网改版", narrow);
         if (narrow) await clickVisible(page, page.locator('.sp-strip-face[title="Release (Claude 云端)"]'));
         else await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
-        const note = page.locator(".conv-detail [data-testid=task-away]");
+        const note = page.locator(`.conv-detail [data-testid=task-away][data-stuck="${task}"]`);
         await note.waitFor({ timeout: 10_000 });
+        // The task and the session hook arrive through separate reads. Wait
+        // for this task's hook result before checking the complete copy.
+        await note.getByRole("button", { name: "去会话回答", exact: true }).waitFor({ timeout: 10_000 });
         const text = compactText(await note.innerText());
         if (!text.includes("在会话里等你回答") || !text.includes("去会话回答") || text.includes("可能") || text.includes("卡住")) throw new Error(`会话的 hook 说了在等回答，应说「在会话里等你回答：去会话回答」，实际「${text}」`);
         if (await note.locator(".dot.pending").count()) throw new Error("在会话里等回答不是故障：用中性的点");
