@@ -67,8 +67,9 @@ stateDiagram-v2
 Built-in harnesses (`myco harness list` shows which are installed on this machine):
 
 Installation checks run each CLI's version command. A `cursor-agent` that reports
-a Grok version is not counted as Cursor; shared configuration directories do not
-establish a Cursor installation.
+a Grok version is not counted as Cursor, in either the harness list or the App's
+computer AI inventory; shared configuration directories do not establish a Cursor
+installation.
 
 | harness | How it is called | Session resume |
 |---|---|---|
