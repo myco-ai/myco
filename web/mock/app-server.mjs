@@ -3138,7 +3138,10 @@ const server = http.createServer(async (req, res) => {
     task.active_at = iso(25 * 60);
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id,
       body: "前半部分理好了，后半部分有两处要跟你确认。", created_at: iso(25 * 60), updated_at: iso(25 * 60) });
-    hub.threads[t] = [task, said];
+    // Retain the previous fixture's closed task so incremental readers can
+    // observe its terminal update even when the next scenario starts before
+    // their next poll. Real Hub history does not replace completed tasks.
+    hub.threads[t] = [...(hub.threads[t] || []), task, said];
     if (a) { Object.assign(a, { inbox_wait: "closed", inbox_wait_at: iso(20 * 60) }); a.binding.session_id = "session_01MockReleaseNotes"; }
     // asking: its hook said it stopped on that question in the session
     // (AskUserQuestion or ExitPlanMode) two minutes ago: said for sure,
@@ -3175,7 +3178,12 @@ const server = http.createServer(async (req, res) => {
     const ans = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "reply", status: "done", reply_to: ask.id,
       body: "现在是这样提示的：\n\n" + Array.from({ length: 14 }, (_, i) => `${i + 1}. ${"密码错误、账号锁定、网络断开各有一句提示，都在表单下方，红字一行。".slice(0, 18 + (i % 4) * 6)}`).join("\n"),
       created_at: iso(540), updated_at: iso(540) });
+    // These records are inserted now, even though their conversation times
+    // are older. Cached exchanges resume from updated_at; backdating it
+    // would hide this freshly inserted fixture from incremental reads.
+    const insertedAt = new Date().toISOString();
     hub.threads[t] = [work, said0, note, said, ask, ans];
+    for (const m of hub.threads[t]) m.updated_at = insertedAt;
     return send(res, 200, { task: work.id, progress: said.id });
   }
 
@@ -3199,7 +3207,9 @@ const server = http.createServer(async (req, res) => {
       body: "wsl-shell 现在允许任何人。要不要收紧成只放用过它的 11 个？\n\n1. 收紧成这 11 个 — 以后有新 agent 要用再加\n2. 保持允许任何人 — 省事，但谁都能在 WSL 上执行命令",
       created_at: iso(60), updated_at: iso(60) });
     long.asking = q.id;
+    const insertedAt = new Date().toISOString();
     hub.threads[t] = [long, said, ask2, ans, q];
+    for (const m of hub.threads[t]) m.updated_at = insertedAt;
     askingBy.set(agent, long);
     return send(res, 200, { task: long.id, ask: q.id });
   }

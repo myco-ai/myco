@@ -4502,5 +4502,11 @@
   "The request changed. Check the pending items again.": "요청이 변경되었습니다. 처리 대기 항목을 다시 확인하세요.",
   "This computer cannot read the question. Open the conversation on a computer that can.": "이 컴퓨터에서는 질문을 읽을 수 없습니다. 읽을 수 있는 컴퓨터에서 대화를 여세요.",
   "This question changed. Check the pending items again.": "이 질문이 변경되었습니다. 처리 대기 항목을 다시 확인하세요.",
-  "Update this workspace to see what needs you.": "처리가 필요한 항목을 보려면 워크스페이스를 업데이트하세요."
+  "Update this workspace to see what needs you.": "처리가 필요한 항목을 보려면 워크스페이스를 업데이트하세요.",
+  "Catching up on messages…": "메시지를 동기화하는 중…",
+  "Connection interrupted": "연결이 끊어졌습니다",
+  "Messages and draft are kept. Retry after updating.": "메시지와 초안은 보관됩니다. 업데이트 후 다시 시도하세요.",
+  "Update the workspace to catch up": "메시지를 동기화하려면 워크스페이스를 업데이트하세요",
+  "Updating in order. Your draft is kept.": "순서대로 업데이트 중입니다. 초안은 보관됩니다.",
+  "Your draft is kept. Messages will catch up when reconnected.": "초안은 보관됩니다. 다시 연결되면 메시지를 동기화합니다."
 }

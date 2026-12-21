@@ -4502,5 +4502,11 @@
   "The request changed. Check the pending items again.": "リクエストが変更されました。対応待ちの項目を再確認してください。",
   "This computer cannot read the question. Open the conversation on a computer that can.": "このコンピュータでは質問を読めません。読めるコンピュータで会話を開いてください。",
   "This question changed. Check the pending items again.": "この質問は変更されました。対応待ちの項目を再確認してください。",
-  "Update this workspace to see what needs you.": "対応が必要な項目を表示するには、ワークスペースを更新してください。"
+  "Update this workspace to see what needs you.": "対応が必要な項目を表示するには、ワークスペースを更新してください。",
+  "Catching up on messages…": "メッセージを同期中…",
+  "Connection interrupted": "接続が切れました",
+  "Messages and draft are kept. Retry after updating.": "メッセージと下書きは保持されています。更新後に再試行してください。",
+  "Update the workspace to catch up": "ワークスペースを更新してメッセージを同期",
+  "Updating in order. Your draft is kept.": "順番に更新しています。下書きは保持されています。",
+  "Your draft is kept. Messages will catch up when reconnected.": "下書きは保持されています。再接続後にメッセージを同期します。"
 }
