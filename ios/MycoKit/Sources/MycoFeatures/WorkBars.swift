@@ -16,22 +16,22 @@ struct WorkBars: View {
     var body: some View {
         let ended = latestEnded
         if model.goal != nil || !model.watches.isEmpty || ended != nil {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                VStack(alignment: .leading, spacing: 0) {
-                    if let goal = model.goal { goalBar(goal, now: context.date) }
-                    if !model.watches.isEmpty {
-                        if model.goal != nil { Divider().overlay(MycoColor.line) }
-                        watchBars(now: context.date)
-                    }
-                    if let ended {
-                        if model.goal != nil || !model.watches.isEmpty { Divider().overlay(MycoColor.line) }
-                        Text(ended).font(.caption).foregroundStyle(MycoColor.muted).lineLimit(1)
-                            .padding(.vertical, 8)
-                            .accessibilityIdentifier("work.ended")
-                    }
+            // (Only the lines with a clock in them redraw every second: a
+            // menu whose row is drawn again while it is open can lose a tap.)
+            VStack(alignment: .leading, spacing: 0) {
+                if let goal = model.goal { goalBar(goal) }
+                if !model.watches.isEmpty {
+                    if model.goal != nil { Divider().overlay(MycoColor.line) }
+                    watchBars()
                 }
-                .padding(.horizontal, Space.page)
+                if let ended {
+                    if model.goal != nil || !model.watches.isEmpty { Divider().overlay(MycoColor.line) }
+                    Text(ended).font(.caption).foregroundStyle(MycoColor.muted).lineLimit(1)
+                        .padding(.vertical, 8)
+                        .accessibilityIdentifier("work.ended")
+                }
             }
+            .padding(.horizontal, Space.page)
             .background(MycoColor.card)
             .overlay(alignment: .bottom) { Rectangle().fill(MycoColor.line).frame(height: 0.5) }
             .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
@@ -66,7 +66,7 @@ struct WorkBars: View {
 
     // MARK: Goal
 
-    @ViewBuilder private func goalBar(_ goal: Goal, now: Date) -> some View {
+    @ViewBuilder private func goalBar(_ goal: Goal) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "target").font(.subheadline).foregroundStyle(goal.state == "paused" ? MycoColor.amber : MycoColor.accent)
@@ -76,7 +76,9 @@ struct WorkBars: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("目标：", "Goal: ") + goal.objective).font(.subheadline.weight(.medium)).foregroundStyle(MycoColor.fg).lineLimit(goalOpen ? nil : 1)
-                        Text(WorkStateModel.goalLine(goal, now: now)).font(.caption.monospacedDigit()).foregroundStyle(MycoColor.muted).lineLimit(1)
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(WorkStateModel.goalLine(goal, now: context.date)).font(.caption.monospacedDigit()).foregroundStyle(MycoColor.muted).lineLimit(1)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -136,9 +138,9 @@ struct WorkBars: View {
 
     // MARK: Watches
 
-    @ViewBuilder private func watchBars(now: Date) -> some View {
+    @ViewBuilder private func watchBars() -> some View {
         if model.watches.count == 1, let watch = model.watches.first {
-            watchRow(watch, now: now, title: L("正在盯：", "Waiting for: ") + watch.what)
+            watchRow(watch, title: L("正在盯：", "Waiting for: ") + watch.what)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
@@ -156,19 +158,21 @@ struct WorkBars: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("work.watches")
                 if watchesOpen {
-                    ForEach(model.watches) { watch in watchRow(watch, now: now, title: watch.what) }
+                    ForEach(model.watches) { watch in watchRow(watch, title: watch.what) }
                 }
             }
         }
     }
 
-    private func watchRow(_ watch: Watch, now: Date, title: String) -> some View {
+    private func watchRow(_ watch: Watch, title: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "eye").font(.subheadline).foregroundStyle(MycoColor.accent).padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.medium)).foregroundStyle(MycoColor.fg).lineLimit(1)
                     .accessibilityIdentifier("work.watch")
-                Text(WorkStateModel.watchLine(watch, now: now)).font(.caption.monospacedDigit()).foregroundStyle(MycoColor.muted).lineLimit(1)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(WorkStateModel.watchLine(watch, now: context.date)).font(.caption.monospacedDigit()).foregroundStyle(MycoColor.muted).lineLimit(1)
+                }
                 if let result = watch.lastResult, !result.isEmpty {
                     Text(result).font(.caption).foregroundStyle(MycoColor.fg2).lineLimit(1)
                 }
