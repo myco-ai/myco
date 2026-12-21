@@ -18,7 +18,7 @@ public struct SteadyMenu<Content: View, Label: View>: View, Equatable {
         self.label = label
     }
 
-    public static func == (a: Self, b: Self) -> Bool { a.key == b.key }
+    nonisolated public static func == (a: Self, b: Self) -> Bool { a.key == b.key }
 
     public var body: some View {
         if let primaryAction {
