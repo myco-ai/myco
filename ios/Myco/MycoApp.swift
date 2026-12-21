@@ -135,6 +135,11 @@ struct MycoApp: App {
         if UserDefaults.standard.bool(forKey: "myco-secrets") {
             Task { await hub.addSecretDemo() }
         }
+        // `-myco-open-work <agent>`: tasks of mine left open with that
+        // agent, to close from its card (for UI tests).
+        if let agent = UserDefaults.standard.string(forKey: "myco-open-work"), !agent.isEmpty {
+            Task { await hub.seedOpenWork(for: agent) }
+        }
         // `-myco-trouble links`: the demo's first join link fails as a
         // gateway in front of the workspace would, to see what is said.
         if UserDefaults.standard.string(forKey: "myco-trouble") == "links" {

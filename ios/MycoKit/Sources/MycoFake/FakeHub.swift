@@ -2000,6 +2000,17 @@ public actor FakeHub: HubAPI {
         return TasksWaiting(project: project, for: Self.me, truncated: items.count > limit, items: Array(items.prefix(limit)))
     }
 
+    /// Open work left with an agent (`-myco-open-work <agent>`): tasks of
+    /// mine it set aside hours ago, to close them all from its card.
+    public func seedOpenWork(for agent: String, count: Int = 3, now: Date = Date()) {
+        let asks = ["然后群里柚子的 PR 你帮忙跟进下到发版吧", "13440 尽快推进吧，看能不能赶在 6 点发布", "laohu 在 PR 提了一些 request change，你看看", "记得持续跟进一下，今天要发掉这些 PR"]
+        for i in 0..<count {
+            let at = now.addingTimeInterval(-Double(6 + i) * 3_600)
+            messages.append(Message(id: "msg_open\(i)", from: Self.me, to: agent, body: asks[i % asks.count], status: "held",
+                                    createdAt: at, updatedAt: at))
+        }
+    }
+
     /// The widgets' demo (`-myco-widgets`): two agents asking me something
     /// in the project, status lines on the busy ones, and quota on two
     /// accounts, so every widget has something to show.
