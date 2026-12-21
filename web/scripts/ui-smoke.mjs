@@ -5548,6 +5548,19 @@ async function runMatrix(browser, size, scheme) {
       const old = { ...progress, id: `${tid}-old`, body: "旧任务的过时状态", created_at: stamp(180_000) };
       const newer = { ...task, id: `${tid}-newer`, status: "done", body: "另一件已完成的小事", created_at: stamp(120_000) };
       const answer = { ...note, id: `${tid}-answer`, reply_to: newer.id, type: "reply", body: "另一件已完成", created_at: stamp(90_000) };
+      // These rows exist only in intercepted responses, never in the Hub.
+      // Keep them out of durable history, including delayed cache writes after
+      // this scene ends. A later reload must not revive an imaginary open task.
+      await page.route(/\/app\/cache$/, async route => {
+        if (route.request().method() !== "PUT") return route.continue();
+        const body = route.request().postDataJSON();
+        for (const entry of body?.entries || []) {
+          if (entry.key.startsWith("conv\0hub_studio\0") && Array.isArray(entry.data?.messages)) {
+            entry.data.messages = entry.data.messages.filter(m => m.id !== tid && !m.id.startsWith(`${tid}-`));
+          }
+        }
+        return route.continue({postData:JSON.stringify(body)});
+      });
       const polls = /\/app\/hubs\/hub_studio\/exchanges(\?|$)/;
       const trace = `**/app/hubs/hub_studio/messages/${tid}*/trace*`;
       const overview = /\/app\/overview(\?|$)/;
