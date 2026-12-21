@@ -1,6 +1,4 @@
 import SwiftUI
-import os
-let dbgLog = Logger(subsystem: "dev.myco.ios", category: "scrolldebug")
 import PhotosUI
 import QuickLook
 import UniformTypeIdentifiers
@@ -302,6 +300,9 @@ struct ConversationBody: View {
     @State private var closedPlan: String?
     /// A finger moved the conversation a moment ago.
     @State private var touched = false
+    /// The end is pulled up past the lower edge (a finger may not be
+    /// noticed yet: see the drag).
+    @State private var pulledPastEnd = false
     /// How tall the part of the conversation on screen is.
     @State private var viewport: CGFloat = 800
 
@@ -438,6 +439,7 @@ struct ConversationBody: View {
                             // pulled, it is further up than that.
                             viewport - proxy.frame(in: .named(Self.space)).maxY > Self.pullToRefresh
                         } action: { pulled in
+                            pulledPastEnd = pulled
                             // Only a finger pulls: not the keyboard, not the page growing.
                             if pulled, touched, revealed { refreshFromEnd() }
                         }
@@ -445,7 +447,6 @@ struct ConversationBody: View {
                         .onGeometryChange(for: Bool.self) { proxy in
                             proxy.frame(in: .named(Self.space)).minY <= viewport + 40
                         } action: { there in
-                            dbgLog.notice("DBG bottom there=\(there) touched=\(touched) pinned=\(pinned)")
                             atBottom = there
                             if there {
                                 pinned = true
@@ -468,9 +469,21 @@ struct ConversationBody: View {
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
-                    .onChanged { _ in if !touched { dbgLog.notice("DBG drag began") }; touched = true }
+                    .onChanged { _ in
+                        // (set on every move: an earlier drag's release
+                        // below may clear it while this one goes on)
+                        let noticed = touched
+                        touched = true
+                        guard !noticed else { return }
+                        // The scroll view can move the page a moment before
+                        // this drag is noticed (more so on a busy device):
+                        // what it did meanwhile was the finger's too. Away
+                        // from the end, let go of it, or the next update
+                        // would pull the person back down while reading.
+                        if !atBottom { pinned = false }
+                        if pulledPastEnd, revealed { refreshFromEnd() }
+                    }
                     .onEnded { _ in
-                        dbgLog.notice("DBG drag ended")
                         // The glide after a flick still counts as the person's.
                         Task {
                             try? await Task.sleep(for: .seconds(1.2))
@@ -502,7 +515,6 @@ struct ConversationBody: View {
             // apart, as rows take their real heights; never in answer to
             // the layout itself, which would chase its own tail.
             .onChange(of: model.revision) {
-                dbgLog.notice("DBG revision landed=\(landed) pinned=\(pinned)")
                 guard landed, pinned else { return }
                 Task {
                     // Once the page is open, what comes at its end is
@@ -532,7 +544,6 @@ struct ConversationBody: View {
                 }
             }
             .onChange(of: newestMine) { old, new in
-                dbgLog.notice("DBG newestMine \(old ?? "-") -> \(new ?? "-")")
                 // What I just said comes into view even if I had scrolled up.
                 guard old != nil, new != nil else { return }
                 pinned = true
