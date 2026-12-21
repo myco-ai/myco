@@ -58,9 +58,12 @@ struct RunStateTests {
         let coder = AgentStatus(agent: Agent(id: "a", name: "coder"), state: "working", staleTasks: [task.id])
         #expect(card.first?.state == .working)
         #expect(ConversationBuilder.withStale(card, agent: "lead", status: { $0 == "coder" ? coder : nil }).first?.state == .stale)
-        let fresh = ConversationBuilder.items(me: "me", agent: "coder", messages: [task], status: { _ in coder }, now: now)
+        // (under a task of mine: a colleague's says nothing of it)
+        var mine = task
+        mine.from = "me"
+        let fresh = ConversationBuilder.items(me: "me", agent: "coder", messages: [mine], status: { _ in coder }, now: now)
         #expect(fresh.contains { if case .status(.maybeStuck, _) = $0.kind { return true }; return false })
-        let old = ConversationBuilder.items(me: "me", agent: "coder", messages: [task], status: { _ in coder },
+        let old = ConversationBuilder.items(me: "me", agent: "coder", messages: [mine], status: { _ in coder },
                                             now: now, seenAt: now.addingTimeInterval(-60), statusFresh: false)
         #expect(!old.contains { if case .status(.maybeStuck, _) = $0.kind { return true }; return false })
     }
