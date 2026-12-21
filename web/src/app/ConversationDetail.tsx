@@ -2,7 +2,7 @@ import { SecretApprovalCard, useSecretApprovals } from "@/app/SecretApprovalCard
 import { composerQueue, queuedEditNeedsUpgrade, queuedEditRouteUnavailable } from "@/lib/composer-queue";
 import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
-import { ConversationSyncUpgrade, conversationWatermark as changedUntil, mergeConversationMessages as mergeById, readConversationChanges } from "@/app/conversation-sync";
+import { ConversationSyncUpgrade, conversationWatermark as changedUntil, mergeConversationMessages as mergeById, readConversationChanges, reconcileMissingTasks } from "@/app/conversation-sync";
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -704,7 +704,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             // Keep the existing first-open snapshot (including imported history
             // with older timestamps), then replay from the ORIGINAL checkpoint.
             // A recent window must never advance us over the missing interval.
-            const snapshot = !silent && mark > 0
+            const checkTasks = !silent || interrupted || polls % FULL_EVERY === 0;
+            const snapshot = checkTasks && mark > 0
               ? await appApi.exchanges(target.hubId, target.agent, peer, undefined, undefined, undefined, controller.signal)
               : undefined;
             const r = await readConversationChanges((cursor) => appApi.exchanges(target.hubId,
@@ -715,11 +716,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               throw new ConversationSyncUpgrade("This workspace cannot recover the missing message interval");
             }
             if (delta && !r.since) incremental = false;
+            const received = mergeById(snapshot?.messages || [], r.messages);
+            const belongs = (m: Message) => (m.from === target.agent && m.to === peer) || (m.from === peer && m.to === target.agent)
+              || (peer === target.peer && m.from === target.agent && m.to === target.agent);
+            const confirmed = checkTasks ? await reconcileMissingTasks(current, received, belongs, async (thread) => {
+              try { return (await appApi.thread(target.hubId, thread, undefined, controller.signal)).messages; }
+              catch (e) { if (e instanceof ApiError && e.status === 404) return null; throw e; }
+            }, controller.signal, () => setSyncState("catching-up")) : {messages: [], removed: new Set<string>()};
+            if (cancelled) return;
+            // A parallel peer read may already have brought in a reassigned
+            // task: remove only its old-pair representation, not the new one.
+            const kept = current.filter(m => !confirmed.removed.has(m.id) || !belongs(m));
             marks.set(peer, Math.max(mark, changedUntil(r.messages)));
             const hasOlder = !!snapshot?.more || (!r.since && r.more);
             // Snapshot and changes commit together. Previously replayed history
             // remains; a clipped recent window cannot erase the middle.
-            show(mergeById(current, mergeById(snapshot?.messages || [], r.messages)), more || hasOlder);
+            show(mergeById(kept, mergeById(received, confirmed.messages)), more || hasOlder);
             if (hasOlder) setMore(true);
             if (peer === target.peer) {
               const deferred = r.deferred_wakes || [];
@@ -754,11 +766,21 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       }
     };
     let busy: Promise<void> | null = null;
-    const run = (silent: boolean): Promise<void> => {
+    let refreshAgain = false;
+    const run = (silent: boolean, refresh = false): Promise<void> => {
       // Timers, visibility and reconnect events share one read. A slower
       // earlier response can never overwrite a later batch or checkpoint.
-      if (busy) return busy;
-      busy = runOnce(silent).finally(() => { busy = null; });
+      if (busy) { refreshAgain ||= refresh; return busy; }
+      busy = (async () => {
+        await runOnce(silent);
+        // An online/foreground event during an older read must not be lost
+        // when that read commits. One queued refresh still runs in order.
+        while (refreshAgain && !cancelled) {
+          refreshAgain = false;
+          interrupted = true;
+          await runOnce(true);
+        }
+      })().finally(() => { busy = null; });
       return busy;
     };
     void run(false);
@@ -767,10 +789,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       if (document.visibilityState === "visible") void run(true);
     }, POLL_MS);
     const onVisible = () => {
-      if (document.visibilityState === "visible") void run(true);
+      if (document.visibilityState === "visible") { interrupted = true; void run(true, true); }
     };
     const onOffline = () => { interrupted = true; setSyncState("offline"); };
-    const onOnline = () => { interrupted = true; setSyncState("catching-up"); void run(true); };
+    const onOnline = () => { interrupted = true; setSyncState("catching-up"); void run(true, true); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);

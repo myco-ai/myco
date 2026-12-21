@@ -2,7 +2,9 @@ package integration_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,6 +12,51 @@ import (
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
 )
+
+func TestReassignedTaskCanBeConfirmedFromOriginalThread(t *testing.T) {
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	h.register(api.RegisterRequest{Name: "old"})
+	h.register(api.RegisterRequest{Name: "new"})
+	token, err := h.admin().CreateConsoleToken(c, "reassign-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer := h.client(token.Token)
+	d := newAppDevice(t, h.url, token.Token)
+	sent, err := viewer.ConsoleSend(c, api.SendRequest{To: "old", Body: "queued handoff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent.Message.Status != "queued" {
+		t.Fatalf("fixture must remain unclaimed: %s", sent.Message.Status)
+	}
+	if _, err = viewer.ReassignMessage(c, sent.Message.ID, api.ReassignRequest{To: "new"}, false); err != nil {
+		t.Fatal(err)
+	}
+	path := "/app/hubs/" + d.hub + "/exchanges?a=" + url.QueryEscape(sent.Message.From) + "&b=old&updated_since=1"
+	code, _, raw := d.do("GET", path, nil)
+	var changes api.Exchange
+	if code != 200 || json.Unmarshal(raw, &changes) != nil {
+		t.Fatalf("old exchange: %d %s", code, raw)
+	}
+	for _, m := range changes.Messages {
+		if m.ID == sent.Message.ID {
+			t.Fatal("reassignment must leave the original exchange without a tombstone")
+		}
+	}
+	code, _, raw = d.do("GET", "/app/hubs/"+d.hub+"/threads/"+sent.Message.ThreadID, nil)
+	var thread api.MessageList
+	if code != 200 || json.Unmarshal(raw, &thread) != nil {
+		t.Fatalf("original sender's thread: %d %s", code, raw)
+	}
+	for _, m := range thread.Messages {
+		if m.ID == sent.Message.ID && m.To == "new" {
+			return
+		}
+	}
+	t.Fatal("the original sender cannot confirm the task's new recipient from its thread")
+}
 
 func TestExchangeCursorPages(t *testing.T) {
 	for _, same := range []bool{false, true} {

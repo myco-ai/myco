@@ -3153,6 +3153,32 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { task: task.id });
   }
 
+  // A real mock-Hub row that leaves its old exchange, without a tombstone,
+  // just as reassigning a queued task changes only its recipient in SQLite.
+  if (parts.join("/") === "app/mock/queue-reassign" && method === "POST") {
+    const hub = state.hubs.find(h => h.id === "hub_studio");
+    const b = await readBody(req) || {};
+    const old = state.queueReassignFixture;
+    const finish = () => {
+      for (const m of hub.threads[old?.thread] || []) if (m.type === "task") Object.assign(m, {status:"done",updated_at:iso(0)});
+    };
+    if (b.action === "clear") { finish(); return send(res,200,{ok:true}); }
+    if (b.action === "move") {
+      const m = (hub.threads[old?.thread] || []).find(m => m.id === old.task);
+      if (!m) return fail(res,404,"not_found","No queued task fixture");
+      Object.assign(m,{to:"mcp-claude",updated_at:iso(0)});
+      return send(res,200,m);
+    }
+    finish();
+    const thread = `th_queue_reassign_${++state.counter}`;
+    const parent = makeMessage({thread_id:thread,from:CONSOLE,to:"review-cloud",type:"task",status:"acked",attempts:1,body:"处理改派前的任务",created_at:iso(10800),updated_at:iso(0),active_at:iso(0),trace:[]});
+    const task = makeMessage({thread_id:thread,from:CONSOLE,to:"review-cloud",type:"task",status:"queued",attempts:0,ever_delivered:false,after:parent.id,body:"改派后不能留在原会话",created_at:iso(10799),updated_at:iso(0)});
+    const note = makeMessage({thread_id:thread,from:"review-cloud",to:CONSOLE,type:"note",status:"done",body:"改派演示前的最新消息"});
+    hub.threads[thread] = [parent,task,note];
+    state.queueReassignFixture = {thread,task:task.id,parent:parent.id,note:note.id};
+    return send(res,200,state.queueReassignFixture);
+  }
+
   // /app/mock/progress-shot — a task to MCP Claude still at work, whose
   // progress carried a screenshot, then a later question and a long answer
   // that push the screenshot out of view (it floats over the chat's foot).

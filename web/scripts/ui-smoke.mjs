@@ -5674,6 +5674,7 @@ async function runMatrix(browser, size, scheme) {
       const secondPage = new Promise(resolve => { release = resolve; });
       const marks = [];
       let reopenSnapshotRead = false, reopenSince;
+      let awaitingDelta = false, batchWithTail = false;
       const pattern = /\/app\/hubs\/hub_studio\/exchanges\?/;
       await preview.route(pattern, async route => {
         const u = new URL(route.request().url());
@@ -5689,12 +5690,15 @@ async function runMatrix(browser, size, scheme) {
           if (phase === "offline") return await route.abort();
           if (phase === "initial") return await route.fulfill({ json: { messages: [baseline], more: false, ...(u.searchParams.has("updated_since") ? { since: Number(u.searchParams.get("updated_since")) } : {}) } });
           const since = Number(u.searchParams.get("updated_since"));
-          if (!since && phase === "reopen") {
-            reopenSnapshotRead = true;
-            return await route.fulfill({json:{messages:[...backlog.slice(-49),tail].reverse(),more:true}});
+          if (!since && awaitingDelta) throw Error("catch-up must retain its acknowledged checkpoint, not fall back to a recent page");
+          if (!since) {
+            awaitingDelta = true;
+            if (phase === "reopen") reopenSnapshotRead = true;
+            return await route.fulfill({json:{messages:phase === "reopen" ? [...backlog.slice(-49),tail].reverse() : backlog.slice(-50).reverse(),more:true}});
           }
-          if (!since) throw Error("catch-up must retain its acknowledged checkpoint, not fall back to a recent page");
           if (!u.searchParams.has("cursor")) {
+            awaitingDelta = false;
+            batchWithTail = phase === "reopen" && reopenSnapshotRead;
             if (phase === "reopen" && reopenSnapshotRead && reopenSince === undefined) reopenSince = since;
             attempt++; marks.push(since);
             return await route.fulfill({ json: { messages: backlog.slice(0,500).reverse(), since, more: true, next_cursor: "same-time:0499", cursor_version: 1 } });
@@ -5702,7 +5706,7 @@ async function runMatrix(browser, size, scheme) {
           if (u.searchParams.get("cursor") !== "same-time:0499") throw Error("wrong continuation cursor");
           if (attempt === 1) return await route.abort(); // page two drops: no partial checkpoint may commit
           if (phase !== "complete") await secondPage;
-          return await route.fulfill({ json: { messages: [...backlog.slice(500).reverse(), backlog[0], ...(phase === "reopen" ? [tail] : [])], since, more: false, cursor_version: 1 } });
+          return await route.fulfill({ json: { messages: [...backlog.slice(500).reverse(), backlog[0], ...(batchWithTail ? [tail] : [])], since, more: false, cursor_version: 1 } });
         } finally { inFlight--; }
       });
       check.on("request", request => { if (request.method() === "POST" && /\/app\/hubs\/[^/]+\/messages(?:\/[^/]+\/(?:steer|answer))?$/.test(new URL(request.url()).pathname)) sent++; });
@@ -5749,6 +5753,7 @@ async function runMatrix(browser, size, scheme) {
         const expected = [...backlog.map(m => m.id),baseline.id].sort((a,b) => a === baseline.id ? -1 : b === baseline.id ? 1 : a.localeCompare(b));
         if (JSON.stringify(ids) !== JSON.stringify(expected)) throw Error(`catch-up order/coverage mismatch: ${ids.length} / ${expected.length}`);
         if (maximum !== 1 || marks[0] !== marks[1] || requests < 4) throw Error("reads overlapped, or a failed partial batch advanced its checkpoint");
+        if (awaitingDelta) throw Error("catch-up must retain its acknowledged checkpoint, not fall back to a recent page");
         if (await box.inputValue() !== draft || sent !== 0) throw Error("reconnect must not send or erase a draft");
         await check.evaluate(() => window.dispatchEvent(new Event("online")));
         await check.getByTestId("chat-sync").waitFor({ state: "detached", timeout: 15_000 });
@@ -7570,6 +7575,42 @@ async function runMatrix(browser, size, scheme) {
         intentionalQueueOldHub.delete(page);
         await page.request.post(`${r.base}/app/mock/hub-version`, { data: { version: "0.24.31" } });
         await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-crumbbar").waitFor();
+      }
+    });
+
+    await step("单聊 · 排队改派后同步", async () => {
+      const fixture = body => page.request.post(`${r.base}/app/mock/queue-reassign`, {data:body});
+      const made = await (await fixture({action:"create"})).json();
+      // A one-message recent page cannot include either older open task.
+      // The incremental batch still brings both in, including the queued row.
+      const pattern = "**/app/hubs/hub_studio/exchanges?*";
+      const recent = route => {
+        const u = new URL(route.request().url());
+        if (u.searchParams.has("updated_since") || ![u.searchParams.get("a"),u.searchParams.get("b")].includes("review-cloud")) return route.continue();
+        u.searchParams.set("limit","1");
+        return route.continue({url:u.href});
+      };
+      await page.route(pattern,recent);
+      try {
+        await openMember(page,narrow,"聊天","Review (Codex 云端)");
+        const queued = page.locator(`[data-queue-row="${made.task}"]`);
+        await queued.waitFor({timeout:15_000});
+        const moved = await (await fixture({action:"move"})).json();
+        if (moved.to !== "mcp-claude" || moved.id !== made.task) throw Error("the mock must really reassign the original task, not just hide its row");
+        await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+        await queued.waitFor({state:"detached",timeout:15_000});
+        if (await page.locator(`[data-msg="${made.task}"]`).count()) throw Error("a reassigned task remains in its old exchange");
+        await page.reload({waitUntil:"domcontentloaded"});
+        await page.locator(".app-crumbbar").waitFor();
+        await openMember(page,narrow,"聊天","Review (Codex 云端)");
+        await page.locator(`[data-msg="${made.note}"]`).waitFor({timeout:15_000});
+        await queued.waitFor({state:"detached",timeout:15_000});
+        if (await page.locator(`[data-msg="${made.task}"]`).count()) throw Error("a reload resurrected the reassigned task");
+      } finally {
+        await fixture({action:"clear"});
+        await page.unroute(pattern,recent);
+        await page.reload({waitUntil:"domcontentloaded"});
         await page.locator(".app-crumbbar").waitFor();
       }
     });

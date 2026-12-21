@@ -24,6 +24,37 @@ export function conversationWatermark(messages: Message[]): number {
 export type ConversationPage = { messages: Message[] } & ExchangePagination;
 export class ConversationSyncUpgrade extends Error {}
 
+/** A queued task can leave an exchange when it is reassigned. The original
+ * pair's delta cannot return it, and a recent page may not reach its creation
+ * time. Confirm only missing queued tasks through their original threads;
+ * preserve ordinary history and never derive a checkpoint from these reads. */
+export async function reconcileMissingTasks(
+  current: Message[], received: Message[], belongs: (m: Message) => boolean,
+  readThread: (id: string) => Promise<Message[] | null>, signal: AbortSignal,
+  onChecking: () => void = () => {},
+): Promise<{ messages: Message[]; removed: Set<string> }> {
+  const seen = new Set(received.map(m => m.id));
+  const groups = new Map<string, Message[]>();
+  for (const m of current) if (belongs(m) && m.type === "task" && m.status === "queued" && !seen.has(m.id)) {
+    const thread = m.thread_id || m.id;
+    groups.set(thread, [...(groups.get(thread) || []), m]);
+  }
+  const messages: Message[] = [], removed = new Set<string>();
+  const threads = [...groups];
+  if (threads.length) onChecking();
+  for (let i = 0; i < threads.length; i += 4) {
+    signal.throwIfAborted();
+    const batch = await Promise.all(threads.slice(i, i + 4).map(async ([id, tasks]) => ({ tasks, rows: await readThread(id) })));
+    signal.throwIfAborted();
+    for (const { tasks, rows } of batch) for (const task of tasks) {
+      const latest = rows?.find(m => m.id === task.id);
+      if (latest && belongs(latest)) messages.push(latest);
+      else removed.add(task.id);
+    }
+  }
+  return { messages, removed };
+}
+
 /** Buffer one complete change batch. The caller commits messages and its
  * watermark together only after the final page, so a dropped connection or
  * a late response cannot leave a gap behind a newer checkpoint. */

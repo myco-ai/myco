@@ -815,4 +815,11 @@ serially through the server cursor. Commit each complete batch in creation-time
 and ID order, preserving newer copies and deduplicating IDs. A failed page keeps
 the previous checkpoint and retries the whole batch. A workspace without change
 pagination shows an upgrade note rather than silently skipping a truncated batch.
-Smoke: “单聊 · 断线草稿和按序补齐”, both widths and appearances.
+
+Opening, reconnecting and periodic refreshes also confirm queued tasks missing
+from the recent page and the complete change batch. Read their original threads
+with bounded concurrency and match the task ID and current participants: a
+reassigned task leaves its old exchange and durable snapshot. Failed confirmation
+keeps the prior snapshot; these reads never advance the change checkpoint or erase
+older ordinary history outside the recent page.
+Smoke: “单聊 · 断线草稿和按序补齐” and “单聊 · 排队改派后同步”, both widths and appearances.
