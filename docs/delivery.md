@@ -702,6 +702,27 @@ quota percentage cannot be reliably inferred from these counts, so `quota`
 remains `unknown`. This is an advisory estimate, not a quota reservation or a
 billing quote. Recent sessions have `cache: unknown` and no cache-miss warning.
 
+For example, a synthetic session idle for two hours with 150,000 input tokens
+in its last call produces this output (the same JSON accompanies warning
+progress):
+
+```json
+{
+  "schema": "myco.resume_estimate.v1",
+  "known": true,
+  "source": "codex_last_token_usage",
+  "context_input_tokens": 150000,
+  "previous_cached_input_tokens": 145000,
+  "estimated_uncached_input_tokens": 150000,
+  "idle_seconds": 7200,
+  "warning_tokens": 100000,
+  "warning_idle_seconds": 3600,
+  "warn": true,
+  "cache": "miss_assumed",
+  "quota": "unknown"
+}
+```
+
 The owner may explicitly choose a fresh session using the existing handover:
 
 ```sh
