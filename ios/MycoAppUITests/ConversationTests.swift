@@ -418,8 +418,13 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testASlowConversationShowsItsShapeThenFadesIn() {
-        // Every answer of the demo takes a while, as on a bad connection.
-        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-latency", "1500"])
+        // Every answer of the demo takes a while, as on a bad connection:
+        // long enough for the shape to show (after 160 ms), short enough
+        // that the steps and the agent's other work (two answers one after
+        // the other) come within the first look's patience (1.5 s). At
+        // 1500 ms an answer took as long as that patience, and whether the
+        // steps came with the page was a coin toss.
+        let app = launch(["-myco-route", "agent:studio-claude-c41f", "-myco-latency", "600"])
         let skeleton = app.descendants(matching: .any)["conversation.skeleton"]
         XCTAssertTrue(skeleton.waitForExistence(timeout: 20), "while it loads, the page shows the shape of a conversation")
         snap("loading-skeleton")
