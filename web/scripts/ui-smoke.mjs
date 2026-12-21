@@ -8842,12 +8842,12 @@ async function runMatrix(browser, size, scheme) {
     // session when it is a claude.ai one.
     await step("单聊 · 会话里可能在等你", async () => {
       const away = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/away`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-      await away();
+      const { task } = await (await away()).json();
       try {
         await go(page, "官网改版", narrow);
         if (narrow) await clickVisible(page, page.locator('.sp-strip-face[title="Release (Claude 云端)"]'));
         else await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
-        const note = page.locator(".conv-detail [data-testid=task-away]");
+        const note = page.locator(`.conv-detail [data-testid=task-away][data-stuck="${task}"]`);
         await note.waitFor({ timeout: 10_000 });
         const text = compactText(await note.innerText());
         if (!text.includes("可能在会话里等你，或在忙别的") || !text.includes("去会话看看") || text.includes("卡住")) throw new Error(`离开收件箱的会话应说「可能在会话里等你，或在忙别的：去会话看看」，不说卡住，实际「${text}」`);
@@ -8868,13 +8868,16 @@ async function runMatrix(browser, size, scheme) {
     // line says so for sure (no waiting for a quiet while) and how to answer.
     await step("单聊 · 会话里等你回答", async () => {
       const away = (body) => fetch(`http://${HOST}:${mockPort()}/app/mock/away`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-      await away({ asking: "AskUserQuestion" });
+      const { task } = await (await away({ asking: "AskUserQuestion" })).json();
       try {
         await go(page, "官网改版", narrow);
         if (narrow) await clickVisible(page, page.locator('.sp-strip-face[title="Release (Claude 云端)"]'));
         else await clickVisible(page, page.locator(".sp-side .sp-member:visible", { hasText: "Release (Claude 云端)" }));
-        const note = page.locator(".conv-detail [data-testid=task-away]");
+        const note = page.locator(`.conv-detail [data-testid=task-away][data-stuck="${task}"]`);
         await note.waitFor({ timeout: 10_000 });
+        // The task and the session hook arrive through separate reads. Wait
+        // for this task's hook result before checking the complete copy.
+        await note.getByRole("button", { name: "去会话回答", exact: true }).waitFor({ timeout: 10_000 });
         const text = compactText(await note.innerText());
         if (!text.includes("在会话里等你回答") || !text.includes("去会话回答") || text.includes("可能") || text.includes("卡住")) throw new Error(`会话的 hook 说了在等回答，应说「在会话里等你回答：去会话回答」，实际「${text}」`);
         if (await note.locator(".dot.pending").count()) throw new Error("在会话里等回答不是故障：用中性的点");

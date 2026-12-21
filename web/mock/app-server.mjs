@@ -3138,7 +3138,10 @@ const server = http.createServer(async (req, res) => {
     task.active_at = iso(25 * 60);
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id,
       body: "前半部分理好了，后半部分有两处要跟你确认。", created_at: iso(25 * 60), updated_at: iso(25 * 60) });
-    hub.threads[t] = [task, said];
+    // Retain the previous fixture's closed task so incremental readers can
+    // observe its terminal update even when the next scenario starts before
+    // their next poll. Real Hub history does not replace completed tasks.
+    hub.threads[t] = [...(hub.threads[t] || []), task, said];
     if (a) { Object.assign(a, { inbox_wait: "closed", inbox_wait_at: iso(20 * 60) }); a.binding.session_id = "session_01MockReleaseNotes"; }
     // asking: its hook said it stopped on that question in the session
     // (AskUserQuestion or ExitPlanMode) two minutes ago: said for sure,
