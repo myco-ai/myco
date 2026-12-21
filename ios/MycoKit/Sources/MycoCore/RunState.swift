@@ -16,6 +16,12 @@ public enum RunState: Sendable, Hashable {
     /// long: it may be waiting for me in that session, or busy with
     /// something else. Not a failure, and not stuck.
     case away(since: Date)
+    /// Taken on, then its session went back to waiting for messages
+    /// (`myco inbox wait`) after the task last moved: it took itself to be
+    /// done and did not close the task. Not stuck: it is right there. The
+    /// desktop app's `backInInbox`; it says so only once the task has been
+    /// quiet `leftOpenAfter`.
+    case leftOpen(quietSince: Date)
     case done
     case stopped
     case failed(reason: String)
@@ -24,6 +30,9 @@ public enum RunState: Sendable, Hashable {
     public static let stuckAfter: TimeInterval = 20 * 60
     /// The same for a node that only receives while its own session waits.
     public static let stuckAfterInSession: TimeInterval = 30 * 60
+    /// How long a task left open stays quiet before a line says so (the
+    /// desktop app's LEFT_OPEN_AFTER_MS).
+    public static let leftOpenAfter: TimeInterval = 30 * 60
     /// The error the hub records when the sender stops a task.
     public static let stoppedBySender = "stopped by the sender"
     /// How long a session is out of its inbox, the task quiet as long,
@@ -57,6 +66,17 @@ public enum RunState: Sendable, Hashable {
         return URL(string: "https://claude.ai/code/" + id)
     }
 
+    /// Its session went back to waiting for messages after the task last
+    /// moved (`active` when known), and it is online: the desktop app's
+    /// `backInInbox`. The hub counts such a task stale at once; it is not
+    /// stuck.
+    public static func backInInbox(_ task: Message, recipient: AgentStatus?, active: Date? = nil) -> Bool {
+        guard task.status == "acked", let recipient, recipient.state != "offline", recipient.agent.online,
+              recipient.inboxWait == "open", let since = recipient.inboxWaitAt
+        else { return false }
+        return since >= (active ?? task.activeAt ?? task.updatedAt)
+    }
+
     public static func of(_ task: Message, recipient: AgentStatus?, now: Date) -> RunState {
         if let left = away(task, recipient: recipient, now: now) { return .away(since: left) }
         switch task.status {
@@ -69,7 +89,9 @@ public enum RunState: Sendable, Hashable {
             let last = task.activeAt ?? task.updatedAt
             let offline = recipient.map { $0.state == "offline" || !$0.agent.online } ?? false
             let limit = receivesInSession(recipient) ? stuckAfterInSession : stuckAfter
-            if offline || now.timeIntervalSince(last) >= limit {
+            if offline { return .maybeStuck(quietSince: last) }
+            if backInInbox(task, recipient: recipient, active: last) { return .leftOpen(quietSince: last) }
+            if now.timeIntervalSince(last) >= limit {
                 return .maybeStuck(quietSince: last)
             }
             return .working(since: task.updatedAt)
@@ -97,7 +119,7 @@ public enum RunState: Sendable, Hashable {
     /// Still open: the input speaks to this task.
     public var isOpen: Bool {
         switch self {
-        case .queued, .working, .maybeStuck, .away: return true
+        case .queued, .working, .maybeStuck, .away, .leftOpen: return true
         case .done, .stopped, .failed: return false
         }
     }
