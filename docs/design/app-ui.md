@@ -800,3 +800,19 @@ if the question changes, preserve the draft and ask the person to review it.
 Requests from older clients that have no task association stay in their
 original conversation; project membership alone never assigns a request.
 An older workspace shows an upgrade note instead of an inferred pending list.
+
+### Offline drafts and conversation catch-up
+
+Unsent text stays with its workspace and conversation, preserving whitespace
+and line breaks. Keep a synchronous recovery copy until the local preference
+service acknowledges the edit, including an empty draft after sending. Reloading
+while that service is unavailable must not replace the draft with an older value.
+
+The composer shows a quiet connection notice when message reads fail, even
+without an active task. While replaying, it says “Catching up on messages…”;
+keep the draft editable and never submit it automatically. Read change pages
+serially through the server cursor. Commit each complete batch in creation-time
+and ID order, preserving newer copies and deduplicating IDs. A failed page keeps
+the previous checkpoint and retries the whole batch. A workspace without change
+pagination shows an upgrade note rather than silently skipping a truncated batch.
+Smoke: “单聊 · 断线草稿和按序补齐”, both widths and appearances.

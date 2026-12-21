@@ -986,8 +986,8 @@ export const appApi = {
    *  (unix ms), only what changed after it, oldest change first, when the
    *  answer's since says so (hubs from v0.18.35). */
   /** limit: messages per page (the hub's default is 50, at most 200). */
-  exchanges: (hubId: string, a: string, b: string, before?: number, since?: number, limit?: number) =>
-    request<{ messages: Message[]; more: boolean; since?: number; deferred_wakes?: DeferredWake[]; skipped_automations?: SkippedAutomation[] }>("GET", `app/hubs/${enc(hubId)}/exchanges?a=${enc(a)}&b=${enc(b)}${before ? `&before=${before}` : ""}${since ? `&updated_since=${since}` : ""}${limit ? `&limit=${limit}` : ""}`),
+  exchanges: (hubId: string, a: string, b: string, before?: number, since?: number, limit?: number, signal?: AbortSignal, cursor?: string) =>
+    request<{ messages: Message[]; more: boolean; since?: number; next_cursor?: string; deferred_wakes?: DeferredWake[]; skipped_automations?: SkippedAutomation[] }>("GET", `app/hubs/${enc(hubId)}/exchanges?a=${enc(a)}&b=${enc(b)}${before ? `&before=${before}` : ""}${since ? `&updated_since=${since}` : ""}${limit ? `&limit=${limit}` : ""}${cursor ? `&cursor=${enc(cursor)}` : ""}`, undefined, signal),
   /** Removes (or, with dry_run, lists) nodes offline for offline_days or more that you may manage. */
   cleanup: (hubId: string, offlineDays: number, dryRun: boolean) =>
     request<{ agents: Agent[]; removed: boolean; dry_run?: boolean }>("POST", `app/hubs/${enc(hubId)}/agents/cleanup`, { offline_days: offlineDays, dry_run: dryRun }),

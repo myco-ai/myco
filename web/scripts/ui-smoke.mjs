@@ -66,6 +66,9 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./wake-text.test.mjs",impo
 execFileSync(process.execPath,[fileURLToPath(new URL("./read-later.test.mjs",import.meta.url))],{stdio:"inherit"});
 if (process.argv.includes("--language-gate")) execFileSync(process.execPath,[fileURLToPath(new URL("./language-gate-reload.test.mjs",import.meta.url))],{stdio:"inherit"});
 
+execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-sync.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./drafts.test.mjs",import.meta.url))],{stdio:"inherit"});
+
 const pageRouteScript = ts.transpileModule(await readFile(appsPath("templates", "src", "_lib", "page-route.ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^export /gm,"") + "\nwindow.__routeModule={subscribeAppRoute};";
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // UI_SMOKE_OUT: where screenshots and the built App go (default web/ui-smoke;
@@ -5624,6 +5627,91 @@ async function runMatrix(browser, size, scheme) {
         await page.unroute(polls, messages); await page.unroute(trace, traces); await page.unroute(overview, status);
         await clickVisible(page, page.locator(".conv-head button").first());
       }
+    });
+
+    await step("单聊 · 断线草稿和按序补齐", async () => {
+      const preview = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "zh-CN", deviceScaleFactor: 2 });
+      await preview.addInitScript(({ scheme }) => {
+        localStorage.setItem("myco-lang", "zh"); localStorage.setItem("myco-theme", scheme);
+      }, { scheme });
+      const check = await preview.newPage(); watchPage(check, size, scheme);
+      // Keep this mock history out of the shared backend cache and later scenes.
+      await preview.route(/\/app\/cache(?:\?.*)?$/, route => route.fulfill({ json: { enabled: false, entries: [] } }));
+      const at = Date.now() - 1000;
+      const make = (id, body, time) => ({ id, thread_id: "th_reconnect_fixture", from: "review-cloud", to: "@console:alice", type: "note", status: "done", body,
+        created_at: new Date(time).toISOString(), updated_at: new Date(time).toISOString() });
+      const baseline = make("msg_reconnect_anchor", "断线前的消息", at - 60_000);
+      const backlog = Array.from({ length: 540 }, (_, i) => make(`msg_reconnect_${String(i).padStart(4,"0")}`, `补齐消息 ${String(i).padStart(4,"0")}`, at));
+      let phase = "initial", attempt = 0, inFlight = 0, maximum = 0, requests = 0, sent = 0, release;
+      const secondPage = new Promise(resolve => { release = resolve; });
+      const marks = [];
+      const pattern = /\/app\/hubs\/hub_studio\/exchanges\?/;
+      await preview.route(pattern, async route => {
+        const u = new URL(route.request().url());
+        if (!u.searchParams.get("a")?.includes("review-cloud") && !u.searchParams.get("b")?.includes("review-cloud")) return route.continue();
+        inFlight++; maximum = Math.max(maximum, inFlight); requests++;
+        try {
+          if (phase === "offline") return await route.abort();
+          if (phase === "initial") return await route.fulfill({ json: { messages: [baseline], more: false, ...(u.searchParams.has("updated_since") ? { since: Number(u.searchParams.get("updated_since")) } : {}) } });
+          const since = Number(u.searchParams.get("updated_since"));
+          if (!since) throw Error("catch-up must retain its acknowledged checkpoint, not fall back to a recent page");
+          if (!u.searchParams.has("cursor")) {
+            attempt++; marks.push(since);
+            return await route.fulfill({ json: { messages: backlog.slice(0,500).reverse(), since, more: true, next_cursor: "same-time:0499" } });
+          }
+          if (u.searchParams.get("cursor") !== "same-time:0499") throw Error("wrong continuation cursor");
+          if (attempt === 1) return await route.abort(); // page two drops: no partial checkpoint may commit
+          if (phase !== "complete") await secondPage;
+          return await route.fulfill({ json: { messages: [...backlog.slice(500).reverse(), backlog[0]], since, more: false } });
+        } finally { inFlight--; }
+      });
+      check.on("request", request => { if (request.method() === "POST" && /\/app\/hubs\/[^/]+\/messages(?:\/[^/]+\/(?:steer|answer))?$/.test(new URL(request.url()).pathname)) sent++; });
+      try {
+        await check.goto(`${r.base}/?lang=zh`); await check.locator(".app-shell").waitFor();
+        await openMember(check, narrow, "聊天", "Review (Codex 云端)");
+        await check.locator(`[data-msg="${baseline.id}"]`).waitFor();
+        const box = check.locator(".conv-detail .conv-compose-input");
+        const draft = "  发布前先核对\n第二行，保持原样 😀  ";
+        phase = "offline";
+        await box.fill(draft);
+        // Reload immediately after input, before the old 300ms write delay.
+        await check.reload(); await check.locator(".app-shell").waitFor();
+        await openMember(check, narrow, "聊天", "Review (Codex 云端)");
+        if (await box.inputValue() !== draft) throw Error("reload during disconnection lost or changed the draft");
+        await check.getByTestId("chat-sync").waitFor();
+        await settle(check, 200); await shot(check, size, scheme, "chat-offline-draft");
+        await openMember(check, narrow, "聊天", "Release (Claude 云端)");
+        if (await box.inputValue() === draft) throw Error("a draft leaked into another conversation");
+        await box.fill("另一会话的草稿");
+        await openMember(check, narrow, "聊天", "Review (Codex 云端)");
+        if (await box.inputValue() !== draft) throw Error("switching conversations discarded the offline draft");
+        // Reload had no durable message cache. Seed one successful snapshot
+        // before disconnecting again, then exercise multi-page replay.
+        phase = "initial"; await check.evaluate(() => window.dispatchEvent(new Event("online")));
+        await check.locator(`[data-msg="${baseline.id}"]`).waitFor();
+        phase = "catch-up";
+        await check.evaluate(() => window.dispatchEvent(new Event("online")));
+        await check.locator('[data-testid=chat-sync][data-state=error]').waitFor({ timeout: 15_000 });
+        if (await check.locator('[data-msg^="msg_reconnect_0"]').count()) throw Error("partial catch-up was committed before all pages arrived");
+        await check.getByTestId("chat-sync").getByRole("button", { name: "重试", exact: true }).click();
+        await check.locator('[data-testid=chat-sync][data-state=catching-up]').waitFor();
+        await check.waitForFunction(() => document.querySelector('[data-testid=chat-sync]')?.textContent.includes("正在补齐消息"));
+        await check.evaluate(() => { window.dispatchEvent(new Event("online")); document.dispatchEvent(new Event("visibilitychange")); });
+        await settle(check, 200); await shot(check, size, scheme, "chat-catching-up");
+        if (await box.inputValue() !== draft) throw Error("catch-up changed unsent text");
+        release(); phase = "complete";
+        await check.locator(`[data-msg="${backlog.at(-1).id}"]`).waitFor({ timeout: 15_000 });
+        await check.getByTestId("chat-sync").waitFor({ state: "detached", timeout: 15_000 });
+        const ids = await check.locator('[data-msg^="msg_reconnect_"]').evaluateAll(els => els.map(el => el.dataset.msg));
+        const expected = [...backlog.map(m => m.id),baseline.id].sort((a,b) => a === baseline.id ? -1 : b === baseline.id ? 1 : a.localeCompare(b));
+        if (JSON.stringify(ids) !== JSON.stringify(expected)) throw Error(`catch-up order/coverage mismatch: ${ids.length} / ${expected.length}`);
+        if (maximum !== 1 || marks[0] !== marks[1] || requests < 4) throw Error("reads overlapped, or a failed partial batch advanced its checkpoint");
+        if (await box.inputValue() !== draft || sent !== 0) throw Error("reconnect must not send or erase a draft");
+        await check.evaluate(() => window.dispatchEvent(new Event("online")));
+        await check.getByTestId("chat-sync").waitFor({ state: "detached", timeout: 15_000 });
+        if (await check.locator('[data-msg^="msg_reconnect_"]').count() !== 541) throw Error("overlapping replay duplicated messages");
+        await settle(check, 200); await shot(check, size, scheme, "chat-caught-up");
+      } finally { release(); await preview.close(); }
     });
 
     // A poor network: the chat's polls get no answer. After a few polls

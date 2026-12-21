@@ -91,8 +91,8 @@ export function useAttachments(hubId: string, keep?: string) {
   };
   /** Files already on the workspace (a queued message taken back to edit):
    *  in the box again as they were, nothing uploaded twice. */
-  const restore = (files: { id: string; name: string; size?: number; preview?: string }[]) => {
-    update(keyRef.current, (all) => [...all, ...files.map((f) => ({
+  const restore = (files: { id: string; name: string; size?: number; preview?: string }[], key = keyRef.current) => {
+    update(key, (all) => [...all, ...files.map((f) => ({
       key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       name: f.name, size: f.size ?? 0, preview: f.preview, state: "done" as const, id: f.id,
     }))]);
