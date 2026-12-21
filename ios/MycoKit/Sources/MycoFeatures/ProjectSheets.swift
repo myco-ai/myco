@@ -283,11 +283,21 @@ struct AddToProjectSheet: View {
     @State private var busy: String?
     @State private var added: Set<String> = []
     @State private var failure: Failure?
+    @State private var query = ""
+
+    /// A long list gets a search box above it.
+    static let searchFrom = 6
 
     var body: some View {
         let found = session.project(project)
         let title = found.map { $0.title.isEmpty ? $0.name : $0.title } ?? project
-        let mine = found.map { session.outside($0) } ?? []
+        let all = found.map { session.outside($0) } ?? []
+        let wanted = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // By the name it shows, its id and what it does.
+        let mine = wanted.isEmpty ? all : all.filter {
+            session.displayName(of: $0.name).localizedCaseInsensitiveContains(wanted)
+                || $0.name.localizedCaseInsensitiveContains(wanted) || $0.description.localizedCaseInsensitiveContains(wanted)
+        }
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 SheetHeader(title: L("给「\(title)」添加会话", "Add conversations to “\(title)”"))
@@ -305,9 +315,34 @@ struct AddToProjectSheet: View {
                             note: L("claude.ai、Grok、Muse…发一句话就自己加入这个项目", "claude.ai, Grok, Muse… one sentence and they join this project"),
                             id: "addTo.cloud") { router.sheet = .invite(project: project) }
                 }
-                if !mine.isEmpty || !added.isEmpty {
+                if !all.isEmpty || !added.isEmpty {
                     VStack(alignment: .leading, spacing: Space.s) {
                         Text(L("已有的会话", "Conversations you have")).font(.footnote.weight(.medium)).foregroundStyle(MycoColor.muted)
+                        if all.count >= Self.searchFrom {
+                            HStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass").font(.subheadline).foregroundStyle(MycoColor.muted)
+                                TextField(L("搜索名字和分工", "Search names and roles"), text: $query)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .submitLabel(.search)
+                                    .accessibilityIdentifier("addTo.search")
+                                if !query.isEmpty {
+                                    Button { query = "" } label: {
+                                        Image(systemName: "xmark.circle.fill").foregroundStyle(MycoColor.muted)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(L("清除", "Clear"))
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 40)
+                            .background(MycoColor.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        if mine.isEmpty, !wanted.isEmpty {
+                            Text(L("没有匹配的会话", "No matching conversations")).font(.footnote).foregroundStyle(MycoColor.muted)
+                                .padding(.vertical, 6)
+                                .accessibilityIdentifier("addTo.noMatch")
+                        }
                         VStack(spacing: 0) {
                             ForEach(mine) { agent in
                                 row(agent)
@@ -316,6 +351,7 @@ struct AddToProjectSheet: View {
                         }
                         .padding(.horizontal, 12)
                         .background(MycoColor.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .opacity(mine.isEmpty ? 0 : 1)
                         if !added.isEmpty {
                             Text(L("已加入 \(added.count) 个", "\(added.count) added")).font(.footnote).foregroundStyle(MycoColor.green)
                                 .accessibilityIdentifier("addTo.added")

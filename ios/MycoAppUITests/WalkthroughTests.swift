@@ -675,6 +675,22 @@ final class WalkthroughTests: XCTestCase {
         let one = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "addTo.add.")).firstMatch
         XCTAssertTrue(one.waitForExistence(timeout: 5), "my conversations are offered")
         XCTAssertTrue(app.buttons["addTo.new"].exists && app.buttons["addTo.import"].exists && app.buttons["addTo.cloud"].exists)
+        // A long list is searched by name, id or role.
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "addTo.add."))
+        let all = rows.count
+        let search = app.textFields["addTo.search"]
+        XCTAssertTrue(search.exists, "\(all) conversations can be searched")
+        search.tap()
+        search.typeText("e07b")
+        expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: rows)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(app.buttons["addTo.add.studio-codex-e07b"].exists, "only the one it names")
+        search.typeText("zz")
+        XCTAssertTrue(app.staticTexts["addTo.noMatch"].waitForExistence(timeout: 5), "none: it says so")
+        app.buttons["Clear"].tap()
+        search.typeText("\n")
+        expectation(for: NSPredicate(format: "count == \(all)"), evaluatedWith: rows)
+        waitForExpectations(timeout: 5)
         shot("add-to-project-light")
         one.tap()
         XCTAssertTrue(app.staticTexts["addTo.added"].waitForExistence(timeout: 10), "it is in")
