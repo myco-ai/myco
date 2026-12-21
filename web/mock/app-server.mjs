@@ -3173,7 +3173,9 @@ const server = http.createServer(async (req, res) => {
     const thread = `th_queue_reassign_${++state.counter}`;
     const parent = makeMessage({thread_id:thread,from:CONSOLE,to:"review-cloud",type:"task",status:"acked",attempts:1,body:"处理改派前的任务",created_at:iso(10800),updated_at:iso(0),active_at:iso(0),trace:[]});
     const task = makeMessage({thread_id:thread,from:CONSOLE,to:"review-cloud",type:"task",status:"queued",attempts:0,ever_delivered:false,after:parent.id,body:"改派后不能留在原会话",created_at:iso(10799),updated_at:iso(0)});
-    const note = makeMessage({thread_id:thread,from:"review-cloud",to:CONSOLE,type:"note",status:"done",body:"改派演示前的最新消息"});
+    // A newly inserted row uses its insertion time, not makeMessage's
+    // backdated defaults: it must survive the deliberately clipped recent page.
+    const note = makeMessage({thread_id:thread,from:"review-cloud",to:CONSOLE,type:"note",status:"done",body:"改派演示前的最新消息",created_at:iso(0),updated_at:iso(0)});
     hub.threads[thread] = [parent,task,note];
     state.queueReassignFixture = {thread,task:task.id,parent:parent.id,note:note.id};
     return send(res,200,state.queueReassignFixture);
