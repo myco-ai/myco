@@ -699,6 +699,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           const readPeer = async (peer: string) => {
             const mark = marks.get(peer) || 0;
             const delta = incremental && mark > 0;
+            // Keep the existing first-open snapshot (including imported history
+            // with older timestamps), then replay from the ORIGINAL checkpoint.
+            // A recent window must never advance us over the missing interval.
+            const snapshot = !silent && mark > 0
+              ? await appApi.exchanges(target.hubId, target.agent, peer, undefined, undefined, undefined, controller.signal)
+              : undefined;
             const r = await readConversationChanges((cursor) => appApi.exchanges(target.hubId,
               target.agent, peer, undefined, delta ? mark : undefined, undefined, controller.signal, cursor),
             controller.signal, () => setSyncState("catching-up"));
@@ -708,10 +714,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             }
             if (delta && !r.since) incremental = false;
             marks.set(peer, Math.max(mark, changedUntil(r.messages)));
-            const hasOlder = !r.since && r.more;
-            // A legacy full page is a recent window, not complete history.
-            // Never let it erase messages already received during catch-up.
-            show(mergeById(current, r.messages), more || hasOlder);
+            const hasOlder = !!snapshot?.more || (!r.since && r.more);
+            // Snapshot and changes commit together. Previously replayed history
+            // remains; a clipped recent window cannot erase the middle.
+            show(mergeById(current, mergeById(snapshot?.messages || [], r.messages)), more || hasOlder);
             if (hasOlder) setMore(true);
             if (peer === target.peer) {
               const deferred = r.deferred_wakes || [];

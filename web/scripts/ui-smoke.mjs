@@ -5655,6 +5655,7 @@ async function runMatrix(browser, size, scheme) {
         created_at: new Date(time).toISOString(), updated_at: new Date(time).toISOString() });
       const baseline = make("msg_reconnect_anchor", "断线前的消息", at - 60_000);
       const backlog = Array.from({ length: 540 }, (_, i) => make(`msg_reconnect_${String(i).padStart(4,"0")}`, `补齐消息 ${String(i).padStart(4,"0")}`, at));
+      const tail = make("msg_reconnect_tail", "重开后收到的新消息", at + 10_000);
       let phase = "initial", attempt = 0, inFlight = 0, maximum = 0, requests = 0, sent = 0, release;
       const secondPage = new Promise(resolve => { release = resolve; });
       const marks = [];
@@ -5667,6 +5668,7 @@ async function runMatrix(browser, size, scheme) {
           if (phase === "offline") return await route.abort();
           if (phase === "initial") return await route.fulfill({ json: { messages: [baseline], more: false, ...(u.searchParams.has("updated_since") ? { since: Number(u.searchParams.get("updated_since")) } : {}) } });
           const since = Number(u.searchParams.get("updated_since"));
+          if (!since && phase === "reopen") return await route.fulfill({json:{messages:[...backlog.slice(-49),tail].reverse(),more:true}});
           if (!since) throw Error("catch-up must retain its acknowledged checkpoint, not fall back to a recent page");
           if (!u.searchParams.has("cursor")) {
             attempt++; marks.push(since);
@@ -5675,7 +5677,7 @@ async function runMatrix(browser, size, scheme) {
           if (u.searchParams.get("cursor") !== "same-time:0499") throw Error("wrong continuation cursor");
           if (attempt === 1) return await route.abort(); // page two drops: no partial checkpoint may commit
           if (phase !== "complete") await secondPage;
-          return await route.fulfill({ json: { messages: [...backlog.slice(500).reverse(), backlog[0]], since, more: false } });
+          return await route.fulfill({ json: { messages: [...backlog.slice(500).reverse(), backlog[0], ...(phase === "reopen" ? [tail] : [])], since, more: false } });
         } finally { inFlight--; }
       });
       check.on("request", request => { if (request.method() === "POST" && /\/app\/hubs\/[^/]+\/messages(?:\/[^/]+\/(?:steer|answer))?$/.test(new URL(request.url()).pathname)) sent++; });
@@ -5727,6 +5729,14 @@ async function runMatrix(browser, size, scheme) {
         await check.getByTestId("chat-sync").waitFor({ state: "detached", timeout: 15_000 });
         if (await check.locator('[data-msg^="msg_reconnect_"]').count() !== 541) throw Error("overlapping replay duplicated messages");
         await settle(check, 200); await shot(check, size, scheme, "chat-caught-up");
+        // A cached reopen still reads the latest snapshot, but its newer
+        // head must never move the checkpoint past the interval to replay.
+        phase = "reopen";
+        await openMember(check, narrow, "聊天", "Myco (Grok)");
+        await openMember(check, narrow, "聊天", "Review (Codex 云端)");
+        await check.locator(`[data-msg="${tail.id}"]`).waitFor({timeout:15_000});
+        if (marks.at(-1) !== at - 2000) throw Error("the clipped first-open snapshot advanced over the original checkpoint");
+        if (await check.locator('[data-msg^="msg_reconnect_"]').count() !== 542 || await box.inputValue() !== draft || sent !== 0) throw Error("cached reopen lost history, duplicated it, or submitted the draft");
         if (!narrow && scheme === "light") {
           const english = await browser.newContext({ viewport: size, colorScheme: scheme, locale: "en-US", deviceScaleFactor: 2, storageState: await preview.storageState() });
           await english.addInitScript(() => { localStorage.setItem("myco-lang", "en"); });
