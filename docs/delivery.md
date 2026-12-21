@@ -656,3 +656,64 @@ answer, and a task sent by another agent; none may execute the rejected action.
 Do not change production profiles or computer permissions just to run this
 check. The automated tests use fake harnesses/CLI processes and temporary Hubs,
 not real model turns.
+
+## Advisory cost estimate before resuming an idle conversation
+
+The runner can warn on a **task's progress** before resuming a large, idle
+Claude Code or Codex session. It continues the task without waiting for an
+answer; the warning does not consume model tokens, change permissions or
+switch the session. Defaults are at least **1 hour idle** and **100,000 input
+tokens** in the last observed native model call. Configure each agent's local
+profile (restart its runner after editing):
+
+```yaml
+runner:
+  resume_warning_tokens: 100000  # 0 disables automatic warnings
+  resume_warning_idle: 1h
+```
+
+Single-agent `myco runner start` accepts `--resume-warning-tokens` and
+`--resume-warning-idle` overrides. With `--all`, set the values in each agent's
+profile. Inspect the estimate without launching the AI CLI or contacting its
+provider:
+
+```sh
+myco runner estimate
+myco runner estimate --harness codex --session <session-id> --resume-warning-idle 2h
+```
+
+JSON output and warning progress contain `myco.resume_estimate.v1`: the last
+context's input count, its cached subset, idle seconds, configured thresholds,
+`warn`, `cache` and `quota`. Claude uses one assistant message's input, cache
+read and cache creation counts; repeated content blocks are not summed. Codex
+uses `last_token_usage`, never `total_token_usage`. Reading is limited to the
+last 4 MiB of the transcript. Compaction clears older estimates until another
+single-call count appears. Missing, malformed, unsupported or unreadable history
+is **unknown**, not a zero-cost prediction. No transcript text, file paths or
+provider credentials are uploaded by this feature. Existing task progress also
+keeps estimates sealed in end-to-end encrypted workspaces.
+
+The idle threshold is a **cache-miss assumption, not a measured cache TTL**.
+`estimated_uncached_input_tokens` estimates rereading the last observed input
+context if the cache has expired. It excludes new instructions, tool results,
+future output and other overhead. Cache retention, compaction and model or
+provider changes can change the actual next request. The five-hour subscription
+quota percentage cannot be reliably inferred from these counts, so `quota`
+remains `unknown`. This is an advisory estimate, not a quota reservation or a
+billing quote. Recent sessions have `cache: unknown` and no cache-miss warning.
+
+The owner may explicitly choose a fresh session using the existing handover:
+
+```sh
+myco agent handover --name <agent> --machine <machine> --cli codex \
+  --dir <workdir> --model <model> --access workspace \
+  --note "Continue using the handover summary"
+```
+
+Choose the intended directory, CLI, model and permitted access; do not blindly
+reuse the example's access level. A handover replaces the old session, requeues
+unfinished tasks and provides a bounded summary of open tasks and recent myco
+messages. It does not copy the full native history or guarantee a smaller
+request. This existing owner/manager operation remains subject to machine
+permissions and is unavailable in end-to-end encrypted workspaces. A runner
+warning never performs it automatically. See `myco agent handover --help`.

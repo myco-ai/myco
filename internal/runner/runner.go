@@ -23,6 +23,7 @@ import (
 
 // Options tunes the runner.
 type Options struct {
+	ResumeWarning ResumeWarning
 	// InitialContext is included only while creating a spawned session.
 	InitialContext       string
 	NativeApprovalPolicy harness.NativeApprovalPolicy
@@ -693,6 +694,13 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 	}
 
 	stamp("slot_acquired")
+	if !executor {
+		warnSession := sessionID
+		if warnSession == "" {
+			warnSession = forkFrom
+		}
+		r.warnResume(ctx, m, warnSession)
+	}
 	if prior, _ := ctx.Value(preparationKey{}).(*turnPreparation); prior != nil && prior.refreshAtAdmission() {
 		var fresh *turnPreparation
 		ctx, fresh = r.prepareTurn(ctx, m)

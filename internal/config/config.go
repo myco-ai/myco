@@ -90,6 +90,9 @@ type Runner struct {
 	Access string `yaml:"access,omitempty" json:"access,omitempty"`
 	// NativeApproval: deny or ask; empty preserves the existing native behavior.
 	NativeApproval string `yaml:"native_approval,omitempty" json:"native_approval,omitempty"`
+	// Resume warnings are advisory; nil tokens = 100k, zero disables, idle = 1h.
+	ResumeWarningTokens *int64 `yaml:"resume_warning_tokens,omitempty" json:"resume_warning_tokens,omitempty"`
+	ResumeWarningIdle   string `yaml:"resume_warning_idle,omitempty" json:"resume_warning_idle,omitempty"`
 	// Template configures the "template" harness, or overrides fields of a
 	// preset (pi, kiro, cursor, gemini, opencode).
 	Template *harness.TemplateSpec `yaml:"template,omitempty" json:"template,omitempty"`
