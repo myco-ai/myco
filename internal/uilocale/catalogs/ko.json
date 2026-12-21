@@ -4502,5 +4502,13 @@
   "The request changed. Check the pending items again.": "요청이 변경되었습니다. 처리 대기 항목을 다시 확인하세요.",
   "This computer cannot read the question. Open the conversation on a computer that can.": "이 컴퓨터에서는 질문을 읽을 수 없습니다. 읽을 수 있는 컴퓨터에서 대화를 여세요.",
   "This question changed. Check the pending items again.": "이 질문이 변경되었습니다. 처리 대기 항목을 다시 확인하세요.",
-  "Update this workspace to see what needs you.": "처리가 필요한 항목을 보려면 워크스페이스를 업데이트하세요."
+  "Update this workspace to see what needs you.": "처리가 필요한 항목을 보려면 워크스페이스를 업데이트하세요.",
+  "Everything you deleted is here, to restore any time": "삭제한 메시지는 모두 여기에 있으며 언제든 복원할 수 있습니다",
+  "Load earlier": "이전 메시지 불러오기",
+  "Messages you deleted from this conversation. They were removed from your view only, and the agents still have them; restored, each goes back where it was.": "이 대화에서 삭제한 메시지입니다. 내 화면에서만 제거되었고 에이전트에는 그대로 남아 있습니다. 복원하면 원래 위치로 돌아갑니다.",
+  "Nothing deleted in this conversation.": "이 대화에서 삭제한 메시지가 없습니다.",
+  "Older messages are not loaded yet; what you deleted there is not listed.": "이전 메시지는 아직 불러오지 않았습니다. 그 부분에서 삭제한 것은 여기 표시되지 않습니다.",
+  "Recently deleted": "최근 삭제됨",
+  "Recently deleted ({0})": "최근 삭제됨 ({0})",
+  "Restore all ({0})": "모두 복원 ({0})"
 }

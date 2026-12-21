@@ -4502,5 +4502,13 @@
   "The request changed. Check the pending items again.": "リクエストが変更されました。対応待ちの項目を再確認してください。",
   "This computer cannot read the question. Open the conversation on a computer that can.": "このコンピュータでは質問を読めません。読めるコンピュータで会話を開いてください。",
   "This question changed. Check the pending items again.": "この質問は変更されました。対応待ちの項目を再確認してください。",
-  "Update this workspace to see what needs you.": "対応が必要な項目を表示するには、ワークスペースを更新してください。"
+  "Update this workspace to see what needs you.": "対応が必要な項目を表示するには、ワークスペースを更新してください。",
+  "Everything you deleted is here, to restore any time": "削除したメッセージはすべてここにあり、いつでも復元できます",
+  "Load earlier": "さらに前を読み込む",
+  "Messages you deleted from this conversation. They were removed from your view only, and the agents still have them; restored, each goes back where it was.": "この会話から削除したメッセージです。あなたの表示から外しただけで、エージェント側には残っています。復元すると元の位置に戻ります。",
+  "Nothing deleted in this conversation.": "この会話で削除したメッセージはありません。",
+  "Older messages are not loaded yet; what you deleted there is not listed.": "古いメッセージはまだ読み込まれていません。そこで削除したものはここに表示されません。",
+  "Recently deleted": "最近削除した項目",
+  "Recently deleted ({0})": "最近削除した項目（{0}）",
+  "Restore all ({0})": "すべて復元（{0}）"
 }
