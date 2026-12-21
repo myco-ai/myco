@@ -183,9 +183,9 @@ const runCols = `id, workflow_id, name, version, project, status, inputs, owner,
 func (r *WorkflowRepo) CreateRun(ctx context.Context, run *domain.WorkflowRun) error {
 	in, _ := json.Marshal(nonNilMap(run.Inputs))
 	st, _ := json.Marshal(run.State)
-	_, err := r.db.ExecContext(ctx, `INSERT INTO workflow_runs (`+runCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := r.db.ExecContext(ctx, `INSERT INTO workflow_runs (`+runCols+`, dispatch_pending) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		run.ID, run.WorkflowID, run.Name, run.Version, run.Project, run.Status, string(in), run.Owner, run.OwnerID, run.By, run.Trigger,
-		run.Error, string(st), ms(run.CreatedAt), ms(run.UpdatedAt), ms(run.EndedAt))
+		run.Error, string(st), ms(run.CreatedAt), ms(run.UpdatedAt), ms(run.EndedAt), len(run.State.Pending) > 0)
 	return internal(err)
 }
 
@@ -197,10 +197,33 @@ func nonNilMap(m map[string]any) map[string]any {
 }
 
 func (r *WorkflowRepo) SaveRun(ctx context.Context, run *domain.WorkflowRun) error {
+	return saveFlowRun(ctx, r.db, run)
+}
+
+func saveFlowRun(ctx context.Context, x execer, run *domain.WorkflowRun) error {
 	st, _ := json.Marshal(run.State)
-	_, err := r.db.ExecContext(ctx, `UPDATE workflow_runs SET status=?, error=?, state=?, updated_at=?, ended_at=? WHERE id=?`,
-		run.Status, run.Error, string(st), ms(run.UpdatedAt), ms(run.EndedAt), run.ID)
+	_, err := x.ExecContext(ctx, `UPDATE workflow_runs SET status=?, error=?, state=?, updated_at=?, ended_at=?, dispatch_pending=? WHERE id=?`,
+		run.Status, run.Error, string(st), ms(run.UpdatedAt), ms(run.EndedAt), len(run.State.Pending) > 0, run.ID)
 	return internal(err)
+}
+
+// SaveProgress commits completed results, graph transitions and dispatch intents
+// together, so recovery never observes half of a fan-out or join transition.
+func (r *WorkflowRepo) SaveProgress(ctx context.Context, run *domain.WorkflowRun, steps []*domain.RunStep) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return internal(err)
+	}
+	defer tx.Rollback()
+	for _, st := range steps {
+		if err := saveFlowStep(ctx, tx, st); err != nil {
+			return err
+		}
+	}
+	if err := saveFlowRun(ctx, tx, run); err != nil {
+		return err
+	}
+	return internal(tx.Commit())
 }
 
 func scanFlowRun(s scanner) (*domain.WorkflowRun, error) {
@@ -233,7 +256,11 @@ func (r *WorkflowRepo) ListRuns(ctx context.Context, f domain.RunFilter) ([]*dom
 		q += ` AND workflow_id=?`
 		args = append(args, f.WorkflowID)
 	}
-	if f.Active {
+	if f.Recoverable {
+		// Both arms use small partial indexes; do not scan every historical
+		// run's JSON on each recovery tick just to find pending cancellations.
+		q += ` AND id IN (SELECT id FROM workflow_runs WHERE status IN ('running', 'waiting') UNION SELECT id FROM workflow_runs WHERE dispatch_pending=1)`
+	} else if f.Active {
 		q += ` AND status IN ('running', 'waiting')`
 	}
 	if f.Status != "" {
@@ -264,6 +291,10 @@ func (r *WorkflowRepo) ListRuns(ctx context.Context, f domain.RunFilter) ([]*dom
 const stepCols = `id, run_id, step_id, kind, attempt, status, target, message_id, input, output, summary, error, retries, bounced, started_at, ended_at, due_at, payload, bounces, tasks, usage, cancel_reason`
 
 func (r *WorkflowRepo) SaveStep(ctx context.Context, s *domain.RunStep) error {
+	return saveFlowStep(ctx, r.db, s)
+}
+
+func saveFlowStep(ctx context.Context, x execer, s *domain.RunStep) error {
 	out := ""
 	if s.Output != nil {
 		b, _ := json.Marshal(s.Output)
@@ -283,7 +314,7 @@ func (r *WorkflowRepo) SaveStep(ctx context.Context, s *domain.RunStep) error {
 		b, _ := json.Marshal(s.Usage)
 		usage = string(b)
 	}
-	_, err := r.db.ExecContext(ctx, `INSERT INTO run_steps (`+stepCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := x.ExecContext(ctx, `INSERT INTO run_steps (`+stepCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET status=excluded.status, target=excluded.target, message_id=excluded.message_id, input=excluded.input,
 		output=excluded.output, summary=excluded.summary, error=excluded.error, retries=excluded.retries, bounced=excluded.bounced,
 		ended_at=excluded.ended_at, due_at=excluded.due_at, payload=excluded.payload, bounces=excluded.bounces, tasks=excluded.tasks,

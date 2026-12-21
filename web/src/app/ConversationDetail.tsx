@@ -53,6 +53,7 @@ import { TranslatableBody, TranslateToggle } from "@/app/translate";
 import { useSlashMenu, type SlashCommand } from "@/app/slashMenu";
 import { takePendingFind } from "@/app/CommandPalette";
 import { setHidden, useHidden } from "@/app/hidden";
+import { RecentlyDeleted } from "@/app/RecentlyDeleted";
 import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
@@ -457,6 +458,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const [messages, setMessages] = useState<Message[] | null>(() => recall<SeenConversation>(cacheKey(target))?.messages ?? null);
   // Exporting this conversation (Markdown or JSON Lines, to Downloads).
   const [exporting, setExporting] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [bgOpen, setBgOpen] = useState(false);
   const headMenu = useContextMenu();
@@ -870,7 +872,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const [undo, setUndo] = useState<{ ids: string[]; n: number } | null>(null);
   useEffect(() => {
     if (!undo) return;
-    const t = window.setTimeout(() => setUndo((u) => (u?.n === undo.n ? null : u)), 6000);
+    const t = window.setTimeout(() => setUndo((u) => (u?.n === undo.n ? null : u)), 10000);
     return () => window.clearTimeout(t);
   }, [undo]);
   const removeMessage = (m: Message) => {
@@ -1093,6 +1095,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ? [...older.filter((o) => !messages.some((m) => m.id === o.id)), ...messages]
     : messages).filter((m) => !hiddenMessage(m));
   const shown: Message[] | null = loaded && (alsoSet.size ? loaded.filter((m) => !sideOf(m)) : loaded);
+  // 最近删除: what you deleted here, among the messages loaded.
+  const trashed = messages === null ? [] : (exchange
+    ? [...older.filter((o) => !messages.some((m) => m.id === o.id)), ...messages]
+    : messages).filter((m) => hiddenIds.has(m.id));
   const handoffs = alsoSet.size && loaded
     ? withStale(handoffsFrom(loaded.filter(sideOf), target.agent), (id) => rows.some((x) => x.hub.id === target.hubId && (x.st.stale_tasks || []).includes(id)))
     : [];
@@ -3017,6 +3023,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     { label: L("专注模式", "Focus mode"), icon: FocusIcon, hint: focusKey(), onSelect: () => toggleFocus(rootRef.current) },
     ...(hoEntry.show ? [{ label: hoEntry.why ? L("换一个来接着做（现在不行）", "Hand over (not now)") : L("换一个来接着做", "Hand over to another session"), icon: ArrowRightLeft, disabled: !!hoEntry.why, onSelect: () => openHandover({ hubId: target.hubId, name: target.agent }) }] : []),
     ...(!observed && (shown?.length || 0) > 0 ? [{ label: L("导出这段对话", "Export this conversation"), icon: Download, onSelect: () => setExporting(true) }] : []),
+    ...(!termMode && trashed.length > 0 ? [{ label: L(E`最近删除（${trashed.length}）`, E`Recently deleted (${trashed.length})`), icon: Trash2, onSelect: () => setTrashOpen(true) }] : []),
   ].filter((it, i, all) => it !== "sep" || i < all.length - 1);
   // "/" in the box: setting a goal and exporting first, then the rest of
   // the ⋯ menu's things, and stopping what it is doing.
@@ -3031,6 +3038,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ...(hoEntry.show && !hoEntry.why ? [{ key: "handover", label: L("换一个来接着做", "Hand over to another session"), icon: ArrowRightLeft, aliases: ["jieli", "交接"], run: () => openHandover({ hubId: target.hubId, name: target.agent }) }] : []),
     { key: "focus", label: L("专注模式", "Focus mode"), hint: focusKey(), icon: FocusIcon, aliases: ["zhuanzhu", "专注"], run: () => toggleFocus(rootRef.current) },
     { key: "background", label: L("聊天背景", "Chat background"), icon: Paintbrush, aliases: ["bg", "beijing", "背景"], run: () => setBgOpen(true) },
+    ...(trashed.length > 0 ? [{ key: "trash", label: L("最近删除", "Recently deleted"), hint: String(trashed.length), icon: Trash2, aliases: ["huishouzhan", "回收站"], run: () => setTrashOpen(true) }] : []),
     // (last: "/" then Enter must not stop it by accident)
     ...(openTask ? [{ key: "stop", label: L("停止当前任务", "Stop the current task"), icon: Square, aliases: ["tingzhi", "停止"], run: () => { void stop(openTask); } }] : []),
   ];
@@ -3162,6 +3170,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       <ChatFiles open={filesOpen} onOpenChange={setFilesOpen} hubId={target.hubId} items={chatFiles} apps={chatApps} now={now}
         nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))}
         more={exchange && more} loadingMore={loadingOlder} onMore={() => void loadOlder()} onJump={(id) => setSeek({ id, tries: 0 })} />
+      <RecentlyDeleted open={trashOpen} onClose={() => setTrashOpen(false)} hubId={target.hubId} messages={trashed} now={now}
+        nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))}
+        more={exchange && more} loadingMore={loadingOlder} onMore={() => void loadOlder(SEEK_PAGE)} />
       <ExportChat open={exporting} onClose={() => setExporting(false)} hubId={target.hubId} withWhom={agentName}
         messages={shown || []} nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))} />
 
@@ -3225,6 +3236,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             setUndo(null);
             void setHidden(target.hubId, ids, false).catch(setSendError);
           }}>{L("撤销", "Undo")}</button>
+          {!termMode && <button type="button" className="conv-undo-more" onClick={() => { setUndo(null); setTrashOpen(true); }}
+            title={L("你删掉的消息都在这里，随时能恢复", "Everything you deleted is here, to restore any time")}>{L("最近删除", "Recently deleted")}</button>}
         </div>
       )}
       {floatShots.length > 0 && <ProgressShots hubId={target.hubId} shots={floatShots} scroller={scrollRef} />}

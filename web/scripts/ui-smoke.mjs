@@ -6296,6 +6296,26 @@ async function runMatrix(browser, size, scheme) {
       await noRound(page);
       await page.waitForTimeout(800);
       if (await page.locator(".conv-detail .conv-msg.is-me", { hasText: "删除用的一句" }).count()) throw new Error("删掉的消息刷新后不该回来");
+      // 最近删除 (the ⋯ menu) lists it long after 撤销 has gone; 恢复 puts
+      // it back where it was.
+      await page.locator(".conv-head").getByRole("button", { name: "更多" }).click();
+      await page.locator(".conv-menu").getByRole("menuitem", { name: /^最近删除（\d+）$/ }).click();
+      const trash = page.locator('[data-testid="recently-deleted"]');
+      const row = trash.locator(".conv-trash-row", { hasText: "删除用的一句" });
+      await row.waitFor({ timeout: 5_000 });
+      if (!(await row.innerText()).includes("你 · ")) throw new Error("最近删除的一行应写是谁说的");
+      await settle(page, 200);
+      await shot(page, size, scheme, "chat-recently-deleted");
+      await row.getByRole("button", { name: "恢复" }).click();
+      await row.waitFor({ state: "detached", timeout: 5_000 });
+      await page.keyboard.press("Escape");
+      await page.locator(".conv-detail .conv-msg.is-me", { hasText: "删除用的一句" }).last().waitFor({ timeout: 5_000 });
+      // The 撤销 bar also leads there.
+      const back = page.locator(".conv-detail .conv-msg.is-me", { hasText: "删除用的一句" }).last();
+      await back.locator(".conv-msg-del").evaluate((b) => b.click());
+      await page.locator(".conv-detail .conv-undo .conv-undo-more").click();
+      await trash.locator(".conv-trash-row", { hasText: "删除用的一句" }).waitFor({ timeout: 5_000 });
+      await page.keyboard.press("Escape");
     });
 
     // Opening a chat: at the bottom, or where you left it higher up (not

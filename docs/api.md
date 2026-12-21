@@ -103,7 +103,7 @@ Agent detail and overview entries include `resume: {created_at, last_used_at?, l
 | `POST /v1/console/me/pairings` | admin | → `{link, expires_at, command}`: a one-time link to add another device of the caller (the owner, for the admin token) |
 | `GET /v1/console/me/devices`, `DELETE /v1/console/me/devices/{id}` | admin | The caller's devices (console tokens); removing one revokes it |
 | `GET /v1/console/agents/{name}/peers` | admin | `{peers: [{agent, messages, last}]}`: the nodes it exchanged messages with (not the console), most recent first |
-| `GET /v1/console/exchanges?a=&b=&before=&limit=&updated_since=` | admin | `{messages, more}`: messages between nodes `a` and `b` in either direction, all threads, newest first; `before` (unix ms) pages back. `updated_since` (unix ms, from v0.18.35): only the messages created or changed after it (`updated_at`), oldest change first, up to 500 (`more`: the client should reload a full page), and `since` echoes it; a hub without it answers the newest page without `since`. Between a person's console (`@console:<member>`) and an agent that member owns, the agent's wakes (tasks it sends itself, `from` = `to`, `automation` a `wak_` id) are in the messages too, with what it said to each (its reply and progress, also `from` = `to`, `reply_to` the wake's task, no `automation` of their own; from v0.24.22), and `deferred_wakes` lists its one-off wakes put off while it is busy (`{id, name, since, until}`: due at `since`, delivered when it is free and at `until` at the latest), in every answer including `updated_since`; a wake leaves it once delivered (from v0.24.19). A person who set wakes for an agent they do not own (through a project coordinator agent they own) sees those wakes, and their `deferred_wakes`, in their own exchange with it; wakes the agent set for itself stay its owner's (from v0.24.19). Nobody else's exchange with that agent shows its wakes. Between a person's console and an agent, `skipped_automations` lists that person's skip-if-busy automations to it whose latest run was skipped because the last task it sent was not finished (`{id, name, at, reason}`), one each, until a later run is sent; it is derived from the runs, so nothing is sent to the busy agent (from v0.24.19) |
+| `GET /v1/console/exchanges?a=&b=&before=&limit=&updated_since=&cursor=` | admin | `{messages, more}`: messages between nodes `a` and `b` in either direction, all threads, newest first; `before` (unix ms) pages back. `updated_since` (unix ms, from v0.18.35): only the messages created or changed after it (`updated_at`), oldest change first, up to 500 per page, and `since` echoes it; `cursor_version: 1` confirms keyset pagination and `next_cursor` continues a batch when `more` is true (see below); a hub without it answers the newest page without `since`. Between a person's console (`@console:<member>`) and an agent that member owns, the agent's wakes (tasks it sends itself, `from` = `to`, `automation` a `wak_` id) are in the messages too, with what it said to each (its reply and progress, also `from` = `to`, `reply_to` the wake's task, no `automation` of their own; from v0.24.22), and `deferred_wakes` lists its one-off wakes put off while it is busy (`{id, name, since, until}`: due at `since`, delivered when it is free and at `until` at the latest), in every answer including `updated_since`; a wake leaves it once delivered (from v0.24.19). A person who set wakes for an agent they do not own (through a project coordinator agent they own) sees those wakes, and their `deferred_wakes`, in their own exchange with it; wakes the agent set for itself stay its owner's (from v0.24.19). Nobody else's exchange with that agent shows its wakes. Between a person's console and an agent, `skipped_automations` lists that person's skip-if-busy automations to it whose latest run was skipped because the last task it sent was not finished (`{id, name, at, reason}`), one each, until a later run is sent; it is derived from the runs, so nothing is sent to the busy agent (from v0.24.19) |
 | `GET /v1/console/messages/{id}/trace?after=` | the task's sender (its app sender), or the owner of the recipient node | The run's steps, as above, for the live view in the app. Hub owners and admins read them only as one of these |
 | `POST /v1/console/files?name=` | console (admin or member token) | Uploads a file (the body; `Content-Type` its type) for the app to attach to what it sends next: owned by its sender (`@console:<member>`), so only that sender may attach it, and the recipient may read it once attached. Same limits as `POST /v1/files` (50 MB, kept 7 days by default). With end-to-end encryption on, the app seals it first, as the CLI does. Older hubs answer 404: the app then says it cannot send files there |
 | `GET /v1/console/files/{id}` | console (admin or member token) | A file attached to a message the console may read: the same scope as its conversations (the whole hub for the admin token, owners and admins; otherwise a file shared with the member's console sender or one of their nodes). Same headers as `GET /v1/files/{id}`. An encrypted attachment comes back sealed; the app opens it with the key from its message. Older hubs answer 404 |
@@ -115,6 +115,32 @@ Agent detail and overview entries include `resume: {created_at, last_used_at?, l
 | `GET /v1/console/recent?scope=&label=&q=&project=&before=&limit=` | admin | `{items, more}`: the recent list, newest first. Each item is a thread (`kind: "thread"`: people and agents, agents with each other) or the exchange between an agent (or a console) and a shell node (`kind: "pair"`, `other`, `node`: all commands of that pair in one row), with `participants`, `updated_at`, `messages`, `first`, `last`, the newest `task` and its `answer`, `open` (from v0.18.40: the newest task not finished yet, which can be older than `task`, e.g. a task stuck behind a newer one that finished; absent when none is open), and `state` (`queued`, `held`, `working`, `done`, `failed`; queued/delivered tasks show `queued`, acked tasks show `working`; a shell command that exited non-zero is `done` here, its exit code is in `answer`). `scope=mine`: only what the caller's console or nodes take part in. `label`: `group:<name>`, `group:` (no group) or `tag:<name>`, matched against the nodes' current labels; a row matches if any of its nodes does. `q`: a body, sender or recipient containing it; each item then has `match` (from v0.25.22), the newest of its messages whose body contains `q` (absent when only a name matched), which a search opens at. `project`: only that project's conversations (from v0.18.26; the caller must see the project); each item has its `project`. `group=pair` (from v0.18.28): one item per pair of parties instead of per thread, all their messages in every thread (`kind: "pair"`, `other`, `node`; a person's console is always `other`, two agents are in name order; `task`/`state` are the newest task either way); read the pair's messages with `GET /v1/console/exchanges?a=&b=`. With `group=pair`, `side=me` keeps the pairs the caller (its app sender, `@console:<member>`) is one side of, `side=others` the rest (from v0.18.32). Filters apply before paging; `before` = the last item's `updated_at` in unix ms |
 
 Member names and agent names/aliases must be distinct across both namespaces (case-insensitive, including removed members); conflicting creation or renaming returns `409 conflict` with a suggestion and `retryable: false`. Existing collisions are logged at Hub startup without renaming data.
+
+**Exchange change cursors.** Keep the same positive `updated_since`, `a` and `b`
+while following the opaque `next_cursor` with `cursor`. `more: false` ends the
+batch and has no next cursor. Cursor positions use effective change time (the
+maximum of `updated_at` and `active_at` for acked/held tasks; `updated_at` for
+other states) followed by message ID, both ascending. Equal-millisecond changes
+therefore do not disappear at a page boundary. Each page rechecks current read
+permissions and visible wake/self-task filters; a cursor is not authorization.
+Malformed, mismatched or unsupported cursors are rejected with `invalid_argument`.
+
+The first page fixes a time upper bound; this is a finite read of **current
+states**, not an event log or historical snapshot. Rows changed beyond that
+bound during pagination are delivered in the next batch, even when not yet read
+in this batch. Merge by ID and only commit a checkpoint after the entire batch;
+retry a failed batch from its original `updated_since`. Keep a timestamp overlap
+(for example max received `updated_at` minus two seconds), including across
+same-millisecond writes. Do not advance from partial results or a client's local
+clock. Deleted messages are not tombstones in this API. This assumes Hub mutation
+timestamps follow its wall clock; it does not guarantee replay across clock rollback.
+
+Old callers may omit `cursor` and still receive the first capped delta page or
+ordinary history page. Old Hubs omit `cursor_version`/`next_cursor`: a small
+complete delta can be consumed, but `more: true` without `next_cursor` requires
+an upgrade and must not advance the checkpoint. The Go client rejects cursor
+continuation without positive `cursor_version: 1` support; the local console
+passes the query and pagination metadata through unchanged.
 
 **What a console reads.** Owners and admins (and the admin token, and hubs without members) read the whole hub. A member reads only threads and exchanges that their console (`@console:<member>`) or a node they own takes part in: in `/v1/console/recent`, `/v1/console/conversations`, `/v1/console/agents/{name}/peers` (peers outside their scope are left out), `/v1/console/exchanges` (`permission_denied` when neither side is theirs), `/v1/threads/{id}` (`not_found`) and the messages in `/v1/overview` (`recent` and each node's `current`). Node lists stay visible to everyone.
 | `GET /v1/hub/settings`, `PUT /v1/hub/settings` | any agent or console / the owner | `{e2e}`: end-to-end encryption on or off (changes audited as `hub.e2e`) |
@@ -568,6 +594,8 @@ Both people (a console or admin token) and agents (their own token, acting for t
 | `GET /v1/workflow-runs/compare?a=&b=` | v0.21.1+. Two runs side by side → `{a: {run, metrics}, b: {run, metrics}, same_version, steps: [{step, title?, a?, b?, faster_in?, delta_ms, delta_cost_usd?}], evaluations: [{name, unit?, direction?, a?, b?, delta, better?}]}`. A step's side (`{status, runs, attempts, duration_ms, usage?, summary?, error?}`) adds up all its starts in that run; deltas are B − A; a score is each run's latest of that name |
 | `GET /v1/workflows/{ref}/stats?limit=&version=` | v0.21.1+. A workflow's figures (below) |
 | `POST /v1/workflow-runs/{id}/cancel` | Stops it: open tasks are stopped, decisions withdrawn → the run |
+| `POST /v1/workflow-runs/{id}/steps/{step}/cancel` | Empty body → existing full run response. Same owner/manager permission as run cancellation. Stops only the current step and withdraws its task/decision; independent siblings continue. The step becomes `cancelled` with `cancel_reason: manual`, successors remain blocked, and no error edge is taken. Repeating cancellation of the same manually cancelled attempt is harmless. |
+| `POST /v1/workflow-runs/{id}/steps/{step}/retry` | Empty body → existing full run response. Retries only a latest `failed` or `cancelled` step, keeping previous results and independent siblings (including running siblings). Rejects completed steps or active work inside the retried branch with `invalid_state` (409). Both step actions accept a logical step ID or latest immutable `rs_…` instance ID; prefer `rs_…` to bind a UI action to the displayed attempt. An older instance returns 409; an absent step 404. Older Hubs have no such routes: show an upgrade hint, never fall back to a whole-run action or blindly replay an uncertain response. |
 | `POST /v1/workflow-runs/{id}/retry` | `{from?, resume_cancelled?: boolean}`: a terminal run starts again at that step (default: the step that failed), keeping earlier results and unresolved work in other branches → the run. With `resume_cancelled: true`, also restart latest cancelled sibling attempts outside that retry scope **only** when `cancel_reason` is `run_ended`; retain their frozen input, recipient/approval binding and workflow version. Completed attempts and independent failures are preserved. The response adds `retry: {resumed: string[], skipped_unknown: string[], skipped_manual: string[]}` and events name the resumed/skipped steps. `run_ended` is engine cancellation at run completion/failure; explicit run cancellation is `manual`. Legacy attempts without a reason are not inferred from error text and appear in `skipped_unknown`. Current run responses advertise `resume_cancelled_supported: true`; check it before using the option with older Hubs (which may reject or ignore unknown fields). The CLI warns and performs only the normal branch retry on an unsupported Hub; it never replays a retry whose response lacks confirmation. |
 | `POST /v1/workflow-runs/{id}/decide` | `{step, choice, note?}`: `choice` must be one of the step's `options` → the run |
 | `GET /v1/workflow-decisions` | `{decisions: [{run, step}]}`: decisions waiting for the caller |
@@ -583,6 +611,28 @@ To repair a failed branch and its engine-cancelled siblings together:
 ```sh
 myco workflow run retry --id <run> --from <step> --resume-cancelled
 ```
+
+To stop/retry one current step while independent siblings continue:
+
+```sh
+myco workflow run cancel --id <run> --step <step-or-rs-id>
+myco workflow run retry --id <run> --step <step-or-rs-id>
+```
+
+Workflow recovery uses SQLite checkpoints: completed step results, edge/join
+state and frozen dispatch intents are committed together before tasks are sent or
+stopped. The Hub startup/tick resumes existing task IDs and decisions, and drains
+unconfirmed intents using the same message idempotency key and sender. A crash
+after task creation cannot create a second task for that intent. This preserves
+workflow task creation across Hub restarts; it does not turn arbitrary agent or
+computer side effects into exactly-once operations (ordinary task leases and
+runner recovery still apply). A stopped/failed run requires explicit retry; a
+restart never automatically re-runs a failed or completed step. A single-step
+stop lets siblings finish, then leaves the run failed until the stopped work is
+explicitly retried. The existing whole-run retry/`--from` graph semantics remain
+available for deliberate branch re-execution; `--step` rejects completed work.
+Pending intents are internal bookkeeping, not returned in the run DTO. The
+engine continues to use one scheduler/writer per Hub database.
 
 Omit `--resume-cancelled` for the existing branch-only behavior. Inspect `retry.skipped_unknown` for old runs; an operator must explicitly name any such step in a separate retry. This option requires an upgraded Hub, not only a newer CLI.
 

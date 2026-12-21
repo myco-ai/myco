@@ -68,6 +68,7 @@ func (c *Client) StartWorkflow(ctx context.Context, ref string, inputs map[strin
 		return nil, &pre, err
 	}
 	var out api.WorkflowRun
+	ctx = context.WithValue(ctx, noReplayKey{}, true)
 	if err := c.do(ctx, http.MethodPost, "/v1/workflows/"+esc(ref)+"/runs", nil, api.WorkflowStart{Inputs: inputs}, &out); err != nil {
 		return nil, nil, err
 	}
@@ -131,6 +132,17 @@ func (c *Client) CancelWorkflowRun(ctx context.Context, id string) (*api.Workflo
 	return c.runAction(ctx, id, "cancel", struct{}{})
 }
 
+// WorkflowStepAction stops or retries one step without stopping its siblings.
+// Do not replay an uncertain response through the LAN fallback transport.
+func (c *Client) WorkflowStepAction(ctx context.Context, id, step string, action api.WorkflowStepAction) (*api.WorkflowRun, error) {
+	var out api.WorkflowRun
+	ctx = context.WithValue(ctx, noReplayKey{}, true)
+	if err := c.do(ctx, http.MethodPost, "/v1/workflow-runs/"+esc(id)+"/steps/"+esc(step)+"/"+esc(string(action)), nil, struct{}{}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RetryWorkflowRun restarts a failed or cancelled run (at from, or the
 // step that failed).
 func (c *Client) RetryWorkflowRun(ctx context.Context, id, from string) (*api.WorkflowRun, error) {
@@ -140,6 +152,7 @@ func (c *Client) RetryWorkflowRun(ctx context.Context, id, from string) (*api.Wo
 // RetryWorkflowRunWithOptions sends the explicit retry policy. Callers talking
 // to older Hubs should check WorkflowRun.ResumeCancelledSupported first.
 func (c *Client) RetryWorkflowRunWithOptions(ctx context.Context, id string, in api.WorkflowRetry) (*api.WorkflowRun, error) {
+	ctx = context.WithValue(ctx, noReplayKey{}, true)
 	return c.runAction(ctx, id, "retry", in)
 }
 

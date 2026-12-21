@@ -1296,11 +1296,18 @@ func (c *Client) Exchanges(ctx context.Context, a, b string, before int64, limit
 
 // ExchangesSince is the messages between a and b that changed after since
 // (unix ms), oldest change first. Since in the answer is 0 from a hub that
-// does not know updated_since: it is then the newest page.
-func (c *Client) ExchangesSince(ctx context.Context, a, b string, since int64) (*api.Exchange, error) {
+// does not know updated_since: it is then the newest page. Optional cursor
+// continues the same bounded batch; no cursor preserves legacy calls.
+func (c *Client) ExchangesSince(ctx context.Context, a, b string, since int64, cursor ...string) (*api.Exchange, error) {
 	q := url.Values{"a": {a}, "b": {b}, "updated_since": {strconv.FormatInt(since, 10)}}
+	if len(cursor) > 0 && cursor[0] != "" {
+		q.Set("cursor", cursor[0])
+	}
 	var out api.Exchange
 	err := c.do(ctx, http.MethodGet, "/v1/console/exchanges", q, nil, &out)
+	if err == nil && q.Get("cursor") != "" && (out.CursorVersion != 1 || out.Since != since || (out.More && out.NextCursor == "")) {
+		return nil, &Error{Status: http.StatusConflict, Code: "upgrade_required", Message: "Hub does not support exchange cursors; upgrade the Hub"}
+	}
 	c.openAll(ctx, out.Messages)
 	return &out, err
 }

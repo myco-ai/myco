@@ -880,3 +880,21 @@ func (s *MessageService) BetweenSince(ctx context.Context, sc Scope, a, b domain
 	}
 	return ms, nil
 }
+
+// BetweenChanges is a bounded keyset read of current message states, not an
+// event log or a historical snapshot. Authorization is checked on every page.
+func (s *MessageService) BetweenChanges(ctx context.Context, sc Scope, a, b domain.AgentName, wakes WakeView, page domain.ExchangeChangesPage, limit int) ([]*domain.Message, error) {
+	if a == "" || b == "" {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "name both nodes (a and b)")
+	}
+	if !sc.Allows(a, b) {
+		return nil, domain.Errf(domain.CodePermissionDenied, "you can only read exchanges your own nodes take part in")
+	}
+	if limit <= 0 || limit > 501 {
+		limit = 500
+	}
+	return s.messages.ListExchangeChanges(ctx, a, b, wakes.Agent, wakes.Only, page, limit)
+}
+
+// ExchangeChangesUntil uses the same clock as message mutations.
+func (s *MessageService) ExchangeChangesUntil() int64 { return s.clock.Now().UnixMilli() }

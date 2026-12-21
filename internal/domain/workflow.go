@@ -753,6 +753,9 @@ type WorkflowRun struct {
 // RunState is the engine's bookkeeping: how often each edge was taken, and
 // which steps have arrived at each join.
 type RunState struct {
+	// Pending is a durable outbox. The graph checkpoint is committed before
+	// any task is sent or stopped; its key survives an uncertain response.
+	Pending []WorkflowDispatch `json:"pending,omitempty"`
 	// StatusTracked distinguishes persisted blocking facts from legacy runs.
 	StatusTracked bool `json:"status_tracked,omitempty"`
 	// Blocked remembers terminal failures and work cancelled by a run ending.
@@ -768,6 +771,19 @@ type RunState struct {
 	Joins       map[string][]string                       `json:"joins,omitempty"`
 	// JoinIn is what each step that arrived at a join carried, by step.
 	JoinIn map[string]map[string]any `json:"join_in,omitempty"`
+}
+
+// WorkflowDispatch is one frozen workflow side effect. TaskID denotes a stop;
+// otherwise From and Key bind a task creation across member renames/restarts.
+type WorkflowDispatch struct {
+	Key       string    `json:"key"`
+	StepRunID string    `json:"step_run_id"`
+	From      AgentName `json:"from,omitempty"`
+	To        string    `json:"to,omitempty"`
+	Body      string    `json:"body,omitempty"`
+	Thread    string    `json:"thread,omitempty"`
+	TaskID    string    `json:"task_id,omitempty"`
+	Event     string    `json:"event,omitempty"`
 }
 
 // WorkflowStepAttempt is an immutable activation identity, independent of time.
@@ -851,10 +867,12 @@ const (
 
 // RunFilter narrows run lists.
 type RunFilter struct {
-	WorkflowID string
-	Active     bool   // running or waiting only
-	Status     string // one state only
-	Limit      int
+	// Recoverable includes active runs and terminal runs with pending stops.
+	Recoverable bool
+	WorkflowID  string
+	Active      bool   // running or waiting only
+	Status      string // one state only
+	Limit       int
 }
 
 // WorkflowRepository stores workflows and their runs.
@@ -872,6 +890,8 @@ type WorkflowRepository interface {
 
 	CreateRun(ctx context.Context, r *WorkflowRun) error
 	SaveRun(ctx context.Context, r *WorkflowRun) error
+	// SaveProgress atomically stores the graph state, outbox and changed steps.
+	SaveProgress(ctx context.Context, r *WorkflowRun, steps []*RunStep) error
 	GetRun(ctx context.Context, id string) (*WorkflowRun, error)
 	ListRuns(ctx context.Context, f RunFilter) ([]*WorkflowRun, error)
 

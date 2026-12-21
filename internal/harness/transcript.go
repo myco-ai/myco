@@ -19,15 +19,26 @@ type TranscriptFinder struct {
 
 // LastActivity implements BusyProber.
 func (f *TranscriptFinder) LastActivity(sessionID string) (time.Time, bool) {
+	if path := f.Path(sessionID); path != "" {
+		if st, err := os.Stat(path); err == nil {
+			return st.ModTime(), true
+		}
+	}
+	return time.Time{}, false
+}
+
+// Path locates the same transcript used for the activity check, including
+// adapter-specific paths (such as imported Codex sessions).
+func (f *TranscriptFinder) Path(sessionID string) string {
 	if sessionID == "" || f.Patterns == nil {
-		return time.Time{}, false
+		return ""
 	}
 	f.mu.Lock()
 	path := f.cache[sessionID]
 	f.mu.Unlock()
 	if path != "" {
-		if st, err := os.Stat(path); err == nil {
-			return st.ModTime(), true
+		if _, err := os.Stat(path); err == nil {
+			return path
 		}
 	}
 	for _, pat := range f.Patterns(sessionID) {
@@ -46,10 +57,10 @@ func (f *TranscriptFinder) LastActivity(sessionID string) (time.Time, bool) {
 			}
 			f.cache[sessionID] = newest
 			f.mu.Unlock()
-			return newestT, true
+			return newest
 		}
 	}
-	return time.Time{}, false
+	return ""
 }
 
 // HomeDir returns $env (if set) or ~/<fallback>.

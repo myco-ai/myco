@@ -147,7 +147,8 @@ notes are never auto-answered. Logs go to stderr.`,
 			return e.runAll(shared, log)
 		}),
 	}
-	return (&Command{Name: "runner", Summary: "Turn agent CLIs into always-reachable workers"}).Add(start, serviceCommands(), runnerEnvCommands(), runnerProviderCommands(), runnerContextCommands())
+	start.Flags = append(start.Flags, resumeWarningFlags()...)
+	return (&Command{Name: "runner", Summary: "Turn agent CLIs into always-reachable workers"}).Add(start, serviceCommands(), runnerEnvCommands(), runnerProviderCommands(), runnerContextCommands(), runnerEstimateCommand())
 }
 
 // runnerShared holds settings common to every agent a process serves.
@@ -175,6 +176,8 @@ type runnerShared struct {
 
 // runnerOverrides are per-invocation flags (single-agent mode only).
 type runnerOverrides struct {
+	resumeWarningTokens                                              *int64
+	resumeWarningIdle                                                string
 	harness, binary, command, workdir, access, model, nativeApproval string
 	args                                                             []string
 	argsSet                                                          bool
@@ -188,6 +191,7 @@ func (e *env) overrides() runnerOverrides {
 	if e.in.IsSet("timeout") {
 		o.timeout = e.in.Duration("timeout")
 	}
+	o.resumeWarningTokens, o.resumeWarningIdle = resumeWarningOverrides(e.in)
 	return o
 }
 
@@ -207,6 +211,10 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 	startupStamp("profile_build_start")
 	defer startupStamp("profile_build_end")
 	rc := cfg.Runner
+	resumeWarning, err := resumeWarningConfig(rc, ov.resumeWarningTokens, ov.resumeWarningIdle)
+	if err != nil {
+		return nil, err
+	}
 	first := func(vals ...string) string {
 		for _, v := range vals {
 			if v != "" {
@@ -453,6 +461,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 		}
 	}
 	return runner.New(c, h, sessions, runner.DefaultPrompt{Owner: me.Owner}, runner.Options{
+		ResumeWarning:  resumeWarning,
 		AuthorizeRun:   authorizeCopy,
 		InitialContext: rc.InitialContext,
 		Activity:       sh.activity,

@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,8 @@ import (
 )
 
 type wfEnv struct {
+	db       *sql.DB
+	mr       *sqlite.MessageRepo
 	repo     *sqlite.WorkflowRepo
 	t        *testing.T
 	ctx      context.Context
@@ -35,8 +38,12 @@ type wfEnv struct {
 }
 
 func newWF(t *testing.T, names ...string) *wfEnv {
+	return newWFAt(t, ":memory:", names...)
+}
+
+func newWFAt(t *testing.T, path string, names ...string) *wfEnv {
 	t.Helper()
-	db, err := sqlite.Open(":memory:")
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +64,7 @@ func newWF(t *testing.T, names ...string) *wfEnv {
 	files, traces := sqlite.NewFileRepo(db), sqlite.NewTraceRepo(db)
 	msgs.SetFiles(files)
 	svc.SetTraces(traces)
-	e := &wfEnv{repo: repo, t: t, ctx: context.Background(), clock: clock, svc: svc, msgs: msgs, agents: map[string]*domain.Agent{},
+	e := &wfEnv{db: db, mr: mr, repo: repo, t: t, ctx: context.Background(), clock: clock, svc: svc, msgs: msgs, agents: map[string]*domain.Agent{},
 		alice: app.Caller{Name: "alice", MemberID: "mem_1"}, aut: aut, reg: reg, files: files, traces: traces, projects: projects}
 	for _, n := range names {
 		in := app.RegisterInput{Name: n}

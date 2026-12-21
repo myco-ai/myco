@@ -180,3 +180,14 @@ func (o *observedWorkflows) SaveRun(ctx context.Context, r *domain.WorkflowRun) 
 	o.bus.Publish(ctx, domain.RunChanged{Run: r})
 	return nil
 }
+
+func (o *observedWorkflows) SaveProgress(ctx context.Context, r *domain.WorkflowRun, steps []*domain.RunStep) error {
+	if err := o.WorkflowRepository.SaveProgress(ctx, r, steps); err != nil {
+		return err
+	}
+	for _, st := range steps {
+		o.bus.Publish(ctx, domain.StepChanged{Step: st})
+	}
+	o.bus.Publish(ctx, domain.RunChanged{Run: r})
+	return nil
+}

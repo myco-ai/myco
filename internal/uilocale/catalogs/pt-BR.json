@@ -4502,5 +4502,13 @@
   "The request changed. Check the pending items again.": "A solicitação mudou. Verifique os itens pendentes novamente.",
   "This computer cannot read the question. Open the conversation on a computer that can.": "Este computador não consegue ler a pergunta. Abra a conversa em um que consiga.",
   "This question changed. Check the pending items again.": "Esta pergunta mudou. Verifique os itens pendentes novamente.",
-  "Update this workspace to see what needs you.": "Atualize este espaço de trabalho para ver o que precisa de você."
+  "Update this workspace to see what needs you.": "Atualize este espaço de trabalho para ver o que precisa de você.",
+  "Everything you deleted is here, to restore any time": "Tudo o que você excluiu está aqui para restaurar quando quiser",
+  "Load earlier": "Carregar anteriores",
+  "Messages you deleted from this conversation. They were removed from your view only, and the agents still have them; restored, each goes back where it was.": "Mensagens que você excluiu desta conversa. Foram removidas só da sua visão e os agentes ainda as têm; ao restaurar, cada uma volta ao lugar onde estava.",
+  "Nothing deleted in this conversation.": "Nada foi excluído nesta conversa.",
+  "Older messages are not loaded yet; what you deleted there is not listed.": "As mensagens anteriores ainda não foram carregadas; o que você excluiu lá não aparece.",
+  "Recently deleted": "Excluídos recentemente",
+  "Recently deleted ({0})": "Excluídos recentemente ({0})",
+  "Restore all ({0})": "Restaurar tudo ({0})"
 }

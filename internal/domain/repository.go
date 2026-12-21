@@ -103,6 +103,8 @@ type MessageRepository interface {
 	// ListBetweenSince returns the messages between a and b that changed
 	// after since (unix ms, updated_at), oldest change first.
 	ListBetweenSince(ctx context.Context, a, b AgentName, since int64, limit int) ([]*Message, error)
+	// ListExchangeChanges pages current states by effective change time and ID.
+	ListExchangeChanges(ctx context.Context, a, b, wakeAgent AgentName, wakes []string, page ExchangeChangesPage, limit int) ([]*Message, error)
 	// NewestMatchBetween returns the newest message between a and b (either
 	// direction) whose body contains query, or nil when none does.
 	NewestMatchBetween(ctx context.Context, a, b AgentName, query string) (*Message, error)
@@ -202,4 +204,19 @@ type ProviderAcknowledger interface {
 // Repositories without this capability keep the all-agent fallback.
 type RecipientStateReader interface {
 	OpenStateFor(context.Context, AgentName) (map[Status]int, []Activity, error)
+}
+
+// ExchangeChangesPage bounds a finite incremental read. AfterTime/AfterID are
+// an exclusive key; Until is the first page's wall-clock boundary (unix ms).
+type ExchangeChangesPage struct {
+	Since, Until, AfterTime int64
+	AfterID                 string
+}
+
+// ExchangeChangeTime includes activity-only updates to open tasks.
+func ExchangeChangeTime(m *Message) int64 {
+	if m.Status == StatusAcked || m.Status == StatusHeld {
+		return m.LastActive().UnixMilli()
+	}
+	return m.UpdatedAt.UnixMilli()
 }

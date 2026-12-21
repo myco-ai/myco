@@ -269,7 +269,8 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
   state       TEXT NOT NULL DEFAULT '{}',
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL,
-  ended_at    INTEGER NOT NULL DEFAULT 0
+  ended_at    INTEGER NOT NULL DEFAULT 0,
+  dispatch_pending INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_workflow_runs ON workflow_runs(workflow_id, created_at DESC);
 -- Cover the frequently refreshed workflow catalog counts without run payload reads.
@@ -688,6 +689,7 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		"automation_runs": {{"request", "TEXT NOT NULL DEFAULT ''"},
 			// The workflow run a workflow automation started (v0.21).
 			{"workflow_run", "TEXT NOT NULL DEFAULT ''"}},
+		"workflow_runs": {{"dispatch_pending", "INTEGER NOT NULL DEFAULT 0"}},
 		// Persist cancellation provenance without inferring it for old attempts.
 		"run_steps": {{"cancel_reason", "TEXT NOT NULL DEFAULT ''"},
 			// A run step's input (JSON; v0.21).
@@ -720,6 +722,7 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	for _, ddl := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_workflow_runs_dispatch ON workflow_runs(dispatch_pending) WHERE dispatch_pending=1`,
 		`CREATE INDEX IF NOT EXISTS idx_agents_session ON agents(session_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_task_stats ON messages(created_at, id, from_agent, to_agent, project, status, first_acked_at) WHERE type='task'`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_stats_reply ON messages(reply_to, type, created_at)`,
