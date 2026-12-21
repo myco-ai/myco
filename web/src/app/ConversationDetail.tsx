@@ -741,7 +741,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         if (cancelled) return;
         interrupted = true;
         setSyncState(e instanceof ConversationSyncUpgrade ? "upgrade" : navigator.onLine ? "error" : "offline");
-        if (!silent) setLoadError(e);
+        if (!silent && !(e instanceof ConversationSyncUpgrade)) setLoadError(e);
       }
     };
     let busy: Promise<void> | null = null;
