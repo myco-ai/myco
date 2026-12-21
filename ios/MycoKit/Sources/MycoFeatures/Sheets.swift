@@ -1696,20 +1696,67 @@ private struct CurrentWork: View {
     @Environment(WorkspaceSession.self) private var session
     @State private var busy: String?
     @State private var failure: Failure?
+    /// Closed here, before the next overview says so.
+    @State private var settled: Set<String> = []
+    @State private var confirmAll = false
+
+    /// What is still open, less what was just closed here.
+    private var open: [Message] { status.current.filter { !settled.contains($0.id) } }
 
     var body: some View {
         CardSection(title: L("当前工作", "Current work")) {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(status.current) { task in
+                ForEach(open) { task in
                     row(task)
-                    if task.id != status.current.last?.id { Divider().overlay(MycoColor.line) }
+                    if task.id != open.last?.id { Divider().overlay(MycoColor.line) }
                 }
                 if let failure {
                     FailureLine(failure: failure).padding(.vertical, 8)
                 }
+                // Many left open: close them all at once, asked first (the
+                // desktop's 全部标记完成).
+                if manages, open.count >= 2 {
+                    Divider().overlay(MycoColor.line)
+                    Button(busy == Self.all ? L("正在标记…", "Marking…") : L("全部标记完成（\(open.count)）", "Mark all done (\(open.count))")) {
+                        confirmAll = true
+                    }
+                    .font(.footnote.weight(.medium)).tint(MycoColor.accent)
+                    .disabled(busy != nil)
+                    .padding(.vertical, 10)
+                    .accessibilityIdentifier("member.current.allDone")
+                    .confirmationDialog(
+                        L("把这 \(open.count) 条都标记完成？", "Mark all \(open.count) done?"), isPresented: $confirmAll, titleVisibility: .visible
+                    ) {
+                        Button(L("全部标记完成", "Mark all done")) { markAllDone(open) }
+                        Button(L("取消", "Cancel"), role: .cancel) {}
+                    } message: {
+                        Text(L("不回复，直接关掉：已经做完了，或者不用再做。", "Closes them without a reply: they are done, or no longer needed."))
+                    }
+                }
             }
         }
         .accessibilityIdentifier("member.current")
+    }
+
+    private static let all = "*all"
+
+    /// One after another, as the desktop does; a failure stops there and
+    /// says so, what was closed stays closed.
+    private func markAllDone(_ tasks: [Message]) {
+        busy = Self.all
+        Task {
+            do {
+                for task in tasks {
+                    try await session.hub.dismiss(task.id)
+                    settled.insert(task.id)
+                }
+                failure = nil
+            } catch {
+                failure = Failure.of(error)
+            }
+            await session.refresh()
+            busy = nil
+        }
     }
 
     private func row(_ task: Message) -> some View {

@@ -1155,6 +1155,26 @@ final class ConversationTests: XCTestCase {
         }
     }
 
+    /// Glenn's card: eight tasks left open, each with its own 标记完成.
+    /// One button closes them all, asked first.
+    @MainActor
+    func testAllOpenWorkIsMarkedDoneAtOnce() {
+        let app = launch(["-myco-route", "member:studio-codex-7f3a", "-myco-open-work", "studio-codex-7f3a"], language: "zh")
+        let all = app.buttons["member.current.allDone"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15), app.debugDescription)
+        for _ in 0..<6 where !all.isHittable { app.swipeUp() }
+        XCTAssertTrue(all.label.contains("全部标记完成（3）"), all.label)
+        snap("member-open-work")
+        all.tap()
+        let confirm = app.buttons["全部标记完成"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "it asks first")
+        confirm.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.buttons["member.current.done"].firstMatch)
+        waitForExpectations(timeout: 10)
+        XCTAssertFalse(all.exists, "nothing left to close")
+    }
+
     @MainActor
     func testASecretIsEnteredHereAndACommandIsAllowed() {
         // An agent's question, its secret request and a command outside
