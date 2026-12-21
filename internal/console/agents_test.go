@@ -91,6 +91,46 @@ func TestOfficialCLIPathsAndAliases(t *testing.T) {
 	}
 }
 
+func TestLocalAgentsRejectGrokAsCursor(t *testing.T) {
+	for _, version := range []string{
+		"grok 2.0.25 (d45bc0d81417, public 1.0.112) [unified]",
+		"Grok 2.0.21 (87734434fd21, public 1.0.112) [unified]",
+		"Cursor Agent 1.2.3",
+		"2026.12.01-abcdef",
+	} {
+		t.Run(version, func(t *testing.T) {
+			l, home := fakeAgents(t, []string{"cursor-agent", "grok"}, func(name string, args ...string) ([]byte, error) {
+				if len(args) != 1 || args[0] != "--version" {
+					t.Errorf("unexpected probe: %s %v", name, args)
+					return nil, errors.New("unexpected probe")
+				}
+				if name == "grok" {
+					return []byte("grok 2.0.25 (d45bc0d81417, public 1.0.112) [unified]"), nil
+				}
+				return []byte(version), nil
+			})
+			// Grok also creates this directory; it must not establish identity.
+			if err := os.MkdirAll(filepath.Join(home, ".cursor"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 { // Check the cached version path as well.
+				got := byCLI(l.LocalAgents(t.Context()))
+				cursor := got["cursor"]
+				if strings.HasPrefix(strings.ToLower(version), "grok ") {
+					if cursor.State != "missing" || cursor.Path != "" || cursor.Version != "" || cursor.Login != "cursor-agent login" {
+						t.Fatalf("Grok alias offered as Cursor: %+v", cursor)
+					}
+				} else if cursor.State == "missing" || cursor.Version != version || cursor.Path == "" {
+					t.Fatalf("Cursor no longer detected: %+v", cursor)
+				}
+				if grok := got["grok"]; grok.State == "missing" || !strings.HasPrefix(grok.Version, "grok 2.0.25") || grok.Path == "" {
+					t.Fatalf("Grok detection changed: %+v", grok)
+				}
+			}
+		})
+	}
+}
+
 func TestLocalAgents(t *testing.T) {
 	codexSignedIn := false
 	l, home := fakeAgents(t, []string{"claude", "codex", "opencode"}, func(name string, args ...string) ([]byte, error) {

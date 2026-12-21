@@ -34,7 +34,7 @@ import { ProjectSpace, isLoose, looseRowsOf, type SpaceRef } from "@/app/Project
 import { dragAgent } from "@/app/Panes";
 import { AddAgentDialog, AddWorkspaceDialog, NewProjectDialog } from "@/app/AddToProject";
 import { DraftConversation } from "@/app/DraftConversation";
-import { primeNewConversation } from "@/app/ConversationDetail";
+import { primeNewConversation, type TaskOrigin } from "@/app/ConversationDetail";
 import { newConversationKey, setNewConversation, useNewConversations, type NewConversation } from "@/app/newConversation";
 import { MemberSheet, MembersPage } from "@/app/Members";
 import { HubSwitcher } from "@/app/HubSwitcher";
@@ -344,7 +344,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
     return () => window.removeEventListener("myco-fork", on);
   }, []);
   // Members open a chat: the space to show it in, and with whom.
-  const [chatWith, setChatWith] = useState<{ space: SpaceRef; agent: string; n: number; focus?: string; reveal?: boolean; peer?: string } | null>(null);
+  const [chatWith, setChatWith] = useState<{ space: SpaceRef; agent: string; n: number; focus?: string; reveal?: boolean; peer?: string; taskOrigin?: TaskOrigin } | null>(null);
   // ⌘K / Ctrl+K: find anything (CommandPalette).
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [projectReload, setProjectReload] = useState(0);
@@ -1607,7 +1607,7 @@ export default function AppMode({ initialHubs, initialInfo }: {
             rows={rows}
             now={now}
             me={meOn(shown.hubId)}
-            openChat={chatWith && spaceKey(chatWith.space) === spaceKey(shown) ? { agent: chatWith.agent, n: chatWith.n, focus: chatWith.focus, reveal: chatWith.reveal, peer: chatWith.peer } : undefined}
+            openChat={chatWith && spaceKey(chatWith.space) === spaceKey(shown) ? { agent: chatWith.agent, n: chatWith.n, focus: chatWith.focus, reveal: chatWith.reveal, peer: chatWith.peer, taskOrigin: chatWith.taskOrigin } : undefined}
             home={spaceTap[spaceKey(shown)] || 0}
             onAddAgent={() => startDraft(shown)}
             // (in a project the draft is a pane beside the coordinator)
@@ -1706,7 +1706,17 @@ export default function AppMode({ initialHubs, initialInfo }: {
               onOpenNode={(r) => setProfile({ hubId: r.hub.id, name: r.st.agent.name })}
               onNewNode={() => startDraft(shown)}
               onChanged={() => void loadProjects(hubs.map((h) => h.id))}
-              onOpenConversation={() => setPage("space")}
+              onOpenConversation={({ item }) => {
+                const task = item.task || item.first;
+                const [agent, peer] = task.to.startsWith("@") ? [task.from, task.to] : [task.to, task.from];
+                setPage("space");
+                setChatWith({ space: shown, agent, peer, focus: task.id, n: Date.now() });
+              }}
+              onOpenTask={(task, conversation) => {
+                setPage("space");
+                setChatWith({ space: shown, agent: task.to, peer: conversation ? undefined : task.from, focus: conversation ? undefined : task.id,
+                  taskOrigin: conversation ? task : undefined, n: Date.now() });
+              }}
               onAllConversations={() => setPage("space")}
               onNewConversation={(agent) => { setPage("space"); if (agent) setChatWith({ space: shown, agent, n: Date.now() }); }}
               onDeleted={() => { setSpace(null); setPage("space"); void loadProjects(hubs.map((h) => h.id)); }}

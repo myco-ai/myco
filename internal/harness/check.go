@@ -21,6 +21,25 @@ type Checker interface {
 	Check(ctx context.Context) Check
 }
 
+// CheckAgentBinary probes a named adapter without mistaking Grok's executable
+// aliases for Cursor. Other adapters retain the ordinary version check.
+func CheckAgentBinary(ctx context.Context, name, binary string, versionArgs ...string) Check {
+	c := CheckBinary(ctx, binary, versionArgs...)
+	if c.Error == "" {
+		c.Error = AgentIdentityError(name, c.Version)
+	}
+	return c
+}
+
+// AgentIdentityError checks the identity reported by a CLI's version command.
+// Both harness probes and the App inventory use this rule for shared aliases.
+func AgentIdentityError(name, version string) string {
+	if fields := strings.Fields(version); name == "cursor" && len(fields) > 0 && strings.EqualFold(fields[0], "grok") {
+		return "executable reports Grok, not Cursor"
+	}
+	return ""
+}
+
 // CheckBinary looks the binary up on PATH and runs it with versionArgs.
 func CheckBinary(ctx context.Context, binary string, versionArgs ...string) Check {
 	c := Check{Binary: binary}

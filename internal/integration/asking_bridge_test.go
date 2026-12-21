@@ -329,6 +329,19 @@ func TestAskingBridgeUncertainSendIsNotReplayed(t *testing.T) {
 		t.Fatalf("uncertain question sent %d times", posts.Load())
 	}
 	x.awaitQuestion(t, "")
+	thread, err := x.worker.Thread(x.ctx, x.task.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	questions := 0
+	for _, m := range thread {
+		if m.Ask && m.ReplyTo == x.task.ID {
+			questions++
+		}
+	}
+	if questions != 1 {
+		t.Fatalf("Hub created %d native questions after uncertain response", questions)
+	}
 }
 
 func TestAskingBridgeDryRunDoesNotAsk(t *testing.T) {

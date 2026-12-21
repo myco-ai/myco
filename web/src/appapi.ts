@@ -7,6 +7,7 @@ import type { LocalConnectStatus } from "@/lib/connect";
 import type { LocalBackupJob } from "@/lib/backups";
 import type { UsageResponse } from "@/lib/usage";
 import type { Roster } from "@/lib/coordination-stats";
+import type { QuestionAnswerRequest, TaskWaiting } from "@/lib/task-waiting";
 import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
 import { latencySend } from "@/lib/latency";
@@ -963,8 +964,17 @@ export const appApi = {
   /** A thread; with since (unix ms), only what changed after it. since in
    *  the answer says the hub did that (hubs from v0.18.35); without it the
    *  messages are the whole thread. */
-  thread: (hubId: string, threadId: string, since?: number) =>
-    request<{ messages: Message[]; since?: number }>("GET", `app/hubs/${enc(hubId)}/threads/${enc(threadId)}${since ? `?updated_since=${since}` : ""}`),
+  thread: (hubId: string, threadId: string, since?: number, signal?: AbortSignal) =>
+    request<{ messages: Message[]; since?: number }>("GET", `app/hubs/${enc(hubId)}/threads/${enc(threadId)}${since ? `?updated_since=${since}` : ""}`, undefined, signal),
+  /** Metadata only; the Hub decides which project actions wait on this person. */
+  taskWaiting: (hubId: string, project: string, forWhom?: string, limit = 100, signal?: AbortSignal) => {
+    const q = new URLSearchParams({ project, limit: String(limit) });
+    if (forWhom) q.set("for", forWhom);
+    return request<TaskWaiting>("GET", `app/hubs/${enc(hubId)}/tasks/waiting?${q}`, undefined, signal);
+  },
+  /** A waiting item may predate the recent approvals window. */
+  approval: (hubId: string, id: string, signal?: AbortSignal) =>
+    request<Approval>("GET", `app/hubs/${enc(hubId)}/approvals/${enc(id)}`, undefined, signal),
   /** The hub's settings (end-to-end encryption); the owner may change them. */
   hubSettings: (hubId: string) => request<{ e2e: boolean }>("GET", `app/hubs/${enc(hubId)}/settings`),
   setHubSettings: (hubId: string, input: { e2e: boolean }) => request<{ e2e: boolean }>("PUT", `app/hubs/${enc(hubId)}/settings`, input),
@@ -1047,6 +1057,9 @@ export const appApi = {
    *  from v0.19.2; older hubs take the text only. */
   steer: (hubId: string, messageId: string, body: string, attachments?: string[]) =>
     request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/steer`, { body, attachments }),
+  /** A question answer must never become a supplement or answer a newer ask. */
+  answerQuestion: (hubId: string, taskId: string, questionId: string, body: string, idempotencyKey: string) =>
+    request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(taskId)}/answer`, { body, question_id: questionId, idempotency_key: idempotencyKey } satisfies QuestionAnswerRequest, undefined, 30_000),
   /** Closes an open message for its recipient without replying (owner or admin). */
   dismissMessage: (hubId: string, messageId: string) =>
     request<Message>("POST", `app/hubs/${enc(hubId)}/messages/${enc(messageId)}/dismiss`),

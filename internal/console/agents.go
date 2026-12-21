@@ -129,6 +129,11 @@ func (l *Local) localAgent(ctx context.Context, a agentCLI) LocalAgent {
 	if la.Path == "" {
 		return la
 	}
+	la.Version = l.version(ctx, la.Path)
+	if harness.AgentIdentityError(a.cli, la.Version) != "" {
+		la.Path, la.Version = "", ""
+		return la
+	}
 	if a.cli == "codebuddy" && filepath.IsAbs(la.Path) {
 		la.Login = bundledAgentLogin(la.Path)
 	} else if len(harness.AgentBinaryNames(a.binary)) > 1 {
@@ -137,7 +142,6 @@ func (l *Local) localAgent(ctx context.Context, a agentCLI) LocalAgent {
 			la.Login = bundledAgentLogin(la.Path) + suffix
 		}
 	}
-	la.Version = l.version(ctx, la.Path)
 	la.State = l.signedIn(ctx, a.cli, la.Path)
 	if la.State == "unknown" && l.recentAgentSuccess(a.cli, time.Now()) {
 		la.State = "ready"

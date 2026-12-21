@@ -881,7 +881,10 @@ func (c *Client) AskRunning(ctx context.Context, id, body string) (*api.Message,
 		return nil, err
 	}
 	var out api.MessageResult
-	if err = c.do(ctx, http.MethodPost, "/v1/messages/"+esc(id)+"/progress", nil, api.ReplyRequest{Body: sealed, Ask: true, AskRunning: true}, &out); err != nil {
+	// Keep the usual sealing, authentication, bounds and context checks, but
+	// never replay this single-use question through LAN/loopback fallback.
+	noReplay := context.WithValue(ctx, noReplayKey{}, true)
+	if err = c.do(noReplay, http.MethodPost, "/v1/messages/"+esc(id)+"/progress", nil, api.ReplyRequest{Body: sealed, Ask: true, AskRunning: true}, &out); err != nil {
 		return nil, err
 	}
 	if !out.AskRunning {

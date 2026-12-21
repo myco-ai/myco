@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, CircleHelp, CornerDownLeft } from "lucide-react";
 import type { Message } from "@/api";
 import { MessageContent } from "@/app/Markdown";
 import { MessageAttachments } from "@/app/attachments";
+import { queuedId } from "@/app/queued";
 import { L, locale, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +34,7 @@ function clock(iso: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer }: {
+export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer, blocked = false }: {
   hubId: string;
   ask: Message;
   /** the steer that answered it, once there is one */
@@ -42,31 +43,41 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer }: {
   open: boolean;
   /** you sent the task: you may answer */
   canAnswer: boolean;
-  onAnswer?: (text: string) => Promise<void>;
+  /** Keep a visible draft when a project poll reports a newer question. */
+  blocked?: boolean;
+  onAnswer?: (text: string, idempotencyKey: string) => Promise<void>;
 }) {
   const { question, options } = parseAsk(ask.body);
   const [text, setText] = useState("");
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const locked = useRef(false);
+  const submission = useRef<{ question: string; text: string; key: string }>();
   const live = open && canAnswer && !answer && !!onAnswer;
   const chosen = answer ? options.findIndex((o) => answer.body.trim() === o.label || answer.body.trim().startsWith(`${o.label}\n`)) : -1;
 
   const send = async (value: string) => {
-    if (!onAnswer || !value.trim() || sending) return;
+    if (!onAnswer || !value.trim() || sending || locked.current || blocked) return;
+    locked.current = true;
     setSending(value);
     setError("");
+    const text = value.trim();
     try {
-      await onAnswer(value.trim());
+      if (submission.current?.question !== ask.id || submission.current.text !== text)
+        submission.current = { question: ask.id, text, key: queuedId() };
+      await onAnswer(text, submission.current.key);
+      submission.current = undefined;
       setText("");
     } catch (e) {
       setError((e as Error)?.message || L("没发出去", "Not sent"));
     } finally {
+      locked.current = false;
       setSending(null);
     }
   };
 
   return (
-    <div className={cn("ask", live && "is-live", answer && "is-answered")} data-ask={ask.id}>
+    <div className={cn("ask", live && "is-live", answer && "is-answered")} data-ask={ask.id} aria-busy={!!sending}>
       <div className="ask-head">
         <CircleHelp className="ask-icon" />
         <span className="ask-title">
@@ -79,7 +90,7 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer }: {
       {options.length > 0 && (
         <div className="ask-options" role="group" aria-label={L("选一个", "Choose one")}>
           {options.map((o, i) => (
-            <button key={i} type="button" className={cn("ask-option", chosen === i && "is-chosen")} disabled={!live || !!sending}
+            <button key={i} type="button" className={cn("ask-option", chosen === i && "is-chosen")} disabled={!live || !!sending || blocked}
               onClick={() => void send(o.label)}>
               <span className="ask-option-n">{chosen === i ? <Check /> : i + 1}</span>
               <span className="ask-option-text">
@@ -92,9 +103,9 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer }: {
       )}
       {live && (
         <form className="ask-say" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-          <input className="ask-say-input" value={text} onChange={(e) => setText(e.target.value)} disabled={!!sending}
+          <input className="ask-say-input" value={text} onChange={(e) => setText(e.target.value)} disabled={!!sending} readOnly={blocked}
             placeholder={options.length ? L("或者直接说…", "Or say it in words…") : L("写下你的回答…", "Write your answer…")} />
-          <button type="submit" className="ask-say-send" disabled={!text.trim() || !!sending} aria-label={L("发送", "Send")} title={L("发送", "Send")}>
+          <button type="submit" className="ask-say-send" disabled={!text.trim() || !!sending || blocked} aria-label={L("发送", "Send")} title={L("发送", "Send")}>
             <CornerDownLeft />
           </button>
         </form>
@@ -108,7 +119,8 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer }: {
           <time className="ask-time" dateTime={answer.created_at}>{clock(answer.created_at)}</time>
         </div>
       )}
-      {error && <div className="ask-error">{error}</div>}
+      {sending && <div className="secret-status" role="status"><span className="app-spinner" />{L("正在发送…", "Sending…")}</div>}
+      {error && <div className="ask-error" role="alert">{error}</div>}
     </div>
   );
 }

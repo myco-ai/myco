@@ -104,7 +104,7 @@ func (t *tmpl) LastActivity(id string) (ts time.Time, ok bool) {
 }
 
 func (t *tmpl) Check(ctx context.Context) harness.Check {
-	return harness.CheckBinary(ctx, t.spec.Binary, t.spec.VersionArgs...)
+	return harness.CheckAgentBinary(ctx, t.name, t.spec.Binary, t.spec.VersionArgs...)
 }
 
 // argv expands the templates for one call.

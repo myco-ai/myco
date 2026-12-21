@@ -4486,5 +4486,21 @@
   "UDP port 7844 is unavailable. Switching to HTTP/2 over TCP…": "UDP 7844 番ポートに接続できません。HTTP/2（TCP）に切り替えています…",
   "Cloudflare can't be reached over HTTP/2 (TCP port 7844) either.": "HTTP/2（TCP 7844 番ポート）でも Cloudflare に接続できません。",
   "Looking further back…": "さらに前を探しています…",
-  "None further back": "これより前にはありません"
+  "None further back": "これより前にはありません",
+  "Back to task": "元のタスクに戻る",
+  "Just started waiting": "待機を開始したばかり",
+  "Open task": "タスクを開く",
+  "Waiting {0} d": "{0} 日待機中",
+  "Waiting {0} h": "{0} 時間待機中",
+  "Waiting {0} min": "{0} 分待機中",
+  "Checking what needs you…": "対応が必要な項目を確認中…",
+  "The question changed. Your draft stays with the original question.": "質問が更新されました。下書きは元の質問に残ります。",
+  "Review new question": "新しい質問を確認",
+  "Encrypted request": "暗号化されたリクエスト",
+  "Showing the oldest items first; more appear as you handle them.": "古い項目から表示します。対応すると続きが表示されます。",
+  "The question changed": "質問が変更されました",
+  "The request changed. Check the pending items again.": "リクエストが変更されました。対応待ちの項目を再確認してください。",
+  "This computer cannot read the question. Open the conversation on a computer that can.": "このコンピュータでは質問を読めません。読めるコンピュータで会話を開いてください。",
+  "This question changed. Check the pending items again.": "この質問は変更されました。対応待ちの項目を再確認してください。",
+  "Update this workspace to see what needs you.": "対応が必要な項目を表示するには、ワークスペースを更新してください。"
 }

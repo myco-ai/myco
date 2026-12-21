@@ -78,6 +78,7 @@ import { HandoverDivider, handoverEntry, openHandover, useHandovers } from "@/ap
 import { ApprovalStrip, GrantStrip } from "@/app/Superagent";
 import { ProgressShots, type ProgressShot } from "@/app/ProgressShots";
 
+export type TaskOrigin = Pick<Message, "id" | "from" | "to" | "thread_id">;
 export interface ConversationTarget {
   hubId: string;
   hubName: string;
@@ -94,6 +95,9 @@ export interface ConversationTarget {
   /** Your conversation with agent, and also agent's with these (read-only,
    *  the newest page of each): everything it was asked, by whom. */
   also?: string[];
+  /** A task opened this session. Keep its reference after completion so
+   * returning to the original exchange does not depend on open work. */
+  taskOrigin?: TaskOrigin;
   // Where Back goes: the node panel it was opened from.
   returnTo?: { page: string; node?: { hubId: string; name: string }; project?: { hubId: string; name: string } };
 }
@@ -410,7 +414,7 @@ function rememberActivity(taskId: string, a: { at: number; ended: boolean }) {
   if (knownActivity.size > 400) knownActivity.delete(knownActivity.keys().next().value as string);
 }
 
-export function ConversationDetail({ target, rows, now, onBack, onNewConversation, onOpen, onOpenExchange, onRefresh, showBack = true, backLabel, role, inserts, headActions, projectTitle, bare, moreRef }: {
+export function ConversationDetail({ target, rows, now, onBack, onNewConversation, onOpen, onOpenExchange, onOpenTaskConversation, onRefresh, showBack = true, backLabel, role, inserts, headActions, projectTitle, bare, moreRef }: {
   target: ConversationTarget;
   /** the project this chat is the home of (its coordinator's): the empty
    *  chat asks about it */
@@ -443,6 +447,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   /** a handoff card: what agent and other said to each other, at that
    *  message (read-only) */
   onOpenExchange?: (agent: string, other: string, focus?: string) => void;
+  onOpenTaskConversation?: (task: TaskOrigin) => void;
   /** The node's work changed outside this conversation (a command on its
    *  computer was stopped): refresh the rows it came from. */
   onRefresh?: () => void;
@@ -2585,8 +2590,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     return false;
   };
   // An answer goes to the task the question was asked on.
-  const answerAsk = async (text: string, task: Message) => {
-    const m = await appApi.steer(target.hubId, task.id, text, undefined);
+  const answerAsk = async (text: string, task: Message, questionId: string, idempotencyKey: string) => {
+    const m = await appApi.answerQuestion(target.hubId, task.id, questionId, text, idempotencyKey);
     setMessages((prev) => mergeById(prev || [], [m]));
     atBottom.current = true;
   };
@@ -2671,7 +2676,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           <div className="conv-ask" key={m.id} data-msg={m.id}>
             <AskCard hubId={target.hubId} ask={m} answer={answerTo.get(m.id)}
               open={!!t && isOpen(t.status) && t.asking === m.id && !answerOf.has(t.id)}
-              canAnswer={!!t && mayAnswerTask(t)} onAnswer={t ? (text) => answerAsk(text, t) : undefined} />
+              canAnswer={!!t && mayAnswerTask(t)} onAnswer={t ? (text, key) => answerAsk(text, t, m.id, key) : undefined} />
           </div>
         );
       }
@@ -3091,6 +3096,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {row?.hub.stale && <><span className="conv-head-what"> · </span><span className="app-stale" title={row.hub.stale.error || undefined}>{L(E`连不上 · 显示的是 ${timeAgo(row.hub.stale.at, now)}的内容`, E`Can't reach it · showing ${timeAgo(row.hub.stale.at, now)}`)}</span></>}
           </p>
         </div>
+        {target.taskOrigin && onOpenExchange ? <button type="button" className="app-btn app-btn-plain" data-testid="back-to-task"
+          onClick={() => { const task = target.taskOrigin!; onOpenExchange(task.to, task.from, task.id); }}>
+          {L("返回原任务", "Back to task")}</button>
+          : target.focus && byId.get(target.focus)?.type === "task" && onOpenTaskConversation && <button type="button" className="app-btn app-btn-plain" data-testid="task-open-conversation"
+            onClick={() => onOpenTaskConversation(byId.get(target.focus!)!)}>{L("打开会话", "Open conversation")}</button>}
         {/* No running state here (已完成, 在干活…): the foot of the chat
             shows that. Only a task that may be stuck is called out, and
             this takes you to it. */}
