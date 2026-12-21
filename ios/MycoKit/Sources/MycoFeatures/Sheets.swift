@@ -1717,13 +1717,18 @@ private struct CurrentWork: View {
                 // desktop's 全部标记完成).
                 if manages, open.count >= 2 {
                     Divider().overlay(MycoColor.line)
-                    Button(busy == Self.all ? L("正在标记…", "Marking…") : L("全部标记完成（\(open.count)）", "Mark all done (\(open.count))")) {
-                        confirmAll = true
+                    HStack {
+                        Button(busy == Self.all ? L("正在标记…", "Marking…") : L("全部标记完成（\(open.count)）", "Mark all done (\(open.count))")) {
+                            confirmAll = true
+                        }
+                        .font(.footnote.weight(.medium)).tint(MycoColor.accent)
+                        .disabled(busy != nil)
+                        .accessibilityIdentifier("member.current.allDone")
+                        Spacer(minLength: 0)
                     }
-                    .font(.footnote.weight(.medium)).tint(MycoColor.accent)
-                    .disabled(busy != nil)
                     .padding(.vertical, 10)
-                    .accessibilityIdentifier("member.current.allDone")
+                    // (its own name, not the section's)
+                    .accessibilityElement(children: .contain)
                     .confirmationDialog(
                         L("把这 \(open.count) 条都标记完成？", "Mark all \(open.count) done?"), isPresented: $confirmAll, titleVisibility: .visible
                     ) {
