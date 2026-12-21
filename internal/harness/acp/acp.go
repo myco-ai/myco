@@ -110,7 +110,7 @@ func (a *agent) Check(ctx context.Context) harness.Check {
 		v = []string{"--version"}
 	}
 	binary, args := harness.CodeBuddyCommand(a.spec.Binary, v)
-	c := harness.CheckBinary(ctx, binary, args...)
+	c := harness.CheckAgentBinary(ctx, a.name, binary, args...)
 	c.Binary = a.spec.Binary
 	return c
 }

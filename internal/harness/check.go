@@ -21,6 +21,16 @@ type Checker interface {
 	Check(ctx context.Context) Check
 }
 
+// CheckAgentBinary probes a named adapter without mistaking Grok's executable
+// aliases for Cursor. Other adapters retain the ordinary version check.
+func CheckAgentBinary(ctx context.Context, name, binary string, versionArgs ...string) Check {
+	c := CheckBinary(ctx, binary, versionArgs...)
+	if fields := strings.Fields(c.Version); name == "cursor" && c.Error == "" && len(fields) > 0 && strings.EqualFold(fields[0], "grok") {
+		c.Error = "executable reports Grok, not Cursor"
+	}
+	return c
+}
+
 // CheckBinary looks the binary up on PATH and runs it with versionArgs.
 func CheckBinary(ctx context.Context, binary string, versionArgs ...string) Check {
 	c := Check{Binary: binary}
