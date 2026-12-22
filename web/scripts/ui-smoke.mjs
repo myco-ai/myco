@@ -3643,6 +3643,17 @@ async function runMatrix(browser, size, scheme) {
 
     await step("会话 · 副本只读历史与权限", async () => {
       await go(page, "官网改版", narrow);
+      // ProjectSpace is not the non-project .sp-group. Keep the existing
+      // global helper's assertion intact and use this project's member column.
+      const projectMember = async (p, name, compact = narrow) => {
+        await go(p,"官网改版",compact);
+        const unfold = p.locator(".sp-side.is-folded .sp-side-fold");
+        if (!compact && await unfold.isVisible()) await clickVisible(p,unfold);
+        await clickVisible(p,compact ? p.locator(`.sp-strip-face[title="${name}"]`)
+          : p.locator(".sp-side .sp-member:visible",{hasText:name}));
+        await p.locator(".conv-detail").waitFor();
+      };
+      let firstFailure;
       const fixture = async (mode) => {
         const result = await page.evaluate(async (mode) => {
           const response = await fetch("/app/mock/fork-history", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode})});
@@ -3652,7 +3663,7 @@ async function runMatrix(browser, size, scheme) {
         if (mode !== "reset") {
           await page.reload({waitUntil:"domcontentloaded"});
           await page.locator(".app-shell").waitFor();
-          await openMember(page,narrow,"官网改版","网站方案副本");
+          await projectMember(page,"网站方案副本");
         }
         return result;
       };
@@ -3681,7 +3692,7 @@ async function runMatrix(browser, size, scheme) {
             watchPage(capture,size,scheme);
             await capture.goto(`${r.base}/?lang=${language}`,{waitUntil:"domcontentloaded"});
             await capture.locator(".app-shell").waitFor();
-            await openMember(capture,false,"官网改版","网站方案副本");
+            await projectMember(capture,"网站方案副本",false);
             await capture.locator('[data-fork-history-msg="fork_history_11"]').waitFor();
             await capture.locator(".conv-fork-caption").getByText(language === "en" ? /Read-only/ : /只读/).waitFor();
             await capture.evaluate(async () => {
@@ -3726,11 +3737,21 @@ async function runMatrix(browser, size, scheme) {
         await page.locator(".conv-empty").waitFor();
         if (await page.locator(".conv-fork-history,[data-testid=fork-copy-intro]").count()) throw new Error("旧副本无来源记录不能猜成已知来源");
         if (!(await page.locator(".conv-empty").innerText()).includes("接着说")) throw new Error("旧副本应保留通用继续提示");
+      } catch (error) {
+        firstFailure = error;
+        console.error(`[${r.matrix}] Source history first failure: ${error?.stack || error}`);
+        await page.screenshot({path:path.join(OUT,`${size.width}x${size.height}-${scheme}-fork-history-before-cleanup.png`)}).catch(()=>undefined);
+        throw error;
       } finally {
-        await openMember(page,narrow,"官网改版","PM (Codex)");
-        await fixture("reset");
-        await page.reload({waitUntil:"domcontentloaded"});
-        await go(page,"官网改版",narrow);
+        try {
+          await projectMember(page,"PM (Codex)");
+          await fixture("reset");
+          await page.reload({waitUntil:"domcontentloaded"});
+          await go(page,"官网改版",narrow);
+        } catch (cleanup) {
+          if (!firstFailure) throw cleanup;
+          console.error(`[${r.matrix}] Source history cleanup after first failure: ${cleanup?.stack || cleanup}`);
+        }
       }
     });
 

@@ -3259,7 +3259,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={markUserScroll}
         onPointerDown={() => { pointerHeld.current = true; markUserScroll(); }}>
         <div ref={timelineRef} className={cn("conv-timeline", termMode && "is-shell", observed && "is-observed")}>
-          {shown !== null && <ForkHistoryBlock history={forkHistory} hubId={target.hubId}
+          {shown !== null && <ForkHistoryBlock key={`${target.hubId}\0${agent?.id || target.agent}\0${row?.hub.me?.member?.id || ""}`} history={forkHistory} hubId={target.hubId}
             isMe={(name) => isMe(name, row?.hub)} hidden={hiddenIds} scroller={scrollRef}
             onOlder={() => { markUserScroll(); atBottom.current = false; restoreUntil.current = 0; }} />}
           {shown === null ? (
