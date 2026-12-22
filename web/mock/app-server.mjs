@@ -3138,10 +3138,7 @@ const server = http.createServer(async (req, res) => {
     task.active_at = iso(25 * 60);
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: task.id,
       body: "前半部分理好了，后半部分有两处要跟你确认。", created_at: iso(25 * 60), updated_at: iso(25 * 60) });
-    // Retain the previous fixture's closed task so incremental readers can
-    // observe its terminal update even when the next scenario starts before
-    // their next poll. Real Hub history does not replace completed tasks.
-    hub.threads[t] = [...(hub.threads[t] || []), task, said];
+    hub.threads[t] = [task, said];
     if (a) { Object.assign(a, { inbox_wait: "closed", inbox_wait_at: iso(20 * 60) }); a.binding.session_id = "session_01MockReleaseNotes"; }
     // asking: its hook said it stopped on that question in the session
     // (AskUserQuestion or ExitPlanMode) two minutes ago: said for sure,
@@ -3151,34 +3148,6 @@ const server = http.createServer(async (req, res) => {
       task.active_at = iso(3 * 60);
     }
     return send(res, 200, { task: task.id });
-  }
-
-  // A real mock-Hub row that leaves its old exchange, without a tombstone,
-  // just as reassigning a queued task changes only its recipient in SQLite.
-  if (parts.join("/") === "app/mock/queue-reassign" && method === "POST") {
-    const hub = state.hubs.find(h => h.id === "hub_studio");
-    const b = await readBody(req) || {};
-    const old = state.queueReassignFixture;
-    const finish = () => {
-      for (const m of hub.threads[old?.thread] || []) if (m.type === "task") Object.assign(m, {status:"done",updated_at:iso(0)});
-    };
-    if (b.action === "clear") { finish(); return send(res,200,{ok:true}); }
-    if (b.action === "move") {
-      const m = (hub.threads[old?.thread] || []).find(m => m.id === old.task);
-      if (!m) return fail(res,404,"not_found","No queued task fixture");
-      Object.assign(m,{to:"mcp-claude",updated_at:iso(0)});
-      return send(res,200,m);
-    }
-    finish();
-    const thread = `th_queue_reassign_${++state.counter}`;
-    const parent = makeMessage({thread_id:thread,from:CONSOLE,to:"review-cloud",type:"task",status:"acked",attempts:1,body:"处理改派前的任务",created_at:iso(10800),updated_at:iso(0),active_at:iso(0),trace:[]});
-    const task = makeMessage({thread_id:thread,from:CONSOLE,to:"review-cloud",type:"task",status:"queued",attempts:0,ever_delivered:false,after:parent.id,body:"改派后不能留在原会话",created_at:iso(10799),updated_at:iso(0)});
-    // A newly inserted row uses its insertion time, not makeMessage's
-    // backdated defaults: it must survive the deliberately clipped recent page.
-    const note = makeMessage({thread_id:thread,from:"review-cloud",to:CONSOLE,type:"note",status:"done",body:"改派演示前的最新消息",created_at:iso(0),updated_at:iso(0)});
-    hub.threads[thread] = [parent,task,note];
-    state.queueReassignFixture = {thread,task:task.id,parent:parent.id,note:note.id};
-    return send(res,200,state.queueReassignFixture);
   }
 
   // /app/mock/progress-shot — a task to MCP Claude still at work, whose
@@ -3206,12 +3175,7 @@ const server = http.createServer(async (req, res) => {
     const ans = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "reply", status: "done", reply_to: ask.id,
       body: "现在是这样提示的：\n\n" + Array.from({ length: 14 }, (_, i) => `${i + 1}. ${"密码错误、账号锁定、网络断开各有一句提示，都在表单下方，红字一行。".slice(0, 18 + (i % 4) * 6)}`).join("\n"),
       created_at: iso(540), updated_at: iso(540) });
-    // These records are inserted now, even though their conversation times
-    // are older. Cached exchanges resume from updated_at; backdating it
-    // would hide this freshly inserted fixture from incremental reads.
-    const insertedAt = new Date().toISOString();
     hub.threads[t] = [work, said0, note, said, ask, ans];
-    for (const m of hub.threads[t]) m.updated_at = insertedAt;
     return send(res, 200, { task: work.id, progress: said.id });
   }
 
@@ -3235,9 +3199,7 @@ const server = http.createServer(async (req, res) => {
       body: "wsl-shell 现在允许任何人。要不要收紧成只放用过它的 11 个？\n\n1. 收紧成这 11 个 — 以后有新 agent 要用再加\n2. 保持允许任何人 — 省事，但谁都能在 WSL 上执行命令",
       created_at: iso(60), updated_at: iso(60) });
     long.asking = q.id;
-    const insertedAt = new Date().toISOString();
     hub.threads[t] = [long, said, ask2, ans, q];
-    for (const m of hub.threads[t]) m.updated_at = insertedAt;
     askingBy.set(agent, long);
     return send(res, 200, { task: long.id, ask: q.id });
   }
@@ -3726,14 +3688,7 @@ const server = http.createServer(async (req, res) => {
     if (method === "GET") return send(res,200,{calls:state.agentCalls.hub_studio||[],voice_starts:state.voice?.incomingStarts||0});
     if (method === "DELETE") {
       state.agentCalls.hub_studio = [];
-      // Finish fixture tasks without deleting the update a cached exchange
-      // still needs to read. Clearing a call is test cleanup, not removal of
-      // a live Hub task's history.
-      for (const ms of Object.values(hub.threads)) for (const m of ms) {
-        if (m.call_fixture && !["done", "failed", "cancelled"].includes(m.status)) {
-          Object.assign(m, {status:"done",updated_at:iso(0)});
-        }
-      }
+      for (const [id,ms] of Object.entries(hub.threads)) if(ms.some(m=>m.call_fixture)) delete hub.threads[id];
       hub.recent=(hub.recent||[]).filter(m=>!m.call_fixture);
       return send(res,200,{ok:true});
     }

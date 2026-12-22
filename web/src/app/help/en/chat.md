@@ -135,11 +135,3 @@ To keep your eyes on one chat, choose ⋯ › Focus mode at the top right of the
 ![Focus mode: this chat alone, everything else hidden](shot:focus-mode)
 
 To watch several agents at once, split the chat into panes; see [Split panes](#help/panes).
-
-## Connections and drafts
-
-Unsent text stays on this computer, separately for each workspace and conversation. Reopen a chat after a disconnect or page reload and its text returns, including spaces and line breaks. Switching chats keeps their drafts separate.
-
-When the connection is interrupted, a note above the box says your draft is kept. After reconnecting, “Catching up on messages…” appears while messages arrive in order, with duplicates shown only once. You can keep editing; nothing is sent automatically. If asked to update the workspace, update it and click **Retry**.
-
-![An interrupted connection keeps the draft and explains reconnection](shot:chat-offline-draft)

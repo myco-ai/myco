@@ -8,7 +8,6 @@ import type { LocalBackupJob } from "@/lib/backups";
 import type { UsageResponse } from "@/lib/usage";
 import type { Roster } from "@/lib/coordination-stats";
 import type { QuestionAnswerRequest, TaskWaiting } from "@/lib/task-waiting";
-import type { ExchangePagination } from "@/lib/exchange-pagination";
 import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
 import { latencySend } from "@/lib/latency";
@@ -987,8 +986,8 @@ export const appApi = {
    *  (unix ms), only what changed after it, oldest change first, when the
    *  answer's since says so (hubs from v0.18.35). */
   /** limit: messages per page (the hub's default is 50, at most 200). */
-  exchanges: (hubId: string, a: string, b: string, before?: number, since?: number, limit?: number, signal?: AbortSignal, cursor?: string) =>
-    request<ExchangePagination & { messages: Message[]; deferred_wakes?: DeferredWake[]; skipped_automations?: SkippedAutomation[] }>("GET", `app/hubs/${enc(hubId)}/exchanges?a=${enc(a)}&b=${enc(b)}${before ? `&before=${before}` : ""}${since ? `&updated_since=${since}` : ""}${limit ? `&limit=${limit}` : ""}${cursor ? `&cursor=${enc(cursor)}` : ""}`, undefined, signal),
+  exchanges: (hubId: string, a: string, b: string, before?: number, since?: number, limit?: number) =>
+    request<{ messages: Message[]; more: boolean; since?: number; deferred_wakes?: DeferredWake[]; skipped_automations?: SkippedAutomation[] }>("GET", `app/hubs/${enc(hubId)}/exchanges?a=${enc(a)}&b=${enc(b)}${before ? `&before=${before}` : ""}${since ? `&updated_since=${since}` : ""}${limit ? `&limit=${limit}` : ""}`),
   /** Removes (or, with dry_run, lists) nodes offline for offline_days or more that you may manage. */
   cleanup: (hubId: string, offlineDays: number, dryRun: boolean) =>
     request<{ agents: Agent[]; removed: boolean; dry_run?: boolean }>("POST", `app/hubs/${enc(hubId)}/agents/cleanup`, { offline_days: offlineDays, dry_run: dryRun }),

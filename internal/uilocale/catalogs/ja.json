@@ -4510,11 +4510,5 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "古いメッセージはまだ読み込まれていません。そこで削除したものはここに表示されません。",
   "Recently deleted": "最近削除した項目",
   "Recently deleted ({0})": "最近削除した項目（{0}）",
-  "Restore all ({0})": "すべて復元（{0}）",
-  "Catching up on messages…": "メッセージを同期中…",
-  "Connection interrupted": "接続が切れました",
-  "Messages and draft are kept. Retry after updating.": "メッセージと下書きは保持されています。更新後に再試行してください。",
-  "Update the workspace to catch up": "ワークスペースを更新してメッセージを同期",
-  "Updating in order. Your draft is kept.": "順番に更新しています。下書きは保持されています。",
-  "Your draft is kept. Messages will catch up when reconnected.": "下書きは保持されています。再接続後にメッセージを同期します。"
+  "Restore all ({0})": "すべて復元（{0}）"
 }

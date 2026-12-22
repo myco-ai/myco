@@ -4510,11 +4510,5 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "이전 메시지는 아직 불러오지 않았습니다. 그 부분에서 삭제한 것은 여기 표시되지 않습니다.",
   "Recently deleted": "최근 삭제됨",
   "Recently deleted ({0})": "최근 삭제됨 ({0})",
-  "Restore all ({0})": "모두 복원 ({0})",
-  "Catching up on messages…": "메시지를 동기화하는 중…",
-  "Connection interrupted": "연결이 끊어졌습니다",
-  "Messages and draft are kept. Retry after updating.": "메시지와 초안은 보관됩니다. 업데이트 후 다시 시도하세요.",
-  "Update the workspace to catch up": "메시지를 동기화하려면 워크스페이스를 업데이트하세요",
-  "Updating in order. Your draft is kept.": "순서대로 업데이트 중입니다. 초안은 보관됩니다.",
-  "Your draft is kept. Messages will catch up when reconnected.": "초안은 보관됩니다. 다시 연결되면 메시지를 동기화합니다."
+  "Restore all ({0})": "모두 복원 ({0})"
 }
