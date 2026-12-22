@@ -47,6 +47,7 @@ import { smokeSteps, shardCuts } from "./ui-smoke-shards.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./ui-smoke-shards.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./pending-sends.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./fork-history.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -3630,11 +3631,107 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, dialog.getByRole("button", { name: "复制", exact: true }));
         await dialog.waitFor({ state: "detached", timeout: 20_000 });
         await page.getByText("PM 试验版").first().waitFor({ timeout: 20_000 });
+        await page.locator(".conv-fork-history [data-testid=fork-history-divider]").waitFor();
+        const sent = await page.evaluate(async()=> (await fetch("/app/mock/run-settings")).json());
+        if (!sent.spawn?.body?.fork_from || !sent.spawn?.body?.fork_source_id) throw new Error("复制应同时绑定原生会话与不可变来源agent ID");
       } finally {
         await page.evaluate(async () => { await fetch("/app/mock/forks", { method: "POST" }); });
       }
       // Back to the project as it was (the copy's chat closes with it).
       await go(page, "官网改版", narrow);
+    });
+
+    await step("会话 · 副本只读历史与权限", async () => {
+      await go(page, "官网改版", narrow);
+      const fixture = async (mode) => {
+        const result = await page.evaluate(async (mode) => {
+          const response = await fetch("/app/mock/fork-history", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode})});
+          if (!response.ok) throw new Error("fork history fixture failed");
+          return response.json();
+        }, mode);
+        if (mode !== "reset") {
+          await page.reload({waitUntil:"domcontentloaded"});
+          await page.locator(".app-shell").waitFor();
+          await openMember(page,narrow,"官网改版","网站方案副本");
+        }
+        return result;
+      };
+      try {
+        await fixture("history");
+        const history = page.locator(".conv-fork-history");
+        await history.locator('[data-fork-history-msg="fork_history_11"]').waitFor();
+        if (await history.locator("[data-fork-history-msg]").count() !== 4) throw new Error("副本应先显示最近一页原会话历史");
+        if (await history.locator(".ask-card,.ask-question,.ui-block,.conv-msg-tools,[data-task]").count()) throw new Error("原历史不能带回答/任务/审批或可执行界面");
+        if (await page.locator('.conv-msg[data-msg]').count()) throw new Error("来源引用不能变成副本的新消息");
+        if ((await history.innerText()).includes("复制后才发出的消息") || (await history.innerText()).includes("别人的不可见历史")) throw new Error("副本混入复制后的消息或其他人的历史");
+        await history.getByTestId("fork-history-divider").waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        await settle(page,300);
+        await shot(page,size,scheme,"fork-history");
+        if (size.width === 1200) {
+          // Separate mock-only context: stable 2x material in English/light
+          // and Chinese/dark without changing the exercised chat's language.
+          const language = scheme === "light" ? "en" : "zh";
+          const material = await browser.newContext({viewport:size,colorScheme:scheme,deviceScaleFactor:2,storageState:await context.storageState()});
+          try {
+            await material.addInitScript(({language,scheme}) => {
+              localStorage.setItem("myco-lang",language); localStorage.setItem("myco-theme",scheme);
+            },{language,scheme});
+            const capture = await material.newPage();
+            watchPage(capture,size,scheme);
+            await capture.goto(`${r.base}/?lang=${language}`,{waitUntil:"domcontentloaded"});
+            await capture.locator(".app-shell").waitFor();
+            await openMember(capture,false,"官网改版","网站方案副本");
+            await capture.locator('[data-fork-history-msg="fork_history_11"]').waitFor();
+            await capture.locator(".conv-fork-caption").getByText(language === "en" ? /Read-only/ : /只读/).waitFor();
+            await capture.evaluate(async () => {
+              await document.fonts.ready;
+              const finite=document.getAnimations().filter(a=>a.effect?.getComputedTiming().iterations!==Infinity);
+              await Promise.race([Promise.allSettled(finite.map(a=>a.finished)),new Promise(r=>setTimeout(r,1500))]);
+            });
+            await capture.mouse.move(0,0); await capture.waitForTimeout(800);
+            await capture.screenshot({path:path.join(OUT,`${size.width}x${size.height}-${scheme}-fork-history-${language}-2x.png`)});
+          } finally { await material.close(); }
+        }
+        const earlier = history.getByRole("button",{name:"加载原会话更早的消息",exact:true});
+        await clickVisible(page,earlier);
+        await history.locator('[data-fork-history-msg="fork_history_04"]').waitFor();
+        if (await history.locator("[data-fork-history-msg]").count() !== 8) throw new Error("原会话更早分页未追加或重复");
+        await clickVisible(page,earlier);
+        await history.locator('[data-fork-history-msg="fork_history_00"]').waitFor();
+        const ids = await history.locator("[data-fork-history-msg]").evaluateAll(es=>es.map(e=>e.dataset.forkHistoryMsg));
+        if (ids.length !== 12 || new Set(ids).size !== 12 || ids.some((id,i)=>id!==`fork_history_${String(i).padStart(2,"0")}`)) throw new Error(`来源分页顺序/去重错误：${ids}`);
+        if (await earlier.count()) throw new Error("最后一页后不该继续显示加载按钮");
+        if (await history.locator(".ui-block,.ask-card,.ask-question,[data-task]").count()) throw new Error("原历史富界面/问题不可重新执行");
+        // Access revoked while the same copy stays open must clear every
+        // already paged source row, not just the latest page.
+        await page.evaluate(async () => {
+          await fetch("/app/mock/fork-history", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"denied"})});
+          window.dispatchEvent(new Event("focus"));
+        });
+        await page.getByTestId("fork-copy-intro").waitFor();
+        if (await history.locator("[data-fork-history-msg]").count() || (await history.innerText()).includes("网站方案")) throw new Error("当前源权限撤回后不能保留已读历史或名字");
+        for (const mode of ["empty","denied","deleted","import"]) {
+          await fixture(mode);
+          await page.getByTestId("fork-copy-intro").waitFor();
+          if (await page.locator("[data-fork-history-msg]").count()) throw new Error(`${mode} 不能残留原历史`);
+          if (["denied","deleted","import"].includes(mode) && (await page.locator(".conv-fork-history").innerText()).includes("网站方案")) throw new Error(`${mode} 泄露来源名字`);
+          const intro = await page.getByTestId("fork-copy-intro").innerText();
+          if (!intro.includes("可以接着说") || intro.includes("记得")) throw new Error(`${mode} 应使用弱副本文案`);
+        }
+        await fixture("renamed");
+        await history.locator('[data-fork-history-msg="fork_history_11"]').waitFor();
+        if (!(await history.innerText()).includes("网站方案") || (await history.innerText()).includes("原会话新名字")) throw new Error("复制分隔应使用复制时的名称快照");
+        await fixture("legacy");
+        await page.locator(".conv-empty").waitFor();
+        if (await page.locator(".conv-fork-history,[data-testid=fork-copy-intro]").count()) throw new Error("旧副本无来源记录不能猜成已知来源");
+        if (!(await page.locator(".conv-empty").innerText()).includes("接着说")) throw new Error("旧副本应保留通用继续提示");
+      } finally {
+        await openMember(page,narrow,"官网改版","PM (Codex)");
+        await fixture("reset");
+        await page.reload({waitUntil:"domcontentloaded"});
+        await go(page,"官网改版",narrow);
+      }
     });
 
     await step("会话 · 复制能力与不可用原因", async () => {

@@ -4510,5 +4510,19 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "古いメッセージはまだ読み込まれていません。そこで削除したものはここに表示されません。",
   "Recently deleted": "最近削除した項目",
   "Recently deleted ({0})": "最近削除した項目（{0}）",
-  "Restore all ({0})": "すべて復元（{0}）"
+  "Restore all ({0})": "すべて復元（{0}）",
+  "Above: “{0}”. The copy starts here.": "ここまでは「{0}」の履歴です。ここからはコピーの会話です。",
+  "Copied from the original conversation. You can continue here.": "元の会話からコピーされました。ここで会話を続けられます。",
+  "Create a new agent from this session on the same computer ({0}) and in the same folder, to continue the conversation. The original carries on; the two do not affect each other.": "このセッションから、同じコンピューター（{0}）の同じフォルダーに新しいエージェントを作り、会話を続けます。元の会話もそのまま使えます。互いに影響しません。",
+  "History from “{0}” · Read-only": "「{0}」の履歴 · 閲覧のみ",
+  "Load earlier source messages": "元の会話の以前のメッセージを読み込む",
+  "Loading conversation source…": "会話のコピー元を読み込み中…",
+  "Original conversation history (read-only)": "元の会話の履歴（閲覧のみ）",
+  "The copy starts here": "ここからはコピーの会話です",
+  "The original conversation history could not be loaded.": "元の会話の履歴を読み込めませんでした。",
+  "This is a conversation copy": "これは会話のコピーです",
+  "This is a copy of “{0}”": "これは「{0}」のコピーです",
+  "This message cannot be read right now.": "このメッセージは現在読み込めません。",
+  "Through ": "コピー時点：",
+  "Type below to start a new topic or continue the conversation.": "下に入力して、新しい話題を始めるか会話を続けてください。"
 }

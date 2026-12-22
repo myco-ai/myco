@@ -1041,7 +1041,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
     if (copyState.why) throw new Error(copyState.why);
     if (!machineObj) return;
     const r = await appApi.spawn(hubId, machineObj.id, {
-      cli: ag.binding.harness as SpawnCli, dir: ag.binding.workdir || "", fork_from: ag.binding.session_id,
+      cli: ag.binding.harness as SpawnCli, dir: ag.binding.workdir || "", fork_from: ag.binding.session_id, fork_source_id: ag.id,
       name: copyName.trim(), description: ag.description || undefined,
       display_name: ag.display_name ? `${ag.display_name} ${L("副本", "copy")}` : undefined,
       ...(rt?.access ? { access: rt.access } : {}),
@@ -1598,7 +1598,7 @@ export function Inspector({ row, now, projects, onClose, onRefresh, onThread, on
         open={action === "copy"}
         onOpenChange={(o) => !o && closeAction()}
         title={L("复制 agent", "Copy this node")}
-        description={L("在同一台电脑、同一个目录里，从它的会话复制出一个新 agent：带着全部上下文，之后两边各干各的。复制要跑一轮对话，可能需要一两分钟。", "Copies its session into a new node on the same machine and folder: it keeps the whole context, then the two work separately. Copying runs one turn, which can take a minute or two.")}
+        description={L(E`从它现在的会话复制一个新的 agent，在同一台电脑（${machineObj?.name || ""}）、同一个文件夹里接着说。原来的照常用，两边互不影响。`, E`Create a new agent from this session on the same computer (${machineObj?.name || ""}) and in the same folder, to continue the conversation. The original carries on; the two do not affect each other.`)}
       >
         {copied ? (
           <>

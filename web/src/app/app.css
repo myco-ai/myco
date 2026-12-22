@@ -12701,3 +12701,13 @@ html.is-focus .fp-panel.is-docked { display: none !important; }
 .connect-summary { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 12px; border-radius: 9px; background: var(--pill); }
 .connect-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 500; }
 .connect-summary .pub-link { background: var(--card); }
+
+/* Read-only source references stay outside the copy's active task timeline. */
+.conv-fork-history { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.conv-fork-caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.conv-fork-time { margin-top: 4px; color: var(--faint); font-size: 10.5px; }
+.conv-fork-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 11px; text-align: center; margin: 16px 0 4px; overflow-wrap: anywhere; }
+.conv-fork-divider::before, .conv-fork-divider::after { content: ""; height: 1px; flex: 1 1 24px; min-width: 12px; background: var(--line); }
+.conv-fork-divider span { min-width: 0; max-width: 80%; }
+.conv-fork-note { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.conv-copy-intro { min-height: 180px; }

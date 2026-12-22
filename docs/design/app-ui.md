@@ -800,3 +800,21 @@ if the question changes, preserve the draft and ask the person to review it.
 Requests from older clients that have no task association stay in their
 original conversation; project membership alone never assigns a request.
 An older workspace shows an upgrade note instead of an inferred pending list.
+
+
+### Copied conversation history
+
+A copied conversation shows the current viewer's own source messages above a
+quiet divider. The Hub supplies trusted provenance and fixes the copy time;
+clients never infer a source from a display name or native session marker.
+Source history is read-only: no answers, approvals, task controls, deletion or
+executable rich UI. Earlier source pages retain the scroll position. Names and
+history are omitted if the source is unavailable or no longer visible. The
+empty copy says it was copied from the original and can be continued, without
+promising native context recall. Older Hubs keep the ordinary continuation hint.
+Check both widths and themes, no-history and local imports, source permission
+loss/deletion/rename, pagination, and navigation between copies and ordinary chats.
+
+Local-session imports can keep a presentation-only copy hint from the successful
+local-join receipt, bound to workspace and immutable agent ID on this computer.
+It never supplies a source name, authorizes history, or infers an old copy.

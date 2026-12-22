@@ -1,3 +1,4 @@
+import { ForkHistoryBlock, ForkIntro, useForkHistory, useImportedCopyHint } from "@/app/ForkHistory";
 import { SecretApprovalCard, useSecretApprovals } from "@/app/SecretApprovalCard";
 import { composerQueue, queuedEditNeedsUpgrade, queuedEditRouteUnavailable } from "@/lib/composer-queue";
 import { conversationStage } from "@/lib/conversation-timing";
@@ -313,7 +314,7 @@ function EmptyChat({ agent, name, project, onStarter }: { agent?: Agent; name: s
     <div className="conv-empty">
       {agent && <Avatar agent={agent} size={64} badge={false} />}
       <h3>{fill(L(zh, en))}</h3>
-      <p>{L("一句话就行，它会自己想办法；在下面打字，回车发出去。", "A sentence is enough; it works out the rest. Type below and press Enter.")}</p>
+      <p>{L("在下面打字，可以开始新话题，也可以接着说。", "Type below to start a new topic or continue the conversation.")}</p>
       {onStarter && !off && (
         <div className="conv-starters" data-testid="chat-starters">
           {shown.map(([z, e]) => (
@@ -1365,6 +1366,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const observed = exchange
     ? !isMe(target.agent, row?.hub) && !isMe(target.peer || "", row?.hub)
     : !!messages && messages.length > 0 && !messages.some((m) => isMe(m.from, row?.hub) || isMe(m.to, row?.hub));
+  const forkHistory = useForkHistory(target.hubId, target.agent,
+    `${agent?.id || ""}\0${row?.hub.me?.member?.id || ""}`,
+    exchange && !observed && !isSa && !!agent && !target.also?.length);
+  const importedCopy = useImportedCopyHint(target.hubId, agent?.id || "");
   // A task it sent itself from one of its wakes: its run and answer go on
   // here as for work someone gave it (the hub sends both along).
   const ownWake = (m: Message) => !observed && m.type === "task" && !!m.automation && m.from === m.to && m.to === target.agent;
@@ -3254,6 +3259,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={markUserScroll}
         onPointerDown={() => { pointerHeld.current = true; markUserScroll(); }}>
         <div ref={timelineRef} className={cn("conv-timeline", termMode && "is-shell", observed && "is-observed")}>
+          {shown !== null && <ForkHistoryBlock history={forkHistory} hubId={target.hubId}
+            isMe={(name) => isMe(name, row?.hub)} hidden={hiddenIds} scroller={scrollRef}
+            onOlder={() => { markUserScroll(); atBottom.current = false; restoreUntil.current = 0; }} />}
           {shown === null ? (
             loadError && !isTransient(loadError) ? (
               <ErrorText error={loadError} />
@@ -3271,6 +3279,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             observed
               ? <div className="app-empty-note">{L("它们还没说过话。", "They haven't talked yet.")}</div>
               : isSa ? <SuperagentIntro agent={agent} />
+              : (forkHistory.data?.is_copy || importedCopy)
+                ? forkHistory.data?.messages.some((m) => !hiddenIds.has(m.id) && !(m.reply_to && hiddenIds.has(m.reply_to))) ? null
+                  : <ForkIntro source={forkHistory.data?.source?.display_name || forkHistory.data?.source?.name} />
               : <EmptyChat key={target.agent} agent={agent} name={agentName} project={projectTitle}
                 onStarter={(t) => { writeDraft(t); window.setTimeout(() => { const el = inputRef.current; if (el) { el.focus(); el.setSelectionRange(t.length, t.length); } }, 0); }} />
           ) : (

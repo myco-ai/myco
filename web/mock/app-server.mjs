@@ -12,6 +12,7 @@ import { showcase } from "./showcase.mjs";
 
 // Mock-only one-time receipts and the bindings restored between UI cases.
 const forkPolicyFixtures = new Map();
+const forkOrigins = new Map();
 const handoverLinks = new Map();
 const handoverAgents = new Map();
 const PORT = Number(process.env.APP_MOCK_PORT || 7781);
@@ -3031,12 +3032,42 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, {ok:true});
   }
 
+  // Isolated source/copy rows for read-only history scenarios. Never touch
+  // the ordinary fixture's messages or make inherited messages new tasks.
+  if (parts.join("/") === "app/mock/fork-history" && method === "POST") {
+    const body = await readBody(req), hub = state.hubs.find((h) => h.id === "hub_studio");
+    const names = ["fork-history-source", "fork-history-copy"];
+    hub.agents = hub.agents.filter((a) => !names.includes(a.name));
+    projects.forEach((p) => { p.members = p.members.filter((m) => !names.includes(m.name)); });
+    delete hub.threads.th_fork_history;
+    forkOrigins.delete(`${hub.id}/fork-history-copy`);
+    if (body.mode === "reset") return send(res, 200, { ok: true });
+    const mode = body.mode || "history", cut = iso(60);
+    const source = makeAgent({id:"ag_fork_history_source",name:names[0],display_name:mode === "renamed" ? "原会话新名字" : "网站方案",machine_id:"m_studio",owner:"alice",owner_id:"mem_alice"});
+    const copy = makeAgent({id:"ag_fork_history_copy",name:names[1],display_name:"网站方案副本",machine_id:"m_studio",owner:"alice",owner_id:"mem_alice"});
+    if (mode !== "deleted") hub.agents.push(source);
+    hub.agents.push(copy);
+    const project = projects.find((p) => p.name === "website");
+    project.members.push({name:copy.name,role:"member"});
+    const msgs = [];
+    for (let i = 0; i < 12; i++) msgs.push(makeMessage({id:`fork_history_${String(i).padStart(2,"0")}`,thread_id:"th_fork_history",from:i % 2 ? source.name : CONSOLE,to:i % 2 ? CONSOLE : source.name,type:i % 2 ? "reply" : "task",status:"done",body:["首页先介绍产品，再展示实际使用场景。","好，先放清楚的一句话介绍和产品截图。","界面保持简洁，突出用户需要处理的事。","我会用同一套间距和灰阶，让内容更容易读。","把手机上的阅读体验也考虑进去。","窄屏先展示内容，再显示补充说明。","复制后继续完善这个网站方案。","可以在副本中继续讨论，原会话照常保留。","文案先给出结果，再解释下一步。","第一版会保留清晰的入口与简短的说明。","这里有一个待确认的问题。","请继续完善首页的例子。 "][i],created_at:iso(600-i*10),updated_at:iso(600-i*10),...(i === 10 ? {asking:"question_source_readonly"} : {})}));
+    msgs[0].body += '\n```myco-ui\n{"type":"Button","props":{"label":"执行原任务","action":"source-action"}}\n```';
+    msgs.push(makeMessage({id:"fork_history_other_person",thread_id:"th_fork_history",from:"@console:bob",to:source.name,type:"task",status:"done",body:"别人的不可见历史",created_at:iso(200)}));
+    msgs.push(makeMessage({id:"fork_history_after_cut",thread_id:"th_fork_history",from:source.name,to:CONSOLE,type:"reply",status:"done",body:"复制后才发出的消息",created_at:iso(0)}));
+    hub.threads.th_fork_history = msgs;
+    if (mode !== "legacy") forkOrigins.set(`${hub.id}/${copy.name}`,{source_id:mode === "import" ? "" : source.id,source_name:source.name,display_name:"网站方案",copied_at:cut,mode});
+    return send(res, 200, {copy:copy.name,source:source.name,copy_id:copy.id});
+  }
+
   // /app/mock/forks — the smoke test forks PM (Codex); its copies go away
   // between widths and themes.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "forks" && parts.length === 3) {
     if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
     const hub = state.hubs.find((h) => h.id === "hub_studio");
-    if (hub) hub.agents = hub.agents.filter((a) => !/^pm-codex-\d+$/.test(a.name));
+    if (hub) {
+      for (const a of hub.agents.filter((a) => /^pm-codex-\d+$/.test(a.name))) forkOrigins.delete(`${hub.id}/${a.name}`);
+      hub.agents = hub.agents.filter((a) => !/^pm-codex-\d+$/.test(a.name));
+    }
     projects.forEach((p) => { p.members = p.members.filter((m) => !/^pm-codex-\d+$/.test(m.name)); });
     return send(res, 200, { ok: true });
   }
@@ -4344,7 +4375,7 @@ const server = http.createServer(async (req, res) => {
       const runner = joinCount % 2 === 1
         ? "running"
         : "not running: start the myco runner on this computer";
-      return send(res, 200, { agent: name, created: true, runner });
+      return send(res, 200, { agent: name, agent_id: hub.agents.find(a => a.name === name)?.id, is_copy: !!body.fork, created: true, runner });
     }
 
     // /app/hubs/{id}/conversations — the console's threads, newest first.
@@ -6246,6 +6277,8 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 400, "invalid_request", "access 必须是 readonly、workspace 或 full。");
       }
 
+      const copiedAt = iso(0);
+      const sourceAgent = body.fork_source_id ? hub.agents.find((a) => a.id === body.fork_source_id) : undefined;
       await sleep(3000);
 
       state.counter += 1;
@@ -6277,6 +6310,8 @@ const server = http.createServer(async (req, res) => {
         binding: { harness: body.cli, environment: osLabel, workdir: dir },
       });
       hub.agents.push(agent);
+      if (body.fork_from) forkOrigins.set(`${hub.id}/${agent.name}`, {source_id:sourceAgent?.id || "",source_name:sourceAgent?.name || "",display_name:sourceAgent?.display_name || "",copied_at:copiedAt});
+      lastSpawn = { hub: hub.id, body: { ...body } };
       if (body.provider) {
         // Sealed for that computer by the App (i115): the agent starts on it.
         const p = (hub.providers || []).find((x) => x.id === body.provider);
@@ -6365,6 +6400,21 @@ const server = http.createServer(async (req, res) => {
       const agent = hub.agents.find((a) => a.name === parts[4]);
       if (!agent) return fail(res, 404, "not_found", `没有名为 ${parts[4]} 的节点`);
 
+      if (parts.length === 6 && parts[5] === "fork-history" && method === "GET") {
+        const origin = forkOrigins.get(`${hub.id}/${agent.name}`);
+        if (!origin) return send(res, 200, {is_copy:false,messages:[],more:false});
+        const empty = {is_copy:true,messages:[],more:false};
+        const source = hub.agents.find((a) => a.id === origin.source_id && a.name === origin.source_name);
+        if (!source || origin.mode === "denied") return send(res, 200, empty);
+        const q = new URL(req.url, "http://x").searchParams;
+        const raw = q.get("cursor"), before = raw ? JSON.parse(Buffer.from(raw,"base64url").toString()) : null;
+        const all = Object.values(hub.threads || {}).flat().filter((m) =>
+          ((m.from === CONSOLE && m.to === source.name) || (m.from === source.name && m.to === CONSOLE))
+          && Date.parse(m.created_at) < Date.parse(origin.copied_at) && (!before || m.created_at < before.at || (m.created_at === before.at && m.id < before.id)))
+          .filter(() => origin.mode !== "empty").sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at) || (b.id < a.id ? -1 : b.id > a.id ? 1 : 0));
+        const selected = all.slice(0,4), tail = selected.at(-1), more = all.length > selected.length;
+        return send(res, 200, {is_copy:true,source:{name:origin.source_name,display_name:origin.display_name},copied_at:origin.copied_at,messages:selected.reverse(),more,...(more ? {next_cursor:Buffer.from(JSON.stringify({at:tail.created_at,id:tail.id})).toString("base64url")} : {})});
+      }
       if (parts.length === 5 && method === "DELETE") {
         hub.agents = hub.agents.filter((a) => a.name !== agent.name);
         hub.recent = hub.recent.filter((m) => m.from !== agent.name && m.to !== agent.name);

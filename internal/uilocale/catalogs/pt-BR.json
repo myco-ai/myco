@@ -4510,5 +4510,19 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "As mensagens anteriores ainda não foram carregadas; o que você excluiu lá não aparece.",
   "Recently deleted": "Excluídos recentemente",
   "Recently deleted ({0})": "Excluídos recentemente ({0})",
-  "Restore all ({0})": "Restaurar tudo ({0})"
+  "Restore all ({0})": "Restaurar tudo ({0})",
+  "Above: “{0}”. The copy starts here.": "O conteúdo acima é de “{0}”. A cópia começa aqui.",
+  "Copied from the original conversation. You can continue here.": "Copiada da conversa original. Você pode continuar aqui.",
+  "Create a new agent from this session on the same computer ({0}) and in the same folder, to continue the conversation. The original carries on; the two do not affect each other.": "Crie um novo agente a partir desta sessão no mesmo computador ({0}) e na mesma pasta para continuar a conversa. O original continua disponível; ambos são independentes.",
+  "History from “{0}” · Read-only": "Histórico de “{0}” · Somente leitura",
+  "Load earlier source messages": "Carregar mensagens anteriores do original",
+  "Loading conversation source…": "Carregando a origem da conversa…",
+  "Original conversation history (read-only)": "Histórico da conversa original (somente leitura)",
+  "The copy starts here": "A cópia começa aqui",
+  "The original conversation history could not be loaded.": "Não foi possível carregar o histórico da conversa original.",
+  "This is a conversation copy": "Esta conversa é uma cópia",
+  "This is a copy of “{0}”": "Esta é uma cópia de “{0}”",
+  "This message cannot be read right now.": "Não é possível ler esta mensagem no momento.",
+  "Through ": "Até ",
+  "Type below to start a new topic or continue the conversation.": "Digite abaixo para iniciar um novo assunto ou continuar a conversa."
 }

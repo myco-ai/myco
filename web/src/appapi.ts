@@ -1,3 +1,5 @@
+import { rememberImportedCopy } from "@/lib/imported-copy-hints";
+import type { ForkHistory } from "@/lib/fork-history";
 import type { AgentCall, CallPolicy } from "@/lib/calls";
 import { conversationRequest } from "@/lib/conversation-timing";
 import { READ_TIMEOUT_MS } from "./lib/read-timeout";
@@ -245,6 +247,8 @@ export interface SpawnInput {
   provider?: string;
   /** copy this session (same CLI, on that machine) instead of starting an empty one */
   fork_from?: string;
+  /** Immutable source agent ID, checked by the Hub before recording history provenance. */
+  fork_source_id?: string;
   display_name?: string;
 }
 /** What a computer allows and has, as its machine node says
@@ -448,6 +452,8 @@ export interface LocalJoinInput {
 }
 export interface LocalJoinResult {
   agent: string;
+  agent_id?: string;
+  is_copy?: boolean;
   created: boolean;
   /** "running" when this computer's runner serves the new agent. */
   runner: string;
@@ -979,6 +985,9 @@ export const appApi = {
   hubSettings: (hubId: string) => request<{ e2e: boolean }>("GET", `app/hubs/${enc(hubId)}/settings`),
   setHubSettings: (hubId: string, input: { e2e: boolean }) => request<{ e2e: boolean }>("PUT", `app/hubs/${enc(hubId)}/settings`, input),
   /** The nodes a node exchanged messages with (not the console), most recent first. */
+  /** Only the current viewer’s own source conversation, fixed at copy time. */
+  forkHistory: (hubId: string, name: string, cursor?: string) =>
+    request<ForkHistory>("GET", `app/hubs/${enc(hubId)}/agents/${enc(name)}/fork-history${cursor ? `?cursor=${enc(cursor)}` : ""}`),
   peers: (hubId: string, name: string) =>
     request<{ peers: Peer[] }>("GET", `app/hubs/${enc(hubId)}/agents/${enc(name)}/peers`),
   /** Messages between two nodes, newest first; before (unix ms) pages back. */
@@ -998,7 +1007,7 @@ export const appApi = {
   localSessions: () => request<{ sessions: LocalSession[] }>("GET", "app/local/sessions"),
   /** Makes one of those sessions an agent of the hub. */
   localJoin: (hubId: string, input: LocalJoinInput) =>
-    request<LocalJoinResult>("POST", `app/hubs/${enc(hubId)}/local-join`, input),
+    request<LocalJoinResult>("POST", `app/hubs/${enc(hubId)}/local-join`, input).then((result) => { rememberImportedCopy(hubId, result); return result; }),
 
   conversations: (hubId: string, query: ConversationQuery = {}) => {
     const q = new URLSearchParams();

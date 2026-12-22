@@ -11,8 +11,8 @@ import { machineOfRow, nodeName } from "@/app/nodes";
 import { L, E } from "@/lib/i18n";
 
 /*
- * 复制一份: a new agent whose session is a copy of this one's through its CLI's native fork (Claude, Codex, Pi or negotiated ACP), on the same computer and folder. It
- * remembers what was said so far; the original goes on as it was. Any
+ * 复制一份: a new agent whose session is a copy of this one's through its CLI's native fork (Claude, Codex, Pi or negotiated ACP), on the same computer and folder. The
+ * original goes on as it was. Any
  * menu opens it with:
  *   openFork({ hubId, name, project? })
  * (AppMode shows the dialog and opens the copy's chat when it is made).
@@ -44,7 +44,7 @@ export async function forkAgent(row: AgentRow, displayName?: string): Promise<st
   let n = 2;
   while (names.has(`${a.name}-${n}`)) n++;
   const r = await appApi.spawn(row.hub.id, machine.id, {
-    cli: a.binding.harness as SpawnCli, dir: a.binding.workdir || "", fork_from: a.binding.session_id,
+    cli: a.binding.harness as SpawnCli, dir: a.binding.workdir || "", fork_from: a.binding.session_id, fork_source_id: a.id,
     name: `${a.name}-${n}`, description: a.description || undefined,
     display_name: displayName || `${nodeName(a, row.hub)} ${L("副本", "copy")}`,
     ...(a.runtime?.access ? { access: a.runtime.access } : {}),
@@ -95,8 +95,8 @@ export function ForkDialog({ target, rows, onClose, onDone }: {
   return (
     <Modal open onOpenChange={(o) => { if (!o && !busy) onClose(); }} title={L(E`复制一份「${nodeName(row.st.agent, row.hub)}」`, E`Fork “${nodeName(row.st.agent, row.hub)}”`)}
       description={L(
-        E`复制它现在的会话，做成一个新的 agent：之前聊过的它都记得，在同一台电脑（${machine?.name || ""}）、同一个文件夹里干活。原来的照常用，两边互不影响。`,
-        E`Its session is copied into a new agent: it remembers everything said so far and works on the same computer (${machine?.name || ""}) in the same folder. The original carries on; the two do not affect each other.`)}>
+        E`从它现在的会话复制一个新的 agent，在同一台电脑（${machine?.name || ""}）、同一个文件夹里接着说。原来的照常用，两边互不影响。`,
+        E`Create a new agent from this session on the same computer (${machine?.name || ""}) and in the same folder, to continue the conversation. The original carries on; the two do not affect each other.`)}>
       <form onSubmit={(e) => void go(e)} data-testid="fork-dialog">
         <label className="app-field">
           <span className="app-field-label">{L("名字", "Name")}</span>

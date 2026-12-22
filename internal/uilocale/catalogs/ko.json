@@ -4510,5 +4510,19 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "이전 메시지는 아직 불러오지 않았습니다. 그 부분에서 삭제한 것은 여기 표시되지 않습니다.",
   "Recently deleted": "최근 삭제됨",
   "Recently deleted ({0})": "최근 삭제됨 ({0})",
-  "Restore all ({0})": "모두 복원 ({0})"
+  "Restore all ({0})": "모두 복원 ({0})",
+  "Above: “{0}”. The copy starts here.": "위 내용은 “{0}”의 기록입니다. 여기부터 복사본의 대화입니다.",
+  "Copied from the original conversation. You can continue here.": "원래 대화에서 복사되었습니다. 여기서 대화를 이어갈 수 있습니다.",
+  "Create a new agent from this session on the same computer ({0}) and in the same folder, to continue the conversation. The original carries on; the two do not affect each other.": "이 세션에서 같은 컴퓨터({0})와 같은 폴더에 새 에이전트를 만들어 대화를 이어갑니다. 원본도 계속 사용할 수 있으며 서로 영향을 주지 않습니다.",
+  "History from “{0}” · Read-only": "“{0}”의 기록 · 읽기 전용",
+  "Load earlier source messages": "원래 대화의 이전 메시지 불러오기",
+  "Loading conversation source…": "대화의 원본 정보 불러오는 중…",
+  "Original conversation history (read-only)": "원래 대화 기록(읽기 전용)",
+  "The copy starts here": "여기부터 복사본의 대화입니다",
+  "The original conversation history could not be loaded.": "원래 대화 기록을 불러오지 못했습니다.",
+  "This is a conversation copy": "이 대화는 복사본입니다",
+  "This is a copy of “{0}”": "“{0}”의 복사본입니다",
+  "This message cannot be read right now.": "지금은 이 메시지를 읽을 수 없습니다.",
+  "Through ": "복사 시점: ",
+  "Type below to start a new topic or continue the conversation.": "아래에 입력하여 새 주제를 시작하거나 대화를 이어가세요."
 }
