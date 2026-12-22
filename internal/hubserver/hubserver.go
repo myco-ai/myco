@@ -323,6 +323,7 @@ func Build(o Options) (*Hub, error) {
 	projectInvites := app.NewProjectInvitationService(sqlite.NewProjectInvitationRepo(db), projectSvc, sqlite.NewMemberRepo(db), superagents, enroll, audit, ids, clock)
 	srv.SetProjectInvitations(projectInvites)
 	enroll.SetDefaultVisibility(defaultVisibility)
+	srv.SetForkHistory(sqlite.NewForkHistoryRepo(db))
 	srv.SetHidden(app.NewHiddenService(sqlite.NewSettingRepo(db)))
 	srv.SetPins(app.NewPinService(sqlite.NewSettingRepo(db), ids, clock))
 	srv.SetVoiceSettings(app.NewVoiceSettingsService(sqlite.NewSettingRepo(db)))

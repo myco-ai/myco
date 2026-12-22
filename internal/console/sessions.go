@@ -538,7 +538,10 @@ func nonNilSessions(s []LocalSession) []LocalSession {
 // LocalJoinResult is POST /app/hubs/{id}/local-join.
 type LocalJoinResult struct {
 	Agent   string `json:"agent"`
-	Created bool   `json:"created"`
+	AgentID string `json:"agent_id,omitempty"`
+	// IsCopy is a local creation hint, not a source-history authorization.
+	IsCopy  bool `json:"is_copy,omitempty"`
+	Created bool `json:"created"`
 	// Runner is "running" when this computer's runner service serves the
 	// new agent (it picks new agents up within ~30s), else why not.
 	Runner string `json:"runner"`
@@ -645,7 +648,7 @@ func (b *Backend) localJoin(w http.ResponseWriter, r *http.Request, c *client.Cl
 		writeErr(w, fmt.Errorf("unexpected output from myco join: %s", lastLine(out)))
 		return
 	}
-	writeJSON(w, http.StatusOK, LocalJoinResult{Agent: j.Agent.Name, Created: j.Created, Runner: b.Local.ensureRunner(r.Context())})
+	writeJSON(w, http.StatusOK, LocalJoinResult{Agent: j.Agent.Name, AgentID: j.Agent.ID, IsCopy: in.Fork && j.Created, Created: j.Created, Runner: b.Local.ensureRunner(r.Context())})
 }
 
 // fitDisplayName is s on one line, cut to what a hub takes as a display

@@ -32,6 +32,7 @@ import (
 
 // Server is the hub's HTTP adapter.
 type Server struct {
+	forkHistory    domain.ForkHistoryRepository
 	push           *app.PushService
 	calls          *app.CallService
 	mcp            *app.MCPService
@@ -277,6 +278,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /v1/console/agents/{name}/peers", s.admin(s.consolePeers))
 	m.HandleFunc("GET /v1/console/exchanges", s.admin(s.consoleExchanges))
 	m.HandleFunc("GET /v1/console/recent", s.admin(s.consoleRecent))
+	m.HandleFunc("GET /v1/console/agents/{name}/fork-history", s.admin(s.consoleForkHistory))
 	m.HandleFunc("GET /v1/console/hidden", s.admin(s.consoleHidden))
 	m.HandleFunc("POST /v1/console/hidden", s.admin(s.consoleHide))
 	m.HandleFunc("GET /v1/console/providers", s.admin(s.listModelProviders))
@@ -2062,7 +2064,12 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 		}
 		in.EnrollToken = tok
 	}
-	body, _ := json.Marshal(in)
+	forkPlan, err := s.prepareForkHistory(r, in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	body := machineSpawnBody(in)
 	wait := waitParam(r)
 	if wait <= 0 {
 		wait = 5 * time.Minute
@@ -2145,6 +2152,10 @@ func (s *Server) spawnOnMachine(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, res)
 	default:
+		if err := s.recordForkHistory(r, in, res, forkPlan); err != nil {
+			writeError(w, err)
+			return
+		}
 		kind := orNone(res.CLI)
 		if res.CLI == "exec" {
 			kind = "shell node, commands from " + strings.Join(in.AllowFrom, ", ")
