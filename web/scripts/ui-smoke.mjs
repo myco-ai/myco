@@ -3647,7 +3647,7 @@ async function runMatrix(browser, size, scheme) {
       // global helper's assertion intact and use this project's member column.
       const projectMember = async (p, name, compact = narrow) => {
         await go(p,"官网改版",compact);
-        const unfold = p.locator(".sp-side.is-folded .sp-side-fold");
+        const unfold = p.locator(".sp-side.is-folded .sp-side-fold").first();
         if (!compact && await unfold.isVisible()) await clickVisible(p,unfold);
         await clickVisible(p,compact ? p.locator(`.sp-strip-face[title="${name}"]`)
           : p.locator(".sp-side .sp-member:visible",{hasText:name}));
@@ -3684,11 +3684,12 @@ async function runMatrix(browser, size, scheme) {
           // and Chinese/dark without changing the exercised chat's language.
           const language = scheme === "light" ? "en" : "zh";
           const material = await browser.newContext({viewport:size,colorScheme:scheme,deviceScaleFactor:2,storageState:await context.storageState()});
+          let materialPage;
           try {
             await material.addInitScript(({language,scheme}) => {
               localStorage.setItem("myco-lang",language); localStorage.setItem("myco-theme",scheme);
             },{language,scheme});
-            const capture = await material.newPage();
+            const capture = materialPage = await material.newPage();
             watchPage(capture,size,scheme);
             await capture.goto(`${r.base}/?lang=${language}`,{waitUntil:"domcontentloaded"});
             await capture.locator(".app-shell").waitFor();
@@ -3702,6 +3703,9 @@ async function runMatrix(browser, size, scheme) {
             });
             await capture.mouse.move(0,0); await capture.waitForTimeout(800);
             await capture.screenshot({path:path.join(OUT,`${size.width}x${size.height}-${scheme}-fork-history-${language}-2x.png`)});
+          } catch (error) {
+            await materialPage?.screenshot({path:path.join(OUT,`${size.width}x${size.height}-${scheme}-fork-history-material-failure.png`)}).catch(()=>undefined);
+            throw error;
           } finally { await material.close(); }
         }
         const earlier = history.getByRole("button",{name:"加载原会话更早的消息",exact:true});

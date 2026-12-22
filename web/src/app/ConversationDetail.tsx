@@ -1368,7 +1368,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     : !!messages && messages.length > 0 && !messages.some((m) => isMe(m.from, row?.hub) || isMe(m.to, row?.hub));
   const forkHistory = useForkHistory(target.hubId, target.agent,
     `${agent?.id || ""}\0${row?.hub.me?.member?.id || ""}`,
-    exchange && !observed && !isSa && !!agent && !target.also?.length);
+    exchange && !observed && !isSa && !!agent);
   const importedCopy = useImportedCopyHint(target.hubId, agent?.id || "");
   // A task it sent itself from one of its wakes: its run and answer go on
   // here as for work someone gave it (the hub sends both along).
