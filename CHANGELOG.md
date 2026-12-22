@@ -4,6 +4,44 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.22
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Chat: restore deleted messages from "Recently deleted" ` (c8688122)
+- App, Hub: ` Page exchange changes with bounded stable cursors ` (d02818a5)
+- App: ` Revert App reconnect changes to restore the checked UI baseline ` (1396bd76)
+- App: ` Retain initial history snapshots without skipping change replay ` (cc69e1af)
+- App, CLI, Hub: ` Persist workflow dispatch checkpoints and add per-step controls ` (885a9a6a)
+- App: ` Explain offline drafts and keep upgrade guidance in the chat ` (9c87a5d7)
+- App: ` Keep local chat reads available while the browser reports offline ` (7ea6e8e7)
+- Runner, CLI: ` Warn before resuming large idle contexts with numeric reread estimates ` (6c6d9406)
+- App: ` Keep conversation drafts and replay complete message change batches ` (3f42f285)
+- App, Runner: ` Share Cursor identity checks with the App AI inventory ` (08c6d41b)
+- Runner: ` Reject Grok aliases when checking the Cursor harness ` (3fdceb1d)
+- App: ` Show project attention and preserve exact task question answers ` (f1db06ef)
+
+22 additional production commits are listed in the comparison below.
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Chat: restore deleted messages from "Recently deleted" ` (c8688122)
+- 桌面应用、Hub：` Page exchange changes with bounded stable cursors ` (d02818a5)
+- 桌面应用：` Revert App reconnect changes to restore the checked UI baseline ` (1396bd76)
+- 桌面应用：` Retain initial history snapshots without skipping change replay ` (cc69e1af)
+- 桌面应用、命令行、Hub：` Persist workflow dispatch checkpoints and add per-step controls ` (885a9a6a)
+- 桌面应用：` Explain offline drafts and keep upgrade guidance in the chat ` (9c87a5d7)
+- 桌面应用：` Keep local chat reads available while the browser reports offline ` (7ea6e8e7)
+- 任务执行器、命令行：` Warn before resuming large idle contexts with numeric reread estimates ` (6c6d9406)
+- 桌面应用：` Keep conversation drafts and replay complete message change batches ` (3f42f285)
+- 桌面应用、任务执行器：` Share Cursor identity checks with the App AI inventory ` (08c6d41b)
+- 任务执行器：` Reject Grok aliases when checking the Cursor harness ` (3fdceb1d)
+- 桌面应用：` Show project attention and preserve exact task question answers ` (f1db06ef)
+
+另有 22 条生产提交，见下方完整比较。
+
+https://github.com/myco-ai/myco/compare/641881a2d5dc9f5179bcefcddc2be36d32701629...31995c83e8cc6feffb5fe1067b3568cae35bd5cf
+
 ## v0.25.21
 
 Brief release notes, generated from commit titles. Formal notes will follow.
@@ -17,6 +55,20 @@ Brief release notes, generated from commit titles. Formal notes will follow.
 - 桌面应用：` App: one status in the myco Connect card, plain reasons, smaller buttons ` (0353c198)
 
 https://github.com/myco-ai/myco/compare/a8856ef25104ffd9f4f368edec2181b9785791f9...641881a2d5dc9f5179bcefcddc2be36d32701629
+
+## v0.25.20
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- Hub: ` Keep retiring QUIC errors out of HTTP/2 recovery status ` (a8856ef2)
+- App, CLI, Hub: ` Select explicit HTTP/2 after Cloudflare QUIC failures ` (f7a54579)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- Hub：` Keep retiring QUIC errors out of HTTP/2 recovery status ` (a8856ef2)
+- 桌面应用、命令行、Hub：` Select explicit HTTP/2 after Cloudflare QUIC failures ` (f7a54579)
+
+https://github.com/myco-ai/myco/compare/74d974bef3ce4f6114a0cb5edf63f45d634a8fe2...a8856ef25104ffd9f4f368edec2181b9785791f9
 
 ## v0.25.19
 
