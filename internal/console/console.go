@@ -1403,6 +1403,18 @@ func (b *Backend) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, api.PeerList{Peers: ps})
 	}))
+	m.HandleFunc("GET /app/hubs/{id}/agents/{name}/fork-history", b.withHubTimeout(chatReadTimeout, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		out, err := c.ForkHistory(r.Context(), r.PathValue("name"), limit, r.URL.Query().Get("cursor"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if out.Messages == nil {
+			out.Messages = []api.Message{}
+		}
+		writeJSON(w, http.StatusOK, out)
+	}))
 	m.HandleFunc("GET /app/hubs/{id}/exchanges", b.withHubTimeout(chatReadTimeout, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		q := r.URL.Query()
 		if since, _ := strconv.ParseInt(q.Get("updated_since"), 10, 64); since > 0 {

@@ -3176,3 +3176,94 @@ The App proxies the same contract through
 The CLI is `myco task waiting --project acme [--for @console:alice] [--limit 100]`;
 its piped output is the same JSON, including an empty `items: []` when nobody is
 waiting.
+
+### Ordinary session copy provenance and read-only Hub history
+
+`POST /v1/machines/{id}/spawn` accepts the optional `fork_source_id` alongside
+`fork_from`. The source ID is an immutable agent ID, not a session marker or
+an agent name. Before sending the request to the machine, the Hub verifies
+source visibility and its reported machine, CLI and exact session binding,
+and fixes the copy time using the Hub clock. A supplied source without a
+matching binding is rejected; omitting `fork_source_id` remains valid for
+imports of local sessions. No source is guessed from names or shared markers.
+
+After a successful authenticated machine reply the Hub verifies that the
+returned agent ID did not exist before this request, its creation time,
+owner, CLI and returned session binding. It records immutable provenance in
+`agent_fork_history`, separately from normal agent profile/binding updates.
+The target's `MachineID` may not have been reported when spawn returns: the
+record is pending, and history remains unavailable until its actual reported
+machine matches. A persistence failure is returned explicitly with advice to
+inspect the session list before retrying; it does not silently report readable
+history. An ordinary copy is independent of managed `AgentFork` lifecycle.
+
+`GET /v1/console/agents/{name}/fork-history?limit=50&cursor=...` requires console
+authorization. The local App proxy is
+`GET /app/hubs/{hub}/agents/{name}/fork-history` with the same parameters.
+`limit` defaults to 50 and is at most 200 (invalid values use the default).
+The response is:
+
+```json
+{
+  "is_copy": true,
+  "source": {"name": "source-agent", "display_name": "Source label at copy time"},
+  "copied_at": "2026-12-22T08:00:00Z",
+  "messages": [],
+  "more": false
+}
+```
+
+When `more` is true, `next_cursor` is an opaque continuation for earlier rows.
+Each page is ordered by `created_at`, then message ID, ascending; the first
+page contains the newest eligible rows. Prepend subsequent earlier pages.
+Pagination uses both timestamp and ID, so ties within a millisecond do not
+lose rows. Cursors are constrained to the copy ID, viewing console identity
+and fixed server-side cutoff; they never grant access to another history.
+
+Only messages between the direct source and the current viewer's own console
+address are eligible. Other people's or agents' conversations, source self
+wakes and ancestor copies are excluded. Message creation must be strictly
+earlier than the Hub copy timestamp (millisecond precision) and later than
+the source agent's creation timestamp: boundary-millisecond rows are
+conservatively excluded, preventing newly inserted same-millisecond messages
+or prior address incarnations from entering the copy history. This is a
+reference to existing messages, not a snapshot of mutable message contents,
+not copied entities or additional attachment grants, and not proof that a
+native model inherited context. It reads no native session files.
+
+Every page rechecks the target's visibility and ID, the verified target machine,
+and the direct source's current visibility and immutable ID. A missing target
+or one the viewer cannot see returns 404. A known copy with a pending machine,
+an unavailable/deleted/replaced source, or an import without a source returns
+`{"is_copy":true,"messages":[],"more":false}` without source identity or copy
+time. Old agents with no provenance record return `is_copy:false` and an empty
+list; their origin is not inferred. Display-name edits preserve the recorded
+label; changing an address never rebinds history to a different identity.
+Updating a target's fork marker to a real native session ID preserves provenance.
+
+The Hub filters the current viewer's hidden-message IDs on every page before
+applying its limit. The proxy/Go client uses the existing E2E opener; encrypted
+bodies it cannot open are placeholders marked `unreadable`, never raw envelopes
+for Markdown. Older Hubs return 404/501 for this route. Clients show a generic
+unavailable explanation and never fall back to a broader source-history API.
+
+Local imports through `POST /app/hubs/{hub}/local-join` do not use the machine
+spawn provenance path. Their successful `LocalJoinResult` additionally returns
+optional `agent_id` (the immutable ID returned by the existing CLI join), and
+`is_copy:true` only when the request had `fork:true` **and** that join returned
+`created:true`. Reusing an existing agent does not produce a new copy hint.
+An older CLI may omit the ID. Clients may retain the boolean hint only against
+both the workspace and returned immutable ID; it grants no history access or
+source identity, and is not a cross-device provenance record. CLI invocation,
+runner behavior and registration routes are unchanged.
+
+Old Hubs use strict JSON decoding for spawn. For a request containing
+`fork_source_id`, `Client.SpawnOnMachine` may retry **once** without that
+optional field, and only after HTTP 400 `invalid_argument` with the exact
+message `invalid JSON body: json: unknown field "fork_source_id"`. This
+specific decoder refusal precedes dispatch. No version heuristic, substring
+match, other 400/409/5xx response, timeout or transport failure permits a
+retry. LAN/loopback transport replay is disabled for both attempts of the
+source-enriched request. The downgraded copy has no trusted source history.
+New Hubs remove `fork_source_id` before sending the machine's spawn body, so
+older machine decoders receive only the established machine-side contract.

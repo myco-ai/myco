@@ -1137,6 +1137,8 @@ type SpawnRequest struct {
 	// into the new agent instead of starting an empty one: it keeps the
 	// original's context, and the original is left untouched.
 	ForkFrom string `json:"fork_from,omitempty"`
+	// ForkSourceID optionally identifies the visible source agent by immutable ID.
+	ForkSourceID string `json:"fork_source_id,omitempty"`
 	// ProviderEncrypted, from the App (i115): the new agent's custom
 	// provider sealed for the machine node (its key, never in the clear),
 	// which uses it for the session's first turn and writes it to the new
@@ -3140,4 +3142,18 @@ type LocalWorkspaceAppearance struct {
 		Color *int   `json:"color,omitempty"`
 		Pic   string `json:"pic,omitempty"`
 	} `json:"look"`
+}
+
+// ForkHistory is read-only Hub history of a verified direct session source.
+type ForkHistory struct {
+	IsCopy     bool               `json:"is_copy"`
+	Source     *ForkHistorySource `json:"source,omitempty"`
+	CopiedAt   *time.Time         `json:"copied_at,omitempty"`
+	Messages   []Message          `json:"messages"`
+	More       bool               `json:"more"`
+	NextCursor string             `json:"next_cursor,omitempty"`
+}
+type ForkHistorySource struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
 }

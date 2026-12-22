@@ -17,6 +17,15 @@ import (
 // below for existing databases; replaying every ALTER on an empty database
 // repeatedly reparses the entire schema, especially costly under the race detector.
 const schema = `
+CREATE TABLE IF NOT EXISTS agent_fork_history (
+ target_id TEXT PRIMARY KEY,
+ machine_id TEXT NOT NULL,
+ source_id TEXT NOT NULL DEFAULT '',
+ source_name TEXT NOT NULL DEFAULT '',
+ source_display_name TEXT NOT NULL DEFAULT '',
+ copied_at INTEGER NOT NULL
+);
+
 -- Account quota snapshots are scoped to the agent owner and authenticated machine.
 CREATE TABLE IF NOT EXISTS account_quotas (
  owner TEXT NOT NULL,

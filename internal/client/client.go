@@ -1129,7 +1129,24 @@ func (c *Client) RemoveMachine(ctx context.Context, id string, dry bool) (*api.M
 func (c *Client) SpawnOnMachine(ctx context.Context, id string, req api.SpawnRequest, wait time.Duration) (*api.SpawnResult, error) {
 	var out api.SpawnResult
 	q := url.Values{"wait_seconds": {strconv.Itoa(int(wait.Seconds()))}}
-	return &out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(id)+"/spawn", q, req, &out)
+	// A source-enriched spawn is a single-use mutation. Transport fallback
+	// must not replay either attempt after an uncertain result.
+	if req.ForkSourceID != "" {
+		ctx = context.WithValue(ctx, noReplayKey{}, true)
+	}
+	path := "/v1/machines/" + esc(id) + "/spawn"
+	err := c.do(ctx, http.MethodPost, path, q, req, &out)
+	var rejected *Error
+	if req.ForkSourceID != "" && errors.As(err, &rejected) &&
+		rejected.Status == http.StatusBadRequest && rejected.Code == "invalid_argument" &&
+		rejected.Message == `invalid JSON body: json: unknown field "fork_source_id"` {
+		// The old Hub's strict decoder refused before dispatch. This exact
+		// pre-dispatch rejection is the only safe compatibility downgrade.
+		req.ForkSourceID = ""
+		out = api.SpawnResult{}
+		err = c.do(ctx, http.MethodPost, path, q, req, &out)
+	}
+	return &out, err
 }
 
 // AllowMachineDirs asks the computer's owner-only endpoint to add folders.
