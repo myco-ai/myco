@@ -3072,7 +3072,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   return (
     <VersionsContext.Provider value={versions}>
     <PagePinsContext.Provider value={pagePins}>
-    <div className={cn("conv-detail", hasRail && "has-rail", chatBg && "has-bg")} ref={rootRef} onPointerDown={() => markActivePane(rootRef.current)}>
+    <div className={cn("conv-detail", hasRail && "has-rail", chatBg && "has-bg")} data-chat-agent={target.agent} data-chat-hub={target.hubId} ref={rootRef} onPointerDown={() => markActivePane(rootRef.current)}>
       {/* 聊天背景 (chatBg.ts): this conversation's own, filling its pane */}
       {chatBg && (
         <div className="conv-bg" aria-hidden>

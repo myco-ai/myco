@@ -3645,13 +3645,13 @@ async function runMatrix(browser, size, scheme) {
       await go(page, "官网改版", narrow);
       // ProjectSpace is not the non-project .sp-group. Keep the existing
       // global helper's assertion intact and use this project's member column.
-      const projectMember = async (p, name, compact = narrow) => {
+      const projectMember = async (p, name, agent, compact = narrow) => {
         await go(p,"官网改版",compact);
         const unfold = p.locator(".sp-side.is-folded .sp-side-fold").first();
         if (!compact && await unfold.isVisible()) await clickVisible(p,unfold);
         await clickVisible(p,compact ? p.locator(`.sp-strip-face[title="${name}"]`)
           : p.locator(".sp-side .sp-member:visible",{hasText:name}));
-        await p.locator(".conv-detail").waitFor();
+        await p.locator(`.conv-detail[data-chat-agent="${agent}"]`).waitFor();
       };
       let firstFailure;
       const fixture = async (mode) => {
@@ -3663,17 +3663,18 @@ async function runMatrix(browser, size, scheme) {
         if (mode !== "reset") {
           await page.reload({waitUntil:"domcontentloaded"});
           await page.locator(".app-shell").waitFor();
-          await projectMember(page,"网站方案副本");
+          await projectMember(page,"网站方案副本","fork-history-copy");
         }
         return result;
       };
       try {
         await fixture("history");
-        const history = page.locator(".conv-fork-history");
+        const copyPane = page.locator('.conv-detail[data-chat-agent="fork-history-copy"]');
+        const history = copyPane.locator(".conv-fork-history");
         await history.locator('[data-fork-history-msg="fork_history_11"]').waitFor();
         if (await history.locator("[data-fork-history-msg]").count() !== 4) throw new Error("副本应先显示最近一页原会话历史");
         if (await history.locator(".ask-card,.ask-question,.ui-block,.conv-msg-tools,[data-task]").count()) throw new Error("原历史不能带回答/任务/审批或可执行界面");
-        if (await page.locator('.conv-msg[data-msg]').count()) throw new Error("来源引用不能变成副本的新消息");
+        if (await copyPane.locator('.conv-msg[data-msg]').count()) throw new Error("来源引用不能变成副本的新消息");
         if ((await history.innerText()).includes("复制后才发出的消息") || (await history.innerText()).includes("别人的不可见历史")) throw new Error("副本混入复制后的消息或其他人的历史");
         await history.getByTestId("fork-history-divider").waitFor();
         await page.evaluate(() => document.fonts.ready);
@@ -3693,9 +3694,9 @@ async function runMatrix(browser, size, scheme) {
             watchPage(capture,size,scheme);
             await capture.goto(`${r.base}/?lang=${language}`,{waitUntil:"domcontentloaded"});
             await capture.locator(".app-shell").waitFor();
-            await projectMember(capture,"网站方案副本",false);
-            await capture.locator('[data-fork-history-msg="fork_history_11"]').waitFor();
-            await capture.locator(".conv-fork-caption").getByText(language === "en" ? /Read-only/ : /只读/).waitFor();
+            await projectMember(capture,"网站方案副本","fork-history-copy",false);
+            await capture.locator('.conv-detail[data-chat-agent="fork-history-copy"] [data-fork-history-msg="fork_history_11"]').waitFor();
+            await capture.locator('.conv-detail[data-chat-agent="fork-history-copy"] .conv-fork-caption').getByText(language === "en" ? /Read-only/ : /只读/).waitFor();
             await capture.evaluate(async () => {
               await document.fonts.ready;
               const finite=document.getAnimations().filter(a=>a.effect?.getComputedTiming().iterations!==Infinity);
@@ -3724,23 +3725,23 @@ async function runMatrix(browser, size, scheme) {
           await fetch("/app/mock/fork-history", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"denied"})});
           window.dispatchEvent(new Event("focus"));
         });
-        await page.getByTestId("fork-copy-intro").waitFor();
+        await copyPane.getByTestId("fork-copy-intro").waitFor();
         if (await history.locator("[data-fork-history-msg]").count() || (await history.innerText()).includes("网站方案")) throw new Error("当前源权限撤回后不能保留已读历史或名字");
         for (const mode of ["empty","denied","deleted","import"]) {
           await fixture(mode);
-          await page.getByTestId("fork-copy-intro").waitFor();
-          if (await page.locator("[data-fork-history-msg]").count()) throw new Error(`${mode} 不能残留原历史`);
-          if (["denied","deleted","import"].includes(mode) && (await page.locator(".conv-fork-history").innerText()).includes("网站方案")) throw new Error(`${mode} 泄露来源名字`);
-          const intro = await page.getByTestId("fork-copy-intro").innerText();
+          await copyPane.getByTestId("fork-copy-intro").waitFor();
+          if (await copyPane.locator("[data-fork-history-msg]").count()) throw new Error(`${mode} 不能残留原历史`);
+          if (["denied","deleted","import"].includes(mode) && (await copyPane.locator(".conv-fork-history").innerText()).includes("网站方案")) throw new Error(`${mode} 泄露来源名字`);
+          const intro = await copyPane.getByTestId("fork-copy-intro").innerText();
           if (!intro.includes("可以接着说") || intro.includes("记得")) throw new Error(`${mode} 应使用弱副本文案`);
         }
         await fixture("renamed");
         await history.locator('[data-fork-history-msg="fork_history_11"]').waitFor();
         if (!(await history.innerText()).includes("网站方案") || (await history.innerText()).includes("原会话新名字")) throw new Error("复制分隔应使用复制时的名称快照");
         await fixture("legacy");
-        await page.locator(".conv-empty").waitFor();
-        if (await page.locator(".conv-fork-history,[data-testid=fork-copy-intro]").count()) throw new Error("旧副本无来源记录不能猜成已知来源");
-        if (!(await page.locator(".conv-empty").innerText()).includes("接着说")) throw new Error("旧副本应保留通用继续提示");
+        await copyPane.locator(".conv-empty").waitFor();
+        if (await copyPane.locator(".conv-fork-history,[data-testid=fork-copy-intro]").count()) throw new Error("旧副本无来源记录不能猜成已知来源");
+        if (!(await copyPane.locator(".conv-empty").innerText()).includes("接着说")) throw new Error("旧副本应保留通用继续提示");
       } catch (error) {
         firstFailure = error;
         console.error(`[${r.matrix}] Source history first failure: ${error?.stack || error}`);
@@ -3748,7 +3749,7 @@ async function runMatrix(browser, size, scheme) {
         throw error;
       } finally {
         try {
-          await projectMember(page,"PM (Codex)");
+          await projectMember(page,"PM (Codex)","pm-codex");
           await fixture("reset");
           await page.reload({waitUntil:"domcontentloaded"});
           await go(page,"官网改版",narrow);
