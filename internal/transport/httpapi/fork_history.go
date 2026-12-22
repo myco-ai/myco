@@ -56,6 +56,10 @@ func (s *Server) prepareForkHistory(r *http.Request, in api.SpawnRequest) (*fork
 		return nil, err
 	}
 	p := &forkHistoryPlan{provenance: domain.ForkHistory{CopiedAt: time.Now().UTC().Truncate(time.Millisecond)}, existing: map[string]bool{}, machineID: machine.ID, owner: machine.Owner, cli: strings.TrimSpace(in.CLI)}
+	if p.cli == "" {
+		// Keep the existing machine spawn default when checking provenance.
+		p.cli = "claude"
+	}
 	var source *domain.Agent
 	for _, a := range agents {
 		p.existing[a.ID] = true

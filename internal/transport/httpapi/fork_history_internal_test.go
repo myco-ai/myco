@@ -328,6 +328,41 @@ func TestForkHistorySpawnSourceProofAndPendingTarget(t *testing.T) {
 	}
 }
 
+func TestForkHistorySpawnPreservesMachineDefaultCLI(t *testing.T) {
+	for _, cli := range []string{"", "  "} {
+		for _, sourceID := range []string{"", "source-id"} {
+			t.Run(fmt.Sprintf("cli=%q/source=%q", cli, sourceID), func(t *testing.T) {
+				r := newHistoryRig(t)
+				ctx := context.Background()
+				req := httptest.NewRequest("POST", "/", nil)
+				req.SetPathValue("id", "machine")
+				in := api.SpawnRequest{CLI: cli, ForkFrom: "session", ForkSourceID: sourceID}
+				p, err := r.s.prepareForkHistory(req, in)
+				if err != nil {
+					t.Fatal("default-CLI copy rejected before dispatch", err)
+				}
+				// The established machine contract resolves an omitted CLI to
+				// Claude. A successful copy reply must remain successful.
+				a := r.agent("new-copy", "new-copy-id")
+				_, err = r.db.ExecContext(ctx, `UPDATE agents SET created_at=? WHERE id=?`, p.provenance.CopiedAt.UnixMilli(), a.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res := api.SpawnResult{Agent: string(a.Name), CLI: "claude", SessionID: "session"}
+				if err := r.s.recordForkHistory(req, in, res, p); err != nil {
+					t.Fatal("default-CLI copy rejected after dispatch", err)
+				}
+				out, code := r.read("new-copy", "", 50, nil)
+				if sourceID == "" {
+					assertUnavailableHistory(t, out, code)
+				} else if code != 200 || !out.IsCopy || out.Source == nil || out.Source.Name != "source" {
+					t.Fatal(code, out)
+				}
+			})
+		}
+	}
+}
+
 func TestForkHistorySpawnRejectsWrongNewIdentity(t *testing.T) {
 	for _, mode := range []string{"owner", "session", "machine", "cli", "missing-session", "old", "storage-failure"} {
 		t.Run(mode, func(t *testing.T) {

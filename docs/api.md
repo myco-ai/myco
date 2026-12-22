@@ -3183,8 +3183,9 @@ waiting.
 `fork_from`. The source ID is an immutable agent ID, not a session marker or
 an agent name. Before sending the request to the machine, the Hub verifies
 source visibility and its reported machine, CLI and exact session binding,
-and fixes the copy time using the Hub clock. A supplied source without a
-matching binding is rejected; omitting `fork_source_id` remains valid for
+and fixes the copy time using the Hub clock. An omitted or blank CLI keeps
+the machine's existing `claude` default during verification. A supplied source
+without a matching binding is rejected; omitting `fork_source_id` remains valid for
 imports of local sessions. No source is guessed from names or shared markers.
 
 After a successful authenticated machine reply the Hub verifies that the
