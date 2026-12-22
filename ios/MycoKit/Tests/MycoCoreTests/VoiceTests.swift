@@ -593,6 +593,11 @@ struct VoiceCallTests {
         let setup = makeCall([.init("不该说话")])
         await started(setup)
         setup.audio.hear("嗯")
+        // It shows while heard, and goes once the quiet after it (120 ms)
+        // ends it. (Waited for, not slept on: on a busy machine the quiet
+        // could end after a fixed 200 ms.) Then a moment more, for a turn
+        // it should not start.
+        await until { setup.call.lines.isEmpty }
         try? await Task.sleep(for: .milliseconds(200))
         #expect(setup.call.lines.isEmpty)
         #expect(await setup.model.asked.isEmpty)
