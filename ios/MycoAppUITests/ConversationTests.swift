@@ -867,6 +867,33 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testAPageCardInShroomsSheetClosesItAndOpensThePage() {
+        // A page of the workspace opens over the whole screen, which cannot
+        // come over a sheet: Shroom's makes way first. In a chat, the page
+        // opens over it as before, and closing it is back in the chat.
+        let app = launch(["-myco-start", "session", "-myco-route", "sheet:superagent:studio-claude-55d0"])
+        let close = app.buttons["superagent.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 20))
+        let card = app.buttons["page.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "the link has a card under its message")
+        card.tap()
+        let title = app.descendants(matching: .any)["page.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the page opens")
+        XCTAssertTrue(title.label.contains("真机验证清单"), title.label)
+        XCTAssertFalse(close.exists, "the sheet made way")
+        app.buttons["page.close"].tap()
+        // In the chat itself: as before.
+        let row = app.buttons["chat.agent:studio-claude-55d0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "closed, the chats it was over")
+        row.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        card.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "from a chat, the page opens too")
+        app.buttons["page.close"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "and closing it is back in the chat")
+    }
+
+    @MainActor
     func testAConversationsPicturesAndFilesAreOnOnePage() {
         // The coordinator's conversation has three sketches in an answer.
         let app = launch(["-myco-route", "agent:cloud-lead"])

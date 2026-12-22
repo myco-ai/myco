@@ -363,7 +363,7 @@ struct WorkbenchScreen: View {
                 using = nil
                 Task {
                     try? await Task.sleep(for: .milliseconds(500))
-                    router.page = PageRoute(id: page.id)
+                    router.open(page: PageRoute(id: page.id))
                 }
             }
         }
@@ -528,7 +528,7 @@ struct WorkbenchScreen: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(model.made.prefix(8)) { page in
-                                Button { router.page = PageRoute(id: page.id) } label: {
+                                Button { router.open(page: PageRoute(id: page.id)) } label: {
                                     VStack(alignment: .leading, spacing: 8) {
                                         AppIcon(app: model.app(of: page), size: 34)
                                         Text(page.name).font(.subheadline.weight(.medium)).foregroundStyle(MycoColor.fg).lineLimit(1)

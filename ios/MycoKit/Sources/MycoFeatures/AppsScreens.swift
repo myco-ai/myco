@@ -42,7 +42,7 @@ struct AppsScreen: View {
                 // (once the sheet has gone: one cover at a time)
                 Task {
                     try? await Task.sleep(for: .milliseconds(500))
-                    router.page = PageRoute(id: page.id)
+                    router.open(page: PageRoute(id: page.id))
                 }
             }
         }
@@ -73,7 +73,7 @@ struct AppsScreen: View {
                 Section {
                     ForEach(made) { page in
                         Button {
-                            router.page = PageRoute(id: page.id)
+                            router.open(page: PageRoute(id: page.id))
                         } label: {
                             MadeRow(page: page, app: model.app(of: page), project: projectTitle(page.project))
                         }

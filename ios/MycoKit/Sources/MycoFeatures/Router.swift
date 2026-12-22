@@ -106,10 +106,33 @@ public final class Router {
     /// A conversation opened from a search: it opens finding those words,
     /// on that message.
     public var findOnOpen: (message: String, query: String)?
-    /// A web page an agent published, open over the whole screen.
+    /// A web page an agent published, open over the whole screen. (Opened
+    /// with `open(page:)`, which waits for a sheet to go.)
     public var page: PageRoute?
+    /// A page asked for over a sheet: opened once the sheet has gone.
+    @ObservationIgnored private var pageAfterSheet: PageRoute?
 
     public init() {}
+
+    /// Opens a page of the workspace over the whole screen. It cannot come
+    /// over a sheet (Shroom's, a conversation's files): the sheet makes way,
+    /// and the page opens once it has gone (`sheetGone()`).
+    public func open(page route: PageRoute) {
+        guard sheet != nil else {
+            page = route
+            return
+        }
+        pageAfterSheet = route
+        sheet = nil
+    }
+
+    /// The sheet has gone, closed by `open(page:)` or by the person: a page
+    /// waiting for it opens now.
+    public func sheetGone() {
+        guard let route = pageAfterSheet else { return }
+        pageAfterSheet = nil
+        page = route
+    }
 
     /// Pushes a page in the tab on screen.
     public func push(_ route: Route) {
