@@ -1595,7 +1595,7 @@ struct RootView: View {
             .tag(AppTab.workbench)
         }
         .tint(MycoColor.fg)
-        .sheet(item: $router.sheet) { sheet in
+        .sheet(item: $router.sheet, onDismiss: { router.sheetGone() }) { sheet in
             switch sheet {
             case .workspace: WorkspaceSheet()
             case .memberCard(let name): MemberCardSheet(name: name)

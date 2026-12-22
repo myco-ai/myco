@@ -67,10 +67,10 @@ struct PageCards: View {
                         let address = page.url.map { $0 + (target.fragment.map { "#" + $0 } ?? "") } ?? ""
                         let pinned = pins?.pin(link: address)
                         PageCard(page: page, publisher: session.displayName(of: page.publisher), pinned: pinned != nil) {
-                            router.page = PageRoute(id: target.id, fragment: target.fragment)
+                            router.open(page: PageRoute(id: target.id, fragment: target.fragment))
                         }
                         .contextMenu {
-                            Button(L("打开", "Open"), systemImage: "macwindow") { router.page = PageRoute(id: target.id, fragment: target.fragment) }
+                            Button(L("打开", "Open"), systemImage: "macwindow") { router.open(page: PageRoute(id: target.id, fragment: target.fragment)) }
                             if let pins, pins.supported, !address.isEmpty {
                                 if let pinned {
                                     Button(L("取消置顶", "Unpin"), systemImage: "pin.slash") { Task { await pins.remove(pinned) } }
@@ -207,7 +207,7 @@ struct PageScreen: View {
             Group {
                 if let page, let bridge, page.live == true || shown != nil {
                     PageWebView(id: id, fragment: fragment, navigationID: router.page?.navigationID, version: page.live == true ? nil : shown, reloads: reloads, pages: session.pages, bridge: bridge, language: AppLanguage.current.rawValue, theme: colorScheme == .dark ? "dark" : "light", active: scenePhase == .active, openPage: { target in
-                        router.page = PageRoute(id: target.id, fragment: target.fragment)
+                        router.open(page: PageRoute(id: target.id, fragment: target.fragment))
                     })
                         .ignoresSafeArea(edges: remoteActive ? .all : .bottom)
                 } else if gone {

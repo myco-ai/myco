@@ -715,7 +715,7 @@ struct ConversationBody: View {
                 return .handled
             }
             guard let target = PageLinks.target(of: url.absoluteString, in: session.pages.workspace) else { return .systemAction }
-            router.page = PageRoute(id: target.id, fragment: target.fragment)
+            router.open(page: PageRoute(id: target.id, fragment: target.fragment))
             return .handled
         })
         // Typing or sending while it listens stops it: nothing late is
