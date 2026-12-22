@@ -27,8 +27,12 @@ public enum MycoColor {
     public static let redSoft = dynamic(0xFBE9E9, 0x45272A)
     /// Something new since it was last looked at.
     public static let unread = dynamic(0x2F7BF6, 0x5B9DFF)
-    /// Text links.
-    public static let accent = dynamic(0x3A9A78, 0x52A685)
+    /// Links, switches that are on, what is chosen: the text's own ink,
+    /// near black and near white (links are underlined to tell them apart).
+    public static let accent = dynamic(0x26262C, 0xE8E8ED)
+    /// The strip of a call going on, white on it: a call is green
+    /// everywhere on the phone.
+    public static let call = dynamic(0x2F8A68, 0x2B7A5C)
     /// The one solid button on a screen.
     public static let button = dynamic(0x26262C, 0xE8E8ED)
     public static let buttonText = dynamic(0xFFFFFF, 0x17171B)

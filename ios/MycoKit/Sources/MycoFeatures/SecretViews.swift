@@ -203,7 +203,7 @@ struct SecretRequestBox: View {
                     } label: {
                         Text(L("保存", "Save"))
                     }
-                    .buttonStyle(.borderedProminent).tint(MycoColor.accent)
+                    .buttonStyle(.borderedProminent).tint(MycoColor.button).foregroundStyle(MycoColor.buttonText)
                     .disabled(value.isEmpty || keeping.isEmpty)
                     .accessibilityIdentifier("secret.save")
                     Button(L("拒绝", "Refuse")) {
@@ -305,7 +305,7 @@ struct SecretCommandBox: View {
                         .buttonStyle(.bordered).tint(MycoColor.accent)
                         .accessibilityIdentifier("secret.once")
                     Button(L("一直允许", "Always")) { Task { await model.allowCommand(approval, remember: true) } }
-                        .buttonStyle(.borderedProminent).tint(MycoColor.accent)
+                        .buttonStyle(.borderedProminent).tint(MycoColor.button).foregroundStyle(MycoColor.buttonText)
                         .accessibilityIdentifier("secret.always")
                     Spacer(minLength: 0)
                 }

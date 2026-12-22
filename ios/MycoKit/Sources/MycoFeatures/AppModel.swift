@@ -1713,7 +1713,7 @@ private struct CallStripAbove: ViewModifier {
         VStack(spacing: 0) {
             if let ongoing {
                 CallStrip(ongoing: ongoing)
-                    .background(MycoColor.accent.ignoresSafeArea(edges: .top))
+                    .background(MycoColor.call.ignoresSafeArea(edges: .top))
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             content
@@ -1778,7 +1778,7 @@ struct CallStrip: View {
         .foregroundStyle(.white)
         .padding(.leading, 16).padding(.trailing, 10)
         .frame(height: 40)
-        .background(MycoColor.accent)
+        .background(MycoColor.call)
     }
 
     /// What the call's small picture shows.

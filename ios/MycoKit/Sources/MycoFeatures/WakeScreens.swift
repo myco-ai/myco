@@ -405,7 +405,7 @@ struct WakeEditor: View {
                             .font(.footnote).foregroundStyle(MycoColor.muted)
                     }
                 }
-                .tint(MycoColor.green)
+                .tint(MycoColor.accent)
             }
             .disabled(draft.conditionLocked)
         }

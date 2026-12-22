@@ -166,7 +166,7 @@ struct AutomationsScreen: View {
                             } label: {
                                 Label(L("立即运行", "Run now"), systemImage: "play.fill")
                             }
-                            .tint(MycoColor.green)
+                            .tint(MycoColor.accent)
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button {
@@ -274,7 +274,7 @@ private struct AutomationRow: View {
             .accessibilityIdentifier("automation.row")
             Toggle("", isOn: SwiftUI.Binding(get: { automation.enabled }, set: onToggle))
                 .labelsHidden()
-                .tint(MycoColor.green)
+                .tint(MycoColor.accent)
                 .disabled(busy)
                 .accessibilityLabel(automation.enabled ? L("暂停「\(automation.name)」", "Pause \(automation.name)") : L("启用「\(automation.name)」", "Resume \(automation.name)"))
                 .accessibilityIdentifier("automation.switch")
@@ -378,7 +378,7 @@ struct AutomationEditor: View {
                         Image(systemName: "clock").foregroundStyle(MycoColor.green)
                     }
                 }
-                .tint(MycoColor.green)
+                .tint(MycoColor.accent)
                 .accessibilityIdentifier("automation.timed")
                 if draft.timed { schedule }
                 Toggle(isOn: $draft.hook) {
@@ -391,7 +391,7 @@ struct AutomationEditor: View {
                         Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(MycoColor.amber)
                     }
                 }
-                .tint(MycoColor.green)
+                .tint(MycoColor.accent)
                 .accessibilityIdentifier("automation.hook")
             } header: {
                 Text(L("什么时候", "When"))
@@ -407,7 +407,7 @@ struct AutomationEditor: View {
                         Text(L("免得 agent 那边越堆越多。", "So that work does not pile up at the agent.")).font(.footnote).foregroundStyle(MycoColor.muted)
                     }
                 }
-                .tint(MycoColor.green)
+                .tint(MycoColor.accent)
             } footer: {
                 Text(L("自动化的内容存在工作区里，不是端到端加密的。", "An automation's text is kept in the workspace, not end-to-end encrypted."))
             }

@@ -187,7 +187,10 @@ public enum MarkdownBlock: Hashable, Sendable {
     /// Inline Markdown (bold, italics, code, links) as attributed text.
     static func inline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        var parsed = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        // Links are in the text's own ink: a line under them says they are links.
+        for run in parsed.runs where run.link != nil { parsed[run.range].underlineStyle = .single }
+        return parsed
     }
 }
 

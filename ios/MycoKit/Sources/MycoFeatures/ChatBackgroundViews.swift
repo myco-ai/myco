@@ -85,7 +85,7 @@ struct ChatBackgroundSheet: View {
                     preview
                     if key != nil {
                         Toggle(L("跟随默认背景", "Follow the default"), isOn: $follows)
-                            .tint(MycoColor.green)
+                            .tint(MycoColor.accent)
                             .accessibilityIdentifier("background.follow")
                     }
                     if !follows || key == nil {

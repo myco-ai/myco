@@ -56,7 +56,7 @@ struct ExportSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .tint(MycoColor.green)
+            .tint(MycoColor.accent)
             .disabled(busy)
             .accessibilityIdentifier("export.steps")
             if let failure {

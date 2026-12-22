@@ -208,7 +208,7 @@ struct DecisionCard: View {
                     .font(.footnote.weight(.medium))
                     .accessibilityIdentifier("decision.option")
                     if index == 0 {
-                        button.buttonStyle(.borderedProminent).tint(MycoColor.accent)
+                        button.buttonStyle(.borderedProminent).tint(MycoColor.button).foregroundStyle(MycoColor.buttonText)
                     } else {
                         button.buttonStyle(.bordered).tint(MycoColor.fg2)
                     }
@@ -265,7 +265,7 @@ struct WorkflowScreen: View {
                         Toggle(L("开着（关掉就不能运行）", "On (off: it cannot be run)"), isOn: SwiftUI.Binding(
                             get: { listed?.enabled ?? shown.enabled },
                             set: { on in Task { await model.setEnabled(shown, on) } }))
-                            .tint(MycoColor.green)
+                            .tint(MycoColor.accent)
                             .font(.subheadline)
                             .disabled(model.busy != nil)
                             .modifier(PlainRow())
@@ -428,7 +428,7 @@ private struct StartRunSheet: View {
             TextField(field.title, text: binding(field)).keyboardType(.decimalPad).accessibilityIdentifier("workflow.input." + field.id)
         case .toggle:
             Toggle(field.title, isOn: SwiftUI.Binding(get: { (values[field.id] ?? field.start) == "true" }, set: { values[field.id] = $0 ? "true" : "false" }))
-                .tint(MycoColor.green)
+                .tint(MycoColor.accent)
         case .choice(let options):
             Picker(field.title, selection: binding(field)) {
                 Text(L("不选", "None")).tag("")
