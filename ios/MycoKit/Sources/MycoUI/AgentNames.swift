@@ -105,6 +105,8 @@ public final class AgentNames: @unchecked Sendable, Equatable {
                 if whole.lowerBound > at { out += AttributedString(String(string[at..<whole.lowerBound]), attributes: run.attributes) }
                 var name = AttributedString(names[agent].flatMap { $0.isEmpty ? nil : $0 } ?? agent, attributes: run.attributes)
                 name.link = url(for: agent)
+                // (in the text's ink like any link: bold, as a name one can tap)
+                name.inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(.stronglyEmphasized)
                 out += name
                 at = whole.upperBound
             }

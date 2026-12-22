@@ -589,7 +589,7 @@ struct CallQuietHours: View {
                     }
                 }
             }))
-            .tint(MycoColor.green)
+            .tint(MycoColor.accent)
             .accessibilityIdentifier("settings.callQuiet")
         if on {
             DatePicker(L("从", "From"), selection: Binding(
@@ -714,7 +714,7 @@ struct SettingsScreen: View {
                 Toggle(L("新消息通知", "Notify me of new messages"), isOn: Binding(
                     get: { app.notifications.enabled },
                     set: { on in Task { await app.setNotificationsEnabled(on) } }))
-                    .tint(MycoColor.green)
+                    .tint(MycoColor.accent)
                     .accessibilityIdentifier("settings.notifications")
                 if app.notificationsRefused {
                     HStack(alignment: .firstTextBaseline) {
@@ -731,16 +731,16 @@ struct SettingsScreen: View {
                     Toggle(L("进展也通知", "Interim updates too"), isOn: Binding(
                         get: { app.notifications.progressToo },
                         set: { on in app.setNotifications { $0.progressToo = on } }))
-                        .tint(MycoColor.green)
+                        .tint(MycoColor.accent)
                     Toggle(L("显示内容预览", "Show previews"), isOn: Binding(
                         get: { app.notifications.showsPreview },
                         set: { on in app.setNotifications { $0.showsPreview = on } }))
-                        .tint(MycoColor.green)
+                        .tint(MycoColor.accent)
                         .accessibilityIdentifier("settings.notificationPreview")
                     Toggle(L("免打扰时段", "Quiet hours"), isOn: Binding(
                         get: { app.notifications.quietHours },
                         set: { on in app.setNotifications { $0.quietHours = on } }))
-                        .tint(MycoColor.green)
+                        .tint(MycoColor.accent)
                         .accessibilityIdentifier("settings.quietHours")
                     if app.notifications.quietHours {
                         DatePicker(L("从", "From"), selection: Binding(
@@ -764,7 +764,7 @@ struct SettingsScreen: View {
                 Toggle(L("允许 agent 来电", "Allow incoming agent calls"), isOn: Binding(
                     get: { app.incomingEnabled },
                     set: { on in Task { await app.setIncomingEnabled(on) } }))
-                    .tint(MycoColor.green)
+                    .tint(MycoColor.accent)
                     .accessibilityIdentifier("settings.incomingCalls")
                 if app.incomingEnabled, let id = app.session?.id {
                     if app.incomingReady[id] == true {
@@ -845,7 +845,7 @@ struct SettingsScreen: View {
             }
             Section {
                 Toggle(L("回车键发送", "Return sends"), isOn: $returnSends)
-                    .tint(MycoColor.green)
+                    .tint(MycoColor.accent)
                     .accessibilityIdentifier("settings.returnSends")
             } header: {
                 Text(L("输入", "Typing"))
@@ -1074,7 +1074,7 @@ struct VoiceSettingsScreen: View {
             }
             Section {
                 Toggle(L("存到工作区，多设备同步", "Keep on the workspaces"), isOn: $settings.share)
-                    .tint(MycoColor.green)
+                    .tint(MycoColor.accent)
                     .accessibilityIdentifier("voice.share")
             } header: {
                 Text(L("多设备同步", "On your other devices"))
@@ -2006,7 +2006,7 @@ private struct ProjectComputers: View {
             Spacer(minLength: 0)
             if busy == machine.id { ProgressView().controlSize(.small) }
             Toggle("", isOn: SwiftUI.Binding(get: { machine.allowed }, set: { set(machine, $0) }))
-                .labelsHidden().tint(MycoColor.green)
+                .labelsHidden().tint(MycoColor.accent)
                 .disabled(!manages || busy != nil || machine.canSpawn == false)
                 .accessibilityLabel(machine.name)
                 .accessibilityIdentifier("project.computer.allowed")

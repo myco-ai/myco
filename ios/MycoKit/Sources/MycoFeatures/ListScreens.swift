@@ -610,7 +610,7 @@ struct WorkbenchScreen: View {
             }
             Spacer(minLength: 0)
             Toggle("", isOn: SwiftUI.Binding(get: { automation.enabled }, set: { on in Task { await model.setEnabled(automation, on) } }))
-                .labelsHidden().tint(MycoColor.green)
+                .labelsHidden().tint(MycoColor.accent)
                 .accessibilityLabel(automation.name)
                 .accessibilityIdentifier("workbench.automation.switch")
         }

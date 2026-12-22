@@ -1913,7 +1913,7 @@ struct ApprovalStrip: View {
                 } label: {
                     if model.busy == approval.id { ProgressView() } else { Text(L("同意", "Approve")) }
                 }
-                .buttonStyle(.borderedProminent).tint(MycoColor.accent)
+                .buttonStyle(.borderedProminent).tint(MycoColor.button).foregroundStyle(MycoColor.buttonText)
                 .accessibilityIdentifier("approval.approve")
             }
             .font(.footnote.weight(.medium))
