@@ -1137,7 +1137,7 @@ func (c *Client) SpawnOnMachine(ctx context.Context, id string, req api.SpawnReq
 	path := "/v1/machines/" + esc(id) + "/spawn"
 	err := c.do(ctx, http.MethodPost, path, q, req, &out)
 	var rejected *Error
-	if req.ForkSourceID != "" && errors.As(err, &rejected) &&
+	if req.ForkSourceID != "" && req.ForkFrom != "" && errors.As(err, &rejected) &&
 		rejected.Status == http.StatusBadRequest && rejected.Code == "invalid_argument" &&
 		rejected.Message == `invalid JSON body: json: unknown field "fork_source_id"` {
 		// The old Hub's strict decoder refused before dispatch. This exact

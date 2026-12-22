@@ -3258,8 +3258,8 @@ source identity, and is not a cross-device provenance record. CLI invocation,
 runner behavior and registration routes are unchanged.
 
 Old Hubs use strict JSON decoding for spawn. For a request containing
-`fork_source_id`, `Client.SpawnOnMachine` may retry **once** without that
-optional field, and only after HTTP 400 `invalid_argument` with the exact
+`fork_source_id` and a non-empty `fork_from`, `Client.SpawnOnMachine` may retry
+**once** without that optional field, and only after HTTP 400 `invalid_argument` with the exact
 message `invalid JSON body: json: unknown field "fork_source_id"`. This
 specific decoder refusal precedes dispatch. No version heuristic, substring
 match, other 400/409/5xx response, timeout or transport failure permits a

@@ -154,3 +154,31 @@ func TestForkHistorySpawnDowngradedLANAttemptStillCannotReplay(t *testing.T) {
 		t.Fatal(err, direct, local.Load())
 	}
 }
+
+// An invalid copy request must not become a normal new-session spawn when
+// an old Hub rejects the extra provenance field before validating fork_from.
+func TestForkHistorySpawnMissingNativeSourceDoesNotBecomeNewSession(t *testing.T) {
+	calls, dispatches := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var old struct {
+			CLI      string `json:"cli"`
+			ForkFrom string `json:"fork_from"`
+		}
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&old); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "invalid_argument", "message": "invalid JSON body: " + err.Error()})
+			return
+		}
+		dispatches++
+		json.NewEncoder(w).Encode(api.SpawnResult{Agent: "unexpected-new-session"})
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL, "token")
+	_, err := c.SpawnOnMachine(t.Context(), "machine", api.SpawnRequest{CLI: "codex", ForkSourceID: "source-id"}, time.Second)
+	if err == nil || calls != 1 || dispatches != 0 {
+		t.Fatal(err, calls, dispatches)
+	}
+}

@@ -40,9 +40,11 @@ assert.deepEqual(disk,{'myco-theme':'dark','myco-usage-days':'30'}); assert.equa
 c.localPreferences.removeItem('myco-usage-days'); await c.flushPreferences();
 assert.equal(disk['myco-usage-days'],null);
 c.localPreferences.setItem('myco-conversation-import-done','1'); await c.flushPreferences();
+c.localPreferences.setItem('myco-imported-copy-hints',JSON.stringify(['[\"hub1\",\"copy-id\"]'])); await c.flushPreferences();
 // Upgrade: a new browser origin has no localStorage, and its cache may be full.
 disk["myco-island"] = "off";
 c=await client({},true); await c.initializePreferences();
+assert.equal(c.localPreferences.getItem('myco-imported-copy-hints'),disk['myco-imported-copy-hints'],'new local copy ID hints survive a changed browser origin');
 assert.equal(c.localPreferences.getItem('myco-theme'),'dark');
 assert.equal(c.localPreferences.getItem('myco-island'),'off');
 assert.equal(c.localPreferences.getItem('myco-conversation-import-done'),'1');

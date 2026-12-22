@@ -25,6 +25,7 @@ assert.throws(()=>mergeForkHistory(null,{...origin,messages:[],more:true},false)
 console.log('fork history: stable page ordering, overlap, access revocation, source/cutoff isolation and cursor checks passed');
 
 const hintsBuilt=await build({entryPoints:[new URL('../src/lib/imported-copy-hints.ts',import.meta.url).pathname],bundle:true,write:false,format:'esm',platform:'node'});
+globalThis.window=new EventTarget();
 const hints=await import(`data:text/javascript;base64,${Buffer.from(hintsBuilt.outputFiles[0].text).toString('base64')}`);
 const stored=new Map();
 globalThis.localStorage={getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v)};
