@@ -707,9 +707,11 @@ struct ConversationBody: View {
         // A link to a page of this workspace opens in the app, like its
         // card; any other link goes where links go.
         .environment(\.openURL, OpenURLAction { url in
-            // An agent's name in what was said: its chat.
+            // An agent's name in what was said: its chat. (This page can be
+            // a sheet, Shroom's: the sheet makes way, or the chat would open
+            // under it, out of sight. Its own name goes nowhere.)
             if let agent = AgentNames.agent(in: url) {
-                if agent != model.agent { router.push(.agent(agent, focus: nil)) }
+                if agent != model.agent { router.chat(with: agent) }
                 return .handled
             }
             guard let target = PageLinks.target(of: url.absoluteString, in: session.pages.workspace) else { return .systemAction }

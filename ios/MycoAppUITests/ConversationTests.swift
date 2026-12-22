@@ -1137,6 +1137,85 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testAnAgentsNameInAChatOpensItsChatOverThisOneAndItsOwnNameStays() {
+        // In 运维's chat: its own name goes nowhere; another's opens that
+        // chat over this one, and back leads back here, then to the chats.
+        let app = launch(["-myco-start", "cards", "-myco-route", "agent:vps-codex-90aa"], language: "zh")
+        let title = app.buttons["conversation.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        let own = app.links["运维"].firstMatch
+        XCTAssertTrue(own.waitForExistence(timeout: 20), app.debugDescription)
+        bringToMiddle(own, in: app)
+        own.tap()
+        // (nothing opened over it: two steps back below reach the chats)
+        sleep(1)
+        XCTAssertTrue(title.label.contains("运维"), title.label)
+        let other = app.links["后端工程师"].firstMatch
+        for _ in 0..<8 where !other.isHittable { app.swipeDown() }
+        bringToMiddle(other, in: app)
+        other.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "后端工程师"), evaluatedWith: title)
+        waitForExpectations(timeout: 5)
+        app.buttons["BackButton"].tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "运维"), evaluatedWith: title)
+        waitForExpectations(timeout: 5)
+        app.buttons["BackButton"].tap()
+        XCTAssertTrue(app.buttons["chat.agent:vps-codex-90aa"].waitForExistence(timeout: 5), "then the chats")
+    }
+
+    @MainActor
+    func testAnAgentsNameInShroomsSheetClosesItAndOpensThatChat() {
+        // myco-ai/myco#45: a link in Shroom's sheet opened the chat under
+        // the sheet, out of sight. The sheet makes way now; its own name
+        // keeps it where it is.
+        let app = launch(["-myco-start", "cards", "-myco-route", "sheet:superagent:vps-codex-90aa"], language: "zh")
+        let close = app.buttons["superagent.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 20))
+        let title = app.buttons["conversation.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        let own = app.links["运维"].firstMatch
+        XCTAssertTrue(own.waitForExistence(timeout: 20), app.debugDescription)
+        bringToMiddle(own, in: app)
+        own.tap()
+        XCTAssertFalse(close.waitForNonExistence(timeout: 2), "its own name: the sheet stays")
+        XCTAssertTrue(title.label.contains("运维"), title.label)
+        let other = app.links["后端工程师"].firstMatch
+        for _ in 0..<8 where !other.isHittable { app.swipeDown() }
+        bringToMiddle(other, in: app)
+        other.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "the sheet makes way")
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "后端工程师"), evaluatedWith: title)
+        waitForExpectations(timeout: 5)
+        app.buttons["BackButton"].tap()
+        XCTAssertTrue(app.buttons["chat.agent:studio-codex-7f3a"].waitForExistence(timeout: 5), "back: the chats it was opened over")
+    }
+
+    @MainActor
+    func testAnAgentsNameInAProjectsChatOpensItInTheProjectsTab() {
+        // From a project: 后端工程师 names 运维; 运维's chat opens over it in
+        // the projects tab, and back leads back the same way.
+        let app = launch(["-myco-start", "cards", "-myco-route", "project:myco-ios"], language: "zh")
+        let member = app.buttons["strip.studio-codex-7f3a"]
+        XCTAssertTrue(member.waitForExistence(timeout: 20))
+        member.tap()
+        let title = app.buttons["conversation.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.label.contains("后端工程师"), title.label)
+        let link = app.links["运维"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 20), app.debugDescription)
+        bringToMiddle(link, in: app)
+        link.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "运维"), evaluatedWith: title)
+        waitForExpectations(timeout: 5)
+        // (in the projects tab: back leads to 后端工程师, then the project)
+        app.buttons["BackButton"].tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "后端工程师"), evaluatedWith: title)
+        waitForExpectations(timeout: 5)
+        app.buttons["BackButton"].tap()
+        XCTAssertTrue(member.waitForExistence(timeout: 5), "then the project")
+    }
+
+    @MainActor
     func testACloudAgentsCardSaysWhichAccountItRunsOn() {
         for appearance in ["light", "dark"] {
             let app = launch(["-myco-route", "member:cloud-lead"], language: "zh", appearance: appearance)

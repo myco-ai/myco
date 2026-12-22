@@ -411,7 +411,11 @@ public enum Scenario: Sendable {
                         body: "昨天新开 3 个 issue、2 个 PR，要紧的是 #812（登录失败），已经转给 studio-codex-7f3a 看了。", status: "done", createdAt: ago(7_900)),
                 wake,
                 Message(id: "wake1r", from: ops.name, to: ops.name, threadId: "wake1", replyTo: "wake1", type: "reply",
-                        body: "磁盘用量 76%，没有需要处理的。", status: "done", createdAt: ago(6_900)),
+                        body: "磁盘用量 76%，没有需要处理的。\(ops.name) 6 点再看一次。", status: "done", createdAt: ago(6_900)),
+                // (an agent's name in another's answer, in a project: a link
+                // that opens its chat there)
+                Message(id: "back812", from: backend.name, to: me, type: "note",
+                        body: "#812 是 \(ops.name) 转过来的，登录失败已经能复现，在查。", status: "done", createdAt: ago(6_800)),
             ]
             world.messages += [
                 Message(id: "goal1", from: me, to: ops.name, body: """

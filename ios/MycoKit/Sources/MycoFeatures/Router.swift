@@ -225,7 +225,11 @@ public final class Router {
             case "computer": sheet = .addComputer(project: nil)
             case "newProject": sheet = .newProject
             case "import": sheet = .importSession(project: nil)
-            default: return false
+            default:
+                // (`sheet:superagent:<name>`: Shroom's conversation, over the chats)
+                guard name.hasPrefix("superagent:"), name.count > "superagent:".count else { return false }
+                show([], in: .chats)
+                sheet = .superagentChat(String(name.dropFirst("superagent:".count)))
             }
         default: return false
         }
