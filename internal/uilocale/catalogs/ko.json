@@ -4493,7 +4493,6 @@
   "Waiting {0} d": "{0}일째 대기 중",
   "Waiting {0} h": "{0}시간째 대기 중",
   "Waiting {0} min": "{0}분째 대기 중",
-  "Checking what needs you…": "처리가 필요한 항목 확인 중…",
   "The question changed. Your draft stays with the original question.": "질문이 변경되었습니다. 답변 초안은 원래 질문에 남아 있습니다.",
   "Review new question": "새 질문 확인",
   "Encrypted request": "암호화된 요청",
@@ -4510,5 +4509,7 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "이전 메시지는 아직 불러오지 않았습니다. 그 부분에서 삭제한 것은 여기 표시되지 않습니다.",
   "Recently deleted": "최근 삭제됨",
   "Recently deleted ({0})": "최근 삭제됨 ({0})",
-  "Restore all ({0})": "모두 복원 ({0})"
+  "Restore all ({0})": "모두 복원 ({0})",
+  "{0} waiting on you": "처리 대기 {0}건",
+  "Couldn't check what needs you": "처리할 항목을 확인하지 못했습니다"
 }

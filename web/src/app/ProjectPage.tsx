@@ -279,7 +279,7 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
         </div>
       </header>
       <p className={cn("wf-desc app-project-goal", !p.goal && "is-empty")}>{p.goal || L("还没有写目标。", "No goal yet.")}</p>
-      <ProjectAttention hubId={target.hubId} project={p.name} rows={rows} now={now}
+      <ProjectAttention hubId={target.hubId} project={p.name} place="page" rows={rows} now={now}
         onOpenTask={(task) => onOpenTask(task, false)} onOpenConversation={(task) => onOpenTask(task, true)} />
 
       <div className="wf-tabs" role="tablist" aria-label={L("看什么", "View")} data-testid="project-tabs">

@@ -4493,7 +4493,6 @@
   "Waiting {0} d": "{0} 日待機中",
   "Waiting {0} h": "{0} 時間待機中",
   "Waiting {0} min": "{0} 分待機中",
-  "Checking what needs you…": "対応が必要な項目を確認中…",
   "The question changed. Your draft stays with the original question.": "質問が更新されました。下書きは元の質問に残ります。",
   "Review new question": "新しい質問を確認",
   "Encrypted request": "暗号化されたリクエスト",
@@ -4510,5 +4509,7 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "古いメッセージはまだ読み込まれていません。そこで削除したものはここに表示されません。",
   "Recently deleted": "最近削除した項目",
   "Recently deleted ({0})": "最近削除した項目（{0}）",
-  "Restore all ({0})": "すべて復元（{0}）"
+  "Restore all ({0})": "すべて復元（{0}）",
+  "{0} waiting on you": "対応待ち {0} 件",
+  "Couldn't check what needs you": "対応待ちの項目を確認できませんでした"
 }

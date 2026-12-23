@@ -4028,14 +4028,37 @@ async function runMatrix(browser, size, scheme) {
         await fixture("reset");
         await fixture("create");
         const panel = page.getByTestId("project-attention");
+        // One button in the header; the list is a panel over the chat.
+        const button = page.locator(".sp-head").getByTestId("project-attention-button");
+        await button.getByText("3 件等你处理", { exact: true }).waitFor({ timeout: 15_000 });
+        if (await panel.isVisible()) throw Error("the pending panel must stay closed until asked for");
+        const chatTop = () => page.locator(".sp-home > .conv-detail").evaluate((el) => el.getBoundingClientRect().top);
+        const before = await chatTop();
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-button");
+        await clickVisible(page, button);
         await panel.locator("[data-attention]").nth(2).waitFor({ timeout: 15_000 });
+        if (await chatTop() !== before) throw Error("the pending panel must not push the chat down");
+        const box = await panel.boundingBox();
+        if (!box || box.x < 0 || box.x + box.width > size.width || box.y + box.height > size.height) throw Error("the pending panel leaves the window");
         if (await panel.locator("[data-attention]").count() !== 3) throw Error("the project must aggregate its three pending actions");
         await panel.getByText("已等 10 分钟", { exact: true }).waitFor();
         await settle(page, 200); await shot(page, size, scheme, "project-attention-list");
+        // The project page keeps a section of its own, as its other lists.
+        await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
+        const section = page.locator(".app-project").getByTestId("project-attention");
+        await section.locator("[data-attention]").nth(2).waitFor({ timeout: 15_000 });
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-page");
+        await navBackClick(page);
+        await clickVisible(page, button);
+        await panel.locator("[data-attention]").nth(2).waitFor({ timeout: 15_000 });
         const ask = panel.locator('[data-attention-kind="ask"]');
         await clickVisible(page, ask.locator(".project-attention-toggle"));
         const draft = ask.locator(".ask-say-input");
         await draft.fill("先核对发布目录");
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "hidden", timeout: 10_000 });
+        await clickVisible(page, button);
+        if (await draft.inputValue() !== "先核对发布目录") throw Error("closing the panel lost the answer draft");
         await fixture("next-question");
         const changed = ask.getByTestId("attention-question-changed");
         await changed.waitFor({ timeout: 15_000 });
@@ -4043,6 +4066,7 @@ async function runMatrix(browser, size, scheme) {
         if (await draft.inputValue() !== "先核对发布目录") throw Error("a changed question lost the original draft");
         if (await ask.locator(".ask-say-send").isEnabled()) throw Error("a stale question can still submit its draft");
         await draft.scrollIntoViewIfNeeded();
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-ask");
         if (!await draft.evaluate((el) => { const r = el.getBoundingClientRect(), p = el.closest('.project-attention').getBoundingClientRect(); return r.top >= p.top && r.bottom <= p.bottom + 1; })) throw Error("the question draft is clipped after scrolling");
         await clickVisible(page, ask.getByRole("button", { name: "查看新问题", exact: true }));
         await ask.locator(".project-attention-detail .ask-question").getByText("预览先发给谁？", { exact: true }).waitFor();
@@ -4056,6 +4080,8 @@ async function runMatrix(browser, size, scheme) {
         if (!answered.answers[0].idempotency_key) throw Error("the answer must carry a stable submission key");
         const consent = panel.locator('[data-attention-kind="approval"]');
         await clickVisible(page, consent.locator(".project-attention-toggle"));
+        await consent.getByRole("button", { name: "不同意", exact: true }).waitFor({ timeout: 10_000 });
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-approval");
         await clickVisible(page, consent.getByRole("button", { name: "不同意", exact: true }));
         await consent.waitFor({ state: "hidden", timeout: 15_000 });
         const secret = panel.locator('[data-attention-kind="secret"]');
@@ -4065,6 +4091,7 @@ async function runMatrix(browser, size, scheme) {
         await value.fill("fake-attention-value");
         await clickVisible(page, secret.getByRole("checkbox", { name: "curl", exact: true }));
         await value.scrollIntoViewIfNeeded();
+        if (await secret.locator(".secret-note").evaluateAll((els) => els.some((el) => el.scrollWidth > el.clientWidth + 1))) throw Error("what the secret is for must not be cut off");
         await settle(page, 200); await shot(page, size, scheme, "project-attention-secret");
         await clickVisible(page, secret.getByTestId("secret-save"));
         await panel.waitFor({ state: "hidden", timeout: 15_000 });
@@ -4072,11 +4099,14 @@ async function runMatrix(browser, size, scheme) {
         // its loaded kind must still select the three-button secret form.
         const commandFixture = await fixture("command");
         const command = panel.locator('[data-attention-kind="approval"]');
+        await clickVisible(page, button.getByText("1 件等你处理", { exact: true }));
         await command.waitFor({ timeout: 15_000 });
-        await clickVisible(page, command.locator(".project-attention-toggle"));
+        // The only one waiting opens by itself.
         await command.getByTestId("secret-command-always").waitFor({ timeout: 10_000 });
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-single");
         await clickVisible(page, command.getByTestId("secret-command-once"));
         await panel.waitFor({ state: "hidden", timeout: 15_000 });
+        await button.waitFor({ state: "hidden", timeout: 10_000 });
         const commandResult = await fixture("inspect");
         if (commandResult.commandDecision?.approval_id !== commandFixture.command.id || commandResult.commandDecision?.remember !== false) throw Error("the pending secret command was not approved once");
         const finished = await fixture("finish");

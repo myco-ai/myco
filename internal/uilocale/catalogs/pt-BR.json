@@ -4493,7 +4493,6 @@
   "Waiting {0} d": "Aguardando há {0} d",
   "Waiting {0} h": "Aguardando há {0} h",
   "Waiting {0} min": "Aguardando há {0} min",
-  "Checking what needs you…": "Verificando o que precisa de você…",
   "The question changed. Your draft stays with the original question.": "A pergunta mudou. Seu rascunho continua vinculado à pergunta original.",
   "Review new question": "Revisar nova pergunta",
   "Encrypted request": "Solicitação criptografada",
@@ -4510,5 +4509,7 @@
   "Older messages are not loaded yet; what you deleted there is not listed.": "As mensagens anteriores ainda não foram carregadas; o que você excluiu lá não aparece.",
   "Recently deleted": "Excluídos recentemente",
   "Recently deleted ({0})": "Excluídos recentemente ({0})",
-  "Restore all ({0})": "Restaurar tudo ({0})"
+  "Restore all ({0})": "Restaurar tudo ({0})",
+  "{0} waiting on you": "{0} à sua espera",
+  "Couldn't check what needs you": "Não foi possível verificar o que espera por você"
 }

@@ -264,12 +264,12 @@
   flex: 1;
   min-width: 0;
 }
-.sp-head h2 {
+.sp-head-titles h2 {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
 }
-.sp-head p {
+.sp-head-titles p {
   margin: 2px 0 0;
   font-size: 12px;
   color: var(--muted);
@@ -2212,29 +2212,55 @@
   flex: 1;
   min-height: 0;
 }
-/* Project attention stays above the chat; long forms scroll within the
-   section so the conversation and its composer remain reachable. */
+/* What waits for you in this project: a button among the header's tools,
+   and a panel under it that lies over the chat and scrolls by itself. */
+.sp-home,
+.sp-group { position: relative; }
+.project-attention-button { flex: none; padding: 0 10px; white-space: nowrap; }
+.sp-head-tools > .project-attention-button { margin-right: 6px; }
+.project-attention-button.is-open { background: var(--pill-hover); color: var(--fg); }
 .project-attention {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 45vh;
+  position: absolute;
+  top: calc(var(--pane-head-h) + 6px);
+  right: 12px;
+  z-index: 30;
+  width: min(440px, calc(100% - 24px));
+  max-height: min(560px, calc(100% - var(--pane-head-h) - 24px));
   overflow-y: auto;
-  padding: 8px 20px;
+  padding: 4px 0;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--pop-shadow);
 }
-.app-project > .project-attention { max-height: none; padding: 0; margin-bottom: 16px; }
-.project-attention-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: inherit; font-weight: 600; }
-.project-attention-title > span { color: var(--muted); font-weight: 400; }
-.project-attention-row { display: flex; align-items: center; gap: 4px; }
-.project-attention-toggle { flex: 1; min-width: 0; text-align: left; }
-.project-attention-toggle .app-row-name { display: flex; gap: 8px; flex-wrap: wrap; }
-.project-attention-age { color: var(--muted); font-weight: 400; }
-.project-attention-toggle .app-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-attention-chevron, .project-attention-kind { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.project-attention[hidden] { display: none; }
+.project-attention-section > .app-list { padding: 4px 0; }
+.project-attention-failed,
+.project-attention-note { margin: 0; padding: 8px 12px; }
+.project-attention-item + .project-attention-item { border-top: 1px solid var(--line-2); margin-top: 4px; padding-top: 4px; }
+.project-attention-toggle { text-align: left; }
+.project-attention-who { display: flex; align-items: baseline; gap: 8px; }
+.project-attention-who > .app-row-title { flex: 1; min-width: 0; }
+.project-attention-age { flex: none; color: var(--muted); font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.project-attention-kind { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--pill); color: var(--muted); }
+.project-attention-kind svg { width: 14px; height: 14px; }
+.project-attention-chevron { flex: none; width: 14px; height: 14px; color: var(--faint); }
 .project-attention-chevron.is-open { transform: rotate(180deg); }
-.project-attention-detail { padding: 4px 0 12px; }
-.project-attention-detail .conv-ask { margin: 0; }
+/* The forms are the chat's own cards; here the row above already says who
+   asks and since when, so they lose their frame and heading. */
+.project-attention-detail { padding: 0 12px 10px 46px; }
+.project-attention-detail .conv-ask { margin: 0; max-width: none; }
+.project-attention-detail .ask,
+.project-attention-detail .ask.is-live { padding: 0; background: none; box-shadow: none; }
+.project-attention-detail .ask-head { display: none; }
 .project-attention-detail .sa-approvals { padding: 0; }
-.project-attention-links { display: flex; flex-wrap: wrap; gap: 16px; padding: 8px 0 0; }
+.project-attention-detail .sa-approval { flex-wrap: wrap; padding: 0; background: none; box-shadow: none; }
+.project-attention-detail .sa-approval-icon { display: none; }
+.project-attention-detail .sa-approval-text { flex-basis: 100%; }
+.project-attention-detail .sa-approval-actions { width: 100%; justify-content: flex-end; }
+.project-attention-links { display: flex; flex-wrap: wrap; gap: 16px; padding: 10px 0 0; font-size: 12px; }
+.project-attention-links .app-kv-link { color: var(--muted); font-size: inherit; }
+.project-attention-links .app-kv-link:hover { color: var(--fg); }
 /* In a member's view: what others asked it, named, on the asking side. */
 .conv-msg.is-other .conv-msg-name {
   display: block;

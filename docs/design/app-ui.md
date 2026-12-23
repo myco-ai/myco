@@ -782,15 +782,26 @@ data exists. New conversation keeps only its existing/new choices.
 
 ### Project attention and task conversations
 
-The project home and notes page place **等你处理 / Needs you** above their
-content. The Hub supplies only the current person's pending questions,
-approvals and secret requests for that project; the browser does not infer
-the list from loaded chat history. Each row names the waiting conversation,
-its elapsed waiting time and a short summary. Clicking expands the existing
-question, consent or secret form in place. Empty results occupy no space;
-loading and failed reads have explicit feedback. Long expanded forms scroll
-without pushing the chat composer out of reach. Rows offer Open task and
-Open conversation in their context menu as well as the expanded content.
+**等你处理 / Needs you** (`ProjectAttention.tsx`; UI smoke "项目 · 等你处理和任务会话往返")
+never takes a strip of its own above a chat. In the project home and in All
+activity it is one grey button among the header's tools, an amber dot and
+"N 件等你处理"; with nothing waiting there is no button, and while the first
+read runs nothing shows. A click opens a panel under the header, over the
+chat (at most 440px wide, scrolling by itself), so the chat never moves. Esc,
+a click outside or the button closes it; closing only hides it, and a
+half-written answer is still there when it opens again. The project page has
+no chat to cover: there the same list is an ordinary section (`.app-group`
+with `.app-list`). A failed read shows a small warning button in the header,
+with the reason and Retry in the panel; on the page, a line in the section.
+
+The Hub supplies only the current person's pending questions, approvals and
+secret requests for that project; the browser does not infer the list from
+loaded chat history. Each row names the waiting conversation, how long it has
+waited (on the right) and a one-line summary. Clicking expands the chat's own
+question, consent or secret form in place, without the card's frame and
+heading: the row already says who asks. When only one thing waits it is
+expanded from the start. Open task and Open conversation are under the form
+and in the row's context menu.
 
 A task's exchange has Open conversation. A conversation opened this way
 keeps Back to task, bound to the original task's reference rather than the
@@ -799,4 +810,5 @@ Question answers are bound to the particular task and question being shown;
 if the question changes, preserve the draft and ask the person to review it.
 Requests from older clients that have no task association stay in their
 original conversation; project membership alone never assigns a request.
-An older workspace shows an upgrade note instead of an inferred pending list.
+An older workspace shows an upgrade note on the project page (nothing in the
+chat header) instead of an inferred pending list.

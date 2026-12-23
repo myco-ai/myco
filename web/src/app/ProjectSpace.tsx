@@ -683,7 +683,7 @@ export function ProjectSpace({ space, project, looseRows = [], hubName, rows, no
   const mainTitle = t ? (t.peer && !youPeer(t.peer) ? `${nameOf(t.agent)} · ${nameOf(t.peer)}` : nameOf(t.agent))
     : split && view.kind === "home" ? `${nameOf(coordinator!)} · ${L("协调者", "Coordinator")}`
     : loose ? L("会话", "Conversations") : project?.title || project?.name || "";
-  const attention = project && <ProjectAttention hubId={hubId} project={project.name} rows={rows} now={now}
+  const attention = project && <ProjectAttention hubId={hubId} project={project.name} place="head" rows={rows} now={now}
     onOpenTask={(task) => openExchange(task.to, task.from, task.id)} onOpenConversation={openTaskConversation} />;
   const slots: PaneSlot[] = [
     {
@@ -984,6 +984,7 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
           <p>{project.goal || L("跟协调者说你想做什么，它会把活分给大家。", "Tell the coordinator what you want; it hands the work out.")}</p>
         </div>
         <span className="sp-head-tools">
+          {attention}
           <button type="button" className="app-btn app-btn-plain" onClick={onActivity} title={L("全部动态：会话之间的所有任务", "All activity: every task between the conversations")} aria-label={L("全部动态", "All activity")}>
             <Activity />
           </button>
@@ -1001,7 +1002,6 @@ function HomeView({ hubId, hubName, project, coordinator, peer, rows, now, items
           </button>
         </span>
       </header>
-      {attention}
       <div className="sp-intro"><IntroCard id="projects" {...introOf("projects")} /></div>
       {strip}
       <ConversationDetail
@@ -1094,6 +1094,7 @@ function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, n
               : project?.goal || L("给一个会话派活，看它们一起干。", "Give a conversation a task and watch them work together.")}
           </p>
         </div>
+        {attention}
         {!loose && !activity && onAbout && (
           <button type="button" className="app-btn app-btn-quiet" onClick={onAbout}>
             <FileText />{L("项目资料", "Project notes")}
@@ -1109,7 +1110,6 @@ function GroupView({ hubId, project, loose, title, agents, memberNames, rowOf, n
           </div>
         )}
       </header>
-      {attention}
       {strip}
 
       <div className="sp-feed" ref={scrollRef} onScroll={() => {
