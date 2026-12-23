@@ -104,10 +104,13 @@ public enum RecentScope: Sendable, Hashable {
 public struct MessagePage: Sendable, Hashable {
     public var messages: [Message]
     public var more: Bool
+    /// With `more`, where a batch of changes goes on (`exchangeChanges`).
+    public var next: String?
 
-    public init(messages: [Message], more: Bool) {
+    public init(messages: [Message], more: Bool, next: String? = nil) {
         self.messages = messages
         self.more = more
+        self.next = next
     }
 }
 
@@ -151,6 +154,11 @@ public protocol HubAPI: Sendable {
     /// every thread, newest first, a page at a time. `before`: only those
     /// older than this (to page back); nil is the newest page.
     func exchanges(between a: String, and b: String, before: Date?) async throws -> MessagePage
+    /// `GET /v1/console/exchanges?updated_since=`: what between the two
+    /// was sent or changed since `since`, oldest change first; `cursor`
+    /// (a page's `next`) goes on with the same batch. Hubs before v0.18.35
+    /// answer the newest page instead, which is merged the same way.
+    func exchangeChanges(between a: String, and b: String, since: Date, cursor: String?) async throws -> MessagePage
     /// `GET /v1/console/agents/{name}/peers`: the nodes an agent exchanged
     /// messages with (not the console), most recent first; for a member,
     /// those in their scope.

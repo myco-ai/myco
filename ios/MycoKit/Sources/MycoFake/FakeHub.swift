@@ -577,6 +577,19 @@ public actor FakeHub: HubAPI {
         return MessagePage(messages: Array(all.prefix(Self.pageSize)), more: all.count > Self.pageSize)
     }
 
+    public func exchangeChanges(between a: String, and b: String, since: Date, cursor: String?) async throws -> MessagePage {
+        try await check()
+        let all = messages
+            .filter { ($0.from == a && $0.to == b) || ($0.from == b && $0.to == a) || ($0.from == $0.to && ($0.from == a || $0.from == b)) }
+            .filter { $0.updatedAt >= since }
+            .sorted { $0.updatedAt < $1.updatedAt }
+        changesAsked += 1
+        return MessagePage(messages: all, more: false)
+    }
+
+    /// How often the app asked for what changed (for tests).
+    public private(set) var changesAsked = 0
+
     public func peers(of agent: String) async throws -> [String] {
         try await check()
         var out: [String] = []
@@ -1038,6 +1051,24 @@ public actor FakeHub: HubAPI {
         }
         ask("msg_two_a", task: "把评测跑一遍", question: "评测用哪个数据集？\n1. 小集 — 5 分钟跑完\n2. 全集 — 大约一小时", ago: 600)
         ask("msg_two_b", task: "把评测结果发出去", question: "结果发到哪里？\n1. 群里\n2. 邮件", ago: 300)
+    }
+
+    /// A question asked after a long run of steps: it is on the newest
+    /// page, the task it is asked on far older than that page (as in a
+    /// long-running conversation).
+    public func addLongRunQuestion(agent: String = "studio-codex-e07b", at now: Date = Date()) {
+        var task = Message(id: "msg_long", from: Self.me, to: agent, body: "把推广文案改一遍", status: "held",
+                           createdAt: now.addingTimeInterval(-7200), updatedAt: now.addingTimeInterval(-60))
+        task.asking = "msg_long_q"
+        messages.append(task)
+        for step in 0..<(Self.pageSize + 10) {
+            messages.append(Message(id: "msg_long_p\(step)", from: agent, to: Self.me, threadId: "msg_long", replyTo: "msg_long", type: "progress",
+                                    body: "第 \(step + 1) 步", status: "done", createdAt: now.addingTimeInterval(-7000 + Double(step) * 90)))
+        }
+        var asked = Message(id: "msg_long_q", from: agent, to: Self.me, threadId: "msg_long", replyTo: "msg_long", type: "progress",
+                            body: "发哪个版本？\n1. 短版\n2. 长版", status: "done", createdAt: now.addingTimeInterval(-60))
+        asked.ask = true
+        messages.append(asked)
     }
 
     public func ownedSecret(_ id: String) async throws -> OwnedSecret {

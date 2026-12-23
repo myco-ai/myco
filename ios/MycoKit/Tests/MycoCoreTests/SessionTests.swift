@@ -306,6 +306,24 @@ struct SessionTests {
         #expect(model.action == .send)
     }
 
+    @Test func aQuestionWhoseTaskIsOlderThanThePageCanBeAnswered() async {
+        let (session, hub) = await makeSession()
+        await hub.setAutomaticReplies(false)
+        await hub.addLongRunQuestion()
+        let model = ConversationModel(session: session, agent: "studio-codex-e07b")
+        await model.reload()
+        // The task is not on the newest page; what changed brings it.
+        #expect(model.openQuestions == ["msg_long_q": "msg_long"])
+        let asked = await hub.changesAsked
+        await model.reload()
+        // Read again while it waits, but its question is not looked for twice.
+        #expect(model.openQuestions == ["msg_long_q": "msg_long"])
+        #expect(await hub.changesAsked == asked + 1)
+        await model.answer(question: "msg_long_q", with: "短版")
+        #expect(model.openQuestions.isEmpty)
+        #expect(model.failure == nil)
+    }
+
     @Test func sendingThenAddingThenStopping() async throws {
         let (session, hub) = await makeSession()
         await hub.setAutomaticReplies(false)

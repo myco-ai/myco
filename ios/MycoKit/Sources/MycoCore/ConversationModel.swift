@@ -167,6 +167,16 @@ public final class ConversationModel {
     private var details: Task<Void, Never>?
     /// The newest page of messages, as last read.
     private var newestPage: [Message] = []
+    /// Tasks of mine that a question on the page is asked on, read from
+    /// what changed (`fetchAskedTasks`): in a long run of steps the task is
+    /// older than the pages read, and without it the question's choices
+    /// could not be tapped. Only for the question rule, not shown.
+    private var askedTasks: [String: Message] = [:]
+    /// Questions whose task was looked for that way (once each).
+    private var lookedFor: Set<String> = []
+    /// Where the next look at what changed starts, while one of those
+    /// tasks is open.
+    private var askedSince: Date?
     /// Looks at the workspace that failed, in a row.
     private var failures = 0
     /// When the workspace last answered a look at this conversation.
@@ -449,6 +459,7 @@ public final class ConversationModel {
             unreachable = nil
             unreachableDetail = nil
             for message in page.messages { keep(message) }
+            await fetchAskedTasks()
             if !wentBack { hasEarlier = page.more }
             newestPage = page.messages
             // What was said shows at once. (The first look shows the page
@@ -800,7 +811,14 @@ public final class ConversationModel {
         let moving = Set(mine.filter { $0.status == "held" && $0.to == agent && $0.isOpen && !paused.contains($0.id) }.map(\.id))
         openTask = ConversationBuilder.openTask(me: me, messages: mine, paused: paused, moving: moving)
         askingTask = openTask == nil ? nil : ConversationBuilder.askingTask(me: me, messages: mine)
-        let questions = readOnly ? [:] : ConversationBuilder.openQuestions(me: me, messages: mine)
+        // (with the tasks read for the questions on the page, the fresher
+        // copy of each)
+        var withAsked = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for task in askedTasks.values where shown(task) {
+            if let have = withAsked[task.id], have.updatedAt >= task.updatedAt { continue }
+            withAsked[task.id] = task
+        }
+        let questions = readOnly ? [:] : ConversationBuilder.openQuestions(me: me, messages: Array(withAsked.values))
         if questions != openQuestions { openQuestions = questions }
         let quiet = openTask.map { task in
             guard (task.asking ?? "").isEmpty else { return false }
@@ -1021,6 +1039,44 @@ public final class ConversationModel {
     /// A message the workspace handed back, unless a newer copy is here
     /// already: a send's late answer must not put back a message that a
     /// look since found taken up or answered.
+    /// Reads the tasks that questions on the page are asked on when this
+    /// device has none of them, or only a copy from before the question
+    /// (the desktop app reads what changed for the same reason). While one
+    /// of them is open, what changed since is read again each time.
+    private func fetchAskedTasks() async {
+        guard !readOnly else { return }
+        let me = self.me
+        func freshest(_ id: String) -> Message? {
+            guard let a = known[id] else { return askedTasks[id] }
+            guard let b = askedTasks[id] else { return a }
+            return a.updatedAt >= b.updatedAt ? a : b
+        }
+        let missing = known.values.filter { question in
+            guard question.type == "progress", question.ask == true, question.from == agent,
+                  let task = question.replyTo, !lookedFor.contains(question.id) else { return false }
+            guard let have = freshest(task) else { return true }
+            return have.isOpen && have.asking != question.id && have.updatedAt < question.createdAt
+        }
+        var since = missing.map(\.createdAt).min()?.addingTimeInterval(-2)
+        if let mark = askedSince, askedTasks.values.contains(where: \.isOpen) { since = min(since ?? mark, mark) }
+        guard let since else { return }
+        lookedFor.formUnion(missing.map(\.id))
+        var cursor: String?
+        var newest = since
+        for _ in 0..<4 {
+            guard let page = try? await session.hub.exchangeChanges(between: me, and: agent, since: since, cursor: cursor) else { return }
+            for message in page.messages {
+                newest = max(newest, message.updatedAt)
+                guard message.type == "task", message.from == me else { continue }
+                if let have = askedTasks[message.id], have.updatedAt > message.updatedAt { continue }
+                askedTasks[message.id] = message
+            }
+            guard page.more, let next = page.next else { break }
+            cursor = next
+        }
+        askedSince = newest.addingTimeInterval(-2)
+    }
+
     private func keep(_ message: Message) {
         if let have = known[message.id], (have.updatedAt) > (message.updatedAt) { return }
         known[message.id] = message
