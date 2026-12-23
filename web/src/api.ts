@@ -744,6 +744,24 @@ export interface Secret {
   created_at: string; updated_at: string; expires_at?: string; last_used_at?: string; last_used?: string; waiting?: boolean;
 }
 
+/** Project secrets (hubs from v0.25.23): entered once by the project's owner for its agents. A
+ *  "project_secret_request" approval (payload {secret_id, project_name, project_title, name, commands})
+ *  asks for one's value. The App's backend answers these views; no value or sealed form is in them. */
+export interface ProjectSecretAgent {
+  agent: string; state: "received" | "waiting" | "to_send" | "no_key" | "confirm"; key_changed?: boolean; last_used_at?: string; last_used?: string;
+}
+export interface ProjectSecret {
+  id: string; project: string; project_id: string; name: string; reason?: string; commands: string[];
+  state: "pending" | "active" | "denied" | "revoked" | "expired"; version: number; owner?: string; owner_id: string;
+  approval_id?: string; requested_by?: string; created_at: string; updated_at: string; expires_at?: string; agents: ProjectSecretAgent[];
+  /** this device can open the value (to seal it for another agent); the project has another owner now */
+  readable: boolean; needs_value?: boolean;
+}
+export interface ProjectSecretsView {
+  supported: boolean; owner_id?: string; owner?: string; can_manage: boolean; secrets: ProjectSecret[];
+  members: { agent: string; owner?: string; mine: boolean; recipient?: { enc: string; fingerprint?: string } }[];
+}
+
 /** What an agent may do on a computer, approved by its owner (agent actions, v0.21.21). */
 // Disabling a profile withdraws its native host with exact-generation DELETE;
 // all grants for this provider/profile id end, including older policy bindings.

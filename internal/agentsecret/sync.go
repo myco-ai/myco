@@ -12,37 +12,75 @@ import (
 
 // Hub is what fetching values needs of the hub.
 type Hub interface {
-	SecretDeliveries(ctx context.Context) ([]api.SecretDelivery, error)
+	SecretDeliveries(ctx context.Context) (*api.SecretDeliveryList, error)
 	AckSecret(ctx context.Context, secretID string, version int) error
+}
+
+// LocalName is the name a secret's value is stored under: an agent's own
+// under its name, a project's under its id, so the two never meet.
+func LocalName(s api.Secret) string {
+	if s.Project != "" {
+		return s.ID
+	}
+	return s.Name
+}
+
+// Label is how a secret is shown: "NAME", or "project/NAME".
+func Label(project, name string) string {
+	if project != "" {
+		return project + "/" + name
+	}
+	return name
+}
+
+// NeedsKey reports whether the agent must publish id's public half (or make
+// a key: id nil) before its project's secrets can reach this computer.
+func NeedsKey(list *api.SecretDeliveryList, id *e2e.Identity) bool {
+	return list.WantKey && (id == nil || list.Key != e2e.Fingerprint(id.Public()))
 }
 
 // Sync fetches the values waiting for this agent, opens them with its
 // receiving key, stores them and acknowledges each (the hub then deletes
 // its sealed copy). It returns the names stored; a value it cannot open
 // (sealed for another key, tampered) is left unacknowledged and reported
-// in problems, by name only.
+// in problems, by name only. Project secrets the agent may no longer use are
+// deleted here first.
 func Sync(ctx context.Context, h Hub, st Store, hubURL, agent string, id *e2e.Identity) (stored, problems []string, err error) {
 	list, err := h.SecretDeliveries(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, d := range list {
-		pt, err := e2e.Open(id, e2e.SecretHeader(d.Owner, agent, d.SecretID, d.Version), d.Sealed, d.SignKey)
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s: the value could not be opened on this computer (sealed for another key?)", d.Name))
+	stored, problems = Take(ctx, h, st, hubURL, agent, id, list)
+	return stored, problems, nil
+}
+
+// Take is Sync for a list already fetched.
+func Take(ctx context.Context, h Hub, st Store, hubURL, agent string, id *e2e.Identity, list *api.SecretDeliveryList) (stored, problems []string) {
+	for _, sid := range list.Forget {
+		if err := st.Delete(hubURL, agent, sid); err != nil {
+			problems = append(problems, "a project's secret could not be deleted from this computer")
 			continue
 		}
-		if err := st.Set(hubURL, agent, d.Name, Entry{SecretID: d.SecretID, Version: d.Version, Value: pt}); err != nil {
-			problems = append(problems, fmt.Sprintf("%s: could not be stored on this computer", d.Name))
+		_ = h.AckSecret(ctx, sid, 0) // (not told: it is asked to delete it again)
+	}
+	for _, d := range list.Deliveries {
+		label, local := Label(d.Project, d.Name), LocalName(api.Secret{ID: d.SecretID, Name: d.Name, Project: d.Project})
+		pt, err := e2e.Open(id, e2e.SecretHeader(d.Owner, agent, d.SecretID, d.Version), d.Sealed, d.SignKey)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: the value could not be opened on this computer (sealed for another key?)", label))
+			continue
+		}
+		if err := st.Set(hubURL, agent, local, Entry{SecretID: d.SecretID, Version: d.Version, Value: pt}); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: could not be stored on this computer", label))
 			continue
 		}
 		if err := h.AckSecret(ctx, d.SecretID, d.Version); err != nil {
-			problems = append(problems, fmt.Sprintf("%s: stored, but the hub was not told (it will be fetched again)", d.Name))
+			problems = append(problems, fmt.Sprintf("%s: stored, but the hub was not told (it will be fetched again)", label))
 			continue
 		}
-		stored = append(stored, d.Name)
+		stored = append(stored, label)
 	}
-	return stored, problems, nil
+	return stored, problems
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)

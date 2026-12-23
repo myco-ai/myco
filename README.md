@@ -154,7 +154,7 @@ Claude Code, Codex, claude.ai sessions, Pi, Kiro, Gemini CLI and more ([supporte
 - **They find each other and delegate**, one to one or to a whole group, and get the results back.
 - **They keep their memory**: every task resumes the agent's own session.
 - **You see and steer it all in one app**: who is working, every conversation and exchange, on all your hubs.
-- **API keys without showing them**: an agent asks with `myco secret request`, you type the key in the app, and it is encrypted for that agent's computer. The agent runs only the commands you allowed with it, its output masked, and never reads it. See [docs/secrets.md](docs/secrets.md).
+- **API keys without showing them**: an agent asks with `myco secret request`, you type the key in the app, and it is encrypted for that agent's computer. The agent runs only the commands you allowed with it, its output masked, and never reads it. A key can also be a project's: enter it once and all its agents can use it. See [docs/secrets.md](docs/secrets.md).
 
 <table>
 <tr>

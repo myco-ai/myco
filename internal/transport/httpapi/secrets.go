@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
@@ -25,10 +26,22 @@ func (s *Server) secretRoutes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /v1/me/secrets/{name}", s.agent(s.revokeMySecret))
 	m.HandleFunc("GET /v1/me/secret-deliveries", s.agent(s.secretDeliveries))
 	m.HandleFunc("POST /v1/me/secret-deliveries/{id}/ack", s.agent(s.ackSecretDelivery))
+	m.HandleFunc("POST /v1/me/project-secrets/requests", s.agent(s.requestProjectSecret))
+	m.HandleFunc("GET /v1/projects/{name}/secrets", s.projectCaller(s.projectSecrets))
+	m.HandleFunc("PUT /v1/projects/{name}/secrets/{secret}", s.projectCaller(s.putProjectSecret))
+	m.HandleFunc("PATCH /v1/projects/{name}/secrets/{secret}", s.projectCaller(s.editProjectSecret))
+	m.HandleFunc("DELETE /v1/projects/{name}/secrets/{secret}", s.projectCaller(s.revokeProjectSecret))
+	m.HandleFunc("POST /v1/projects/{name}/secrets/{secret}/copies", s.projectCaller(s.sendProjectSecret))
+	m.HandleFunc("GET /v1/console/project-secret-sends", s.admin(s.projectSecretSends))
 	m.HandleFunc("GET /v1/console/secrets", s.admin(s.ownedSecrets))
 	m.HandleFunc("GET /v1/console/secrets/{id}", s.admin(s.ownedSecret))
 	m.HandleFunc("DELETE /v1/console/secrets/{id}", s.admin(s.revokeOwnedSecret))
 }
+
+// allSecrets reports whether an agent's client knows project secrets
+// (?scope=all): an older one gets its own secrets only, since it would keep
+// a project's under the same name.
+func allSecrets(r *http.Request) bool { return r.URL.Query().Get("scope") == "all" }
 
 func (s *Server) secretsEnabled(w http.ResponseWriter) bool {
 	if s.secrets == nil {
@@ -72,11 +85,37 @@ func (s *Server) mySecrets(w http.ResponseWriter, r *http.Request, a *domain.Age
 	for _, sec := range list {
 		out.Secrets = append(out.Secrets, s.secretOut(r, sec, waiting))
 	}
+	if allSecrets(r) {
+		shared, err := s.secrets.Shared(r.Context(), a)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		// One of its own that has no value (any more) gives way to the
+		// project's of the same name, as when it is used.
+		out.Secrets = slices.DeleteFunc(out.Secrets, func(own api.Secret) bool {
+			return own.State != domain.SecretActive && slices.ContainsFunc(shared, func(v api.Secret) bool { return v.Name == own.Name && v.State == domain.SecretActive })
+		})
+		out.Secrets = append(out.Secrets, shared...)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) mySecret(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 	if !s.secretsEnabled(w) {
+		return
+	}
+	if allSecrets(r) {
+		// ("project/NAME" arrives with its slash escaped)
+		own, shared, err := s.secrets.GetAny(r.Context(), a, r.PathValue("name"))
+		switch {
+		case err != nil:
+			writeError(w, err)
+		case shared != nil:
+			writeJSON(w, http.StatusOK, shared)
+		default:
+			writeJSON(w, http.StatusOK, s.secretOut(r, own, s.secrets.Waiting(r.Context(), a.Name)))
+		}
 		return
 	}
 	sec, err := s.secrets.Get(r.Context(), a, r.PathValue("name"))
@@ -94,6 +133,18 @@ func (s *Server) requestSecret(w http.ResponseWriter, r *http.Request, a *domain
 	var req api.SecretRequest
 	if !decode(w, r, &req) {
 		return
+	}
+	if allSecrets(r) {
+		// A project the agent is in has it: use that rather than ask again.
+		shared, err := s.secrets.Offered(r.Context(), a, req.Name)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if shared != nil {
+			writeJSON(w, http.StatusOK, shared)
+			return
+		}
 	}
 	sec, err := s.secrets.Request(r.Context(), a, req, dryRun(r))
 	if err != nil {
@@ -127,14 +178,10 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request, a *domain.Ag
 	if !decode(w, r, &req) {
 		return
 	}
-	res, list, err := s.secrets.Use(r.Context(), a, req)
+	res, err := s.secrets.Use(r.Context(), a, req, allSecrets(r))
 	if err != nil {
 		writeError(w, err)
 		return
-	}
-	res.Secrets = []api.Secret{}
-	for _, sec := range list {
-		res.Secrets = append(res.Secrets, s.secretOut(r, sec, nil))
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -164,13 +211,13 @@ func (s *Server) secretDeliveries(w http.ResponseWriter, r *http.Request, a *dom
 	if !s.secretsEnabled(w) {
 		return
 	}
-	list, err := s.secrets.Deliveries(r.Context(), a)
+	list, err := s.secrets.Deliveries(r.Context(), a, allSecrets(r))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, api.SecretDeliveryList{Deliveries: list})
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (s *Server) ackSecretDelivery(w http.ResponseWriter, r *http.Request, a *domain.Agent) {

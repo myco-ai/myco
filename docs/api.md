@@ -2987,6 +2987,32 @@ A secret is for one agent and belongs to that agent's owner (or the workspace ow
 
 Approving a `secret_request` approval (`POST /v1/console/approvals/{id}/approve`) takes `{sealed, sign_key, version, commands?}`: `version` is the secret's version plus one, `commands` no more than asked (none: all). A body that is not an envelope sealed for the agent's current key alone is refused with `400`. Approving a `secret_command` approval takes `{remember?}`. A superagent cannot approve either, nor reach `/v1/console/secrets`.
 
+### Project secrets
+
+From v0.25.23, a secret can belong to a project: its **keeper** (the project's owner, or the workspace owner when it has none) enters it once and the project's agents use it. The hub keeps two kinds of sealed form: the keeper's copy, sealed for their own devices (signed header `{from: owner member id, to: project id, type: "secret.project", reply_to: "<secret id>@<version>"}`), and one per agent, sealed for its receiving key as above and dropped once its computer has it. Only a device of the keeper's can seal the value for another agent, so their App does it when `GET /v1/console/project-secret-sends` says who needs it.
+
+Clients that know project secrets add `?scope=all` to `GET /v1/me/secrets`, `GET /v1/me/secrets/{name}`, `POST /v1/me/secrets/use` and `GET /v1/me/secret-deliveries`; without it those routes answer the agent's own secrets only, as before. With it, a secret has `project` (its name), `project_title`, `ref` (`project/NAME`) and `delivery` (below), names may be given as `project/NAME`, and an agent's own active secret goes before a project's of the same name; a name two of its projects have is `409`. Deliveries then also answer `forget` (ids of secrets the computer must delete; acknowledge with `version: 0`), `key` (the fingerprint of the receiving key the hub has) and `want_key` (the agent is in a project: publish a receiving key).
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `POST /v1/me/project-secrets/requests` | agent, in the project | `{project, name, reason, commands, ttl_seconds?, replace?}` → the secret. A project that has it answers with it; otherwise, or with `replace`, the keeper gets a `project_secret_request` approval (payload `{secret_id, project, project_name, project_title, name, commands, ttl_seconds?, replace?}`). `?dry_run=true` |
+| `GET /v1/projects/{name}/secrets` | the keeper, or who manages the hub | `{project_id, owner_id, owner, can_manage, secrets, members}`. A secret: `{id, project, project_id, name, reason?, commands, state, version, owner, owner_id, approval_id?, requested_by?, created_at, updated_at, expires_at?, agents: [{agent, state, key_changed?, last_used_at?, last_used?}], sealed?, sign_key?}`; `sealed` only for the keeper. `members`: the agents a value can be sealed for, with their receiving key, and `mine` for the keeper's own |
+| `PUT /v1/projects/{name}/secrets/{secret}` | the keeper | `{id, version, sealed, sign_key, copies: [{agent, enc_key, sealed}], commands?, reason?, ttl_seconds?}`: a value, new or changed. `id` is made by the App for a new one (`psec_…`); `version` is the secret's plus one, else `409` |
+| `PATCH /v1/projects/{name}/secrets/{secret}` | the keeper | `{commands?, reason?}` |
+| `POST /v1/projects/{name}/secrets/{secret}/copies` | the keeper | `{version, sign_key, copies, sealed?}`: the current value for more agents; `sealed` renews the keeper's copy for their devices as they are now |
+| `DELETE /v1/projects/{name}/secrets/{secret}` | the keeper, or who manages the hub | revokes it for every agent |
+| `GET /v1/console/project-secret-sends` | console (the keeper) | `{sends: [{secret, members, rewrap?}]}`: what their App should seal again now |
+
+An agent's `state` (and `delivery` for the agent itself): `received`, `waiting` (sealed, not fetched yet), `to_send` (the keeper's App sends it when open), `no_key` (no receiving key yet), `confirm` (the keeper decides: another person's agent, or, with `key_changed`, one with another key). The hub refuses a use unless it is `received` or `waiting`, the agent is in the project and the project is not archived.
+
+A `project_secret_request` approval is approved with the body of `PUT` above. A `secret_request` can be answered for a project instead: `{project_name, project: <that body>}`. A `secret_command` approval for a project's secret has `project` and `project_title` in its payload: once is for the agent that asked, always for the project.
+
+The App's own backend adds, for its interface: `GET /app/hubs/{id}/projects/{name}/secrets`, `POST …/secrets/enter` (`{name, value, commands?, reason?, ttl_seconds?, agents?}`), `PATCH` and `DELETE …/secrets/{secret}`, `POST …/secrets/{secret}/send` (`{agents}`), each answering `{supported, owner_id, owner, can_manage, secrets, members}` without anything sealed, and `GET /app/hubs/{id}/secrets/share-options?agent=&name=`. The value is sealed there, on the person's computer.
+
+Audit actions of project secrets: `secret.project.request`, `secret.project.enter`, `secret.project.edit`, `secret.project.send`, `secret.project.revoke`, `secret.forget`.
+
+### Audit and older hubs
+
 Audit actions: `secret.key`, `secret.request`, `secret.set`, `secret.deliver`, `secret.receive`, `secret.use`, `secret.use.ask`, `secret.use.refused`, `secret.allow`, `secret.revoke` (and `approval.deny`). Details name the secret, its version and the command, never the value or the command's arguments.
 
 Older hubs answer these routes with `404`; the CLI says the hub needs upgrading.

@@ -4237,6 +4237,100 @@ async function runMatrix(browser, size, scheme) {
       if (failure) throw failure;
     });
 
+    await step("项目 · 密钥", async () => {
+      const mockApi = async (path, body, method = "POST") => {
+        const r = await fetch(`http://${HOST}:${mockPort()}${path}`, body ? { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+        if (!r.ok) throw new Error(`${path}：HTTP ${r.status}`);
+        return r.json();
+      };
+      const fake = "fake-project-value-for-ui-smoke";
+      const project = "/app/hubs/hub_studio/projects/website";
+      const openTab = async (en = false) => {
+        await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: en ? "Project notes" : "项目资料" }));
+        await page.getByTestId("project-tabs").getByRole("tab", { name: en ? "Secrets" : "密钥", exact: true }).click();
+        await page.getByTestId("project-secrets").waitFor();
+      };
+      await go(page, "官网改版", narrow);
+      await mockApi("/app/mock/secrets", { cleanup: true });
+      await openTab();
+      await page.getByTestId("project-secrets").getByText(/还没有密钥。点「添加密钥」/).waitFor();
+      await settle(page, 200); await shot(page, size, scheme, "project-secrets-empty");
+      // Entered once, on the page.
+      await page.getByTestId("project-secret-add").click();
+      const form = page.getByTestId("project-secret-form"), dialog = page.getByRole("dialog").filter({ has: form });
+      const input = form.getByTestId("project-secret-input");
+      if (await input.getAttribute("type") !== "password" || await input.getAttribute("autocomplete") !== "off") throw new Error("a project secret must be typed out of sight");
+      await form.getByRole("textbox", { name: "名称", exact: true }).fill("1 bad");
+      await form.getByTestId("project-secret-save").click();
+      await form.getByText(/名称只能用字母/).waitFor();
+      await form.getByRole("textbox", { name: "名称", exact: true }).fill("GITHUB_TOKEN");
+      await input.fill(fake);
+      await form.getByRole("textbox", { name: "只能用于这些命令", exact: true }).fill("gh, curl");
+      await form.getByRole("textbox", { name: "用来做什么", exact: true }).fill("发布到 GitHub");
+      if (!(await form.getByText(/docs-claude（bob 的）/).count())) throw new Error("another person's conversation must be offered, not given silently");
+      await settle(page, 200); await shot(page, size, scheme, "project-secret-add");
+      await form.getByTestId("project-secret-save").click();
+      await dialog.waitFor({ state: "hidden" });
+      const sent = (await mockApi("/app/mock/secrets")).entry;
+      if (sent.length !== fake.length || sent.commands.join() !== "gh,curl" || sent.agents.length) throw new Error(`project secret entry: ${JSON.stringify(sent)}`);
+      // Who has it; Bob's conversation waits for the owner's word.
+      const detail = page.getByTestId("project-secret-detail");
+      await detail.getByTestId("project-secret-agent-pm-codex").getByText("已拿到", { exact: true }).waitFor();
+      const guest = detail.getByTestId("project-secret-agent-docs-claude");
+      await guest.getByText(/bob 的会话，要你允许才给/).waitFor();
+      await settle(page, 200); await shot(page, size, scheme, "project-secret-detail");
+      if (await page.evaluate((v) => document.documentElement.outerHTML.includes(v), fake)) throw new Error("the value stayed on the page");
+      await clickVisible(page, guest.getByTestId("project-secret-allow"));
+      await guest.getByText("等它的电脑来取", { exact: true }).waitFor();
+      // Its use and value can change; the value is never shown.
+      await detail.getByTestId("project-secret-edit").click();
+      await form.getByRole("textbox", { name: "只能用于这些命令", exact: true }).fill("gh");
+      if (await form.getByTestId("project-secret-input").count()) throw new Error("editing the use must not ask for the value");
+      await form.getByTestId("project-secret-save").click(); await dialog.waitFor({ state: "hidden" });
+      await detail.getByText("gh", { exact: true }).waitFor();
+      await detail.getByTestId("project-secret-value").click();
+      if (await form.getByTestId("project-secret-input").inputValue()) throw new Error("the old value was filled in");
+      await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
+      // A conversation asks for one: for the project, or for itself, answered for the project.
+      const asked = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "project_secret_request", project: "website", name: "NPM_TOKEN", commands: ["npm"], reason: "发布 npm 包。" });
+      const row = page.getByTestId("project-secret-GITHUB_TOKEN"), waiting = page.getByTestId("project-secret-NPM_TOKEN");
+      await waiting.getByText("等你填", { exact: true }).waitFor({ timeout: 15_000 });
+      await settle(page, 200); await shot(page, size, scheme, "project-secrets-list");
+      const own = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "SENTRY_TOKEN", commands: ["sentry-cli"], reason: "上传错误符号表。" });
+      const command = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_command", project: "website", name: "GITHUB_TOKEN", command: "wget" });
+      await go(page, "官网改版", narrow);
+      const card = (id) => page.locator(`.sp-home [data-secret-approval="${id}"]`);
+      await card(asked.id).getByText(/给项目「官网改版」用密钥「NPM_TOKEN」/).waitFor({ timeout: 25_000 });
+      await card(asked.id).getByTestId("secret-value").fill(fake);
+      await settle(page, 200); await card(asked.id).scrollIntoViewIfNeeded(); await shot(page, size, scheme, "project-secret-request");
+      await clickVisible(page, card(asked.id).getByTestId("secret-save"));
+      await card(asked.id).locator(".ask-answer").getByText(/项目「官网改版」的会话都能用/).waitFor();
+      await card(own.id).getByTestId("secret-share").selectOption("website");
+      await card(own.id).getByText(/别人的会话要你在项目的「密钥」页允许/).waitFor();
+      await card(own.id).getByTestId("secret-value").fill(fake);
+      await settle(page, 200); await card(own.id).scrollIntoViewIfNeeded(); await shot(page, size, scheme, "secret-request-share");
+      await clickVisible(page, card(own.id).getByTestId("secret-save"));
+      await card(own.id).locator(".ask-answer").waitFor();
+      if ((await mockApi("/app/mock/secrets")).entry.project !== "website") throw new Error("the shared value did not go to the project");
+      await card(command.id).getByText(/「总是允许」对项目「官网改版」/).waitFor();
+      await clickVisible(page, card(command.id).getByTestId("secret-command-once"));
+      await card(command.id).locator(".ask-answer").waitFor();
+      // Revoked after a confirmation; an old workspace says to upgrade.
+      const url = new URL(page.url()); url.searchParams.set("lang", "en"); await page.goto(url.href);
+      await openTab(true); await row.waitFor(); await settle(page, 200); await shot(page, size, scheme, "project-secrets-list-en");
+      url.searchParams.delete("lang"); await page.goto(url.href);
+      await openTab(); await row.click();
+      await detail.getByTestId("project-secret-revoke").click();
+      await page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "撤销 GITHUB_TOKEN？", exact: true }) }).getByRole("button", { name: "撤销", exact: true }).click();
+      await row.getByText("已撤销", { exact: true }).waitFor();
+      for (const name of ["NPM_TOKEN", "SENTRY_TOKEN"]) await page.getByTestId(`project-secret-${name}`).locator(".project-skill-state").getByText("1 个会话等你允许", { exact: true }).waitFor();
+      const old = (r) => r.fulfill({ json: { supported: false, can_manage: false, secrets: [], members: [] } });
+      await page.route(`**${project}/secrets`, old);
+      try { await page.getByTestId("project-secrets-old").waitFor({ timeout: 15_000 }); } finally { await page.unroute(`**${project}/secrets`, old); }
+      await mockApi("/app/mock/secrets", { cleanup: true });
+      await go(page, "官网改版", narrow);
+    });
+
     await step("agent 浏览器授权 · 版本快照 · 收回", async () => {
       await go(page, "官网改版", narrow);
       await page.locator(".sp-home .conv-detail").waitFor({ timeout: 10_000 });

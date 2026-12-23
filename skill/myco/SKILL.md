@@ -511,8 +511,13 @@ myco secret run --with API_KEY=OPENAI_API_KEY -- python3 call.py                
   anywhere the task does not need.
 - `unsupported_by_hub` (exit 12): the hub is older than v0.25.17. Tell your owner the hub needs
   upgrading (`sudo myco upgrade` on the server); do not ask for the value another way.
-- A secret belongs to you on this computer only; `myco secret revoke NAME` when it is no longer needed.
-  More: `myco secret --help`, docs/secrets.md.
+- **Working on a project? Ask for the project**: `myco secret request NAME --project <p> --for-command ...`.
+  Its owner enters it once and every agent there can use it. If the project already has it you get it
+  at once, so check `myco secret list` before asking. Two of your projects have the name: `--with <p>/NAME`.
+  "Not been sent yet" means the owner's App sends it within about a minute; "has not given" means the
+  owner must allow you on the project's Secrets page: say so, do not ask for the value.
+- A secret of your own belongs to you on this computer only; `myco secret revoke NAME` when it is no longer
+  needed. More: `myco secret --help`, docs/secrets.md.
 
 ## When you were started by `myco runner`
 

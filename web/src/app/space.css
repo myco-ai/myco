@@ -4155,6 +4155,9 @@ body.is-resizing-rows { cursor: row-resize; user-select: none; }
 .secret-command-option input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .secret-entry { margin-top: 10px; }
 .secret-entry > .app-input { width: 100%; max-width: 420px; }
+.secret-share { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; max-width: 420px; color: var(--fg-2); }
+.secret-share > span { flex: none; }
+.secret-share > select { flex: 1; min-width: 0; }
 .secret-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .secret-status { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0; }
 .secret-actions > .secret-status { flex: 1 1 0; }

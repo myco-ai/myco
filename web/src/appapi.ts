@@ -8,7 +8,7 @@ import type { LocalBackupJob } from "@/lib/backups";
 import type { UsageResponse } from "@/lib/usage";
 import type { Roster } from "@/lib/coordination-stats";
 import type { QuestionAnswerRequest, TaskWaiting } from "@/lib/task-waiting";
-import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
+import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ProjectSecretsView, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
 import { latencySend } from "@/lib/latency";
 
@@ -1561,11 +1561,24 @@ export const appApi = {
     request<Approval>("POST", `app/hubs/${enc(hubId)}/approvals/${enc(id)}/${approve ? "approve" : "deny"}`, narrow || {}, signal, timeoutMs),
   /** Enter a secret an agent asked for: this App seals it for the agent and approves the request
    *  with the sealed form (the value never leaves this computer in the clear). v0.25.17 hubs. */
-  enterSecret: (hubId: string, input: { approval_id: string; value: string; commands?: string[] }) =>
+  enterSecret: (hubId: string, input: { approval_id: string; value: string; commands?: string[]; project?: string }) =>
     request<Approval>("POST", `app/hubs/${enc(hubId)}/secrets/enter`, input, undefined, 30_000),
   /** The secrets you own (records, never values). */
   secrets: (hubId: string, signal?: AbortSignal) => request<{ secrets: Secret[] }>("GET", `app/hubs/${enc(hubId)}/secrets`, undefined, signal),
   revokeSecret: (hubId: string, id: string) => request<Secret>("DELETE", `app/hubs/${enc(hubId)}/secrets/${enc(id)}`),
+  /** The projects an agent's own request can be answered for instead (project secrets). */
+  secretShareOptions: (hubId: string, agent: string, name: string, signal?: AbortSignal) =>
+    request<{ projects: { name: string; title: string }[] }>("GET", `app/hubs/${enc(hubId)}/secrets/share-options?agent=${enc(agent)}&name=${enc(name)}`, undefined, signal),
+  /** A project's secrets; every change answers with the list after it. */
+  projectSecrets: (hubId: string, project: string, signal?: AbortSignal) => request<ProjectSecretsView>("GET", `app/hubs/${enc(hubId)}/projects/${enc(project)}/secrets`, undefined, signal),
+  enterProjectSecret: (hubId: string, project: string, input: { name: string; value: string; commands?: string[]; reason?: string; ttl_seconds?: number; agents?: string[] }) =>
+    request<ProjectSecretsView>("POST", `app/hubs/${enc(hubId)}/projects/${enc(project)}/secrets/enter`, input, undefined, 30_000),
+  editProjectSecret: (hubId: string, project: string, name: string, input: { commands?: string[]; reason?: string }) =>
+    request<ProjectSecretsView>("PATCH", `app/hubs/${enc(hubId)}/projects/${enc(project)}/secrets/${enc(name)}`, input),
+  sendProjectSecret: (hubId: string, project: string, name: string, agents: string[]) =>
+    request<ProjectSecretsView>("POST", `app/hubs/${enc(hubId)}/projects/${enc(project)}/secrets/${enc(name)}/send`, { agents }, undefined, 30_000),
+  revokeProjectSecret: (hubId: string, project: string, name: string) =>
+    request<ProjectSecretsView>("DELETE", `app/hubs/${enc(hubId)}/projects/${enc(project)}/secrets/${enc(name)}`),
   /** What agents may do on computers you decide for (v0.21.21 hubs). */
   actionGrants: (hubId: string, state = "active") =>
     request<{ grants: ActionGrant[] }>("GET", `app/hubs/${enc(hubId)}/action-grants${state ? `?state=${enc(state)}` : ""}`),

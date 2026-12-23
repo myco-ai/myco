@@ -3,7 +3,6 @@ package console
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/client"
@@ -17,6 +16,9 @@ type secretEntry struct {
 	ApprovalID string   `json:"approval_id"`
 	Value      string   `json:"value"`
 	Commands   []string `json:"commands,omitempty"`
+	// Project answers an agent's request for a secret of its own with one
+	// for all of this project's agents.
+	Project string `json:"project,omitempty"`
 }
 
 func (secretEntry) String() string { return "[secret entry]" }
@@ -37,17 +39,36 @@ func (b *Backend) secretRoutes(m *http.ServeMux) {
 			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "invalid secret entry"})
 			return
 		}
-		value := strings.TrimRight(in.Value, "\r\n")
-		if value == "" || len(value) > 32<<10 {
-			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "enter the value (at most 32 KiB)"})
+		value, err := secretValue(in.Value)
+		if err != nil {
+			writeErr(w, err)
 			return
 		}
-		out, err := enterSecret(r, c, in.ApprovalID, []byte(value), in.Commands)
+		ap, err := pendingApproval(r.Context(), c, in.ApprovalID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		var out *api.Approval
+		if ap.Kind == "project_secret_request" || (ap.Kind == "secret_request" && in.Project != "") {
+			out, err = b.enterProjectSecret(r.Context(), c, r.PathValue("id"), ap, in.Project, value, in.Commands)
+		} else {
+			out, err = enterSecret(r, c, ap, value, in.Commands)
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, out)
+	}))
+	b.projectSecretRoutes(m)
+	m.HandleFunc("GET /app/hubs/{id}/secrets/share-options", b.withHubTimeout(projectWriteTimeout, func(w http.ResponseWriter, r *http.Request, c *client.Client) {
+		out, err := b.shareOptions(r.Context(), c, r.URL.Query().Get("agent"), r.URL.Query().Get("name"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"projects": out})
 	}))
 	m.HandleFunc("GET /app/hubs/{id}/secrets", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
 		list, err := c.OwnedSecrets(r.Context())
@@ -70,22 +91,12 @@ func (b *Backend) secretRoutes(m *http.ServeMux) {
 	}))
 }
 
-// enterSecret seals value for the agent that asked (approval) and approves
+// enterSecret seals value for the agent that asked (ap) and approves
 // the request with the sealed form.
-func enterSecret(r *http.Request, c *client.Client, approvalID string, value []byte, commands []string) (*api.Approval, error) {
+func enterSecret(r *http.Request, c *client.Client, ap *api.Approval, value []byte, commands []string) (*api.Approval, error) {
 	ctx := r.Context()
-	list, err := c.Approvals(ctx, "pending")
-	if err != nil {
-		return nil, err
-	}
-	var ap *api.Approval
-	for i := range list {
-		if list[i].ID == approvalID {
-			ap = &list[i]
-		}
-	}
-	if ap == nil || ap.Kind != "secret_request" {
-		return nil, &client.Error{Status: http.StatusNotFound, Code: "not_found", Message: "this request is no longer waiting"}
+	if ap.Kind != "secret_request" {
+		return nil, errRequestGone
 	}
 	var p secretRequestPayload
 	if json.Unmarshal(ap.Payload, &p) != nil || p.SecretID == "" {
@@ -116,5 +127,5 @@ func enterSecret(r *http.Request, c *client.Client, approvalID string, value []b
 	if err != nil {
 		return nil, err
 	}
-	return c.ApproveWith(ctx, approvalID, api.SecretValue{Sealed: sealed, SignKey: sender.Public().Sign, Version: v, Commands: commands})
+	return c.ApproveWith(ctx, ap.ID, api.SecretValue{Sealed: sealed, SignKey: sender.Public().Sign, Version: v, Commands: commands})
 }

@@ -792,6 +792,10 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate secrets: %w", err)
 	}
+	if _, err := db.Exec(projectSecretsSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate project secrets: %w", err)
+	}
 	if t != nil {
 		t.live.Store(true) // (from here on: the migrations are not timed)
 	}

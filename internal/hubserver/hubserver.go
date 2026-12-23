@@ -316,7 +316,8 @@ func Build(o Options) (*Hub, error) {
 	skillSvc.SetMachines(sqlite.NewMachineRepo(db))
 	srv.SetProjectSkills(skillSvc)
 	srv.SetMCP(app.NewMCPService(sqlite.NewMCPRepo(db), projectSvc))
-	srv.SetSecrets(app.NewSecretService(sqlite.NewSecretRepo(db), superagents, members, audit, ids, clock))
+	secrets := app.NewSecretService(sqlite.NewSecretRepo(db), superagents, members, audit, ids, clock)
+	srv.SetSecrets(secrets)
 	taskMonitor := app.NewTaskMonitorService(sqlite.NewTaskMonitorRepo(db), projectSvc, messages, bus, ids, clock, agents.OnlineWindow())
 	srv.SetTaskMonitor(taskMonitor)
 	srv.SetTaskWaiting(app.NewTaskWaitingService(sqlite.NewTaskWaitingRepo(db), projectSvc, sqlite.NewMemberRepo(db), sqlite.NewAgentRepo(db), clock))
@@ -328,6 +329,7 @@ func Build(o Options) (*Hub, error) {
 	srv.SetVoiceSettings(app.NewVoiceSettingsService(sqlite.NewSettingRepo(db)))
 	e2e := app.NewE2EService(sqlite.NewKeyRepo(db), sqlite.NewSettingRepo(db), agentsRepo, consoleSvc, sqlite.NewMemberRepo(db), clock)
 	srv.SetE2E(e2e)
+	secrets.SetProjects(sqlite.NewProjectSecretRepo(db), projectSvc, e2e)
 	modelProviders := app.NewModelProviderService(sqlite.NewModelProviderRepo(db), e2e, clock, func(id string) bool {
 		_, ok := provider.VendorByID(id)
 		return ok

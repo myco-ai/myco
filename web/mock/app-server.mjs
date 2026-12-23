@@ -2409,6 +2409,25 @@ function projectStorageView(hub,p) {
  docs_used:docs.filter(d=>!d.binary).length,docs_max:100,files_max_override:p.storage_limits?.files_max||0,
  bytes_max_override:p.storage_limits?.bytes_max||0,can_manage_storage:meName==="alice"};
 }
+/** A project's secret with a new value: its owner's agents get it, others
+ * only when named. */
+function putProjectSecret(p, input, given) {
+  const old = (p.secrets ||= []).find((x) => x.name === input.name);
+  const s = old || { id: `psec_mock_${input.name.toLowerCase()}`, name: input.name, copies: {}, created_at: iso(0), version: 0 };
+  Object.assign(s, { state: "active", version: s.version + 1, updated_at: iso(0), commands: input.commands?.length ? input.commands : s.commands, reason: input.reason ?? s.reason });
+  if (input.ttl_seconds) s.expires_at = new Date(Date.now() + input.ttl_seconds * 1000).toISOString(); else delete s.expires_at;
+  for (const m of p.members) if (secretMine(m.name) || given.includes(m.name) || s.copies[m.name]) s.copies[m.name] = { ...s.copies[m.name], state: "received" };
+  if (!old) p.secrets.push(s);
+}
+const secretMine = (name) => { const owner = state.hubs.flatMap((h) => h.agents || []).find((a) => a.name === name)?.owner_id; return !owner || owner === "mem_alice"; };
+function projectSecretsView(hub, p) {
+  const agents = p.members.filter((m) => !["machine", "shell", "human"].includes((hub.agents || []).find((a) => a.name === m.name)?.kind)).map((m) => m.name);
+  return { supported: true, owner_id: "mem_alice", owner: "alice", can_manage: projectView(hub, p).can_manage,
+    members: agents.map((agent) => ({ agent, mine: secretMine(agent), owner: secretMine(agent) ? "alice" : "bob", recipient: { enc: "mock", fingerprint: "a1b2c3d4" } })),
+    secrets: (p.secrets || []).map(({ copies, ...s }) => ({ ...s, project: p.name, project_id: `prj_${p.name}`, owner: "alice", owner_id: "mem_alice", readable: s.state === "active",
+      agents: s.state === "active" ? agents.map((agent) => ({ agent, ...(copies[agent] || { state: secretMine(agent) ? "to_send" : "confirm" }) })) : [] })) };
+}
+
 function projectView(hub, p, bodies) {
   return {
     ...p, ...projectStorageView(hub,p),
@@ -2905,6 +2924,7 @@ const server = http.createServer(async (req, res) => {
     if (body?.cleanup) {
       const hub = state.hubs.find((h) => h.id === "hub_studio");
       delete hub.threads.th_secret_compare;
+      for (const p of projects) delete p.secrets;
     }
     if (body?.compare) {
       const hub = state.hubs.find((h) => h.id === "hub_studio");
@@ -2968,6 +2988,16 @@ const server = http.createServer(async (req, res) => {
       payload: { secret_id: `sec_${state.counter}`, name: body.name || "DEPLOY_TOKEN", commands: body.commands || ["gh", "curl"], fingerprint: "a1b2c3d4e5f60718" } });
     if (body.kind === "secret_command") Object.assign(a, { kind: body.kind, method: "", path: "", what: `run ${body.command || "wget"} with secret ${body.name || "DEPLOY_TOKEN"}`,
       payload: { secret_ids: ["sec_mock"], names: [body.name || "DEPLOY_TOKEN"], command: body.command || "wget" } });
+    if (body.kind === "secret_command" && body.project) Object.assign(a.payload, { project: `prj_${body.project}`, project_title: projects.find((x) => x.name === body.project)?.title });
+    // It asks for a secret of its project's.
+    if (body.kind === "project_secret_request") {
+      const p = projects.find((x) => x.name === (body.project || "website"));
+      const s = { id: `psec_mock${state.counter}`, name: body.name || "DEPLOY_TOKEN", reason: a.reason, commands: body.commands || ["gh", "curl"], state: "pending", version: 0,
+        approval_id: a.id, requested_by: agent, created_at: iso(0), updated_at: iso(0), copies: {} };
+      p.secrets = [...(p.secrets || []).filter((x) => x.name !== s.name), s];
+      Object.assign(a, { kind: body.kind, method: "", path: "", what: `enter secret ${s.name} for project ${p.name}`,
+        payload: { secret_id: s.id, project: `prj_${p.name}`, project_name: p.name, project_title: p.title, name: s.name, commands: s.commands } });
+    }
     (state.approvals[hub.id] ||= []).push(a);
     return send(res, 201, a);
   }
@@ -4548,7 +4578,7 @@ const server = http.createServer(async (req, res) => {
       const list = ((state.secrets ||= {})[hub.id] ||= []);
       if (parts.length === 5 && parts[4] === "enter" && method === "POST") {
         const body = await readBody(req);
-        const a = (state.approvals?.[hub.id] || []).find((x) => x.id === body?.approval_id && x.kind === "secret_request");
+        const a = (state.approvals?.[hub.id] || []).find((x) => x.id === body?.approval_id && (x.kind === "secret_request" || x.kind === "project_secret_request"));
         if (!a || a.status !== "pending") return fail(res, 404, "not_found", "this request is no longer waiting");
         if (!body?.value) return fail(res, 400, "invalid_argument", "type the secret's value");
         if (state.secretCardFixture?.delay) await new Promise((done) => setTimeout(done, state.secretCardFixture.delay));
@@ -4557,10 +4587,23 @@ const server = http.createServer(async (req, res) => {
         const commands = body.commands?.length ? body.commands : asked;
         if (commands.some((c) => !asked.includes(c))) return fail(res, 400, "invalid_argument", "only the commands it asked for");
         Object.assign(a, { status: "done", decided_by: "alice", decided_at: iso(0), result: 200 });
-        state.lastSecretEntry = { approval_id: a.id, commands, length: String(body.value).length };
+        const shared = a.kind === "project_secret_request" ? a.payload.project_name : body.project;
+        state.lastSecretEntry = { approval_id: a.id, commands, length: String(body.value).length, ...(shared && { project: shared }) };
+        if (shared) {
+          const p = projects.find((x) => x.name === shared);
+          if (!p) return fail(res, 404, "not_found", `no project ${shared}`);
+          putProjectSecret(p, { name: a.payload.name, commands, reason: a.reason }, [a.agent]);
+          return send(res, 200, a);
+        }
         list.push({ id: a.payload.secret_id, name: a.payload.name, agent: a.agent, owner: "alice", commands, state: "active", version: 1,
           approval_id: a.id, created_at: iso(0), updated_at: iso(0) });
         return send(res, 200, a);
+      }
+      if (parts.length === 5 && parts[4] === "share-options" && method === "GET") {
+        const q = new URL(req.url, "http://mock").searchParams;
+        const mine = hub.id === "hub_studio" ? projects.filter((p) => !p.archived && p.members.some((m) => m.name === q.get("agent")) && projectView(hub, p).can_manage
+          && !(p.secrets || []).some((s) => s.name === q.get("name") && s.state === "active")) : [];
+        return send(res, 200, { projects: mine.map((p) => ({ name: p.name, title: p.title })) });
       }
       if (parts.length === 4 && method === "GET") return send(res, 200, { secrets: list });
       if (parts.length === 5 && method === "DELETE") {
@@ -5354,6 +5397,25 @@ const server = http.createServer(async (req, res) => {
       }
       const p = list.find((x) => x.name === parts[4]);
       if (!p) return fail(res, 404, "not_found", `no project ${parts[4]}`);
+      // …/projects/{name}/secrets: entered once for its agents (never kept here:
+      // the mock remembers only how long the value was).
+      if (parts[5] === "secrets") {
+        const name = decodeURIComponent(parts[6] || ""), s = (p.secrets || []).find((x) => x.name === name);
+        const view = () => send(res, 200, projectSecretsView(hub, p));
+        if (method === "GET" && parts.length === 6) return view();
+        const b = method === "DELETE" ? {} : await readBody(req);
+        if (method === "POST" && name === "enter" && parts.length === 7) {
+          if (!b?.value) return fail(res, 400, "invalid_argument", "enter the value (at most 32 KiB)");
+          state.lastSecretEntry = { project: p.name, name: b.name, commands: b.commands, length: String(b.value).length, agents: b.agents || [] };
+          putProjectSecret(p, b, b.agents || []);
+          return view();
+        }
+        if (!s) return fail(res, 404, "not_found", `the project has no secret ${name}`);
+        if (method === "PATCH") { Object.assign(s, { ...(b.commands && { commands: b.commands }), ...(b.reason !== undefined && { reason: b.reason }), updated_at: iso(0) }); return view(); }
+        if (method === "DELETE") { Object.assign(s, { state: "revoked", copies: {}, updated_at: iso(0) }); return view(); }
+        if (method === "POST" && parts[7] === "send") { for (const a of b.agents || []) s.copies[a] = { state: "waiting" }; return view(); }
+        return fail(res, 404, "not_found", "no such route");
+      }
       if (["skills","skill-maintainers","skill-computers"].includes(parts[5])) {
         const data = p.skillData ||= {protocol:1, skills:[],grants:[],receipts:[],maintainers:[],policy_events:[],can_publish:true,can_maintain:true};
         if(parts[5]==="skills") {

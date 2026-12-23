@@ -37,6 +37,14 @@ type Secret struct {
 	LastUsed   string     `json:"last_used,omitempty"`
 	// Waiting: a sealed value is waiting for the agent's computer.
 	Waiting bool `json:"waiting,omitempty"`
+	// Project (its name) is set on a secret of a project the agent is in
+	// (asked for with scope=all); Delivery then says where the agent's copy
+	// is (ProjectSecretAgent.State). Ref is what myco secret run --with
+	// takes: "project/NAME" where NAME alone would be another secret.
+	Project      string `json:"project,omitempty"`
+	ProjectTitle string `json:"project_title,omitempty"`
+	Delivery     string `json:"delivery,omitempty"`
+	Ref          string `json:"ref,omitempty"`
 	// Recipient is the agent's receiving key, for the App to seal for
 	// (GET /v1/console/secrets/{id} only).
 	Recipient *SecretKey `json:"recipient,omitempty"`
@@ -75,6 +83,11 @@ type SecretValue struct {
 	SignKey  string   `json:"sign_key"`
 	Version  int      `json:"version"`
 	Commands []string `json:"commands,omitempty"`
+	// Project makes the value a project's secret instead of this agent's
+	// own (hubs with project secrets; the approver manages the project and
+	// the agent is in it). ProjectName says which.
+	Project     *ProjectSecretValue `json:"project,omitempty"`
+	ProjectName string              `json:"project_name,omitempty"`
 }
 
 // SecretCommandNarrow is the body that approves a secret_command approval:
@@ -90,6 +103,7 @@ type SecretCommandNarrow struct {
 type SecretDelivery struct {
 	SecretID string `json:"secret_id"`
 	Name     string `json:"name"`
+	Project  string `json:"project,omitempty"` // of a project secret: its project's name
 	Owner    string `json:"owner"`
 	Version  int    `json:"version"`
 	Sealed   string `json:"sealed"`
@@ -99,6 +113,14 @@ type SecretDelivery struct {
 // SecretDeliveryList answers GET /v1/me/secret-deliveries.
 type SecretDeliveryList struct {
 	Deliveries []SecretDelivery `json:"deliveries"`
+	// With scope=all. Forget: ids of project secrets this computer has and
+	// may no longer use (revoked, the agent left the project): it deletes
+	// its copies and acknowledges each with version 0. Key is the
+	// fingerprint of the receiving key the hub has; WantKey: the agent is
+	// in a project, whose secrets need one to be sent to it.
+	Forget  []string `json:"forget,omitempty"`
+	Key     string   `json:"key,omitempty"`
+	WantKey bool     `json:"want_key,omitempty"`
 }
 
 // SecretAck is the body of POST /v1/me/secret-deliveries/{id}/ack: the

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/myco-ai/myco/internal/domain"
 )
@@ -103,7 +104,7 @@ func (r *ProjectRepo) List(ctx context.Context) ([]*domain.Project, error) {
 
 func (r *ProjectRepo) Delete(ctx context.Context, id string) error {
 	// Its conversations stay, without the project.
-	for _, q := range []string{`UPDATE messages SET project='' WHERE project=(SELECT name FROM projects WHERE id=?)`, `DELETE FROM project_members WHERE project=?`, `DELETE FROM project_docs WHERE project=?`, `DELETE FROM projects WHERE id=?`} {
+	for _, q := range append(slices.Clone(projectSecretsGone), `UPDATE messages SET project='' WHERE project=(SELECT name FROM projects WHERE id=?)`, `DELETE FROM project_members WHERE project=?`, `DELETE FROM project_docs WHERE project=?`, `DELETE FROM projects WHERE id=?`) {
 		if _, err := r.db.ExecContext(ctx, q, id); err != nil {
 			return internal(err)
 		}
@@ -151,7 +152,8 @@ func (r *ProjectRepo) DeleteMember(ctx context.Context, project string, agent do
 	if n, _ := res.RowsAffected(); n == 0 {
 		return domain.Errf(domain.CodeNotFound, "%s is not in this project", agent)
 	}
-	return nil
+	_, err = r.db.ExecContext(ctx, projectSecretsLeave, string(agent), project)
+	return internal(err)
 }
 
 func (r *ProjectRepo) members(ctx context.Context, where string, arg any) ([]*domain.ProjectMember, error) {

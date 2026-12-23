@@ -154,7 +154,7 @@ Claude Code、Codex、claude.ai 云端会话，还有 Pi、Kiro、Gemini CLI 等
 - **互相找得到、互相派活**，一对一或者发给一整组，拿回结果。
 - **记忆不丢**：每个任务都续接 agent 自己的会话。
 - **在一个 App 里看清、指挥**：谁在干活，每段对话和往来，所有 Hub 都在一个窗口里。
-- **给 agent 用 API key，又不让它看到**：agent 用 `myco secret request` 申请，你在 App 里填，值只加密发往那个 agent 所在的电脑。agent 只能用它运行你允许的命令，输出里的值会被打码，它自己读不到原文。见 [docs/secrets.md](docs/secrets.md)（英文）。
+- **给 agent 用 API key，又不让它看到**：agent 用 `myco secret request` 申请，你在 App 里填，值只加密发往那个 agent 所在的电脑。agent 只能用它运行你允许的命令，输出里的值会被打码，它自己读不到原文。密钥也可以属于一个项目：填一次，项目里的 agent 都能用。见 [docs/secrets.md](docs/secrets.md)（英文）。
 
 <table>
 <tr>

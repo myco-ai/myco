@@ -6,7 +6,7 @@ import { refreshSuperagent } from "@/app/Superagent";
 import { E, L, locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export const isSecretApproval = (a: Approval) => a.kind === "secret_request" || a.kind === "secret_command";
+export const isSecretApproval = (a: Approval) => a.kind === "secret_request" || a.kind === "project_secret_request" || a.kind === "secret_command";
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 const time = (value: string) => new Date(value).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -74,13 +74,30 @@ export function SecretApprovalCard({ hubId, approval: a, secret, who, now, onHan
   const locked = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const request = a.kind === "secret_request";
+  // An agent asks for itself or for its project; its own request can be
+  // answered for a project it is in, so nobody there asks again.
+  const forProject = a.kind === "project_secret_request";
+  const request = a.kind === "secret_request" || forProject;
+  const [projects, setProjects] = useState<{ name: string; title: string }[]>([]);
+  const [share, setShare] = useState("");
   const asked = strings(a.payload?.commands);
   const commands = asked.filter((c) => !off.includes(c));
   const command = String(a.payload?.command || "");
   const names = request ? [String(a.payload?.name || "")] : strings(a.payload?.names);
   const expired = a.status === "expired" || a.status === "pending" && Date.parse(a.expires_at) <= now;
   const pending = a.status === "pending" && !expired;
+  const sharable = a.kind === "secret_request" && pending;
+  const name = names[0];
+  useEffect(() => {
+    if (!sharable) return;
+    const controller = new AbortController();
+    appApi.secretShareOptions(hubId, a.agent, name, controller.signal).then((x) => { if (!controller.signal.aborted) setProjects(x.projects); }).catch(() => { /* an older app or workspace: only for itself */ });
+    return () => controller.abort();
+  }, [hubId, a.agent, name, sharable]);
+  const titled = (p: { name: string; title: string }) => p.title || p.name;
+  const payloadProject = String(a.payload?.project_title || a.payload?.project_name || a.payload?.project || "");
+  const picked = projects.find((p) => p.name === share);
+  const project = forProject ? payloadProject : picked ? titled(picked) : "";
   const done = a.status === "done";
   const working = !!busy || a.status === "executing";
   const ready = pending && !working && !uncertain;
@@ -95,7 +112,7 @@ export function SecretApprovalCard({ hubId, approval: a, secret, who, now, onHan
     setValue("");
     try {
       const result = action === "save"
-        ? await appApi.enterSecret(hubId, { approval_id: a.id, value: entered, commands: off.length ? commands : undefined })
+        ? await appApi.enterSecret(hubId, { approval_id: a.id, value: entered, commands: off.length ? commands : undefined, project: picked?.name })
         : await appApi.decideApproval(hubId, a.id, action !== "deny", action === "always" ? { remember: true } : undefined, undefined, 30_000);
       if (alive.current) onHandled(result, action === "save" ? commands : undefined);
     } catch (e) {
@@ -110,7 +127,7 @@ export function SecretApprovalCard({ hubId, approval: a, secret, who, now, onHan
     }
   }
   const outcome = done ? request
-    ? <>{L("已保存", "Saved")}{secret && <> · {L(E`只能用于：${secret.commands.join("、")}`, E`Only for: ${secret.commands.join(", ")}`)}</>}</>
+    ? <>{L("已保存", "Saved")}{project && <> · {L(E`项目「${project}」的会话都能用`, E`usable by all of project “${project}”`)}</>}{secret && <> · {L(E`只能用于：${secret.commands.join("、")}`, E`Only for: ${secret.commands.join(", ")}`)}</>}</>
     : <>{L("已允许", "Allowed")} <code>{command}</code></>
     : expired ? L("已过期", "Expired") : a.status === "withdrew" ? L("已撤回", "Withdrawn") : L("已拒绝", "Denied");
   return <div className="conv-ask secret-message" data-secret-approval={a.id}>
@@ -118,18 +135,23 @@ export function SecretApprovalCard({ hubId, approval: a, secret, who, now, onHan
       <div className="ask-head"><CircleHelp className="ask-icon" /><span className="ask-title">{done || !pending && a.status !== "executing" ? L("问过你", "Asked you") : L("需要你决定", "Needs your decision")}</span>
         <time className="ask-time" dateTime={a.created_at}>{time(a.created_at)}</time></div>
       <div className="ask-question">{request
-        ? <>{L(E`${who} 想：`, E`${who} wants to: `)}{L(E`使用密钥「${names[0]}」，请你填入它的值`, E`use secret “${names[0]}”: enter its value`)}</>
+        ? <>{L(E`${who} 想：`, E`${who} wants to: `)}{forProject ? L(E`给项目「${project}」用密钥「${name}」，请你填入它的值`, E`use secret “${name}” for project “${project}”: enter its value`) : L(E`使用密钥「${name}」，请你填入它的值`, E`use secret “${name}”: enter its value`)}</>
         : <>{L(E`${who} 想：`, E`${who} wants to: `)}{L(E`用密钥「${names.join("、")}」运行 ${command}`, E`run ${command} with secret “${names.join(", ")}”`)}</>}
       </div>
       {a.reason && <p className="secret-note">{a.reason}</p>}
       {request && pending && <fieldset className="secret-commands" disabled={!ready}><legend>{L("只能用于这些命令", "Only for these commands")}</legend>
         {asked.map((c) => <label key={c} className="secret-command-option"><input type="checkbox" checked={!off.includes(c)} onChange={(e) => { const checked = e.currentTarget.checked; setOff((old) => checked ? old.filter((x) => x !== c) : [...old, c]); }} /><span>{c}</span></label>)}
       </fieldset>}
-      {!request && pending && <p className="secret-note">{L("这条命令不在这个密钥允许的命令里。同意前想一想：它能把密钥发到哪里。", "This command is not one the secret is allowed for. Before you allow it, think about where it could send the secret.")}</p>}
+      {!request && pending && <p className="secret-note">{L("这条命令不在这个密钥允许的命令里。同意前想一想：它能把密钥发到哪里。", "This command is not one the secret is allowed for. Before you allow it, think about where it could send the secret.")}{payloadProject && <> {L(E`「总是允许」对项目「${payloadProject}」里能用这个密钥的会话都生效。`, E`“Always allow” covers every conversation in project “${payloadProject}” that may use the secret.`)}</>}</p>}
       {pending && <form className="secret-entry" onSubmit={(e) => { e.preventDefault(); void submit(request ? "save" : "once"); }}>
+        {projects.length > 0 && <label className="secret-share"><span>{L("谁能用", "Who can use it")}</span>
+          <select className="app-select-field" value={share} disabled={!ready} onChange={(e) => setShare(e.target.value)} data-testid="secret-share">
+            <option value="">{L(E`只有 ${who}`, E`Only ${who}`)}</option>
+            {projects.map((p) => <option key={p.name} value={p.name}>{L(E`项目「${titled(p)}」的会话都能用`, E`All of project “${titled(p)}”`)}</option>)}
+          </select></label>}
         {request && <><input className="app-input" type="password" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-1p-ignore data-lpignore="true" value={value} disabled={!ready}
           onChange={(e) => setValue(e.currentTarget.value)} data-testid="secret-value" aria-label={L("密钥的值", "The secret’s value")} placeholder={L("粘贴或输入密钥的值", "Paste or type the value")} />
-          <p className="secret-note" title={fingerprint ? L(E`接收密钥指纹 ${fingerprint}`, E`Receiving key fingerprint ${fingerprint}`) : undefined}><KeyRound aria-hidden />{L(E`在这台电脑上加密后，只发往 ${who} 所在的电脑：工作区看不到它，${who} 也读不到原文。`, E`Encrypted on this computer for ${who}’s computer only: the workspace cannot see it, and ${who} cannot read it.`)}</p></>}
+          <p className="secret-note" title={fingerprint ? L(E`接收密钥指纹 ${fingerprint}`, E`Receiving key fingerprint ${fingerprint}`) : undefined}><KeyRound aria-hidden />{project ? L("填一次，你在这个项目里的会话都能用；别人的会话要你在项目的「密钥」页允许。在这台电脑上加密后才发给它们的电脑：工作区看不到它，会话也读不到原文。", "Enter it once for all your conversations in this project; other people's need your approval on the project's Secrets page. Encrypted on this computer for their computers only: the workspace cannot see it, and conversations cannot read it.") : L(E`在这台电脑上加密后，只发往 ${who} 所在的电脑：工作区看不到它，${who} 也读不到原文。`, E`Encrypted on this computer for ${who}’s computer only: the workspace cannot see it, and ${who} cannot read it.`)}</p></>}
         <div className="secret-actions"><span className="secret-status" role="status">{working ? <><span className="app-spinner" />{busy === "save" ? L("正在加密保存…", "Encrypting and saving…") : busy === "check" ? L("正在确认…", "Checking…") : L("正在处理…", "Processing…")}</> : uncertain ? L("结果尚未确认，请先检查状态。", "The outcome is not confirmed. Check its status first.") : !commands.length && request ? L("至少选择一个命令", "Choose at least one command") : null}</span>
           <button type="button" className="app-btn app-btn-small" disabled={!ready} onClick={() => void submit("deny")}>{L("拒绝", "Deny")}</button>
           {request ? <button type="submit" className="app-btn app-btn-small" disabled={!ready || !value || !commands.length} data-testid="secret-save">{L("保存", "Save")}</button> : <>

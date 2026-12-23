@@ -170,9 +170,11 @@ type Backend struct {
 	// connects are computers being connected over SSH or WSL.
 	connects connectJobs
 	// os: what pages use of this computer (myco.os, oscalls.go).
-	os      osState
-	Store   *Store
-	Secrets Secrets
+	os osState
+	// secretSends: project secrets sealed for agents that joined later.
+	secretSends secretSends
+	Store       *Store
+	Secrets     Secrets
 	// Timeout bounds each call to a hub (default 12s: a hub far away takes
 	// a few seconds a request; adding a hub 15s).
 	Timeout time.Duration

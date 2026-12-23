@@ -13,6 +13,7 @@ import type { AgentRow } from "@/app/types";
 import { agentKind, canManage, isMe, machinesOfHub, nodeIcon, nodeName } from "@/app/nodes";
 import { ConfirmDialog, ErrorText, Modal } from "@/app/dialogs";
 import { Markdown } from "@/app/Markdown";
+import { ProjectSecrets } from "@/app/ProjectSecrets";
 import { ProjectSkills } from "@/app/ProjectSkills";
 import { ProjectRoster } from "@/app/ProjectRoster";
 import { ProjectAttention } from "@/app/ProjectAttention";
@@ -55,7 +56,7 @@ type Dialog =
   | { kind: "delete" };
 
 /** One project: its goal, members, brief, shared documents and links. */
-type ProjectTab = "notes" | "members" | "skills" | "chats";
+type ProjectTab = "notes" | "members" | "skills" | "secrets" | "chats";
 
 /** How many files or links a list shows before 「全部 N 个」. */
 const LIST_FIRST = 5;
@@ -250,6 +251,8 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
     { key: "members", label: L("会话", "Conversations"), n: p.members.length },
     // (the project's shared skills, on hubs that have them)
     ...(p.skills_protocol ? [{ key: "skills" as const, label: L("技能", "Skills") }] : []),
+    // (what its conversations may use without seeing it: for who runs the project)
+    ...(p.can_manage ? [{ key: "secrets" as const, label: L("密钥", "Secrets") }] : []),
     { key: "chats", label: L("对话记录", "Chat history"), n: threads.length },
   ];
   return (
@@ -490,6 +493,8 @@ export function ProjectPage({ target, reloadKey, hubName, hubOverview, localMach
       </>)}
 
       {tab === "skills" && p.skills_protocol && <ProjectSkills key={`${target.hubId}/${p.name}`} hubId={target.hubId} project={p} hub={hubOverview} />}
+
+      {tab === "secrets" && p.can_manage && <ProjectSecrets key={`${target.hubId}/${p.name}`} hubId={target.hubId} project={p} hub={hubOverview} />}
 
       {tab === "chats" && (<>
       <div className="app-project-progress">

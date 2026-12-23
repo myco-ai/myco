@@ -736,6 +736,9 @@ you wrote yourself is left alone.`,
 					reportStatusLineQuota(e.in.Ctx, c, e.mycoDir(), cfg.Agent, time.Now())
 				}
 			}
+			if cfg != nil {
+				e.waitSecretSync(c, e.cfgPath, cfg.Hub)
+			}
 			skillHint := refreshSkillHint(e.in.Getenv)
 			if e.p.Format == FormatText {
 				if skillHint != "" {
