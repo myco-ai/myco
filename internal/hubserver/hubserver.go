@@ -464,7 +464,7 @@ func Build(o Options) (*Hub, error) {
 			}
 			return out
 		})
-		srv.SetAppFreshen(func(ctx context.Context) { o.Apps.Freshen(ctx, time.Hour) })
+		srv.SetAppFreshen(func(ctx context.Context) { o.Apps.Freshen(ctx, 5*time.Minute) })
 	} else if o.OfficialDir != "" {
 		if official, err := templates.FromDir(os.DirFS(o.OfficialDir)); err == nil {
 			templateSvc.SetOfficial(official)

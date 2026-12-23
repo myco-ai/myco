@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -60,6 +62,7 @@ type Catalog struct {
 	subs    []func([]app.OfficialTemplate)
 	fetched time.Time
 	from    string
+	sum     string // the SHA-256 of the archive current was read from ("" none)
 	// a Freshen's fetch: when the last began, and whether one is running
 	tried    time.Time
 	fetching bool
@@ -87,19 +90,19 @@ func (c *Catalog) Load() error {
 	if err != nil {
 		return err
 	}
-	list, from := built, "built in"
+	list, from, sum := built, "built in", ""
 	if p := c.keptPath(); p != "" {
 		if b, err := os.ReadFile(p); err == nil {
 			if got, err := c.read(b); err == nil {
 				list, _ = merge(built, got)
-				from = "kept"
+				from, sum = "kept", sumOf(b)
 			} else if c.Log != nil {
 				c.Log.Warn("official apps kept from before are unreadable", "err", err)
 			}
 		}
 	}
 	c.mu.Lock()
-	c.current, c.from = list, from
+	c.current, c.from, c.sum = list, from, sum
 	c.mu.Unlock()
 	return nil
 }
@@ -119,10 +122,11 @@ func (c *Catalog) Attach(set func([]app.OfficialTemplate)) {
 }
 
 // Sync fetches the published apps (at most once a minute) and offers the
-// newer ones.
+// newer ones. An archive it has already is not downloaded again: only the
+// release's checksums are, so checking often costs little.
 func (c *Catalog) Sync(ctx context.Context) SyncResult {
 	c.mu.Lock()
-	recent := time.Since(c.fetched) < time.Minute
+	recent, have := time.Since(c.fetched) < time.Minute, c.sum
 	c.mu.Unlock()
 	if c.Offline || recent {
 		return c.result(nil, "")
@@ -142,7 +146,7 @@ func (c *Catalog) Sync(ctx context.Context) SyncResult {
 	var b []byte
 	var err error
 	for i := 0; ; i++ {
-		b, err = release.FetchAsset(ctx, hc, c.Download, AppsTag, AppsAsset, maxApps)
+		b, err = release.FetchAssetUnless(ctx, hc, c.Download, AppsTag, AppsAsset, have, maxApps)
 		if err == nil || !strings.Contains(err.Error(), "checksum mismatch") || i >= 2 {
 			break
 		}
@@ -160,6 +164,12 @@ func (c *Catalog) Sync(ctx context.Context) SyncResult {
 		}
 		return c.result(nil, err.Error())
 	}
+	if b == nil { // nothing published since
+		c.mu.Lock()
+		c.fetched, c.from = time.Now(), "release "+AppsTag
+		c.mu.Unlock()
+		return c.result(nil, "")
+	}
 	got, err := c.read(b)
 	if err != nil {
 		return c.result(nil, err.Error())
@@ -171,7 +181,7 @@ func (c *Catalog) Sync(ctx context.Context) SyncResult {
 	list, _ := merge(built, got)
 	c.mu.Lock()
 	before := c.current
-	c.current, c.fetched, c.from = list, time.Now(), "release "+AppsTag
+	c.current, c.fetched, c.from, c.sum = list, time.Now(), "release "+AppsTag, sumOf(b)
 	subs := append([]func([]app.OfficialTemplate){}, c.subs...)
 	c.mu.Unlock()
 	updated := changed(before, list)
@@ -191,6 +201,11 @@ func (c *Catalog) Sync(ctx context.Context) SyncResult {
 	return c.result(updated, "")
 }
 
+func sumOf(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
 func (c *Catalog) result(updated []string, errText string) SyncResult {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -205,13 +220,13 @@ func (c *Catalog) result(updated []string, errText string) SyncResult {
 }
 
 // Freshen fetches the published apps when what the hub has is older than
-// maxAge: someone opening a page made from an official app then sees an
-// update the same hour it is published, not the next day. One fetch at a
-// time; after one (failed or not) it waits maxAge/6 before trying again.
+// maxAge: someone with a page made from an official app open then sees an
+// update minutes after it is published, not the next day. One fetch at a
+// time; after one that failed it waits maxAge too before trying again.
 // It waits for the fetch as long as ctx allows.
 func (c *Catalog) Freshen(ctx context.Context, maxAge time.Duration) {
 	c.mu.Lock()
-	stale := time.Since(c.fetched) > maxAge && time.Since(c.tried) > maxAge/6
+	stale := time.Since(c.fetched) > maxAge && time.Since(c.tried) > maxAge
 	if c.Offline || !stale || c.fetching {
 		c.mu.Unlock()
 		return

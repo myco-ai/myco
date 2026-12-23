@@ -113,7 +113,7 @@ func (s *Server) getPage(w http.ResponseWriter, r *http.Request, c pageCall) {
 		return
 	}
 	// A page made from an official app: when the hub has not looked for
-	// newer apps in an hour, it looks now (for a few seconds at most), so
+	// newer apps in five minutes, it looks now (for a few seconds at most), so
 	// the page offers an update published since.
 	if s.appFreshen != nil && strings.HasPrefix(v.Page.Template, "tp_myco_") {
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)

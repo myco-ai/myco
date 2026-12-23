@@ -503,6 +503,13 @@ func hostOf(base string) string {
 // FetchAsset downloads one named asset of release tag and verifies it
 // against the release's SHA256SUMS.
 func FetchAsset(ctx context.Context, hc *http.Client, download, tag, asset string, max int64) ([]byte, error) {
+	return FetchAssetUnless(ctx, hc, download, tag, asset, "", max)
+}
+
+// FetchAssetUnless is FetchAsset for an asset that may be the one the caller
+// has: when the release lists it with the SHA-256 have (hex), only the
+// checksums are downloaded and the result is nil.
+func FetchAssetUnless(ctx context.Context, hc *http.Client, download, tag, asset, have string, max int64) ([]byte, error) {
 	sums, err := fetchAsset(ctx, hc, download, tag, "SHA256SUMS", 1<<20)
 	if err != nil {
 		return nil, fmt.Errorf("checksums for %s: %w", tag, err)
@@ -517,6 +524,9 @@ func FetchAsset(ctx context.Context, hc *http.Client, download, tag, asset strin
 	}
 	if want == "" {
 		return nil, fmt.Errorf("release %s has no %s (unsupported platform?)", tag, asset)
+	}
+	if want == have {
+		return nil, nil
 	}
 	bin, err := fetchAsset(ctx, hc, download, tag, asset, max)
 	if err != nil {
