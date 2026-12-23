@@ -59,6 +59,11 @@ public final class ConversationModel {
     private var askingTask: Message?
     /// The agent's question that still waits for my answer (its update's id).
     public var waitingQuestion: String? { askingTask?.asking }
+    /// Every question that still waits for my answer, with its task: each
+    /// one's choices answer it (`answer(question:with:)`).
+    public private(set) var openQuestions: [String: String] = [:]
+    /// The question a choice is being sent for, while it is.
+    public private(set) var answering: String?
     /// What the agent offers me to say next (see
     /// `ConversationBuilder.suggestion`); the page shows it above an empty
     /// input, and a tap writes it there to edit or send.
@@ -795,6 +800,8 @@ public final class ConversationModel {
         let moving = Set(mine.filter { $0.status == "held" && $0.to == agent && $0.isOpen && !paused.contains($0.id) }.map(\.id))
         openTask = ConversationBuilder.openTask(me: me, messages: mine, paused: paused, moving: moving)
         askingTask = openTask == nil ? nil : ConversationBuilder.askingTask(me: me, messages: mine)
+        let questions = readOnly ? [:] : ConversationBuilder.openQuestions(me: me, messages: mine)
+        if questions != openQuestions { openQuestions = questions }
         let quiet = openTask.map { task in
             guard (task.asking ?? "").isEmpty else { return false }
             let offline = session.status(of: agent).map { $0.state == "offline" || !$0.agent.online } ?? false
@@ -1108,6 +1115,26 @@ public final class ConversationModel {
 
     public var exchanged: [Message] {
         known.values.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// A choice in a question's box: the answer to that question, for the
+    /// task it was asked on (not the newest question: each box answers its
+    /// own). The same key sends once. Answered elsewhere meanwhile, the
+    /// page just catches up. What was chosen goes nowhere else: a failure
+    /// says so, and the box stays to choose again.
+    public func answer(question: String, with words: String) async {
+        guard !readOnly, answering == nil, let task = openQuestions[question] else { return }
+        answering = question
+        defer { answering = nil }
+        do {
+            try await session.hub.answer(task, question: question, body: words, idempotencyKey: UUID().uuidString)
+            failure = nil
+        } catch let error as HubError where error.error == "conflict" || error.error == "invalid_state" {
+            // (answered, or the task ended, meanwhile: the page shows which)
+        } catch {
+            failure = Failure.of(error)
+        }
+        await reload()
     }
 
     /// Says something to the agent as if it were typed and sent: added to

@@ -135,6 +135,10 @@ struct MycoApp: App {
         if UserDefaults.standard.bool(forKey: "myco-secrets") {
             Task { await hub.addSecretDemo() }
         }
+        // `-myco-questions YES`: 翻译 waits on two questions at once (for UI tests).
+        if UserDefaults.standard.bool(forKey: "myco-questions") {
+            Task { await hub.addQuestionsDemo() }
+        }
         // `-myco-open-work <agent>`: tasks of mine left open with that
         // agent, to close from its card (for UI tests).
         if let agent = UserDefaults.standard.string(forKey: "myco-open-work"), !agent.isEmpty {
