@@ -4,43 +4,52 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.22
+## v0.25.23
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Chat: restore deleted messages from "Recently deleted" ` (c8688122)
-- App, Hub: ` Page exchange changes with bounded stable cursors ` (d02818a5)
-- App: ` Revert App reconnect changes to restore the checked UI baseline ` (1396bd76)
-- App: ` Retain initial history snapshots without skipping change replay ` (cc69e1af)
-- App, CLI, Hub: ` Persist workflow dispatch checkpoints and add per-step controls ` (885a9a6a)
-- App: ` Explain offline drafts and keep upgrade guidance in the chat ` (9c87a5d7)
-- App: ` Keep local chat reads available while the browser reports offline ` (7ea6e8e7)
-- Runner, CLI: ` Warn before resuming large idle contexts with numeric reread estimates ` (6c6d9406)
-- App: ` Keep conversation drafts and replay complete message change batches ` (3f42f285)
-- App, Runner: ` Share Cursor identity checks with the App AI inventory ` (08c6d41b)
-- Runner: ` Reject Grok aliases when checking the Cursor harness ` (3fdceb1d)
-- App: ` Show project attention and preserve exact task question answers ` (f1db06ef)
-
-22 additional production commits are listed in the comparison below.
+- App, CLI, Hub: ` Secrets for a whole project: enter once, all its agents can use it ` (837e1254)
+- Hub: ` Offer an official app's update minutes after it is published ` (5ea01a2c)
+- App: ` Projects: "Needs you" is a button in the header with a panel, not a strip ` (a98955ea)
+- App: ` Restore the App release baseline after macOS runner allocation failed ` (b2ecbfab)
+- App: ` Restore reconnect sync on an isolated cursor branch ` (50406c1d)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Chat: restore deleted messages from "Recently deleted" ` (c8688122)
-- 桌面应用、Hub：` Page exchange changes with bounded stable cursors ` (d02818a5)
-- 桌面应用：` Revert App reconnect changes to restore the checked UI baseline ` (1396bd76)
-- 桌面应用：` Retain initial history snapshots without skipping change replay ` (cc69e1af)
-- 桌面应用、命令行、Hub：` Persist workflow dispatch checkpoints and add per-step controls ` (885a9a6a)
-- 桌面应用：` Explain offline drafts and keep upgrade guidance in the chat ` (9c87a5d7)
-- 桌面应用：` Keep local chat reads available while the browser reports offline ` (7ea6e8e7)
-- 任务执行器、命令行：` Warn before resuming large idle contexts with numeric reread estimates ` (6c6d9406)
-- 桌面应用：` Keep conversation drafts and replay complete message change batches ` (3f42f285)
-- 桌面应用、任务执行器：` Share Cursor identity checks with the App AI inventory ` (08c6d41b)
-- 任务执行器：` Reject Grok aliases when checking the Cursor harness ` (3fdceb1d)
-- 桌面应用：` Show project attention and preserve exact task question answers ` (f1db06ef)
+- 桌面应用、命令行、Hub：` Secrets for a whole project: enter once, all its agents can use it ` (837e1254)
+- Hub：` Offer an official app's update minutes after it is published ` (5ea01a2c)
+- 桌面应用：` Projects: "Needs you" is a button in the header with a panel, not a strip ` (a98955ea)
+- 桌面应用：` Restore the App release baseline after macOS runner allocation failed ` (b2ecbfab)
+- 桌面应用：` Restore reconnect sync on an isolated cursor branch ` (50406c1d)
 
-另有 22 条生产提交，见下方完整比较。
+https://github.com/myco-ai/myco/compare/31995c83e8cc6feffb5fe1067b3568cae35bd5cf...4ee84af430701fc5beddf692674af8cfc3f428e4
 
-https://github.com/myco-ai/myco/compare/641881a2d5dc9f5179bcefcddc2be36d32701629...31995c83e8cc6feffb5fe1067b3568cae35bd5cf
+## v0.25.22
+
+
+- App: Recently deleted lets you restore messages removed from your view, individually or together, after the 10-second Undo bar disappears. The list includes loaded messages; you can load earlier ones.
+- App: unsent text stays with its conversation when you switch chats. Previously loaded chat messages remain visible if a refresh fails.
+- Workflows: you can stop an active step without stopping independent steps, then retry a failed or cancelled step with `--step`.
+- Projects: on supported workspaces, the project page shows tasks waiting for your question answer, approval or secret, with links to the task and conversation.
+- Claude Code: where myco's hook is loaded, supported question and plan dialogs for an active task sent directly by the agent's owner can be answered through a question bound to that task, within the hook's wait window.
+- App: a cloud Claude agent with a valid session address shows a link to that session in its profile.
+- App: message search can jump to a matching message returned by the workspace and look through older chat pages when the match is not yet loaded.
+- Notifications: devices that select full previews can receive the start of a readable message; selecting no preview shows a generic alert. Devices without a preview setting keep the existing alert format.
+- Connect: while switching from QUIC to HTTP/2, the card says UDP 7844 is unavailable without assuming the port was blocked.
+- App and Hub: a runner's restarting label expires with its restart lease, including when the App is showing cached computer state.
+
+**中文**
+
+- 桌面应用：「最近删除」可在 10 秒撤销提示消失后，逐条或批量恢复从自己视图中移除的消息。列表包含已加载的消息，也可继续加载更早的消息。
+- 桌面应用：切换聊天时，未发送的文字会留在对应会话中；刷新失败时，已加载的聊天消息仍可查看。
+- 工作流：可用 `--step` 单独停止正在运行的步骤，而不停止独立步骤；失败或已取消的步骤也可单独重试。
+- 项目：在支持此功能的工作区中，项目页会显示等你回答问题、处理审批或提供密钥的任务，并可打开对应任务和会话。
+- Claude Code：已加载 myco hook 时，主人直接派发的运行中任务所触发的受支持提问和计划确认，可在 hook 等待期限内通过绑定该任务的问题回答。
+- 桌面应用：具有有效会话地址的云端 Claude agent，会在资料页显示通往该会话的链接。
+- 桌面应用：消息搜索可跳转到工作区返回的匹配消息；匹配内容尚未加载时，也可继续查找更早的聊天页。
+- 通知：选择完整预览的设备可在提醒中看到可读取消息的开头；选择不预览则显示通用提醒。未设置预览方式的设备沿用原有提醒格式。
+- Connect：从 QUIC 切换到 HTTP/2 时，卡片会提示 UDP 7844 连接失败，不再断言端口遭到拦截。
+- 桌面应用与 Hub：执行器的「正在重启」标记会随重启期限结束而失效，包括应用显示缓存电脑状态时。
 
 ## v0.25.21
 
@@ -55,6 +64,20 @@ Brief release notes, generated from commit titles. Formal notes will follow.
 - 桌面应用：` App: one status in the myco Connect card, plain reasons, smaller buttons ` (0353c198)
 
 https://github.com/myco-ai/myco/compare/a8856ef25104ffd9f4f368edec2181b9785791f9...641881a2d5dc9f5179bcefcddc2be36d32701629
+
+## v0.25.20
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- Hub: ` Keep retiring QUIC errors out of HTTP/2 recovery status ` (a8856ef2)
+- App, CLI, Hub: ` Select explicit HTTP/2 after Cloudflare QUIC failures ` (f7a54579)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- Hub：` Keep retiring QUIC errors out of HTTP/2 recovery status ` (a8856ef2)
+- 桌面应用、命令行、Hub：` Select explicit HTTP/2 after Cloudflare QUIC failures ` (f7a54579)
+
+https://github.com/myco-ai/myco/compare/74d974bef3ce4f6114a0cb5edf63f45d634a8fe2...a8856ef25104ffd9f4f368edec2181b9785791f9
 
 ## v0.25.19
 
