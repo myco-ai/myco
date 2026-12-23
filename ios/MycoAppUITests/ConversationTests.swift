@@ -1323,6 +1323,21 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testAQuestionAfterALongRunOfStepsCanBeAnswered() {
+        // The agent asks after many steps: its task is older than the page
+        // read, and the question's choices can still be tapped.
+        let app = launch(["-myco-long-question", "YES", "-myco-route", "agent:studio-codex-e07b"], language: "zh")
+        let short = app.buttons.matching(identifier: "ask.option").matching(NSPredicate(format: "label CONTAINS %@", "短版")).firstMatch
+        XCTAssertTrue(short.waitForExistence(timeout: 30), app.debugDescription)
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: short)
+        waitForExpectations(timeout: 10)
+        snap("question-after-long-run")
+        short.tap()
+        expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: short)
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
     func testASecretIsEnteredHereAndACommandIsAllowed() {
         // An agent's question, its secret request and a command outside
         // what a secret allows: boxes in its conversation, alike. The

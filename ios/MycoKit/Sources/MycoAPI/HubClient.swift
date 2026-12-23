@@ -157,6 +157,14 @@ public struct HubClient: HubAPI {
         return MessagePage(messages: envelope.messages, more: envelope.more ?? false)
     }
 
+    public func exchangeChanges(between a: String, and b: String, since: Date, cursor: String?) async throws -> MessagePage {
+        var query = ["a": a, "b": b, "updated_since": String(max(1, Int64((since.timeIntervalSince1970 * 1000).rounded(.down))))]
+        if let cursor { query["cursor"] = cursor }
+        let envelope: ExchangeEnvelope = try await get("/v1/console/exchanges", query, timeout: Self.pollTimeout)
+        let more = envelope.more ?? false
+        return MessagePage(messages: envelope.messages, more: more, next: more ? envelope.nextCursor : nil)
+    }
+
     public func peers(of agent: String) async throws -> [String] {
         struct Peer: Decodable { var agent: String }
         struct Envelope: Decodable { var peers: [Peer]? }
@@ -757,6 +765,7 @@ struct RecentEnvelope: Decodable { @LossyList var items: [RecentItem] }
 struct ExchangeEnvelope: Decodable {
     @LossyList var messages: [Message]
     var more: Bool?
+    var nextCursor: String?
 }
 struct SendEnvelope: Decodable { var message: Message }
 struct HiddenEnvelope: Decodable { @LossyList var ids: [String] }

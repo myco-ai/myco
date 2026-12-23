@@ -139,6 +139,11 @@ struct MycoApp: App {
         if UserDefaults.standard.bool(forKey: "myco-questions") {
             Task { await hub.addQuestionsDemo() }
         }
+        // `-myco-long-question YES`: 翻译 asks after a long run of steps, its
+        // task older than the page read (for UI tests).
+        if UserDefaults.standard.bool(forKey: "myco-long-question") {
+            Task { await hub.addLongRunQuestion() }
+        }
         // `-myco-open-work <agent>`: tasks of mine left open with that
         // agent, to close from its card (for UI tests).
         if let agent = UserDefaults.standard.string(forKey: "myco-open-work"), !agent.isEmpty {
