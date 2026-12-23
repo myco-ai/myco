@@ -4290,6 +4290,7 @@ async function runMatrix(browser, size, scheme) {
       await detail.getByText("gh", { exact: true }).waitFor();
       await detail.getByTestId("project-secret-value").click();
       if (await form.getByTestId("project-secret-input").inputValue()) throw new Error("the old value was filled in");
+      await settle(page, 200); // An Escape in the very frame a dialog opens in is ignored.
       await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
       // A conversation asks for one: for the project, or for itself, answered for the project.
       const asked = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "project_secret_request", project: "website", name: "NPM_TOKEN", commands: ["npm"], reason: "发布 npm 包。" });
