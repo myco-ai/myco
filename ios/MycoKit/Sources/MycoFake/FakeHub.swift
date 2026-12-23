@@ -1024,6 +1024,22 @@ public actor FakeHub: HubAPI {
         addSecretCommand(agent: agent, names: ["GITHUB_TOKEN"], command: "curl https://api.github.com/user", at: now.addingTimeInterval(-60))
     }
 
+    /// `-myco-questions YES`: 翻译 waits on two questions of mine at once,
+    /// on two tasks: each box answers its own.
+    public func addQuestionsDemo(agent: String = "studio-codex-e07b", at now: Date = Date()) {
+        func ask(_ id: String, task body: String, question: String, ago: TimeInterval) {
+            var task = Message(id: id, from: Self.me, to: agent, body: body, status: "held", createdAt: now.addingTimeInterval(-ago - 60))
+            task.asking = id + "_q"
+            var asked = Message(id: id + "_q", from: agent, to: Self.me, threadId: id, replyTo: id, type: "progress",
+                                body: question, status: "done", createdAt: now.addingTimeInterval(-ago))
+            asked.ask = true
+            messages.append(task)
+            messages.append(asked)
+        }
+        ask("msg_two_a", task: "把评测跑一遍", question: "评测用哪个数据集？\n1. 小集 — 5 分钟跑完\n2. 全集 — 大约一小时", ago: 600)
+        ask("msg_two_b", task: "把评测结果发出去", question: "结果发到哪里？\n1. 群里\n2. 邮件", ago: 300)
+    }
+
     public func ownedSecret(_ id: String) async throws -> OwnedSecret {
         try await check()
         guard let secret = ownedSecretList[id] else { throw HubError(error: "not_found", message: "secret \(id) not found", status: 404) }

@@ -166,6 +166,28 @@ struct ConversationBuilderTests {
         #expect(ConversationBuilder.openTask(me: "me", messages: messages)?.id == "t2")
     }
 
+    @Test func everyQuestionThatWaitsIsOpenNotOnlyTheNewest() {
+        // Two tasks of mine each wait on a question: both can be answered,
+        // each for its own task. One that was answered, one on a task that
+        // ended and one on someone else's task are not.
+        func task(_ id: String, from: String = "me", status: String = "held", asking: String?, at offset: TimeInterval) -> Message {
+            var m = Message(id: id, from: from, to: "coder", body: id, status: status, createdAt: at(offset))
+            m.asking = asking
+            return m
+        }
+        let messages = [
+            task("t1", asking: "q1", at: -300),
+            task("t2", asking: "q2", at: -200),
+            task("t3", status: "done", asking: "q3", at: -150),
+            task("t4", from: "lead", asking: "q4", at: -120),
+            task("t5", asking: "q5", at: -100),
+            Message(id: "r5", from: "coder", to: "me", threadId: "t5", replyTo: "t5", type: "reply", body: "done", status: "done", createdAt: at(-50)),
+        ]
+        #expect(ConversationBuilder.openQuestions(me: "me", messages: messages) == ["q1": "t1", "q2": "t2"])
+        // (what I type still answers the newest)
+        #expect(ConversationBuilder.askingTask(me: "me", messages: messages)?.id == "t2")
+    }
+
     @Test func whatAgentsHandEachOtherIsACardNotMessages() {
         // A member's page: what I said to it is the conversation; what it
         // and its colleagues said to each other is one card per exchange,

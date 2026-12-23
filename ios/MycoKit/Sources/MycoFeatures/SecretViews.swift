@@ -10,6 +10,8 @@ struct QuestionBox: View {
     let text: String
     let at: Date
     let live: Bool
+    /// A choice of it is on its way: no second one meanwhile.
+    var sending = false
     let answer: (String) -> Void
 
     var body: some View {
@@ -41,7 +43,7 @@ struct QuestionBox: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(!live)
+                        .disabled(!live || sending)
                         .accessibilityIdentifier("ask.option")
                     }
                 }

@@ -1209,11 +1209,13 @@ struct ConversationBody: View {
                 deleteButton(item.id)
             }
         case .progress(let text, _) where item.ask:
+            // Each question that still waits answers for itself, whichever
+            // is newest; its choice goes to its own task.
             QuestionBox(
-                text: text, at: item.at, live: !model.readOnly && model.waitingQuestion == item.id,
+                text: text, at: item.at, live: model.openQuestions[item.id] != nil,
+                sending: model.answering == item.id,
                 answer: { label in
-                    model.draft = label
-                    Task { await model.submit() }
+                    Task { await model.answer(question: item.id, with: label) }
                 })
         case .progress(let text, let latest):
             VStack(alignment: .leading, spacing: Space.s) {
