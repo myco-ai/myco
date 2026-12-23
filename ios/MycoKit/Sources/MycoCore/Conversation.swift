@@ -694,6 +694,21 @@ public enum ConversationBuilder {
             .max { $0.createdAt < $1.createdAt }
     }
 
+    /// Every question of mine that still waits for an answer, each with its
+    /// task (question id → task id): a task of mine, open, that waits on
+    /// it. Each can be answered from its own box, not only the newest (the
+    /// desktop app's rule: a question is open while its task waits on it).
+    public static func openQuestions(me: String, messages: [Message]) -> [String: String] {
+        let waiting = Set(queuedBehind(messages).map(\.id))
+        let answered = Set(messages.filter { $0.type == "reply" || $0.type == "event" }.compactMap(\.replyTo))
+        var open: [String: String] = [:]
+        for task in messages where task.from == me && task.type == "task" && task.isOpen {
+            guard let question = task.asking, !question.isEmpty, !waiting.contains(task.id), !answered.contains(task.id) else { continue }
+            open[question] = task.id
+        }
+        return open
+    }
+
     /// What the agent offers me to say next: the suggestion on my newest
     /// task, once the agent is not at work on anything of mine (`open`).
     /// One that is sealed, or on a task this device cannot read, is left

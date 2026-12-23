@@ -1290,6 +1290,39 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testEveryQuestionThatWaitsCanBeAnsweredFromItsBox() {
+        // Two questions wait on me at once, on two tasks: both boxes'
+        // choices can be tapped, not only the newest's, and a choice
+        // answers its own question; the other still waits.
+        let app = launch(["-myco-questions", "YES", "-myco-route", "agent:studio-codex-e07b"], language: "zh")
+        let boxes = app.descendants(matching: .any).matching(identifier: "ask")
+        XCTAssertTrue(boxes.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        func option(_ part: String) -> XCUIElement {
+            app.buttons.matching(identifier: "ask.option").matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+        }
+        let older = option("小集"), newer = option("群里")
+        XCTAssertTrue(older.waitForExistence(timeout: 10))
+        XCTAssertTrue(newer.exists)
+        XCTAssertEqual(boxes.count, 2)
+        XCTAssertTrue(older.isEnabled, "the older question's choices can be tapped too")
+        XCTAssertTrue(newer.isEnabled)
+        snap("questions-two-open")
+        older.tap()
+        // Answered: its box says it asked; the newer one still waits.
+        let settled = NSPredicate(format: "isEnabled == false")
+        expectation(for: settled, evaluatedWith: option("小集"))
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(option("群里").isEnabled, "the other question still waits")
+        XCTAssertTrue(app.staticTexts["问过你"].exists, "the answered one says it asked")
+        let input = app.descendants(matching: .any)["composer.input"]
+        XCTAssertFalse((input.value as? String ?? "").contains("小集"), "a choice is sent, not left in the input")
+        snap("questions-one-answered")
+        option("群里").tap()
+        expectation(for: settled, evaluatedWith: option("群里"))
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
     func testASecretIsEnteredHereAndACommandIsAllowed() {
         // An agent's question, its secret request and a command outside
         // what a secret allows: boxes in its conversation, alike. The
