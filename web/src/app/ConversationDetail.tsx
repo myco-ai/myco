@@ -5,7 +5,7 @@ import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCar
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
+import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MessageSquare, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Undo2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
 import { openOutside } from "@/app/links";
 import { ApiError, appApi, isTransient } from "@/appapi";
@@ -3060,6 +3060,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // itself answers: then it is shown once, as the message it now is.
   const pendingLanded = !!pending && !!pending.body && [...older, ...(messages || [])].some((m) =>
     isMe(m.from, row?.hub) && (m.body || "").trim().startsWith(pending.body.trim()) && new Date(m.created_at).getTime() >= (pending.at || 0) - 5_000);
+  const origin = target.taskOrigin, focused = target.focus ? byId.get(target.focus) : undefined;
+  const taskJump = origin && onOpenExchange
+    ? { id: "back-to-task", icon: Undo2, label: L("返回原任务", "Back to task"), go: () => onOpenExchange(origin.to, origin.from, origin.id) }
+    : focused?.type === "task" && onOpenTaskConversation
+      ? { id: "task-open-conversation", icon: MessageSquare, label: L(E`打开 ${nameOf(focused.to)} 的会话`, E`Open conversation with ${nameOf(focused.to)}`), go: () => onOpenTaskConversation(focused) }
+      : null;
   // The line under the name: what this chat is with.
   const headWhat = observed
     ? L("它们之间的对话，你只能看", "Their conversation; you can only read it")
@@ -3104,11 +3110,6 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {row?.hub.stale && <><span className="conv-head-what"> · </span><span className="app-stale" title={row.hub.stale.error || undefined}>{L(E`连不上 · 显示的是 ${timeAgo(row.hub.stale.at, now)}的内容`, E`Can't reach it · showing ${timeAgo(row.hub.stale.at, now)}`)}</span></>}
           </p>
         </div>
-        {target.taskOrigin && onOpenExchange ? <button type="button" className="app-btn app-btn-plain" data-testid="back-to-task"
-          onClick={() => { const task = target.taskOrigin!; onOpenExchange(task.to, task.from, task.id); }}>
-          {L("返回原任务", "Back to task")}</button>
-          : target.focus && byId.get(target.focus)?.type === "task" && onOpenTaskConversation && <button type="button" className="app-btn app-btn-plain" data-testid="task-open-conversation"
-            onClick={() => onOpenTaskConversation(byId.get(target.focus!)!)}>{L("打开会话", "Open conversation")}</button>}
         {/* No running state here (已完成, 在干活…): the foot of the chat
             shows that. Only a task that may be stuck is called out, and
             this takes you to it. */}
@@ -3120,8 +3121,15 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         )}
         {/* Find, and the pane's own buttons (full width, close): one group,
             one spacing, one icon size. */}
-        {(!termMode || headActions || computer) && (
+        {(!termMode || headActions || computer || taskJump) && (
           <span className="conv-head-actions">
+            {/* From a task to the conversation it is done in, and back. */}
+            {taskJump && (
+              <button type="button" className={cn("app-btn app-btn-plain conv-head-find", headActions && "sp-pane-btn")} data-testid={taskJump.id}
+                onClick={taskJump.go} title={taskJump.label} aria-label={taskJump.label}>
+                <taskJump.icon />
+              </button>
+            )}
             {/* A computer: who may use it, its projects, removing it. */}
             {computer && (
               <button type="button" className={cn("app-btn app-btn-plain conv-head-find", headActions && "sp-pane-btn")} data-testid="computer-settings-open"

@@ -4116,6 +4116,12 @@ async function runMatrix(browser, size, scheme) {
         const taskRow = page.locator(`.sp-card[data-task="${finished.questionTask.id}"], .sp-gchat-line[data-task="${finished.questionTask.id}"]`);
         await taskRow.waitFor({ timeout: 15_000 });
         await clickVisible(page, taskRow);
+        const opens = page.getByTestId("task-open-conversation").last();
+        await opens.waitFor({ timeout: 15_000 });
+        // An icon as the others in the bar: nothing may stick out of it.
+        const fit = await opens.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, w: el.offsetWidth, more: el.parentElement.querySelector('[data-testid="chat-more"]')?.offsetWidth }));
+        if (fit.over > 0 || (fit.more && fit.w !== fit.more)) throw new Error(`the open-conversation button does not fit the bar: ${JSON.stringify(fit)}`);
+        await settle(page, 200); await shot(page, size, scheme, "task-open-conversation");
         await clickVisible(page, page.getByTestId("task-open-conversation").last());
         await page.getByTestId("back-to-task").waitFor({ timeout: 15_000 });
         await settle(page, 200); await shot(page, size, scheme, "task-conversation-return");
