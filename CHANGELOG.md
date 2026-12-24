@@ -4,6 +4,20 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.24
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Chat: a question nobody waits on any more can still be answered ` (5bd3c128)
+- App: ` Chat bar: "Open conversation" and "Back to task" are icons as the rest ` (3ee0024b)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Chat: a question nobody waits on any more can still be answered ` (5bd3c128)
+- 桌面应用：` Chat bar: "Open conversation" and "Back to task" are icons as the rest ` (3ee0024b)
+
+https://github.com/myco-ai/myco/compare/4ee84af430701fc5beddf692674af8cfc3f428e4...5bd3c12836c696d3e3e8195a5d405c3ac06312b2
+
 ## v0.25.23
 
 Brief release notes, generated from commit titles. Formal notes will follow.
@@ -64,6 +78,20 @@ Brief release notes, generated from commit titles. Formal notes will follow.
 - 桌面应用：` App: one status in the myco Connect card, plain reasons, smaller buttons ` (0353c198)
 
 https://github.com/myco-ai/myco/compare/a8856ef25104ffd9f4f368edec2181b9785791f9...641881a2d5dc9f5179bcefcddc2be36d32701629
+
+## v0.25.20
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- Hub: ` Keep retiring QUIC errors out of HTTP/2 recovery status ` (a8856ef2)
+- App, CLI, Hub: ` Select explicit HTTP/2 after Cloudflare QUIC failures ` (f7a54579)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- Hub：` Keep retiring QUIC errors out of HTTP/2 recovery status ` (a8856ef2)
+- 桌面应用、命令行、Hub：` Select explicit HTTP/2 after Cloudflare QUIC failures ` (f7a54579)
+
+https://github.com/myco-ai/myco/compare/74d974bef3ce4f6114a0cb5edf63f45d634a8fe2...a8856ef25104ffd9f4f368edec2181b9785791f9
 
 ## v0.25.19
 
