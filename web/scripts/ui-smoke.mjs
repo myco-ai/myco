@@ -7430,6 +7430,27 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".conv-head button").first());
     });
 
+    // It asked, then ended the task without waiting: the choices still
+    // work, and one chosen goes as a new message that quotes the question.
+    await step("单聊 · 没等回答的提问", async () => {
+      const made = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/late-ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ over: true }) })).json();
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      const card = page.locator(`.conv-detail .ask[data-ask="${made.ask}"]`);
+      await card.waitFor({ timeout: 15_000 });
+      await card.getByText("它已经没在等这个回答了。现在选，会作为新消息发给它。", { exact: true }).waitFor();
+      if (await card.locator(".ask-option:disabled").count()) throw new Error("没等回答的提问，选项不该是灰的");
+      await card.scrollIntoViewIfNeeded();
+      await settle(page, 300); await shot(page, size, scheme, "ask-over");
+      const sent = page.waitForRequest((r) => r.method() === "POST" && /\/messages$/.test(new URL(r.url()).pathname));
+      await card.getByRole("button", { name: /收紧成这 11 个/ }).click();
+      const body = (await sent).postDataJSON();
+      if (!body.body.startsWith("收紧成这 11 个\n\n> ") || !body.body.includes("wsl-shell 现在允许任何人") || !body.thread_id || !body.idempotency_key) throw new Error(`晚选的答案应带上原来的问题发到同一段对话：${JSON.stringify(body)}`);
+      await card.locator(".ask-answer", { hasText: "你选了：收紧成这 11 个" }).waitFor({ timeout: 10_000 });
+      if (await card.locator(".ask-option:not(:disabled)").count()) throw new Error("选过之后不能再选一次");
+      await settle(page, 300); await shot(page, size, scheme, "ask-over-chosen");
+      await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
     // An agent's queued handoff is never a draft owned by the viewer.
     await step("单聊 · 排队归属", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");

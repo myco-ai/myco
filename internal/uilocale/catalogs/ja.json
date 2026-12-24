@@ -4573,5 +4573,7 @@
   "Waiting for its computer": "コンピューターの受信待ち",
   "Waiting for its value": "値の入力待ち",
   "Your own conversations get it on joining the project (within about a minute while myco is open here), and cannot use it after leaving.": "あなた自身の会話は、プロジェクトに参加すると自動で受け取ります（ここで myco を開いていれば約 1 分以内）。離れると使えなくなります。",
-  "Keep the current end date": "現在の期限のまま"
+  "Keep the current end date": "現在の期限のまま",
+  "It is no longer waiting on this. Choosing now sends it as a new message.": "もうこの回答を待っていません。今選ぶと、新しいメッセージとして送られます。",
+  "To your earlier question: ": "先ほどの質問への回答："
 }

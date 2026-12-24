@@ -3064,6 +3064,12 @@ body.is-sorting * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Nothing waits on the question any more: what a choice does now. */
+.ask-late {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .ask-error {
   margin-top: 6px;
   color: var(--red);

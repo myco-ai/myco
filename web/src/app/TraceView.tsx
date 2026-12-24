@@ -270,7 +270,7 @@ function startupLabel(step: TraceStep): string | undefined {
   }
 }
 
-export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaused, onActivity, onWaiting, onStartup, from, until, borrow, said, steers, onUsage, answers, canAnswer, onAnswer, others, cli, onStatus, queueText, queueAction, onPlan, activityReports }: {
+export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaused, onActivity, onWaiting, onStartup, from, until, borrow, said, steers, onUsage, answers, canAnswer, onAnswer, onLate, others, cli, onStatus, queueText, queueAction, onPlan, activityReports }: {
   hubId: string; task: Message; onGrow?: () => void;
   /** told the plan this run is working through (and when it was written),
    *  for the bar at the top of the chat (PlanBar); null when it has none */
@@ -293,6 +293,8 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
   /** you may answer its questions (asked of a task you sent): for this
    *  run's task, or, as a function, for the task each question is on */
   canAnswer?: boolean | ((task: Message) => boolean);
+  /** a choice made after nothing waits on the question */
+  onLate?: (ask: Message, text: string, idempotencyKey: string) => Promise<void>;
   /** answers a question, for the task it was asked on */
   onAnswer?: (text: string, task: Message, questionId: string, idempotencyKey: string) => Promise<void>;
   /** other tasks whose reports show here (the open run this part cut, the
@@ -788,7 +790,8 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
             <SteerBubble key={seg.msg.id} hubId={hubId} msg={seg.msg} />
           ) : seg.kind === "ask" ? (
             <AskCard key={seg.msg.id} hubId={hubId} ask={seg.msg} answer={answers?.get(seg.msg.id)}
-              open={askOpen(seg.msg)} canAnswer={mayAnswer(seg.msg)} onAnswer={onAnswer && ((text, key) => onAnswer(text, ownerOf(seg.msg), seg.msg.id, key))} />
+              open={askOpen(seg.msg)} canAnswer={mayAnswer(seg.msg)} onAnswer={onAnswer && ((text, key) => onAnswer(text, ownerOf(seg.msg), seg.msg.id, key))}
+              onLate={onLate && ((text, key) => onLate(seg.msg, text, key))} />
           ) : seg.kind === "reports" ? (
             // What it reported (myco message progress): a small timeline of its
             // own, quieter than the answer, each with when.

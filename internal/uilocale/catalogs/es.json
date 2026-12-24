@@ -4573,5 +4573,7 @@
   "Waiting for its computer": "Esperando a su equipo",
   "Waiting for its value": "Esperando su valor",
   "Your own conversations get it on joining the project (within about a minute while myco is open here), and cannot use it after leaving.": "Tus conversaciones lo reciben al unirse al proyecto (en cosa de un minuto si myco está abierto aquí) y no pueden usarlo tras salir.",
-  "Keep the current end date": "Mantener la fecha de fin actual"
+  "Keep the current end date": "Mantener la fecha de fin actual",
+  "It is no longer waiting on this. Choosing now sends it as a new message.": "Ya no está esperando esta respuesta. Si eliges ahora, se envía como un mensaje nuevo.",
+  "To your earlier question: ": "Respuesta a tu pregunta anterior: "
 }

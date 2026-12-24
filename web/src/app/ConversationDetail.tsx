@@ -19,7 +19,7 @@ import { PromptSign, STOPPED, Terminal } from "@/app/Terminal";
 import { runnerQueueText, waitsOnLimit } from "@/app/RunnerQueue";
 import { RaiseLimit, ownsMachine } from "@/app/Concurrency";
 import { TraceView, type PlanItem } from "@/app/TraceView";
-import { AskCard } from "@/app/AskCard";
+import { AskCard, isLateAnswer, lateAnswer } from "@/app/AskCard";
 import { currentWorkStatus } from "@/app/run-state";
 import { WorkingLine } from "@/app/Working";
 import { AccessPill, RunPill } from "@/app/RunSettings";
@@ -2486,6 +2486,11 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (inRun(task)) { runSteers.set(task.id, [...(runSteers.get(task.id) || []), m]); continue; }
     steersOf.set(m.reply_to, [...(steersOf.get(m.reply_to) || []), m]);
   }
+  for (const q of shown || []) {
+    if (!q.ask || q.unreadable || answerTo.has(q.id)) continue;
+    const late = (shown || []).find((m) => isMe(m.from, row?.hub) && isLateAnswer(q, m));
+    if (late) answerTo.set(q.id, late);
+  }
   // What you added after something else came in between is drawn where it
   // was sent; the task goes on, so in time its process stops there and
   // what it does after goes on under that addition (with its loading),
@@ -2601,6 +2606,18 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     setMessages((prev) => mergeById(prev || [], [m]));
     atBottom.current = true;
   };
+  // Nothing waits on the question any more (the task ended, or it asked
+  // something else since): the choice goes as a new message in its thread.
+  const answerLate = async (ask: Message, choice: string, idempotency_key: string) => {
+    const sendOn = (thread_id?: string) => appApi.sendMessage(target.hubId, { to: ask.from, body: lateAnswer(ask, choice), thread_id, idempotency_key,
+      ...(!thread_id && target.project ? { project: target.project } : {}) });
+    const m = await sendOn(ask.thread_id).catch((e) => {
+      if ((e as { code?: string }).code === "not_found") return sendOn();
+      throw e;
+    });
+    setMessages((prev) => mergeById(prev || [], [m]));
+    atBottom.current = true;
+  };
   // A message queued behind a task joins the conversation when that task
   // ends (its answer), not when it was written: it goes after that answer.
   const sinceAt = (m: Message): number => {
@@ -2682,7 +2699,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           <div className="conv-ask" key={m.id} data-msg={m.id}>
             <AskCard hubId={target.hubId} ask={m} answer={answerTo.get(m.id)}
               open={!!t && isOpen(t.status) && t.asking === m.id && !answerOf.has(t.id)}
-              canAnswer={!!t && mayAnswerTask(t)} onAnswer={t ? (text, key) => answerAsk(text, t, m.id, key) : undefined} />
+              canAnswer={!!t && mayAnswerTask(t)} onAnswer={t ? (text, key) => answerAsk(text, t, m.id, key) : undefined}
+              onLate={(text, key) => answerLate(m, text, key)} />
           </div>
         );
       }
@@ -2927,7 +2945,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               onPaused={live ? onPaused : undefined} onActivity={live ? onActivity : undefined} onWaiting={live ? onWaiting : undefined} onStartup={onStartup}
               from={w.from} until={w.until} said={said.length ? said : undefined} activityReports={progressOf.get(t.id)}
               borrow={also ? { ids: [also.id], since: w.from } : undefined}
-              answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={also ? [also] : undefined} />
+              answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} onLate={answerLate} others={also ? [also] : undefined} />
           );
         })()}
         {m.type === "task" && !m.e2e && isMe(m.from, row?.hub) && (
@@ -2935,7 +2953,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {/* (its run stays: what it did and said; the line about being
                 stuck goes under it) */}
             <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id) || isAway(m)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} onWaiting={goesOnBelow(m.id) ? undefined : onWaiting} onStartup={onStartup} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
-          answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={othersIn(m.id)} />
+          answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} onLate={answerLate} others={othersIn(m.id)} />
             {isLeftOpen(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-left-open">
             <span className="dot idle" aria-hidden />
             <span className="conv-stuck-text">{leftOpenLine(m)}</span>
