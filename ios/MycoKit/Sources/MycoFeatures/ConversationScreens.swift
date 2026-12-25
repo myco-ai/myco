@@ -1476,12 +1476,14 @@ struct ConversationBody: View {
             }
             // What else it holds, given by others and not done: said here,
             // handled in its profile (the desktop app's 查看并处理).
+            // (closed with ×, it stays away until another one comes)
             let elsewhere = model.elsewhere
-            if !elsewhere.isEmpty {
+            if model.showsElsewhere {
                 NoticeLine(
                     .idle,
                     OpenWork.words(elsewhere, status: session.status(of: model.agent), me: session.me, name: session.displayName(of:)),
-                    actions: [.init(L("查看并处理", "See and handle")) { router.sheet = .memberCard(model.agent) }])
+                    actions: [.init(L("查看并处理", "See and handle")) { router.sheet = .memberCard(model.agent) }],
+                    close: { withAnimation { model.closeElsewhere() } })
                     .padding(.horizontal, Space.page).padding(.top, Space.s)
                     .accessibilityIdentifier("conversation.elsewhere")
             }

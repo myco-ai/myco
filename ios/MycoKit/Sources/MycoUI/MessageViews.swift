@@ -309,21 +309,26 @@ public struct NoticeLine: View {
 
     /// What ⋯ is called, in the app's language: set by the app.
     @MainActor public static var moreWord: () -> String = { "More" }
+    /// What × is called, in the app's language: set by the app.
+    @MainActor public static var closeWord: () -> String = { "Close" }
 
     let tone: StatusTone
     let text: String
     let actions: [Action]
     let more: [Action]
+    let close: (() -> Void)?
 
     /// - Parameters:
     ///   - actions: text links under the words (one, usually).
     ///   - more: the rest, behind ⋯: a line under a message is not a row
     ///     of buttons pinned over the conversation.
-    public init(_ tone: StatusTone, _ text: String, actions: [Action] = [], more: [Action] = []) {
+    ///   - close: an × at its end, for a line that may be put away.
+    public init(_ tone: StatusTone, _ text: String, actions: [Action] = [], more: [Action] = [], close: (() -> Void)? = nil) {
         self.tone = tone
         self.text = text
         self.actions = actions
         self.more = more
+        self.close = close
     }
 
     public var body: some View {
@@ -331,6 +336,19 @@ public struct NoticeLine: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 StatusDot(tone, size: 7).offset(y: -1)
                 Text(text).font(.subheadline).foregroundStyle(tone == .failed ? MycoColor.red : MycoColor.fg2)
+                if let close {
+                    Spacer(minLength: 0)
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(MycoColor.fg2)
+                            .frame(width: 32, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Self.closeWord())
+                    .accessibilityIdentifier("notice.close")
+                }
             }
             if !actions.isEmpty || !more.isEmpty {
                 HStack(spacing: 16) {

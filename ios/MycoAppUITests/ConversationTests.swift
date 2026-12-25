@@ -1338,6 +1338,24 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testTheLineAboutWorkFromElsewhereCanBeClosed() {
+        // It holds two tasks another agent gave it: said at the foot of
+        // the chat, with an × that puts the line away.
+        let app = launch(["-myco-elsewhere", "YES", "-myco-route", "agent:studio-codex-e07b"], language: "zh")
+        let line = app.descendants(matching: .any)["conversation.elsewhere"]
+        XCTAssertTrue(line.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "2 条别处来的任务")).firstMatch.exists)
+        let close = app.buttons["notice.close"]
+        XCTAssertTrue(close.exists)
+        XCTAssertEqual(close.label, "关闭")
+        snap("elsewhere-line")
+        close.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: line)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(app.descendants(matching: .any)["composer.input"].exists, "the input stays")
+    }
+
+    @MainActor
     func testASecretIsEnteredHereAndACommandIsAllowed() {
         // An agent's question, its secret request and a command outside
         // what a secret allows: boxes in its conversation, alike. The

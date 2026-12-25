@@ -31,6 +31,26 @@ public enum OpenWork {
         }
     }
 
+    /// The tasks from elsewhere whose line was closed (×), per workspace
+    /// and agent, kept on this device. The line stays away until the agent
+    /// holds one it did not hold when it was closed.
+    public static func closedKey(workspace: String, agent: String) -> String { "myco-closed-elsewhere." + workspace + "." + agent }
+
+    public static func closed(workspace: String, agent: String, in defaults: UserDefaults = .standard) -> Set<String> {
+        Set(defaults.stringArray(forKey: closedKey(workspace: workspace, agent: agent)) ?? [])
+    }
+
+    public static func close(_ tasks: [Message], workspace: String, agent: String, in defaults: UserDefaults = .standard) -> Set<String> {
+        let ids = Set(tasks.map(\.id))
+        defaults.set(ids.sorted(), forKey: closedKey(workspace: workspace, agent: agent))
+        return ids
+    }
+
+    /// Whether the line shows: there are some, and one came since it was closed.
+    public static func shows(_ tasks: [Message], closed: Set<String>) -> Bool {
+        !tasks.isEmpty && !Set(tasks.map(\.id)).isSubset(of: closed)
+    }
+
     /// The line in its chat about them.
     public static func words(_ elsewhere: [Message], status: AgentStatus?, me: String, name: (String) -> String) -> String {
         let stale = Set(status?.staleTasks ?? [])

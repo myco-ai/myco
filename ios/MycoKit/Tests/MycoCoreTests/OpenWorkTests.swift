@@ -45,4 +45,22 @@ struct OpenWorkTests {
         }
         #expect(OpenWork.elsewhere(nil, agent: "coder", shown: [], now: now).isEmpty)
     }
+
+    @Test func itsLineClosedStaysAwayUntilAnotherComes() throws {
+        let defaults = try #require(UserDefaults(suiteName: "open-work-tests"))
+        defaults.removePersistentDomain(forName: "open-work-tests")
+        let two = [task("a", from: "lead", status: "acked", ago: 600), task("b", from: "lead", status: "acked", ago: 600)]
+        #expect(OpenWork.shows(two, closed: OpenWork.closed(workspace: "w", agent: "coder", in: defaults)))
+        _ = OpenWork.close(two, workspace: "w", agent: "coder", in: defaults)
+        // Kept on this device: still closed when read again.
+        let closed = OpenWork.closed(workspace: "w", agent: "coder", in: defaults)
+        #expect(!OpenWork.shows(two, closed: closed))
+        // One of them done: still away. Another one: it is back.
+        #expect(!OpenWork.shows([two[0]], closed: closed))
+        #expect(OpenWork.shows(two + [task("c", from: "lead", status: "acked", ago: 600)], closed: closed))
+        // (another agent's, or another workspace's, line is its own)
+        #expect(OpenWork.closed(workspace: "w", agent: "tester", in: defaults).isEmpty)
+        #expect(OpenWork.closed(workspace: "v", agent: "coder", in: defaults).isEmpty)
+        #expect(!OpenWork.shows([], closed: []))
+    }
 }
