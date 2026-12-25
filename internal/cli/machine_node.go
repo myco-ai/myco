@@ -214,6 +214,14 @@ func profilePathFor(defaultPath, hub, agent string) string {
 // hubSlug is a hub URL as a file-name-safe word (config.HubSlug).
 func hubSlug(hub string) string { return config.HubSlug(hub) }
 
+// shellNameTaken: the hub has an agent of that name, or one bound to the
+// session id made from it (this computer's own, from an earlier request).
+func shellNameTaken(err error) bool {
+	var ce *client.Error
+	return errors.As(err, &ce) && (ce.Code == "conflict" ||
+		ce.Code == "permission_denied" && strings.Contains(ce.Message, "is bound to agent"))
+}
+
 // machineNode builds the harness that serves this machine's machine node.
 func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runnerShared) (harness.Harness, error) {
 	mf, err := config.LoadMachine(e.defaultPath)
@@ -247,7 +255,7 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 	// adding an agent opens).
 	console.PrewarmMachineInventory(home, m.Hub)
 	node := &machinenode.Node{
-		Hub: m.Hub, Machine: m.Machine, Prefix: m.NamePrefix,
+		Hub: m.Hub, Machine: m.Machine, Prefix: m.NamePrefix, NodeName: me.Name,
 		Policy: machinenode.Policy{Home: home, Dirs: mf.Spawn.Dirs, MaxAccess: maxAccess},
 		LoadPolicy: func() (machinenode.Policy, error) {
 			mf, err := config.LoadMachine(e.defaultPath)
@@ -320,6 +328,14 @@ func (e *env) machineNode(hub string, me *api.Agent, c *client.Client, sh runner
 				}
 				res, err := mc.Enroll(ctx, api.EnrollRequest{Name: p.Name, DisplayName: sr.DisplayName, Description: sr.Description,
 					Labels: sr.Labels, Binding: b}, false)
+				// That folder has a shell node already, perhaps one the asker
+				// cannot see: this is another, with its own allowed senders.
+				// (A refused try leaves the one-use token unused.)
+				for i, session := 2, b.SessionID; p.CLI == machinenode.ExecCLI && i < 10 && shellNameTaken(err); i++ {
+					b.SessionID = fmt.Sprintf("%s-%d", session, i)
+					res, err = mc.Enroll(ctx, api.EnrollRequest{Name: fmt.Sprintf("%s-%d", p.Name, i), DisplayName: sr.DisplayName, Description: sr.Description,
+						Labels: sr.Labels, Binding: b}, false)
+				}
 				if err != nil {
 					return "", err
 				}

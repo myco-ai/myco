@@ -3773,6 +3773,16 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, startDir.locator("summary"));
         const folder = `~/code/smoke-${size.width}-${scheme}`;
         await startDir.locator("input.app-input").fill(folder);
+        // A computer whose myco is too old to be added says so in plain words
+        // (the names used inside stay under 详细信息), and Add works again.
+        const spawnUrl = /\/machines\/[^/]+\/spawn$/;
+        await page.route(spawnUrl, (r) => r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "invalid_state", message: 'joining the shell node failed: permission_denied: name "studio-demo-shell" must start with "studio-2-" under this enrollment' }) }), { times: 1 });
+        await dialog.locator("button[type=submit]").click();
+        const refused = dialog.locator(".app-error-text", { hasText: "myco 版本旧了" });
+        await refused.waitFor({ timeout: 10_000 });
+        if (/enrollment|studio-2/.test(await refused.innerText())) throw new Error("加电脑失败时不该直接显示内部名字");
+        await settle(page, 200);
+        await shot(page, size, scheme, "add-workspace-refused");
         await dialog.locator("button[type=submit]").click();
         await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 20_000 });
         // One row per computer (a second folder on it would join that row).

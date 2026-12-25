@@ -4579,5 +4579,9 @@
   "Hide this (still in the ⋯ menu above)": "これを表示しない（上の ⋯ メニューからは見られます）",
   "Work from elsewhere ({0})": "ほかから来たタスク（{0}）",
   "It has {0} tasks from elsewhere waiting on {1} to answer its question": "ほかから来たタスク {0} 件が、{1} の回答を待っています",
-  "It has {0} task from elsewhere waiting on {1} to answer its question": "ほかから来たタスク {0} 件が、{1} の回答を待っています"
+  "It has {0} task from elsewhere waiting on {1} to answer its question": "ほかから来たタスク {0} 件が、{1} の回答を待っています",
+  "Press Add again in a moment. If it still fails, press Ask my agent.": "少し待ってからもう一度「追加」を押してください。それでもだめなら「エージェントに聞いてください」を押してください。",
+  "That computer could not be added.": "そのコンピューターを追加できませんでした。",
+  "The myco on that computer is too old, so it was not added.": "そのコンピューターの myco が古いため、追加できませんでした。",
+  "Update myco on that computer to the latest version, then press Add again.": "そのコンピューターの myco を最新版に更新してから、もう一度「追加」を押してください。"
 }

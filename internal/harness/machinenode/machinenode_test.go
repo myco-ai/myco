@@ -329,6 +329,12 @@ func TestSpawnShellNode(t *testing.T) {
 	if r.cli.got.Prompt != "" || len(r.enrolled) != 1 || r.enrolled[0].CLI != "exec" || r.spawned != 1 {
 		t.Fatalf("ran a first turn or did not enroll: %+v %+v", r.cli.got, r.enrolled)
 	}
+	// The hub's token admits names under this node's own name there, which
+	// is not always machine.yaml's prefix.
+	r.node.NodeName = "wsl-2-machine"
+	if res := r.run(t, "lead", req); res.Error != "" || res.Agent != "wsl-2-app-shell" {
+		t.Fatalf("spawn on a renumbered computer: %+v", res)
+	}
 }
 
 // The local policy is read again before every request: allowing shell

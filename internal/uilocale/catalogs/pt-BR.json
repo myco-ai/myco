@@ -4579,5 +4579,9 @@
   "Hide this (still in the ⋯ menu above)": "Ocultar isto (continua no menu ⋯ acima)",
   "Work from elsewhere ({0})": "Tarefas vindas de fora ({0})",
   "It has {0} tasks from elsewhere waiting on {1} to answer its question": "Tem {0} tarefas vindas de fora esperando que {1} responda à pergunta",
-  "It has {0} task from elsewhere waiting on {1} to answer its question": "Tem {0} tarefa vinda de fora esperando que {1} responda à pergunta"
+  "It has {0} task from elsewhere waiting on {1} to answer its question": "Tem {0} tarefa vinda de fora esperando que {1} responda à pergunta",
+  "Press Add again in a moment. If it still fails, press Ask my agent.": "Clique em “Adicionar” de novo daqui a pouco. Se ainda falhar, clique em “Pergunte ao meu agente”.",
+  "That computer could not be added.": "Não foi possível adicionar esse computador.",
+  "The myco on that computer is too old, so it was not added.": "O myco desse computador é antigo demais, por isso ele não foi adicionado.",
+  "Update myco on that computer to the latest version, then press Add again.": "Atualize o myco nesse computador para a versão mais recente e clique em “Adicionar” de novo."
 }

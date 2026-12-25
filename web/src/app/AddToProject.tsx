@@ -12,7 +12,7 @@ import { CopyButton } from "@/app/copy";
 import { computerPrompt } from "@/app/agentSetup";
 import { LocalShellAccess } from "@/app/LocalShellAccess";
 import { Elapsed, Mushroom } from "@/app/Working";
-import { ErrorText, Modal } from "@/app/dialogs";
+import { ErrorText, Modal, type ErrorSummary } from "@/app/dialogs";
 import { LocalAgentLines } from "@/app/LocalAgents";
 import { AllowFolder } from "@/app/MachineDirs";
 import { EFFORTS, MODELS, effortChoices, effortLabel, modelChoices, modelName } from "@/app/RunSettings";
@@ -1115,6 +1115,19 @@ export function autoFolder(role: string, cli: string, base = "~/myco"): string {
   return `${root}/${cli}-${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
+/** Why a computer could not be added, without the names it uses inside
+ *  (null: the error speaks for itself). */
+function terminalErrorSummary(error: unknown): ErrorSummary | null {
+  const msg = error instanceof Error ? error.message : "";
+  if (!/joining the shell node failed/.test(msg)) return null;
+  // An older myco there named its terminal by a prefix the hub had changed.
+  return /must start with .* under this enrollment/.test(msg)
+    ? { message: L("那台电脑上的 myco 版本旧了，这次没加上。", "The myco on that computer is too old, so it was not added."),
+      suggestion: L("把那台电脑上的 myco 更新到最新版，再点「添加」。", "Update myco on that computer to the latest version, then press Add again.") }
+    : { message: L("没能加上那台电脑。", "That computer could not be added."),
+      suggestion: L("过一会儿再点「添加」。还不行的话，点「让 agent 帮我查」。", "Press Add again in a moment. If it still fails, press Ask my agent.") };
+}
+
 /** Folders already used on a computer, one per label as the chips show
  *  them (/Users/me/code/x and ~/code/x are the same folder). */
 export function usedFolders(rows: AgentRow[], hubId: string, machineId: string): string[] {
@@ -1462,7 +1475,7 @@ export function AddWorkspaceDialog({ open, hub, project, rows, workspace, pick, 
               : L("项目里还没有 agent。之后加进来的 agent 都能用它。", "No agents in the project yet; the ones you add later can use it.")}
         </div>
         {machine && <LocalShellAccess machine={machine} hub={ov} what="shell" shell={shell} />}
-        <ErrorText error={error} />
+        <ErrorText error={error} summary={terminalErrorSummary(error)} />
         {busy ? (
           <div className="app-convpick-starting"><Mushroom /><span>{L("正在准备", "Setting it up")} · <Elapsed since={busy} /></span></div>
         ) : (

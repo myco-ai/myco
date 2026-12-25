@@ -144,8 +144,12 @@ type Node struct {
 	Hub     string // the hub this node is on (join links must be on its server)
 	Machine string // machine name, e.g. "wsl"
 	Prefix  string // agent name prefix of this machine, e.g. "wsl-"
-	Policy  Policy
-	Deps    Deps
+	// NodeName is this node's own name on the hub. The hub makes a shell
+	// node's one-use token for the prefix in that name, which can differ
+	// from Prefix (machine.yaml) after a computer has joined again.
+	NodeName string
+	Policy   Policy
+	Deps     Deps
 	// Senders / CurrentSenders: the node's allow_from (CurrentSenders
 	// re-reads it from the hub so an admin's change applies without restart).
 	Senders        []string
@@ -666,14 +670,27 @@ func (n *Node) dir(requested string) (string, error) {
 // name returns the agent name: the requested one with the machine prefix
 // added when missing, or <prefix><dir>-<cli>.
 func (n *Node) name(requested, cli, dir string) string {
+	return nameUnder(n.Prefix, requested, cli, dir)
+}
+
+// shellPrefix is the prefix the hub gave a shell node's token: the one in
+// this node's own name there, else machine.yaml's.
+func (n *Node) shellPrefix() string {
+	if p, ok := strings.CutSuffix(n.NodeName, "machine"); ok && p != "" {
+		return p
+	}
+	return n.Prefix
+}
+
+func nameUnder(prefix, requested, cli, dir string) string {
 	requested = strings.ToLower(strings.TrimSpace(requested))
 	if requested != "" {
-		if strings.HasPrefix(requested, n.Prefix) {
+		if strings.HasPrefix(requested, prefix) {
 			return requested
 		}
-		return n.Prefix + requested
+		return prefix + requested
 	}
-	return n.Prefix + slug(filepath.Base(dir)) + "-" + cli
+	return prefix + slug(filepath.Base(dir)) + "-" + cli
 }
 
 func slug(s string) string {
@@ -784,7 +801,7 @@ func (n *Node) checkShell(sr api.SpawnRequest) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{CLI: ExecCLI, Name: n.name(sr.Name, "shell", dir), Workdir: dir, Access: harness.AccessFull}, nil
+	return Plan{CLI: ExecCLI, Name: nameUnder(n.shellPrefix(), sr.Name, "shell", dir), Workdir: dir, Access: harness.AccessFull}, nil
 }
 
 // join adds this machine to another workspace of the same server with its
