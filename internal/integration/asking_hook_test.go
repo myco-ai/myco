@@ -65,7 +65,9 @@ func TestAskingHookTellsTheHub(t *testing.T) {
 	if got := asking(); got != "ExitPlanMode" {
 		t.Fatalf("plan approval: %q", got)
 	}
-	hook(e, `{"hook_event_name":"Stop"}`)
+	// (stop_hook_active: the Stop after one myco blocked to ask for this
+	// session's quota, which says nothing; see TestStopHookAsksCloudSessionForQuota.)
+	hook(e, `{"hook_event_name":"Stop","stop_hook_active":true}`)
 	if got := asking(); got != "" {
 		t.Fatalf("after Stop: %q", got)
 	}

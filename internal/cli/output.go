@@ -86,6 +86,7 @@ var exitByCode = map[string]int{
 	"unauthenticated":             ExitPermission,
 	"conflict":                    ExitConflict,
 	"invalid_state":               ExitConflict,
+	"model_unavailable":           ExitConflict,
 	"unsupported":                 ExitUnavailable,
 	"unsupported_by_hub":          ExitUnsupportedHub,
 	client.CodeUnavailable:        ExitUnavailable,

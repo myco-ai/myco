@@ -23,6 +23,7 @@ import (
 	"github.com/myco-ai/myco/internal/config"
 	"github.com/myco-ai/myco/internal/harness"
 	"github.com/myco-ai/myco/internal/harness/codex"
+	"github.com/myco-ai/myco/internal/harness/machinenode"
 	"github.com/myco-ai/myco/internal/machineid"
 	"github.com/myco-ai/myco/internal/processwatch"
 	"github.com/myco-ai/myco/internal/provider"
@@ -70,9 +71,12 @@ type runtimeReporter struct {
 	stopped   bool
 	// models lists the models the CLI offers, read again for each report
 	// (its list changes as the CLI updates); nil when it does not say.
-	models        func() []api.RuntimeModel
-	account       func() string
-	accountIDHash func(string) string
+	models func() []api.RuntimeModel
+	// machineProviders, for a machine node, is what each agent CLI started
+	// on this computer would go through (machineCLIProviders).
+	machineProviders func() []api.CLIProvider
+	account          func() string
+	accountIDHash    func(string) string
 	// provModels is the list of the provider the agent uses with an API
 	// key (startModels), target where that provider is; refresh* follow
 	// the App's requests to list again.
@@ -124,6 +128,13 @@ func (e *env) reportToHub(c *client.Client, hub string, me *api.Agent, h harness
 			return e.in.Getenv(k)
 		}
 		return runtimeAccountIDHash(h.Name(), accountHome(get), get, account)
+	}
+	if h.Name() == machinenode.Name {
+		dir := config.Dir(e.defaultPath)
+		rep.machineProviders = func() []api.CLIProvider {
+			home, _ := os.UserHomeDir()
+			return machineCLIProviders(dir, home, os.Getenv)
+		}
 	}
 	rep.flushLater() // clear any prior restart lease before slow CLI/tool discovery
 	go func() {
@@ -372,6 +383,10 @@ func (r *runtimeReporter) flush(ctx context.Context) {
 			rt.Model, rt.ModelSource = ch.model, "provider"
 		}
 		rt.Provider, rt.ProviderSource, rt.ProviderHost = ch.name, ch.source, ch.host
+		rt.ProviderVendor = runtimeVendor(rt.CLI, ch)
+		if r.machineProviders != nil {
+			rt.CLIProviders = r.machineProviders()
+		}
 		// Chosen in the app: wins over the machine's settings for every run.
 		if r.model != "" {
 			rt.Model, rt.ModelSource = r.model, "app"

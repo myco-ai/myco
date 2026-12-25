@@ -1277,6 +1277,33 @@ unknown field, the client retries once without it so other runtime reporting
 continues to work. The Hub stores this field with runtime JSON; no schema migration
 is needed.
 
+From v0.25.26 runners also send `runtime.provider_vendor`: who actually serves
+the model, `anthropic` or `openai` when the CLI reaches its own vendor (no base
+URL, or the vendor's own host), otherwise the third party's host name only (no
+scheme, port, path, credentials or key), e.g. `api.deepseek.com`. A machine node
+sends `runtime.cli_providers`: `[{cli, vendor, models?}]` for `claude` and `codex`
+as a session started on that computer would run them (its user settings and the
+runner's environment); `models` is a third party's model list as last read on that
+computer plus the models its settings name (never the aliases, which a third party
+maps to its own models). The Hub normalizes both. Agents of older runners have no
+`provider_vendor`; the Hub then derives it from `provider_host`, or `anthropic`
+for a `claude-cloud` binding, and otherwise leaves it unknown. Older Hubs that
+reject the unknown fields get the report again without them.
+
+**`model_unavailable`** (HTTP 422, CLI exit 5): the model asked for is not served
+where the work would run. The Hub refuses:
+
+- a task to a machine node asking it to start an agent (`myco agent spawn`, the
+  App's new agent) with `model`, when that machine's `cli_providers` says the CLI
+  goes through a third party whose list has no such model, or whose list is
+  unknown and the name is the CLI vendor's own (`opus`, `sonnet`, `haiku`,
+  `fable`, `claude-*`; `gpt-*`, `o<n>`, `codex*`). The message names the vendor and
+  the models there. Not checked: requests that choose a provider for the new agent
+  (`provider_ref`/`provider_encrypted`), sealed bodies, machines whose runner
+  predates `cli_providers`, other model names (left to the CLI);
+- `GET /v1/stats/agent-pick?model=...` when every agent the other filters leave is
+  known to go through a provider without that model (see below).
+
 ### Remote provider settings
 
 A runner supporting remote provider changes advertises the `remote_provider`
@@ -2342,6 +2369,17 @@ and `projects`, the list carries `next_steps` when nobody is available, and
 coordinator stats carry `forced` and `forced_by_check`
 ([details](coordination-statistics.md#project-ownership)).
 
+From v0.25.26 each candidate also carries `cli`, `provider` (`anthropic`,
+`openai`, a third party's host name, or absent when unknown), `third_party` and
+`provider_label` (`claude → api.deepseek.com`). With `model`, a candidate whose
+provider is known not to have it has `model_unavailable: true`, `model_fit: false`
+and `available_models`, and ranks after every other candidate; `strict=true`
+leaves it out. When that is every agent the filters leave, the response is
+`model_unavailable` (422) naming each agent's provider and models. A blocked quota
+carries `quota_recovers_at` (the latest reset among the windows that block it) and
+`quota_recovers_in_seconds`; among blocked candidates the one back sooner ranks
+first. Quota not refreshed for an hour is `unknown` (score -5).
+
 Visible profiles are filtered separately from caller-readable task history.
 Non-manager history is limited to participant messages, identified by `scope`;
 project selection never expands it. Private account quota visibility is applied
@@ -2379,7 +2417,12 @@ member view reads:
   paid account: the numbers stay hidden, as everywhere else), `at` and
   `age_seconds` (also when too old to count, so "unknown for 3 hours" can be
   said; absent when it never reported), `status`, `plan`, `remaining` (the
-  share left of the tightest current window), `windows`, and `pool`.
+  share left of the tightest current window), `windows`, `recovers_at` (a
+  blocked quota: when the latest blocking window resets; from v0.25.26), and
+  `pool`.
+- From v0.25.26, `provider` (who serves the model: `anthropic`, `openai`, or a
+  third party's host name; absent when unknown), `third_party`, `provider_label`
+  (`claude → api.deepseek.com`) and, for a third party, `models` (its known list).
 - `pools[]`: the quota pools of two or more members, each with `id`, `provider`,
   `plan`, `members` and the pool's quota (its newest reading among them).
 

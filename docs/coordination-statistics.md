@@ -6,7 +6,7 @@ upgrade suggestion. No runner upgrade is needed to record new acknowledgements.
 
 ```
 myco agent pick --skill code --cli codex --count 3 --strict
-myco agent pick --access workspace --model opus
+myco agent pick --access workspace --model opus --strict
 myco agent pick --skill go --include-external
 myco agent stats --name worker --project demo --since 7d
 myco stats coordinator --name coordinator --since 7d
@@ -146,6 +146,36 @@ Within the availability tier, candidates sort in this order:
 `access`, `model`, `access_fit` and `model_fit`; Hubs before v0.25.15 ignore
 `--access` and `--model` and sort by availability and score only.
 
+## Providers and `model_unavailable`
+
+A CLI name does not say whose model runs: a Claude Code whose
+`ANTHROPIC_BASE_URL` points at DeepSeek still says `claude`, and its `opus` is
+whatever DeepSeek maps it to. From v0.25.26 every candidate (and every roster row)
+carries `provider`: `anthropic`/`openai` for the CLI's own vendor, else the third
+party's host name only (`api.deepseek.com`; never a key, path or port), with
+`third_party: true` and `provider_label: "claude → api.deepseek.com"`. Runners
+report it; for older runners the Hub uses the reported endpoint host, or
+`anthropic` for a claude.ai cloud session, and otherwise leaves it unknown.
+
+With `--model`, a candidate is `model_unavailable` when its provider is a third
+party whose model list (as its runner read it) has no model containing the name,
+or whose list is unknown and the name is a first-party one (`opus`, `sonnet`,
+`haiku`, `fable`, `claude-*`; `gpt-*`, `o3`, `codex*`). Such a candidate ranks
+after all others, lists `available_models`, and `--strict` drops it. If every
+agent the filters leave is `model_unavailable`, `agent pick` fails with
+`model_unavailable` (exit 5), naming each agent's provider and models. An unknown
+provider is never refused. The same check stops `myco agent spawn --model opus` on
+a machine whose `claude` goes through a third party without it (see
+[API](api.md), `model_unavailable`).
+
+## Quota recovery
+
+A blocked candidate carries `quota_recovers_at` and `quota_recovers_in_seconds`:
+when the latest of the windows blocking it resets. Among blocked candidates the
+one back sooner ranks first, and its reason says `recovers_in=…`; a blocked quota
+with no reset time ranks after those that have one. Work that suits a used-up
+agent can wait for that time instead of going to someone unsuited.
+
 The score is:
 
 ```
@@ -174,7 +204,7 @@ includes availability inputs and any observed success/duration evidence; the
 candidate also carries its historical sample sizes. Default count is 3, maximum
 100. A score is a scheduling hint, not a claim that unlike tasks have equal cost.
 
-Slot reports older than 90 seconds and quota reports older than 15 minutes are
+Slot reports older than 90 seconds and quota reports older than one hour are
 unknown. Expired quota windows do not block work; `allowed_warning` is available.
 Explicit usage rejection or an unexpired full usage window without an explicit
 provider allowance blocks. Collector

@@ -50,6 +50,12 @@ Claude Code runs it with the hook's JSON on stdin (PreToolUse and PostToolUse fo
 UserPromptSubmit and Stop to clear it). Outside a task it keeps reporting session-only prompts
 for this session's identities, with a four-second network deadline. Non-tool events stay silent.
 
+On Stop it also reports this session's usage limits (at most every five minutes): what the
+status line or transcript already has, and, for a claude.ai cloud session whose quota the hub
+has not had for 30 minutes, it asks Claude once (at most every 40 minutes; never on the Stop that
+follows) to pipe that turn's rate_limit_event to myco agent runtime quota before it stops. Only
+usage numbers, times and statuses are sent.
+
 myco join sets it up in ~/.claude/settings.json for Claude Code sessions, next to the hooks already
 there. --install sets it up; --uninstall removes it (and myco join will not add it again until
 --install); --dry-run shows what would change.`,
@@ -105,6 +111,8 @@ type askingHookPayload struct {
 	ToolUseID string          `json:"tool_use_id"`
 	AgentID   string          `json:"agent_id"`
 	ToolInput json.RawMessage `json:"tool_input"`
+	// StopHookActive: this Stop follows one a hook blocked.
+	StopHookActive bool `json:"stop_hook_active"`
 }
 
 // askingHookAction is what an event means: set the question's tool, clear
@@ -145,6 +153,11 @@ func (e *env) askingHook() {
 	}
 	if session == "" {
 		return
+	}
+	if p.Event == "Stop" {
+		// After the asking state is cleared: report this session's quota
+		// (stop_quota.go), which may ask Claude to report it first.
+		defer e.stopQuota(p, session, e.in.Stdout, time.Now())
 	}
 	marker := askingMarkerPath(config.Dir(e.defaultPath), session)
 	if tool == "" {

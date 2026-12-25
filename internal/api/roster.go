@@ -55,6 +55,15 @@ type RosterMember struct {
 	CLI    string `json:"cli,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
+	// Provider is who actually serves its model: anthropic, openai, or a
+	// third party's host name (never a key, path or port); absent when its
+	// runner predates reporting it. ThirdParty and ProviderLabel ("claude →
+	// api.deepseek.com") flag a CLI that does not reach its own vendor;
+	// Models are the models known there (third parties). From v0.25.26.
+	Provider      string   `json:"provider,omitempty"`
+	ThirdParty    bool     `json:"third_party,omitempty"`
+	ProviderLabel string   `json:"provider_label,omitempty"`
+	Models        []string `json:"models,omitempty"`
 	// Access is what it runs with now; MaxAccess the most its machine lets
 	// its owner give it (empty when its runner predates reporting it).
 	Access    string `json:"access,omitempty"`
@@ -97,6 +106,9 @@ type RosterQuota struct {
 	// absent when unknown.
 	Remaining *float64      `json:"remaining,omitempty"`
 	Windows   []QuotaWindow `json:"windows,omitempty"`
+	// RecoversAt, for a blocked quota, is when it resets: the latest
+	// reset among the windows that block it. From v0.25.26.
+	RecoversAt *time.Time `json:"recovers_at,omitempty"`
 	// Pool is the opaque id of the quota pool it shares with other members
 	// (see Roster.Pools); absent when it has its own account or it cannot
 	// be told. The id says nothing about the account itself.

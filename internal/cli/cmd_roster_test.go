@@ -40,3 +40,28 @@ func TestPrintRosterSaysUnknownAndPools(t *testing.T) {
 		t.Errorf("a person has no quota line:\n%s", out)
 	}
 }
+
+// A CLI that goes through a third party is marked where the CLI is, with the
+// models there; used-up quota says when it comes back.
+func TestPrintRosterMarksThirdPartyAndRecovery(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	back := now.Add(90 * time.Minute)
+	r := &api.Roster{GeneratedAt: now, Members: []api.RosterMember{
+		{Name: "wsl-a", Kind: "agent", State: "idle", CLI: "claude", Model: "opus", Machine: "wsl", Provider: "api.deepseek.com", ThirdParty: true,
+			ProviderLabel: "claude → api.deepseek.com", Models: []string{"deepseek-chat"}, Quota: api.RosterQuota{Availability: "unknown", Visible: true}},
+		{Name: "codex-1", Kind: "agent", State: "idle", CLI: "codex", Provider: "openai",
+			Quota: api.RosterQuota{Availability: "blocked", Visible: true, RecoversAt: &back}},
+	}}
+	var b strings.Builder
+	printRoster(&b, r)
+	out := b.String()
+	for _, want := range []string{"runs:  ⚠ claude → api.deepseek.com · opus · on wsl", "models: deepseek-chat (from api.deepseek.com, not claude's own)",
+		"quota: used up, back in 1h (12-18 13:30 UTC)"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "models:") != 1 {
+		t.Fatalf("an official CLI was given a models line:\n%s", out)
+	}
+}

@@ -173,7 +173,11 @@ with no id gives, and `kinds: ["rate_limit_event"]`, `limit: 100`) and pipe the 
 numbers, times and statuses are sent. `inbox wait`, `message ack`, `message reply` and `message done` return a
 `quota_hint` when this cloud agent has no quota or its observation (`quota.at`) is over 30 minutes old;
 follow it to refresh, without replacing runner-owned or newer reports. Fresh reports need no reminder.
-When a limit is reached, `myco inbox wait` reports that by itself.
+When a limit is reached, `myco inbox wait` reports that by itself. If a Stop hook message from myco
+asks you to report quota at the end of a turn, do just that and stop; it asks at most every 40 minutes.
+When you pick agents for work that needs a model (`myco agent pick --model opus`), read `provider`:
+`claude → api.deepseek.com` means its "opus" is DeepSeek's model. `model_unavailable` means no
+matching agent (or, for `agent spawn`, that machine's CLI) has that model; it lists what they have.
 
 After pulling a task, run `myco message ack --id <id>` when you start work, then answer it
 with `myco message reply --id <id>` when finished: the answer to a task is always a reply to

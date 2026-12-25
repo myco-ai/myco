@@ -14,7 +14,7 @@ type AgentStatsFilter struct{ Name, Project, Since string }
 type AgentPickFilter struct {
 	Skill, CLI, Project, Machine string
 	// Access and Model rank agents that fit first (Hubs before v0.25.15
-	// ignore them).
+	// ignore them; before v0.25.26 Model is not checked against providers).
 	Access, Model string
 	Count         int
 	Strict        bool
@@ -49,6 +49,12 @@ func (c *Client) AgentStats(ctx context.Context, f AgentStatsFilter) (*api.Agent
 }
 func (c *Client) PickAgents(ctx context.Context, f AgentPickFilter) (*api.AgentPickList, error) {
 	q := url.Values{"skill": {f.Skill}, "cli": {f.CLI}, "project": {f.Project}, "machine": {f.Machine}, "strict": {strconv.FormatBool(f.Strict)}}
+	if f.Access != "" {
+		q.Set("access", f.Access)
+	}
+	if f.Model != "" {
+		q.Set("model", f.Model)
+	}
 	if f.Count != 0 {
 		q.Set("count", strconv.Itoa(f.Count))
 	}

@@ -179,6 +179,14 @@ type Runtime struct {
 	// ProviderHost is only the effective endpoint host and port, never URL credentials or a path.
 	ProviderHost string            `json:"provider_host,omitempty"`
 	Providers    *[]ProviderOption `json:"providers,omitempty"`
+	// ProviderVendor is who actually serves the model: "anthropic",
+	// "openai", or a third party's host name (only the domain: never a key,
+	// path or port). From v0.25.26; absent from older runners.
+	ProviderVendor string `json:"provider_vendor,omitempty"`
+	// CLIProviders, reported by a machine node, are what each agent CLI on
+	// that computer goes through, for checks before new agents start there.
+	// From v0.25.26.
+	CLIProviders []CLIProvider `json:"cli_providers,omitempty"`
 	// Effort is the reasoning effort the CLI runs with; EffortSource: app
 	// (the agent's run settings) or self (the agent reported it). From v0.19.5.
 	Effort       string `json:"effort,omitempty"`
@@ -217,6 +225,15 @@ type Runtime struct {
 	Skills       []ToolSkill  `json:"skills,omitempty"`
 	Plugins      []ToolPlugin `json:"plugins,omitempty"`
 	ToolWarnings []string     `json:"tool_warnings,omitempty"`
+}
+
+// CLIProvider is what one agent CLI on a computer goes through: Vendor is
+// "anthropic", "openai" or a third party's host name; Models the models
+// known to be there (a third party's list; empty when official or unknown).
+type CLIProvider struct {
+	CLI    string   `json:"cli"`
+	Vendor string   `json:"vendor"`
+	Models []string `json:"models,omitempty"`
 }
 
 // Tool inventory contains labels and remote hostnames only: never env,

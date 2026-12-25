@@ -262,7 +262,18 @@ func quotaAvailability(q *domain.Quota, now time.Time) string {
 	return domain.QuotaAvailability(q, now)
 }
 func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOverview, stats *api.AgentStatsList, f PickFilter, now time.Time) *api.AgentPickList {
+	out, _ := PickAgents(agents, states, stats, f, now)
+	return out
+}
+
+// PickAgents is RankAgents that refuses a --model no matching agent can
+// run: when every agent the filters leave is known to go through a
+// provider without that model, it is model_unavailable, naming each one's
+// provider and models. Unknown providers (older runners) never refuse.
+func PickAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOverview, stats *api.AgentStatsList, f PickFilter, now time.Time) (*api.AgentPickList, error) {
 	out := &api.AgentPickList{Version: 1, GeneratedAt: now, Scope: stats.Scope, Candidates: []api.AgentPick{}}
+	matched := 0
+	var unavailable []api.AgentPick
 	by := map[string]api.AgentTaskStats{}
 	for _, v := range stats.Agents {
 		by[v.Name] = v
@@ -286,6 +297,22 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 			Access: a.Runtime.Access, Model: a.Runtime.Model}
 		c.AccessFit = f.Access == "" || pickAccessRank[c.Access] >= pickAccessRank[f.Access]
 		c.ModelFit = f.Model == "" || strings.Contains(strings.ToLower(c.Model), strings.ToLower(f.Model))
+		c.CLI, c.Provider = cli, domain.AgentVendor(a)
+		c.ThirdParty = domain.IsThirdParty(cli, c.Provider)
+		c.ProviderLabel = domain.ProviderLabel(cli, c.Provider)
+		matched++
+		if f.Model != "" {
+			// "opus" on a Claude Code that goes through DeepSeek is
+			// DeepSeek's model, whatever its settings call it.
+			if v := domain.AgentModelVerdict(a, f.Model); v.Known && !v.Available {
+				c.ModelFit, c.ModelUnavailable, c.AvailableModels = false, true, v.Models
+				unavailable = append(unavailable, c)
+			}
+		}
+		if rec := domain.QuotaRecoversAt(a.Runtime.Quota, now); !rec.IsZero() {
+			in := int64(rec.Sub(now) / time.Second)
+			c.QuotaRecoversAt, c.QuotaRecoversInSeconds = &rec, &in
+		}
 		if a.Runtime.RunnerSlots != "" {
 			var slots api.RunnerSlots
 			if json.Unmarshal([]byte(a.Runtime.RunnerSlots), &slots) == nil && slots.MaxConcurrent > 0 && !slots.At.IsZero() && now.Sub(slots.At) <= 90*time.Second {
@@ -295,7 +322,7 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 		}
 		// One running task per agent; two waiting tasks is a full queue.
 		c.Available = c.Online && a.Runtime.Away == "" && c.Quota != "blocked" && c.Queued < 2
-		if f.Strict && !c.Available {
+		if f.Strict && (!c.Available || c.ModelUnavailable) {
 			continue
 		}
 		c.Score = 100 - 20*float64(c.Queued) - 15*float64(c.InProgress+state.Held+state.Stale)
@@ -332,8 +359,17 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 		if f.Access != "" {
 			c.Reason += fmt.Sprintf(" access=%s fits=%t", pickValue(c.Access), c.AccessFit)
 		}
+		if c.ProviderLabel != "" {
+			c.Reason += " provider=" + c.Provider
+		}
 		if f.Model != "" {
 			c.Reason += fmt.Sprintf(" model=%s fits=%t", pickValue(c.Model), c.ModelFit)
+			if c.ModelUnavailable {
+				c.Reason += " model_unavailable=true"
+			}
+		}
+		if c.QuotaRecoversInSeconds != nil {
+			c.Reason += " recovers_in=" + (time.Duration(*c.QuotaRecoversInSeconds) * time.Second).String()
 		}
 		if f.Skill != "" {
 			c.Reason += " skill=" + f.Skill
@@ -348,13 +384,23 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 	}
 	sort.Slice(out.Candidates, func(i, j int) bool {
 		a, b := out.Candidates[i], out.Candidates[j]
-		// Available first, then by quota, access, model (skill is a filter),
-		// then how idle (the score).
+		// An agent whose provider lacks the model asked for cannot do the
+		// work at all: last. Then available first, then by quota, access,
+		// model (skill is a filter), then how idle (the score).
+		if a.ModelUnavailable != b.ModelUnavailable {
+			return !a.ModelUnavailable
+		}
 		if a.Available != b.Available {
 			return a.Available
 		}
 		if qa, qb := pickQuotaRank(a.Quota), pickQuotaRank(b.Quota); qa != qb {
 			return qa < qb
+		}
+		// Used up: the one back sooner first; no reset time last.
+		if ra, rb := a.QuotaRecoversAt, b.QuotaRecoversAt; a.Quota == "blocked" && (ra == nil) != (rb == nil) {
+			return ra != nil
+		} else if ra != nil && rb != nil && !ra.Equal(*rb) {
+			return ra.Before(*rb)
 		}
 		if a.AccessFit != b.AccessFit {
 			return a.AccessFit
@@ -370,7 +416,34 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 	if f.Count > 0 && len(out.Candidates) > f.Count {
 		out.Candidates = out.Candidates[:f.Count]
 	}
-	return out
+	if f.Model != "" && matched > 0 && len(unavailable) == matched {
+		return out, pickModelUnavailable(f.Model, unavailable)
+	}
+	return out, nil
+}
+
+// pickModelUnavailable names, for each agent, where its model comes from
+// and what is there.
+func pickModelUnavailable(model string, cs []api.AgentPick) error {
+	sort.Slice(cs, func(i, j int) bool { return cs[i].Name < cs[j].Name })
+	var parts []string
+	for i, c := range cs {
+		if i == 10 {
+			parts = append(parts, fmt.Sprintf("and %d more", len(cs)-10))
+			break
+		}
+		have := "models unknown"
+		if len(c.AvailableModels) > 0 {
+			ms := c.AvailableModels
+			if len(ms) > 8 {
+				ms = append(append([]string(nil), ms[:8]...), "…")
+			}
+			have = "models: " + strings.Join(ms, ", ")
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s → %s; %s)", c.Name, pickValue(c.CLI), c.Provider, have))
+	}
+	return domain.Errf(domain.CodeModelUnavailable, "no matching agent can run model %q: %s", model, strings.Join(parts, "; ")).
+		WithSuggestion("pick by a model those providers have, widen the search (drop --cli/--machine/--skill), or start an agent whose CLI reaches its own vendor")
 }
 
 func pickValue(s string) string {

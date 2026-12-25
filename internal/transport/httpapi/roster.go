@@ -89,6 +89,16 @@ func (s *Server) buildRoster(r *http.Request) (api.Roster, error) {
 			State: string(st.State), Online: st.Online, Away: rosterAway(a.Runtime, now),
 			Queued: st.Queued, InProgress: st.InProgress, Held: st.Held, Stale: st.Stale,
 		}
+		if a.Kind() == domain.KindAgent {
+			row.Provider = domain.AgentVendor(a)
+			row.ThirdParty = domain.IsThirdParty(cli, row.Provider)
+			row.ProviderLabel = domain.ProviderLabel(cli, row.Provider)
+			if row.ThirdParty {
+				for _, m := range a.Runtime.ModelList() {
+					row.Models = append(row.Models, m.ID)
+				}
+			}
+		}
 		if row.State == "" {
 			row.State = string(app.StateOffline)
 		}
@@ -191,6 +201,9 @@ func rosterQuota(q *api.Quota, now time.Time) api.RosterQuota {
 	}
 	if out.Availability == "unknown" {
 		return out
+	}
+	if rec := domain.QuotaRecoversAt(quotaFromAPI(q), now); !rec.IsZero() {
+		out.RecoversAt = &rec
 	}
 	out.Windows = q.Windows
 	// The tightest window still running decides what is left.

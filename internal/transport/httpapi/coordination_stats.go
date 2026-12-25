@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/myco-ai/myco/internal/app"
@@ -204,7 +205,17 @@ func (s *Server) agentPick(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	out := app.RankAgents(agents, states, stats, app.PickFilter{Skill: q.Get("skill"), CLI: q.Get("cli"), Machine: machine, Access: q.Get("access"), Model: q.Get("model"), Count: count, Strict: strict}, f.Until)
+	access := q.Get("access")
+	if access != "" && access != "readonly" && access != "workspace" && access != "full" {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "access must be readonly, workspace or full"))
+		return
+	}
+	// model_unavailable when every matching agent's provider lacks the model.
+	out, err := app.PickAgents(agents, states, stats, app.PickFilter{Skill: q.Get("skill"), CLI: q.Get("cli"), Machine: machine, Access: access, Model: strings.TrimSpace(q.Get("model")), Count: count, Strict: strict}, f.Until)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	available := false
 	for i := range out.Candidates {
 		c := &out.Candidates[i]

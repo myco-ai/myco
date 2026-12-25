@@ -412,6 +412,24 @@ Fresh observations and runner-owned quota have no reminder; lookup failures do
 not fail an otherwise successful command. `allowed_warning` windows are kept
 as `warning`: usable but near their limit, not exhausted. Hints select the
 same local profile with `--config`, including in multi-workspace sessions.
+
+From v0.25.26 this no longer depends on the agent reading a hint. Claude Code's
+`Stop` hook (installed by `myco join` with the asking hooks; see
+`myco agent runtime asking-hook`) checks at the end of a turn, at most every five
+minutes: it reports quota the computer already has (the status line's, a limit in
+the transcript), and when the Hub binding is `claude-cloud` and the Hub's quota is
+missing or `quota.at` is over 30 minutes old, it answers Claude Code with
+`{"decision":"block","reason":...}`: the reason asks Claude to pipe that turn's
+`rate_limit_event` list to `myco agent runtime quota --file -` (with the
+identity's `--config`) and then stop as it was going to. It asks at most once every
+40 minutes per session, never on the `Stop` that follows a blocked one
+(`stop_hook_active`), never in a runner's turn (`MYCO_MESSAGE_ID`) and never when a
+runner collects the agent's quota. Only usage numbers, times, statuses and reset
+times are sent; no account, email or token. The Hub keeps each window's
+`resets_at`; the roster says when a used-up quota is back (`quota.recovers_at`) and
+`agent pick` ranks the one back sooner first. Quota not refreshed for an hour is
+`unknown` to pickers. A session whose hooks were removed (`asking-hook --uninstall`)
+or whose host does not load them is back to the hints above.
 When the session's transcript records that a limit was
 reached (an API error's `rate_limit_info`), `myco inbox wait` reports that window
 as used up until it resets, without a model turn. Such quota is marked

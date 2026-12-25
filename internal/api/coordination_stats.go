@@ -40,17 +40,32 @@ type AgentPick struct {
 	// Access and Model are the agent's (from its runner; "" unknown);
 	// AccessFit and ModelFit say whether they meet the access and model
 	// asked for (true when none was). From v0.25.15.
-	Access    string         `json:"access,omitempty"`
-	Model     string         `json:"model,omitempty"`
-	AccessFit bool           `json:"access_fit"`
-	ModelFit  bool           `json:"model_fit"`
-	Reason    string         `json:"reason"`
-	Stats     AgentTaskStats `json:"stats"`
+	Access    string `json:"access,omitempty"`
+	Model     string `json:"model,omitempty"`
+	AccessFit bool   `json:"access_fit"`
+	ModelFit  bool   `json:"model_fit"`
 	// CLI and Projects (as in the roster) from v0.25.26; External is set
 	// only when the caller asked to include external agents.
 	CLI      string   `json:"cli,omitempty"`
 	Projects []string `json:"projects,omitempty"`
 	External bool     `json:"external,omitempty"`
+	// Provider is who actually serves its model (anthropic, openai, or a
+	// third party's host name; absent when its runner predates reporting
+	// it). ProviderLabel marks a third party ("claude → api.deepseek.com").
+	// From v0.25.26.
+	Provider      string `json:"provider,omitempty"`
+	ThirdParty    bool   `json:"third_party,omitempty"`
+	ProviderLabel string `json:"provider_label,omitempty"`
+	// ModelUnavailable: --model was asked and its provider is known not
+	// to have it; AvailableModels are the models known there.
+	ModelUnavailable bool     `json:"model_unavailable,omitempty"`
+	AvailableModels  []string `json:"available_models,omitempty"`
+	// QuotaRecoversAt is when a blocked quota resets (the latest blocking
+	// window), and QuotaRecoversInSeconds how long from now. From v0.25.26.
+	QuotaRecoversAt        *time.Time     `json:"quota_recovers_at,omitempty"`
+	QuotaRecoversInSeconds *int64         `json:"quota_recovers_in_seconds,omitempty"`
+	Reason                 string         `json:"reason"`
+	Stats                  AgentTaskStats `json:"stats"`
 }
 type AgentPickList struct {
 	Version     int         `json:"version"`

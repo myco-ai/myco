@@ -19,6 +19,13 @@ export type AgentPick = {
   /** hubs from v0.25.26: its CLI, projects, and whether it works for
    *  another project (only with include_external) */
   cli?: string; projects?: string[]; external?: boolean
+  /** who serves its model: "anthropic", "openai" or a third party's host name
+   *  ("claude → api.deepseek.com" in provider_label); hubs from v0.25.26 */
+  provider?: string; third_party?: boolean; provider_label?: string
+  /** `model` was asked and its provider is known not to have it */
+  model_unavailable?: boolean; available_models?: string[]
+  /** a blocked quota: when it resets (the latest blocking window) */
+  quota_recovers_at?: string; quota_recovers_in_seconds?: number
 }
 /** a suggested command with its arguments filled in (hubs from v0.25.26) */
 export type NextStep = { kind: 'send' | 'force' | 'add' | 'fork' | 'invite'; command: string; note?: string }
@@ -54,6 +61,8 @@ export type RosterQuota = {
   availability: 'available' | 'blocked' | 'unknown' | 'not_applicable'; visible: boolean
   at?: string; age_seconds?: number; status?: string; plan?: string; remaining?: number
   windows?: QuotaWindow[]; pool?: string
+  /** a blocked quota: when it resets (hubs from v0.25.26) */
+  recovers_at?: string
 }
 export type RosterMember = {
   name: string; display_name?: string; kind: 'agent' | 'human' | 'shell' | 'machine'
@@ -63,6 +72,9 @@ export type RosterMember = {
   projects?: string[]; home_project?: string; external?: boolean
   machine_id?: string; machine?: string; environment?: string
   cli?: string; model?: string; effort?: string; access?: string; max_access?: string
+  /** who serves its model: "anthropic", "openai" or a third party's host name;
+   *  third parties are flagged and list their models (hubs from v0.25.26) */
+  provider?: string; third_party?: boolean; provider_label?: string; models?: string[]
   state: string; online: boolean; away?: string
   queued: number; in_progress: number; held: number; stale: number; open_tasks: number
   quota: RosterQuota

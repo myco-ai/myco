@@ -175,6 +175,10 @@ export interface Runtime {
   provider?: string;
   /** where its requests go, host:port only (runners that report it) */
   provider_host?: string;
+  /** who serves its model: "anthropic", "openai" or a third party's host name only (runners from v0.25.26) */
+  provider_vendor?: string;
+  /** a machine node: what each agent CLI started there goes through (runners from v0.25.26) */
+  cli_providers?: { cli: string; vendor: string; models?: string[] }[];
   /** the providers its computer offers (cc-switch, never a key), when its runner can switch them remotely */
   providers?: ProviderOption[];
   provider_source?: ProviderSource;

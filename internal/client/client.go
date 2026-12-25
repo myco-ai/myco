@@ -1089,6 +1089,11 @@ func (c *Client) ReportRuntime(ctx context.Context, r api.Runtime) error {
 			r.ModelsFrom, r.ModelsAt = "", nil
 			continue
 		}
+		// Hubs before provider vendors (v0.25.26): drop them, report the rest.
+		if (r.ProviderVendor != "" || r.CLIProviders != nil) && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && (strings.Contains(apiErr.Message, `unknown field "provider_vendor"`) || strings.Contains(apiErr.Message, `unknown field "cli_providers"`)) {
+			r.ProviderVendor, r.CLIProviders = "", nil
+			continue
+		}
 		if (r.ProviderHost != "" || r.Providers != nil) && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && (strings.Contains(apiErr.Message, `unknown field "provider_host"`) || strings.Contains(apiErr.Message, `unknown field "providers"`)) {
 			if strings.Contains(apiErr.Message, `unknown field "provider_host"`) {
 				r.ProviderHost = ""
