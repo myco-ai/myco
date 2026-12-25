@@ -292,7 +292,8 @@ func guardedRepo(dir string, writable []string) (string, bool) {
 
 // shellWords splits a shell command into segments of words: ; & | ( )
 // and newlines end a segment, a redirection (>, >>, &>, 2>) is the word
-// ">". Quotes group; nothing is expanded.
+// ">". Quotes group; a backslash escapes only a character the shell treats
+// specially; nothing is expanded.
 func shellWords(cmd string) [][]string {
 	var segs [][]string
 	var words []string
@@ -316,7 +317,8 @@ func shellWords(cmd string) [][]string {
 	for i := 0; i < len(rs); i++ {
 		r := rs[i]
 		switch {
-		case r == '\\' && i+1 < len(rs):
+		case r == '\\' && i+1 < len(rs) && strings.ContainsRune(" \t\n\\'\"$`;&|<>()", rs[i+1]):
+			// An escape; any other backslash is literal (a Windows path).
 			i++
 			cur.WriteRune(rs[i])
 			inWord = true

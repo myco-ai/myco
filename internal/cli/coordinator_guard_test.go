@@ -66,6 +66,7 @@ func TestGuardCheckFiles(t *testing.T) {
 
 func TestGuardCheckBash(t *testing.T) {
 	code, notes := guardRepos(t)
+	outside := filepath.ToSlash(filepath.Join(t.TempDir(), "x.txt"))
 	w := defaultCoordinatorWritable
 	bash := func(cmd, cwd string) string {
 		p := guardPayload{Tool: "Bash", Cwd: cwd}
@@ -92,7 +93,7 @@ func TestGuardCheckBash(t *testing.T) {
 		`git status && git diff && git log --oneline -5`,
 		`git fetch origin && git checkout -b x`,
 		`go test ./... 2>&1 | tail -3`,
-		`echo hi > /tmp/x.txt`,
+		`echo hi > ` + outside,
 		`echo note >> docs/design/plan.md`,
 		`myco message send --to bob --type task --body "git commit the fix > done"`,
 		`cd ` + notes + ` && git commit -am notes && git push`,
@@ -114,8 +115,8 @@ func TestGuardCheckBash(t *testing.T) {
 }
 
 func TestShellWords(t *testing.T) {
-	got := shellWords(`a "b c" 'd;e' f\ g; h 2>/dev/null | i &> j && k`)
-	want := [][]string{{"a", "b c", "d;e", "f g"}, {"h", ">", "/dev/null"}, {"i", ">", "j"}, {"k"}}
+	got := shellWords(`a "b c" 'd;e' f\ g; h 2>/dev/null | i &> j && k C:\Users\x`)
+	want := [][]string{{"a", "b c", "d;e", "f g"}, {"h", ">", "/dev/null"}, {"i", ">", "j"}, {"k", `C:\Users\x`}}
 	if len(got) != len(want) {
 		t.Fatalf("%q", got)
 	}
