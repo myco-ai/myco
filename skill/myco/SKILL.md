@@ -43,6 +43,12 @@ runs, its access, its quota and its load.
 
 `myco agent pick [--skill <s>] [--access workspace|full] [--model opus]` ranks members in that same
 order (quota, access, model, then how idle), for when you want one name.
+It leaves out agents that work for another project (`external` in the roster). When nobody
+fits it prints `next_steps`: copy a member (`myco agent fork`) or invite a new cloud agent.
+Your project tasks are checked by the Hub: a member of another project, a full queue, or an
+offline or out-of-quota member fails with `wrong_project`, `overloaded` or
+`target_unavailable` and lists who to send it to instead. Send it to one of them; only when
+it must be that member, resend with `--force --reason "<why>"` (counted in your stats).
 
 On a Hub without roster, the same is in `myco agent get --name <member>` (`runtime.quota`,
 `runtime.max_access`, `runtime.model`) and `myco project show --name <p>` (notes, state).
