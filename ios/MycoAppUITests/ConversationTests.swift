@@ -1306,6 +1306,10 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(boxes.count, 2)
         XCTAssertTrue(older.isEnabled, "the older question's choices can be tapped too")
         XCTAssertTrue(newer.isEnabled)
+        // Big enough for a finger, and two questions in a row kept apart.
+        XCTAssertGreaterThanOrEqual(older.frame.height, 44, "a choice is big enough to tap")
+        let frames = (0..<boxes.count).map { boxes.element(boundBy: $0).frame }.sorted { $0.minY < $1.minY }
+        XCTAssertGreaterThanOrEqual(frames[1].minY - frames[0].maxY, 12, "two questions in a row are kept apart")
         snap("questions-two-open")
         older.tap()
         // Answered: its box says it asked; the newer one still waits.
