@@ -132,7 +132,12 @@ func (c *claude) liveConfig(ctx context.Context, req harness.Request) (liveConfi
 	if req.Provider != nil {
 		provider = []any{req.Provider.Model, req.Provider.Env, req.Provider.ConfigArgs}
 	}
-	data, err := json.Marshal([]any{binary, dir, c.opts.Args, firstOf(req.Model, c.opts.Model), req.Effort, req.AccessOr(c.opts.Access), req.NativeApprovalPolicy, req.MCPTools, req.ExtraDirs, cfg.env, provider, private, owner, fmt.Sprintf("%p", manager)})
+	var guard any
+	if req.RoleGuard != nil {
+		// The hook asks the hub itself: an unlock needs no new process.
+		guard = []any{req.RoleGuard.Project, req.RoleGuard.Hook}
+	}
+	data, err := json.Marshal([]any{binary, dir, c.opts.Args, firstOf(req.Model, c.opts.Model), req.Effort, req.AccessOr(c.opts.Access), req.NativeApprovalPolicy, req.MCPTools, req.ExtraDirs, cfg.env, provider, private, owner, fmt.Sprintf("%p", manager), guard})
 	if err != nil {
 		return cfg, err
 	}

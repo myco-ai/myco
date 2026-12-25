@@ -94,6 +94,11 @@ type Options struct {
 	CommandEnvironment  string
 	// OnQuota hears the account's usage limits whenever a run reports them.
 	OnQuota func(harness.Quota)
+	// CoordinatorGuardHook is the shell command of the hook that keeps a
+	// project coordinator's Claude Code from changing code (myco agent
+	// runtime coordinator-guard); "" leaves Claude Code without it (Codex
+	// is still limited by its sandbox).
+	CoordinatorGuardHook string
 	// OnStop runs once when Run returns because its context ended (the
 	// runner was stopped), after bounded cleanup of in-flight runs: the runner
 	// says goodbye to the hub there, so the app can tell why it is offline.
@@ -842,6 +847,9 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		}
 		r.rememberAside(key, req)
 		r.resolveMCP(runCtx, &req, m.Project)
+		if !executor {
+			r.applyCoordinatorGuard(runCtx, log, &req, m)
+		}
 		if r.opts.SyncSecrets != nil && !executor {
 			sctx, cancel := context.WithTimeout(runCtx, 10*time.Second)
 			r.opts.SyncSecrets(sctx)
@@ -889,7 +897,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 			}
 		}
 		skillSection, skillReceipts := r.projectSkillContext(runCtx, m)
-		req.Prompt = prompt + skillSection
+		req.Prompt = prompt + skillSection + coordinatorGuardNote(&req, r.harness.Name())
 		first = false
 		stamp("context_ready")
 		waitPrepared()

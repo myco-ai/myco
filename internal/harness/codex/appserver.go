@@ -740,6 +740,12 @@ func (c *codex) runServerAttempt(ctx context.Context, req harness.Request, nativ
 		turn["sandboxPolicy"] = map[string]any{"type": "dangerFullAccess"}
 		turn["approvalPolicy"] = "never"
 	}
+	if g := req.RoleGuard; g != nil && !g.Unlocked {
+		// A project coordinator hands code changes to members: it reads the
+		// code and reaches the hub (myco), but writes no file.
+		turn["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": true}
+		turn["approvalPolicy"] = "never"
+	}
 	if req.NativeApprovalPolicy != "" {
 		turn["approvalPolicy"] = "on-request"
 	}

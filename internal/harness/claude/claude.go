@@ -184,6 +184,18 @@ func providerSettingsFile(p *harness.ProviderSettings, dir string, inherited ...
 	return providerSettingsFilePolicy(p, dir, false, inherited...)
 }
 func providerSettingsFilePolicy(p *harness.ProviderSettings, dir string, deny bool, inherited ...string) (string, error) {
+	return settingsFile(p, dir, deny, nil, inherited...)
+}
+
+// guardHooks is the settings' PreToolUse hook of a coordinator's session.
+func guardHooks(g *harness.RoleGuard) map[string]any {
+	return map[string]any{"PreToolUse": []any{map[string]any{
+		"matcher": harness.GuardToolMatcher,
+		"hooks":   []any{map[string]any{"type": "command", "command": g.Hook, "timeout": 20}},
+	}}}
+}
+
+func settingsFile(p *harness.ProviderSettings, dir string, deny bool, guard *harness.RoleGuard, inherited ...string) (string, error) {
 	env := map[string]string{}
 	if p != nil {
 		env = providerEnvironment(p, dir, inherited...)
@@ -201,6 +213,9 @@ func providerSettingsFilePolicy(p *harness.ProviderSettings, dir string, deny bo
 	}
 	if p != nil && p.Model != "" {
 		s["model"] = p.Model
+	}
+	if guard != nil && guard.Hook != "" {
+		s["hooks"] = guardHooks(guard)
 	}
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -314,8 +329,12 @@ func (c *claude) process(req harness.Request, streaming bool) (proc harness.Proc
 		args = append(args, "--include-partial-messages")
 	}
 	args = append(args, c.opts.Args...)
-	if req.Provider != nil || req.NativeApprovalPolicy != "" || taskEnvironment(req.Env)["MYCO_MESSAGE_ID"] != "" {
-		file, err := providerSettingsFilePolicy(req.Provider, configDir(req.Env), req.NativeApprovalPolicy == harness.NativeApprovalDeny && !streaming, append(os.Environ(), req.Env...)...)
+	guard := req.RoleGuard
+	if guard != nil && guard.Hook == "" {
+		guard = nil
+	}
+	if req.Provider != nil || req.NativeApprovalPolicy != "" || guard != nil || taskEnvironment(req.Env)["MYCO_MESSAGE_ID"] != "" {
+		file, err := settingsFile(req.Provider, configDir(req.Env), req.NativeApprovalPolicy == harness.NativeApprovalDeny && !streaming, guard, append(os.Environ(), req.Env...)...)
 		if err != nil {
 			return proc, clean, err
 		}
