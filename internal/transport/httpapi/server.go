@@ -1530,6 +1530,14 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 		writeError(w, domain.Errf(domain.CodeInvalidArgument, "reason is longer than 500 characters"))
 		return
 	}
+	if req.ExpectSec != 0 && (req.ExpectSec < 60 || req.ExpectSec > 30*24*3600) {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "expect_sec must be from 60 to 2592000").WithSuggestion("use --expect with a duration from 1m to 720h, such as 2h"))
+		return
+	}
+	if req.ExpectSec != 0 && req.Type != "" && req.Type != string(domain.TypeTask) {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "expect_sec is for tasks only").WithSuggestion("drop --expect, or send a task"))
+		return
+	}
 	// A project coordinator's task passes the dispatch checks first
 	// (docs/task-board.md); --force sends it anyway and is recorded.
 	held := s.checkDispatch(r, a, req)
@@ -1555,7 +1563,11 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 	if !out.EnqueuedAt.IsZero() {
 		s.log.Info("message latency", "message_id", out.Message.ID, "received_at_ms", received.UnixMilli(), "enqueued_at_ms", out.EnqueuedAt.UnixMilli(), "service_ms", time.Since(received).Milliseconds())
 	}
-	writeJSON(w, status, api.SendResponse{Message: s.messageDTO(out.Message), Duplicate: out.Duplicate, DryRun: dry, ViaAlias: string(out.ViaAlias)})
+	resp := api.SendResponse{Message: s.messageDTO(out.Message), Duplicate: out.Duplicate, DryRun: dry, ViaAlias: string(out.ViaAlias)}
+	if req.ExpectSec > 0 && out.Message.Type == domain.TypeTask && !out.Duplicate {
+		resp.ExpectAt = s.recordExpectation(r.Context(), out.Message, req.ExpectSec, dry)
+	}
+	writeJSON(w, status, resp)
 }
 
 func (s *Server) getMessage(w http.ResponseWriter, r *http.Request, a *domain.Agent) {

@@ -15,20 +15,27 @@ import (
 // weighs when handing out work. Quota numbers and pools follow the same
 // visibility as anywhere else: another member's paid account stays unknown.
 func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
+	out, err := s.buildRoster(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+// buildRoster is the roster r asks for (its ?project=).
+func (s *Server) buildRoster(r *http.Request) (api.Roster, error) {
 	r = s.withQuotaReader(r)
 	f, agents, err := s.coordinationInput(r)
 	if err != nil {
-		writeError(w, err)
-		return
+		return api.Roster{}, err
 	}
 	if s.overview == nil {
-		writeError(w, domain.Errf(domain.CodeUnsupported, "agent states unavailable").WithSuggestion("upgrade the Hub"))
-		return
+		return api.Roster{}, domain.Errf(domain.CodeUnsupported, "agent states unavailable").WithSuggestion("upgrade the Hub")
 	}
 	states, err := s.overview.States(r.Context())
 	if err != nil {
-		writeError(w, err)
-		return
+		return api.Roster{}, err
 	}
 	members := map[domain.AgentName]*domain.ProjectMember{}
 	if f.Project != "" {
@@ -38,8 +45,7 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 		}
 		p, e := s.projects.Get(r.Context(), by, f.Project)
 		if e != nil {
-			writeError(w, e)
-			return
+			return api.Roster{}, e
 		}
 		for _, m := range p.Members {
 			members[m.Agent] = m
@@ -151,7 +157,7 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.Name < b.Name
 	})
-	writeJSON(w, 200, out)
+	return out, nil
 }
 
 // quotaReadAt is when q's numbers were last read: its own check, or a

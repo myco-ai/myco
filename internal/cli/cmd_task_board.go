@@ -22,7 +22,7 @@ func taskCommands() *Command {
 	root.Add(taskWaitingCommand())
 	project := Flag{Name: "project", Kind: String, Help: "Project name; required with --all and alert settings"}
 	root.Add(&Command{Name: "board", Summary: "All your unfinished sent tasks, stale first (metadata only)",
-		Long:     "Includes queued, delivered, acked and held tasks. queued_for_ms is age since creation when queued, not historical queue latency or a requeue-episode timer. Without --stale, each task uses its project's alert threshold (15m by default). --all requires a project and its coordinator/owner permissions.",
+		Long:     "Includes queued, delivered, acked and held tasks. A task sent with --expect is overdue once that time passes (sorted after stale ones). queued_for_ms is age since creation when queued, not historical queue latency or a requeue-episode timer. Without --stale, each task uses its project's alert threshold (15m by default). --all requires a project and its coordinator/owner permissions.",
 		Examples: []string{"myco task board", "myco task board --project acme --stale 15m --all --format json"},
 		Flags:    []Flag{project, {Name: "stale", Kind: Duration, Help: "Override display stale threshold (whole seconds, 1s–168h); does not change alerts"}, {Name: "all", Kind: Bool, Help: "All unfinished tasks in --project (coordinator or owner only)"}},
 		Run: handler(func(e *env) error {
@@ -42,6 +42,11 @@ func taskCommands() *Command {
 					mark := ""
 					if t.Stale {
 						mark = " stale"
+					}
+					if t.Overdue {
+						mark += " overdue"
+					} else if t.ExpectAt != nil {
+						mark += " expected=" + t.ExpectAt.Local().Format("01-02 15:04")
 					}
 					fmt.Fprintf(w, "%s  %-12s %-9s queued=%s idle=%s%s\n", t.ID, t.To, t.Status, time.Duration(t.QueuedForMS)*time.Millisecond, time.Duration(t.IdleMS)*time.Millisecond, mark)
 				}

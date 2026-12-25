@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -16,6 +17,9 @@ func (s *Server) taskMonitorRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /v1/tasks/waiting", s.taskMonitorCaller)
 	m.HandleFunc("GET /v1/projects/{name}/task-alerts", s.taskMonitorCaller)
 	m.HandleFunc("PUT /v1/projects/{name}/task-alerts", s.taskMonitorCaller)
+	m.HandleFunc("GET /v1/projects/{name}/coordinator-heartbeat", s.taskMonitorCaller)
+	m.HandleFunc("PUT /v1/projects/{name}/coordinator-heartbeat", s.taskMonitorCaller)
+	m.HandleFunc("GET /v1/coordinator/card", s.agent(s.coordinatorCard))
 }
 func (s *Server) taskMonitorCaller(w http.ResponseWriter, r *http.Request) {
 	if s.taskMonitor == nil {
@@ -40,6 +44,10 @@ func (s *Server) taskMonitorCaller(w http.ResponseWriter, r *http.Request) {
 	})(w, r)
 }
 func (s *Server) taskMonitorRequest(w http.ResponseWriter, r *http.Request, by app.Actor) {
+	if strings.HasSuffix(r.URL.Path, "/coordinator-heartbeat") {
+		s.coordinatorHeartbeat(w, r, by)
+		return
+	}
 	if r.URL.Path == "/v1/tasks/waiting" {
 		s.taskWaitingRequest(w, r, by)
 		return

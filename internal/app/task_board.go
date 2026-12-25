@@ -29,6 +29,11 @@ type TaskMonitorService struct {
 	clock        Clock
 	onlineWindow time.Duration
 	mu           sync.Mutex
+	// For state cards and heartbeats (SetCoordinator); nil disables
+	// heartbeats.
+	agents   domain.AgentRepository
+	settings domain.SettingRepository
+	wakes    *WakeService
 }
 
 func NewTaskMonitorService(repo domain.TaskMonitorRepository, projects *ProjectService, messages *MessageService, bus *EventBus, ids IDGenerator, clock Clock, onlineWindow time.Duration) *TaskMonitorService {
@@ -109,12 +114,20 @@ func (s *TaskMonitorService) Board(ctx context.Context, by Actor, project string
 			row.QueuedForMS = row.AgeMS
 		}
 		row.Stale = !out.ObservedAt.Before(last.Add(threshold))
+		if !r.ExpectAt.IsZero() {
+			at := r.ExpectAt
+			row.ExpectAt = &at
+			row.Overdue = r.Overdue(out.ObservedAt)
+		}
 		out.Tasks = append(out.Tasks, row)
 	}
 	sort.Slice(out.Tasks, func(i, j int) bool {
 		a, b := out.Tasks[i], out.Tasks[j]
 		if a.Stale != b.Stale {
 			return a.Stale
+		}
+		if a.Overdue != b.Overdue {
+			return a.Overdue
 		}
 		if a.IdleMS != b.IdleMS {
 			return a.IdleMS > b.IdleMS
@@ -209,6 +222,12 @@ func taskAlertCandidates(tasks []domain.TaskRecord, failures []domain.TaskFailur
 	for _, t := range tasks {
 		if IsConsoleSender(t.Sender) && t.SenderOwner == "" {
 			continue
+		}
+		// Past the time its sender expected it finished (message send
+		// --expect): once per expectation. A task waiting on its sender's
+		// answer is the sender's to move.
+		if t.Overdue(now) && t.Asking == "" {
+			out = append(out, domain.TaskAlert{Key: fmt.Sprintf("overdue:%s:%d", t.ID, t.ExpectAt.UnixMilli()), Kind: "overdue", TaskID: t.ID, Project: t.Project, SenderOwner: t.SenderOwner, Sender: t.Sender, Recipient: t.Recipient, At: now})
 		}
 		if !now.Before(t.LastActivity().Add(t.StaleAfter)) {
 			out = append(out, domain.TaskAlert{Key: "stale:" + t.ID, Kind: "stale", TaskID: t.ID, Project: t.Project, SenderOwner: t.SenderOwner, Sender: t.Sender, Recipient: t.Recipient, At: now})
@@ -314,6 +333,8 @@ func (s *TaskMonitorService) Tick(ctx context.Context) error {
 				switch a.Kind {
 				case "stale":
 					fmt.Fprintf(&b, "- %s to %s: no recipient activity for the configured stale threshold. Inspect: myco task board; follow up: myco message steer --id %s --body <update>.\n", a.TaskID, a.Recipient, a.TaskID)
+				case "overdue":
+					fmt.Fprintf(&b, "- %s to %s: past the time you expected it finished. Ask where it stands: myco message steer --id %s --body <question>; or move it (myco message reassign --id %s --to <member> while it is queued). Inspect: myco task board.\n", a.TaskID, a.Recipient, a.TaskID, a.TaskID)
 				case "offline":
 					fmt.Fprintf(&b, "- %s to %s: recipient heartbeat expired while the task was in progress. Inspect: myco task board; follow up after reconnecting: myco message steer --id %s --body <update>.\n", a.TaskID, a.Recipient, a.TaskID)
 				case "machine":
@@ -336,6 +357,9 @@ func (s *TaskMonitorService) Tick(ctx context.Context) error {
 			s.messages.queued(note.To)
 		}
 	}
+	// After the alert notes: a coordinator a note just woke needs no
+	// heartbeat.
+	s.heartbeats(ctx, tasks, now)
 	return nil
 }
 

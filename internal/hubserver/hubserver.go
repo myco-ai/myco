@@ -385,6 +385,7 @@ func Build(o Options) (*Hub, error) {
 	wakes.SetOverview(overview)
 	wakes.SetWatches(watches)
 	srv.SetWakes(wakes)
+	taskMonitor.SetCoordinator(agentsRepo, sqlite.NewSettingRepo(db), wakes)
 	messages.SetWakeCreators(wakes.SetBy)
 	var connect *app.ConnectService
 	if o.ConnectProvider != nil && o.PathPrefix == "" {

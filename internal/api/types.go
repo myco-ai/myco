@@ -724,6 +724,12 @@ type SendRequest struct {
 	// with it. Hubs before v0.25.26 run no checks and ignore both.
 	Force       bool   `json:"force,omitempty"`
 	ForceReason string `json:"force_reason,omitempty"`
+	// ExpectSec is how long the sender expects a task to take (message
+	// send --expect, 60 seconds to 30 days): past it the task is overdue
+	// on the task board, the coordinator's state card and task alerts.
+	// Hubs before v0.25.26 ignore it (SendResponse.ExpectAt is then
+	// absent).
+	ExpectSec int `json:"expect_sec,omitempty"`
 }
 
 // Attachment is a file referenced by a message.
@@ -754,6 +760,8 @@ type SendResponse struct {
 	DryRun    bool    `json:"dry_run,omitempty"`
 	// ViaAlias is set when the message was addressed to an alias.
 	ViaAlias string `json:"via_alias,omitempty"`
+	// ExpectAt is when the task is expected finished (SendRequest.ExpectSec).
+	ExpectAt *time.Time `json:"expect_at,omitempty"`
 }
 
 // StatusRequest is the body of PUT /v1/me/status ("" clears).

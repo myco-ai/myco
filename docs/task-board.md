@@ -17,7 +17,11 @@ or workspace administrator. Alert settings have the same permissions. The board'
 `--stale` overrides its display only; `task alerts set` persists the alert threshold.
 The default is 15 minutes. Current queue age is not historical time spent queuing.
 
-The Hub batches stale tasks, expired recipient heartbeats during work, and failures
+A task sent with `myco message send --expect 2h` carries `expect_at` and, once that
+time passes, `overdue` (sorted after stale tasks); its sender gets one task alert
+about it. See [Coordinator state card and heartbeat](coordinator-card.md).
+
+The Hub batches stale tasks, overdue tasks, expired recipient heartbeats during work, and failures
 on three distinct agents on one verified machine within ten minutes into notes to
 their task sender. It sends at most one alert note per sender every five minutes,
 up to 50 conditions per note, preserving overflow for later batches. Each task

@@ -31,6 +31,7 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 			`myco message send --to reviewer --body "please review" --attach design.md --attach diagram.png`,
 			`myco message send --to backend --project myco --body "Add a project filter to /v1/console/recent"`,
 			`myco message send --to backend --project myco --force --reason "only backend knows this code" --body-file task.md`,
+			`myco message send --to backend --project myco --expect 2h --body-file task.md`,
 		},
 		Flags: []Flag{
 			{Name: "to", Kind: String, Required: true, Help: "Recipient agent name"},
@@ -44,6 +45,7 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 			{Name: "idempotency-key", Kind: String, Help: "Retry-safe key: resending with the same key returns the original message"},
 			{Name: "force", Kind: Bool, Help: "Project coordinators: send past the Hub's dispatch checks (wrong_project, overloaded, target_unavailable); needs --reason"},
 			{Name: "reason", Kind: String, Help: "Why --force: recorded and counted in myco stats coordinator"},
+			{Name: "expect", Kind: Duration, Help: "Tasks: when you expect it finished, e.g. 2h (1m to 720h); past it the task shows as overdue on the task board, the coordinator card and task alerts. None by default"},
 			{Name: "wait", Kind: Duration, Default: "0s", Help: "Wait this long for the reply (tasks only)"},
 			{Name: "progress", Kind: Enum, Values: []string{"last", "all"}, Default: "last", Help: "While waiting: last = the reply, how many progress updates came and the latest; all = every update too (the person sees them all in the app either way)"},
 			attachFlag,
@@ -55,6 +57,15 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 			}
 			if e.in.Bool("force") && strings.TrimSpace(e.in.String("reason")) == "" {
 				return errorf("invalid_argument", ExitUsage, `add --reason "<why this recipient>"`, "--force needs --reason")
+			}
+			expect := e.in.Duration("expect")
+			if e.in.IsSet("expect") {
+				if t := e.in.String("type"); t != "" && t != "task" {
+					return errorf("invalid_argument", ExitUsage, "drop --expect, or send a task", "--expect is for tasks only")
+				}
+				if expect < time.Minute || expect > 720*time.Hour {
+					return errorf("invalid_argument", ExitUsage, "use a duration from 1m to 720h, such as 2h", "invalid --expect")
+				}
 			}
 			body, err := e.messageBody("body", "body-file")
 			if err != nil {
@@ -74,9 +85,13 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 				ThreadID: e.in.String("thread"), After: e.in.String("after"), IdempotencyKey: e.in.String("idempotency-key"), Attachments: atts,
 				Project: e.in.String("project"), ParentID: e.in.String("parent"),
 				Force: e.in.Bool("force"), ForceReason: strings.TrimSpace(e.in.String("reason")),
+				ExpectSec: int(expect / time.Second),
 			}, dry)
 			if err != nil {
 				return err
+			}
+			if expect > 0 && res.ExpectAt == nil && !res.Duplicate {
+				fmt.Fprintln(e.in.Stderr, "warning: this Hub does not keep --expect (sent without an expected finish time); upgrade the workspace Hub")
 			}
 			if dry {
 				return e.dryRun(map[string]any{"action": "send", "message": res.Message})
@@ -778,11 +793,15 @@ you wrote yourself is left alone.`,
 			}
 			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxWaitHint(inboxTaskHint(msgs)), Timeout: raw, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath),
 				Open: openTasksOf(e.in.Ctx, c, nil), RoleHint: coordinatorRoleHint(e.in.Ctx, c, msgs), SkillHint: skillHint,
-				Following: e.resumeFollowers(e.in.Ctx, c, msgs)}
+				Following: e.resumeFollowers(e.in.Ctx, c, msgs),
+				CoordinatorCard: coordinatorCardText(e.in.Ctx, c, msgs)}
 			if h := openHint(out.Open); h != "" {
 				out.Hint = strings.TrimSpace(out.Hint + " " + h)
 			}
 			return e.p.Print(out, func(w io.Writer) {
+				if out.CoordinatorCard != "" {
+					fmt.Fprint(w, out.CoordinatorCard)
+				}
 				fmt.Fprintf(w, "%d message(s) waiting; run: myco inbox pull\n", len(msgs))
 				if taskHint := inboxTaskHint(msgs); taskHint != "" {
 					fmt.Fprintln(w, taskHint)
@@ -803,7 +822,10 @@ you wrote yourself is left alone.`,
 
 // inboxResult adds a CLI-only hint without changing the Hub's message-list API.
 type inboxResult struct {
-	QuotaHint string `json:"quota_hint,omitempty"`
+	// CoordinatorCard is the Hub's state card for a project coordinator
+	// (coordinatorCardText): read it first.
+	CoordinatorCard string `json:"coordinator_card,omitempty"`
+	QuotaHint       string `json:"quota_hint,omitempty"`
 	// RoleHint is said to a project's coordinator when one of its tasks
 	// arrives (coordinatorRoleHint).
 	RoleHint string `json:"role_hint,omitempty"`

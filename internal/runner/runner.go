@@ -166,6 +166,9 @@ type Runner struct {
 	// session did project work.
 	projectSeen     map[string]string
 	projectSections map[string]projectSectionCache
+	// cardSkipUntil: until then the hub is not asked for state cards (the
+	// agent coordinates no project, or the hub has none).
+	cardSkipUntil time.Time
 	// superOwner caches whose superagent this agent is ("" none), and when.
 	superOwner string
 	superAt    time.Time
@@ -728,8 +731,8 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		heldSection = section
 		extraDirs = append(extraDirs, dirs...)
 	}
-	project, prompt := "", ""
-	build := func() string { return withProject(r.prompt.Build(r.opts.Self, m, files), project) }
+	project, prompt, card := "", "", ""
+	build := func() string { return card + withProject(r.prompt.Build(r.opts.Self, m, files), project) }
 	// The run's steps, for the sender's live view in the app (tasks only;
 	// never for end-to-end encrypted ones, whose content the hub must not see).
 	var tr *tracer
@@ -880,6 +883,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		if first {
 			if !executor {
 				project = r.superagentContext(ctx, key, sessionID) + r.projectContext(ctx, log, key, sessionID, m)
+				card = r.coordinatorCard(ctx, log, m.Project)
 			}
 			project += heldSection
 			if sessionID == "" && r.opts.InitialContext != "" {

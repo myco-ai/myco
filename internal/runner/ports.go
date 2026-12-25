@@ -38,6 +38,12 @@ type SuperagentReader interface {
 	MeSuperagent(ctx context.Context) (*api.MeSuperagent, error)
 }
 
+// CoordinatorCardReader reads the agent's coordinator state cards (hubs
+// from v0.25.26; older ones answer not found, and prompts go without).
+type CoordinatorCardReader interface {
+	CoordinatorCards(ctx context.Context, project string) (*api.CoordinatorCards, error)
+}
+
 // SessionStore resolves which harness session a message runs in. The key is
 // chosen by the runner's SessionScope ("agent" for the agent's single bound
 // session, or a thread ID).

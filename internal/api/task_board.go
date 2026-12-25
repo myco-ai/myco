@@ -24,6 +24,11 @@ type TaskBoardItem struct {
 	IdleMS       int64 `json:"idle_ms"`
 	StaleAfterMS int64 `json:"stale_after_ms"`
 	Stale        bool  `json:"stale"`
+	// ExpectAt is when its sender expected it finished (message send
+	// --expect); Overdue once that time has passed. Both absent from Hubs
+	// before v0.25.26 and for tasks sent without --expect.
+	ExpectAt *time.Time `json:"expect_at,omitempty"`
+	Overdue  bool       `json:"overdue,omitempty"`
 }
 type TaskAlertPolicy struct {
 	Project      string `json:"project"`

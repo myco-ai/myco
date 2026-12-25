@@ -25,6 +25,8 @@ CREATE INDEX IF NOT EXISTS idx_task_failures_time ON task_failure_events(failed_
 CREATE TABLE IF NOT EXISTS task_alerts(key TEXT PRIMARY KEY, kind TEXT NOT NULL, task_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, project TEXT NOT NULL, sender TEXT NOT NULL, destination TEXT NOT NULL, sender_owner TEXT NOT NULL, recipient TEXT NOT NULL, agents INTEGER NOT NULL, at INTEGER NOT NULL, sent_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_task_alerts_pending ON task_alerts(sender,at,key) WHERE sent_at=0;
 CREATE TABLE IF NOT EXISTS task_alert_deliveries(sender TEXT PRIMARY KEY, sent_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS task_expectations(task_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, expect_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_tasks_closed_sender ON messages(from_agent,project,updated_at) WHERE type='task' AND status IN ('done','failed');
 `
 
 func migrateTaskMonitor(db *sql.DB) error {
@@ -70,7 +72,8 @@ func NewTaskMonitorRepo(db *sql.DB) *TaskMonitorRepo { return &TaskMonitorRepo{d
 
 var _ domain.TaskMonitorRepository = (*TaskMonitorRepo)(nil)
 
-const taskRecordsSQL = `SELECT m.id,m.thread_id,m.from_agent,m.task_sender_member,m.to_agent,m.project,m.status,m.created_at,m.updated_at,m.active_at,COALESCE(a.last_seen_at,0),COALESCE(policy.stale_ms,900000),COALESCE(a.harness,'')
+const taskRecordsSQL = `SELECT m.id,m.thread_id,m.from_agent,m.task_sender_member,m.to_agent,m.project,m.status,m.created_at,m.updated_at,m.active_at,COALESCE(a.last_seen_at,0),COALESCE(policy.stale_ms,900000),COALESCE(a.harness,''),
+ COALESCE((SELECT e.expect_at FROM task_expectations e WHERE e.task_id=m.id),0)
  FROM messages m LEFT JOIN agents a ON a.name=m.to_agent LEFT JOIN projects p ON p.name=m.project LEFT JOIN task_alert_policies policy ON policy.project=p.id WHERE ` + taskOpen
 
 func taskQuery(f domain.TaskFilter) (string, []any) {
@@ -99,15 +102,75 @@ func (r *TaskMonitorRepo) ListTasks(ctx context.Context, f domain.TaskFilter) ([
 	out := []domain.TaskRecord{}
 	for rows.Next() {
 		var x domain.TaskRecord
-		var c, u, a, seen, stale int64
-		if err := rows.Scan(&x.ID, &x.ThreadID, &x.Sender, &x.SenderOwner, &x.Recipient, &x.Project, &x.Status, &c, &u, &a, &seen, &stale, &x.RecipientHarness); err != nil {
+		var c, u, a, seen, stale, expect int64
+		if err := rows.Scan(&x.ID, &x.ThreadID, &x.Sender, &x.SenderOwner, &x.Recipient, &x.Project, &x.Status, &c, &u, &a, &seen, &stale, &x.RecipientHarness, &expect); err != nil {
 			return nil, internal(err)
 		}
 		x.CreatedAt, x.UpdatedAt, x.ActiveAt, x.RecipientSeenAt = fromMS(c), fromMS(u), fromMS(a), fromMS(seen)
 		x.StaleAfter = time.Duration(stale) * time.Millisecond
+		x.ExpectAt = fromMS(expect)
 		out = append(out, x)
 	}
-	return out, internal(rows.Err())
+	if err := rows.Err(); err != nil {
+		return nil, internal(err)
+	}
+	rows.Close()
+	return out, r.questions(ctx, out)
+}
+
+// questions fills in the open question of held tasks (by primary key, so
+// the open-task scan above stays on its covering indexes).
+func (r *TaskMonitorRepo) questions(ctx context.Context, tasks []domain.TaskRecord) error {
+	for i := range tasks {
+		if tasks[i].Status != domain.StatusHeld {
+			continue
+		}
+		var asked int64
+		err := r.db.QueryRowContext(ctx, `SELECT m.asking,COALESCE(q.created_at,0) FROM messages m LEFT JOIN messages q ON m.asking!='' AND q.id=m.asking WHERE m.id=?`, tasks[i].ID).Scan(&tasks[i].Asking, &asked)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return internal(err)
+		}
+		tasks[i].AskingSince = fromMS(asked)
+	}
+	return nil
+}
+func (r *TaskMonitorRepo) SetTaskExpectation(ctx context.Context, taskID string, at time.Time) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO task_expectations(task_id,expect_at) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET expect_at=excluded.expect_at`, taskID, ms(at))
+	return internal(err)
+}
+func (r *TaskMonitorRepo) ClosedTasks(ctx context.Context, sender domain.AgentName, project string, since time.Time, limit int) ([]domain.TaskRecord, int, error) {
+	const where = ` FROM messages m WHERE m.type='task' AND m.from_agent=? AND m.project=? AND m.updated_at>=? AND m.status IN ('done','failed') AND m.to_agent!=m.from_agent`
+	var total int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*)`+where, sender, project, ms(since)).Scan(&total); err != nil {
+		return nil, 0, internal(err)
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT m.id,m.thread_id,m.to_agent,m.status,m.created_at,m.updated_at,COALESCE((SELECT expect_at FROM task_expectations e WHERE e.task_id=m.id),0)`+where+` ORDER BY m.updated_at DESC,m.id LIMIT ?`, sender, project, ms(since), limit)
+	if err != nil {
+		return nil, 0, internal(err)
+	}
+	defer rows.Close()
+	out := []domain.TaskRecord{}
+	for rows.Next() {
+		x := domain.TaskRecord{Sender: sender, Project: project}
+		var c, u, expect int64
+		if err := rows.Scan(&x.ID, &x.ThreadID, &x.Recipient, &x.Status, &c, &u, &expect); err != nil {
+			return nil, 0, internal(err)
+		}
+		x.CreatedAt, x.UpdatedAt, x.ExpectAt = fromMS(c), fromMS(u), fromMS(expect)
+		out = append(out, x)
+	}
+	return out, total, internal(rows.Err())
+}
+func (r *TaskMonitorRepo) LastReceived(ctx context.Context, agent domain.AgentName) (time.Time, error) {
+	var at sql.NullInt64
+	err := r.db.QueryRowContext(ctx, `SELECT MAX(created_at) FROM messages WHERE to_agent=?`, agent).Scan(&at)
+	if err != nil || !at.Valid {
+		return time.Time{}, internal(err)
+	}
+	return fromMS(at.Int64), nil
 }
 func (r *TaskMonitorRepo) TaskFailures(ctx context.Context, since time.Time) ([]domain.TaskFailure, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT task_id,sender,sender_owner,recipient,project,machine,owner,incident,failed_at FROM task_failure_events WHERE failed_at>=? ORDER BY failed_at,task_id`, ms(since))
@@ -223,8 +286,9 @@ func (r *TaskMonitorRepo) DeliverTaskAlerts(ctx context.Context, to string, now 
  m.type='task' AND m.status IN ('queued','delivered','acked','held') AND (
  (n.kind='stale' AND MAX(m.active_at,m.updated_at) <= ?-COALESCE(policy.stale_ms,900000)) OR
  (n.kind='offline' AND m.status IN ('delivered','acked') AND a.last_seen_at>0 AND a.last_seen_at<? AND a.last_seen_at+?>=m.created_at) OR
- (n.kind IN ('remind','coordinate') AND m.status IN ('delivered','acked') AND m.asking='' AND MAX(m.active_at,m.updated_at) <= ?-COALESCE(policy.stale_ms,900000)))))
- ORDER BY n.at,n.key LIMIT 50`, to, ms(now), ms(now.Add(-onlineWindow)), onlineWindow.Milliseconds(), ms(now))
+ (n.kind IN ('remind','coordinate') AND m.status IN ('delivered','acked') AND m.asking='' AND MAX(m.active_at,m.updated_at) <= ?-COALESCE(policy.stale_ms,900000)) OR
+ (n.kind='overdue' AND m.asking='' AND EXISTS(SELECT 1 FROM task_expectations e WHERE e.task_id=m.id AND e.expect_at<=?)))))
+ ORDER BY n.at,n.key LIMIT 50`, to, ms(now), ms(now.Add(-onlineWindow)), onlineWindow.Milliseconds(), ms(now), ms(now))
 	if err != nil {
 		return nil, internal(err)
 	}

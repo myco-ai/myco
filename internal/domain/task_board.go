@@ -17,6 +17,19 @@ type TaskRecord struct {
 	// RecipientHarness is the recipient's harness ("" when unknown): only
 	// agent sessions are sent reminders, never shell, exec or machine nodes.
 	RecipientHarness string
+	// ExpectAt is when the sender expected it finished (message send
+	// --expect); zero when no time was given.
+	ExpectAt time.Time
+	// Asking is the id of its question still waiting for an answer, and
+	// AskingSince when that question was asked.
+	Asking      string
+	AskingSince time.Time
+}
+
+// Overdue reports whether the task is past the time its sender expected
+// it finished.
+func (t TaskRecord) Overdue(now time.Time) bool {
+	return !t.ExpectAt.IsZero() && !now.Before(t.ExpectAt)
 }
 
 // LastActivity follows Message.LastActive: a fresh state transition also
@@ -74,4 +87,12 @@ type TaskMonitorRepository interface {
 	StageTaskAlerts(context.Context, []TaskAlert) error
 	PendingTaskAlertSenders(context.Context) ([]string, error)
 	DeliverTaskAlerts(context.Context, string, time.Time, time.Duration, time.Duration, func([]TaskAlert) *Message) (*Message, error)
+	// SetTaskExpectation keeps when a task's sender expects it finished.
+	SetTaskExpectation(ctx context.Context, taskID string, at time.Time) error
+	// ClosedTasks are sender's tasks in project that finished (done or
+	// failed) since a time; UpdatedAt is when they closed. Newest first.
+	ClosedTasks(ctx context.Context, sender AgentName, project string, since time.Time, limit int) ([]TaskRecord, int, error)
+	// LastReceived is when the newest message to agent was created (zero
+	// when none).
+	LastReceived(ctx context.Context, agent AgentName) (time.Time, error)
 }

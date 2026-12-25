@@ -227,7 +227,7 @@ shows this snapshot when available and still works against older Hubs.
 | `PUT /v1/me/binding` | agent | `{harness?, session_id?, environment?, workdir?}` — update your session binding (empty fields unchanged) |
 | `GET /v1/inbox/wait?wait_seconds=` | agent | Long-poll until messages are pending (not leased) → `{pending, timed_out}` |
 | `POST /v1/ingress/{kind}` | signature | External callbacks turned into replies (`github`: `X-Hub-Signature-256`) |
-| `POST /v1/messages` | agent | Send `{to, body, type?: task\|note, thread_id?, idempotency_key?, attachments?: [file_id], project?, after?, parent_id?}` → `{message, duplicate, via_alias?}`; `to` may be an alias (the message stores the real name); attaching grants the recipient access. `project` puts a new thread in a project (you must be a member; it must not be archived); a message in an existing thread always belongs to the thread's project, and so do replies, progress, steers and events. Messages carry `project` (from v0.18.26). From v0.19.2, `after` must name a task by this sender to the same recipient. While that task is open, this message stays queued but cannot be claimed, does not wake the recipient and is excluded from overview `queued`; closing the task releases it. A closed `after` delivers immediately. The sender may stop the queued message. From v0.25.26 a project coordinator's `task` with `project` passes the [dispatch checks](task-board.md#dispatch-checks) first: HTTP 409 `wrong_project`, `overloaded` or `target_unavailable` with `dispatch: {check, target, project, target_projects?, reasons, candidates, next_steps?}`; `force: true` with `force_reason` (required, ≤ 500 characters) sends it anyway and is recorded for `stats/coordinator` |
+| `POST /v1/messages` | agent | Send `{to, body, type?: task\|note, thread_id?, idempotency_key?, attachments?: [file_id], project?, after?, parent_id?}` → `{message, duplicate, via_alias?}`; `to` may be an alias (the message stores the real name); attaching grants the recipient access. `project` puts a new thread in a project (you must be a member; it must not be archived); a message in an existing thread always belongs to the thread's project, and so do replies, progress, steers and events. Messages carry `project` (from v0.18.26). From v0.19.2, `after` must name a task by this sender to the same recipient. While that task is open, this message stays queued but cannot be claimed, does not wake the recipient and is excluded from overview `queued`; closing the task releases it. A closed `after` delivers immediately. The sender may stop the queued message. From v0.25.26 a project coordinator's `task` with `project` passes the [dispatch checks](task-board.md#dispatch-checks) first: HTTP 409 `wrong_project`, `overloaded` or `target_unavailable` with `dispatch: {check, target, project, target_projects?, reasons, candidates, next_steps?}`; `force: true` with `force_reason` (required, ≤ 500 characters) sends it anyway and is recorded for `stats/coordinator`. From v0.25.26 `expect_sec` (60–2592000, tasks only) is when the sender expects it finished: the answer then carries `expect_at`, and the task is overdue past it on the board, the [coordinator state card](coordinator-card.md) and task alerts; older Hubs ignore it and answer without `expect_at` |
 | `POST /v1/messages/{id}/trace` | agent (the task's recipient) | `{events: [{seq, kind, data}]}`: steps of the run handling task `id`, uploaded by the recipient's runner while it runs (from v0.18.32). `kind`: `status` (a bounded startup phase in `data.status`, with a content-free fallback label in `data.text`; display the latest phase only until model content or the run ends), `text`, `thinking`, `tool`, `tool_result`, `usage`, `error`, `output` (a shell node's command output as it runs, `stream` is `stdout` or `stderr`), or `delta` (text or thinking while it is being written, from v0.19.8: `stream` is `text` or `thinking`, `id` names the block, and pieces with the same `id` join in order; the finished block follows as a `text` or `thinking` step and replaces them), or `turn_end` (from `myco trace follow`, v0.19.8: the followed session ended its turn and waits, e.g. for agents it handed work to; steps after it mean it is at work again), or `task` (from v0.24.1, Claude Code: a background task the agent started, such as a helper agent or a command left running; `id` is the task, `tool` its type such as `local_agent` or `local_bash`, `input` what it is for, `status` is `running`, then `completed`, `failed` or `stopped`, `output` its latest summary; the App says what a quiet run is waiting for); `data` is the step (`text`, `stream`, `tool`, `id`, `input`, `output`, `failed`, `status`, `input_tokens`, `output_tokens`, `cost_usd`, `duration_ms`). `data.observed_at_ms` optionally gives the runner source observation time (Unix ms); outer `at` remains Hub ingestion time. Older runners omit it. Cross-host subtraction requires measured clock-skew bounds. A `seq` already stored is skipped; up to 500 steps per upload, 16 KB per step, 2 MB per task. Not for end-to-end encrypted tasks. Kept 7 days |
 | `GET /v1/messages/{id}/trace?after=` | agent (the task's sender or recipient) | `{message, status, events}`: the steps after `after` |
 | `GET /v1/messages/{id}` | agent | A message you sent or received. For `acked`/`held` tasks, `active_at` is the recipient's latest observed activity (recipient GET, progress, trace, steer receipt); Hub restart without in-memory activity falls back to `updated_at`. Sender reads do not advance it |
@@ -2393,6 +2393,28 @@ differs between Hubs, and is given only for quotas the caller may see. No email,
 account name or hash is returned. Old Hubs answer `404`; new clients report
 `unsupported` with an upgrade suggestion.
 
+### Coordinator state card and heartbeat
+
+From v0.25.26 (see [coordinator-card.md](coordinator-card.md)):
+
+- `GET /v1/coordinator/card?project=<name>` (agent credentials) returns
+  `{"generated_at","coordinates":["acme"],"cards":[...]}`: `coordinates` are all the
+  projects the caller coordinates, and `cards` the card of `project`, or of each of them
+  without it. A caller that does not coordinate the project gets `cards: []` (not an
+  error). A card has `project`, `generated_at`, `goal`, `open` (at most 10 of
+  `open_total`; `id`, `to`, `status`, `sent_at`, `age_sec`, `expect_at?`, `overdue?`,
+  `stale?`), `overdue`, `stale`, `decisions` (at most 5; `task_id`, `from`, `to`,
+  `waiting_on`, `since`, `wait_sec`), `free`, `busy` (`name`, `state`, `queued`,
+  `in_progress`, `quota`, `remaining?`), `unavailable`, `done` (at most 5 of
+  `done_total`, with `closed_at`), `heartbeat_every_sec` and `text`, the card as the
+  coordinator reads it. No task body is read or returned.
+- `GET /v1/projects/{name}/coordinator-heartbeat` returns
+  `{"project","every_sec":2700,"default":true}`; `PUT` with `{"every_sec":3600}`
+  (600–86400, or `0` for off) changes it, `?dry_run=true` only validates. Same
+  permissions as task alerts.
+
+Old Hubs answer `404`; the client reports `unsupported` with an upgrade suggestion.
+
 ### Sent-task board and coordinator alerts
 
 `GET /v1/tasks/board?project=<name>&stale=15m&all=true` accepts agent or
@@ -2405,7 +2427,8 @@ project. Ordinary members cannot enumerate other senders' tasks with this route.
 The response is `{"observed_at":"<RFC3339>","tasks":[...]}`. Items contain only
 `id`, `from`, `to`, `thread_id`, optional `project`, `status`, `created_at`, optional
 `active_at`, `last_activity_at`, `age_ms`, `queued_for_ms`, `idle_ms`,
-`stale_after_ms`, and `stale`. No body, result, attachment, credential, error text or
+`stale_after_ms`, and `stale`; from v0.25.26 also `expect_at` and `overdue` for a task
+sent with `expect_sec` (items sort stale first, then overdue). No body, result, attachment, credential, error text or
 runtime/account data is read or returned. States are `queued`, `delivered`,
 `acked` and `held` (delivered/acked are in progress). `queued_for_ms` is the age of
 currently queued tasks since creation, zero otherwise; it does **not** reconstruct
