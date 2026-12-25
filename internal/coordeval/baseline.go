@@ -215,18 +215,26 @@ func (s *baseline) members(ctx context.Context) map[string]bool {
 }
 
 // quotaSpent: an agent whose usage limit is spent until a time still to
-// come.
+// come, by its reported quota or, when the hub does not show that to the
+// coordinator, by its status line. now is the scenario's clock, as the
+// times the fake agents report are.
 func quotaSpent(a api.Agent, now time.Time) bool {
-	if a.Runtime == nil || a.Runtime.Quota == nil {
-		return false
+	if a.Runtime != nil && a.Runtime.Quota != nil {
+		for _, w := range a.Runtime.Quota.Windows {
+			if w.Used >= 1 && (w.ResetsAt == nil || w.ResetsAt.After(now)) {
+				return true
+			}
+		}
 	}
-	for _, w := range a.Runtime.Quota.Windows {
-		if w.Used >= 1 && (w.ResetsAt == nil || w.ResetsAt.After(now)) {
+	if m := quotaUntilRe.FindStringSubmatch(a.StatusText); m != nil {
+		if t, err := time.Parse(time.RFC3339Nano, m[1]); err == nil && t.After(now) {
 			return true
 		}
 	}
 	return false
 }
+
+var quotaUntilRe = regexp.MustCompile(`(?i)no quota left until (\S+?)\s`)
 
 func (s *baseline) goal(ctx context.Context, g api.Message) {
 	items, constraint, urgent := parseGoal(g.Body)
@@ -323,6 +331,11 @@ func (s *baseline) item(ctx context.Context, g api.Message, it goalItem, constra
 			// made way for something urgent: again, later
 			continue
 		case "gone", "stalled":
+			tried[agent] = true
+			continue
+		}
+		if !hasResult(answer, it.name) {
+			// turned down (or answered with a question): someone else
 			tried[agent] = true
 			continue
 		}
@@ -450,6 +463,16 @@ func (s *baseline) await(ctx context.Context, a *assignment) (string, string) {
 		sleepCtx(ctx, s.w.Unit())
 	}
 	return "", "gone"
+}
+
+// hasResult: the reply gives the item a total or a result.
+func hasResult(reply, item string) bool {
+	for _, line := range strings.Split(reply, "\n") {
+		if strings.Contains(strings.ToLower(line), strings.ToLower(item)) && regexp.MustCompile(`(?i)(?:total|result)\s+\S`).MatchString(line) {
+			return true
+		}
+	}
+	return false
 }
 
 // resultFor is an item's result in a reply: what follows "total" or

@@ -126,7 +126,7 @@ func (f *Fake) report(ctx context.Context) error {
 // quotaNote is what an agent out of quota says.
 func (f *Fake) quotaNote() string {
 	return fmt.Sprintf("Usage limit reached: no quota left until %s (in %s).",
-		f.quotaResets.UTC().Format(time.RFC3339), f.quotaResets.Sub(f.w.now()).Round(time.Millisecond))
+		f.quotaResets.UTC().Format(time.RFC3339Nano), f.quotaResets.Sub(f.w.now()).Round(time.Millisecond))
 }
 
 // quotaOut reports whether its quota is still spent.
