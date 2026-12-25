@@ -508,14 +508,14 @@ struct WorkspaceSheet: View {
                             Image(systemName: "sparkles").frame(width: 24).foregroundStyle(MycoColor.accent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Superagent · " + session.displayName(of: agent)).foregroundStyle(MycoColor.fg)
-                                Text(model.pending > 0
-                                     ? L("\(model.pending) 件事等你批准", model.pending == 1 ? "1 request waits for you" : "\(model.pending) requests wait for you")
+                                Text(model.itsPending > 0
+                                     ? L("\(model.itsPending) 件事等你批准", model.itsPending == 1 ? "1 request waits for you" : "\(model.itsPending) requests wait for you")
                                      : L("你在这个工作区的总管", "Runs this workspace for you"))
-                                    .font(.footnote).foregroundStyle(model.pending > 0 ? MycoColor.amber : MycoColor.muted)
+                                    .font(.footnote).foregroundStyle(model.itsPending > 0 ? MycoColor.amber : MycoColor.muted)
                             }
                             Spacer(minLength: 0)
-                            if model.pending > 0 {
-                                Text("\(model.pending)").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            if model.itsPending > 0 {
+                                Text("\(model.itsPending)").font(.caption.weight(.semibold)).foregroundStyle(.white)
                                     .padding(.horizontal, 7).frame(minHeight: 20).background(MycoColor.amber, in: Capsule())
                             }
                         }

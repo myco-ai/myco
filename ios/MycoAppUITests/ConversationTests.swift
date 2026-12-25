@@ -1367,6 +1367,18 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testTheSuperagentButtonCountsOnlyItsOwnRequests() {
+        // Another agent asks for a secret and a command: that waits on the
+        // workbench, not on the superagent's button (it has none of its own).
+        let app = launch(["-myco-secrets", "YES", "-myco-route", "tab:chats"])
+        let orb = app.buttons["chrome.superagent"]
+        XCTAssertTrue(orb.waitForExistence(timeout: 20))
+        // (the requests are read with the workspace: give them a moment)
+        sleep(3)
+        XCTAssertEqual(orb.value as? String ?? "", "", "nothing of its own waits")
+    }
+
+    @MainActor
     func testASecretIsEnteredHereAndACommandIsAllowed() {
         // An agent's question, its secret request and a command outside
         // what a secret allows: boxes in its conversation, alike. The

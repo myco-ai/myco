@@ -17,6 +17,15 @@ public final class SuperagentModel {
     /// The requests that wait for me (its, and other agents' such as a
     /// project's coordinator asking for a computer), oldest first.
     public private(set) var approvals: [Approval] = []
+
+    /// Its own requests that wait for me: what its button counts, as its
+    /// conversation shows them (a secret it asks for, as a box among its
+    /// messages). Another agent's, such as a coordinator asking for a
+    /// computer or a secret for some agent, wait on the workbench instead.
+    public var itsPending: Int {
+        guard let agent else { return 0 }
+        return approvals.filter { $0.agent == agent }.count
+    }
     /// Read at least once.
     public private(set) var loaded = false
     /// The workspace is from before superagents (v0.21.1).
