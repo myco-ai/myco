@@ -4,6 +4,20 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.25
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App, Runner, CLI: ` Adding a computer to a project works after the hub renumbered it ` (7591a4af)
+- App: ` Chat: work from elsewhere is said only when it needs a look, and can be hidden ` (0271a84a)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用、任务执行器、命令行：` Adding a computer to a project works after the hub renumbered it ` (7591a4af)
+- 桌面应用：` Chat: work from elsewhere is said only when it needs a look, and can be hidden ` (0271a84a)
+
+https://github.com/myco-ai/myco/compare/5bd3c12836c696d3e3e8195a5d405c3ac06312b2...7591a4af1d5aac6a1b577fe0837415c8fdc1cb76
+
 ## v0.25.24
 
 Brief release notes, generated from commit titles. Formal notes will follow.
