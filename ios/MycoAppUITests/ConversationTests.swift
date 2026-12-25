@@ -1335,6 +1335,13 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(short.waitForExistence(timeout: 30), app.debugDescription)
         expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: short)
         waitForExpectations(timeout: 10)
+        // The one it asked just before (taken back) sits right above: kept
+        // apart from it, and only the newer one waits.
+        let boxes = app.descendants(matching: .any).matching(identifier: "ask")
+        XCTAssertEqual(boxes.count, 2)
+        let frames = (0..<boxes.count).map { boxes.element(boundBy: $0).frame }.sorted { $0.minY < $1.minY }
+        XCTAssertGreaterThanOrEqual(frames[1].minY - frames[0].maxY, 12, "two questions in a row are kept apart")
+        XCTAssertFalse(app.buttons.matching(identifier: "ask.option").matching(NSPredicate(format: "label CONTAINS %@", "正式")).firstMatch.isEnabled)
         snap("question-after-long-run")
         short.tap()
         expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: short)
