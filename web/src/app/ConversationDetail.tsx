@@ -2719,6 +2719,72 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // The newest message shown: one above it still growing in finishes at
   // once (it would read out of order).
   const newestId = visible[visible.length - 1]?.id;
+  // The line about a task of yours that went quiet (stuck, left open, or its
+  // session is elsewhere) comes after all it set off: the cards of what it
+  // handed out, what you added, grey lines. Between them it read as if the
+  // later ones came after it. So: before your next task, or, with none, at
+  // the foot, where the loading of a run at work goes too.
+  const lineBefore = new Map<string, Message[]>();
+  const lineMoved = new Set<string>();
+  let lineFoot: Message | undefined;
+  if (!termMode && !observed) visible.forEach((m, i) => {
+    if (m.type !== "task" || m.e2e || !isMe(m.from, row?.hub) || !(isLeftOpen(m) || isAway(m) || isStuck(m))) return;
+    const next = visible.slice(i + 1).find((x) => x.type === "task" && isMe(x.from, row?.hub));
+    if (next) lineBefore.set(next.id, [...(lineBefore.get(next.id) || []), m]);
+    // (idleFoot: the foot already says where that one stands)
+    else if (idleFoot) return;
+    else lineFoot = m;
+    lineMoved.add(m.id);
+  });
+  const openLine = (m: Message) => (
+    <>
+      {isLeftOpen(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-left-open">
+        <span className="dot idle" aria-hidden />
+        <span className="conv-stuck-text">{leftOpenLine(m)}</span>
+        <span className="conv-stuck-actions">
+          {canClose && (
+            <button type="button" className="conv-stuck-act" disabled={resending === m.id} onClick={() => void markDone(m)}
+              title={L("已经做完了：关掉这条任务，不再算在干活", "It is done: close this task so it no longer counts as work")}>
+              {L("标记完成", "Mark done")}
+            </button>
+          )}
+          <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
+            title={L("问它这条做完了没有：做完了它会回复结果", "Ask whether it is done: it replies with the result if so")}>
+            {nudged.has(m.id) ? L("已经问了", "Asked") : L("问一下", "Ask")}
+          </button>
+        </span>
+      </div>)}
+      {isAway(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-away" title={awayTitle()}>
+        <span className="dot idle" aria-hidden />
+        <span className="conv-stuck-text">{awayLead}{awayLink
+          ? <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}>{awayGo}<ArrowUpRight aria-hidden /></button>
+          : sessionAsk ? L("去会话回答", "answer in its session") : L("去会话看看", "look in its session")}</span>
+      </div>)}
+      {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
+        <span className="dot pending" aria-hidden />
+        <span className="conv-stuck-text">{stuckLine(m)}</span>
+        {/* One quiet link for the usual next step (ask where it
+            stands); closing, stopping and resending behind ⋯: a row
+            of pills read like an ad pinned over the chat. */}
+        <span className="conv-stuck-actions">
+          <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
+            title={L("问它这条任务怎么样了", "Ask it where this task stands")}>
+            {resending === m.id ? L("正在重发…", "Resending…") : nudged.has(m.id) ? L("已经催了", "Asked") : L("再催一下", "Nudge")}
+          </button>
+          <button type="button" className="conv-stuck-more" disabled={resending === m.id} aria-haspopup="menu"
+            aria-label={L("这条任务的其他操作", "More for this task")} title={L("标记完成、停止或重发", "Mark done, stop or resend")}
+            onClick={(e) => stuckMenu.openUnder(e.currentTarget, [
+              ...(canClose ? [{ label: L("标记完成", "Mark done"), icon: Check, onSelect: () => void markDone(m) }] : []),
+              { label: L("重发", "Resend"), icon: ArrowUpRight, onSelect: () => void resend(m) },
+              { label: L("停止", "Stop"), icon: Square, onSelect: () => void stop(m), danger: true },
+            ])}>
+            <MoreHorizontal />
+          </button>
+        </span>
+      </div>)}
+    </>
+  );
+
   const renderMessage = (m: Message, showName = true) => {
       if (m.type === "progress" && m.ask && !observed) {
         // A question no run shows (its run was answered before it came):
@@ -2981,53 +3047,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         {m.type === "task" && !m.e2e && isMe(m.from, row?.hub) && (
           <>
             {/* (its run stays: what it did and said; the line about being
-                stuck goes under it) */}
+                stuck goes after what it set off: lineBefore, lineFoot) */}
             <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id) || isAway(m)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} onWaiting={goesOnBelow(m.id) ? undefined : onWaiting} onStartup={onStartup} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
           answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} onLate={answerLate} others={othersIn(m.id)} />
-            {isLeftOpen(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-left-open">
-            <span className="dot idle" aria-hidden />
-            <span className="conv-stuck-text">{leftOpenLine(m)}</span>
-            <span className="conv-stuck-actions">
-              {canClose && (
-                <button type="button" className="conv-stuck-act" disabled={resending === m.id} onClick={() => void markDone(m)}
-                  title={L("已经做完了：关掉这条任务，不再算在干活", "It is done: close this task so it no longer counts as work")}>
-                  {L("标记完成", "Mark done")}
-                </button>
-              )}
-              <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
-                title={L("问它这条做完了没有：做完了它会回复结果", "Ask whether it is done: it replies with the result if so")}>
-                {nudged.has(m.id) ? L("已经问了", "Asked") : L("问一下", "Ask")}
-              </button>
-            </span>
-          </div>)}
-            {isAway(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-away" title={awayTitle()}>
-            <span className="dot idle" aria-hidden />
-            <span className="conv-stuck-text">{awayLead}{awayLink
-              ? <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}>{awayGo}<ArrowUpRight aria-hidden /></button>
-              : sessionAsk ? L("去会话回答", "answer in its session") : L("去会话看看", "look in its session")}</span>
-          </div>)}
-            {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
-            <span className="dot pending" aria-hidden />
-            <span className="conv-stuck-text">{stuckLine(m)}</span>
-            {/* One quiet link for the usual next step (ask where it
-                stands); closing, stopping and resending behind ⋯: a row
-                of pills read like an ad pinned over the chat. */}
-            <span className="conv-stuck-actions">
-              <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
-                title={L("问它这条任务怎么样了", "Ask it where this task stands")}>
-                {resending === m.id ? L("正在重发…", "Resending…") : nudged.has(m.id) ? L("已经催了", "Asked") : L("再催一下", "Nudge")}
-              </button>
-              <button type="button" className="conv-stuck-more" disabled={resending === m.id} aria-haspopup="menu"
-                aria-label={L("这条任务的其他操作", "More for this task")} title={L("标记完成、停止或重发", "Mark done, stop or resend")}
-                onClick={(e) => stuckMenu.openUnder(e.currentTarget, [
-                  ...(canClose ? [{ label: L("标记完成", "Mark done"), icon: Check, onSelect: () => void markDone(m) }] : []),
-                  { label: L("重发", "Resend"), icon: ArrowUpRight, onSelect: () => void resend(m) },
-                  { label: L("停止", "Stop"), icon: Square, onSelect: () => void stop(m), danger: true },
-                ])}>
-                <MoreHorizontal />
-              </button>
-            </span>
-          </div>)}
+            {!lineMoved.has(m.id) && openLine(m)}
           </>
         )}
         {/* What it did for a task someone else gave it, the same way. */}
@@ -3399,9 +3422,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               // Keyed by the message, not its place: older messages loaded
               // above (or one hidden) would remount everything below, and an
               // unfolded long message would fold again.
-              return <Fragment key={"m" + m.id}>{before}{divider}{item}</Fragment>;
+              return <Fragment key={"m" + m.id}>{before}{lineBefore.get(m.id)?.map((t) => <Fragment key={"open" + t.id}>{openLine(t)}</Fragment>)}{divider}{item}</Fragment>;
             })}
             {!shellMode && !execNode && trailing}
+            {lineFoot && openLine(lineFoot)}
             {secretApprovals.loading && <div className="secret-status" role="status"><span className="app-spinner" />{L("正在读取请求…", "Loading requests…")}</div>}
             {secretApprovals.error && <div className="ask-error" role="alert">{L("无法读取密钥请求，请重试。", "Could not load secret requests. Try again.")} <button className="app-kv-link" onClick={secretApprovals.retry}>{L("重试", "Retry")}</button></div>}
             {/* What you just sent, until the workspace has it: drawn as

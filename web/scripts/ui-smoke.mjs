@@ -8914,6 +8914,42 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    // A task that went quiet after it handed work out: the line about it
+    // comes after those cards, not between them: before your next task, or
+    // at the foot of the chat when there is none.
+    await step("项目 · 没动静的那行在最后", async () => {
+      const seed = async (body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/stuck-handed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`造没动静的任务失败：HTTP ${r.status}`);
+        await page.reload(); // (dated in the past: a poll of what changed would not bring it)
+      };
+      try {
+        for (const last of [false, true]) {
+          await seed({ last });
+          await go(page, "官网改版", narrow);
+          if (narrow) await sidebar(page, false);
+          const note = page.locator(".sp-home .conv-stuck[data-stuck=msg_stuck_handed]");
+          await note.waitFor({ timeout: 15_000 });
+          await page.locator(".sp-home .handoff", { hasText: "对一下下载页统计脚本的口径" }).waitFor({ timeout: 10_000 });
+          if (await note.count() !== 1) throw new Error("没动静的那行只该有一处");
+          const at = await note.evaluate((el) => {
+            const top = el.getBoundingClientRect().top;
+            const all = [...document.querySelectorAll(".sp-home .handoff, .sp-home .conv-msg")].map((x) => ({ t: x.textContent || "", y: x.getBoundingClientRect().top }));
+            return { card: all.find((x) => x.t.includes("下载页统计脚本的口径"))?.y < top, below: all.filter((x) => x.y > top).map((x) => x.t.slice(0, 30)) };
+          });
+          if (!at.card) throw new Error("没动静的那行应在派出去的卡片下面，不该夹在中间");
+          if (last && at.below.length) throw new Error(`后面没有新任务时，没动静的那行应在最底下，下面还有「${at.below.join("、")}」`);
+          if (!last && !at.below.length) throw new Error("后面有新任务时，没动静的那行应在新任务前面");
+          await note.getByRole("button", { name: "再催一下" }).waitFor({ timeout: 5_000 });
+          await note.scrollIntoViewIfNeeded();
+          await settle(page, 300);
+          await shot(page, size, scheme, last ? "stuck-at-foot" : "stuck-before-next");
+        }
+      } finally {
+        await seed({ clear: true });
+      }
+    });
+
     await step("单聊 · 可能卡住", async () => {
       // Earlier scenarios may take over twenty minutes on a slow host. Seed
       // the 40-minute example here so its expected minute unit stays stable.

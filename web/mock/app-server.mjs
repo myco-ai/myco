@@ -2723,6 +2723,28 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // /app/mock/stuck-handed — your newest task to the coordinator of 官网改版
+  // went quiet after it handed part of it out ({clear}: gone again;
+  // {last}: after everything else in that chat).
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "stuck-handed" && parts.length === 3 && method === "POST") {
+    const body = await readBody(req);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    delete hub.threads.th_stuck_handed;
+    delete hub.threads.th_stuck_handout;
+    // (what other tests said in that chat since is put aside meanwhile)
+    const others = Object.values(hub.threads).flat().filter((m) => [m.from, m.to].includes("pm-codex"));
+    for (const m of others) if (m.off_page === "stuck-handed") delete m.off_page;
+    if (body?.last) for (const m of others) if (!m.off_page && Date.now() - new Date(m.created_at).getTime() < 28 * 60_000) m.off_page = "stuck-handed";
+    if (body?.clear) return send(res, 200, { ok: true });
+    const at = (min) => ({ created_at: iso(min * (body?.last ? 0.3 : 1) * 60), updated_at: iso(min * (body?.last ? 0.3 : 1) * 60) });
+    hub.threads.th_stuck_handed = [makeMessage({ id: "msg_stuck_handed", thread_id: "th_stuck_handed", project: "website", from: CONSOLE, to: "pm-codex", type: "task", status: "acked", body: "查一下下载页的统计为什么对不上。", ...at(90), active_at: iso((body?.last ? 21 : 50) * 60), trace: [] })];
+    hub.threads.th_stuck_handout = [
+      makeMessage({ thread_id: "th_stuck_handout", project: "website", from: "pm-codex", to: "docs-claude", type: "task", status: "done", body: "对一下下载页统计脚本的口径。", ...at(80) }),
+      makeMessage({ thread_id: "th_stuck_handout", project: "website", from: "docs-claude", to: "pm-codex", type: "reply", status: "done", body: "查完了：脚本漏了 Windows 的包。", ...at(60) }),
+    ];
+    return send(res, 200, { ok: true });
+  }
+
   // /app/mock/stuck — the smoke test puts the stale demo task back: it stops
   // and resends it, and the mock keeps running across widths and themes.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "stuck" && parts.length === 3) {
