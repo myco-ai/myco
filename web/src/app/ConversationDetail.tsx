@@ -5,7 +5,7 @@ import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCar
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MessageSquare, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Undo2, Clock, WifiOff, X } from "lucide-react";
+import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, ListTodo, Lock, MessageSquare, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Undo2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
 import { openOutside } from "@/app/links";
 import { ApiError, appApi, isTransient } from "@/appapi";
@@ -20,6 +20,7 @@ import { runnerQueueText, waitsOnLimit } from "@/app/RunnerQueue";
 import { RaiseLimit, ownsMachine } from "@/app/Concurrency";
 import { TraceView, type PlanItem } from "@/app/TraceView";
 import { AskCard, isLateAnswer, lateAnswer } from "@/app/AskCard";
+import { useElsewhereNote } from "@/app/elsewhereNote";
 import { currentWorkStatus } from "@/app/run-state";
 import { WorkingLine } from "@/app/Working";
 import { AccessPill, RunPill } from "@/app/RunSettings";
@@ -2123,8 +2124,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     }
   };
   // Its open tasks that are not in this conversation (other agents gave
-  // them, or other chats): said above the box, with a way to them, since
-  // nothing here would show them (a question it asked their sender, say).
+  // them, or other chats): listed from the ⋯ menu. Said above the box only
+  // when one needs a look (gone quiet, or waiting on an answer), until that
+  // is put away: work that is simply going on is not news.
   // Not: one shown here as a handoff card (a member's task to it, which
   // says how it goes), unless it shows no life; nor one that just came (its
   // card follows with the conversation's next read).
@@ -2132,8 +2134,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const elsewhere = (row?.st.current || []).filter((m) => m.to === target.agent && m.type === "task"
     && (m.status === "acked" || m.status === "held") && !(messages || []).some((x) => x.id === m.id)
     && !((alsoSet.has(m.from) && !staleTasks.has(m.id)) || (now - new Date(m.created_at).getTime() < 90_000 && !staleTasks.has(m.id))));
-  const elsewhereStale = elsewhere.filter((m) => staleTasks.has(m.id) && isStuck(m)).length;
-  const askingOthers = elsewhere.filter((m) => m.status === "held" && !!m.asking && !isMe(m.from, row?.hub));
+  const elsewhereNote = useElsewhereNote(target.hubId);
+  const isQuiet = (m: Message) => staleTasks.has(m.id) && isStuck(m);
+  const waitsOnOther = (m: Message) => m.status === "held" && !!m.asking && !isMe(m.from, row?.hub);
+  const elsewhereNews = elsewhereNote.fresh(elsewhere.filter((m) => isQuiet(m) || waitsOnOther(m)));
+  const elsewhereStale = elsewhereNews.filter(isQuiet).length;
+  const askingOthers = elsewhereNews.filter(waitsOnOther);
   const whoIs = (n: string) => {
     const x = (row?.hub.overview?.agents || []).find((y) => y.agent.name === n);
     return x ? nodeName(x.agent, row?.hub) : personLabel(n, row?.hub);
@@ -3035,6 +3041,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ...(!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" ? [{ label: L("定时唤醒", "Wakeups"), icon: Clock, onSelect: () => setWakeOpen(true) }] : []),
     ...(!termMode && !observed && goals.supported && !goals.current && agent && agentKind(agent) === "agent"
       ? [{ label: L("设定目标", "Set a goal"), icon: Target, onSelect: () => setGoalOpen(true) }] : []),
+    // Its open work from other chats and agents.
+    ...(!termMode && !observed && elsewhere.length > 0 ? [{ label: L(E`别处来的任务（${elsewhere.length}）`, E`Work from elsewhere (${elsewhere.length})`), icon: ListTodo, onSelect: () => setElsewhereOpen(true) }] : []),
     // (bare: the header has no find button, so find is here)
     ...(bare && !termMode ? [{ label: L("在这段对话里找", "Find in this chat"), icon: Search, hint: `${mod}F`, onSelect: () => setSearching(true) }] : []),
     // 专注模式 (AppMode): this chat alone, full screen, centred.
@@ -3466,21 +3474,26 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         )}
         {busy && <ErrorText error={copyError} />}
         {!shellMode && quotaOut && <div className="conv-busy conv-quota-out" role="status"><span className="dot over" /><span className="conv-busy-text">{quotaOut}</span></div>}
-        {elsewhere.length > 0 && (
+        {elsewhereNews.length > 0 && (
           <div className="conv-busy" data-testid="open-elsewhere">
             <span className="dot idle" />
             <span className="conv-busy-text">
-              {elsewhereStale > 0
-                ? elsewhereStale === elsewhere.length
-                  ? L(E`它有 ${elsewhere.length} 条别处来的任务好一阵没有动静`, (elsewhere.length > 1 ? E`It has ${elsewhere.length} open tasks from elsewhere with no activity for a while` : E`It has ${elsewhere.length} open task from elsewhere with no activity for a while`))
-                  : L(E`它还有 ${elsewhere.length} 条别处来的任务没做完，其中 ${elsewhereStale} 条好一阵没有动静`, E`It has ${elsewhere.length} more open tasks from elsewhere, ${elsewhereStale} with no activity for a while`)
-                : L(E`它还有 ${elsewhere.length} 条别处来的任务没做完`, (elsewhere.length > 1 ? E`It has ${elsewhere.length} more open tasks from elsewhere` : E`It has ${elsewhere.length} more open task from elsewhere`))}
-              {askingOthers.length > 0 && L(E`，其中 ${askingOthers.length} 条在等 ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join("、")} 回答它的问题`,
+              {askingOthers.length === elsewhereNews.length
+                ? L(E`它有 ${askingOthers.length} 条别处来的任务在等 ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join("、")} 回答它的问题`,
+                  (askingOthers.length > 1 ? E`It has ${askingOthers.length} tasks from elsewhere waiting on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question` : E`It has ${askingOthers.length} task from elsewhere waiting on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question`))
+                : elsewhereStale === elsewhereNews.length
+                  ? L(E`它有 ${elsewhereNews.length} 条别处来的任务好一阵没有动静`, (elsewhereNews.length > 1 ? E`It has ${elsewhereNews.length} open tasks from elsewhere with no activity for a while` : E`It has ${elsewhereNews.length} open task from elsewhere with no activity for a while`))
+                  : L(E`它还有 ${elsewhereNews.length} 条别处来的任务没做完，其中 ${elsewhereStale} 条好一阵没有动静`, E`It has ${elsewhereNews.length} more open tasks from elsewhere, ${elsewhereStale} with no activity for a while`)}
+              {askingOthers.length > 0 && askingOthers.length < elsewhereNews.length && L(E`，其中 ${askingOthers.length} 条在等 ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join("、")} 回答它的问题`,
                 (askingOthers.length > 1 ? E`; ${askingOthers.length} wait on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question` : E`; ${askingOthers.length} waits on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question`))}
               {L("。", ".")}
             </span>
             <button type="button" className="conv-stuck-act" onClick={() => setElsewhereOpen(true)} data-testid="open-elsewhere-handle">
               {L("查看", "See")}
+            </button>
+            <button type="button" className="conv-stuck-more" onClick={() => elsewhereNote.putAway(elsewhereNews)} data-testid="open-elsewhere-dismiss"
+              title={L("不再提醒这些（右上角 ⋯ 里还能看）", "Hide this (still in the ⋯ menu above)")} aria-label={L("不再提醒", "Hide")}>
+              <X />
             </button>
           </div>
         )}

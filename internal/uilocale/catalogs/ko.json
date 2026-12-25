@@ -4575,5 +4575,9 @@
   "Your own conversations get it on joining the project (within about a minute while myco is open here), and cannot use it after leaving.": "내 대화는 프로젝트에 참여하면 자동으로 받습니다(여기에 myco가 열려 있으면 약 1분 이내). 프로젝트를 떠나면 쓸 수 없습니다.",
   "Keep the current end date": "현재 만료 시각 유지",
   "It is no longer waiting on this. Choosing now sends it as a new message.": "더 이상 이 답변을 기다리지 않습니다. 지금 선택하면 새 메시지로 전송됩니다.",
-  "To your earlier question: ": "이전 질문에 대한 답변: "
+  "To your earlier question: ": "이전 질문에 대한 답변: ",
+  "Hide this (still in the ⋯ menu above)": "이 알림 숨기기 (위의 ⋯ 메뉴에서 계속 볼 수 있음)",
+  "Work from elsewhere ({0})": "다른 곳에서 온 작업 ({0})",
+  "It has {0} tasks from elsewhere waiting on {1} to answer its question": "다른 곳에서 온 작업 {0}개가 {1}의 답변을 기다리고 있습니다",
+  "It has {0} task from elsewhere waiting on {1} to answer its question": "다른 곳에서 온 작업 {0}개가 {1}의 답변을 기다리고 있습니다"
 }

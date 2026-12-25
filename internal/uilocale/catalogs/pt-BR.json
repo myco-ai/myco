@@ -4575,5 +4575,9 @@
   "Your own conversations get it on joining the project (within about a minute while myco is open here), and cannot use it after leaving.": "Suas conversas recebem ao entrar no projeto (em cerca de um minuto com o myco aberto aqui) e não podem usá-lo depois de sair.",
   "Keep the current end date": "Manter a data de fim atual",
   "It is no longer waiting on this. Choosing now sends it as a new message.": "Ele não está mais esperando esta resposta. Escolher agora envia uma nova mensagem.",
-  "To your earlier question: ": "Resposta à sua pergunta anterior: "
+  "To your earlier question: ": "Resposta à sua pergunta anterior: ",
+  "Hide this (still in the ⋯ menu above)": "Ocultar isto (continua no menu ⋯ acima)",
+  "Work from elsewhere ({0})": "Tarefas vindas de fora ({0})",
+  "It has {0} tasks from elsewhere waiting on {1} to answer its question": "Tem {0} tarefas vindas de fora esperando que {1} responda à pergunta",
+  "It has {0} task from elsewhere waiting on {1} to answer its question": "Tem {0} tarefa vinda de fora esperando que {1} responda à pergunta"
 }

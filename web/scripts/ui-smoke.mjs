@@ -8717,6 +8717,10 @@ async function runMatrix(browser, size, scheme) {
     await step("单聊 · 在等别的 agent 回答", async () => {
       const held = (on) => page.evaluate(async (v) => { await fetch("/app/mock/held-for-other", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: v }) }); }, on);
       await held(true);
+      if (await page.evaluate(() => { const had = !!localStorage.getItem("myco-elsewhere-dismissed"); localStorage.removeItem("myco-elsewhere-dismissed"); return had; })) {
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      }
       try {
       await sidebar(page, true);
       const nav = page.locator(".sp-nav-person", { hasText: "Myco (Grok)" });
@@ -8737,9 +8741,28 @@ async function runMatrix(browser, size, scheme) {
       if (!(await page.locator(".conv-detail:visible").count())) throw new Error("点会话顶部的名字应在会话上面打开资料，不该离开会话");
       await clickVisible(page, page.locator(".ms-close"));
       await page.locator(".ms-scrim").waitFor({ state: "detached", timeout: 10_000 });
+      // Only what needs a look is said: its other tasks just going on are not.
+      if (!text.includes("它有 1 条")) throw new Error(`只该提醒在等回答的那条，实际「${text}」`);
       // 查看并处理: settled here, in a small dialog, not on its profile.
       await clickVisible(page, note.getByRole("button", { name: "查看", exact: true }));
       const list = page.locator("[data-testid=elsewhere-list]");
+      await list.waitFor({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
+      await list.waitFor({ state: "detached", timeout: 5_000 });
+      // Put away: gone, also after a reload; the ⋯ menu still has the list.
+      await clickVisible(page, note.getByTestId("open-elsewhere-dismiss"));
+      await note.waitFor({ state: "detached", timeout: 5_000 });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      await sidebar(page, true);
+      await clickVisible(page, page.locator(".sp-nav-person", { hasText: "Myco (Grok)" }));
+      if (narrow) await sidebar(page, false);
+      await clickVisible(page, page.locator(".conv-detail:visible [data-testid=chat-more]").first());
+      const item = page.getByRole("menuitem", { name: /别处来的任务（\d+）/ });
+      await item.waitFor({ timeout: 20_000 });
+      if (await note.count()) throw new Error("收起后重新加载，不该又提醒");
+      await settle(page, 200); await shot(page, size, scheme, "conversation-elsewhere-menu");
+      await item.click();
       await list.waitFor({ timeout: 10_000 });
       if (await page.locator(".ms").count()) throw new Error("查看并处理应在会话里打开，不该跳到资料页");
       const row = list.locator("[data-testid=elsewhere-item]", { hasText: "给官网首页写三条 slogan 候选" });
