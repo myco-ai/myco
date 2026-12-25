@@ -22,23 +22,26 @@ struct QuestionBox: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if !ask.options.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                // (each choice a full-width row at least 44 points high,
+                // the size of a finger)
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
                         Button {
                             answer(option.label)
                         } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 9) {
-                                Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(MycoColor.muted)
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text("\(index + 1)").font(.footnote.monospacedDigit()).foregroundStyle(MycoColor.muted)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.label).font(.footnote.weight(.medium)).foregroundStyle(live ? MycoColor.fg : MycoColor.muted)
+                                    Text(option.label).font(.subheadline.weight(.medium)).foregroundStyle(live ? MycoColor.fg : MycoColor.muted)
                                     if !option.detail.isEmpty {
-                                        Text(option.detail).font(.caption).foregroundStyle(MycoColor.muted)
+                                        Text(option.detail).font(.footnote).foregroundStyle(MycoColor.muted)
                                     }
                                 }
                                 .multilineTextAlignment(.leading)
                                 Spacer(minLength: 0)
                             }
-                            .padding(.vertical, 8).padding(.horizontal, 10)
+                            .padding(.vertical, 12).padding(.horizontal, 12)
+                            .frame(minHeight: 44)
                             .background(MycoColor.pill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .contentShape(Rectangle())
                         }

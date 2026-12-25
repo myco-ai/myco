@@ -1066,6 +1066,9 @@ struct ConversationBody: View {
     /// How far a thing keeps from the one above it: close inside a turn,
     /// further between its parts, furthest where a new turn begins.
     private func gap(from above: ConversationItem, to item: ConversationItem) -> CGFloat {
+        // (a question is a box of its own, not part of the run of updates
+        // around it: two in a row are kept apart)
+        if above.ask || item.ask, case .progress = above.kind, case .progress = item.kind { return Space.l }
         switch (above.kind, item.kind) {
         case (.time, _): return Space.m
         case (_, .time): return Space.xl
@@ -1485,6 +1488,7 @@ struct ConversationBody: View {
                     actions: [.init(L("查看并处理", "See and handle")) { router.sheet = .memberCard(model.agent) }],
                     close: { withAnimation { model.closeElsewhere() } })
                     .padding(.horizontal, Space.page).padding(.top, Space.s)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("conversation.elsewhere")
             }
             // Its account is out: what is sent now may wait (sending is
