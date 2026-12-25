@@ -27,7 +27,7 @@ func (r *CoordinationRepo) TaskTimings(ctx context.Context, f domain.Coordinatio
  EXISTS(SELECT 1 FROM messages n WHERE n.thread_id=m.thread_id AND n.type='task' AND n.from_agent=m.from_agent AND n.to_agent<>m.to_agent AND n.created_at>m.updated_at AND n.created_at<=?),
  (SELECT COUNT(*) FROM messages s WHERE s.thread_id=m.thread_id AND s.from_agent=m.from_agent AND s.to_agent=m.to_agent AND s.created_at>m.created_at AND s.created_at<=? AND
  ((s.type='steer' AND s.reply_to=m.id AND s.answers='') OR s.type='task') AND s.created_at<COALESCE((SELECT MIN(x.created_at) FROM messages x WHERE x.reply_to=m.id AND x.type='reply'),?))
- FROM messages m INDEXED BY idx_messages_task_stats WHERE m.type='task' AND m.created_at>=? AND m.created_at<=?`
+ FROM messages m INDEXED BY idx_messages_task_stats WHERE m.type='task' AND m.created_at>=? AND m.created_at<=? AND m.automation!='coord-heartbeat'`
 	args := []any{ms(f.Until), ms(f.Until), ms(f.Until), ms(f.Until), ms(f.Until), ms(f.Since), ms(f.Until)}
 	if f.Agent != "" {
 		q += ` AND (m.from_agent=? OR m.to_agent=?)`

@@ -49,9 +49,11 @@ characters:
 
 ## Heartbeat
 
-While a coordinator has unfinished tasks it sent in a project, or a question
-waiting for an answer there, and nothing woke it for the project's interval
+While a coordinator has unfinished tasks it sent in a project (including ones
+whose holder asks it a question), and nothing woke it for the project's interval
 (45 minutes by default), the Hub sends it one task from itself in that project.
+A question the coordinator itself asked a person does not trigger heartbeats:
+awake, it could only wait. Such questions still show on the card.
 It asks for three things only: read the card, chase what is overdue or stale,
 and move work from busy or unavailable members to free ones
 (`myco message reassign` for a task still queued). With nothing open it is never
@@ -62,6 +64,9 @@ woken, so no quota is spent.
 - One heartbeat at a time: a new one is not sent before the last is finished.
 - Not sent when the agent's own wakeup policy is **Off**, when its quota is used
   up, or to shell, exec and machine nodes.
+- Heartbeat tasks carry `automation: "coord-heartbeat"`. The App shows them as
+  self wakeups, and `myco stats coordinator` and `myco agent stats` leave them
+  out (other self wakeups are still counted as before).
 
 ```sh
 myco coordinator heartbeat show --project myco
@@ -86,6 +91,16 @@ alert note to its sender (once per task; not while the task waits for the
 sender's answer). Without `--expect` a task has no expected time: the Hub sets no
 default. A Hub before v0.25.26 ignores `--expect`; the CLI then warns that it was
 not kept.
+
+## Known limitations
+
+- The heartbeat interval is at least 10 minutes. The coordination test
+  (`make coord-eval`, [coord-eval.md](coord-eval.md)) runs at a few seconds a
+  unit, so heartbeats never fire there: `silent-stall` relies on stale alerts,
+  the card and overdue alerts from `--expect`.
+- The App does not show the card, the heartbeat setting or expected times yet,
+  and only the coordinator itself can read its card (not the project owner).
+- `myco inbox wait` for several identities at once does not carry the card.
 
 ## Compatibility
 

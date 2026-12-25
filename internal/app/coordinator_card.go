@@ -409,9 +409,10 @@ func cardText(c api.CoordinatorCard, decisions int, me string) string {
 }
 
 // heartbeatCandidates are the (project, coordinator) pairs with open items:
-// tasks a coordinator sent in its project that are not finished, or a
-// question it asked that waits for an answer. Its own self-tasks (wakeups,
-// heartbeats) do not count.
+// tasks a coordinator sent in its project that are not finished (also those
+// whose holder asks it a question). A question the coordinator itself asked
+// a person does not count: awake, it could only wait. Its own self-tasks
+// (wakeups, heartbeats) do not count either.
 func heartbeatCandidates(tasks []domain.TaskRecord, coordinators map[string][]domain.AgentName) map[[2]string]bool {
 	out := map[[2]string]bool{}
 	for _, t := range tasks {
@@ -419,7 +420,7 @@ func heartbeatCandidates(tasks []domain.TaskRecord, coordinators map[string][]do
 			continue
 		}
 		for _, c := range coordinators[t.Project] {
-			if c == t.Sender || (c == t.Recipient && t.Asking != "") {
+			if c == t.Sender {
 				out[[2]string{t.Project, string(c)}] = true
 			}
 		}
@@ -531,7 +532,7 @@ func (s *TaskMonitorService) heartbeat(ctx context.Context, p *domain.Project, n
 			return nil
 		}
 	}
-	out, err := s.messages.send(ctx, a, SendInput{To: string(a.Name), Type: string(domain.TypeTask), Body: HeartbeatBody(p.Name, every), Project: p.Name}, true)
+	out, err := s.messages.send(ctx, a, SendInput{To: string(a.Name), Type: string(domain.TypeTask), Body: HeartbeatBody(p.Name, every), Project: p.Name, Automation: domain.HeartbeatAutomation}, true)
 	if err != nil {
 		return err
 	}

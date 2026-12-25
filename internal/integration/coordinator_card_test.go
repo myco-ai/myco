@@ -12,6 +12,7 @@ import (
 	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/app"
 	"github.com/myco-ai/myco/internal/client"
+	"github.com/myco-ai/myco/internal/domain"
 	"github.com/myco-ai/myco/internal/infra/sqlite"
 )
 
@@ -123,6 +124,16 @@ func TestCoordinatorCardExpectAndHeartbeat(t *testing.T) {
 	hb := heartbeats(t, h, lead)
 	if len(hb) != 1 || hb[0].From != "lead" || hb[0].Project != "acme" || hb[0].Type != "task" {
 		t.Fatalf("heartbeat %+v", hb)
+	}
+	// Coordination statistics leave heartbeats out.
+	if db, err := sqlite.Open(h.db); err != nil {
+		t.Fatal(err)
+	} else {
+		timings, err := sqlite.NewCoordinationRepo(db).TaskTimings(c, domain.CoordinationFilter{Since: start.Add(-time.Hour), Until: start.Add(24 * time.Hour), Agent: "lead"})
+		db.Close()
+		if err != nil || len(timings) != 1 || timings[0].ID != sent.Message.ID {
+			t.Fatalf("stats tasks %+v %v", timings, err)
+		}
 	}
 	// Still open: no second one, even much later.
 	clock.advance(2 * time.Hour)

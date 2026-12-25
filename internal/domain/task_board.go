@@ -26,6 +26,10 @@ type TaskRecord struct {
 	AskingSince time.Time
 }
 
+// HeartbeatAutomation marks a coordinator heartbeat task (Message.Automation):
+// coordination statistics leave these out.
+const HeartbeatAutomation = "coord-heartbeat"
+
 // Overdue reports whether the task is past the time its sender expected
 // it finished.
 func (t TaskRecord) Overdue(now time.Time) bool {

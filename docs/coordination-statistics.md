@@ -18,6 +18,9 @@ the cohort when the Hub accepted them within `[since, until]`; outcomes are thei
 current state when queried. A late reply contributes only once it exists. A task
 received before the window does not enter it merely because it finished later.
 
+Coordinator heartbeat tasks (`automation: "coord-heartbeat"`, see
+[coordinator-card.md](coordinator-card.md)) are left out of all statistics.
+
 ## Read boundary
 
 The Hub computes the results from task metadata; it does not select message bodies

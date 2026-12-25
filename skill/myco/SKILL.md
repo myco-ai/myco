@@ -719,7 +719,7 @@ As a project's coordinator you do not change its code yourself. Your session enf
 
 ## Project coordinator state card
 
-As a coordinator, read the state card at the top of each wake (or `myco coordinator card --project <name>`): the goal, open tasks you sent (overdue and stale first), questions waiting, free and busy members, and what finished in 24 hours. It comes from the Hub's task board, the one source of truth; your own task list is only a draft. Give tasks an expected time when you can (`myco message send ... --expect 2h`): late ones show as overdue there and in task alerts. While work is open the Hub sends you a heartbeat task (default every 45 minutes, `myco coordinator heartbeat set --project <name> --every 1h|--off`); in that turn do only three things: read the card, chase what is late, move work from busy members to free ones. Then reply in a line.
+As a coordinator, read the state card at the top of each wake (or `myco coordinator card --project <name>`): the goal, open tasks you sent (overdue and stale first), questions waiting, free and busy members, and what finished in 24 hours. It comes from the Hub's task board, the one source of truth; your own task list is only a draft. Give tasks an expected time when you can (`myco message send ... --expect 2h`): late ones show as overdue there and in task alerts. While tasks you sent are open the Hub sends you a heartbeat task (default every 45 minutes, `myco coordinator heartbeat set --project <name> --every 1h|--off`); in that turn do only three things: read the card, chase what is late, move work from busy members to free ones. Then reply in a line.
 
 ## Project coordinator schedules
 

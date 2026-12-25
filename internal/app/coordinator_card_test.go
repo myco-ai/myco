@@ -106,9 +106,15 @@ func TestHeartbeatCandidates(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("candidates %v", got)
 	}
+	// Waiting on a person's answer only: nothing it could do awake.
 	got = heartbeatCandidates([]domain.TaskRecord{{ID: "d", Project: "acme", Sender: "@console:alice", Recipient: "lead", Asking: "q"}}, coords)
-	if !got[[2]string{"acme", "lead"}] || len(got) != 1 {
+	if len(got) != 0 {
 		t.Fatalf("waiting on a person: %v", got)
+	}
+	// A member asking it counts: it sent that task.
+	got = heartbeatCandidates([]domain.TaskRecord{{ID: "f", Project: "acme", Sender: "lead", Recipient: "coder", Asking: "q"}}, coords)
+	if !got[[2]string{"acme", "lead"}] || len(got) != 1 {
+		t.Fatalf("member asks: %v", got)
 	}
 	got = heartbeatCandidates([]domain.TaskRecord{{ID: "e", Project: "acme", Sender: "lead", Recipient: "coder"}}, coords)
 	if !got[[2]string{"acme", "lead"}] {
