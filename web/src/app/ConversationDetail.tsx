@@ -2494,7 +2494,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   }
   for (const q of shown || []) {
     if (!q.ask || q.unreadable || answerTo.has(q.id)) continue;
-    const late = (shown || []).find((m) => isMe(m.from, row?.hub) && isLateAnswer(q, m));
+    // (the same words asked twice: an answer is for the one in its thread)
+    const late = (shown || []).find((m) => isMe(m.from, row?.hub) && isLateAnswer(q, m)
+      && (m.thread_id === q.thread_id || !(shown || []).some((o) => o.ask && o.thread_id === m.thread_id && isLateAnswer(o, m))));
     if (late) answerTo.set(q.id, late);
   }
   // What you added after something else came in between is drawn where it
@@ -2570,8 +2572,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     const machine = r && slots ? machineOfRow(r) : undefined;
     return r && slots && machine && ownsMachine(r.hub, machine) ? <RaiseLimit hub={r.hub} machine={machine} slots={slots} /> : undefined;
   };
-  // Questions are answered by whoever sent the task they are on.
-  const mayAnswerTask = (t: Message) => isMe(t.from, row?.hub);
+  // Questions are answered by whoever sent the task they are on. One asked
+  // on a wakeup of the agent's own is addressed to the agent itself: it is
+  // you who sees it, so you answer, with a new message (answerLate).
+  const mayAnswerTask = (t: Message) => isMe(t.from, row?.hub) || ownWake(t);
   // Your earlier tasks a run goes on with (borrow), still open: a question
   // one of them asks there is answered for it.
   const othersIn = (taskId: string): Message[] | undefined => {
@@ -2614,16 +2618,32 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   };
   // Nothing waits on the question any more (the task ended, or it asked
   // something else since): the choice goes as a new message in its thread.
+  // (A thread the hub does not let you write in, a wakeup's say: a new one.)
   const answerLate = async (ask: Message, choice: string, idempotency_key: string) => {
     const sendOn = (thread_id?: string) => appApi.sendMessage(target.hubId, { to: ask.from, body: lateAnswer(ask, choice), thread_id, idempotency_key,
       ...(!thread_id && target.project ? { project: target.project } : {}) });
     const m = await sendOn(ask.thread_id).catch((e) => {
-      if ((e as { code?: string }).code === "not_found") return sendOn();
+      if (["not_found", "permission_denied"].includes((e as { code?: string }).code || "")) return sendOn();
       throw e;
     });
     setMessages((prev) => mergeById(prev || [], [m]));
     atBottom.current = true;
   };
+  // A question whose task is not among the messages loaded (a long task's
+  // many reports push it off the page): to you all the same. The task may
+  // still wait on it; when the hub says it does not, the choice goes late.
+  const answerUnloaded = async (ask: Message, text: string, key: string) => {
+    try {
+      const m = await appApi.answerQuestion(target.hubId, ask.reply_to!, ask.id, text, key);
+      setMessages((prev) => mergeById(prev || [], [m]));
+      atBottom.current = true;
+    } catch (e) {
+      if (!["conflict", "invalid_state", "not_found"].includes((e as { code?: string }).code || "")) throw e;
+      await answerLate(ask, text, key);
+    }
+  };
+  const mayStillWait = (ask: Message) => !!ask.reply_to && !answerOf.has(ask.reply_to)
+    && !(progressOf.get(ask.reply_to) || []).some((p) => p.ask && p.created_at > ask.created_at);
   // A message queued behind a task joins the conversation when that task
   // ends (its answer), not when it was written: it goes after that answer.
   const sinceAt = (m: Message): number => {
@@ -2704,8 +2724,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         return (
           <div className="conv-ask" key={m.id} data-msg={m.id}>
             <AskCard hubId={target.hubId} ask={m} answer={answerTo.get(m.id)}
-              open={!!t && isOpen(t.status) && t.asking === m.id && !answerOf.has(t.id)}
-              canAnswer={!!t && mayAnswerTask(t)} onAnswer={t ? (text, key) => answerAsk(text, t, m.id, key) : undefined}
+              open={t ? isOpen(t.status) && t.asking === m.id && !answerOf.has(t.id) : mayStillWait(m)}
+              canAnswer={t ? mayAnswerTask(t) : isMe(m.to, row?.hub)}
+              onAnswer={!t ? (text, key) => answerUnloaded(m, text, key) : ownWake(t) ? undefined : (text, key) => answerAsk(text, t, m.id, key)}
               onLate={(text, key) => answerLate(m, text, key)} />
           </div>
         );
@@ -3008,7 +3029,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         )}
         {/* What it did for a task someone else gave it, the same way. */}
         {m.type === "task" && !m.e2e && (fromOther && m.to === target.agent || ownWake(m)) && (
-          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} />
+          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} canAnswer={ownWake(m)} onLate={ownWake(m) ? answerLate : undefined} />
         )}
         </Fragment>
       );

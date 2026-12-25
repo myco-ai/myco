@@ -7461,6 +7461,39 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".conv-head button").first());
     });
 
+    // The task it was asked on is older than what the chat loaded (many
+    // reports since): still yours to answer, in place.
+    await step("单聊 · 提问的任务没加载", async () => {
+      const made = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/late-ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ unloaded: true }) })).json();
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      const card = page.locator(`.conv-detail .ask.is-live[data-ask="${made.ask}"]`);
+      await card.getByText("需要你决定", { exact: true }).waitFor({ timeout: 15_000 });
+      if (await card.locator(".ask-option:disabled").count()) throw new Error("任务没加载出来的提问，选项不该是灰的");
+      const sent = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname.endsWith(`/messages/${made.task}/answer`));
+      await card.getByRole("button", { name: /收紧成这 11 个/ }).click();
+      if ((await sent).postDataJSON().question_id !== made.ask) throw new Error("应回答这个问题所在的任务");
+      await page.locator(`.conv-detail .ask.is-answered[data-ask="${made.ask}"] .ask-answer`, { hasText: "你选了：收紧成这 11 个" }).waitFor({ timeout: 10_000 });
+      await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
+    // Asked on a wakeup of its own: addressed to the agent itself, but it
+    // is the person reading who decides; the choice goes as a message.
+    await step("单聊 · 自己醒来时的提问", async () => {
+      const made = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/late-ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wake: true }) })).json();
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      const card = page.locator(`.conv-detail .ask[data-ask="${made.ask}"]`);
+      await card.getByText("选一个，会作为新消息发给它。", { exact: true }).waitFor({ timeout: 15_000 });
+      if (await card.locator(".ask-option:disabled").count()) throw new Error("自己醒来时的提问，选项不该是灰的");
+      await card.scrollIntoViewIfNeeded();
+      await settle(page, 300); await shot(page, size, scheme, "ask-wake");
+      const sent = page.waitForRequest((r) => r.method() === "POST" && /\/messages$/.test(new URL(r.url()).pathname));
+      await card.getByRole("button", { name: /我来发/ }).click();
+      if (!(await sent).postDataJSON().body.startsWith("我来发\n\n> ")) throw new Error("选的答案应带上原来的问题发给它");
+      await card.locator(".ask-answer", { hasText: "你选了：我来发" }).waitFor({ timeout: 10_000 });
+      await settle(page, 300); await shot(page, size, scheme, "ask-wake-chosen");
+      await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
     // An agent's queued handoff is never a draft owned by the viewer.
     await step("单聊 · 排队归属", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");

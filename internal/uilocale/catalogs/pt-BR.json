@@ -4583,5 +4583,6 @@
   "Press Add again in a moment. If it still fails, press Ask my agent.": "Clique em “Adicionar” de novo daqui a pouco. Se ainda falhar, clique em “Pergunte ao meu agente”.",
   "That computer could not be added.": "Não foi possível adicionar esse computador.",
   "The myco on that computer is too old, so it was not added.": "O myco desse computador é antigo demais, por isso ele não foi adicionado.",
-  "Update myco on that computer to the latest version, then press Add again.": "Atualize o myco nesse computador para a versão mais recente e clique em “Adicionar” de novo."
+  "Update myco on that computer to the latest version, then press Add again.": "Atualize o myco nesse computador para a versão mais recente e clique em “Adicionar” de novo.",
+  "Choosing one sends it as a new message.": "Ao escolher uma, ela é enviada como uma nova mensagem."
 }

@@ -3212,13 +3212,24 @@ const server = http.createServer(async (req, res) => {
   // /app/mock/late-ask — a question that comes after its run went quiet:
   // a long task to MCP Claude still open, a later task answered, then the long
   // one asks (it shows in the chat, in time, answerable). {over: true}: it
-  // then ends that task without waiting for the answer.
+  // then ends that task without waiting for the answer. {unloaded: true}:
+  // the task is older than the page the chat loads. {wake: true}: asked on
+  // the agent's own wakeup (addressed to itself).
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "late-ask" && parts.length === 3) {
     if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
-    const over = !!(await readBody(req))?.over;
+    const { over, unloaded, wake } = (await readBody(req)) || {};
     const hub = state.hubs.find((h) => h.id === "hub_studio");
     const agent = "mcp-claude";
-    const t = over ? "th_over_ask" : "th_late_ask";
+    const t = over ? "th_over_ask" : unloaded ? "th_unloaded_ask" : wake ? "th_wake_ask" : "th_late_ask";
+    if (wake) {
+      const w = makeMessage({ thread_id: t, from: agent, to: agent, type: "task", status: "held", automation: "wk_smoke_ask",
+        body: "Wakeup wk_smoke_ask: 看看交接\n看看交接说明发出去没有。", created_at: iso(50), updated_at: iso(20) });
+      const q = makeMessage({ thread_id: t, from: agent, to: agent, type: "progress", status: "done", reply_to: w.id, ask: true,
+        body: "交接说明由谁发出去？\n\n1. 你直接发\n2. 我来发", created_at: iso(20), updated_at: iso(20) });
+      w.asking = q.id;
+      hub.threads[t] = [w, q];
+      return send(res, 200, { task: w.id, ask: q.id });
+    }
     const long = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "held",
       body: "把这五件事做完：发版、清理分支、改 CI、更新文档、收紧 wsl-shell 的名单", created_at: iso(600), updated_at: iso(60) });
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: long.id,
@@ -3237,6 +3248,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { task: long.id, ask: q.id });
     }
     long.asking = q.id;
+    if (unloaded) { long.off_page = true; said.off_page = true; }
     hub.threads[t] = [long, said, ask2, ans, q];
     askingBy.set(agent, long);
     return send(res, 200, { task: long.id, ask: q.id });
@@ -5302,7 +5314,7 @@ const server = http.createServer(async (req, res) => {
         const pair = [q.get("a"), q.get("b")];
         const canned = pair.includes("demo-shell") ? execHistory(pair.find((n) => n !== "demo-shell")) : [];
         const changed = [...canned, ...Object.values(hub.threads || {}).flat()]
-          .filter((m) => pair.includes(m.from) && pair.includes(m.to) && new Date(m.updated_at).getTime() > since)
+          .filter((m) => !m.off_page && pair.includes(m.from) && pair.includes(m.to) && new Date(m.updated_at).getTime() > since)
           .sort((x, y) => new Date(x.updated_at) - new Date(y.updated_at));
         return send(res, 200, { messages: changed, more: false, since });
       }
@@ -5310,7 +5322,7 @@ const server = http.createServer(async (req, res) => {
         // Two parties: every message between them, all threads, newest first.
         const pair = [q.get("a"), q.get("b")];
         const all = Object.values(hub.threads || {}).flat()
-          .filter((m) => pair.includes(m.from) && pair.includes(m.to))
+          .filter((m) => !m.off_page && pair.includes(m.from) && pair.includes(m.to))
           .filter((m) => !before || new Date(m.created_at).getTime() < before)
           .sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
         const limit = Math.min(Number(q.get("limit")) || 50, 200);

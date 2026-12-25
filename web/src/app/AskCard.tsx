@@ -68,12 +68,13 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer, onLate,
   answer?: Message;
   /** the task still waits on this question */
   open: boolean;
-  /** you sent the task: you may answer */
+  /** you sent the task (or it is the agent's own wakeup): you may answer */
   canAnswer: boolean;
   /** Keep a visible draft when a project poll reports a newer question. */
   blocked?: boolean;
   onAnswer?: (text: string, idempotencyKey: string) => Promise<void>;
-  /** nothing waits on it any more: sends the choice as a new message */
+  /** nothing waits on it any more, or it cannot be answered in place (no
+   *  onAnswer): sends the choice as a new message */
   onLate?: (text: string, idempotencyKey: string) => Promise<void>;
 }) {
   const { question, options } = parseAsk(ask.body);
@@ -83,7 +84,7 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer, onLate,
   const locked = useRef(false);
   const submission = useRef<{ question: string; text: string; key: string }>();
   const live = open && canAnswer && !answer && !!onAnswer;
-  const late = !open && canAnswer && !answer && !!onLate && options.length > 0 && !isNativeApproval(ask);
+  const late = (!open || !onAnswer) && canAnswer && !answer && !!onLate && options.length > 0 && !isNativeApproval(ask);
   const chosen = answer ? options.findIndex((o) => answer.body.trim() === o.label || answer.body.trim().startsWith(`${o.label}\n`)) : -1;
 
   const send = async (value: string) => {
@@ -131,7 +132,9 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer, onLate,
           ))}
         </div>
       )}
-      {late && !sending && <div className="ask-late">{L("它已经没在等这个回答了。现在选，会作为新消息发给它。", "It is no longer waiting on this. Choosing now sends it as a new message.")}</div>}
+      {late && !sending && <div className="ask-late">{open
+        ? L("选一个，会作为新消息发给它。", "Choosing one sends it as a new message.")
+        : L("它已经没在等这个回答了。现在选，会作为新消息发给它。", "It is no longer waiting on this. Choosing now sends it as a new message.")}</div>}
       {live && (
         <form className="ask-say" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
           <input className="ask-say-input" value={text} onChange={(e) => setText(e.target.value)} disabled={!!sending} readOnly={blocked}

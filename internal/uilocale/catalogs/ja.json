@@ -4583,5 +4583,6 @@
   "Press Add again in a moment. If it still fails, press Ask my agent.": "少し待ってからもう一度「追加」を押してください。それでもだめなら「エージェントに聞いてください」を押してください。",
   "That computer could not be added.": "そのコンピューターを追加できませんでした。",
   "The myco on that computer is too old, so it was not added.": "そのコンピューターの myco が古いため、追加できませんでした。",
-  "Update myco on that computer to the latest version, then press Add again.": "そのコンピューターの myco を最新版に更新してから、もう一度「追加」を押してください。"
+  "Update myco on that computer to the latest version, then press Add again.": "そのコンピューターの myco を最新版に更新してから、もう一度「追加」を押してください。",
+  "Choosing one sends it as a new message.": "選ぶと、新しいメッセージとして送信されます。"
 }

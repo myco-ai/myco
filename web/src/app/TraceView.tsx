@@ -844,7 +844,8 @@ export function TraceView({ hubId, task, onGrow, answered, quiet, footed, onPaus
       )}
       {!open && waitAsk.map((seg) => (
         <AskCard key={seg.msg.id} hubId={hubId} ask={seg.msg} answer={answers?.get(seg.msg.id)}
-          open canAnswer={mayAnswer(seg.msg)} onAnswer={onAnswer && ((text, key) => onAnswer(text, ownerOf(seg.msg), seg.msg.id, key))} />
+          open canAnswer={mayAnswer(seg.msg)} onAnswer={onAnswer && ((text, key) => onAnswer(text, ownerOf(seg.msg), seg.msg.id, key))}
+          onLate={onLate && ((text, key) => onLate(seg.msg, text, key))} />
       ))}
       {open && (
         <>
