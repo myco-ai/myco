@@ -2201,6 +2201,41 @@ function watchesOf(h) {
   return watchStore.get(h.id);
 }
 
+// 推进中 (myco track): what an agent pushes forward. Empty until a test
+// asks for them (/app/mock/tracks-seed), so other chats keep their look.
+// The coordinator of 官网改版 pushes three: one waits for you, one is with
+// another agent, one with itself.
+const trackStore = new Map();
+const tracksOf = (h) => trackStore.get(h.id) || [];
+function seedTracks(h) {
+  const min = (n) => iso(n * 60);
+  const done = (id, title, ago, extra = {}) => ({ id, title, state: "done", by: "pm-codex", started_at: min(ago + 60), done_at: min(ago), ...extra });
+  const todo = (id, title, extra = {}) => ({ id, title, state: "todo", ...extra });
+  const base = (o) => ({ agent: "pm-codex", project: "website", state: "active", updated_at: min(5), ...o });
+  trackStore.set(h.id, [
+    base({ id: "trk_pay", title: "接入新支付", created_at: min(900), steps: [
+      done("p1", "选好服务商", 600, { approved: true, by: CONSOLE, who: CONSOLE }),
+      { id: "p2", title: "联调沙箱环境", state: "doing", who: "release-cloud", note: "3/7 个接口", started_at: min(48) },
+      todo("p3", "真实扣款测试"), todo("p4", "退款流程"), todo("p5", "对账报表"), todo("p6", "写接入说明"), todo("p7", "上线") ] }),
+    base({ id: "trk_site", title: "发布官网新版", created_at: min(800), waiting_for: CONSOLE, steps: [
+      done("s1", "写首页文案", 700), done("s2", "出设计稿", 300, { who: "release-cloud" }),
+      { id: "s3", title: "首页定稿", state: "doing", who: CONSOLE, round: 1, note: "第 3 版：改了首屏大图和按钮颜色。", link: "https://example.com/preview", started_at: min(20) },
+      todo("s4", "上线到正式环境", { who: "release-cloud" }), todo("s5", "发公告") ] }),
+    base({ id: "trk_move", title: "旧站数据迁移", created_at: min(700), steps: [
+      done("m1", "导出旧数据", 400), { id: "m2", title: "转换格式", state: "skipped", by: "pm-codex", done_at: min(390) },
+      done("m3", "导入新库", 180), { id: "m4", title: "抽查 200 条数据", state: "doing", started_at: min(125) } ] }),
+  ]);
+}
+/** As the hub's Track.Settle: the first open step is the one in hand. */
+function settleTrack(t) {
+  const cur = t.steps.find((s) => s.state === "doing" || s.state === "todo");
+  t.updated_at = iso(0);
+  delete t.waiting_for;
+  if (!cur) { t.state = "done"; t.ended_at = iso(0); return; }
+  if (cur.state !== "doing") { cur.state = "doing"; cur.started_at = iso(0); if ((cur.who || "").startsWith("@console:")) cur.round = (cur.round || 0) + 1; }
+  if ((cur.who || "").startsWith("@console:") && !cur.returned) t.waiting_for = cur.who;
+}
+
 // 目标 (myco goal): a goal set on a chat, its agent woken on a schedule.
 // The studio hub: legacy-codex at round 3 of 16 (and an earlier goal
 // achieved), Myco (Grok) paused to ask, Review (Codex 云端) waiting
@@ -2901,6 +2936,24 @@ const server = http.createServer(async (req, res) => {
   // /app/mock/goals-reset — seeds the goals again from now (as watches-reset).
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "goals-reset" && parts.length === 3 && method === "POST") {
     goalStore.clear();
+    return send(res, 200, { ok: true });
+  }
+
+  // /app/mock/tracks-seed — what pm-codex pushes forward ({clear}: none;
+  // {done: step id}: the agent ticks that track's step in hand).
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "tracks-seed" && parts.length === 3 && method === "POST") {
+    const body = await readBody(req);
+    const h = state.hubs.find((x) => x.id === "hub_studio");
+    if (body?.clear) trackStore.clear();
+    else if (body?.done) {
+      const t = tracksOf(h).find((x) => x.id === body.done), s = t.steps.find((x) => x.state === "doing");
+      Object.assign(s, { state: "done", by: t.agent, done_at: iso(0), returned: undefined });
+      settleTrack(t);
+    } else if (body?.ask) {
+      const t = tracksOf(h).find((x) => x.id === body.ask), s = t.steps.find((x) => x.state === "doing");
+      Object.assign(s, { returned: undefined, round: (s.round || 0) + 1, note: body.note });
+      settleTrack(t);
+    } else seedTracks(h);
     return send(res, 200, { ok: true });
   }
 
@@ -5857,6 +5910,38 @@ const server = http.createServer(async (req, res) => {
         if (parts[5] === "resume") Object.assign(g, { state: "active", outcome: undefined, next_wake_at: new Date(Date.now() + 60_000).toISOString() });
         if (parts[5] === "stop") Object.assign(g, { state: "stopped", ended_at: iso(0), ended_by: CONSOLE, outcome: "你停止了", next_wake_at: undefined });
         return send(res, 200, g);
+      }
+      return fail(res, 404, "not_found", "no such route");
+    }
+    // /app/hubs/{id}/tracks — what agents push forward (myco track;
+    // MOCK_OLD_HUB: none): list, a person's answer (decide), drop.
+    if (parts[3] === "tracks") {
+      if (process.env.MOCK_OLD_HUB) return fail(res, 404, "", "404 page not found");
+      if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");
+      const list = tracksOf(hub);
+      if (parts.length === 4 && method === "GET") {
+        const agent = url.searchParams.get("agent"), st = url.searchParams.get("state") || "active";
+        return send(res, 200, { tracks: list.filter((t) => (!agent || t.agent === agent) && (st !== "active" || t.state === "active")) });
+      }
+      const t = list.find((x) => x.id === parts[4]);
+      if (!t) return fail(res, 404, "not_found", "no such track");
+      const body = await readBody(req);
+      const tell = () => {
+        const th = `th_track_${state.counter += 1}`;
+        hub.threads[th] = [makeMessage({ id: `msg_track_${state.counter}`, thread_id: th, from: CONSOLE, to: t.agent, type: "task", status: "queued", project: t.project, body: body.body, created_at: iso(0), updated_at: iso(0) })];
+      };
+      if (parts[5] === "decide" && method === "POST") {
+        const s = t.steps.find((x) => x.state === "doing");
+        if (!t.waiting_for || s?.id !== body.step || (body.round && body.round !== s.round)) return fail(res, 409, "conflict", "this step no longer waits for an answer");
+        if (!body.approve && !body.note) return fail(res, 400, "invalid_argument", "a note is required");
+        if (body.approve) Object.assign(s, { state: "done", by: CONSOLE, approved: true, done_at: iso(0) });
+        else s.returned = { by: CONSOLE, note: body.note, at: iso(0) };
+        settleTrack(t); tell();
+        return send(res, 200, t);
+      }
+      if (parts[5] === "drop" && method === "POST") {
+        Object.assign(t, { state: "dropped", ended_at: iso(0), waiting_for: undefined }); tell();
+        return send(res, 200, t);
       }
       return fail(res, 404, "not_found", "no such route");
     }

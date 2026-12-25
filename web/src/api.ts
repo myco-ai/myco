@@ -808,6 +808,7 @@ export interface PageAttachmentList { attachments_version: number; attachments: 
  *  met, or when the time is up. (web/src/lib/watch.ts, shared with the
  *  backend's contract) */
 export type { Watch, WatchList, WatchStartRequest } from "@/lib/watch";
+export type { Track, TrackStep, TrackList, TrackDecideRequest } from "@/lib/track";
 export type { Goal, GoalRound, GoalList, GoalStartRequest, GoalPatchRequest, GoalBrief } from "@/lib/goal";
 import type { GoalBrief } from "@/lib/goal";
 

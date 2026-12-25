@@ -46,6 +46,7 @@ type Server struct {
 	databaseStats func() api.DatabasePoolStats
 	perf          *perf.Timings
 	goals         *app.GoalService
+	tracks        *app.TrackService
 	watches       *app.WatchService
 
 	projectInvites *app.ProjectInvitationService
@@ -315,6 +316,7 @@ func (s *Server) routes() {
 	s.workflowRoutes(m)
 	s.watchRoutes(m)
 	s.goalRoutes(m)
+	s.trackRoutes(m)
 	s.wakeRoutes(m)
 	s.connectRoutes(m)
 	s.superagentRoutes(m)

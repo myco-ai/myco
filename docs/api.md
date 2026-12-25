@@ -1786,6 +1786,53 @@ Deleting the last dedicated agent profile also disables its automatic recreation
 on this App configuration. Create a new personal profile and explicitly allow
 agent access if you want to use browser actions again.
 
+## Tracks: what an agent is pushing forward
+
+A track is one thing an agent (usually a coordinator) pushes forward over several
+steps, shown above its chat in the App. It only shows where things stand: the Hub
+runs nothing and hands nothing over because of it. Steps are in order; the first
+one not finished is in hand. When all are finished the track is done; adding a step
+or going back reopens it. Hubs without tracks return 404.
+
+| Method | Path | Who | Body / response |
+|---|---|---|---|
+| GET | `/v1/tracks?agent=&project=&state=active\|recent\|all` | who may see it | `{tracks: Track[]}`; `recent` adds those that ended within 3 days |
+| POST | `/v1/tracks` | an agent, for itself | `{title,project?,steps:[{title,who?,note?,link?}]}` → Track |
+| GET | `/v1/tracks/{id}` | who may see it | Track |
+| PATCH | `/v1/tracks/{id}` | its agent | `{action,...}` (below) → Track |
+| POST | `/v1/tracks/{id}/decide` | a person | `{step,round?,approve,note?,body?}` → Track |
+| POST | `/v1/tracks/{id}/drop` | its owner or managers | `{body?}` → Track |
+
+POST and PATCH support `?dry_run=true`. Seen by: the agent, its owner, workspace
+managers, whoever sees its project, and everyone a step names.
+
+Track fields: `id` (`trk_...`), `agent`, `project?`, `title`, `state`
+(`active`, `done`, `dropped`), `steps`, `waiting_for?` (the person whose OK the step
+in hand waits for), `outcome?`, `created_at`, `updated_at`, `ended_at?`. Step fields:
+`id`, `title`, `state` (`todo`, `doing`, `done`, `skipped`), `who?` (an agent's name or
+a person's sender such as `@console:ann`; absent: the track's agent), `note?`, `link?` (a web
+address or a message ID), `round?` (how often a person was asked), `returned?`
+(`{by,note,at}`: they want changes and it is with the agent again), `by?`,
+`approved?` (ticked by that person), `started_at?`, `done_at?`.
+
+Change actions; `step` is a number from 1 or a step ID, by default the step in hand:
+
+- `done` (`note`, `link`, `next_note`, `next_link`), `note` (`note`, `link`), `skip` (`note`)
+- `ask` (`note`, `link`): puts a returned step to its person again, or a new version
+- `add` (`steps`, after `step` or at the end), `set` (`title`, `step_title`, `who`, `note`, `link`)
+- `back` (`step`): that step is in hand again, the ones after it open
+- `close` (`note`, `dropped`)
+
+A step whose `who` is a person waits for their OK: they get a notification of kind
+`decision`. `decide` needs the step's ID and, to be safe against a newer version, the
+`round` shown; an answer to a step that no longer waits is `409 conflict`. Without
+`approve` a `note` is required. The named person, the agent's owner and workspace managers
+may answer; agents and superagents may not. The agent gets the answer as a task from that person:
+`body`, which the App writes in the person's language, or an English default.
+
+Limits: 80 characters a title, 500 a note, 30 steps, 20 active tracks an agent. Ended
+tracks are removed after 90 days.
+
 ## Goals: bounded work on an objective
 
 Goals are plaintext objectives set by a person or project coordinator for an agent.

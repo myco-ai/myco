@@ -214,7 +214,7 @@ func TestFreshTablesAlreadyContainCurrentColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = raw.Exec(schema + agentForkSchema + usageSchema + projectInvitationSchema + pageAttachmentSchema + watchSchema + goalSchema + modelProviderSchema + connectSchema); err != nil {
+	if _, err = raw.Exec(schema + agentForkSchema + usageSchema + projectInvitationSchema + pageAttachmentSchema + watchSchema + goalSchema + trackSchema + modelProviderSchema + connectSchema); err != nil {
 		raw.Close()
 		t.Fatal(err)
 	}

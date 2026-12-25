@@ -8,7 +8,7 @@ import type { LocalBackupJob } from "@/lib/backups";
 import type { UsageResponse } from "@/lib/usage";
 import type { Roster } from "@/lib/coordination-stats";
 import type { QuestionAnswerRequest, TaskWaiting } from "@/lib/task-waiting";
-import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ProjectSecretsView, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
+import type { ReadLaterSave, ReadLaterSaved, PageAttachment, PageAttachmentList, Page, PageChanges, PageOpen, PageRecord, PageRecordQuery, PageRecordList, PageRecordCount, PageState, Pin, Template, PinCreate, PinList, Automation, AutomationDetail, Backup, Backups, Handover, HandoverLink, HandoverRequest, HandoverResult, AutomationRequest, AutomationResponse, AutomationRun, Workflow, WorkflowApplyResponse, WorkflowCheck, WorkflowDecision, WorkflowDef, WorkflowRun, WorkflowStats, StepLog, RuntimeModel, MCPServer, ToolSkill, ToolPlugin, SuperagentState, Approval, Secret, ProjectSecretsView, ActionGrant, RunEvaluation, RunComparison, RunStatus, Agent, AuditEntry, Project, ProjectDoc, ProjectLink, Skill, Device, Machine, Member, MemberRole, Message, NoticeFeed, NoticePrefs, Overview, Peer, RuntimeAccess, Whoami, Trace, Watch, WatchList, Track, TrackList, TrackDecideRequest, Goal, GoalList, GoalStartRequest, GoalPatchRequest, ModelProvider, ModelProviderTestResponse, MachineConcurrency } from "@/api";
 import { L } from "@/lib/i18n";
 import { latencySend } from "@/lib/latency";
 
@@ -1469,6 +1469,12 @@ export const appApi = {
   /** from now, at most 24 hours after it started */
   extendWatch: (hubId: string, id: string, forSec: number) =>
     request<Watch>("POST", `app/hubs/${enc(hubId)}/watches/${enc(id)}/extend`, { for_sec: forSec }),
+  // 推进中 (myco track; hubs without it answer 404): what an agent pushes
+  // forward, and a person's answer to a step that waits for them.
+  tracks: (hubId: string, q: { agent?: string; project?: string; state?: "active" | "recent" | "all" } = {}) =>
+    request<TrackList>("GET", `app/hubs/${enc(hubId)}/tracks?${new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as [string, string][]).toString()}`),
+  decideTrack: (hubId: string, id: string, input: TrackDecideRequest) => request<Track>("POST", `app/hubs/${enc(hubId)}/tracks/${enc(id)}/decide`, input),
+  dropTrack: (hubId: string, id: string, body: string) => request<Track>("POST", `app/hubs/${enc(hubId)}/tracks/${enc(id)}/drop`, { body }),
   // Pins (hubs from v0.20.3; older ones answer 404): what a conversation
   // keeps at hand, for both its parties. a: the first party (default you).
   pins: (hubId: string, withWhom: string, a?: string) =>

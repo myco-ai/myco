@@ -43,7 +43,7 @@ import { MessageAttachments } from "@/app/attachments";
 import { ChatFiles, type ChatApp, type ChatFile } from "@/app/ChatFiles";
 import { ChatBgDialog } from "@/app/ChatBgDialog";
 import { chatKey, useChatBg } from "@/app/chatBg";
-import { PageCards, PagePinsContext, pageLinksIn, pageTargetOf, type PagePins } from "@/app/pages";
+import { openPage, PageCards, PagePinsContext, pageLinksIn, pageTargetOf, type PagePins } from "@/app/pages";
 import { VersionsContext, versionsOf } from "@/app/preview";
 import { sentTexts, useInputHistory } from "@/app/inputHistory";
 import { drafted, Reveal } from "@/app/Reveal";
@@ -58,6 +58,7 @@ import { RecentlyDeleted } from "@/app/RecentlyDeleted";
 import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
+import { TrackBar, useTracks } from "@/app/TrackBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
 import { AutomationTaskCard, WakeButton, WakeDialog, WakeTaskCard, useWakes } from "@/app/Wakes";
 import { useAutomations } from "@/app/automationsOf";
@@ -478,6 +479,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // What it waits for in the background (myco watch): at the top while it
   // watches, a grey line in the chat once that ends.
   const watches = useWatches(target.hubId, target.agent);
+  // What it pushes forward (myco track): at the top, with where each stands.
+  const tracks = useTracks(target.hubId, target.agent, target.project);
   // Its goal (myco goal): at the top while it runs, a grey line once it ends.
   const goals = useGoals(target.hubId, target.agent);
   const [goalOpen, setGoalOpen] = useState(false);
@@ -3208,9 +3211,17 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         <PinBar hubId={target.hubId} withWhom={target.agent} a={target.peer} pins={pins} setPins={(p) => pinState.setPins(p)}
           onJump={(id) => setSeek({ id, tries: 0 })} adding={pinAdding} onAdding={setPinAdding} />
       )}
-      {/* What the agent is on while the chat scrolls (plan, goal, watches):
+      {/* What the agent is on while the chat scrolls (tracks, plan, goal, watches):
           one block on its own surface, apart from the messages. */}
       <div className="conv-tops" data-testid="conv-tops">
+        <TrackBar key={`${target.hubId}/${target.agent}/${target.project || ""}`} hubId={target.hubId} tracks={tracks.list} nameOf={nameOf} isMe={(n) => isMe(n, row?.hub)}
+          mayEnd={!!row && canManage(row.hub, row.st.agent.owner_id)} onChanged={(t) => { tracks.put(t); void repoll.current?.(); }} onReload={() => void tracks.reload()}
+          onLink={(link) => {
+            if (link.startsWith("msg_")) { setSeek({ id: link, tries: 0 }); return; }
+            const page = pageTargetOf(link);
+            if (page) openPage(page);
+            else void appApi.openUrl(link).catch(setSendError);
+          }} />
         {pinnedPlan && <PlanBar key={planTask} taskId={planTask} items={pinnedPlan.items} live={planTask === atWorkId} />}
         <GoalBar hubId={target.hubId} goal={goals.current} onChanged={goals.put} />
         <WatchBar hubId={target.hubId} watches={watches.active} onChanged={watches.put} />

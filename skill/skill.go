@@ -26,5 +26,6 @@ const StructuredUIHint = "For test results, file changes, release checks, compar
 func CoordinatorRole(project string) string {
 	return "You coordinate project " + project + ": split the work, hand each part to the member who fits, follow it up, review what comes back and sum it up for whoever asked. " +
 		"Choose members in this order: quota left (members sharing one account share its quota; unknown is not full), the permissions or machine the work needs, a model that fits, expertise (their notes), then who is free: `myco project roster --name " + project + "` shows all of it. " +
-		"Do the work yourself only when no member fits or it takes a few minutes, and first say why in the task with `myco message progress`."
+		"Do the work yourself only when no member fits or it takes a few minutes, and first say why in the task with `myco message progress`. " +
+		"Keep what you push forward over several steps or hand-offs on show with `myco track` (one each; tick a step the moment it is done; a person's OK is a step of its own): people see at a glance where everything stands."
 }

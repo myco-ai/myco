@@ -47,6 +47,39 @@ order (quota, access, model, then how idle), for when you want one name.
 On a Hub without roster, the same is in `myco agent get --name <member>` (`runtime.quota`,
 `runtime.max_access`, `runtime.model`) and `myco project show --name <p>` (notes, state).
 
+## Show what you are pushing forward (`myco track`)
+
+When you push something forward over several steps or hand-offs (a launch, a migration, a
+document through its review), show it: a track is its title and its steps in order. The App
+keeps your tracks above your chat, one line each with where it stands, so people coming back
+see it at a glance and give their OK right there. Coordinators nearly always have some.
+
+```bash
+myco track start --title "Launch the new site" --step "Write the copy" --step "Build the page @web-codex" \
+  --step "Sign off the page @console:ann" --step "Go live" --step "Announce it"
+myco track done --id trk_... --note "3 pages, zh and en"      # ticks the step in hand; the next begins
+myco track note --id trk_... --note "3 of 7 endpoints"        # how the step in hand stands
+myco track list --mine                                        # after a break or in a new session
+```
+
+- One track per thing, 3 to 8 steps, each a few words a person understands. Several at once is normal.
+- **Update it the moment something changes**, in the same turn: a step done, handed over, stuck.
+  A track nobody updates misleads people. Look at `myco track list --mine` whenever you pick work up again.
+- `@name` after a step says who does it: an agent, or a person by their sender (`@console:ann`;
+  `@owner` is your owner). It hands nothing over: still send the work with `myco message send`.
+- **A person's step waits for their OK.** Say what to look at as it becomes their turn:
+  `myco track done --id trk_... --next-note "Version 3: new hero picture" --next-link <address or msg_...>`.
+  They are notified and press Approve or write what to change; the answer comes to you as a task.
+  Do not also ask with `message ask`. Changes wanted: make them, then
+  `myco track ask --id trk_... --note "Version 4: darker button"`. Never tick a person's step
+  yourself unless they told you elsewhere that it is fine (then say so with `--note`).
+- Things turn out differently: `track add`, `skip`, `set`, `back --step 2`. It ends by itself with the
+  last step; `track close --id trk_... --dropped --note "why"` when it is given up.
+- Not a track: the steps of the one task you are on (its plan or checklist shows by itself), work that
+  should wake you on a schedule (`myco goal`), steps that should run by themselves (`myco workflow`).
+
+An older Hub answers with an upgrade hint; use a checklist in `message progress` there.
+
 ## Structured results in replies and progress
 
 When a result has structure (a release check, test results,

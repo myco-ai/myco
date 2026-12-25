@@ -367,6 +367,7 @@ func (b *Backend) Handler() http.Handler {
 	m.HandleFunc("DELETE /app/hubs/{id}", b.removeHub)
 	m.HandleFunc("GET /app/overview", b.overview)
 	b.pinRoutes(m)
+	b.trackRoutes(m)
 	b.pageDataRoutes(m)
 	// Messages taken out of your own view (删除), kept on the hub.
 	m.HandleFunc("GET /app/hubs/{id}/hidden", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {

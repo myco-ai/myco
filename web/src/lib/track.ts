@@ -1,0 +1,47 @@
+/** 推进中的事 (myco track): what an agent pushes forward, a few steps each.
+ *  The agent ticks them; a person's step waits for their OK. Older hubs
+ *  have no /v1/tracks. */
+export interface Track {
+  id: string;
+  agent: string;
+  project?: string;
+  title: string;
+  state: "active" | "done" | "dropped";
+  steps: TrackStep[];
+  /** the person ("@console:ann") the step in hand waits for */
+  waiting_for?: string;
+  /** why it ended, in the agent's words */
+  outcome?: string;
+  created_at: string;
+  updated_at: string;
+  ended_at?: string;
+}
+export interface TrackStep {
+  id: string;
+  title: string;
+  state: "todo" | "doing" | "done" | "skipped";
+  /** an agent, or a person's sender; absent: the track's agent */
+  who?: string;
+  note?: string;
+  /** what to look at: a web address or a message's id */
+  link?: string;
+  /** how often a person was asked */
+  round?: number;
+  /** they wanted changes: it is with the agent again */
+  returned?: { by: string; note: string; at: string };
+  by?: string;
+  /** ticked by the person's own OK */
+  approved?: boolean;
+  started_at?: string;
+  done_at?: string;
+}
+export interface TrackList { tracks: Track[] }
+export interface TrackDecideRequest {
+  step: string;
+  round?: number;
+  approve: boolean;
+  /** what to change (required without approve) */
+  note?: string;
+  /** what the agent is told, in the App's language */
+  body?: string;
+}
