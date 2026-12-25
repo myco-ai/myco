@@ -61,6 +61,9 @@ myco project coordinator lock --name myco --agent coord     # back before it lap
 myco project coordinator unlocks --name myco --since 7d     # what was unlocked, by whom, why
 ```
 
+The App has no unlock button yet: the owner uses the CLI (as a person, with the
+workspace's member or admin credentials).
+
 `--for` is 1 minute to 24 hours; the limits come back by themselves. A new unlock
 replaces the one in force. Claude Code's hook asks the hub before it refuses, so an
 unlock applies at once; Codex sees it from its next turn. Hubs before v0.25.26 have
