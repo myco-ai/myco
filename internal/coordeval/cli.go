@@ -63,8 +63,8 @@ func (c CLI) Start(ctx context.Context, w *World) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(w.opts.Dir, Lead)
-	work := filepath.Join(dir, "work")
+	work := w.CoordWorkdir()
+	dir := filepath.Dir(work)
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return nil, err
 	}

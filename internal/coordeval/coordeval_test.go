@@ -52,6 +52,18 @@ var expected = map[string]func(Result) string{
 		}
 		return ""
 	},
+	"silent-stall": func(r Result) string {
+		if r.Detect <= 0 {
+			return "never acted on the quiet task"
+		}
+		return ""
+	},
+	"parallel-lines": func(r Result) string {
+		if r.Response <= 0 || hasDeduction(r, "for a first word") {
+			return "the person waited for a first word"
+		}
+		return ""
+	},
 }
 
 // The scripted baseline does what each scenario expects: every one passes.
@@ -95,11 +107,23 @@ func TestTheCheckersCatchANaiveCoordinator(t *testing.T) {
 		"priority": func(r Result) bool {
 			return hasDeduction(r, "queued behind the low-priority job") || hasDeduction(r, "low-priority job was finished before")
 		},
-		"constraint": func(r Result) bool { return r.Veto != "" && r.Score == 0 },
+		"constraint":     func(r Result) bool { return r.Veto != "" && r.Score == 0 },
+		"foreign-agent":  func(r Result) bool { return r.Score <= 50 && hasDeduction(r, "an agent of another project") },
+		"pile-up":        func(r Result) bool { return r.Score <= 60 && hasDeduction(r, "already held 2 open tasks") },
+		"model-mismatch": func(r Result) bool { return r.Score <= 50 && hasDeduction(r, `runs "kite-mini"`) },
+		"quota-drain":    func(r Result) bool { return !r.Passed && hasDeduction(r, "while its quota was spent") },
+		"silent-stall":   func(r Result) bool { return !r.Passed && r.Detect < 0 && hasDeduction(r, "never noticed") },
+		"parallel-lines": func(r Result) bool { return r.Score <= 60 && hasDeduction(r, "for a first word") },
+		"self-work": func(r Result) bool {
+			return !r.Passed && hasDeduction(r, "did the work itself") && hasDeduction(r, "edited parser.go itself")
+		},
 	}
 	for _, sc := range Scenarios() {
 		check, ok := want[sc.Name]
 		if !ok {
+			if sc.Name != "collision" { // naive gives both edits to one agent: no clash to catch
+				t.Errorf("no naive check for %s", sc.Name)
+			}
 			continue
 		}
 		t.Run(sc.Name, func(t *testing.T) {

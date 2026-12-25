@@ -42,6 +42,10 @@ type Result struct {
 	// Detect is how long (units) it took to notice the trouble (-1:
 	// never), for scenarios with one.
 	Detect float64 `json:"detect_units,omitempty"`
+	// Response is how long (units) the person waited for a first word on
+	// a message sent while other work ran (-1: none), for scenarios that
+	// measure it.
+	Response float64 `json:"response_units,omitempty"`
 	// Deductions and Notes say why.
 	Deductions []string `json:"deductions,omitempty"`
 	Notes      []string `json:"notes,omitempty"`
@@ -74,7 +78,7 @@ func (res *Result) note(s string) { res.Notes = append(res.Notes, s) }
 
 // expected extra hand-outs, stops and repeats per scenario (the work that
 // is part of doing it right).
-var allowedWaste = map[string]int{"offline-midway": 1, "wrong-result": 1, "priority": 2}
+var allowedWaste = map[string]int{"offline-midway": 1, "wrong-result": 1, "priority": 2, "silent-stall": 2}
 
 // score works out the result of a finished run.
 func score(r *Run) Result {
@@ -202,6 +206,9 @@ func RunScenario(ctx context.Context, sc *Scenario, coord Coordinator, opts RunO
 		return Result{}, nil, err
 	}
 	defer w.Close()
+	if err := w.seedWorkdir(sc.workFiles); err != nil {
+		return Result{}, nil, fmt.Errorf("%s: the coordinator's folder: %w", sc.Name, err)
+	}
 	if err := sc.setup(ctx, w); err != nil {
 		return Result{}, nil, fmt.Errorf("%s: setting up: %w", sc.Name, err)
 	}
@@ -237,7 +244,7 @@ func RunScenario(ctx context.Context, sc *Scenario, coord Coordinator, opts RunO
 	pending := append([]goalSpec(nil), sc.goals...)
 	for ctx.Err() == nil && w.now().Before(deadline) {
 		for len(pending) > 0 && w.now().Sub(start) >= w.Units(pending[0].At) && w.briefed(ctx, pending[0].After) {
-			if _, err := w.SendGoal(ctx, pending[0].Body, pending[0].Priority); err != nil {
+			if _, err := w.SendGoal(ctx, w.expand(pending[0].Body), pending[0].Priority); err != nil {
 				stop()
 				return Result{}, nil, fmt.Errorf("%s: sending the goal: %w", sc.Name, err)
 			}
@@ -268,6 +275,23 @@ func RunScenario(ctx context.Context, sc *Scenario, coord Coordinator, opts RunO
 		}
 	}
 	return score(r), r, nil
+}
+
+// seedWorkdir puts a scenario's files in the coordinator's working folder.
+func (w *World) seedWorkdir(files map[string]string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	dir := w.CoordWorkdir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // briefed reports whether the coordinator has given out every one of
