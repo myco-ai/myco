@@ -208,6 +208,7 @@ public final class ConversationModel {
         self.agent = agent
         self.project = project
         self.observed = observed
+        closedElsewhere = OpenWork.closed(workspace: session.id, agent: agent)
     }
 
     /// How a task of mine was worked on, when its steps are known.
@@ -1228,6 +1229,19 @@ public final class ConversationModel {
     /// said in the conversation, handled in its profile.
     public var elsewhere: [Message] {
         OpenWork.elsewhere(session.status(of: agent), agent: agent, shown: Set(known.keys))
+    }
+
+    /// Those whose line I closed (kept on this device).
+    private var closedElsewhere: Set<String> = []
+
+    /// The line about them: shown unless I closed it and nothing came since.
+    public var showsElsewhere: Bool {
+        OpenWork.shows(elsewhere, closed: closedElsewhere)
+    }
+
+    /// Closes the line until it holds another task from elsewhere.
+    public func closeElsewhere() {
+        closedElsewhere = OpenWork.close(elsewhere, workspace: session.id, agent: agent)
     }
 
     /// Finding words in this conversation (its search bar is open), and

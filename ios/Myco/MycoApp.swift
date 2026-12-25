@@ -144,6 +144,15 @@ struct MycoApp: App {
         if UserDefaults.standard.bool(forKey: "myco-long-question") {
             Task { await hub.addLongRunQuestion() }
         }
+        // `-myco-elsewhere YES`: 翻译 holds two tasks another agent gave it
+        // (for UI tests).
+        if UserDefaults.standard.bool(forKey: "myco-elsewhere") {
+            // (its line closed in an earlier run shows again)
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("myco-closed-elsewhere.") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            Task { await hub.addElsewhereWork() }
+        }
         // `-myco-open-work <agent>`: tasks of mine left open with that
         // agent, to close from its card (for UI tests).
         if let agent = UserDefaults.standard.string(forKey: "myco-open-work"), !agent.isEmpty {

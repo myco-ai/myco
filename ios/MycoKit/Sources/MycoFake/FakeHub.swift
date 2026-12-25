@@ -1053,6 +1053,15 @@ public actor FakeHub: HubAPI {
         ask("msg_two_b", task: "把评测结果发出去", question: "结果发到哪里？\n1. 群里\n2. 邮件", ago: 300)
     }
 
+    /// Work another agent gave this one, taken up a while ago: said at
+    /// the foot of my conversation with it (for UI tests).
+    public func addElsewhereWork(agent: String = "studio-codex-e07b", from other: String = "laptop-claude-a1e2", at now: Date = Date()) {
+        for (n, body) in ["把推广文案过一遍", "整理一下发布清单"].enumerated() {
+            messages.append(Message(id: "msg_elsewhere_\(n)", from: other, to: agent, body: body, status: "acked",
+                                    createdAt: now.addingTimeInterval(-600 - Double(n) * 60)))
+        }
+    }
+
     /// A question asked after a long run of steps: it is on the newest
     /// page, the task it is asked on far older than that page (as in a
     /// long-running conversation).
