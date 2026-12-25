@@ -599,8 +599,10 @@ struct SuperagentButton: View {
                     startPoint: .topLeading, endPoint: .bottomTrailing))
                 .opacity(agent == nil ? 0.6 : 1)
                 .overlay(alignment: .topTrailing) {
-                    if model.pending > 0 {
-                        Text("\(model.pending)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    // (only what its conversation shows: what other agents
+                    // ask for waits on the workbench)
+                    if model.itsPending > 0 {
+                        Text("\(model.itsPending)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
                             .background(MycoColor.amber, in: Capsule())
                             .offset(x: 9, y: -8)
@@ -613,6 +615,9 @@ struct SuperagentButton: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: talks)
         .accessibilityLabel(agent.map { "Superagent " + session.displayName(of: $0) } ?? L("配一个 superagent", "Set up your superagent"))
         .accessibilityHint(agent == nil ? "" : L("长按直接语音聊天", "Press and hold to talk"))
+        .accessibilityValue(model.itsPending > 0
+            ? L("\(model.itsPending) 件事等你批准", model.itsPending == 1 ? "1 request waits for you" : "\(model.itsPending) requests wait for you")
+            : "")
         .accessibilityIdentifier("chrome.superagent")
     }
 

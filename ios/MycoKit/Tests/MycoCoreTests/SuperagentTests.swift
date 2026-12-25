@@ -31,6 +31,25 @@ struct SuperagentTests {
         #expect(model.agent == nil)
     }
 
+    @Test func itsButtonCountsOnlyWhatItsConversationShows() async throws {
+        let hub = FakeHub()
+        let model = SuperagentModel(hub: hub)
+        #expect(await model.set("studio-claude-c41f"))
+        await hub.addApproval(what: "删除项目「旧官网」")
+        // Other agents' requests wait for me too, on the workbench.
+        _ = await hub.addSecretRequest(agent: "studio-codex-e07b", name: "OPENAI_API_KEY", reason: "跑评测", commands: ["python eval.py"])
+        _ = await hub.addSecretCommand(agent: "studio-codex-e07b", names: ["OPENAI_API_KEY"], command: "curl")
+        await model.load()
+        #expect(model.pending == 3)
+        #expect(model.itsPending == 1)
+        // A secret it asks for itself is a box in its conversation: counted.
+        _ = await hub.addSecretRequest(agent: "studio-claude-c41f", name: "GH_TOKEN", reason: "看 PR", commands: ["gh pr list"])
+        await model.load()
+        #expect(model.itsPending == 2)
+        #expect(await model.set(nil))
+        #expect(model.itsPending == 0)
+    }
+
     @Test func aShroomIsStartedOnOneOfMyComputers() async throws {
         let hub = FakeHub()
         let session = WorkspaceSession(id: "demo", name: "Demo", hub: hub)
