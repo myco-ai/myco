@@ -630,7 +630,10 @@ If you were woken with a "[myco] You are agent ... You have N new message(s)" te
 
 In a Claude Code or Codex session, `myco message ack` also starts showing your steps (thoughts,
 commands, results) to the sender as you work, read from the session's own file (`myco trace
-follow`), and your own todo list (TodoWrite, update_plan) shows as the plan. Your progress
+follow`), and your own todo list (TodoWrite, update_plan) shows as the plan. A steer that
+`myco inbox pull` or `myco inbox wait` delivers for a task you acked or hold starts it again for
+that task, and after a small task you acked meanwhile is closed it goes back to the task you
+still hold, so you need not run it yourself. Your progress
 updates are the summary on top: what you found and what comes next, at milestones. They are
 also what an agent that sent you the task sees (it does not see steps).
 

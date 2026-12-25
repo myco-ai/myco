@@ -670,7 +670,7 @@ A project's coordinator receives role_hint in JSON when one of that project's ta
 				return err
 			}
 			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxTaskHint(msgs), Open: openTasksOf(e.in.Ctx, c, msgs),
-				RoleHint: coordinatorRoleHint(e.in.Ctx, c, msgs)}
+				RoleHint: coordinatorRoleHint(e.in.Ctx, c, msgs), Following: e.resumeFollowers(e.in.Ctx, c, msgs)}
 			if h := openHint(out.Open); h != "" {
 				out.Hint = strings.TrimSpace(out.Hint + " " + h)
 			}
@@ -770,7 +770,8 @@ you wrote yourself is left alone.`,
 				usage.remember(cfg.Hub, cfg.Agent, msgs)
 			}
 			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxWaitHint(inboxTaskHint(msgs)), Timeout: raw, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath),
-				Open: openTasksOf(e.in.Ctx, c, nil), RoleHint: coordinatorRoleHint(e.in.Ctx, c, msgs), SkillHint: skillHint}
+				Open: openTasksOf(e.in.Ctx, c, nil), RoleHint: coordinatorRoleHint(e.in.Ctx, c, msgs), SkillHint: skillHint,
+				Following: e.resumeFollowers(e.in.Ctx, c, msgs)}
 			if h := openHint(out.Open); h != "" {
 				out.Hint = strings.TrimSpace(out.Hint + " " + h)
 			}
@@ -809,6 +810,9 @@ type inboxResult struct {
 	// ones just pulled): until it replies, fails or marks them done, the
 	// people who sent them see them as unfinished.
 	Open []openTask `json:"open,omitempty"`
+	// Following are the tasks whose steps now show live because a steer for
+	// them arrived (myco trace follow resumed or already running).
+	Following []string `json:"following,omitempty"`
 }
 
 // openTask is a task the agent acked and has not closed.
