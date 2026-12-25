@@ -78,3 +78,46 @@ func (r *CoordinationRepo) TaskTimings(ctx context.Context, f domain.Coordinatio
 	}
 	return out, internal(rows.Err())
 }
+
+// dispatchOverrideSchema keeps one row per coordinator task sent with
+// --force past a dispatch check (v0.25.26). A new table: older databases
+// gain it on open, nothing else changes.
+const dispatchOverrideSchema = `
+CREATE TABLE IF NOT EXISTS dispatch_overrides(message_id TEXT PRIMARY KEY, sender TEXT NOT NULL, target TEXT NOT NULL, project TEXT NOT NULL, checks TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_dispatch_overrides_sender ON dispatch_overrides(sender, at);
+`
+
+func (r *CoordinationRepo) RecordDispatchOverride(ctx context.Context, o domain.DispatchOverride) error {
+	_, err := r.db.ExecContext(ctx, `INSERT OR IGNORE INTO dispatch_overrides(message_id,sender,target,project,checks,reason,at) VALUES(?,?,?,?,?,?,?)`,
+		o.MessageID, o.Sender, o.Target, o.Project, strings.Join(o.Checks, ","), o.Reason, ms(o.At))
+	return internal(err)
+}
+
+func (r *CoordinationRepo) DispatchOverrides(ctx context.Context, f domain.CoordinationFilter, sender domain.AgentName) ([]domain.DispatchOverride, error) {
+	q := `SELECT message_id,sender,target,project,checks,reason,at FROM dispatch_overrides WHERE sender=? AND at>=? AND at<=?`
+	args := []any{sender, ms(f.Since), ms(f.Until)}
+	if f.Project != "" {
+		q += ` AND project=?`
+		args = append(args, f.Project)
+	}
+	rows, err := r.db.QueryContext(ctx, q+` ORDER BY at, message_id LIMIT 100001`, args...)
+	if err != nil {
+		return nil, internal(err)
+	}
+	defer rows.Close()
+	out := []domain.DispatchOverride{}
+	for rows.Next() {
+		var o domain.DispatchOverride
+		var checks string
+		var at int64
+		if err := rows.Scan(&o.MessageID, &o.Sender, &o.Target, &o.Project, &checks, &o.Reason, &at); err != nil {
+			return nil, internal(err)
+		}
+		if checks != "" {
+			o.Checks = strings.Split(checks, ",")
+		}
+		o.At = fromMS(at)
+		out = append(out, o)
+	}
+	return out, internal(rows.Err())
+}

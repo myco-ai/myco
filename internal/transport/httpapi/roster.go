@@ -57,6 +57,8 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 	}
 	now := f.Until
 	quotas := quotaReaderOf(r)
+	homes := s.homes(r)
+	scope := homes.context(r, f.Project)
 	out := api.Roster{Version: 1, GeneratedAt: now, Project: f.Project, Members: []api.RosterMember{}, Pools: []api.QuotaPool{}}
 	type pooled struct {
 		pool  api.QuotaPool
@@ -85,6 +87,9 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 			row.State = string(app.StateOffline)
 		}
 		row.OpenTasks = row.Queued + row.InProgress + row.Held + row.Stale
+		home := homes.of(r.Context(), a)
+		row.Projects, row.HomeProject = home.Projects, home.visibleHome()
+		row.External = app.IsExternal(home.Home, home.All, scope)
 		if m := members[a.Name]; m != nil {
 			row.Role, row.Note, row.Group = string(m.Role), m.Note, m.Group
 		}

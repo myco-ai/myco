@@ -16,9 +16,25 @@ export type AgentPick = {
   /** the agent's access and model, and whether they meet the `access` and
    *  `model` asked for (hubs from v0.25.15; true when none was asked) */
   access?: string; model?: string; access_fit?: boolean; model_fit?: boolean
+  /** hubs from v0.25.26: its CLI, projects, and whether it works for
+   *  another project (only with include_external) */
+  cli?: string; projects?: string[]; external?: boolean
 }
+/** a suggested command with its arguments filled in (hubs from v0.25.26) */
+export type NextStep = { kind: 'send' | 'force' | 'add' | 'fork' | 'invite'; command: string; note?: string }
 export type AgentPickList = {
   version: 1; generated_at: string; scope: 'all' | 'participant_messages'; candidates: AgentPick[]
+  /** how to add someone when nobody is available */
+  next_steps?: NextStep[]
+}
+/** why the Hub held back a project coordinator's task: the `dispatch` of an
+ *  error wrong_project, overloaded or target_unavailable (hubs from v0.25.26) */
+export type DispatchCheck = {
+  check: 'wrong_project' | 'overloaded' | 'target_unavailable'; target: string; project: string
+  target_projects?: string[]; reasons: string[]
+  candidates: { name: string; queued: number; in_progress: number; quota: 'unknown' | 'available' | 'blocked'
+    quota_age_seconds?: number; model?: string; cli?: string; skills?: string[] }[]
+  next_steps?: NextStep[]
 }
 export type CoordinatorStats = {
   version: 1; name: string; since: string; until: string; scope: 'all' | 'participant_messages'
@@ -29,6 +45,8 @@ export type CoordinatorStats = {
    *  unlocks of the coordinator limits (hubs from v0.25.26; absent before) */
   self_completed?: number; delegated_threads?: number; self_share?: number | null
   unlocks?: number; unlocked_seconds?: number
+  /** tasks sent with --force past a dispatch check (hubs from v0.25.26) */
+  forced?: number; forced_by_check?: Record<string, number>
 }
 
 // GET /v1/roster (Hubs from v0.25.15); see docs/api.md "Roster".
@@ -40,6 +58,9 @@ export type RosterQuota = {
 export type RosterMember = {
   name: string; display_name?: string; kind: 'agent' | 'human' | 'shell' | 'machine'
   role?: string; note?: string; group?: string; description?: string; capabilities?: string[]; labels?: string[]
+  /** hubs from v0.25.26: projects it is in (visible to you), the one it
+   *  works for, and whether that is not the project read for */
+  projects?: string[]; home_project?: string; external?: boolean
   machine_id?: string; machine?: string; environment?: string
   cli?: string; model?: string; effort?: string; access?: string; max_access?: string
   state: string; online: boolean; away?: string

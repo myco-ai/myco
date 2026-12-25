@@ -35,6 +35,17 @@ type RosterMember struct {
 	Capabilities []string `json:"capabilities,omitempty"`
 	Labels       []string `json:"labels,omitempty"`
 
+	// Projects are the projects it is a member of that the caller can see
+	// (names, earliest joined first). HomeProject is the one it works for:
+	// its only project, or the one its home_project=<name> label names;
+	// empty when that cannot be told. External: it does not work for the
+	// project this roster is read for (the ?project, else the calling
+	// agent's own projects); agent pick leaves it out unless asked. All
+	// three are absent from Hubs before v0.25.26.
+	Projects    []string `json:"projects,omitempty"`
+	HomeProject string   `json:"home_project,omitempty"`
+	External    bool     `json:"external,omitempty"`
+
 	// Where it runs: a machine (ID and name), or an environment such as
 	// claude.ai for a cloud session.
 	MachineID   string `json:"machine_id,omitempty"`

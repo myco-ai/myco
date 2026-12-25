@@ -719,6 +719,11 @@ type SendRequest struct {
 	// existing thread belongs to the thread's project. Hubs before v0.18.26
 	// ignore it.
 	Project string `json:"project,omitempty"`
+	// Force sends a project coordinator's task past the Hub's dispatch
+	// checks (see DispatchCheck); ForceReason says why and is required
+	// with it. Hubs before v0.25.26 run no checks and ignore both.
+	Force       bool   `json:"force,omitempty"`
+	ForceReason string `json:"force_reason,omitempty"`
 }
 
 // Attachment is a file referenced by a message.
@@ -902,6 +907,9 @@ type Error struct {
 	Message    string `json:"message"`
 	Suggestion string `json:"suggestion,omitempty"`
 	Retryable  bool   `json:"retryable"`
+	// Dispatch details a coordinator's task the Hub held back
+	// (wrong_project, overloaded, target_unavailable).
+	Dispatch *DispatchCheck `json:"dispatch,omitempty"`
 }
 
 // Health is returned by GET /v1/health.

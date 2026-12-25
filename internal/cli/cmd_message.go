@@ -30,6 +30,7 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 			`echo "deploy finished" | myco message send --to ops --type note --body-file -`,
 			`myco message send --to reviewer --body "please review" --attach design.md --attach diagram.png`,
 			`myco message send --to backend --project myco --body "Add a project filter to /v1/console/recent"`,
+			`myco message send --to backend --project myco --force --reason "only backend knows this code" --body-file task.md`,
 		},
 		Flags: []Flag{
 			{Name: "to", Kind: String, Required: true, Help: "Recipient agent name"},
@@ -41,6 +42,8 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 			{Name: "after", Kind: String, Help: "Deliver after this task from you to the same agent finishes"},
 			{Name: "project", Kind: String, Env: "MYCO_PROJECT", Help: "Put a new thread in this project (you must be a member); a message in an existing thread belongs to its project"},
 			{Name: "idempotency-key", Kind: String, Help: "Retry-safe key: resending with the same key returns the original message"},
+			{Name: "force", Kind: Bool, Help: "Project coordinators: send past the Hub's dispatch checks (wrong_project, overloaded, target_unavailable); needs --reason"},
+			{Name: "reason", Kind: String, Help: "Why --force: recorded and counted in myco stats coordinator"},
 			{Name: "wait", Kind: Duration, Default: "0s", Help: "Wait this long for the reply (tasks only)"},
 			{Name: "progress", Kind: Enum, Values: []string{"last", "all"}, Default: "last", Help: "While waiting: last = the reply, how many progress updates came and the latest; all = every update too (the person sees them all in the app either way)"},
 			attachFlag,
@@ -49,6 +52,9 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 		Run: handler(func(e *env) error {
 			if err := e.in.Require("to"); err != nil {
 				return err
+			}
+			if e.in.Bool("force") && strings.TrimSpace(e.in.String("reason")) == "" {
+				return errorf("invalid_argument", ExitUsage, `add --reason "<why this recipient>"`, "--force needs --reason")
 			}
 			body, err := e.messageBody("body", "body-file")
 			if err != nil {
@@ -67,6 +73,7 @@ Inside a runner, --thread defaults to the current thread so replies resume this 
 				To: e.in.String("to"), Type: e.in.String("type"), Body: body,
 				ThreadID: e.in.String("thread"), After: e.in.String("after"), IdempotencyKey: e.in.String("idempotency-key"), Attachments: atts,
 				Project: e.in.String("project"), ParentID: e.in.String("parent"),
+				Force: e.in.Bool("force"), ForceReason: strings.TrimSpace(e.in.String("reason")),
 			}, dry)
 			if err != nil {
 				return err

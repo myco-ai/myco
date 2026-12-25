@@ -13,8 +13,14 @@ import (
 type AgentStatsFilter struct{ Name, Project, Since string }
 type AgentPickFilter struct {
 	Skill, CLI, Project, Machine string
-	Count                        int
-	Strict                       bool
+	// Access and Model rank agents that fit first (Hubs before v0.25.15
+	// ignore them).
+	Access, Model string
+	Count         int
+	Strict        bool
+	// IncludeExternal also ranks agents that work for another project
+	// (Hubs before v0.25.26 never leave them out).
+	IncludeExternal bool
 }
 
 func coordinationError(err error, version int) error {
@@ -45,6 +51,15 @@ func (c *Client) PickAgents(ctx context.Context, f AgentPickFilter) (*api.AgentP
 	q := url.Values{"skill": {f.Skill}, "cli": {f.CLI}, "project": {f.Project}, "machine": {f.Machine}, "strict": {strconv.FormatBool(f.Strict)}}
 	if f.Count != 0 {
 		q.Set("count", strconv.Itoa(f.Count))
+	}
+	if f.Access != "" {
+		q.Set("access", f.Access)
+	}
+	if f.Model != "" {
+		q.Set("model", f.Model)
+	}
+	if f.IncludeExternal {
+		q.Set("include_external", "true")
 	}
 	var out api.AgentPickList
 	err := c.do(ctx, http.MethodGet, "/v1/stats/agent-pick", q, nil, &out)

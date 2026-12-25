@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/cli/cmdkit"
 	"github.com/myco-ai/myco/internal/client"
 )
@@ -26,12 +27,16 @@ const (
 	ExitReplaced = 11
 	// ExitUnsupportedHub: an old Hub ignored a required view/capability.
 	ExitUnsupportedHub = 12
+	// ExitDispatchHeld: the Hub held back a coordinator's task (wrong
+	// project, overloaded or unavailable recipient).
+	ExitDispatchHeld = 13
 )
 
 const exitCodeHelp = `Exit codes: 0 ok, 1 error, 2 invalid usage, 3 not found, 4 permission/auth,
 5 conflict or invalid state, 6 hub unavailable (retryable), 7 wait timed out, 10 dry-run ok,
 11 replaced (another session took this node over: stop handling its messages),
-12 unsupported by Hub (upgrade required; not retryable).
+12 unsupported by Hub (upgrade required; not retryable),
+13 task held back by the Hub's dispatch checks (pick a listed candidate, or --force --reason).
 Output: JSON on stdout when not a TTY (or --format json); logs and errors on stderr.`
 
 // Error is the CLI's structured error (printed as JSON to stderr).
@@ -48,7 +53,10 @@ type Error struct {
 	// Details lists what exactly is wrong when there is more than one thing
 	// (e.g. each problem of a myco-ui block).
 	Details []ErrorDetail `json:"details,omitempty"`
-	Exit    int           `json:"exit_code"`
+	// Dispatch is why the Hub held back a coordinator's task: candidates
+	// and next steps with their commands.
+	Dispatch *api.DispatchCheck `json:"dispatch,omitempty"`
+	Exit     int                `json:"exit_code"`
 }
 
 // ErrorDetail is one item of Error.Details: where (a path in the input) and what.
@@ -72,18 +80,21 @@ func (s exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(s)
 
 var exitByCode = map[string]int{
 	"run_context_invalid": ExitPermission, "run_context_mismatch": ExitPermission, "run_context_origin": ExitPermission,
-	"invalid_argument":     ExitUsage,
-	"not_found":            ExitNotFound,
-	"permission_denied":    ExitPermission,
-	"unauthenticated":      ExitPermission,
-	"conflict":             ExitConflict,
-	"invalid_state":        ExitConflict,
-	"unsupported":          ExitUnavailable,
-	"unsupported_by_hub":   ExitUnsupportedHub,
-	client.CodeUnavailable: ExitUnavailable,
-	client.CodeTimeout:     ExitTimeout,
-	"not_configured":       ExitUsage,
-	"replaced":             ExitReplaced,
+	"invalid_argument":            ExitUsage,
+	"not_found":                   ExitNotFound,
+	"permission_denied":           ExitPermission,
+	"unauthenticated":             ExitPermission,
+	"conflict":                    ExitConflict,
+	"invalid_state":               ExitConflict,
+	"unsupported":                 ExitUnavailable,
+	"unsupported_by_hub":          ExitUnsupportedHub,
+	client.CodeUnavailable:        ExitUnavailable,
+	client.CodeTimeout:            ExitTimeout,
+	"not_configured":              ExitUsage,
+	"replaced":                    ExitReplaced,
+	api.DispatchWrongProject:      ExitDispatchHeld,
+	api.DispatchOverloaded:        ExitDispatchHeld,
+	api.DispatchTargetUnavailable: ExitDispatchHeld,
 }
 
 // toError normalizes any error into a CLI Error.
@@ -104,7 +115,7 @@ func toError(err error, cmd string) *Error {
 		if !ok {
 			exit = ExitError
 		}
-		return &Error{Code: ae.Code, Message: ae.Message, Suggestion: ae.Suggestion, Retryable: ae.Retryable, Command: cmd, Exit: exit, ErrorNode: ae.ErrorNode}
+		return &Error{Code: ae.Code, Message: ae.Message, Suggestion: ae.Suggestion, Retryable: ae.Retryable, Command: cmd, Exit: exit, ErrorNode: ae.ErrorNode, Dispatch: ae.Dispatch}
 	}
 	return &Error{Code: "error", Message: err.Error(), Command: cmd, Exit: ExitError}
 }
@@ -152,6 +163,14 @@ func (p *Printer) PrintError(e *Error) {
 			fmt.Fprintf(p.Err, "  - %s: %s\n", d.Path, d.Message)
 		} else {
 			fmt.Fprintf(p.Err, "  - %s\n", d.Message)
+		}
+	}
+	if d := e.Dispatch; d != nil {
+		for _, c := range d.Candidates {
+			fmt.Fprintf(p.Err, "  candidate %s: queued %d, active %d, quota %s, model %s\n", c.Name, c.Queued, c.InProgress, c.Quota, orDash(c.Model))
+		}
+		for _, n := range d.NextSteps {
+			fmt.Fprintf(p.Err, "  next (%s): %s\n", n.Kind, n.Command)
 		}
 	}
 	if e.Suggestion != "" {

@@ -31,8 +31,11 @@ func agentStatsCommand() *Command {
 	})}
 }
 func agentPickCommand() *Command {
-	return &Command{Name: "pick", Summary: "Rank agents by availability, skills and recent task evidence (read-only)", Long: "Offline agents, blocked quotas and queues with at least two waiting messages rank last; --strict excludes them. Unknown quota or runner capacity is reported as unknown, not blocked. History is limited to caller-readable participant messages from the last 7 days.", Flags: []Flag{
+	return &Command{Name: "pick", Summary: "Rank agents by availability, skills and recent task evidence (read-only)", Long: "Offline agents, blocked quotas and queues with at least two waiting messages rank last; --strict excludes them. Agents that work for another project are left out (--include-external ranks them too). With nobody available, next_steps suggests copying a member with the skill or inviting a cloud agent. Unknown quota or runner capacity is reported as unknown, not blocked. History is limited to caller-readable participant messages from the last 7 days.", Flags: []Flag{
 		{Name: "skill", Kind: String, Help: "Required skill/capability or exact label"}, {Name: "cli", Kind: String, Help: "Required runtime CLI (e.g. codex or claude)"}, {Name: "project", Kind: String, Help: "Only current members of this project"}, {Name: "machine", Kind: String, Help: "Machine ID/name or exact binding environment"}, {Name: "count", Kind: Int, Default: "3", Help: "Maximum candidates, 1..100"}, {Name: "strict", Kind: Bool, Help: "Exclude offline agents, blocked quotas and full queues"},
+		{Name: "access", Kind: Enum, Values: []string{"readonly", "workspace", "full"}, Help: "Rank agents whose access meets this first"},
+		{Name: "model", Kind: String, Help: "Rank agents whose model contains this first (e.g. opus)"},
+		{Name: "include-external", Kind: Bool, Help: "Also rank agents that work for another project (left out by default)"},
 	}, Run: handler(func(e *env) error {
 		if e.in.Int("count") < 1 || e.in.Int("count") > 100 {
 			return errorf("invalid_argument", ExitUsage, "use --count 3", "count must be 1..100")
@@ -41,13 +44,19 @@ func agentPickCommand() *Command {
 		if err != nil {
 			return err
 		}
-		out, err := c.PickAgents(e.in.Ctx, client.AgentPickFilter{Skill: e.in.String("skill"), CLI: e.in.String("cli"), Project: e.in.String("project"), Machine: e.in.String("machine"), Count: e.in.Int("count"), Strict: e.in.Bool("strict")})
+		out, err := c.PickAgents(e.in.Ctx, client.AgentPickFilter{Skill: e.in.String("skill"), CLI: e.in.String("cli"), Project: e.in.String("project"), Machine: e.in.String("machine"), Count: e.in.Int("count"), Strict: e.in.Bool("strict"), Access: e.in.String("access"), Model: e.in.String("model"), IncludeExternal: e.in.Bool("include-external")})
 		if err != nil {
 			return err
 		}
 		return e.p.Print(out, func(w io.Writer) {
 			for _, v := range out.Candidates {
 				fmt.Fprintf(w, "%s\t%.1f\t%s\n", v.Name, v.Score, v.Reason)
+			}
+			if len(out.NextSteps) > 0 {
+				fmt.Fprintln(w, "nobody available; next steps:")
+				for _, n := range out.NextSteps {
+					fmt.Fprintf(w, "  %s\t%s\n", n.Kind, n.Command)
+				}
 			}
 		})
 	})}

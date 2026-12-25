@@ -46,12 +46,20 @@ type AgentPick struct {
 	ModelFit  bool           `json:"model_fit"`
 	Reason    string         `json:"reason"`
 	Stats     AgentTaskStats `json:"stats"`
+	// CLI and Projects (as in the roster) from v0.25.26; External is set
+	// only when the caller asked to include external agents.
+	CLI      string   `json:"cli,omitempty"`
+	Projects []string `json:"projects,omitempty"`
+	External bool     `json:"external,omitempty"`
 }
 type AgentPickList struct {
 	Version     int         `json:"version"`
 	GeneratedAt time.Time   `json:"generated_at"`
 	Scope       string      `json:"scope"`
 	Candidates  []AgentPick `json:"candidates"`
+	// NextSteps says how to add someone when no candidate is available
+	// (from v0.25.26; absent otherwise).
+	NextSteps []NextStep `json:"next_steps,omitempty"`
 }
 type CoordinatorStats struct {
 	Version              int           `json:"version"`
@@ -81,4 +89,9 @@ type CoordinatorStats struct {
 	// v0.25.26.
 	Unlocks         int     `json:"unlocks"`
 	UnlockedSeconds float64 `json:"unlocked_seconds"`
+	// Forced counts its tasks sent with --force past a dispatch check
+	// (wrong_project, overloaded, target_unavailable), ForcedByCheck per
+	// check. From v0.25.26; older Hubs omit both.
+	Forced        int            `json:"forced"`
+	ForcedByCheck map[string]int `json:"forced_by_check,omitempty"`
 }

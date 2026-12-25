@@ -188,11 +188,36 @@ func (s *CoordinationService) Coordinator(ctx context.Context, f domain.Coordina
 	}
 	out.SelfShare = statsRatio(out.SelfCompleted, out.SelfCompleted+out.DelegatedThreads)
 	out.ReceiptToReply = SummarizeTimings(elapsed)
+	if r, ok := s.repo.(domain.DispatchOverrideRepository); ok {
+		overrides, err := r.DispatchOverrides(ctx, f, domain.AgentName(name))
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range overrides {
+			out.Forced++
+			for _, c := range o.Checks {
+				if out.ForcedByCheck == nil {
+					out.ForcedByCheck = map[string]int{}
+				}
+				out.ForcedByCheck[c]++
+			}
+		}
+	}
 	if total > 0 {
 		v := queued / total
 		out.DelegatedQueuedShare = &v
 	}
 	return out, nil
+}
+
+// RecordOverride keeps a coordinator's task sent with --force past a
+// dispatch check, for stats coordinator. A repository without override
+// storage records nothing.
+func (s *CoordinationService) RecordOverride(ctx context.Context, o domain.DispatchOverride) error {
+	if r, ok := s.repo.(domain.DispatchOverrideRepository); ok {
+		return r.RecordDispatchOverride(ctx, o)
+	}
+	return nil
 }
 
 type PickFilter struct {
@@ -230,7 +255,8 @@ func skillMatch(a *domain.Agent, skill string) bool {
 			return true
 		}
 	}
-	return false
+	// Also skills, capabilities and skill=<x> labels in any letter case.
+	return slices.Contains(SkillTags(a), strings.ToLower(strings.TrimSpace(skill)))
 }
 func quotaAvailability(q *domain.Quota, now time.Time) string {
 	return domain.QuotaAvailability(q, now)
@@ -256,7 +282,7 @@ func RankAgents(agents []*domain.Agent, states map[domain.AgentName]AgentOvervie
 			continue
 		}
 		state := states[a.Name]
-		c := api.AgentPick{Name: string(a.Name), Online: state.Online, Queued: state.Queued, InProgress: state.InProgress, Quota: quotaAvailability(a.Runtime.Quota, now), Stats: by[string(a.Name)],
+		c := api.AgentPick{Name: string(a.Name), CLI: cli, Online: state.Online, Queued: state.Queued, InProgress: state.InProgress, Quota: quotaAvailability(a.Runtime.Quota, now), Stats: by[string(a.Name)],
 			Access: a.Runtime.Access, Model: a.Runtime.Model}
 		c.AccessFit = f.Access == "" || pickAccessRank[c.Access] >= pickAccessRank[f.Access]
 		c.ModelFit = f.Model == "" || strings.Contains(strings.ToLower(c.Model), strings.ToLower(f.Model))

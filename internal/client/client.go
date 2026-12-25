@@ -32,6 +32,8 @@ type Error struct {
 	Message    string
 	Suggestion string
 	Retryable  bool
+	// Dispatch details a coordinator's task the Hub held back.
+	Dispatch *api.DispatchCheck
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -205,7 +207,7 @@ func decodeError(status int, data []byte) error {
 			Suggestion: "the hub or its proxy may be restarting; retry shortly"}
 	}
 	return &Error{Status: status, Code: ae.Code, Message: ae.Message, Suggestion: ae.Suggestion,
-		Retryable: ae.Retryable || status >= 500, ErrorNode: ae.ErrorNode}
+		Retryable: ae.Retryable || status >= 500, ErrorNode: ae.ErrorNode, Dispatch: ae.Dispatch}
 }
 
 func dryQuery(dry bool) url.Values {

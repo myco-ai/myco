@@ -1521,6 +1521,22 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 		return
 	}
 	dry := dryRun(r)
+	req.ForceReason = strings.TrimSpace(req.ForceReason)
+	if req.Force && req.ForceReason == "" {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "force needs a reason").WithSuggestion(`add --reason "<why this recipient>"`))
+		return
+	}
+	if len(req.ForceReason) > 500 {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "reason is longer than 500 characters"))
+		return
+	}
+	// A project coordinator's task passes the dispatch checks first
+	// (docs/task-board.md); --force sends it anyway and is recorded.
+	held := s.checkDispatch(r, a, req)
+	if held != nil && !req.Force {
+		writeJSON(w, http.StatusConflict, dispatchError(held))
+		return
+	}
 	out, err := s.messages.Send(r.Context(), a, app.SendInput{
 		To: req.To, Type: req.Type, Body: req.Body, ThreadID: req.ThreadID, After: req.After, IdempotencyKey: req.IdempotencyKey,
 		Attachments: req.Attachments, Project: req.Project, ParentID: req.ParentID, DryRun: dry,
@@ -1528,6 +1544,9 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if held != nil && !dry && !out.Duplicate {
+		s.recordOverride(r.Context(), a, out.Message, held, req.ForceReason)
 	}
 	status := http.StatusCreated
 	if out.Duplicate || dry {

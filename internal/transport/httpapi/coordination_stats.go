@@ -126,10 +126,37 @@ func (s *Server) agentPick(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	external := false
+	if raw := q.Get("include_external"); raw != "" {
+		external, err = strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, domain.Errf(domain.CodeInvalidArgument, "include_external must be true or false"))
+			return
+		}
+	}
 	f, agents, err := s.coordinationInput(r)
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	// Members that work for another project are left out unless asked for
+	// (docs/coordination-statistics.md, "Project ownership").
+	homes := s.homes(r)
+	scope := homes.context(r, f.Project)
+	isExternal := map[domain.AgentName]bool{}
+	{
+		fit := make([]*domain.Agent, 0, len(agents))
+		for _, a := range agents {
+			h := homes.of(r.Context(), a)
+			if app.IsExternal(h.Home, h.All, scope) {
+				if !external {
+					continue
+				}
+				isExternal[a.Name] = true
+			}
+			fit = append(fit, a)
+		}
+		agents = fit
 	}
 	stats, err := s.coordStats.Agents(r.Context(), f, agents)
 	if err != nil {
@@ -177,7 +204,26 @@ func (s *Server) agentPick(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	out := app.RankAgents(agents, states, stats, app.PickFilter{Skill: q.Get("skill"), CLI: q.Get("cli"), Machine: machine, Count: count, Strict: strict}, f.Until)
+	out := app.RankAgents(agents, states, stats, app.PickFilter{Skill: q.Get("skill"), CLI: q.Get("cli"), Machine: machine, Access: q.Get("access"), Model: q.Get("model"), Count: count, Strict: strict}, f.Until)
+	available := false
+	for i := range out.Candidates {
+		c := &out.Candidates[i]
+		if a, e := s.agents.Get(r.Context(), c.Name); e == nil {
+			c.Projects = homes.of(r.Context(), a).Projects
+		}
+		c.External = isExternal[domain.AgentName(c.Name)]
+		available = available || (c.Available && !c.External)
+	}
+	// Nobody to take it: say how to add someone (P1.6).
+	if !available {
+		var skilled []*domain.Agent
+		for _, a := range agents {
+			if !isExternal[a.Name] {
+				skilled = append(skilled, a)
+			}
+		}
+		out.NextSteps = s.pickNextSteps(r, homes, f.Project, q.Get("skill"), skilled, states, f.Until)
+	}
 	writeJSON(w, 200, out)
 }
 func (s *Server) coordinatorStats(w http.ResponseWriter, r *http.Request) {
