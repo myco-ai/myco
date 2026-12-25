@@ -124,6 +124,12 @@ class CreationJourneyTest {
                 val view = app.activity.window.decorView
                 val insets = ViewCompat.getRootWindowInsets(view)
                 view.getWindowVisibleDisplayFrame(viewport)
+                // Back from the system picker, Android restores the keyboard on its own
+                // (SHOW_RESTORE_IME_VISIBILITY), sometimes after the hide above.
+                if (!keepKeyboard && insets?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+                    WindowCompat.getInsetsController(app.activity.window, view)
+                        .hide(WindowInsetsCompat.Type.ime())
+                }
                 ready =
                     insets != null && !view.isLayoutRequested &&
                         insets.isVisible(WindowInsetsCompat.Type.ime()) == keepKeyboard &&
