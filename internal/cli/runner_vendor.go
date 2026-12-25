@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,4 +69,40 @@ func machineCLIProviders(mycoDir, home string, getenv func(string) string) []api
 		out = append(out, p)
 	}
 	return out
+}
+
+// forkModelWarning says, without refusing, when a copy of src cannot give
+// the model the work needs: src goes through a third party that lacks want,
+// or (with want empty) src's own model is a first-party name such as "opus"
+// that the third party maps to one of its own. "" when nothing is known to
+// be wrong (also for an unknown provider).
+func forkModelWarning(src *api.Agent, want string) string {
+	a := &domain.Agent{Binding: domain.Binding{Harness: src.Binding.Harness}}
+	if rt := src.Runtime; rt != nil {
+		var ms []domain.RuntimeModel
+		for _, m := range rt.Models {
+			ms = append(ms, domain.RuntimeModel{ID: m.ID})
+		}
+		a.Runtime = domain.Runtime{CLI: rt.CLI, Model: rt.Model, ProviderVendor: rt.ProviderVendor, ProviderHost: rt.ProviderHost, Models: domain.EncodeModels(ms)}
+	}
+	cli, vendor := domain.AgentCLI(a), domain.AgentVendor(a)
+	if !domain.IsThirdParty(cli, vendor) {
+		return ""
+	}
+	asked := strings.TrimSpace(want)
+	if asked == "" {
+		asked = a.Runtime.Model
+	}
+	v := domain.AgentModelVerdict(a, asked)
+	if asked == "" || !v.Known || v.Available {
+		return ""
+	}
+	have := "its models are unknown"
+	if len(v.Models) > 0 {
+		have = "models there: " + strings.Join(v.Models, ", ")
+	}
+	if want == "" {
+		return fmt.Sprintf("%s runs %s → %s: its %q is served by %s, not by %s's own vendor (%s); copies run the same way", src.Name, cli, vendor, asked, vendor, cli, have)
+	}
+	return fmt.Sprintf("%s runs %s → %s, which has no model %q (%s); copies run the same way, so they cannot do work that needs it", src.Name, cli, vendor, asked, have)
 }

@@ -54,7 +54,8 @@ On Stop it also reports this session's usage limits (at most every five minutes)
 status line or transcript already has, and, for a claude.ai cloud session whose quota the hub
 has not had for 30 minutes, it asks Claude once (at most every 40 minutes; never on the Stop that
 follows) to pipe that turn's rate_limit_event to myco agent runtime quota before it stops. Only
-usage numbers, times and statuses are sent.
+usage numbers, times and statuses are sent. In a claude.ai cloud session, confirm in /hooks that
+this hook is listed under Stop: the cloud host may not load ~/.claude/settings.json hooks.
 
 myco join sets it up in ~/.claude/settings.json for Claude Code sessions, next to the hooks already
 there. --install sets it up; --uninstall removes it (and myco join will not add it again until

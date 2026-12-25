@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/testutil"
 )
 
@@ -52,5 +53,27 @@ func TestRuntimeVendor(t *testing.T) {
 		runtimeVendor("opencode", providerChoice{host: "x.example.com"}) != "" ||
 		runtimeVendor("machine", providerChoice{}) != "" {
 		t.Fatal("vendor")
+	}
+}
+
+// A copy runs as its source does: a source on DeepSeek is warned about,
+// never refused; an official or unknown provider says nothing.
+func TestForkModelWarning(t *testing.T) {
+	ds := &api.Agent{Name: "wsl-a", Binding: api.Binding{Harness: "claude"}, Runtime: &api.Runtime{CLI: "claude", Model: "opus", ProviderVendor: "api.deepseek.com", Models: []api.RuntimeModel{{ID: "deepseek-chat"}}}}
+	if w := forkModelWarning(ds, "opus"); !strings.Contains(w, `which has no model "opus" (models there: deepseek-chat)`) {
+		t.Fatalf("asked opus: %q", w)
+	}
+	if w := forkModelWarning(ds, ""); !strings.Contains(w, `its "opus" is served by api.deepseek.com`) {
+		t.Fatalf("source set to opus: %q", w)
+	}
+	if w := forkModelWarning(ds, "deepseek"); w != "" {
+		t.Fatalf("its own model: %q", w)
+	}
+	official := &api.Agent{Name: "mac", Binding: api.Binding{Harness: "claude"}, Runtime: &api.Runtime{CLI: "claude", Model: "opus", ProviderVendor: "anthropic"}}
+	legacy := &api.Agent{Name: "old", Binding: api.Binding{Harness: "claude"}, Runtime: &api.Runtime{CLI: "claude", Model: "opus"}}
+	for _, a := range []*api.Agent{official, legacy, {Name: "none", Binding: api.Binding{Harness: "codex"}}} {
+		if w := forkModelWarning(a, "opus"); w != "" {
+			t.Fatalf("%s: %q", a.Name, w)
+		}
 	}
 }

@@ -19,9 +19,11 @@ func agentForkCommand() *Command {
 		Long: `Creates managed copies on the source's machine. Provenance is kept by the Hub; editable labels never authorize retirement.
 A copy cannot fork again. Capacity and quota checks may be overridden with --force; permissions and directory rules may not.
 --worktree creates a sibling checkout on its own fork/<copy-name> branch, inside spawn.dirs. Claude --worktree is unsupported.
-Copies idle for 30 minutes retire automatically. Keep the returned request ID when retrying an interrupted batch.`,
+Copies idle for 30 minutes retire automatically. Keep the returned request ID when retrying an interrupted batch.
+A copy runs with its source's provider: when the source's CLI goes through a third party that lacks --model
+(or its own model is a first-party name such as opus that the third party maps), model_warning says so; it never refuses.`,
 		Examples: []string{"myco agent fork --from coder --count 2 --worktree", "myco agent fork --from reviewer --for-task msg_example --idempotency-key review-batch"},
-		Flags:    []Flag{{Name: "from", Kind: String, Required: true, Help: "Source agent name or alias"}, {Name: "count", Kind: Int, Default: "1", Help: "Number of copies (1-32)"}, {Name: "worktree", Kind: Bool, Help: "Give each copy a sibling git worktree and branch (Codex)"}, {Name: "name-prefix", Kind: String, Help: "Prefix for generated copy names"}, {Name: "for-task", Kind: String, Env: "MYCO_MESSAGE_ID", Help: "Task this batch serves (default MYCO_MESSAGE_ID)"}, {Name: "force", Kind: Bool, Help: "Override only runner capacity and quota checks"}, {Name: "idempotency-key", Kind: String, Help: "Stable batch key when retrying; generated when omitted"}, {Name: "timeout", Kind: Duration, Default: "5m", Help: "Bound for the complete batch"}, {Name: "admin-token-file", Kind: String, Help: "Explicit owner/admin credential file"}},
+		Flags:    []Flag{{Name: "from", Kind: String, Required: true, Help: "Source agent name or alias"}, {Name: "count", Kind: Int, Default: "1", Help: "Number of copies (1-32)"}, {Name: "worktree", Kind: Bool, Help: "Give each copy a sibling git worktree and branch (Codex)"}, {Name: "name-prefix", Kind: String, Help: "Prefix for generated copy names"}, {Name: "for-task", Kind: String, Env: "MYCO_MESSAGE_ID", Help: "Task this batch serves (default MYCO_MESSAGE_ID)"}, {Name: "force", Kind: Bool, Help: "Override only runner capacity and quota checks"}, {Name: "model", Kind: String, Help: "Model the work needs (e.g. opus): only warns when the source's provider lacks it; copies run as the source does"}, {Name: "idempotency-key", Kind: String, Help: "Stable batch key when retrying; generated when omitted"}, {Name: "timeout", Kind: Duration, Default: "5m", Help: "Bound for the complete batch"}, {Name: "admin-token-file", Kind: String, Help: "Explicit owner/admin credential file"}},
 		Run: handler(func(e *env) error {
 			if err := e.in.Require("from"); err != nil {
 				return err
@@ -42,6 +44,13 @@ Copies idle for 30 minutes retire automatically. Keep the returned request ID wh
 			if task == "" {
 				task = e.in.Getenv("MYCO_MESSAGE_ID")
 			}
+			// A copy runs as its source does: a source whose claude goes
+			// through a third party cannot give it Anthropic's opus. Said,
+			// never refused (the source works as it is).
+			warning := forkModelWarning(src, e.in.String("model"))
+			if warning != "" {
+				fmt.Fprintln(e.in.Stderr, "warning: "+warning)
+			}
 			in := api.AgentForkRequest{From: src.Name, Count: e.in.Int("count"), Worktree: e.in.Bool("worktree"), NamePrefix: e.in.String("name-prefix"), ForTask: task, Force: e.in.Bool("force"), RequestID: key}
 			ctx, cancel := context.WithTimeout(e.in.Ctx, e.in.Duration("timeout"))
 			defer cancel()
@@ -50,7 +59,11 @@ Copies idle for 30 minutes retire automatically. Keep the returned request ID wh
 				return forkBatchError(err, key, nil)
 			}
 			if e.in.Bool("dry-run") {
-				return e.dryRun(map[string]any{"action": "fork", "request_id": key, "forks": compactForks(out.Forks)})
+				res := map[string]any{"action": "fork", "request_id": key, "forks": compactForks(out.Forks)}
+				if warning != "" {
+					res["model_warning"] = warning
+				}
+				return e.dryRun(res)
 			}
 			for i, f := range out.Forks {
 				if f.State != "planned" {
@@ -101,7 +114,11 @@ Copies idle for 30 minutes retire automatically. Keep the returned request ID wh
 					return errorf("fork_failed", ExitError, "inspect the batch using the returned request ID", "machine did not confirm copy registration")
 				}
 			}
-			return e.p.Print(map[string]any{"request_id": key, "forks": compactForks(out.Forks)}, func(w io.Writer) {
+			result := map[string]any{"request_id": key, "forks": compactForks(out.Forks)}
+			if warning != "" {
+				result["model_warning"] = warning
+			}
+			return e.p.Print(result, func(w io.Writer) {
 				for _, f := range out.Forks {
 					fmt.Fprintf(w, "%s fork_of=%s state=%s\n", f.Name, f.ForkOf, f.State)
 				}

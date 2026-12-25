@@ -429,7 +429,10 @@ times are sent; no account, email or token. The Hub keeps each window's
 `resets_at`; the roster says when a used-up quota is back (`quota.recovers_at`) and
 `agent pick` ranks the one back sooner first. Quota not refreshed for an hour is
 `unknown` to pickers. A session whose hooks were removed (`asking-hook --uninstall`)
-or whose host does not load them is back to the hints above.
+or whose host does not load them is back to the hints above. In a claude.ai cloud
+session, confirm in `/hooks` that `myco agent runtime asking-hook` is listed under
+`Stop`: writing `~/.claude/settings.json` alone does not prove the cloud host
+loaded it, and a managed policy may not allow it.
 When the session's transcript records that a limit was
 reached (an API error's `rate_limit_info`), `myco inbox wait` reports that window
 as used up until it resets, without a model turn. Such quota is marked

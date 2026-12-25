@@ -166,7 +166,9 @@ agent the filters leave is `model_unavailable`, `agent pick` fails with
 `model_unavailable` (exit 5), naming each agent's provider and models. An unknown
 provider is never refused. The same check stops `myco agent spawn --model opus` on
 a machine whose `claude` goes through a third party without it (see
-[API](api.md), `model_unavailable`).
+[API](api.md), `model_unavailable`). `myco agent fork --model opus` only warns
+(`model_warning`): a copy runs with its source's provider, and a source that works
+as it is is never refused.
 
 ## Quota recovery
 
