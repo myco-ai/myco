@@ -490,6 +490,7 @@ func (e *env) buildRunnerContext(startup context.Context, cfgPath string, cfg *c
 		OnAsideSupport:        rep.AsideSupport,
 		ApplyProviderSettings: remoteProviderApplier(cfgPath, c),
 		OnQuota:               rep.Quota,
+		CoordinatorGuardHook:  mycoCommandLine(coordinatorGuardArgs),
 		OnStop:                rep.Goodbye,
 		NativeApprovalPolicy:  nativeApproval,
 		Access:                access,

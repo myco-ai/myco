@@ -245,19 +245,55 @@ func askingHooksApply(dir string, getenv func(string) string, uninstall, explici
 			return res, nil
 		}
 	}
+	var add []claudeHookGroup
+	if !uninstall {
+		for _, ev := range askingHookEvents {
+			timeout := 10
+			if ev.event == "PreToolUse" {
+				timeout = 60 // includes the bounded answer wait and setup/read-back
+			}
+			add = append(add, claudeHookGroup{Event: ev.event, Matcher: ev.matcher, Command: res.Command, Timeout: timeout})
+		}
+	}
+	changed, err := mergeClaudeHooks(path, isAskingHook, add, dry)
+	res.Changed = changed
+	if err != nil || dry {
+		return res, err
+	}
+	if uninstall {
+		if err := os.MkdirAll(filepath.Dir(off), 0o700); err != nil {
+			return res, err
+		}
+		return res, os.WriteFile(off, []byte("removed with myco agent runtime asking-hook --uninstall\n"), 0o600)
+	}
+	if explicit {
+		os.Remove(off)
+	}
+	return res, nil
+}
+
+// claudeHookGroup is one hook myco puts in Claude Code's settings.
+type claudeHookGroup struct {
+	Event, Matcher, Command string
+	Timeout                 int
+}
+
+// mergeClaudeHooks takes myco's hooks (ours) out of Claude Code's settings
+// at path, wherever they are (an older myco's path, a changed matcher),
+// then adds add, keeping every other hook and setting as it was. It
+// reports whether the hooks changed; dry writes nothing.
+func mergeClaudeHooks(path string, ours func(string) bool, add []claudeHookGroup, dry bool) (bool, error) {
 	doc, err := readClaudeSettings(path)
 	if err != nil {
-		return res, err
+		return false, err
 	}
 	hooks := map[string][]map[string]any{}
 	if raw, ok := doc["hooks"]; ok && len(bytes.TrimSpace(raw)) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &hooks); err != nil {
-			return res, errorf("invalid_config", ExitUsage, "fix the hooks in "+path, "cannot read the hooks in %s: %v", path, err)
+			return false, errorf("invalid_config", ExitUsage, "fix the hooks in "+path, "cannot read the hooks in %s: %v", path, err)
 		}
 	}
 	before, _ := json.Marshal(hooks)
-	// Take ours out wherever they are (an older myco's path, a changed
-	// matcher), then put them back as they should be.
 	for event, groups := range hooks {
 		var keep []map[string]any
 		for _, g := range groups {
@@ -265,7 +301,7 @@ func askingHooksApply(dir string, getenv func(string) string, uninstall, explici
 			var rest []any
 			for _, h := range list {
 				if m, ok := h.(map[string]any); ok {
-					if c, _ := m["command"].(string); isAskingHook(c) {
+					if c, _ := m["command"].(string); ours(c) {
 						continue
 					}
 				}
@@ -285,44 +321,24 @@ func askingHooksApply(dir string, getenv func(string) string, uninstall, explici
 			hooks[event] = keep
 		}
 	}
-	if !uninstall {
-		for _, ev := range askingHookEvents {
-			timeout := 10
-			if ev.event == "PreToolUse" {
-				timeout = 60 // includes the bounded answer wait and setup/read-back
-			}
-			g := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": res.Command, "timeout": timeout}}}
-			if ev.matcher != "" {
-				g["matcher"] = ev.matcher
-			}
-			hooks[ev.event] = append(hooks[ev.event], g)
+	for _, a := range add {
+		g := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": a.Command, "timeout": a.Timeout}}}
+		if a.Matcher != "" {
+			g["matcher"] = a.Matcher
 		}
+		hooks[a.Event] = append(hooks[a.Event], g)
 	}
 	after, _ := json.Marshal(hooks)
-	res.Changed = !bytes.Equal(before, after)
-	if dry {
-		return res, nil
+	changed := !bytes.Equal(before, after)
+	if dry || !changed {
+		return changed, nil
 	}
-	if res.Changed {
-		if len(hooks) == 0 {
-			delete(doc, "hooks")
-		} else {
-			doc["hooks"] = after
-		}
-		if err := writeClaudeSettings(path, doc); err != nil {
-			return res, err
-		}
+	if len(hooks) == 0 {
+		delete(doc, "hooks")
+	} else {
+		doc["hooks"] = after
 	}
-	if uninstall {
-		if err := os.MkdirAll(filepath.Dir(off), 0o700); err != nil {
-			return res, err
-		}
-		return res, os.WriteFile(off, []byte("removed with myco agent runtime asking-hook --uninstall\n"), 0o600)
-	}
-	if explicit {
-		os.Remove(off)
-	}
-	return res, nil
+	return changed, writeClaudeSettings(path, doc)
 }
 
 // ensureAskingHooks puts the asking hooks back for a Claude Code session
@@ -335,6 +351,7 @@ func (e *env) ensureAskingHooks() {
 		return
 	}
 	_, _ = askingHooksApply(config.Dir(e.defaultPath), e.in.Getenv, false, false, false)
+	_, _ = coordinatorGuardApply(config.Dir(e.defaultPath), e.in.Getenv, false, false, false)
 }
 
 // sessionHookProfiles are the live identities of session: those saved for
