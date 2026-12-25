@@ -83,6 +83,16 @@ window/project instead of silently returning incomplete aggregates.
   it cannot prove that the replacement has the same intent.
 - `withdrawn`: remaining stopped delegated tasks. A replacement in another thread
   is not correlated. These are event-derived counts, not semantic classifications.
+- `self_completed` and `delegated_threads` (v0.25.26+): of the threads with a
+  person task to the coordinator (`person_tasks`), those in which the coordinator
+  sent at least one task to another agent are delegated; those it finished (the
+  person task is done) without sending any are self-completed. Open threads with
+  nothing delegated count in neither. `self_share = self_completed /
+  (self_completed + delegated_threads)`, null with neither. A high share means the
+  coordinator does the work itself; see [coordinator limits](coordinator-limits.md).
+- `unlocks` and `unlocked_seconds` (v0.25.26+): the owner's unlocks of the
+  coordinator's limits in force during the window (any project), and how long they
+  lasted within it. Older Hubs omit these fields (clients read 0 / null).
 
 ## Selection
 
