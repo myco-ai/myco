@@ -379,6 +379,7 @@ func Build(o Options) (*Hub, error) {
 	srv.SetWatches(watches)
 	goals := app.NewGoalService(sqlite.NewGoalRepo(db), agentsRepo, messages, projectSvc, audit, bus, ids, clock)
 	srv.SetGoals(goals)
+	srv.SetCoordinatorUnlocks(app.NewCoordinatorUnlockService(sqlite.NewCoordinatorUnlockRepo(db), projectSvc, ids, clock))
 	srv.SetTracks(app.NewTrackService(sqlite.NewTrackRepo(db), agentsRepo, sqlite.NewMemberRepo(db), messages, projectSvc, bus, ids, clock))
 	wakes := app.NewWakeService(automations, agentsRepo, sqlite.NewSettingRepo(db), sqlite.NewMemberRepo(db), superagents, projectSvc, machineSvc, bus)
 	wakes.SetOverview(overview)

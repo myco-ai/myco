@@ -132,7 +132,19 @@ func (s *CoordinationService) Coordinator(ctx context.Context, f domain.Coordina
 	var elapsed []float64
 	var queued, total float64
 	seen := map[string]bool{}
+	// Threads in which the coordinator handed out work, and the person
+	// threads it finished: what it did itself against what it delegated.
+	delegatedIn := map[string]bool{}
+	personDone := map[string]bool{}
 	for _, t := range tasks {
+		if string(t.From) == name && string(t.To) != name && t.Thread != "" {
+			delegatedIn[t.Thread] = true
+		}
+	}
+	for _, t := range tasks {
+		if string(t.To) == name && IsConsoleSender(t.From) && t.Done {
+			personDone[t.Thread] = true
+		}
 		if string(t.To) == name && IsConsoleSender(t.From) && !seen[t.Thread] {
 			seen[t.Thread] = true
 			out.PersonTasks++
@@ -166,6 +178,15 @@ func (s *CoordinationService) Coordinator(ctx context.Context, f domain.Coordina
 		queued += t.Started.Sub(t.Created).Seconds()
 		total += end.Sub(t.Created).Seconds()
 	}
+	for thread := range seen {
+		switch {
+		case delegatedIn[thread]:
+			out.DelegatedThreads++
+		case personDone[thread]:
+			out.SelfCompleted++
+		}
+	}
+	out.SelfShare = statsRatio(out.SelfCompleted, out.SelfCompleted+out.DelegatedThreads)
 	out.ReceiptToReply = SummarizeTimings(elapsed)
 	if total > 0 {
 		v := queued / total

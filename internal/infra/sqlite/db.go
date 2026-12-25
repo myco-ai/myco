@@ -610,7 +610,7 @@ func open(path string, t *Timing) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
-	if _, err = tx.Exec(schema + agentForkSchema + usageSchema + projectInvitationSchema + pageAttachmentSchema + watchSchema + goalSchema + trackSchema + modelProviderSchema + connectSchema); err != nil {
+	if _, err = tx.Exec(schema + agentForkSchema + usageSchema + projectInvitationSchema + pageAttachmentSchema + watchSchema + goalSchema + trackSchema + modelProviderSchema + connectSchema + coordinatorUnlockSchema); err != nil {
 		tx.Rollback()
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)

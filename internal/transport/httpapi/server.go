@@ -74,6 +74,7 @@ type Server struct {
 	ingress         map[string]Ingress
 	files           *app.FileService
 	coordStats      *app.CoordinationService
+	coordUnlocks    *app.CoordinatorUnlockService
 	overview        *app.OverviewService
 	console         *app.ConsoleService
 	machines        *app.MachineService

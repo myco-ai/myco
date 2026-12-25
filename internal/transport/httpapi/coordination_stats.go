@@ -205,5 +205,13 @@ func (s *Server) coordinatorStats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if s.coordUnlocks != nil {
+		n, d, err := s.coordUnlocks.Window(r.Context(), agents[0].Name, f.Since, f.Until)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		out.Unlocks, out.UnlockedSeconds = n, d.Seconds()
+	}
 	writeJSON(w, 200, out)
 }

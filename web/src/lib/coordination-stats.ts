@@ -25,6 +25,10 @@ export type CoordinatorStats = {
   person_tasks: number; receipt_to_reply: TimingSummary; delegated_tasks: number; queue_samples: number
   delegated_queued_share: number | null; reassigned: number; withdrawn: number; person_followups: number
   reassignment_method: string
+  /** person threads finished without delegating vs delegated, and the owner's
+   *  unlocks of the coordinator limits (hubs from v0.25.26; absent before) */
+  self_completed?: number; delegated_threads?: number; self_share?: number | null
+  unlocks?: number; unlocked_seconds?: number
 }
 
 // GET /v1/roster (Hubs from v0.25.15); see docs/api.md "Roster".

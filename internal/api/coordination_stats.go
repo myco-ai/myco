@@ -68,4 +68,17 @@ type CoordinatorStats struct {
 	Withdrawn            int           `json:"withdrawn"`
 	PersonFollowups      int           `json:"person_followups"`
 	ReassignmentMethod   string        `json:"reassignment_method"`
+	// SelfCompleted counts person-task threads the coordinator finished
+	// without sending any task in them; DelegatedThreads those in which it
+	// sent at least one task to another agent; SelfShare is
+	// SelfCompleted/(SelfCompleted+DelegatedThreads) (null with neither).
+	// From v0.25.26.
+	SelfCompleted    int      `json:"self_completed"`
+	DelegatedThreads int      `json:"delegated_threads"`
+	SelfShare        *float64 `json:"self_share"`
+	// Unlocks counts the owner's unlocks of its limits in force during the
+	// window; UnlockedSeconds is how long they lasted within it. From
+	// v0.25.26.
+	Unlocks         int     `json:"unlocks"`
+	UnlockedSeconds float64 `json:"unlocked_seconds"`
 }
