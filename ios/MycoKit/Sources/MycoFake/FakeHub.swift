@@ -1074,6 +1074,11 @@ public actor FakeHub: HubAPI {
             messages.append(Message(id: "msg_long_p\(step)", from: agent, to: Self.me, threadId: "msg_long", replyTo: "msg_long", type: "progress",
                                     body: "第 \(step + 1) 步", status: "done", createdAt: now.addingTimeInterval(-7000 + Double(step) * 90)))
         }
+        // (an earlier question it took back, right above: two in a row)
+        var before = Message(id: "msg_long_q0", from: agent, to: Self.me, threadId: "msg_long", replyTo: "msg_long", type: "progress",
+                             body: "用哪个语气？\n1. 正式\n2. 轻松", status: "done", createdAt: now.addingTimeInterval(-120))
+        before.ask = true
+        messages.append(before)
         var asked = Message(id: "msg_long_q", from: agent, to: Self.me, threadId: "msg_long", replyTo: "msg_long", type: "progress",
                             body: "发哪个版本？\n1. 短版\n2. 长版", status: "done", createdAt: now.addingTimeInterval(-60))
         asked.ask = true
