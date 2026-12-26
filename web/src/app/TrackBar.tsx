@@ -5,7 +5,7 @@ import type { Track, TrackStep } from "@/api";
 import { L, E } from "@/lib/i18n";
 import { localPreferences } from "@/lib/localPreferences";
 import { cn } from "@/lib/utils";
-import { ConfirmDialog } from "@/app/dialogs";
+import { ConfirmDialog, Modal } from "@/app/dialogs";
 
 /*
  * 推进中 (myco track): the things an agent, usually a coordinator, pushes
@@ -13,12 +13,14 @@ import { ConfirmDialog } from "@/app/dialogs";
  * many and where each stands, what waits for you first, in amber. Opened: a
  * row each (its steps as dots, what is in hand, since when); a click opens
  * the steps themselves, and where your OK is needed, 通过 and 要改.
- * One that ended stays a day, or until you close it.
+ * One that ended stays a day, or until you close it. One still going can be
+ * put away too (×): it carries on, and shows again when it needs your OK.
  */
 
 const POLL_MS = 5000;
 const OPEN_KEY = "myco-track-bar-open";
 const HIDDEN_KEY = "myco-track-bar-hidden";
+const AWAY_KEY = "myco-track-bar-away";
 const KEEP_MS = 24 * 3600_000;
 
 /** An agent's tracks (going and just ended), read every few seconds while
@@ -59,6 +61,16 @@ export function useTracks(hubId: string, agent: string, project?: string) {
 
 function readHidden(): string[] {
   try { return JSON.parse(localPreferences.getItem(HIDDEN_KEY) || "[]") as string[]; } catch { return []; }
+}
+
+/** Those still going that you put away: their id, and what each waited for
+ *  you with then ("" nothing), so that a new one brings it back. */
+type Away = Record<string, string>;
+function readAway(): Away {
+  try {
+    const v = JSON.parse(localPreferences.getItem(AWAY_KEY) || "{}") as Away;
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
 }
 
 function since(iso: string | undefined, now: number): string {
@@ -102,6 +114,11 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
   // waits for you, or the only one).
   const [picked, setPicked] = useState<string | null>(null);
   const [hidden, setHidden] = useState<string[]>(readHidden);
+  const [away, setAway] = useState<Away>(readAway);
+  // The one whose × was clicked: put away, or stopped?
+  const [closing, setClosing] = useState<Track | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [error, setError] = useState("");
   const [, tick] = useState(0);
   useEffect(() => {
     if (!tracks.length) return;
@@ -110,7 +127,20 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
   }, [tracks.length]);
   const now = Date.now();
   const yours = (t: Track) => t.state === "active" && !!t.waiting_for && isMe(t.waiting_for);
-  const shown = tracks.filter((t) => !hidden.includes(t.id) && (t.state === "active" || now - Date.parse(t.ended_at || "") < KEEP_MS));
+  const asked = (t: Track) => (yours(t) ? `${inHand(t)?.id}:${inHand(t)?.round || 0}` : "");
+  const isAway = (t: Track) => t.id in away && (t.state !== "active" || !asked(t) || asked(t) === away[t.id]);
+  const here = tracks.filter((t) => !hidden.includes(t.id) && (t.state === "active" || now - Date.parse(t.ended_at || "") < KEEP_MS));
+  const shown = here.filter((t) => !isAway(t));
+  const put = here.filter((t) => t.state === "active" && isAway(t));
+  const keepAway = (next: Away) => {
+    const kept = Object.fromEntries(Object.entries(next).slice(-200));
+    try { localPreferences.setItem(AWAY_KEY, JSON.stringify(kept)); } catch { /* not kept */ }
+    setAway(kept);
+  };
+  // Back because it needs your OK: it stays (your answer does not make it
+  // vanish again).
+  const back = here.filter((t) => t.state === "active" && t.id in away && !isAway(t)).map((t) => t.id).join();
+  useEffect(() => { if (back) keepAway(Object.fromEntries(Object.entries(away).filter(([id]) => !back.split(",").includes(id)))); }, [back]); // eslint-disable-line react-hooks/exhaustive-deps
   // What waits for you first, then in the order they were started (rows
   // that move about as things change are hard to read); ended ones last.
   const rank = (t: Track) => (yours(t) ? 0 : t.state === "active" ? 1 : 2);
@@ -130,6 +160,25 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
     const next = [...hidden.filter((x) => !ids.includes(x)), ...ids].slice(-200);
     try { localPreferences.setItem(HIDDEN_KEY, JSON.stringify(next)); } catch { /* not kept */ }
     setHidden(next);
+  };
+
+  const putAway = (t: Track) => {
+    const { [t.id]: _, ...rest } = away;
+    keepAway({ ...rest, [t.id]: asked(t) });
+    setClosing(null);
+  };
+  /** × on one: an ended one goes; one still going, you say which you mean
+   *  (when it is not yours to stop, it can only be put away) */
+  const close = (t: Track) => {
+    if (t.state !== "active") hide([t.id]);
+    else if (mayEnd) { setError(""); setClosing(t); } else putAway(t);
+  };
+  const stop = async (t: Track) => {
+    setStopping(true); setError("");
+    try {
+      onChanged(await appApi.dropTrack(hubId, t.id, stopWords(t)));
+      hide([t.id]); setClosing(null);
+    } catch (e) { setError(errorMessage(e)); onReload(); } finally { setStopping(false); }
   };
 
   /** where it stands, in a few words */
@@ -160,6 +209,10 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
           </span>
           <ChevronDown className="plan-bar-chev" />
         </button>
+        {!!going.length && rows.length === 1 && !open && (
+          <button type="button" className="plan-bar-close" onClick={() => close(rows[0])}
+            title={L("关掉", "Close")} aria-label={L("关掉", "Close")}><X /></button>
+        )}
         {!going.length && (
           <button type="button" className="plan-bar-close" onClick={() => hide(rows.map((t) => t.id))}
             title={L("收走", "Put away")} aria-label={L("收走", "Put away")}><X /></button>
@@ -179,8 +232,9 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
                   <span className="track-since">{since(stands(t), now)}</span>
                   <ChevronDown className="plan-bar-chev track-chev" />
                 </button>
-                {t.state !== "active" && !!going.length && (
-                  <button type="button" className="plan-bar-close" onClick={() => hide([t.id])} title={L("收走", "Put away")} aria-label={L("收走", "Put away")}><X /></button>
+                {!!going.length && (
+                  <button type="button" className="plan-bar-close" onClick={() => close(t)}
+                    title={t.state === "active" ? L("关掉", "Close") : L("收走", "Put away")} aria-label={t.state === "active" ? L("关掉", "Close") : L("收走", "Put away")}><X /></button>
                 )}
               </div>
               {chosen === t.id && (
@@ -189,11 +243,34 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
               )}
             </li>
           ))}
+          {!!put.length && (
+            <li className="track-away">
+              <span>{L(E`收走了 ${put.length} 件，还在推进`, E`${put.length} put away, still going`)}</span>
+              <button type="button" className="track-end" onClick={() => keepAway(Object.fromEntries(Object.entries(away).filter(([id]) => !put.some((t) => t.id === id))))}>{L("放回来", "Put back")}</button>
+            </li>
+          )}
         </ul>
       )}
+      <Modal open={!!closing} onOpenChange={(o) => { if (!o && !stopping) setClosing(null); }} className="app-confirm"
+        title={L(E`关掉「${closing?.title || ""}」？`, E`Close “${closing?.title || ""}”?`)}
+        description={closing ? <>
+          <span className="track-choice">{L(E`只收走：${nameOf(closing.agent)} 照常推进，下次要你审批时再出现。`, E`Put away: ${nameOf(closing.agent)} carries on, and this shows again the next time it needs your OK.`)}</span>
+          <span className="track-choice">{L("不推进了：给它发一条消息，做到哪算哪。", "Stop this: it gets a message, and what is done stays done.")}</span>
+        </> : undefined}>
+        {error && <div className="app-error-text">{error}</div>}
+        <div className="app-modal-actions">
+          <button type="button" className="app-btn" disabled={stopping} onClick={() => setClosing(null)}>{L("取消", "Cancel")}</button>
+          <button type="button" className="app-btn app-btn-danger" disabled={stopping} onClick={() => { if (closing) void stop(closing); }}>
+            {stopping ? L("处理中…", "Working…") : L("不推进了", "Stop this")}</button>
+          <button type="button" className="app-btn app-btn-primary" disabled={stopping} onClick={() => { if (closing) putAway(closing); }}>{L("只收走", "Put away")}</button>
+        </div>
+      </Modal>
     </div>
   );
 }
+
+/** What the agent is told when you stop one. */
+const stopWords = (t: Track) => L(E`「${t.title}」不用再推进了。`, E`No need to push “${t.title}” forward any more.`);
 
 /** One's steps in order, and under them the one picked (the one in hand). */
 function TrackFlow({ hubId, t, yours, nameOf, mayEnd, now, onChanged, onReload, onLink, onEnded }: {
@@ -283,7 +360,7 @@ function TrackFlow({ hubId, t, yours, nameOf, mayEnd, now, onChanged, onReload, 
         title={L("不推进这件事了？", "Stop pushing this forward?")}
         description={L(E`「${t.title}」从这里收走，${nameOf(t.agent)} 会收到一条消息，做到哪算哪。`, E`“${t.title}” goes away here, and ${nameOf(t.agent)} gets a message. What is done stays done.`)}
         confirmLabel={L("不推进了", "Stop this")} busy={busy === "end"} error={ending ? error : undefined}
-        onConfirm={() => void run("end", () => appApi.dropTrack(hubId, t.id, L(E`「${t.title}」不用再推进了。`, E`No need to push “${t.title}” forward any more.`)))
+        onConfirm={() => void run("end", () => appApi.dropTrack(hubId, t.id, stopWords(t)))
           .then((ok) => { if (ok) { setEnding(false); onEnded(); } })} />
     </div>
   );

@@ -4607,5 +4607,10 @@
   "Needs your OK": "あなたの承認待ち",
   "Needs your OK: {0}": "あなたの承認待ち：{0}",
   "Ask for changes": "修正を依頼",
-  "All finished": "すべて完了"
+  "All finished": "すべて完了",
+  "{0} put away, still going": "{0} 件を片付けました（進行中）",
+  "Close “{0}”?": "「{0}」を閉じますか？",
+  "Put back": "戻す",
+  "Put away: {0} carries on, and this shows again the next time it needs your OK.": "片付ける：{0} はそのまま進め、次に承認が必要になったらまた表示されます。",
+  "Stop this: it gets a message, and what is done stays done.": "進めるのをやめる：メッセージが届き、終わった分はそのまま残ります。"
 }

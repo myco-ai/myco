@@ -8644,9 +8644,25 @@ async function runMatrix(browser, size, scheme) {
         await bar.locator(".track-where", { hasText: "在改：首页定稿" }).waitFor({ timeout: 5_000 });
         const said = page.locator(".conv-detail:visible .conv-msg.is-me");
         await said.filter({ hasText: "「首页定稿」要改（发布官网新版）：按钮再深一点" }).first().waitFor({ timeout: 10_000 });
-        // A new version: yours again, approved, the next step is in hand.
-        await seed({ ask: "trk_site", note: "第 4 版" });
+        // One still going, closed with ×: put away, it carries on (a line
+        // brings it back), and it shows by itself when it needs your OK.
         const site = bar.locator("[data-track=trk_site]");
+        const closing = page.locator(".app-confirm");
+        await site.getByRole("button", { name: "关掉" }).click();
+        await closing.waitFor({ timeout: 5_000 });
+        await settle(page, 250); await shot(page, size, scheme, "track-close");
+        await closing.getByRole("button", { name: "只收走" }).click();
+        await site.waitFor({ state: "detached", timeout: 5_000 });
+        const back = bar.locator(".track-away", { hasText: "收走了 1 件" });
+        await back.waitFor({ timeout: 5_000 });
+        await settle(page, 200); await shot(page, size, scheme, "track-away");
+        await back.getByRole("button", { name: "放回来" }).click();
+        await site.waitFor({ timeout: 5_000 });
+        await site.getByRole("button", { name: "关掉" }).click();
+        await closing.getByRole("button", { name: "只收走" }).click();
+        await site.waitFor({ state: "detached", timeout: 5_000 });
+        // A new version: back by itself, yours again, approved, the next step is in hand.
+        await seed({ ask: "trk_site", note: "第 4 版" });
         await site.locator(".track-where", { hasText: "等你审批：首页定稿" }).waitFor({ timeout: 10_000 });
         if (!(await site.getByTestId("track-flow").count())) await site.locator(".track-row-main").click();
         await site.getByRole("button", { name: "通过", exact: true }).click();

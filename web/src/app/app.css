@@ -9802,6 +9802,10 @@ body.is-resizing {
   cursor: pointer;
 }
 .track-end:hover { background: var(--nav-hover); color: var(--fg-2); }
+.track-away { display: flex; align-items: center; gap: 6px; padding: 2px 6px 2px 28px; color: var(--muted); font-size: 12px; }
+.track-away .track-end { margin: 0; color: var(--fg-2); font-size: 12px; }
+.track-choice { display: block; }
+.track-choice + .track-choice { margin-top: 4px; }
 /* One under the other: many steps, or a narrow chat. */
 .track-flow.is-long .track-steps { flex-direction: column; }
 .track-flow.is-long .track-steps > li { flex: none; padding-bottom: 12px; }

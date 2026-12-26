@@ -4607,5 +4607,10 @@
   "Needs your OK": "내 승인 대기",
   "Needs your OK: {0}": "내 승인 대기: {0}",
   "Ask for changes": "수정 요청",
-  "All finished": "모두 완료"
+  "All finished": "모두 완료",
+  "{0} put away, still going": "{0}건 치움, 계속 진행 중",
+  "Close “{0}”?": "“{0}”을(를) 닫을까요?",
+  "Put back": "되돌리기",
+  "Put away: {0} carries on, and this shows again the next time it needs your OK.": "치우기: {0}이(가) 계속 진행하며, 다음에 승인이 필요하면 다시 표시됩니다.",
+  "Stop this: it gets a message, and what is done stays done.": "그만 진행: 메시지가 전달되고, 끝난 것은 그대로 남습니다."
 }

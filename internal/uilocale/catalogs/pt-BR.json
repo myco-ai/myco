@@ -4607,5 +4607,10 @@
   "Needs your OK": "Precisa da sua aprovação",
   "Needs your OK: {0}": "Precisa da sua aprovação: {0}",
   "Ask for changes": "Pedir mudanças",
-  "All finished": "Tudo concluído"
+  "All finished": "Tudo concluído",
+  "{0} put away, still going": "{0} fora da vista, ainda em andamento",
+  "Close “{0}”?": "Fechar “{0}”?",
+  "Put back": "Mostrar de novo",
+  "Put away: {0} carries on, and this shows again the next time it needs your OK.": "Remover: {0} continua, e isto volta a aparecer na próxima vez que precisar da sua aprovação.",
+  "Stop this: it gets a message, and what is done stays done.": "Não seguir: ele recebe uma mensagem, e o que foi feito fica como está."
 }
