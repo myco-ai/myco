@@ -4,6 +4,44 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.26
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- CLI: ` agent fork warns when the source's provider lacks the model ` (7feb5564)
+- App, CLI, Hub: ` Coordinators see who really serves a model, and cloud Claude quota reports itself ` (96c4e36a)
+- CLI: ` Format the inbox wait result after the rebase ` (ac56587a)
+- Hub: ` Heartbeats: not for questions to people; left out of statistics ` (7061f379)
+- App, Runner, CLI, Hub: ` Coordinator state card, heartbeat and expected finish times ` (2707a123)
+- App, CLI, Hub: ` Hub checks a coordinator's project tasks; roster knows project ownership ` (940af084)
+- App: ` Tracks: close any one with ×, put it away or stop it ` (3ea6f5f0)
+- CLI: ` coordinator-guard: keep backslashes of Windows paths in Bash commands ` (1b14c574)
+- CLI: ` CLI: coordinator-guard hook and myco project coordinator unlock/lock/unlocks ` (7cd534a6)
+- Runner: ` Runner: limit a project coordinator's session ` (35eb65f2)
+- App, Hub: ` Hub: timed coordinator unlocks, and self vs delegated work in coordinator stats ` (42a95f79)
+- CLI: ` trace follow: resume on steers, follow the current task, go back to a held task ` (c8e8d1ff)
+
+4 additional production commits are listed in the comparison below.
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 命令行：` agent fork warns when the source's provider lacks the model ` (7feb5564)
+- 桌面应用、命令行、Hub：` Coordinators see who really serves a model, and cloud Claude quota reports itself ` (96c4e36a)
+- 命令行：` Format the inbox wait result after the rebase ` (ac56587a)
+- Hub：` Heartbeats: not for questions to people; left out of statistics ` (7061f379)
+- 桌面应用、任务执行器、命令行、Hub：` Coordinator state card, heartbeat and expected finish times ` (2707a123)
+- 桌面应用、命令行、Hub：` Hub checks a coordinator's project tasks; roster knows project ownership ` (940af084)
+- 桌面应用：` Tracks: close any one with ×, put it away or stop it ` (3ea6f5f0)
+- 命令行：` coordinator-guard: keep backslashes of Windows paths in Bash commands ` (1b14c574)
+- 命令行：` CLI: coordinator-guard hook and myco project coordinator unlock/lock/unlocks ` (7cd534a6)
+- 任务执行器：` Runner: limit a project coordinator's session ` (35eb65f2)
+- 桌面应用、Hub：` Hub: timed coordinator unlocks, and self vs delegated work in coordinator stats ` (42a95f79)
+- 命令行：` trace follow: resume on steers, follow the current task, go back to a held task ` (c8e8d1ff)
+
+另有 4 条生产提交，见下方完整比较。
+
+https://github.com/myco-ai/myco/compare/7591a4af1d5aac6a1b577fe0837415c8fdc1cb76...7feb556435720311e185a38ec3e79cc529ad05c4
+
 ## v0.25.25
 
 Brief release notes, generated from commit titles. Formal notes will follow.
