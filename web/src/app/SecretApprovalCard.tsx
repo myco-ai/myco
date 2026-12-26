@@ -11,10 +11,13 @@ const strings = (value: unknown): string[] => Array.isArray(value) ? value.filte
 const time = (value: string) => new Date(value).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** Only approval/secret metadata is read here. Completed requests stay in the
- * timeline, including after reopening; no value is kept in history or storage. */
+ * timeline, including after reopening; no value is kept in history or storage.
+ * Every chat looks for them in the background, asked for one or not: a read
+ * that fails says nothing (the next one is seconds away, and what is shown
+ * stays), as does the first one while it is under way. */
 export function useSecretApprovals(hub: string, agent: string, enabled: boolean) {
   const key = `${hub}/${agent}`;
-  const [state, setState] = useState<{ key: string; items: Approval[]; secrets: Secret[]; loading: boolean; error: boolean }>({ key, items: [], secrets: [], loading: true, error: false });
+  const [state, setState] = useState<{ key: string; items: Approval[]; secrets: Secret[] }>({ key, items: [], secrets: [] });
   const revision = useRef(0);
   const reload = useRef<() => Promise<Approval[] | undefined>>(async () => undefined);
   useEffect(() => {
@@ -31,20 +34,20 @@ export function useSecretApprovals(hub: string, agent: string, enabled: boolean)
         // Empty status means all on the real Hub, not the string "all".
         const metadata = appApi.secrets(hub, controller.signal).catch(() => undefined);
         const response = await appApi.approvals(hub, "", controller.signal);
+        // (read here, not in the state update: an answer it cannot use is a
+        // failed read, not a page that breaks)
+        const items = response.approvals.filter((a) => a.agent === agent && isSecretApproval(a));
         if (live && !controller.signal.aborted && ticket === revision.current) setState((old) => ({ key,
-          items: response.approvals.filter((a) => a.agent === agent && isSecretApproval(a)),
-          secrets: old.key === key ? old.secrets : [], loading: false, error: false }));
+          items,
+          secrets: old.key === key ? old.secrets : [] }));
         const secrets = await metadata;
         if (secrets && live && !controller.signal.aborted && ticket === revision.current) setState((old) => ({ ...old, secrets: secrets.secrets }));
         if (live && !controller.signal.aborted && ticket === revision.current) return response.approvals;
-      } catch (e) {
-        if (live && !controller.signal.aborted && ticket === revision.current) setState((old) => ({ ...old, key,
-          items: old.key === key ? old.items : [], secrets: old.key === key ? old.secrets : [], loading: false,
-          error: !(e instanceof ApiError && e.status === 404) }));
+      } catch { /* the next read, in a few seconds */
       } finally { if (active === controller) active = undefined; }
     };
-    setState({ key, items: [], secrets: [], loading: true, error: false });
-    reload.current = () => { setState((old) => ({ ...old, loading: true, error: false })); return load(true); };
+    setState({ key, items: [], secrets: [] });
+    reload.current = () => load(true);
     void load();
     const timer = window.setInterval(() => void load(), 5000);
     const focus = () => void load();
@@ -58,7 +61,7 @@ export function useSecretApprovals(hub: string, agent: string, enabled: boolean)
     reload.current();
     void refreshSuperagent(hub);
   };
-  const current = state.key === key && enabled ? state : { items: [], secrets: [], loading: enabled, error: false };
+  const current = state.key === key && enabled ? state : { items: [], secrets: [] };
   return { ...current, handled, retry: () => reload.current() };
 }
 

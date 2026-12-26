@@ -4151,6 +4151,54 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    // Every chat looks for secret requests in the background: one that
+    // fails is not the reader's business, and what is there stays.
+    await step("单聊 · 查不到密钥请求时不打扰", async () => {
+      const mock = async (path, body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`${path}：HTTP ${r.status}`);
+        return r.json();
+      };
+      const reads = /\/app\/hubs\/hub_studio\/approvals$/;
+      let failed = 0;
+      // (an answer it cannot use: fails as a refused one does, without the
+      // browser's own console error)
+      const broken = (route) => { failed++; return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); };
+      const quiet = async () => {
+        const text = await page.locator(".sp-home").innerText();
+        for (const t of ["无法读取", "正在读取请求"]) if (text.includes(t)) throw new Error(`没人要密钥，对话里不该有「${t}」`);
+      };
+      const failing = async (n) => {
+        const from = failed;
+        for (let i = 0; i < 100 && failed < from + n; i++) { await page.waitForTimeout(150); await quiet(); }
+        if (failed < from + n) throw new Error("没等到失败的查询");
+        await settle(page, 300);
+        await quiet();
+      };
+      try {
+        await page.route(reads, broken);
+        await page.reload();
+        await go(page, "官网改版", narrow);
+        if (narrow) await sidebar(page, false);
+        await page.locator(".sp-home .conv-detail .composer, .sp-home .conv-detail textarea").first().waitFor({ timeout: 10_000 });
+        await failing(2);
+        await shot(page, size, scheme, "secret-read-failed");
+        // It works again: a request shows by itself, and stays through the next failure.
+        await page.unroute(reads, broken);
+        const asked = await mock("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "QUIET_TOKEN", commands: ["gh"], reason: "验证读取失败时不打扰。" });
+        const card = page.locator(`.sp-home [data-secret-approval="${asked.id}"]`);
+        await card.waitFor({ timeout: 25_000 });
+        await page.route(reads, broken);
+        await failing(1);
+        if (!(await card.count())) throw new Error("一次没查到，已经显示的密钥卡片不该消失");
+        await page.unroute(reads, broken);
+        await clickVisible(page, card.getByRole("button", { name: "拒绝", exact: true }));
+        await card.locator(".ask-answer").waitFor({ timeout: 10_000 });
+      } finally {
+        await page.unroute(reads, broken);
+      }
+    });
+
     await step("单聊 · 填入密钥", async () => {
       await go(page, "官网改版", narrow);
       await page.locator(".sp-home .conv-detail").waitFor({ timeout: 10_000 });

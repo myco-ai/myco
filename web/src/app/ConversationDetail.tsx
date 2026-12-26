@@ -3390,7 +3390,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             ) : (
               <LoadingSkeleton shell={isExecNode(target.agent) || isExecNode(target.peer)} />
             )
-          ) : shown.length === 0 && !shellMode && trailing.length === 0 && !secretApprovals.loading && !secretApprovals.error && !(pending && !pending.queued) ? (
+          ) : shown.length === 0 && !shellMode && trailing.length === 0 && !(pending && !pending.queued) ? (
             observed
               ? <div className="app-empty-note">{L("它们还没说过话。", "They haven't talked yet.")}</div>
               : isSa ? <SuperagentIntro agent={agent} />
@@ -3460,8 +3460,6 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             })}
             {!shellMode && !execNode && trailing}
             {lineFoot && openLine(lineFoot)}
-            {secretApprovals.loading && <div className="secret-status" role="status"><span className="app-spinner" />{L("正在读取请求…", "Loading requests…")}</div>}
-            {secretApprovals.error && <div className="ask-error" role="alert">{L("无法读取密钥请求，请重试。", "Could not load secret requests. Try again.")} <button className="app-kv-link" onClick={secretApprovals.retry}>{L("重试", "Retry")}</button></div>}
             {/* What you just sent, until the workspace has it: drawn as
                 yours, but not one of yours yet (not .is-me). */}
             {pending && !pending.queued && !pendingLanded && (
