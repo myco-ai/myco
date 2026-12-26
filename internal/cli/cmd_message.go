@@ -793,7 +793,7 @@ you wrote yourself is left alone.`,
 			}
 			out := inboxResult{Messages: nonNilMsgs(msgs), Hint: inboxWaitHint(inboxTaskHint(msgs)), Timeout: raw, QuotaHint: cloudQuotaHint(e.in.Ctx, c, e.in.Getenv, time.Now(), e.cfgPath),
 				Open: openTasksOf(e.in.Ctx, c, nil), RoleHint: coordinatorRoleHint(e.in.Ctx, c, msgs), SkillHint: skillHint,
-				Following: e.resumeFollowers(e.in.Ctx, c, msgs),
+				Following:       e.resumeFollowers(e.in.Ctx, c, msgs),
 				CoordinatorCard: coordinatorCardText(e.in.Ctx, c, msgs)}
 			if h := openHint(out.Open); h != "" {
 				out.Hint = strings.TrimSpace(out.Hint + " " + h)
