@@ -2745,6 +2745,36 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // /app/mock/stray-progress — the coordinator of 官网改版 at work on your
+  // newest task, with a report in between that belongs to an earlier task
+  // whose message is not loaded ({ask}: a question on that one too;
+  // {clear}: gone again).
+  if (parts.join("/") === "app/mock/stray-progress" && method === "POST") {
+    const body = await readBody(req);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    delete hub.threads.th_stray;
+    delete hub.threads.th_stray_before;
+    // (what other tests said in that chat since is put aside meanwhile)
+    const others = Object.values(hub.threads).flat().filter((m) => [m.from, m.to].includes("pm-codex"));
+    for (const m of others) if (m.off_page === "stray-progress") delete m.off_page;
+    if (body?.clear) return send(res, 200, { ok: true });
+    for (const m of others) if (!m.off_page && Date.now() - new Date(m.created_at).getTime() < 42 * 60_000) m.off_page = "stray-progress";
+    const at = (min) => ({ created_at: iso(min * 60), updated_at: iso(min * 60) });
+    const said = (thread_id, reply_to, min, text, more = {}) => makeMessage({ thread_id, project: "website", from: "pm-codex", to: CONSOLE, type: "progress", status: "done", reply_to, body: text, ...at(min), ...more });
+    const run = (min, id, input) => [{ kind: "tool", tool: "Bash", id, input, at: iso(min * 60) }, { kind: "tool_result", id, output: "ok", at: iso(min * 60 - 5) }];
+    hub.threads.th_stray_before = [
+      makeMessage({ id: "msg_stray_before", thread_id: "th_stray_before", project: "website", from: CONSOLE, to: "pm-codex", type: "task", status: "acked", body: "先出两张户外效果图。", ...at(180), off_page: true, ...(body?.ask ? { asking: "msg_stray_ask" } : {}) }),
+      said("th_stray_before", "msg_stray_before", 25, "2 张户外图出来了，效果很好。", { id: "msg_stray_said" }),
+      ...(body?.ask ? [said("th_stray_before", "msg_stray_before", 3, "户外图用哪一张？\n1. 第一张\n2. 第二张", { id: "msg_stray_ask", ask: true })] : []),
+    ];
+    hub.threads.th_stray = [
+      makeMessage({ id: "msg_stray_task", thread_id: "th_stray", project: "website", from: CONSOLE, to: "pm-codex", type: "task", status: "acked", body: "把两条路的成本和耗时写成报告。", ...at(40), active_at: iso(20),
+        trace: [...run(35, "y1", "ls renders"), ...run(12, "y2", "cat costs.csv"), ...run(1, "y3", "wc -w report.md"), { kind: "text", text: "" }] }),
+      said("th_stray", "msg_stray_task", 2, "好，我来写报告。", { id: "msg_stray_now" }),
+    ];
+    return send(res, 200, { ok: true });
+  }
+
   // /app/mock/stuck — the smoke test puts the stale demo task back: it stops
   // and resends it, and the mock keeps running across widths and themes.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "stuck" && parts.length === 3) {

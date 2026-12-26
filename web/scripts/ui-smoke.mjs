@@ -8966,6 +8966,44 @@ async function runMatrix(browser, size, scheme) {
       }
     });
 
+    // A report on an earlier task that is not loaded, while the agent is at
+    // work on your newest: in time among that run's steps, not under its
+    // loading. A question on it stays a card, with the loading under it.
+    await step("项目 · loading 一直在最下面", async () => {
+      const seed = async (body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/stray-progress`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`造别的任务的进度失败：HTTP ${r.status}`);
+        await page.reload(); // (dated in the past: a poll of what changed would not bring it)
+      };
+      try {
+        for (const ask of [false, true]) {
+          await seed({ ask });
+          await go(page, "官网改版", narrow);
+          if (narrow) await sidebar(page, false);
+          const chat = page.locator(".sp-home");
+          const loading = chat.locator(".work-sprite:not(.is-idle)");
+          await chat.getByText("好，我来写报告。").waitFor({ timeout: 15_000 });
+          await loading.first().waitFor({ timeout: 10_000 });
+          if (ask) await chat.locator(".conv-ask", { hasText: "户外图用哪一张" }).waitFor({ timeout: 5_000 });
+          await settle(page, 400);
+          await shot(page, size, scheme, ask ? "loading-under-question" : "stray-progress");
+          if (await loading.count() !== 1) throw new Error(`loading 只该有一处，实际 ${await loading.count()} 处`);
+          const y = async (l) => (await l.boundingBox())?.y ?? NaN;
+          // (what it said before folds as the rest of a long run does)
+          const older = chat.getByRole("button", { name: /更早的 \d+ 段/ }).last();
+          if (await older.count()) await older.click();
+          await chat.getByText("2 张户外图出来了，效果很好。").waitFor({ timeout: 5_000 });
+          await settle(page, 300);
+          const early = await y(chat.getByText("2 张户外图出来了，效果很好。")), later = await y(chat.getByText("好，我来写报告。")), foot = await y(loading);
+          if (!(early < later)) throw new Error("先说的进度应在后说的上面");
+          if (!(later < foot)) throw new Error("loading 应在进度下面");
+          if (ask && !(await y(chat.locator(".conv-ask", { hasText: "户外图用哪一张" })) < foot)) throw new Error("loading 应在提问下面，不该夹在中间");
+        }
+      } finally {
+        await seed({ clear: true });
+      }
+    });
+
     await step("单聊 · 可能卡住", async () => {
       // Earlier scenarios may take over twenty minutes on a slow host. Seed
       // the 40-minute example here so its expected minute unit stays stable.

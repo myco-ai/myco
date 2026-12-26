@@ -1650,6 +1650,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     });
   }
   // What each run shows of what was reported, by the same windows.
+  // (strays: reports on a task no run here shows, that came while this one
+  // was going on: see runOfStray)
+  const straysOf = new Map<string, Message[]>();
+  const withStrays = (id: string, said: Message[] | undefined): Message[] | undefined => {
+    const strays = straysOf.get(id);
+    return strays ? [...(said || []), ...strays].sort((a, b) => a.created_at.localeCompare(b.created_at)) : said;
+  };
   const saidIn = (taskId: string): Message[] | undefined => {
     const until = cutOf(taskId);
     const borrow = borrowOf.get(taskId);
@@ -1660,7 +1667,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     const more = borrow ? borrow.ids.flatMap((id) => progressOf.get(id) || [])
       .filter((m) => m.created_at >= borrow.since && (!until || m.created_at < until) && (!ans || m.created_at < ans)) : [];
     const all = more.length ? [...own, ...more].sort((a, b) => a.created_at.localeCompare(b.created_at)) : own;
-    return all.length ? all : undefined;
+    return withStrays(taskId, all.length ? all : undefined);
   };
 
   // One loading in the chat, the newest: of the runs at work (acknowledged,
@@ -1804,18 +1811,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     return { stuck, away: false, text, which, shownHere: i >= 0 };
   })();
 
-  // Messages under the run at work (tasks it handed out, your supplements):
-  // its loading goes to the foot of the chat, under them, not above.
-  const liveIndex = liveId && shown ? shown.findIndex((m) => m.id === liveId) : -1;
-  const liveFoot = liveIndex >= 0 && (shown!.slice(liveIndex + 1).some((m) =>
-    m.type !== "progress" && !(m.reply_to === liveId && (m.type === "reply" || m.type === "event" || m.type === "steer")))
-    || (allInserts || []).some((x) => x.at > shown![liveIndex].created_at));
   // Jump to a message (from a quote of it) and light it up for a moment.
   // (a progress or supplement drawn inside its task's run has no place of
   // its own: its task is where it is)
   const jumpTo = (id: string, smooth = true) => {
     const at = (x?: string) => x ? scrollRef.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(x)}"]`) : null;
-    const el = at(id) || at(taskOfProgress.get(id)) || at(byId.get(id)?.reply_to);
+    const el = at(id) || at(runOfStray.get(id)) || at(taskOfProgress.get(id)) || at(byId.get(id)?.reply_to);
     if (!el) return false;
     atBottom.current = false;
     restoreBelow.current = 0;
@@ -2613,6 +2614,31 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     }
     return false;
   };
+  // A report no run draws (its task is not loaded, or has ended) would go in
+  // the chat under the run its agent was at when it came, and so under what
+  // that run did later, and its loading. It goes into that run instead, in
+  // time. Only one that would stand right under it: not with another message
+  // in between. (A question stays a card in the chat.)
+  const runOfStray = new Map<string, string>();
+  if (!termMode && !observed) {
+    let last: Message | undefined;
+    for (const m of shown || []) {
+      if (m.type === "progress") {
+        if (m.ask || !last || drawnInRun(m)) continue;
+        const w = steerWindow.get(last.id);
+        const t = w ? w.task : last;
+        if (!w && !inRun(t) || t.to !== m.from) continue;
+        const end = [answerOf.get(t.id)?.created_at ?? (isOpen(t.status) ? undefined : t.updated_at), w ? w.until : isMe(t.from, row?.hub) ? cutOf(t.id) : undefined];
+        if (end.some((x) => x && m.created_at >= x)) continue;
+        runOfStray.set(m.id, last.id);
+        straysOf.set(last.id, [...(straysOf.get(last.id) || []), m]);
+        continue;
+      }
+      if (m.type === "steer" && (m.answers && answerTo.get(m.answers) === m
+        || m.reply_to && (steersOf.get(m.reply_to)?.includes(m) || runSteers.get(m.reply_to)?.includes(m)))) continue;
+      last = m;
+    }
+  }
   // An answer goes to the task the question was asked on.
   const answerAsk = async (text: string, task: Message, questionId: string, idempotencyKey: string) => {
     const m = await appApi.answerQuestion(target.hubId, task.id, questionId, text, idempotencyKey);
@@ -2674,7 +2700,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (m.type === "steer" && m.answers && answerTo.get(m.answers) === m) return false;
     if (m.type === "steer" && m.reply_to && (steersOf.get(m.reply_to)?.includes(m) || runSteers.get(m.reply_to)?.includes(m))) return false;
     if (m.type !== "progress") return true;
-    if (!observed) return !drawnInRun(m);
+    if (!observed) return !drawnInRun(m) && !runOfStray.has(m.id);
     const task = taskOfProgress.get(m.id) || "";
     if (answerOf.has(task) || task === working?.task.id) return false;
     const all = progressOf.get(task);
@@ -2686,6 +2712,14 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     visible.sort((a, b) => Math.max(at.get(a.id)!, a.reply_to && at.has(a.reply_to) ? at.get(a.reply_to)! : 0)
       - Math.max(at.get(b.id)!, b.reply_to && at.has(b.reply_to) ? at.get(b.reply_to)! : 0));
   }
+  // Messages under the run at work (tasks it handed out, your supplements):
+  // its loading goes to the foot of the chat, under them, not above.
+  const liveIndex = liveId && shown ? shown.findIndex((m) => m.id === liveId) : -1;
+  // (a question on another task stands there as a card of its own)
+  const ownPlace = new Set(observed ? [] : visible.filter((m) => m.type === "progress").map((m) => m.id));
+  const liveFoot = liveIndex >= 0 && (shown!.slice(liveIndex + 1).some((m) =>
+    m.type === "progress" ? ownPlace.has(m.id) : !(m.reply_to === liveId && (m.type === "reply" || m.type === "event" || m.type === "steer")))
+    || (allInserts || []).some((x) => x.at > shown![liveIndex].created_at));
   // Inserts by time: each goes before the first message newer than it.
   const placed = new Map<string, React.ReactNode[]>();
   const trailing: React.ReactNode[] = [];
@@ -3039,7 +3073,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             <TraceView hubId={target.hubId} task={t} cli={rowOf(t.to)?.st.agent.runtime?.cli} onStatus={live ? onTraceStatus : undefined} onGrow={followBottom} onPlan={onPlan}
               answered={answerOf.has(t.id)} quiet={!live || (t.id !== liveId && also?.id !== liveId)} footed={live && (t.id === liveId || also?.id === liveId) && liveFoot}
               onPaused={live ? onPaused : undefined} onActivity={live ? onActivity : undefined} onWaiting={live ? onWaiting : undefined} onStartup={onStartup}
-              from={w.from} until={w.until} said={said.length ? said : undefined} activityReports={progressOf.get(t.id)}
+              from={w.from} until={w.until} said={withStrays(m.id, said.length ? said : undefined)} activityReports={progressOf.get(t.id)}
               borrow={also ? { ids: [also.id], since: w.from } : undefined}
               answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} onLate={answerLate} others={also ? [also] : undefined} />
           );
@@ -3055,7 +3089,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         )}
         {/* What it did for a task someone else gave it, the same way. */}
         {m.type === "task" && !m.e2e && (fromOther && m.to === target.agent || ownWake(m)) && (
-          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} canAnswer={ownWake(m)} onLate={ownWake(m) ? answerLate : undefined} />
+          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={withStrays(m.id, progressOf.get(m.id))} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} canAnswer={ownWake(m)} onLate={ownWake(m) ? answerLate : undefined} />
         )}
         </Fragment>
       );
