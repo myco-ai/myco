@@ -4,6 +4,20 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
+## v0.25.27
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- App: ` Chat: a failed look for secret requests says nothing ` (4966c971)
+- App: ` Chat: nothing stands under the loading, an earlier task's report included ` (967b122d)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- 桌面应用：` Chat: a failed look for secret requests says nothing ` (4966c971)
+- 桌面应用：` Chat: nothing stands under the loading, an earlier task's report included ` (967b122d)
+
+https://github.com/myco-ai/myco/compare/7feb556435720311e185a38ec3e79cc529ad05c4...4966c971955254889b0eb13fe53bc50906c6f0de
+
 ## v0.25.26
 
 Brief release notes, generated from commit titles. Formal notes will follow.
