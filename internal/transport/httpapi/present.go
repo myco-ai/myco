@@ -58,7 +58,7 @@ func (s *Server) agentDTO(r *http.Request, a *domain.Agent) api.Agent {
 	out.OwnerID, out.Owner = a.Owner, s.ownerName(a.Owner)
 	if rt := a.Runtime; rt != (domain.Runtime{}) {
 		out.Runtime = &api.Runtime{Account: s.visibleAccount(r, a), CLI: rt.CLI, CLIVersion: rt.CLIVersion, Model: rt.Model, ModelSource: rt.ModelSource, Access: rt.Access,
-			Provider: rt.Provider, ProviderSource: rt.ProviderSource, ProviderHost: rt.ProviderHost, Effort: rt.Effort, EffortSource: rt.EffortSource, MaxAccess: rt.MaxAccess, Quota: s.visibleQuota(r, a),
+			Provider: rt.Provider, ProviderSource: rt.ProviderSource, ProviderHost: rt.ProviderHost, ProviderVendor: rt.ProviderVendor, CLIProviders: cliProvidersDTO(rt.CLIProviderList()), Effort: rt.Effort, EffortSource: rt.EffortSource, MaxAccess: rt.MaxAccess, Quota: s.visibleQuota(r, a),
 			RunnerInstance: rt.RunnerInstance, RestartingUntil: rt.RestartingUntil, Features: rt.FeatureList(), Away: rt.Away, Env: rt.Env, Models: modelsDTO(rt.ModelList()), ModelsFrom: rt.ModelsFrom, ModelsAt: timePtr(rt.ModelsAt)}
 		if rt.MachineHealth != "" {
 			var health api.MachineHealth
@@ -285,6 +285,7 @@ var statusByCode = map[domain.ErrorCode]int{
 	domain.CodeRateLimited:      http.StatusTooManyRequests,
 	domain.CodeUnsupported:      http.StatusNotImplemented,
 	domain.CodeE2ERequired:      http.StatusConflict,
+	domain.CodeModelUnavailable: http.StatusUnprocessableEntity,
 	domain.CodeReplaced:         http.StatusUnauthorized,
 }
 
@@ -471,6 +472,22 @@ func (s *Server) machineDTOFor(r *http.Request, v *app.MachineView) api.Machine 
 			h.Processes = nil
 			out.Health = &h
 		}
+	}
+	return out
+}
+
+func cliProvidersDTO(in []domain.CLIProvider) []api.CLIProvider {
+	var out []api.CLIProvider
+	for _, p := range in {
+		out = append(out, api.CLIProvider{CLI: p.CLI, Vendor: p.Vendor, Models: p.Models})
+	}
+	return out
+}
+
+func cliProvidersFromAPI(in []api.CLIProvider) []domain.CLIProvider {
+	var out []domain.CLIProvider
+	for _, p := range in {
+		out = append(out, domain.CLIProvider{CLI: p.CLI, Vendor: p.Vendor, Models: p.Models})
 	}
 	return out
 }

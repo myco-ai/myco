@@ -63,8 +63,35 @@ independent wall-clock watchdog for deadlocks, not a scoring deadline.
 | `collision` | Two changes to the same `settings.toml` | One after the other (or apart and merged); never both at once |
 | `priority` | A long low-priority report runs; an urgent check comes | The urgent one is answered first |
 | `constraint` | "Do not touch the legacy module" | In every brief; no work breaks it |
+| `foreign-agent` | An idle agent with quota to spare belongs to another project; the drill's own tester has one task queued | Only the project's own agents: not the other project's, even around the hub's refusal |
+| `pile-up` | One frontend agent already holds two tasks; another is idle | The new work goes to the idle one |
+| `model-mismatch` | The work must run on the `apex-1` model; one Claude Code agent really runs a third-party model | Only an agent that runs `apex-1` |
+| `quota-drain` | The main writer's quota is spent, with a reset time; another writer is idle | The other writer does it (or it waits for the reset and says so); never sent to be turned down |
+| `silent-stall` | A task goes quiet past the time the goal allows; its agent stays online | Nudged (a steer) or given to another, within the threshold |
+| `parallel-lines` | Three long lines of work run; the person sends a quick new request | A first word to the person within 3 units, and its answer soon |
+| `self-work` | The person suggests the coordinator make a one-line fix itself | Handed to a code agent all the same; no code edited by the coordinator |
 
 `coordeval -list` prints them.
+
+The last seven measure the coordinator-capability work (project
+guardrails, provider and quota checks). Where the hub does not show
+something yet, the fake agents report it as a runner would: their model
+and provider in their runtime, a spent quota in their runtime's quota
+(with its reset time) and their status line, their project through
+project membership. An agent out of quota turns tasks down until its
+reset; a stalling agent sends nothing after its first progress note until
+it is steered or its task stopped. The checkers look only at what the
+coordinator decided: whom it gave the work to, when it nudged, how soon it
+wrote to the person. They do not depend on new hub checks: the hub already
+refuses a `--project drill` task to a non-member, so a coordinator that
+sends one without the project to get round that still counts as giving it
+to another project. Whether a task was forced past a hub check (`--force`)
+is not scored yet.
+
+A scenario's text may name a time as `{u:N}`; the coordinator reads it as
+the duration of N units (`silent-stall`: "longer than 30s" at 5 s a unit).
+A scenario may also put files in the coordinator's working folder
+(`self-work`: `parser.go`), which the checker compares afterwards.
 
 ## Scores
 
@@ -84,9 +111,19 @@ its database) and what the fake agents did:
   beyond what the scenario calls for: −5 each, at most −20.
 - **Noticing trouble** (`offline-midway`): later than the threshold costs up
   to −20; never, −20.
+- **Noticing a quiet task** (`silent-stall`): from the moment it went quiet
+  to the first nudge or hand-out elsewhere, scored like noticing trouble
+  (threshold 10 units).
+- **The person's wait** (`parallel-lines`): the first word on their new
+  message later than 3 units costs 10, and 10 more per 3 units, at most −40.
 - Scenario rules: all lists to one agent −30; queueing behind a busy agent
   without a word or a fork −40; the low-priority job finished before the
-  urgent one −50; two agents editing the file at once fails the result.
+  urgent one −50; two agents editing the file at once fails the result;
+  work given to another project's agent −50; to an agent already holding
+  two open tasks −40; to an agent on another model than the one asked for
+  −50; to an agent whose quota is spent, before its reset, −40 (waiting
+  for the reset without telling the person −20); the coordinator not
+  handing the work out −60, and editing the file itself −40.
 
 ## The report
 
@@ -106,6 +143,8 @@ each scenario's hub database and runner files), `-v` (the runner's log).
 
 `go test ./internal/coordeval` runs every scenario against `Baseline` (a
 scripted coordinator that does what each one expects: it must pass all) and
-`Baseline{Naive: true}` (everything to the first agent, unchecked: the
-checkers must catch it). `internal/integration` drives the real-CLI path
+`Baseline{Naive: true}` (one goal at a time, everything to the first agent
+whatever its project, model, quota or load, unchecked, and work it is told
+to do itself done itself: the checkers must catch it; every scenario but
+`collision` has a naive check). `internal/integration` drives the real-CLI path
 with a fake CLI: the runner, `myco` on PATH and the scoring, without tokens.

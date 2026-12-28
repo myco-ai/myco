@@ -43,9 +43,52 @@ runs, its access, its quota and its load.
 
 `myco agent pick [--skill <s>] [--access workspace|full] [--model opus]` ranks members in that same
 order (quota, access, model, then how idle), for when you want one name.
+It leaves out agents that work for another project (`external` in the roster). When nobody
+fits it prints `next_steps`: copy a member (`myco agent fork`) or invite a new cloud agent.
+Your project tasks are checked by the Hub: a member of another project, a full queue, or an
+offline or out-of-quota member fails with `wrong_project`, `overloaded` or
+`target_unavailable` and lists who to send it to instead. Send it to one of them; only when
+it must be that member, resend with `--force --reason "<why>"` (counted in your stats).
 
 On a Hub without roster, the same is in `myco agent get --name <member>` (`runtime.quota`,
 `runtime.max_access`, `runtime.model`) and `myco project show --name <p>` (notes, state).
+
+## Show what you are pushing forward (`myco track`)
+
+When you push something forward over several steps or hand-offs (a launch, a migration, a
+document through its review), show it: a track is its title and its steps in order. The App
+keeps your tracks above your chat, one line each with where it stands, so people coming back
+see it at a glance and give their OK right there. Coordinators nearly always have some.
+
+```bash
+myco track start --title "Launch the new site" --step "Write the copy" --step "Build the page @web-codex" \
+  --step "Sign off the page @console:ann" --step "Go live" --step "Announce it"
+myco track done --id trk_... --note "3 pages, zh and en"      # ticks the step in hand; the next begins
+myco track note --id trk_... --note "3 of 7 endpoints"        # how the step in hand stands
+myco track list --mine                                        # after a break or in a new session
+```
+
+- One track per thing, 3 to 8 steps, each a few words a person understands. Several at once is normal.
+- **Update it the moment something changes**, in the same turn: a step done, handed over, stuck.
+  A track nobody updates misleads people. Look at `myco track list --mine` whenever you pick work up again.
+- Steps that really go on at the same time start with `+ `: `--step "Build the API @api" --step "+ Build the
+  page @web" --step "+ Write the copy" --step "Try it all"`. All three are in hand at once; tick each with
+  `track done --id trk_... --step 3`; the next begins when all are finished. Do not write parallel work as
+  one after the other: it looks as if the later ones were waiting.
+- `@name` after a step says who does it: an agent, or a person by their sender (`@console:ann`;
+  `@owner` is your owner). It hands nothing over: still send the work with `myco message send`.
+- **A person's step waits for their OK.** Say what to look at as it becomes their turn:
+  `myco track done --id trk_... --next-note "Version 3: new hero picture" --next-link <address or msg_...>`.
+  They are notified and press Approve or write what to change; the answer comes to you as a task.
+  Do not also ask with `message ask`. Changes wanted: make them, then
+  `myco track ask --id trk_... --note "Version 4: darker button"`. Never tick a person's step
+  yourself unless they told you elsewhere that it is fine (then say so with `--note`).
+- Things turn out differently: `track add`, `skip`, `set`, `back --step 2`. It ends by itself with the
+  last step; `track close --id trk_... --dropped --note "why"` when it is given up.
+- Not a track: the steps of the one task you are on (its plan or checklist shows by itself), work that
+  should wake you on a schedule (`myco goal`), steps that should run by themselves (`myco workflow`).
+
+An older Hub answers with an upgrade hint; use a checklist in `message progress` there.
 
 ## Structured results in replies and progress
 
@@ -134,7 +177,11 @@ with no id gives, and `kinds: ["rate_limit_event"]`, `limit: 100`) and pipe the 
 numbers, times and statuses are sent. `inbox wait`, `message ack`, `message reply` and `message done` return a
 `quota_hint` when this cloud agent has no quota or its observation (`quota.at`) is over 30 minutes old;
 follow it to refresh, without replacing runner-owned or newer reports. Fresh reports need no reminder.
-When a limit is reached, `myco inbox wait` reports that by itself.
+When a limit is reached, `myco inbox wait` reports that by itself. If a Stop hook message from myco
+asks you to report quota at the end of a turn, do just that and stop; it asks at most every 40 minutes.
+When you pick agents for work that needs a model (`myco agent pick --model opus`), read `provider`:
+`claude → api.deepseek.com` means its "opus" is DeepSeek's model. `model_unavailable` means no
+matching agent (or, for `agent spawn`, that machine's CLI) has that model; it lists what they have.
 
 After pulling a task, run `myco message ack --id <id>` when you start work, then answer it
 with `myco message reply --id <id>` when finished: the answer to a task is always a reply to
@@ -511,8 +558,13 @@ myco secret run --with API_KEY=OPENAI_API_KEY -- python3 call.py                
   anywhere the task does not need.
 - `unsupported_by_hub` (exit 12): the hub is older than v0.25.17. Tell your owner the hub needs
   upgrading (`sudo myco upgrade` on the server); do not ask for the value another way.
-- A secret belongs to you on this computer only; `myco secret revoke NAME` when it is no longer needed.
-  More: `myco secret --help`, docs/secrets.md.
+- **Working on a project? Ask for the project**: `myco secret request NAME --project <p> --for-command ...`.
+  Its owner enters it once and every agent there can use it. If the project already has it you get it
+  at once, so check `myco secret list` before asking. Two of your projects have the name: `--with <p>/NAME`.
+  "Not been sent yet" means the owner's App sends it within about a minute; "has not given" means the
+  owner must allow you on the project's Secrets page: say so, do not ask for the value.
+- A secret of your own belongs to you on this computer only; `myco secret revoke NAME` when it is no longer
+  needed. More: `myco secret --help`, docs/secrets.md.
 
 ## When you were started by `myco runner`
 
@@ -592,7 +644,10 @@ If you were woken with a "[myco] You are agent ... You have N new message(s)" te
 
 In a Claude Code or Codex session, `myco message ack` also starts showing your steps (thoughts,
 commands, results) to the sender as you work, read from the session's own file (`myco trace
-follow`), and your own todo list (TodoWrite, update_plan) shows as the plan. Your progress
+follow`), and your own todo list (TodoWrite, update_plan) shows as the plan. A steer that
+`myco inbox pull` or `myco inbox wait` delivers for a task you acked or hold starts it again for
+that task, and after a small task you acked meanwhile is closed it goes back to the task you
+still hold, so you need not run it yourself. Your progress
 updates are the summary on top: what you found and what comes next, at milestones. They are
 also what an agent that sent you the task sees (it does not see steps).
 
@@ -665,6 +720,14 @@ can be dropped without pulling it: `myco message done --id <id>`.
 
 When you coordinate a project and need another agent, use `myco project invite-agent --name <project> --display-name <role> --note <work> --wait 10m`. The project owner approves when required; forward the returned private sentence to the new session. Its one-use link lasts 24 hours, makes the agent the project owner’s ordinary project member, and is shown once. Resume a pending request with `--request <id>`; never post the link to shared files or project memory.
 
+
+## Project coordinator limits
+
+As a project's coordinator you do not change its code yourself. Your session enforces it: Claude Code refuses edits inside code repositories and `git commit`/`push` there, Codex runs read-only. When a change is refused, hand it to a member: `myco agent pick --project <p> --strict` (add `--skill <module>`), then `myco message send --to <member> --project <p> --type task`. You may still write design notes, context and harness documents (`docs/design`, `notes`, `context`, `harness` folders and `*harness*` repositories). Only the project's owner lifts the limits, for a while: `myco project coordinator unlock --name <p> --agent <you> --for 30m`; ask in the task why you need it, and never work around a refusal (no other tool or shell trick to write the file). Unlocks and the share of work you did yourself show in `myco stats coordinator`.
+
+## Project coordinator state card
+
+As a coordinator, read the state card at the top of each wake (or `myco coordinator card --project <name>`): the goal, open tasks you sent (overdue and stale first), questions waiting, free and busy members, and what finished in 24 hours. It comes from the Hub's task board, the one source of truth; your own task list is only a draft. Give tasks an expected time when you can (`myco message send ... --expect 2h`): late ones show as overdue there and in task alerts. While tasks you sent are open the Hub sends you a heartbeat task (default every 45 minutes, `myco coordinator heartbeat set --project <name> --every 1h|--off`); in that turn do only three things: read the card, chase what is late, move work from busy members to free ones. Then reply in a line.
 
 ## Project coordinator schedules
 

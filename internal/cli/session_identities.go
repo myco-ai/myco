@@ -287,6 +287,7 @@ func (e *env) inboxWaitAll(ids []config.Profile) error {
 			reportSessionQuota(e.in.Ctx, clients[i], e.in.Getenv, time.Now())
 			reportStatusLineQuota(e.in.Ctx, clients[i], e.mycoDir(), p.Config.Agent, time.Now())
 		}
+		e.waitSecretSync(clients[i], p.Path, p.Config.Hub)
 	}
 	targets := make([]sessionUsageTarget, 0, len(ids))
 	for i, p := range ids {

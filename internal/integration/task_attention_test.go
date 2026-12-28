@@ -46,7 +46,7 @@ func TestDedicatedAnswerRequiresQuestionAndTaskSender(t *testing.T) {
 func TestApprovalByIDOutsideRecentWindowAndOwnerIsolation(t *testing.T) {
 	x := startSecretHub(t)
 	c := ctx(t)
-	req, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "DEMO", Reason: "for the fixture", Commands: []string{"gh"}}, false)
+	req, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "DEMO", Reason: "for the fixture", Commands: []string{"gh"}}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

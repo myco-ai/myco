@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,6 +30,11 @@ type SecretService struct {
 	audit     *AuditService
 	ids       IDGenerator
 	clock     Clock
+
+	// project secrets (SetProjects); nil on a hub without them
+	shared   domain.ProjectSecretRepository
+	projects *ProjectService
+	devices  *E2EService
 }
 
 // NewSecretService wires secrets and registers their approval kinds.
@@ -363,19 +369,25 @@ func (s *SecretService) RevokeOwned(ctx context.Context, by Actor, id string) (*
 	return s.Revoke(ctx, by, sec)
 }
 
-// Deliveries lists the sealed values waiting for the agent's computer.
-func (s *SecretService) Deliveries(ctx context.Context, a *domain.Agent) ([]api.SecretDelivery, error) {
+// Deliveries lists the sealed values waiting for the agent's computer; all
+// adds those of its projects (clients that know of them ask for it).
+func (s *SecretService) Deliveries(ctx context.Context, a *domain.Agent, all bool) (*api.SecretDeliveryList, error) {
 	list, err := s.repo.Deliveries(ctx, a.Name)
 	if err != nil {
 		return nil, err
 	}
-	out := []api.SecretDelivery{}
+	out := &api.SecretDeliveryList{Deliveries: []api.SecretDelivery{}}
 	for _, d := range list {
 		sec, err := s.repo.Get(ctx, d.SecretID)
 		if err != nil || sec.State != domain.SecretActive || sec.Version != d.Version {
 			continue
 		}
-		out = append(out, api.SecretDelivery{SecretID: d.SecretID, Name: sec.Name, Owner: sec.Owner, Version: d.Version, Sealed: d.Sealed, SignKey: d.SignKey})
+		out.Deliveries = append(out.Deliveries, api.SecretDelivery{SecretID: d.SecretID, Name: sec.Name, Owner: sec.Owner, Version: d.Version, Sealed: d.Sealed, SignKey: d.SignKey})
+	}
+	if all {
+		if err := s.sharedDeliveries(ctx, a, out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -384,6 +396,9 @@ func (s *SecretService) Deliveries(ctx context.Context, a *domain.Agent) ([]api.
 // value (and any older one).
 func (s *SecretService) Ack(ctx context.Context, a *domain.Agent, secretID string, version int) error {
 	sec, err := s.repo.Get(ctx, secretID)
+	if domain.IsCode(err, domain.CodeNotFound) && s.shared != nil {
+		return s.ackShared(ctx, a, secretID, version)
+	}
 	if err != nil || sec.Agent != a.Name {
 		return domain.Errf(domain.CodeNotFound, "secret %s not found", secretID)
 	}
@@ -401,86 +416,215 @@ type secretCommandPayload struct {
 	SecretIDs []string `json:"secret_ids"`
 	Names     []string `json:"names"`
 	Command   string   `json:"command"`
+	// Project (and its title) when they are a project's: allowing the
+	// command for good allows it for all of the project's agents.
+	Project      string `json:"project,omitempty"`
+	ProjectTitle string `json:"project_title,omitempty"`
+}
+
+// usedSecret is a secret an agent wants to use: its own, or (shared) one of
+// a project's.
+type usedSecret struct {
+	ref    string // as it was asked for
+	own    *domain.Secret
+	shared *sharedSecret
+}
+
+func (u usedSecret) id() string {
+	if u.own != nil {
+		return u.own.ID
+	}
+	return u.shared.sec.ID
+}
+
+func (u usedSecret) name() string {
+	if u.own != nil {
+		return u.own.Name
+	}
+	return u.shared.sec.Name
+}
+
+// asker is who decides a command not allowed yet: one card holds the
+// secrets of one owner, and of one project.
+func (u usedSecret) asker() string {
+	if u.own != nil {
+		return u.own.Owner
+	}
+	return u.shared.project.ID
+}
+
+// allowed reports whether cmd may be used, and whether for one time only.
+func (u usedSecret) allowed(cmd string) (ok, once bool) {
+	if u.own != nil {
+		if contains(u.own.Commands, cmd) {
+			return true, false
+		}
+		return contains(u.own.Once, cmd), true
+	}
+	if contains(u.shared.sec.Commands, cmd) {
+		return true, false
+	}
+	return contains(u.shared.grant.Once, cmd), true
+}
+
+// lookup finds the secret an agent names for use now: its own while that is
+// usable, else (all) its project's.
+func (s *SecretService) lookup(ctx context.Context, a *domain.Agent, ref string, all bool, cmd string) (usedSecret, error) {
+	u := usedSecret{ref: ref}
+	own, err := s.repo.ByName(ctx, a.Name, ref)
+	if err != nil && !domain.IsCode(err, domain.CodeNotFound) {
+		return u, err
+	}
+	if err == nil && s.State(own) == domain.SecretActive {
+		u.own = own
+		return u, nil
+	}
+	if all {
+		v, verr := s.resolveShared(ctx, a, ref, true)
+		if verr != nil {
+			return u, verr
+		}
+		if v != nil {
+			if d := s.sharedDTO(ctx, a, *v); d.Delivery != api.SecretCopyReceived && d.Delivery != api.SecretCopyWaiting {
+				if d.Delivery == api.SecretCopyConfirm {
+					return u, domain.Errf(domain.CodeInvalidState, "%s has not given %s the secret %s of project %s yet", ownerLabel(d.Owner), a.Name, v.sec.Name, v.project.Name).
+						WithSuggestion("ask them to allow it on the project's page in the myco App (Secrets)")
+				}
+				return u, domain.Errf(domain.CodeInvalidState, "the secret %s of project %s has not been sent to %s yet", v.sec.Name, v.project.Name, a.Name).
+					WithSuggestion("the App of %s sends it within a minute or so while it is open; try again then", ownerLabel(d.Owner))
+			}
+			u.shared = v
+			return u, nil
+		}
+		if own == nil {
+			if v, verr = s.resolveShared(ctx, a, ref, false); verr == nil && v != nil {
+				st := s.sharedState(v.sec)
+				if st == domain.SecretPending {
+					return u, domain.Errf(domain.CodeInvalidState, "secret %s is still waiting for the owner of project %s to enter it", v.sec.Name, v.project.Name)
+				}
+				s.audit.Record(ctx, Actor{Agent: a}, "secret.use.refused", v.sec.Name, fmt.Sprintf("%s with %s (project %s)", st, cmd, v.project.Name))
+				return u, domain.Errf(domain.CodeInvalidState, "secret %s of project %s is %s", v.sec.Name, v.project.Name, st).
+					WithSuggestion("ask for it again: myco secret request %s --project %s", v.sec.Name, v.project.Name)
+			}
+		}
+	}
+	if err != nil {
+		return u, err
+	}
+	st := s.State(own)
+	if st == domain.SecretPending {
+		return u, domain.Errf(domain.CodeInvalidState, "secret %s is still waiting for its owner to enter it", ref)
+	}
+	s.audit.Record(ctx, Actor{Agent: a}, "secret.use.refused", ref, fmt.Sprintf("%s with %s", st, cmd))
+	return u, domain.Errf(domain.CodeInvalidState, "secret %s is %s", ref, st).
+		WithSuggestion("ask its owner for it again: myco secret request %s", ref)
+}
+
+func ownerLabel(name string) string {
+	if name == "" {
+		return "the project's owner"
+	}
+	return name
 }
 
 // Use checks, before each `myco secret run`, that the agent may use these
 // secrets with this command now. A command not allowed yet is put to the
 // owner (once or always); the answer then says which approval to wait for.
-func (s *SecretService) Use(ctx context.Context, a *domain.Agent, req api.SecretUse) (*api.SecretUseResult, []*domain.Secret, error) {
+// all includes the secrets of the agent's projects.
+func (s *SecretService) Use(ctx context.Context, a *domain.Agent, req api.SecretUse, all bool) (*api.SecretUseResult, error) {
 	if err := s.enabled(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(req.Names) == 0 || len(req.Names) > 16 {
-		return nil, nil, domain.Errf(domain.CodeInvalidArgument, "name 1 to 16 secrets")
+		return nil, domain.Errf(domain.CodeInvalidArgument, "name 1 to 16 secrets")
 	}
 	cmd := domain.SecretCommand(req.Command)
 	if cmds, err := domain.ParseSecretCommands([]string{req.Command}); err != nil || len(cmds) != 1 {
-		return nil, nil, domain.Errf(domain.CodeInvalidArgument, "invalid command %q", req.Command)
+		return nil, domain.Errf(domain.CodeInvalidArgument, "invalid command %q", req.Command)
 	}
 	now := s.clock.Now()
-	var secs []*domain.Secret
-	var missing []string
+	var secs, missing []usedSecret
 	seen := map[string]bool{}
 	for _, n := range req.Names {
 		if seen[n] {
 			continue
 		}
 		seen[n] = true
-		sec, err := s.repo.ByName(ctx, a.Name, n)
+		u, err := s.lookup(ctx, a, n, all, cmd)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		switch st := s.State(sec); st {
-		case domain.SecretActive:
-		case domain.SecretPending:
-			return nil, nil, domain.Errf(domain.CodeInvalidState, "secret %s is still waiting for its owner to enter it", n)
-		default:
-			s.audit.Record(ctx, Actor{Agent: a}, "secret.use.refused", n, fmt.Sprintf("%s with %s", st, cmd))
-			return nil, nil, domain.Errf(domain.CodeInvalidState, "secret %s is %s", n, st).
-				WithSuggestion("ask its owner for it again: myco secret request %s", n)
+		if ok, _ := u.allowed(cmd); !ok {
+			missing = append(missing, u)
 		}
-		if !contains(sec.Commands, cmd) && !contains(sec.Once, cmd) {
-			missing = append(missing, n)
-		}
-		secs = append(secs, sec)
+		secs = append(secs, u)
 	}
-	res := &api.SecretUseResult{Command: cmd, Missing: missing}
-	if len(missing) == 0 {
-		for _, sec := range secs {
-			if !contains(sec.Commands, cmd) {
-				sec.Once = remove(sec.Once, cmd)
+	res := &api.SecretUseResult{Command: cmd, Secrets: []api.Secret{}}
+	if len(missing) > 0 {
+		for _, u := range missing {
+			res.Missing = append(res.Missing, u.ref)
+		}
+		// One card at a time: the next owner is asked once this one agreed.
+		first := missing[0].asker()
+		var ask []usedSecret
+		for _, u := range missing {
+			if u.asker() == first {
+				ask = append(ask, u)
 			}
-			sec.LastUsedAt, sec.LastUsed = now, cmd
-			if err := s.repo.Save(ctx, sec); err != nil {
-				return nil, nil, err
+		}
+		ap, err := s.askCommand(ctx, a, ask, cmd)
+		if err != nil {
+			return nil, err
+		}
+		res.ApprovalID = ap.ID
+	} else {
+		for _, u := range secs {
+			_, once := u.allowed(cmd)
+			if u.own != nil {
+				if once {
+					u.own.Once = remove(u.own.Once, cmd)
+				}
+				u.own.LastUsedAt, u.own.LastUsed = now, cmd
+				if err := s.repo.Save(ctx, u.own); err != nil {
+					return nil, err
+				}
+				s.audit.Record(ctx, Actor{Agent: a}, "secret.use", u.own.Name, fmt.Sprintf("v%d with %s", u.own.Version, cmd))
+				continue
 			}
-			s.audit.Record(ctx, Actor{Agent: a}, "secret.use", sec.Name, fmt.Sprintf("v%d with %s", sec.Version, cmd))
+			v := u.shared
+			if err := s.shared.Used(ctx, v.sec.ID, a.Name, cmd, once, now); err != nil {
+				return nil, err
+			}
+			v.grant.LastUsedAt, v.grant.LastUsed = now, cmd
+			s.audit.Record(ctx, Actor{Agent: a}, "secret.use", v.sec.Name, fmt.Sprintf("v%d with %s (project %s)", v.sec.Version, cmd, v.project.Name))
 		}
 		res.Allowed = true
-		return res, secs, nil
 	}
-	ap, err := s.askCommand(ctx, a, secs, missing, cmd)
-	if err != nil {
-		return nil, nil, err
+	for _, u := range secs {
+		d := api.Secret{}
+		if u.own != nil {
+			d = s.DTO(ctx, u.own, false)
+		} else {
+			d = s.sharedDTO(ctx, a, *u.shared)
+		}
+		if all {
+			d.Ref = u.ref
+		}
+		res.Secrets = append(res.Secrets, d)
 	}
-	res.ApprovalID = ap.ID
-	return res, secs, nil
+	return res, nil
 }
 
 // askCommand puts a command not allowed yet to the secrets' owner (the
-// same card while one waits).
-func (s *SecretService) askCommand(ctx context.Context, a *domain.Agent, secs []*domain.Secret, missing []string, cmd string) (*domain.Approval, error) {
-	names := append([]string(nil), missing...)
-	sort.Strings(names)
-	var ids []string
-	var ownerID string
-	for _, sec := range secs {
-		if contains(names, sec.Name) {
-			ids = append(ids, sec.ID)
-			if ownerID == "" {
-				ownerID = sec.Owner
-			}
-		}
+// same card while one waits). secs have one owner, and one project.
+func (s *SecretService) askCommand(ctx context.Context, a *domain.Agent, secs []usedSecret, cmd string) (*domain.Approval, error) {
+	p := secretCommandPayload{Command: cmd}
+	for _, u := range secs {
+		p.SecretIDs, p.Names = append(p.SecretIDs, u.id()), append(p.Names, u.name())
+	}
+	sort.Strings(p.Names)
+	if v := secs[0].shared; v != nil {
+		p.Project, p.ProjectTitle = v.project.Name, v.project.Title
 	}
 	now := s.clock.Now()
 	if list, err := s.approvals.approvals.ListByAgent(ctx, a.Name, 50); err == nil {
@@ -488,25 +632,31 @@ func (s *SecretService) askCommand(ctx context.Context, a *domain.Agent, secs []
 			if ap.Kind != domain.ApprovalKindSecretCommand || ap.Status != domain.ApprovalPending || !ap.CreatedAt.Add(domain.ApprovalTTL).After(now) {
 				continue
 			}
-			var p secretCommandPayload
-			if json.Unmarshal([]byte(ap.Payload), &p) == nil && p.Command == cmd && strings.Join(p.Names, ",") == strings.Join(names, ",") {
+			var old secretCommandPayload
+			if json.Unmarshal([]byte(ap.Payload), &old) == nil && old.Command == cmd && old.Project == p.Project && strings.Join(old.Names, ",") == strings.Join(p.Names, ",") {
 				return ap, nil
 			}
 		}
 	}
-	owner, err := s.members.Get(ctx, ownerID)
-	if err != nil || !owner.Active() {
+	var owner *domain.Member
+	var err error
+	what := fmt.Sprintf("用密钥 %s 运行 %s", strings.Join(p.Names, "、"), cmd)
+	if v := secs[0].shared; v != nil {
+		if owner, err = s.projectKeeper(ctx, v.project); err != nil {
+			return nil, err
+		}
+		what = fmt.Sprintf("用项目「%s」的密钥 %s 运行 %s", projectLabel(v.project), strings.Join(p.Names, "、"), cmd)
+	} else if owner, err = s.members.Get(ctx, secs[0].own.Owner); err != nil || !owner.Active() {
 		if owner, err = s.ownerOf(ctx, a); err != nil {
 			return nil, err
 		}
 	}
-	payload, _ := json.Marshal(secretCommandPayload{SecretIDs: ids, Names: names, Command: cmd})
-	ap, err := s.approvals.AskTyped(ctx, owner, a.Name, domain.ApprovalKindSecretCommand,
-		fmt.Sprintf("用密钥 %s 运行 %s", strings.Join(names, "、"), cmd), "", string(payload))
+	payload, _ := json.Marshal(p)
+	ap, err := s.approvals.AskTyped(ctx, owner, a.Name, domain.ApprovalKindSecretCommand, what, "", string(payload))
 	if err != nil {
 		return nil, err
 	}
-	s.audit.Record(ctx, Actor{Agent: a}, "secret.use.ask", strings.Join(names, ","), fmt.Sprintf("with %s (%s)", cmd, ap.ID))
+	s.audit.Record(ctx, Actor{Agent: a}, "secret.use.ask", strings.Join(p.Names, ","), fmt.Sprintf("with %s (%s)", cmd, ap.ID))
 	return ap, nil
 }
 
@@ -565,6 +715,9 @@ func (h secretRequestApprovals) Approve(ctx context.Context, a *domain.Approval,
 	}
 	if sec.State == domain.SecretRevoked || sec.ApprovalID != a.ID {
 		return "", domain.Errf(domain.CodeInvalidState, "this request was replaced or revoked")
+	}
+	if v.Project != nil {
+		return s.shareRequested(ctx, a, by, sec, p, v)
 	}
 	if v.Version != sec.Version+1 {
 		return "", domain.Errf(domain.CodeInvalidArgument, "the value was sealed for version %d, not %d; reload and enter it again", v.Version, sec.Version+1)
@@ -640,6 +793,9 @@ func (h secretCommandApprovals) Approve(ctx context.Context, a *domain.Approval,
 			return "", domain.Errf(domain.CodeInvalidArgument, "invalid body: %v", err)
 		}
 	}
+	if p.Project != "" {
+		return h.approveShared(ctx, a, by, p, n)
+	}
 	now := s.clock.Now()
 	for _, id := range p.SecretIDs {
 		sec, err := s.repo.Get(ctx, id)
@@ -663,6 +819,47 @@ func (h secretCommandApprovals) Approve(ctx context.Context, a *domain.Approval,
 		how = "以后也"
 	}
 	s.audit.Record(ctx, Actor{Member: by}, "secret.allow", strings.Join(p.Names, ","), fmt.Sprintf("%s (%s)", p.Command, map[bool]string{true: "always", false: "once"}[n.Remember]))
+	return fmt.Sprintf("%s允许用 %s 运行 %s，再运行一次刚才的 myco secret run 即可。", how, strings.Join(p.Names, "、"), p.Command), nil
+}
+
+// approveShared allows a command for a project's secrets: once for the
+// agent that asked, for good for every agent of the project.
+func (h secretCommandApprovals) approveShared(ctx context.Context, a *domain.Approval, by *domain.Member, p secretCommandPayload, n api.SecretCommandNarrow) (string, error) {
+	s := h.s
+	list, err := s.sharedOf(ctx, a.Agent)
+	if err != nil {
+		return "", err
+	}
+	var secs []sharedSecret
+	for _, id := range p.SecretIDs {
+		i := slices.IndexFunc(list, func(v sharedSecret) bool { return v.sec.ID == id })
+		if i < 0 || !list[i].sec.Usable(s.clock.Now()) || list[i].grant == nil {
+			return "", domain.Errf(domain.CodeInvalidState, "a secret this asks for is gone, revoked or expired")
+		}
+		if keeper, err := s.projectKeeper(ctx, list[i].project); err != nil || keeper.ID != by.ID {
+			return "", domain.Errf(domain.CodeInvalidState, "project %s has another owner now; let the agent ask again", list[i].project.Name)
+		}
+		secs = append(secs, list[i])
+	}
+	for _, v := range secs {
+		if !n.Remember {
+			if err := s.shared.AllowOnce(ctx, v.sec.ID, a.Agent, p.Command); err != nil {
+				return "", err
+			}
+			continue
+		}
+		if !contains(v.sec.Commands, p.Command) {
+			v.sec.Commands, v.sec.UpdatedAt = append(v.sec.Commands, p.Command), s.clock.Now()
+			if err := s.shared.Save(ctx, v.sec); err != nil {
+				return "", err
+			}
+		}
+	}
+	how, scope := "这一次", "once"
+	if n.Remember {
+		how, scope = "以后项目里的 agent 都", "always, for the project"
+	}
+	s.audit.Record(ctx, Actor{Member: by}, "secret.allow", strings.Join(p.Names, ","), fmt.Sprintf("%s (%s; project %s)", p.Command, scope, p.Project))
 	return fmt.Sprintf("%s允许用 %s 运行 %s，再运行一次刚才的 myco secret run 即可。", how, strings.Join(p.Names, "、"), p.Command), nil
 }
 

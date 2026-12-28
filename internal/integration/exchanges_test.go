@@ -2,9 +2,11 @@ package integration_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +54,56 @@ func TestPeersAndExchanges(t *testing.T) {
 	}
 	if _, err := h.client("").Peers(c, "lead"); err == nil {
 		t.Fatal("peers need a console credential")
+	}
+}
+
+// A long history can be read whole: a page of the most messages there may
+// be has that many and says that there are more, and an agent's own export of
+// a long thread has all of it.
+func TestLongExchangeIsReadWhole(t *testing.T) {
+	home := isolatedHome(t)
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	lead := newCLI(t, h, filepath.Join(home, "lead.yaml"))
+	lead.must(c, "agent", "register", "--name", "lead")
+	lc := h.client(h.register(api.RegisterRequest{Name: "box", Binding: api.Binding{Harness: "exec", SessionID: "s1"}}))
+	var task api.Message
+	if err := json.Unmarshal([]byte(lead.must(c, "message", "send", "--to", "box", "--type", "task", "--body", "go")), &struct {
+		Message *api.Message `json:"message"`
+	}{&task}); err != nil || task.ID == "" {
+		t.Fatalf("sent: %v %+v", err, task)
+	}
+	lc.Pull(c, 1, 0)
+	const progress = 519
+	for i := range progress {
+		if _, err := lc.Progress(c, task.ID, fmt.Sprintf("line %d", i), false); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	for _, size := range []int{199, 200} {
+		got, before := map[string]bool{}, int64(0)
+		for page := 1; ; page++ {
+			ex, err := h.admin().Exchanges(c, "lead", "box", before, size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ex.More && len(ex.Messages) != size {
+				t.Fatalf("page %d of %d has %d messages", page, size, len(ex.Messages))
+			}
+			for _, m := range ex.Messages {
+				got[m.ID] = true
+				before = m.CreatedAt.UnixMilli() + 1
+			}
+			if !ex.More {
+				break
+			}
+		}
+		if len(got) != progress+1 {
+			t.Fatalf("pages of %d: read %d messages, want %d", size, len(got), progress+1)
+		}
+	}
+	if out := lead.must(c, "thread", "export", "--id", task.ThreadID, "--as", "jsonl"); strings.Count(out, "\n") != progress+1 {
+		t.Fatalf("the thread's export has %d messages, want %d", strings.Count(out, "\n"), progress+1)
 	}
 }
 

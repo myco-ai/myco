@@ -5,8 +5,9 @@ import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCar
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, Lock, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Clock, WifiOff, X } from "lucide-react";
+import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, ListTodo, Lock, MessageSquare, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Undo2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
+import { BIG_PAGE, readAll } from "@/app/chatAll";
 import { openOutside } from "@/app/links";
 import { ApiError, appApi, isTransient } from "@/appapi";
 import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
@@ -19,7 +20,8 @@ import { PromptSign, STOPPED, Terminal } from "@/app/Terminal";
 import { runnerQueueText, waitsOnLimit } from "@/app/RunnerQueue";
 import { RaiseLimit, ownsMachine } from "@/app/Concurrency";
 import { TraceView, type PlanItem } from "@/app/TraceView";
-import { AskCard } from "@/app/AskCard";
+import { AskCard, isLateAnswer, lateAnswer } from "@/app/AskCard";
+import { useElsewhereNote } from "@/app/elsewhereNote";
 import { currentWorkStatus } from "@/app/run-state";
 import { WorkingLine } from "@/app/Working";
 import { AccessPill, RunPill } from "@/app/RunSettings";
@@ -42,7 +44,7 @@ import { MessageAttachments } from "@/app/attachments";
 import { ChatFiles, type ChatApp, type ChatFile } from "@/app/ChatFiles";
 import { ChatBgDialog } from "@/app/ChatBgDialog";
 import { chatKey, useChatBg } from "@/app/chatBg";
-import { PageCards, PagePinsContext, pageLinksIn, pageTargetOf, type PagePins } from "@/app/pages";
+import { openPage, PageCards, PagePinsContext, pageLinksIn, pageTargetOf, type PagePins } from "@/app/pages";
 import { VersionsContext, versionsOf } from "@/app/preview";
 import { sentTexts, useInputHistory } from "@/app/inputHistory";
 import { drafted, Reveal } from "@/app/Reveal";
@@ -57,6 +59,7 @@ import { RecentlyDeleted } from "@/app/RecentlyDeleted";
 import { noteChat } from "@/app/recentChats";
 import { PinBar, pinThing, pinsChanged, titleOfMessage, usePins } from "@/app/pins";
 import { PlanBar } from "@/app/PlanBar";
+import { TrackBar, useTracks } from "@/app/TrackBar";
 import { useWatches, WatchBar, WatchEnded } from "@/app/Watches";
 import { AutomationTaskCard, WakeButton, WakeDialog, WakeTaskCard, useWakes } from "@/app/Wakes";
 import { useAutomations } from "@/app/automationsOf";
@@ -137,8 +140,9 @@ export function toggleFocus(el?: Element | null) {
 const GAP_MS = 30 * 60 * 1000;
 
 // Looking for an old message (opened from search, a quote, 再往前找): pages
-// this big (the hub's most), this many at most (some 5000 messages back).
-const SEEK_PAGE = 200;
+// this big (the most any hub gives), this many at most (some 5000 messages
+// back).
+const SEEK_PAGE = BIG_PAGE;
 const SEEK_PAGES = 25;
 
 // A task open longer than this is not being worked on any more.
@@ -477,6 +481,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // What it waits for in the background (myco watch): at the top while it
   // watches, a grey line in the chat once that ends.
   const watches = useWatches(target.hubId, target.agent);
+  // What it pushes forward (myco track): at the top, with where each stands.
+  const tracks = useTracks(target.hubId, target.agent, target.project);
   // Its goal (myco goal): at the top while it runs, a grey line once it ends.
   const goals = useGoals(target.hubId, target.agent);
   const [goalOpen, setGoalOpen] = useState(false);
@@ -1066,12 +1072,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const queueIds = new Set(hubQueue.map((m) => m.id));
   // A message put behind another (⌘↩) and stopped before it went out was
   // never sent: it is not in the conversation (not 已停止 there).
-  const answeredIds = new Set((messages || []).map((m) => m.reply_to).filter(Boolean) as string[]);
-  const neverSent = (m: Message): boolean => m.type === "task" && !!m.after && m.status === "failed"
-    && m.error === STOPPED && isMe(m.from, row?.hub) && !answeredIds.has(m.id);
+  const answersOf = (ms: Message[]) => new Set(ms.map((m) => m.reply_to).filter(Boolean) as string[]);
+  const answeredIds = answersOf(messages || []);
+  const neverSent = (m: Message, answered = answeredIds): boolean => m.type === "task" && !!m.after && m.status === "failed"
+    && m.error === STOPPED && isMe(m.from, row?.hub) && !answered.has(m.id);
   // (a task taken out of view takes its progress and supplements with it;
   // its answer stays until taken out too)
-  const hiddenMessage = (m: Message): boolean => withdrawn.has(m.id) || queueIds.has(m.id) || neverSent(m) || hiddenIds.has(m.id)
+  const hiddenMessage = (m: Message, answered = answeredIds): boolean => withdrawn.has(m.id) || queueIds.has(m.id) || neverSent(m, answered) || hiddenIds.has(m.id)
     || ((m.type === "progress" || m.type === "steer") && !!m.reply_to && hiddenIds.has(m.reply_to));
   // What unqueue re-chains from: awaited queue actions act on the latest
   // list, not the one of the click (a message may have landed meanwhile).
@@ -1095,6 +1102,15 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ? [...older.filter((o) => !messages.some((m) => m.id === o.id)), ...messages]
     : messages).filter((m) => !hiddenMessage(m));
   const shown: Message[] | null = loaded && (alsoSet.size ? loaded.filter((m) => !sideOf(m)) : loaded);
+  // The whole conversation, for exporting it: every page there is, and of
+  // those what this chat shows.
+  const readEverything = async (onCount: (n: number) => void, stopped: () => boolean): Promise<Message[]> => {
+    const all = target.peer
+      ? await readAll((peer, before, limit) => appApi.exchanges(target.hubId, target.agent, peer, before, undefined, limit), [target.peer, ...(others || [])], { onCount, stopped })
+      : (await appApi.thread(target.hubId, target.threadId)).messages;
+    const answered = answersOf(all);
+    return all.filter((m) => !hiddenMessage(m, answered) && !(alsoSet.size && sideOf(m)));
+  };
   // 最近删除: what you deleted here, among the messages loaded.
   const trashed = messages === null ? [] : (exchange
     ? [...older.filter((o) => !messages.some((m) => m.id === o.id)), ...messages]
@@ -1646,6 +1662,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     });
   }
   // What each run shows of what was reported, by the same windows.
+  // (strays: reports on a task no run here shows, that came while this one
+  // was going on: see runOfStray)
+  const straysOf = new Map<string, Message[]>();
+  const withStrays = (id: string, said: Message[] | undefined): Message[] | undefined => {
+    const strays = straysOf.get(id);
+    return strays ? [...(said || []), ...strays].sort((a, b) => a.created_at.localeCompare(b.created_at)) : said;
+  };
   const saidIn = (taskId: string): Message[] | undefined => {
     const until = cutOf(taskId);
     const borrow = borrowOf.get(taskId);
@@ -1656,7 +1679,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     const more = borrow ? borrow.ids.flatMap((id) => progressOf.get(id) || [])
       .filter((m) => m.created_at >= borrow.since && (!until || m.created_at < until) && (!ans || m.created_at < ans)) : [];
     const all = more.length ? [...own, ...more].sort((a, b) => a.created_at.localeCompare(b.created_at)) : own;
-    return all.length ? all : undefined;
+    return withStrays(taskId, all.length ? all : undefined);
   };
 
   // One loading in the chat, the newest: of the runs at work (acknowledged,
@@ -1800,18 +1823,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     return { stuck, away: false, text, which, shownHere: i >= 0 };
   })();
 
-  // Messages under the run at work (tasks it handed out, your supplements):
-  // its loading goes to the foot of the chat, under them, not above.
-  const liveIndex = liveId && shown ? shown.findIndex((m) => m.id === liveId) : -1;
-  const liveFoot = liveIndex >= 0 && (shown!.slice(liveIndex + 1).some((m) =>
-    m.type !== "progress" && !(m.reply_to === liveId && (m.type === "reply" || m.type === "event" || m.type === "steer")))
-    || (allInserts || []).some((x) => x.at > shown![liveIndex].created_at));
   // Jump to a message (from a quote of it) and light it up for a moment.
   // (a progress or supplement drawn inside its task's run has no place of
   // its own: its task is where it is)
   const jumpTo = (id: string, smooth = true) => {
     const at = (x?: string) => x ? scrollRef.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(x)}"]`) : null;
-    const el = at(id) || at(taskOfProgress.get(id)) || at(byId.get(id)?.reply_to);
+    const el = at(id) || at(runOfStray.get(id)) || at(taskOfProgress.get(id)) || at(byId.get(id)?.reply_to);
     if (!el) return false;
     atBottom.current = false;
     restoreBelow.current = 0;
@@ -2123,8 +2140,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     }
   };
   // Its open tasks that are not in this conversation (other agents gave
-  // them, or other chats): said above the box, with a way to them, since
-  // nothing here would show them (a question it asked their sender, say).
+  // them, or other chats): listed from the ⋯ menu. Said above the box only
+  // when one needs a look (gone quiet, or waiting on an answer), until that
+  // is put away: work that is simply going on is not news.
   // Not: one shown here as a handoff card (a member's task to it, which
   // says how it goes), unless it shows no life; nor one that just came (its
   // card follows with the conversation's next read).
@@ -2132,8 +2150,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const elsewhere = (row?.st.current || []).filter((m) => m.to === target.agent && m.type === "task"
     && (m.status === "acked" || m.status === "held") && !(messages || []).some((x) => x.id === m.id)
     && !((alsoSet.has(m.from) && !staleTasks.has(m.id)) || (now - new Date(m.created_at).getTime() < 90_000 && !staleTasks.has(m.id))));
-  const elsewhereStale = elsewhere.filter((m) => staleTasks.has(m.id) && isStuck(m)).length;
-  const askingOthers = elsewhere.filter((m) => m.status === "held" && !!m.asking && !isMe(m.from, row?.hub));
+  const elsewhereNote = useElsewhereNote(target.hubId);
+  const isQuiet = (m: Message) => staleTasks.has(m.id) && isStuck(m);
+  const waitsOnOther = (m: Message) => m.status === "held" && !!m.asking && !isMe(m.from, row?.hub);
+  const elsewhereNews = elsewhereNote.fresh(elsewhere.filter((m) => isQuiet(m) || waitsOnOther(m)));
+  const elsewhereStale = elsewhereNews.filter(isQuiet).length;
+  const askingOthers = elsewhereNews.filter(waitsOnOther);
   const whoIs = (n: string) => {
     const x = (row?.hub.overview?.agents || []).find((y) => y.agent.name === n);
     return x ? nodeName(x.agent, row?.hub) : personLabel(n, row?.hub);
@@ -2486,6 +2508,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (inRun(task)) { runSteers.set(task.id, [...(runSteers.get(task.id) || []), m]); continue; }
     steersOf.set(m.reply_to, [...(steersOf.get(m.reply_to) || []), m]);
   }
+  for (const q of shown || []) {
+    if (!q.ask || q.unreadable || answerTo.has(q.id)) continue;
+    // (the same words asked twice: an answer is for the one in its thread)
+    const late = (shown || []).find((m) => isMe(m.from, row?.hub) && isLateAnswer(q, m)
+      && (m.thread_id === q.thread_id || !(shown || []).some((o) => o.ask && o.thread_id === m.thread_id && isLateAnswer(o, m))));
+    if (late) answerTo.set(q.id, late);
+  }
   // What you added after something else came in between is drawn where it
   // was sent; the task goes on, so in time its process stops there and
   // what it does after goes on under that addition (with its loading),
@@ -2559,8 +2588,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     const machine = r && slots ? machineOfRow(r) : undefined;
     return r && slots && machine && ownsMachine(r.hub, machine) ? <RaiseLimit hub={r.hub} machine={machine} slots={slots} /> : undefined;
   };
-  // Questions are answered by whoever sent the task they are on.
-  const mayAnswerTask = (t: Message) => isMe(t.from, row?.hub);
+  // Questions are answered by whoever sent the task they are on. One asked
+  // on a wakeup of the agent's own is addressed to the agent itself: it is
+  // you who sees it, so you answer, with a new message (answerLate).
+  const mayAnswerTask = (t: Message) => isMe(t.from, row?.hub) || ownWake(t);
   // Your earlier tasks a run goes on with (borrow), still open: a question
   // one of them asks there is answered for it.
   const othersIn = (taskId: string): Message[] | undefined => {
@@ -2595,12 +2626,65 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     }
     return false;
   };
+  // A report no run draws (its task is not loaded, or has ended) would go in
+  // the chat under the run its agent was at when it came, and so under what
+  // that run did later, and its loading. It goes into that run instead, in
+  // time. Only one that would stand right under it: not with another message
+  // in between. (A question stays a card in the chat.)
+  const runOfStray = new Map<string, string>();
+  if (!termMode && !observed) {
+    let last: Message | undefined;
+    for (const m of shown || []) {
+      if (m.type === "progress") {
+        if (m.ask || !last || drawnInRun(m)) continue;
+        const w = steerWindow.get(last.id);
+        const t = w ? w.task : last;
+        if (!w && !inRun(t) || t.to !== m.from) continue;
+        const end = [answerOf.get(t.id)?.created_at ?? (isOpen(t.status) ? undefined : t.updated_at), w ? w.until : isMe(t.from, row?.hub) ? cutOf(t.id) : undefined];
+        if (end.some((x) => x && m.created_at >= x)) continue;
+        runOfStray.set(m.id, last.id);
+        straysOf.set(last.id, [...(straysOf.get(last.id) || []), m]);
+        continue;
+      }
+      if (m.type === "steer" && (m.answers && answerTo.get(m.answers) === m
+        || m.reply_to && (steersOf.get(m.reply_to)?.includes(m) || runSteers.get(m.reply_to)?.includes(m)))) continue;
+      last = m;
+    }
+  }
   // An answer goes to the task the question was asked on.
   const answerAsk = async (text: string, task: Message, questionId: string, idempotencyKey: string) => {
     const m = await appApi.answerQuestion(target.hubId, task.id, questionId, text, idempotencyKey);
     setMessages((prev) => mergeById(prev || [], [m]));
     atBottom.current = true;
   };
+  // Nothing waits on the question any more (the task ended, or it asked
+  // something else since): the choice goes as a new message in its thread.
+  // (A thread the hub does not let you write in, a wakeup's say: a new one.)
+  const answerLate = async (ask: Message, choice: string, idempotency_key: string) => {
+    const sendOn = (thread_id?: string) => appApi.sendMessage(target.hubId, { to: ask.from, body: lateAnswer(ask, choice), thread_id, idempotency_key,
+      ...(!thread_id && target.project ? { project: target.project } : {}) });
+    const m = await sendOn(ask.thread_id).catch((e) => {
+      if (["not_found", "permission_denied"].includes((e as { code?: string }).code || "")) return sendOn();
+      throw e;
+    });
+    setMessages((prev) => mergeById(prev || [], [m]));
+    atBottom.current = true;
+  };
+  // A question whose task is not among the messages loaded (a long task's
+  // many reports push it off the page): to you all the same. The task may
+  // still wait on it; when the hub says it does not, the choice goes late.
+  const answerUnloaded = async (ask: Message, text: string, key: string) => {
+    try {
+      const m = await appApi.answerQuestion(target.hubId, ask.reply_to!, ask.id, text, key);
+      setMessages((prev) => mergeById(prev || [], [m]));
+      atBottom.current = true;
+    } catch (e) {
+      if (!["conflict", "invalid_state", "not_found"].includes((e as { code?: string }).code || "")) throw e;
+      await answerLate(ask, text, key);
+    }
+  };
+  const mayStillWait = (ask: Message) => !!ask.reply_to && !answerOf.has(ask.reply_to)
+    && !(progressOf.get(ask.reply_to) || []).some((p) => p.ask && p.created_at > ask.created_at);
   // A message queued behind a task joins the conversation when that task
   // ends (its answer), not when it was written: it goes after that answer.
   const sinceAt = (m: Message): number => {
@@ -2628,7 +2712,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     if (m.type === "steer" && m.answers && answerTo.get(m.answers) === m) return false;
     if (m.type === "steer" && m.reply_to && (steersOf.get(m.reply_to)?.includes(m) || runSteers.get(m.reply_to)?.includes(m))) return false;
     if (m.type !== "progress") return true;
-    if (!observed) return !drawnInRun(m);
+    if (!observed) return !drawnInRun(m) && !runOfStray.has(m.id);
     const task = taskOfProgress.get(m.id) || "";
     if (answerOf.has(task) || task === working?.task.id) return false;
     const all = progressOf.get(task);
@@ -2640,6 +2724,14 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     visible.sort((a, b) => Math.max(at.get(a.id)!, a.reply_to && at.has(a.reply_to) ? at.get(a.reply_to)! : 0)
       - Math.max(at.get(b.id)!, b.reply_to && at.has(b.reply_to) ? at.get(b.reply_to)! : 0));
   }
+  // Messages under the run at work (tasks it handed out, your supplements):
+  // its loading goes to the foot of the chat, under them, not above.
+  const liveIndex = liveId && shown ? shown.findIndex((m) => m.id === liveId) : -1;
+  // (a question on another task stands there as a card of its own)
+  const ownPlace = new Set(observed ? [] : visible.filter((m) => m.type === "progress").map((m) => m.id));
+  const liveFoot = liveIndex >= 0 && (shown!.slice(liveIndex + 1).some((m) =>
+    m.type === "progress" ? ownPlace.has(m.id) : !(m.reply_to === liveId && (m.type === "reply" || m.type === "event" || m.type === "steer")))
+    || (allInserts || []).some((x) => x.at > shown![liveIndex].created_at));
   // Inserts by time: each goes before the first message newer than it.
   const placed = new Map<string, React.ReactNode[]>();
   const trailing: React.ReactNode[] = [];
@@ -2673,6 +2765,72 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // The newest message shown: one above it still growing in finishes at
   // once (it would read out of order).
   const newestId = visible[visible.length - 1]?.id;
+  // The line about a task of yours that went quiet (stuck, left open, or its
+  // session is elsewhere) comes after all it set off: the cards of what it
+  // handed out, what you added, grey lines. Between them it read as if the
+  // later ones came after it. So: before your next task, or, with none, at
+  // the foot, where the loading of a run at work goes too.
+  const lineBefore = new Map<string, Message[]>();
+  const lineMoved = new Set<string>();
+  let lineFoot: Message | undefined;
+  if (!termMode && !observed) visible.forEach((m, i) => {
+    if (m.type !== "task" || m.e2e || !isMe(m.from, row?.hub) || !(isLeftOpen(m) || isAway(m) || isStuck(m))) return;
+    const next = visible.slice(i + 1).find((x) => x.type === "task" && isMe(x.from, row?.hub));
+    if (next) lineBefore.set(next.id, [...(lineBefore.get(next.id) || []), m]);
+    // (idleFoot: the foot already says where that one stands)
+    else if (idleFoot) return;
+    else lineFoot = m;
+    lineMoved.add(m.id);
+  });
+  const openLine = (m: Message) => (
+    <>
+      {isLeftOpen(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-left-open">
+        <span className="dot idle" aria-hidden />
+        <span className="conv-stuck-text">{leftOpenLine(m)}</span>
+        <span className="conv-stuck-actions">
+          {canClose && (
+            <button type="button" className="conv-stuck-act" disabled={resending === m.id} onClick={() => void markDone(m)}
+              title={L("已经做完了：关掉这条任务，不再算在干活", "It is done: close this task so it no longer counts as work")}>
+              {L("标记完成", "Mark done")}
+            </button>
+          )}
+          <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
+            title={L("问它这条做完了没有：做完了它会回复结果", "Ask whether it is done: it replies with the result if so")}>
+            {nudged.has(m.id) ? L("已经问了", "Asked") : L("问一下", "Ask")}
+          </button>
+        </span>
+      </div>)}
+      {isAway(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-away" title={awayTitle()}>
+        <span className="dot idle" aria-hidden />
+        <span className="conv-stuck-text">{awayLead}{awayLink
+          ? <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}>{awayGo}<ArrowUpRight aria-hidden /></button>
+          : sessionAsk ? L("去会话回答", "answer in its session") : L("去会话看看", "look in its session")}</span>
+      </div>)}
+      {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
+        <span className="dot pending" aria-hidden />
+        <span className="conv-stuck-text">{stuckLine(m)}</span>
+        {/* One quiet link for the usual next step (ask where it
+            stands); closing, stopping and resending behind ⋯: a row
+            of pills read like an ad pinned over the chat. */}
+        <span className="conv-stuck-actions">
+          <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
+            title={L("问它这条任务怎么样了", "Ask it where this task stands")}>
+            {resending === m.id ? L("正在重发…", "Resending…") : nudged.has(m.id) ? L("已经催了", "Asked") : L("再催一下", "Nudge")}
+          </button>
+          <button type="button" className="conv-stuck-more" disabled={resending === m.id} aria-haspopup="menu"
+            aria-label={L("这条任务的其他操作", "More for this task")} title={L("标记完成、停止或重发", "Mark done, stop or resend")}
+            onClick={(e) => stuckMenu.openUnder(e.currentTarget, [
+              ...(canClose ? [{ label: L("标记完成", "Mark done"), icon: Check, onSelect: () => void markDone(m) }] : []),
+              { label: L("重发", "Resend"), icon: ArrowUpRight, onSelect: () => void resend(m) },
+              { label: L("停止", "Stop"), icon: Square, onSelect: () => void stop(m), danger: true },
+            ])}>
+            <MoreHorizontal />
+          </button>
+        </span>
+      </div>)}
+    </>
+  );
+
   const renderMessage = (m: Message, showName = true) => {
       if (m.type === "progress" && m.ask && !observed) {
         // A question no run shows (its run was answered before it came):
@@ -2681,8 +2839,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         return (
           <div className="conv-ask" key={m.id} data-msg={m.id}>
             <AskCard hubId={target.hubId} ask={m} answer={answerTo.get(m.id)}
-              open={!!t && isOpen(t.status) && t.asking === m.id && !answerOf.has(t.id)}
-              canAnswer={!!t && mayAnswerTask(t)} onAnswer={t ? (text, key) => answerAsk(text, t, m.id, key) : undefined} />
+              open={t ? isOpen(t.status) && t.asking === m.id && !answerOf.has(t.id) : mayStillWait(m)}
+              canAnswer={t ? mayAnswerTask(t) : isMe(m.to, row?.hub)}
+              onAnswer={!t ? (text, key) => answerUnloaded(m, text, key) : ownWake(t) ? undefined : (text, key) => answerAsk(text, t, m.id, key)}
+              onLate={(text, key) => answerLate(m, text, key)} />
           </div>
         );
       }
@@ -2925,66 +3085,23 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             <TraceView hubId={target.hubId} task={t} cli={rowOf(t.to)?.st.agent.runtime?.cli} onStatus={live ? onTraceStatus : undefined} onGrow={followBottom} onPlan={onPlan}
               answered={answerOf.has(t.id)} quiet={!live || (t.id !== liveId && also?.id !== liveId)} footed={live && (t.id === liveId || also?.id === liveId) && liveFoot}
               onPaused={live ? onPaused : undefined} onActivity={live ? onActivity : undefined} onWaiting={live ? onWaiting : undefined} onStartup={onStartup}
-              from={w.from} until={w.until} said={said.length ? said : undefined} activityReports={progressOf.get(t.id)}
+              from={w.from} until={w.until} said={withStrays(m.id, said.length ? said : undefined)} activityReports={progressOf.get(t.id)}
               borrow={also ? { ids: [also.id], since: w.from } : undefined}
-              answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={also ? [also] : undefined} />
+              answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} onLate={answerLate} others={also ? [also] : undefined} />
           );
         })()}
         {m.type === "task" && !m.e2e && isMe(m.from, row?.hub) && (
           <>
             {/* (its run stays: what it did and said; the line about being
-                stuck goes under it) */}
+                stuck goes after what it set off: lineBefore, lineFoot) */}
             <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId || goesOnBelow(m.id) || isAway(m)} footed={m.id === liveId && liveFoot} onPaused={goesOnBelow(m.id) ? undefined : onPaused} onActivity={goesOnBelow(m.id) ? undefined : onActivity} onWaiting={goesOnBelow(m.id) ? undefined : onWaiting} onStartup={onStartup} until={cutOf(m.id)} borrow={borrowOf.get(m.id)} steers={runSteers.get(m.id)} said={saidIn(m.id)} activityReports={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined}
-          answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} others={othersIn(m.id)} />
-            {isLeftOpen(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-left-open">
-            <span className="dot idle" aria-hidden />
-            <span className="conv-stuck-text">{leftOpenLine(m)}</span>
-            <span className="conv-stuck-actions">
-              {canClose && (
-                <button type="button" className="conv-stuck-act" disabled={resending === m.id} onClick={() => void markDone(m)}
-                  title={L("已经做完了：关掉这条任务，不再算在干活", "It is done: close this task so it no longer counts as work")}>
-                  {L("标记完成", "Mark done")}
-                </button>
-              )}
-              <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
-                title={L("问它这条做完了没有：做完了它会回复结果", "Ask whether it is done: it replies with the result if so")}>
-                {nudged.has(m.id) ? L("已经问了", "Asked") : L("问一下", "Ask")}
-              </button>
-            </span>
-          </div>)}
-            {isAway(m) && (<div className="conv-stuck is-left-open" data-stuck={m.id} data-testid="task-away" title={awayTitle()}>
-            <span className="dot idle" aria-hidden />
-            <span className="conv-stuck-text">{awayLead}{awayLink
-              ? <button type="button" className="conv-stuck-jump" onClick={() => openOutside(awayLink)}>{awayGo}<ArrowUpRight aria-hidden /></button>
-              : sessionAsk ? L("去会话回答", "answer in its session") : L("去会话看看", "look in its session")}</span>
-          </div>)}
-            {isStuck(m) && (<div className="conv-stuck" data-stuck={m.id}>
-            <span className="dot pending" aria-hidden />
-            <span className="conv-stuck-text">{stuckLine(m)}</span>
-            {/* One quiet link for the usual next step (ask where it
-                stands); closing, stopping and resending behind ⋯: a row
-                of pills read like an ad pinned over the chat. */}
-            <span className="conv-stuck-actions">
-              <button type="button" className="conv-stuck-act" disabled={resending === m.id || nudged.has(m.id)} onClick={() => void nudge(m)}
-                title={L("问它这条任务怎么样了", "Ask it where this task stands")}>
-                {resending === m.id ? L("正在重发…", "Resending…") : nudged.has(m.id) ? L("已经催了", "Asked") : L("再催一下", "Nudge")}
-              </button>
-              <button type="button" className="conv-stuck-more" disabled={resending === m.id} aria-haspopup="menu"
-                aria-label={L("这条任务的其他操作", "More for this task")} title={L("标记完成、停止或重发", "Mark done, stop or resend")}
-                onClick={(e) => stuckMenu.openUnder(e.currentTarget, [
-                  ...(canClose ? [{ label: L("标记完成", "Mark done"), icon: Check, onSelect: () => void markDone(m) }] : []),
-                  { label: L("重发", "Resend"), icon: ArrowUpRight, onSelect: () => void resend(m) },
-                  { label: L("停止", "Stop"), icon: Square, onSelect: () => void stop(m), danger: true },
-                ])}>
-                <MoreHorizontal />
-              </button>
-            </span>
-          </div>)}
+          answers={answerTo} canAnswer={mayAnswerTask} onAnswer={answerAsk} onLate={answerLate} others={othersIn(m.id)} />
+            {!lineMoved.has(m.id) && openLine(m)}
           </>
         )}
         {/* What it did for a task someone else gave it, the same way. */}
         {m.type === "task" && !m.e2e && (fromOther && m.to === target.agent || ownWake(m)) && (
-          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={progressOf.get(m.id)} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} />
+          <TraceView hubId={target.hubId} task={m} cli={rowOf(m.to)?.st.agent.runtime?.cli} queueText={runnerQueueText(rowOf(m.to)?.st.agent, m.id)} queueAction={queueActionFor(m)} onStatus={onTraceStatus} onGrow={followBottom} onPlan={onPlan} answered={answerOf.has(m.id)} quiet={m.id !== liveId} footed={m.id === liveId && liveFoot} onPaused={onPaused} onWaiting={onWaiting} onStartup={onStartup} steers={runSteers.get(m.id)} said={withStrays(m.id, progressOf.get(m.id))} onUsage={answerOf.has(m.id) ? onUsage : undefined} answers={answerTo} canAnswer={ownWake(m)} onLate={ownWake(m) ? answerLate : undefined} />
         )}
         </Fragment>
       );
@@ -3017,6 +3134,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ...(!termMode && !observed && wakes.supported && agent && agentKind(agent) === "agent" ? [{ label: L("定时唤醒", "Wakeups"), icon: Clock, onSelect: () => setWakeOpen(true) }] : []),
     ...(!termMode && !observed && goals.supported && !goals.current && agent && agentKind(agent) === "agent"
       ? [{ label: L("设定目标", "Set a goal"), icon: Target, onSelect: () => setGoalOpen(true) }] : []),
+    // Its open work from other chats and agents.
+    ...(!termMode && !observed && elsewhere.length > 0 ? [{ label: L(E`别处来的任务（${elsewhere.length}）`, E`Work from elsewhere (${elsewhere.length})`), icon: ListTodo, onSelect: () => setElsewhereOpen(true) }] : []),
     // (bare: the header has no find button, so find is here)
     ...(bare && !termMode ? [{ label: L("在这段对话里找", "Find in this chat"), icon: Search, hint: `${mod}F`, onSelect: () => setSearching(true) }] : []),
     // 专注模式 (AppMode): this chat alone, full screen, centred.
@@ -3060,6 +3179,12 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   // itself answers: then it is shown once, as the message it now is.
   const pendingLanded = !!pending && !!pending.body && [...older, ...(messages || [])].some((m) =>
     isMe(m.from, row?.hub) && (m.body || "").trim().startsWith(pending.body.trim()) && new Date(m.created_at).getTime() >= (pending.at || 0) - 5_000);
+  const origin = target.taskOrigin, focused = target.focus ? byId.get(target.focus) : undefined;
+  const taskJump = origin && onOpenExchange
+    ? { id: "back-to-task", icon: Undo2, label: L("返回原任务", "Back to task"), go: () => onOpenExchange(origin.to, origin.from, origin.id) }
+    : focused?.type === "task" && onOpenTaskConversation
+      ? { id: "task-open-conversation", icon: MessageSquare, label: L(E`打开 ${nameOf(focused.to)} 的会话`, E`Open conversation with ${nameOf(focused.to)}`), go: () => onOpenTaskConversation(focused) }
+      : null;
   // The line under the name: what this chat is with.
   const headWhat = observed
     ? L("它们之间的对话，你只能看", "Their conversation; you can only read it")
@@ -3104,11 +3229,6 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             {row?.hub.stale && <><span className="conv-head-what"> · </span><span className="app-stale" title={row.hub.stale.error || undefined}>{L(E`连不上 · 显示的是 ${timeAgo(row.hub.stale.at, now)}的内容`, E`Can't reach it · showing ${timeAgo(row.hub.stale.at, now)}`)}</span></>}
           </p>
         </div>
-        {target.taskOrigin && onOpenExchange ? <button type="button" className="app-btn app-btn-plain" data-testid="back-to-task"
-          onClick={() => { const task = target.taskOrigin!; onOpenExchange(task.to, task.from, task.id); }}>
-          {L("返回原任务", "Back to task")}</button>
-          : target.focus && byId.get(target.focus)?.type === "task" && onOpenTaskConversation && <button type="button" className="app-btn app-btn-plain" data-testid="task-open-conversation"
-            onClick={() => onOpenTaskConversation(byId.get(target.focus!)!)}>{L("打开会话", "Open conversation")}</button>}
         {/* No running state here (已完成, 在干活…): the foot of the chat
             shows that. Only a task that may be stuck is called out, and
             this takes you to it. */}
@@ -3120,8 +3240,15 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         )}
         {/* Find, and the pane's own buttons (full width, close): one group,
             one spacing, one icon size. */}
-        {(!termMode || headActions || computer) && (
+        {(!termMode || headActions || computer || taskJump) && (
           <span className="conv-head-actions">
+            {/* From a task to the conversation it is done in, and back. */}
+            {taskJump && (
+              <button type="button" className={cn("app-btn app-btn-plain conv-head-find", headActions && "sp-pane-btn")} data-testid={taskJump.id}
+                onClick={taskJump.go} title={taskJump.label} aria-label={taskJump.label}>
+                <taskJump.icon />
+              </button>
+            )}
             {/* A computer: who may use it, its projects, removing it. */}
             {computer && (
               <button type="button" className={cn("app-btn app-btn-plain conv-head-find", headActions && "sp-pane-btn")} data-testid="computer-settings-open"
@@ -3153,9 +3280,17 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         <PinBar hubId={target.hubId} withWhom={target.agent} a={target.peer} pins={pins} setPins={(p) => pinState.setPins(p)}
           onJump={(id) => setSeek({ id, tries: 0 })} adding={pinAdding} onAdding={setPinAdding} />
       )}
-      {/* What the agent is on while the chat scrolls (plan, goal, watches):
+      {/* What the agent is on while the chat scrolls (tracks, plan, goal, watches):
           one block on its own surface, apart from the messages. */}
       <div className="conv-tops" data-testid="conv-tops">
+        <TrackBar key={`${target.hubId}/${target.agent}/${target.project || ""}`} hubId={target.hubId} tracks={tracks.list} nameOf={nameOf} isMe={(n) => isMe(n, row?.hub)}
+          mayEnd={!!row && canManage(row.hub, row.st.agent.owner_id)} onChanged={(t) => { tracks.put(t); void repoll.current?.(); }} onReload={() => void tracks.reload()}
+          onLink={(link) => {
+            if (link.startsWith("msg_")) { setSeek({ id: link, tries: 0 }); return; }
+            const page = pageTargetOf(link);
+            if (page) openPage(page);
+            else void appApi.openUrl(link).catch(setSendError);
+          }} />
         {pinnedPlan && <PlanBar key={planTask} taskId={planTask} items={pinnedPlan.items} live={planTask === atWorkId} />}
         <GoalBar hubId={target.hubId} goal={goals.current} onChanged={goals.put} />
         <WatchBar hubId={target.hubId} watches={watches.active} onChanged={watches.put} />
@@ -3174,7 +3309,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))}
         more={exchange && more} loadingMore={loadingOlder} onMore={() => void loadOlder(SEEK_PAGE)} />
       <ExportChat open={exporting} onClose={() => setExporting(false)} hubId={target.hubId} withWhom={agentName}
-        messages={shown || []} nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))} />
+        messages={shown || []} more={exchange && more} readAll={readEverything} nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))} />
 
       {/* The terminal shows only your own commands; ones other nodes sent to
           this computer may be stuck with nothing on screen. Say so above it,
@@ -3267,7 +3402,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
             ) : (
               <LoadingSkeleton shell={isExecNode(target.agent) || isExecNode(target.peer)} />
             )
-          ) : shown.length === 0 && !shellMode && trailing.length === 0 && !secretApprovals.loading && !secretApprovals.error && !(pending && !pending.queued) ? (
+          ) : shown.length === 0 && !shellMode && trailing.length === 0 && !(pending && !pending.queued) ? (
             observed
               ? <div className="app-empty-note">{L("它们还没说过话。", "They haven't talked yet.")}</div>
               : isSa ? <SuperagentIntro agent={agent} />
@@ -3333,11 +3468,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               // Keyed by the message, not its place: older messages loaded
               // above (or one hidden) would remount everything below, and an
               // unfolded long message would fold again.
-              return <Fragment key={"m" + m.id}>{before}{divider}{item}</Fragment>;
+              return <Fragment key={"m" + m.id}>{before}{lineBefore.get(m.id)?.map((t) => <Fragment key={"open" + t.id}>{openLine(t)}</Fragment>)}{divider}{item}</Fragment>;
             })}
             {!shellMode && !execNode && trailing}
-            {secretApprovals.loading && <div className="secret-status" role="status"><span className="app-spinner" />{L("正在读取请求…", "Loading requests…")}</div>}
-            {secretApprovals.error && <div className="ask-error" role="alert">{L("无法读取密钥请求，请重试。", "Could not load secret requests. Try again.")} <button className="app-kv-link" onClick={secretApprovals.retry}>{L("重试", "Retry")}</button></div>}
+            {lineFoot && openLine(lineFoot)}
             {/* What you just sent, until the workspace has it: drawn as
                 yours, but not one of yours yet (not .is-me). */}
             {pending && !pending.queued && !pendingLanded && (
@@ -3440,21 +3574,26 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         )}
         {busy && <ErrorText error={copyError} />}
         {!shellMode && quotaOut && <div className="conv-busy conv-quota-out" role="status"><span className="dot over" /><span className="conv-busy-text">{quotaOut}</span></div>}
-        {elsewhere.length > 0 && (
+        {elsewhereNews.length > 0 && (
           <div className="conv-busy" data-testid="open-elsewhere">
             <span className="dot idle" />
             <span className="conv-busy-text">
-              {elsewhereStale > 0
-                ? elsewhereStale === elsewhere.length
-                  ? L(E`它有 ${elsewhere.length} 条别处来的任务好一阵没有动静`, (elsewhere.length > 1 ? E`It has ${elsewhere.length} open tasks from elsewhere with no activity for a while` : E`It has ${elsewhere.length} open task from elsewhere with no activity for a while`))
-                  : L(E`它还有 ${elsewhere.length} 条别处来的任务没做完，其中 ${elsewhereStale} 条好一阵没有动静`, E`It has ${elsewhere.length} more open tasks from elsewhere, ${elsewhereStale} with no activity for a while`)
-                : L(E`它还有 ${elsewhere.length} 条别处来的任务没做完`, (elsewhere.length > 1 ? E`It has ${elsewhere.length} more open tasks from elsewhere` : E`It has ${elsewhere.length} more open task from elsewhere`))}
-              {askingOthers.length > 0 && L(E`，其中 ${askingOthers.length} 条在等 ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join("、")} 回答它的问题`,
+              {askingOthers.length === elsewhereNews.length
+                ? L(E`它有 ${askingOthers.length} 条别处来的任务在等 ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join("、")} 回答它的问题`,
+                  (askingOthers.length > 1 ? E`It has ${askingOthers.length} tasks from elsewhere waiting on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question` : E`It has ${askingOthers.length} task from elsewhere waiting on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question`))
+                : elsewhereStale === elsewhereNews.length
+                  ? L(E`它有 ${elsewhereNews.length} 条别处来的任务好一阵没有动静`, (elsewhereNews.length > 1 ? E`It has ${elsewhereNews.length} open tasks from elsewhere with no activity for a while` : E`It has ${elsewhereNews.length} open task from elsewhere with no activity for a while`))
+                  : L(E`它还有 ${elsewhereNews.length} 条别处来的任务没做完，其中 ${elsewhereStale} 条好一阵没有动静`, E`It has ${elsewhereNews.length} more open tasks from elsewhere, ${elsewhereStale} with no activity for a while`)}
+              {askingOthers.length > 0 && askingOthers.length < elsewhereNews.length && L(E`，其中 ${askingOthers.length} 条在等 ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join("、")} 回答它的问题`,
                 (askingOthers.length > 1 ? E`; ${askingOthers.length} wait on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question` : E`; ${askingOthers.length} waits on ${[...new Set(askingOthers.map((m) => whoIs(m.from)))].join(", ")} to answer its question`))}
               {L("。", ".")}
             </span>
             <button type="button" className="conv-stuck-act" onClick={() => setElsewhereOpen(true)} data-testid="open-elsewhere-handle">
               {L("查看", "See")}
+            </button>
+            <button type="button" className="conv-stuck-more" onClick={() => elsewhereNote.putAway(elsewhereNews)} data-testid="open-elsewhere-dismiss"
+              title={L("不再提醒这些（右上角 ⋯ 里还能看）", "Hide this (still in the ⋯ menu above)")} aria-label={L("不再提醒", "Hide")}>
+              <X />
             </button>
           </div>
         )}

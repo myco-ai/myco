@@ -230,6 +230,9 @@ func (s *MessageService) send(ctx context.Context, sender *domain.Agent, in Send
 		}
 		return nil, e
 	}
+	if err := checkSpawnModel(recipient, typ, in.Body); err != nil {
+		return nil, err
+	}
 	m, err := domain.NewMessage(s.ids.New("msg"), sender.Name, to, typ, in.Body, in.ThreadID, "", in.IdempotencyKey, s.clock.Now())
 	if err != nil {
 		return nil, err

@@ -39,6 +39,7 @@ func (s *Server) routeProjects(m *http.ServeMux) {
 	s.projectMachineRoutes(m)
 	s.projectInvitationRoutes(m)
 	s.projectAutomationRoutes(m)
+	s.coordinatorUnlockRoutes(m)
 }
 
 // projectCall is who calls: a person (console/admin token) or an agent.

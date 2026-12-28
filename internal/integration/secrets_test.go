@@ -92,7 +92,7 @@ func (x *secretHub) fetch(c context.Context) map[string]string {
 		x.t.Fatal(err)
 	}
 	out := map[string]string{}
-	for _, d := range list {
+	for _, d := range list.Deliveries {
 		pt, err := e2e.Open(x.id, e2e.SecretHeader(d.Owner, "worker", d.SecretID, d.Version), d.Sealed, d.SignKey)
 		if err != nil {
 			x.t.Fatalf("open %s: %v", d.Name, err)
@@ -138,17 +138,17 @@ func pendingApproval(t *testing.T, c context.Context, owner *client.Client, kind
 func TestSecretSealedDeliveryNeverPlaintextOnHub(t *testing.T) {
 	c := ctx(t)
 	x := startSecretHub(t)
-	if _, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "GITHUB_TOKEN", Reason: "open the pull request"}, false); err == nil {
+	if _, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "GITHUB_TOKEN", Reason: "open the pull request"}, false, false); err == nil {
 		t.Fatal("a request without commands was accepted")
 	}
-	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "GITHUB_TOKEN", Reason: "open the pull request", Commands: []string{"gh", "/usr/bin/git"}}, false)
+	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "GITHUB_TOKEN", Reason: "open the pull request", Commands: []string{"gh", "/usr/bin/git"}}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sec.State != "pending" || strings.Join(sec.Commands, ",") != "gh,git" || sec.ApprovalID == "" {
 		t.Fatalf("requested %+v", sec)
 	}
-	again, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "GITHUB_TOKEN", Reason: "again", Commands: []string{"gh"}}, false)
+	again, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "GITHUB_TOKEN", Reason: "again", Commands: []string{"gh"}}, false, false)
 	if err != nil || again.ApprovalID != sec.ApprovalID {
 		t.Fatalf("asking again made a second card: %+v %v", again, err)
 	}
@@ -176,16 +176,16 @@ func TestSecretSealedDeliveryNeverPlaintextOnHub(t *testing.T) {
 		t.Fatalf("after entering %+v %v", got, err)
 	}
 	list, err := x.agent.SecretDeliveries(c)
-	if err != nil || len(list) != 1 {
+	if err != nil || len(list.Deliveries) != 1 {
 		t.Fatalf("deliveries %+v %v", list, err)
 	}
-	sealed := list[0].Sealed
+	sealed := list.Deliveries[0].Sealed
 	if !e2e.IsSealed(sealed) || strings.Contains(sealed, fakeSecretValue) {
 		t.Fatal("the delivery is not sealed")
 	}
 	// Another agent cannot fetch or open it.
 	other := x.client(x.register(api.RegisterRequest{Name: "other", Binding: api.Binding{Harness: "claude", SessionID: "s2"}}))
-	if l, err := other.SecretDeliveries(c); err != nil || len(l) != 0 {
+	if l, err := other.SecretDeliveries(c); err != nil || len(l.Deliveries) != 0 {
 		t.Fatalf("another agent saw deliveries %+v %v", l, err)
 	}
 	if err := other.AckSecret(c, sec.ID, 1); err == nil {
@@ -196,7 +196,7 @@ func TestSecretSealedDeliveryNeverPlaintextOnHub(t *testing.T) {
 	if vals["GITHUB_TOKEN"] != fakeSecretValue {
 		t.Fatal("the delivered value does not open to what was entered")
 	}
-	if l, err := x.agent.SecretDeliveries(c); err != nil || len(l) != 0 {
+	if l, err := x.agent.SecretDeliveries(c); err != nil || len(l.Deliveries) != 0 {
 		t.Fatalf("deliveries after ack %+v %v", l, err)
 	}
 	res, err := x.agent.UseSecrets(c, api.SecretUse{Names: []string{"GITHUB_TOKEN"}, Command: "/opt/bin/GH.exe"})
@@ -248,7 +248,7 @@ func TestSecretSealedDeliveryNeverPlaintextOnHub(t *testing.T) {
 func TestSecretRevokedCannotBeUsed(t *testing.T) {
 	c := ctx(t)
 	x := startSecretHub(t)
-	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl"}}, false)
+	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl"}}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestSecretRevokedCannotBeUsed(t *testing.T) {
 	if _, err := x.owner.RevokeOwnedSecret(c, sec.ID); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := x.agent.SecretDeliveries(c); err != nil || len(l) != 0 {
+	if l, err := x.agent.SecretDeliveries(c); err != nil || len(l.Deliveries) != 0 {
 		t.Fatalf("a revoked secret is still waiting: %+v %v", l, err)
 	}
 	if _, err := x.agent.UseSecrets(c, api.SecretUse{Names: []string{"API_KEY"}, Command: "curl"}); err == nil || !strings.Contains(err.Error(), "revoked") {
@@ -270,7 +270,7 @@ func TestSecretRevokedCannotBeUsed(t *testing.T) {
 		t.Fatalf("after revoke %+v %v", got, err)
 	}
 	// Asked for again and entered again: usable, as a new version.
-	sec, err = x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl"}}, false)
+	sec, err = x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl"}}, false, false)
 	if err != nil || sec.State != "pending" {
 		t.Fatalf("asking again %+v %v", sec, err)
 	}
@@ -295,7 +295,7 @@ func TestSecretRevokedCannotBeUsed(t *testing.T) {
 func TestSecretCommandOutsideAllowlistNeedsApproval(t *testing.T) {
 	c := ctx(t)
 	x := startSecretHub(t)
-	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl"}}, false)
+	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl"}}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestSecretEnteredThroughTheApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := newAppDevice(t, x.url, console.Token)
-	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl", "gh"}}, false)
+	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "API_KEY", Reason: "call the API", Commands: []string{"curl", "gh"}}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

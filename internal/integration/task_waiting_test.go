@@ -52,7 +52,7 @@ func TestTaskWaitingRealHubQuestionApprovalSecretAndCLI(t *testing.T) {
 	}
 
 	x.agent.ApprovalTask = sent.Message.ID
-	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "DEMO", Reason: "for the task", Commands: []string{"gh"}}, false)
+	sec, err := x.agent.RequestSecret(c, api.SecretRequest{Name: "DEMO", Reason: "for the task", Commands: []string{"gh"}}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestApprovalTaskProvenanceRejectsOtherAgentsAndClosedTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.agent.ApprovalTask = foreign.Message.ID
-	if _, err = x.agent.RequestSecret(c, api.SecretRequest{Name: "FOREIGN", Reason: "for task", Commands: []string{"gh"}}, false); err == nil {
+	if _, err = x.agent.RequestSecret(c, api.SecretRequest{Name: "FOREIGN", Reason: "for task", Commands: []string{"gh"}}, false, false); err == nil {
 		t.Fatal("foreign task provenance accepted")
 	}
 	mine, err := x.owner.ConsoleSend(c, api.SendRequest{To: "worker", Body: "my work"})
@@ -203,12 +203,12 @@ func TestApprovalTaskProvenanceRejectsOtherAgentsAndClosedTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.agent.ApprovalTask = mine.Message.ID
-	if _, err = x.agent.RequestSecret(c, api.SecretRequest{Name: "CLOSED", Reason: "for task", Commands: []string{"gh"}}, false); err == nil {
+	if _, err = x.agent.RequestSecret(c, api.SecretRequest{Name: "CLOSED", Reason: "for task", Commands: []string{"gh"}}, false, false); err == nil {
 		t.Fatal("closed task provenance accepted")
 	}
 	// Existing clients can continue to request an unbound secret.
 	x.agent.ApprovalTask = ""
-	if _, err = x.agent.RequestSecret(c, api.SecretRequest{Name: "LEGACY", Reason: "outside a task", Commands: []string{"gh"}}, false); err != nil {
+	if _, err = x.agent.RequestSecret(c, api.SecretRequest{Name: "LEGACY", Reason: "outside a task", Commands: []string{"gh"}}, false, false); err != nil {
 		t.Fatal(err)
 	}
 	list, err := x.owner.Approvals(c, "pending")

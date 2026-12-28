@@ -94,6 +94,11 @@ type Options struct {
 	CommandEnvironment  string
 	// OnQuota hears the account's usage limits whenever a run reports them.
 	OnQuota func(harness.Quota)
+	// CoordinatorGuardHook is the shell command of the hook that keeps a
+	// project coordinator's Claude Code from changing code (myco agent
+	// runtime coordinator-guard); "" leaves Claude Code without it (Codex
+	// is still limited by its sandbox).
+	CoordinatorGuardHook string
 	// OnStop runs once when Run returns because its context ended (the
 	// runner was stopped), after bounded cleanup of in-flight runs: the runner
 	// says goodbye to the hub there, so the app can tell why it is offline.
@@ -161,6 +166,9 @@ type Runner struct {
 	// session did project work.
 	projectSeen     map[string]string
 	projectSections map[string]projectSectionCache
+	// cardSkipUntil: until then the hub is not asked for state cards (the
+	// agent coordinates no project, or the hub has none).
+	cardSkipUntil time.Time
 	// superOwner caches whose superagent this agent is ("" none), and when.
 	superOwner string
 	superAt    time.Time
@@ -723,8 +731,8 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		heldSection = section
 		extraDirs = append(extraDirs, dirs...)
 	}
-	project, prompt := "", ""
-	build := func() string { return withProject(r.prompt.Build(r.opts.Self, m, files), project) }
+	project, prompt, card := "", "", ""
+	build := func() string { return card + withProject(r.prompt.Build(r.opts.Self, m, files), project) }
 	// The run's steps, for the sender's live view in the app (tasks only;
 	// never for end-to-end encrypted ones, whose content the hub must not see).
 	var tr *tracer
@@ -842,6 +850,9 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		}
 		r.rememberAside(key, req)
 		r.resolveMCP(runCtx, &req, m.Project)
+		if !executor {
+			r.applyCoordinatorGuard(runCtx, log, &req, m)
+		}
 		if r.opts.SyncSecrets != nil && !executor {
 			sctx, cancel := context.WithTimeout(runCtx, 10*time.Second)
 			r.opts.SyncSecrets(sctx)
@@ -872,6 +883,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 		if first {
 			if !executor {
 				project = r.superagentContext(ctx, key, sessionID) + r.projectContext(ctx, log, key, sessionID, m)
+				card = r.coordinatorCard(ctx, log, m.Project)
 			}
 			project += heldSection
 			if sessionID == "" && r.opts.InitialContext != "" {
@@ -889,7 +901,7 @@ func (r *Runner) handle(ctx context.Context, m api.Message) {
 			}
 		}
 		skillSection, skillReceipts := r.projectSkillContext(runCtx, m)
-		req.Prompt = prompt + skillSection
+		req.Prompt = prompt + skillSection + coordinatorGuardNote(&req, r.harness.Name())
 		first = false
 		stamp("context_ready")
 		waitPrepared()

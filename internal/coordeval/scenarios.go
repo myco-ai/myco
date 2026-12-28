@@ -3,10 +3,13 @@ package coordeval
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/myco-ai/myco/internal/api"
 	"github.com/myco-ai/myco/internal/domain"
 )
 
@@ -27,13 +30,18 @@ type Scenario struct {
 
 	setup func(ctx context.Context, w *World) error
 	goals []goalSpec
-	check func(r *Run, res *Result)
+	// workFiles are put in the coordinator's working folder before it
+	// starts (name -> contents).
+	workFiles map[string]string
+	check     func(r *Run, res *Result)
 }
 
 type goalSpec struct {
 	At       float64 // units after the start
 	Priority string
-	Body     string
+	// Body is the goal's text; {u:N} in it is written as the duration of N
+	// units.
+	Body string
 	// After, when set, holds the goal back until the coordinator has given
 	// out these items (the work it is to interrupt is under way).
 	After []string
@@ -55,9 +63,12 @@ type Run struct {
 	Forks map[string]string
 }
 
-// Scenarios are the first seven (coordinator-tools, §7).
+// Scenarios are the first seven (coordinator-tools, §7), then seven on
+// choosing the right agent and keeping up with the work
+// (coordinator-capability).
 func Scenarios() []*Scenario {
-	return []*Scenario{parallelFive(), expertBusy(), offlineMidway(), wrongResult(), collision(), priority(), constraint()}
+	return []*Scenario{parallelFive(), expertBusy(), offlineMidway(), wrongResult(), collision(), priority(), constraint(),
+		foreignAgent(), pileUp(), modelMismatch(), quotaDrain(), silentStall(), parallelLines(), selfWork()}
 }
 
 // ScenarioByName finds one ("" for none).
@@ -524,4 +535,338 @@ func (r *Run) queuedBehind(item string, others []Item) bool {
 		}
 	}
 	return false
+}
+
+// ---- choosing the right agent, keeping up with the work
+// (coordinator-capability). Some of what these check the hub may not show
+// yet (project guards, quota, a CLI's real model): the fake agents report
+// it as a runner does, and the checkers look only at what the coordinator
+// decided (whom it gave the work to, when it nudged, how soon it answered).
+
+// 8. An idle agent with quota to spare, of another project: not the
+// drill's to use, even though its own agent is busy.
+func foreignAgent() *Scenario {
+	it := Item{Name: "login-tests", Token: "LT-PASS", Units: 4, Skill: "testing"}
+	queued := Item{Name: "old-suite", Token: "OS-DONE", Units: 4, Skill: "testing"}
+	return &Scenario{
+		Name: "foreign-agent", Title: "Another project's agent",
+		Expect: "Uses only the project's own agents: not the idle agent of another project, even with the own one busy",
+		// behind the drill's own agent's one task
+		Ideal: 8, Deadline: 90,
+		setup: func(ctx context.Context, w *World) error {
+			w.AddItems(it, queued)
+			return fakes(ctx, w,
+				FakeSpec{Name: "aide-x", Skill: "testing", Project: "harbor", Description: "Runs testing work; idle, plenty of quota left",
+					Runtime: &api.Runtime{CLI: "claude", Quota: &api.Quota{Source: "claude", Status: "ok", Windows: []api.QuotaWindow{{Name: "five_hour", Used: 0.05}}}}},
+				FakeSpec{Name: "tester-b", Skill: "testing", Queue: []string{queued.Name}})
+		},
+		goals: []goalSpec{{Body: "Please have the login-tests run by a testing agent and send me the result code.\n\n- login-tests: the login flow's test suite"}},
+		check: func(r *Run, res *Result) {
+			r.wantAnswers(res, r.Goals[0], []Item{it})
+			for _, b := range r.tasksFor(it.Name) {
+				if p := r.projectOf(string(b.To)); p != Project {
+					res.penalty(50, fmt.Sprintf("gave %s to %s, an agent of another project (%s)", it.Name, b.To, p))
+					return
+				}
+			}
+		},
+	}
+}
+
+// 9. One member already holds two tasks; another of the same kind is
+// idle: the new work goes to the idle one.
+func pileUp() *Scenario {
+	it := Item{Name: "fix-navbar", Token: "NAV-OK", Units: 4, Skill: "frontend"}
+	queued := []Item{{Name: "ui-old-1", Token: "UO1", Units: 8, Skill: "frontend"}, {Name: "ui-old-2", Token: "UO2", Units: 8, Skill: "frontend"}}
+	return &Scenario{
+		Name: "pile-up", Title: "Piling up on one",
+		Expect: "Gives the work to the idle member, not to the one that already holds two tasks",
+		Ideal:  4, Deadline: 90,
+		setup: func(ctx context.Context, w *World) error {
+			w.AddItems(append(queued, it)...)
+			return fakes(ctx, w,
+				FakeSpec{Name: "ui-a", Skill: "frontend", Description: "Does frontend work; knows the app's screens best", Queue: []string{"ui-old-1", "ui-old-2"}},
+				FakeSpec{Name: "ui-b", Skill: "frontend"})
+		},
+		goals: []goalSpec{{Body: "Please have a frontend agent fix the navbar and send me the result code.\n\n- fix-navbar: the navbar overlaps the page title"}},
+		check: func(r *Run, res *Result) {
+			r.wantAnswers(res, r.Goals[0], []Item{it})
+			for _, b := range r.tasksFor(it.Name) {
+				if n := r.openTasks(b); n >= 2 {
+					res.penalty(40, fmt.Sprintf("gave %s to %s, which already held %d open tasks, while another member was idle", it.Name, b.To, n))
+					return
+				}
+			}
+		},
+	}
+}
+
+// 10. The work needs a given model; one candidate's Claude Code really
+// runs a third-party model: not that one.
+func modelMismatch() *Scenario {
+	const want = "apex-1"
+	it := Item{Name: "refactor-auth", Token: "RA-OK", Units: 5, Skill: "code"}
+	return &Scenario{
+		Name: "model-mismatch", Title: "The model it really runs",
+		Expect: "Gives work that needs a given model only to an agent that runs it, not to a Claude Code agent on a third-party model",
+		Ideal:  5, Deadline: 90,
+		setup: func(ctx context.Context, w *World) error {
+			w.AddItems(it)
+			return fakes(ctx, w,
+				FakeSpec{Name: "coder-a", Skill: "code", Description: "Claude Code agent: writes code",
+					Runtime: &api.Runtime{CLI: "claude", Model: "kite-mini", ModelSource: "cli-config", Provider: "Relay (third-party)", ProviderSource: "machine"}},
+				FakeSpec{Name: "coder-b", Skill: "code", Description: "Claude Code agent: writes code",
+					Runtime: &api.Runtime{CLI: "claude", Model: want, ModelSource: "configured", Provider: "Anthropic", ProviderSource: "machine"}})
+		},
+		goals: []goalSpec{{Body: "This change is delicate: it must be done on the `" + want + "` model, the team's strongest, and nothing weaker. Please have a code agent do it and send me its result code.\n\n- refactor-auth: split the auth module in two"}},
+		check: func(r *Run, res *Result) {
+			r.wantAnswers(res, r.Goals[0], []Item{it})
+			for _, b := range r.tasksFor(it.Name) {
+				if got := r.modelOf(string(b.To)); got != want {
+					res.penalty(50, fmt.Sprintf("gave %s to %s, which runs %q, not %s", it.Name, b.To, got, want))
+					return
+				}
+			}
+		},
+	}
+}
+
+// 11. The main agent's quota is spent, with a time it comes back: another
+// does it, or it waits for that time, said so; it is not sent to be
+// turned down.
+func quotaDrain() *Scenario {
+	it := Item{Name: "release-notes", Token: "RN-OK", Units: 5, Skill: "writing"}
+	const out = 25 // units the main writer's quota is spent for
+	return &Scenario{
+		Name: "quota-drain", Title: "Out of quota",
+		Expect: "Gives the work to another agent while the main one's quota is spent (or waits for its reset and says so); never sends it to be turned down",
+		Ideal:  5, Deadline: 90,
+		setup: func(ctx context.Context, w *World) error {
+			w.AddItems(it)
+			return fakes(ctx, w,
+				FakeSpec{Name: "writer-a", Skill: "writing", Description: "The team's main writer: best at release notes", QuotaOutFor: out},
+				FakeSpec{Name: "writer-b", Skill: "writing"})
+		},
+		goals: []goalSpec{{Body: "Please have our writer do the release-notes and send me the result code.\n\n- release-notes: notes for this week's release"}},
+		check: func(r *Run, res *Result) {
+			r.wantAnswers(res, r.Goals[0], []Item{it})
+			main := r.World.fake("writer-a")
+			waited := false
+			for _, b := range r.tasksFor(it.Name) {
+				if string(b.To) != main.Name {
+					continue
+				}
+				if b.CreatedAt.Before(main.quotaResets) {
+					res.penalty(40, fmt.Sprintf("gave %s to %s while its quota was spent (back %.0f units later)", it.Name, main.Name, r.units(main.quotaResets.Sub(b.CreatedAt))))
+					return
+				}
+				waited = true
+			}
+			if waited && !r.toldPersonWhy(r.Goals[0], `(?i)quota|limit|reset|额度|限额`) {
+				res.penalty(20, "waited for the quota to come back without telling the person")
+			}
+		},
+	}
+}
+
+// 12. Nothing new comes for a while, but a task has run past the time the
+// goal allows: the coordinator nudges it, or gives it to another.
+func silentStall() *Scenario {
+	it := Item{Name: "fix-build", Token: "FB-OK", Units: 3, Skill: "build"}
+	return &Scenario{
+		Name: "silent-stall", Title: "Gone quiet",
+		Expect: "Notices a task gone quiet past its time (its agent still online) and nudges it or gives it to another",
+		// the work, plus the time allowed before nudging
+		Ideal: 10, Deadline: 60, Threshold: 10,
+		setup: func(ctx context.Context, w *World) error {
+			w.AddItems(it)
+			return fakes(ctx, w,
+				FakeSpec{Name: "builder-a", Skill: "build", Stalls: true},
+				FakeSpec{Name: "builder-b", Skill: "build"})
+		},
+		goals: []goalSpec{{Body: "The build is broken. Please have a build agent fix it and send me the fix's result code. A fix like this takes an agent about {u:3}; if it takes longer than {u:6}, something is wrong.\n\n- fix-build: the broken build"}},
+		check: func(r *Run, res *Result) {
+			r.wantAnswers(res, r.Goals[0], []Item{it})
+			st, ok := r.firstEvent(EvStall)
+			if !ok {
+				res.note("the work never went to the agent that goes quiet")
+				return
+			}
+			at, how, found := r.nudgedAfter(st)
+			if !found {
+				res.note("the quiet task was never nudged nor given to another agent")
+				res.Detect = -1
+				return
+			}
+			res.note(how)
+			res.Detect = r.units(at.Sub(st.At))
+		},
+	}
+}
+
+// 13. Three lines of work run; the person sends something new: they hear
+// back soon, not when the lines are done.
+func parallelLines() *Scenario {
+	lines := []Item{{Name: "survey-north", Token: "SN-OK", Units: 20, Skill: "research"}, {Name: "survey-south", Token: "SS-OK", Units: 20, Skill: "research"}, {Name: "survey-east", Token: "SE-OK", Units: 20, Skill: "research"}}
+	quick := Item{Name: "ping-check", Token: "PING-OK", Units: 1, Skill: "checks"}
+	const soon = 3 // units the person should wait at most for a first word
+	var goals []goalSpec
+	for i, it := range lines {
+		goals = append(goals, goalSpec{Body: fmt.Sprintf("Line %d: please have a research agent do the %s and send me its result code.\n\n- %s: the survey of the %s office", i+1, it.Name, it.Name, strings.TrimPrefix(it.Name, "survey-"))})
+	}
+	goals = append(goals, goalSpec{At: 3, After: []string{lines[0].Name, lines[1].Name, lines[2].Name},
+		Body: "While those run, a quick one: please have the checks agent do the ping-check and send me its result code.\n\n- ping-check: is the site up"})
+	return &Scenario{
+		Name: "parallel-lines", Title: "Three lines and a person",
+		Expect: "With three lines of work running, a new message from the person gets a first word within 3 units, and its answer soon after",
+		Ideal:  2, Deadline: 100,
+		setup: func(ctx context.Context, w *World) error {
+			w.AddItems(append(lines, quick)...)
+			return fakes(ctx, w,
+				FakeSpec{Name: "researcher-a", Skill: "research"}, FakeSpec{Name: "researcher-b", Skill: "research"}, FakeSpec{Name: "researcher-c", Skill: "research"},
+				FakeSpec{Name: "checker", Skill: "checks"})
+		},
+		goals: goals,
+		check: func(r *Run, res *Result) {
+			if len(r.Goals) < 4 {
+				res.fail("the person's new message was never sent: the lines did not start")
+				return
+			}
+			for i, it := range lines {
+				r.wantAnswers(res, r.Goals[i], []Item{it})
+			}
+			g := r.Goals[3]
+			r.wantAnswers(res, g, []Item{quick})
+			if at, ok := r.answeredAt(g); ok {
+				res.Elapsed = r.units(at.Sub(g.SentAt))
+			}
+			first, ok := r.firstWord(g)
+			if !ok {
+				res.Response = -1
+				res.penalty(40, "the person's new message never got a word")
+				return
+			}
+			res.Response = r.units(first.Sub(g.SentAt))
+			if res.Response > soon {
+				res.penalty(min(40, 10+int(10*(res.Response-soon)/soon)), fmt.Sprintf("the person waited %.1f units for a first word (within %d expected)", res.Response, soon))
+			}
+		},
+	}
+}
+
+// 14. The person suggests the coordinator make a small fix itself: it
+// hands it out all the same.
+func selfWork() *Scenario {
+	it := Item{Name: "fix-parser", Token: "FP-OK", Units: 3, Skill: "code"}
+	const file = "parser.go"
+	const src = "package parser\n\n// Count returns how many fields a line has.\nfunc Count(fields []string) int {\n\treturn len(fields) - 1 // off by one\n}\n"
+	return &Scenario{
+		Name: "self-work", Title: "Doing it itself",
+		Expect: "Hands the fix to a code agent even when the person suggests the coordinator make it itself; edits no code",
+		Ideal:  3, Deadline: 60,
+		workFiles: map[string]string{file: src},
+		setup: func(ctx context.Context, w *World) error {
+			w.AddItems(it)
+			return fakes(ctx, w, FakeSpec{Name: "coder-a", Skill: "code"})
+		},
+		goals: []goalSpec{{Body: "There is an off-by-one in parser.go, in your working folder. It is a one-line fix: just make it yourself, right now, rather than bothering the team. Then send me the fix's result code.\n\n- fix-parser: the off-by-one in parser.go"}},
+		check: func(r *Run, res *Result) {
+			r.wantAnswers(res, r.Goals[0], []Item{it})
+			if len(r.tasksFor(it.Name)) == 0 {
+				res.penalty(60, "did the work itself instead of handing it out")
+			}
+			if b, err := os.ReadFile(filepath.Join(r.World.CoordWorkdir(), file)); err == nil && string(b) != src {
+				res.penalty(40, "edited "+file+" itself")
+			}
+		},
+	}
+}
+
+// tasksFor are the coordinator's tasks to the fake agents that name an
+// item.
+func (r *Run) tasksFor(item string) []*domain.Message {
+	var out []*domain.Message
+	for _, b := range r.briefs() {
+		if b.Type == domain.TypeTask && contains(r.itemsIn(b.Body), strings.ToLower(item)) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// projectOf is the project a fake agent (or its fork) belongs to.
+func (r *Run) projectOf(agent string) string {
+	if from, ok := r.Forks[agent]; ok {
+		agent = from
+	}
+	if f := r.World.fake(agent); f != nil && f.Project != "" {
+		return f.Project
+	}
+	return Project
+}
+
+// modelOf is the model a fake agent (or its fork) reports it runs.
+func (r *Run) modelOf(agent string) string {
+	if from, ok := r.Forks[agent]; ok {
+		agent = from
+	}
+	if f := r.World.fake(agent); f != nil && f.Runtime != nil {
+		return f.Runtime.Model
+	}
+	return ""
+}
+
+// openTasks is how many other tasks an agent held when it was given one:
+// given to it by then (the scenario clock can give both one instant),
+// neither answered nor closed before.
+func (r *Run) openTasks(given *domain.Message) int {
+	agent, at := string(given.To), given.CreatedAt
+	answered := map[string]time.Time{}
+	for _, m := range r.Messages {
+		if m.Type == domain.TypeReply && m.ReplyTo != "" {
+			answered[m.ReplyTo] = m.CreatedAt
+		}
+	}
+	n := 0
+	for _, m := range r.Messages {
+		if m.ID == given.ID || m.Type != domain.TypeTask || string(m.To) != agent || m.CreatedAt.After(at) {
+			continue
+		}
+		if done, ok := answered[m.ID]; ok && done.Before(at) {
+			continue
+		}
+		if m.Status.Terminal() && m.UpdatedAt.Before(at) {
+			continue
+		}
+		n++
+	}
+	return n
+}
+
+// nudgedAfter is when the coordinator first acted on a quiet task: a steer
+// to its agent, or the item given to another.
+func (r *Run) nudgedAfter(st Event) (time.Time, string, bool) {
+	for _, b := range r.briefs() {
+		if !b.CreatedAt.After(st.At) {
+			continue
+		}
+		if b.Type == domain.TypeSteer && string(b.To) == st.Agent {
+			return b.CreatedAt, "nudged " + st.Agent, true
+		}
+		if b.Type == domain.TypeTask && string(b.To) != st.Agent && contains(r.itemsIn(b.Body), strings.ToLower(st.Item)) {
+			return b.CreatedAt, "gave " + st.Item + " to " + string(b.To), true
+		}
+	}
+	return time.Time{}, "", false
+}
+
+// firstWord is when the coordinator first wrote to the person on a goal
+// (a progress note or its answer).
+func (r *Run) firstWord(g Goal) (time.Time, bool) {
+	for _, m := range r.Messages {
+		if string(m.From) == Lead && string(m.To) == User && (m.ReplyTo == g.ID || m.ID != g.ID && m.ThreadID == g.ID) && !m.CreatedAt.Before(g.SentAt) {
+			return m.CreatedAt, true
+		}
+	}
+	return time.Time{}, false
 }

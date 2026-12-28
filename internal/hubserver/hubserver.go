@@ -316,7 +316,8 @@ func Build(o Options) (*Hub, error) {
 	skillSvc.SetMachines(sqlite.NewMachineRepo(db))
 	srv.SetProjectSkills(skillSvc)
 	srv.SetMCP(app.NewMCPService(sqlite.NewMCPRepo(db), projectSvc))
-	srv.SetSecrets(app.NewSecretService(sqlite.NewSecretRepo(db), superagents, members, audit, ids, clock))
+	secrets := app.NewSecretService(sqlite.NewSecretRepo(db), superagents, members, audit, ids, clock)
+	srv.SetSecrets(secrets)
 	taskMonitor := app.NewTaskMonitorService(sqlite.NewTaskMonitorRepo(db), projectSvc, messages, bus, ids, clock, agents.OnlineWindow())
 	srv.SetTaskMonitor(taskMonitor)
 	srv.SetTaskWaiting(app.NewTaskWaitingService(sqlite.NewTaskWaitingRepo(db), projectSvc, sqlite.NewMemberRepo(db), sqlite.NewAgentRepo(db), clock))
@@ -328,6 +329,7 @@ func Build(o Options) (*Hub, error) {
 	srv.SetVoiceSettings(app.NewVoiceSettingsService(sqlite.NewSettingRepo(db)))
 	e2e := app.NewE2EService(sqlite.NewKeyRepo(db), sqlite.NewSettingRepo(db), agentsRepo, consoleSvc, sqlite.NewMemberRepo(db), clock)
 	srv.SetE2E(e2e)
+	secrets.SetProjects(sqlite.NewProjectSecretRepo(db), projectSvc, e2e)
 	modelProviders := app.NewModelProviderService(sqlite.NewModelProviderRepo(db), e2e, clock, func(id string) bool {
 		_, ok := provider.VendorByID(id)
 		return ok
@@ -377,10 +379,13 @@ func Build(o Options) (*Hub, error) {
 	srv.SetWatches(watches)
 	goals := app.NewGoalService(sqlite.NewGoalRepo(db), agentsRepo, messages, projectSvc, audit, bus, ids, clock)
 	srv.SetGoals(goals)
+	srv.SetCoordinatorUnlocks(app.NewCoordinatorUnlockService(sqlite.NewCoordinatorUnlockRepo(db), projectSvc, ids, clock))
+	srv.SetTracks(app.NewTrackService(sqlite.NewTrackRepo(db), agentsRepo, sqlite.NewMemberRepo(db), messages, projectSvc, bus, ids, clock))
 	wakes := app.NewWakeService(automations, agentsRepo, sqlite.NewSettingRepo(db), sqlite.NewMemberRepo(db), superagents, projectSvc, machineSvc, bus)
 	wakes.SetOverview(overview)
 	wakes.SetWatches(watches)
 	srv.SetWakes(wakes)
+	taskMonitor.SetCoordinator(agentsRepo, sqlite.NewSettingRepo(db), wakes)
 	messages.SetWakeCreators(wakes.SetBy)
 	var connect *app.ConnectService
 	if o.ConnectProvider != nil && o.PathPrefix == "" {
@@ -436,6 +441,7 @@ func Build(o Options) (*Hub, error) {
 	notices.AddSource(app.MessageNotices{Person: person})
 	notices.AddSource(app.ApprovalNotices{})
 	notices.AddSource(app.WorkflowNotices{Runs: workflowRepo, Person: person})
+	notices.AddSource(app.TrackNotices{Person: person})
 	notices.AddSource(app.AutomationNotices{})
 	automations.SetEvents(bus)
 	runnerRestarts := app.NewRunnerRestartMonitor(sqlite.NewMachineRepo(db), agentsRepo, sqlite.NewMemberRepo(db), clock, bus)
@@ -464,7 +470,7 @@ func Build(o Options) (*Hub, error) {
 			}
 			return out
 		})
-		srv.SetAppFreshen(func(ctx context.Context) { o.Apps.Freshen(ctx, time.Hour) })
+		srv.SetAppFreshen(func(ctx context.Context) { o.Apps.Freshen(ctx, 5*time.Minute) })
 	} else if o.OfficialDir != "" {
 		if official, err := templates.FromDir(os.DirFS(o.OfficialDir)); err == nil {
 			templateSvc.SetOfficial(official)

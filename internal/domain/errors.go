@@ -28,6 +28,10 @@ const (
 	// CodeE2ERequired: it needs the workspace's end-to-end encryption on
 	// (HTTP 409).
 	CodeE2ERequired ErrorCode = "e2e_required"
+	// CodeModelUnavailable: the model asked for is not served where the
+	// work would run (its CLI goes through another vendor, or that vendor
+	// does not list it) (HTTP 422).
+	CodeModelUnavailable ErrorCode = "model_unavailable"
 )
 
 // Error is a domain error carrying a code and an optional recovery hint.

@@ -179,6 +179,14 @@ type Runtime struct {
 	// ProviderHost is only the effective endpoint host and port, never URL credentials or a path.
 	ProviderHost string            `json:"provider_host,omitempty"`
 	Providers    *[]ProviderOption `json:"providers,omitempty"`
+	// ProviderVendor is who actually serves the model: "anthropic",
+	// "openai", or a third party's host name (only the domain: never a key,
+	// path or port). From v0.25.26; absent from older runners.
+	ProviderVendor string `json:"provider_vendor,omitempty"`
+	// CLIProviders, reported by a machine node, are what each agent CLI on
+	// that computer goes through, for checks before new agents start there.
+	// From v0.25.26.
+	CLIProviders []CLIProvider `json:"cli_providers,omitempty"`
 	// Effort is the reasoning effort the CLI runs with; EffortSource: app
 	// (the agent's run settings) or self (the agent reported it). From v0.19.5.
 	Effort       string `json:"effort,omitempty"`
@@ -217,6 +225,15 @@ type Runtime struct {
 	Skills       []ToolSkill  `json:"skills,omitempty"`
 	Plugins      []ToolPlugin `json:"plugins,omitempty"`
 	ToolWarnings []string     `json:"tool_warnings,omitempty"`
+}
+
+// CLIProvider is what one agent CLI on a computer goes through: Vendor is
+// "anthropic", "openai" or a third party's host name; Models the models
+// known to be there (a third party's list; empty when official or unknown).
+type CLIProvider struct {
+	CLI    string   `json:"cli"`
+	Vendor string   `json:"vendor"`
+	Models []string `json:"models,omitempty"`
 }
 
 // Tool inventory contains labels and remote hostnames only: never env,
@@ -719,6 +736,17 @@ type SendRequest struct {
 	// existing thread belongs to the thread's project. Hubs before v0.18.26
 	// ignore it.
 	Project string `json:"project,omitempty"`
+	// Force sends a project coordinator's task past the Hub's dispatch
+	// checks (see DispatchCheck); ForceReason says why and is required
+	// with it. Hubs before v0.25.26 run no checks and ignore both.
+	Force       bool   `json:"force,omitempty"`
+	ForceReason string `json:"force_reason,omitempty"`
+	// ExpectSec is how long the sender expects a task to take (message
+	// send --expect, 60 seconds to 30 days): past it the task is overdue
+	// on the task board, the coordinator's state card and task alerts.
+	// Hubs before v0.25.26 ignore it (SendResponse.ExpectAt is then
+	// absent).
+	ExpectSec int `json:"expect_sec,omitempty"`
 }
 
 // Attachment is a file referenced by a message.
@@ -749,6 +777,8 @@ type SendResponse struct {
 	DryRun    bool    `json:"dry_run,omitempty"`
 	// ViaAlias is set when the message was addressed to an alias.
 	ViaAlias string `json:"via_alias,omitempty"`
+	// ExpectAt is when the task is expected finished (SendRequest.ExpectSec).
+	ExpectAt *time.Time `json:"expect_at,omitempty"`
 }
 
 // StatusRequest is the body of PUT /v1/me/status ("" clears).
@@ -902,6 +932,9 @@ type Error struct {
 	Message    string `json:"message"`
 	Suggestion string `json:"suggestion,omitempty"`
 	Retryable  bool   `json:"retryable"`
+	// Dispatch details a coordinator's task the Hub held back
+	// (wrong_project, overloaded, target_unavailable).
+	Dispatch *DispatchCheck `json:"dispatch,omitempty"`
 }
 
 // Health is returned by GET /v1/health.

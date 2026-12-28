@@ -188,6 +188,62 @@ func TestCatalogFreshensWhenStale(t *testing.T) {
 	}
 }
 
+// Checking again downloads the archive only when another was published;
+// also after a restart, with the archive kept from before.
+func TestCatalogDownloadsOnlyWhatChanged(t *testing.T) {
+	todo := func(version string) []byte {
+		return appsZip(t, map[string]string{"todo": `{"id": "myco/todo", "name": "待办清单", "version": "` + version + `", "category": "tools"}`})
+	}
+	archive := todo("9.0.0")
+	var checks, downloads int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/apps/apps.zip":
+			downloads++
+			w.Write(archive)
+		case "/apps/SHA256SUMS":
+			checks++
+			sum := sha256.Sum256(archive)
+			w.Write([]byte(hex.EncodeToString(sum[:]) + "  apps.zip\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	start := func() (*templates.Catalog, *string) {
+		c := &templates.Catalog{Download: srv.URL, StateDir: dir, HubVersion: "v0.20.7"}
+		if err := c.Load(); err != nil {
+			t.Fatal(err)
+		}
+		version := new(string)
+		c.Attach(func(l []app.OfficialTemplate) {
+			for _, o := range l {
+				if o.Manifest.ID == "myco/todo" {
+					*version = o.Manifest.Version
+				}
+			}
+		})
+		return c, version
+	}
+	c, version := start()
+	c.Freshen(context.Background(), 0)
+	if checks != 1 || downloads != 1 || *version != "9.0.0" {
+		t.Fatalf("the first check: %d checks, %d downloads, %s", checks, downloads, *version)
+	}
+	c, version = start()
+	c.Freshen(context.Background(), 0)
+	if checks != 2 || downloads != 1 || *version != "9.0.0" {
+		t.Fatalf("nothing published since: %d checks, %d downloads, %s", checks, downloads, *version)
+	}
+	archive = todo("9.0.1")
+	c, version = start()
+	c.Freshen(context.Background(), 0)
+	if checks != 3 || downloads != 2 || *version != "9.0.1" {
+		t.Fatalf("a new version published: %d checks, %d downloads, %s", checks, downloads, *version)
+	}
+}
+
 // A hub whose first fetch fails (no network at start) tries again soon,
 // not a day later: the binary carries only the builtin apps.
 func TestCatalogRetriesAFailedFirstFetch(t *testing.T) {

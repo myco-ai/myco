@@ -81,7 +81,29 @@ type Request struct {
 	// OnTiming receives content-free lifecycle milestones, never model text or
 	// credentials. A session announcement does not prove history is restored.
 	OnTiming func(stage string)
+	// RoleGuard, when set, keeps a project coordinator's session from
+	// changing the project's code itself (see RoleGuard).
+	RoleGuard *RoleGuard `json:"-"`
 }
+
+// RoleGuard limits a project coordinator's session: coordinators hand code
+// changes to members. Claude Code runs Hook before file edits and Bash and
+// refuses what it rejects, with its reason; Codex works in a read-only
+// sandbox that can still reach the network (the hub), unless Unlocked.
+type RoleGuard struct {
+	Project string
+	// Hook is the shell command of Claude Code's PreToolUse hook (myco
+	// agent runtime coordinator-guard): it reads the tool call on stdin
+	// and asks the hub whether the project's owner lifted the limits.
+	Hook string
+	// Unlocked: the owner lifted the limits when the turn started (Codex
+	// cannot ask during a turn).
+	Unlocked bool
+}
+
+// GuardToolMatcher is the PreToolUse matcher of Claude Code's tools that
+// RoleGuard.Hook checks.
+const GuardToolMatcher = "Edit|MultiEdit|Write|NotebookEdit|Bash"
 
 // Event is one step of a run.
 type Event struct {

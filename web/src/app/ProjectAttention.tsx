@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, CircleHelp, KeyRound, MoreHorizontal, ShieldQuestion } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, CircleHelp, KeyRound, ShieldQuestion, TriangleAlert } from "lucide-react";
 import type { Approval, Message } from "@/api";
 import type { TaskWaitingItem } from "@/lib/task-waiting";
 import type { TaskOrigin } from "@/app/ConversationDetail";
@@ -50,12 +50,15 @@ function entryOf(item: TaskWaitingItem): AttentionEntry {
     task: { id: item.task_id, thread_id: item.thread_id, from: item.from, to: item.to } };
 }
 
-export function ProjectAttention({ hubId, project, ...props }: {
+export function ProjectAttention({ hubId, project, place, ...props }: {
   hubId: string; project: string; rows: AgentRow[]; now: number;
+  /** "head": a button among a conversation header's tools, its items in a
+   *  panel under it; "page": a section of the project page. */
+  place: "head" | "page";
   onOpenTask: (task: TaskOrigin) => void;
   onOpenConversation: (task: TaskOrigin) => void;
 }) {
-  return <ProjectAttentionPanel key={`${hubId}/${project}`} hubId={hubId} project={project} rows={props.rows} now={props.now}
+  return <ProjectAttentionPanel key={`${hubId}/${project}`} hubId={hubId} project={project} place={place} rows={props.rows} now={props.now}
     query={async (signal) => { const result = await appApi.taskWaiting(hubId, project, undefined, 100, signal); return { items: result.items.map(entryOf), truncated: result.truncated }; }}
     onAnswer={async (item, text, key) => { if (!item.questionId) throw new Error(L("问题已发生变化", "The question changed")); await appApi.answerQuestion(hubId, item.task.id, item.questionId, text, key); }}
     onOpenTask={(item) => props.onOpenTask(item.task)} onOpenConversation={(item) => props.onOpenConversation(item.task)} />;
@@ -106,20 +109,70 @@ export function useProjectAttention(hub: string, project: string, query: (signal
   return { ...(state.key === key ? state : { key, items: [], truncated: false, loading: true, error: undefined, unsupported: false }), refresh: () => reload.current() };
 }
 
-export function ProjectAttentionPanel({ hubId, project, query, onAnswer, ...props }: {
-  hubId: string; project: string; query: (signal: AbortSignal) => Promise<AttentionPage>;
+export function ProjectAttentionPanel({ hubId, project, place, query, onAnswer, ...props }: {
+  hubId: string; project: string; place: "head" | "page"; query: (signal: AbortSignal) => Promise<AttentionPage>;
   rows: AgentRow[]; now: number;
   onAnswer: (item: AttentionEntry, text: string, key: string) => Promise<void>;
   onOpenTask: (item: AttentionEntry) => void;
   onOpenConversation: (item: AttentionEntry) => void;
 }) {
   const state = useProjectAttention(hubId, project, query);
-  if (state.unsupported) return <p className="project-attention secret-note">{L("工作区需升级后才能显示待处理事项。", "Update this workspace to see what needs you.")}</p>;
+  const failed = !!state.error && <div className="project-attention-failed" role="alert"><ErrorText error={state.error} />
+    <button type="button" className="app-kv-link" disabled={state.loading} onClick={() => void state.refresh()}>{L("重试", "Retry")}</button></div>;
+  const list = state.items.length > 0 && <ProjectAttentionList {...props} hubId={hubId} items={state.items} truncated={state.truncated}
+    onAnswer={async (item, text, key) => { try { await onAnswer(item, text, key); } finally { await state.refresh(); } }} onHandled={() => void state.refresh()} />;
+  if (place === "head") return <AttentionButton count={state.items.length} truncated={state.truncated} failed={failed}>{list}</AttentionButton>;
+  if (state.unsupported) return <p className="project-attention-section secret-note">{L("工作区需升级后才能显示待处理事项。", "Update this workspace to see what needs you.")}</p>;
+  if (!list && !failed) return null;
+  return <section className="app-group project-attention-section" data-testid="project-attention" aria-label={L("等你处理", "Needs you")}>
+    <div className="app-group-title"><span className="name">{L("等你处理", "Needs you")}</span>{list && <span>{countText(state.items.length, state.truncated)}</span>}</div>
+    {failed}
+    {list && <div className="app-list">{list}</div>}
+  </section>;
+}
+
+function countText(n: number, truncated: boolean): string {
+  return `${n}${truncated ? "+" : ""}`;
+}
+
+/** Nothing waiting: nothing in the header. Otherwise a button saying how
+ * many, and under it the panel to handle them in. The panel only hides when
+ * closed: a half-written answer is still there when it opens again. */
+function AttentionButton({ count, truncated, failed, children }: { count: number; truncated: boolean; failed: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const any = count > 0 || !!failed;
+  useEffect(() => { if (!any) setOpen(false); }, [any]);
+  useEffect(() => {
+    if (!open) return;
+    // (a menu or picture opened from the panel sits on the page's own layer)
+    const above = () => document.querySelector(".conv-menu, .app-portal[role=dialog], .app-modal");
+    const down = (e: MouseEvent) => {
+      const at = e.target as Element;
+      if (!panel.current?.contains(at) && !button.current?.contains(at) && !at.closest?.(".app-portal") && !above()) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || above()) return;
+      e.preventDefault(); e.stopPropagation();
+      setOpen(false); button.current?.focus();
+    };
+    window.addEventListener("mousedown", down);
+    window.addEventListener("keydown", key, true);
+    return () => { window.removeEventListener("mousedown", down); window.removeEventListener("keydown", key, true); };
+  }, [open]);
+  if (!any) return null;
+  const n = countText(count, truncated);
+  const label = count > 0 ? L(E`${n} 件等你处理`, E`${n} waiting on you`) : L("待处理事项没读到", "Couldn't check what needs you");
   return <>
-    {state.loading && <div className="project-attention" role="status"><span className="app-spinner" /> {L("正在查看待处理事项…", "Checking what needs you…")}</div>}
-    {!!state.error && <div className="project-attention" role="alert"><ErrorText error={state.error} />
-      <button type="button" className="app-kv-link" disabled={state.loading} onClick={() => void state.refresh()}>{L("重试", "Retry")}</button></div>}
-    <ProjectAttentionList {...props} hubId={hubId} items={state.items} truncated={state.truncated} onAnswer={async (item, text, key) => { try { await onAnswer(item, text, key); } finally { await state.refresh(); } }} onHandled={() => void state.refresh()} />
+    <button ref={button} type="button" className={cn("app-btn project-attention-button", open && "is-open")} data-testid="project-attention-button"
+      aria-expanded={open} aria-haspopup="dialog" title={label} aria-label={label} onClick={() => setOpen((o) => !o)}>
+      {count > 0 ? <><span className="dot pending" aria-hidden />{label}</> : <TriangleAlert />}
+    </button>
+    <div ref={panel} className="project-attention" data-testid="project-attention" role="dialog" aria-label={L("等你处理", "Needs you")} hidden={!open}>
+      {failed}
+      {children}
+    </div>
   </>;
 }
 
@@ -130,16 +183,15 @@ export function ProjectAttentionList({ hubId, items, truncated, rows, now, onAns
   onOpenTask: (item: AttentionEntry) => void;
   onOpenConversation: (item: AttentionEntry) => void;
 }) {
-  const [expanded, setExpanded] = useState<AttentionEntry>();
+  // The only one waiting is open from the start: there is nothing to pick.
+  const [expanded, setExpanded] = useState<AttentionEntry | undefined>(items.length === 1 ? items[0] : undefined);
   const menu = useContextMenu();
-  if (!items.length) return null;
   const actions = (item: AttentionEntry) => [
     ...(item.task ? [{ label: L("查看任务", "Open task"), onSelect: () => onOpenTask(item) }] : []),
     { label: L("打开会话", "Open conversation"), onSelect: () => onOpenConversation(item) },
   ];
-  return <section className="project-attention" data-testid="project-attention" aria-label={L("等你处理", "Needs you")}>
-    <h3 className="project-attention-title">{L("等你处理", "Needs you")}<span>{items.length}{truncated ? "+" : ""}</span></h3>
-    {truncated && <p className="secret-note">{L("先显示最早的事项；处理后会显示更多。", "Showing the oldest items first; more appear as you handle them.")}</p>}
+  return <>
+    {truncated && <p className="secret-note project-attention-note">{L("先显示最早的事项；处理后会显示更多。", "Showing the oldest items first; more appear as you handle them.")}</p>}
     {items.map((item) => {
       const row = rows.find((r) => r.hub.id === hubId && r.st.agent.name === item.agent);
       const who = row ? nodeName(row.st.agent, row.hub) : item.agentLabel || item.agent;
@@ -148,16 +200,15 @@ export function ProjectAttentionList({ hubId, items, truncated, rows, now, onAns
       const changed = open && item.kind === "ask" && form.questionId !== item.questionId;
       const Kind = item.kind === "ask" ? CircleHelp : item.kind === "secret" ? KeyRound : ShieldQuestion;
       const summary = item.encrypted ? L("加密的请求", "Encrypted request") : parseAsk(item.summary).question.split("\n").find((x) => x.trim()) || item.summary;
-      return <div key={item.kind === "ask" && item.task ? `ask:${item.task.id}` : item.id} className="project-attention-item" data-attention={item.id} data-attention-kind={item.kind} onContextMenu={(e) => menu.open(e, actions(item))}>
-        <div className="project-attention-row">
-          <button type="button" className="app-row project-attention-toggle" onClick={() => setExpanded(open ? undefined : item)} aria-expanded={open} aria-controls={`attention-${item.id}`}>
-            {row ? <Avatar agent={row.st.agent} size={24} badge={false} /> : <Kind className="project-attention-kind" />}
-            <span className="app-row-main"><span className="app-row-name">{who}<span className="project-attention-age" title={new Date(item.since).toLocaleString()}>{waitingFor(item.since, now)}</span></span>
-              <span className="app-row-sub">{summary}</span></span>
-            <ChevronDown className={cn("project-attention-chevron", open && "is-open")} />
-          </button>
-          <button type="button" className="app-btn app-btn-plain" title={L("更多", "More")} aria-label={L("更多", "More")} onClick={(e) => menu.openUnder(e.currentTarget, actions(item))}><MoreHorizontal /></button>
-        </div>
+      return <div key={item.kind === "ask" && item.task ? `ask:${item.task.id}` : item.id} className={cn("project-attention-item", open && "is-open")} data-attention={item.id} data-attention-kind={item.kind} onContextMenu={(e) => menu.open(e, actions(item))}>
+        <button type="button" className="app-row project-attention-toggle" onClick={() => setExpanded(open ? undefined : item)} aria-expanded={open} aria-controls={`attention-${item.id}`}>
+          {row ? <Avatar agent={row.st.agent} size={24} badge={false} /> : <span className="project-attention-kind"><Kind /></span>}
+          <span className="app-row-main">
+            <span className="project-attention-who"><span className="app-row-title">{who}</span><span className="project-attention-age" title={new Date(item.since).toLocaleString()}>{waitingFor(item.since, now)}</span></span>
+            {!open && <span className="app-row-sub"><span className="txt">{summary}</span></span>}
+          </span>
+          <ChevronDown className={cn("project-attention-chevron", open && "is-open")} />
+        </button>
         {open && <div id={`attention-${item.id}`} className="project-attention-detail">
           {changed && <p className="secret-note" role="status"><span data-testid="attention-question-changed">{L("问题已更新，你的回答草稿仍留在原问题下。", "The question changed. Your draft stays with the original question.")}</span> <button type="button" className="app-kv-link" onClick={() => setExpanded(item)}>{L("查看新问题", "Review new question")}</button></p>}
           <AttentionDetail key={item.kind === "ask" ? form.questionId : item.approvalId} hubId={hubId} item={form} who={who} now={now} blocked={changed} onAnswer={onAnswer} onHandled={onHandled} />
@@ -167,7 +218,7 @@ export function ProjectAttentionList({ hubId, items, truncated, rows, now, onAns
       </div>;
     })}
     {menu.element}
-  </section>;
+  </>;
 }
 
 function AttentionDetail({ hubId, item, who, now, blocked, onAnswer, onHandled }: {

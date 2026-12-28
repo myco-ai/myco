@@ -15,20 +15,27 @@ import (
 // weighs when handing out work. Quota numbers and pools follow the same
 // visibility as anywhere else: another member's paid account stays unknown.
 func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
+	out, err := s.buildRoster(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+// buildRoster is the roster r asks for (its ?project=).
+func (s *Server) buildRoster(r *http.Request) (api.Roster, error) {
 	r = s.withQuotaReader(r)
 	f, agents, err := s.coordinationInput(r)
 	if err != nil {
-		writeError(w, err)
-		return
+		return api.Roster{}, err
 	}
 	if s.overview == nil {
-		writeError(w, domain.Errf(domain.CodeUnsupported, "agent states unavailable").WithSuggestion("upgrade the Hub"))
-		return
+		return api.Roster{}, domain.Errf(domain.CodeUnsupported, "agent states unavailable").WithSuggestion("upgrade the Hub")
 	}
 	states, err := s.overview.States(r.Context())
 	if err != nil {
-		writeError(w, err)
-		return
+		return api.Roster{}, err
 	}
 	members := map[domain.AgentName]*domain.ProjectMember{}
 	if f.Project != "" {
@@ -38,8 +45,7 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 		}
 		p, e := s.projects.Get(r.Context(), by, f.Project)
 		if e != nil {
-			writeError(w, e)
-			return
+			return api.Roster{}, e
 		}
 		for _, m := range p.Members {
 			members[m.Agent] = m
@@ -57,6 +63,8 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 	}
 	now := f.Until
 	quotas := quotaReaderOf(r)
+	homes := s.homes(r)
+	scope := homes.context(r, f.Project)
 	out := api.Roster{Version: 1, GeneratedAt: now, Project: f.Project, Members: []api.RosterMember{}, Pools: []api.QuotaPool{}}
 	type pooled struct {
 		pool  api.QuotaPool
@@ -81,10 +89,23 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 			State: string(st.State), Online: st.Online, Away: rosterAway(a.Runtime, now),
 			Queued: st.Queued, InProgress: st.InProgress, Held: st.Held, Stale: st.Stale,
 		}
+		if a.Kind() == domain.KindAgent {
+			row.Provider = domain.AgentVendor(a)
+			row.ThirdParty = domain.IsThirdParty(cli, row.Provider)
+			row.ProviderLabel = domain.ProviderLabel(cli, row.Provider)
+			if row.ThirdParty {
+				for _, m := range a.Runtime.ModelList() {
+					row.Models = append(row.Models, m.ID)
+				}
+			}
+		}
 		if row.State == "" {
 			row.State = string(app.StateOffline)
 		}
 		row.OpenTasks = row.Queued + row.InProgress + row.Held + row.Stale
+		home := homes.of(r.Context(), a)
+		row.Projects, row.HomeProject = home.Projects, home.visibleHome()
+		row.External = app.IsExternal(home.Home, home.All, scope)
 		if m := members[a.Name]; m != nil {
 			row.Role, row.Note, row.Group = string(m.Role), m.Note, m.Group
 		}
@@ -146,7 +167,7 @@ func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.Name < b.Name
 	})
-	writeJSON(w, 200, out)
+	return out, nil
 }
 
 // quotaReadAt is when q's numbers were last read: its own check, or a
@@ -180,6 +201,9 @@ func rosterQuota(q *api.Quota, now time.Time) api.RosterQuota {
 	}
 	if out.Availability == "unknown" {
 		return out
+	}
+	if rec := domain.QuotaRecoversAt(quotaFromAPI(q), now); !rec.IsZero() {
+		out.RecoversAt = &rec
 	}
 	out.Windows = q.Windows
 	// The tightest window still running decides what is left.

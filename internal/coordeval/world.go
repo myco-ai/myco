@@ -22,7 +22,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -151,6 +153,9 @@ const (
 	EvEditStart = "edit"      // started editing a resource
 	EvEditEnd   = "edit_end"  // finished editing it
 	EvViolation = "violation" // did what the person said not to
+	EvRefused   = "refused"   // turned a task down (its quota was spent)
+	EvStall     = "stall"     // went quiet on a task, still online
+	EvNudged    = "nudged"    // a stalled agent was nudged and went on
 )
 
 var buildMu sync.Mutex
@@ -233,6 +238,36 @@ func (w *World) Unit() time.Duration { return w.opts.Unit }
 // Units is n units of scenario time.
 func (w *World) Units(n float64) time.Duration { return time.Duration(n * float64(w.opts.Unit)) }
 
+// fake is a fake agent by name (nil: none).
+func (w *World) fake(name string) *Fake {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, f := range w.fakes {
+		if f.Name == name {
+			return f
+		}
+	}
+	return nil
+}
+
+// CoordWorkdir is the coordinator's working folder (a real CLI runs in
+// it; a scenario may put files there).
+func (w *World) CoordWorkdir() string { return filepath.Join(w.opts.Dir, Lead, "work") }
+
+// expand writes a scenario text's times, {u:N} (N units), as durations
+// the coordinator can read on a clock.
+func (w *World) expand(body string) string {
+	return unitsRe.ReplaceAllStringFunc(body, func(m string) string {
+		n, err := strconv.ParseFloat(unitsRe.FindStringSubmatch(m)[1], 64)
+		if err != nil {
+			return m
+		}
+		return w.Units(n).String()
+	})
+}
+
+var unitsRe = regexp.MustCompile(`\{u:([\d.]+)\}`)
+
 // Admin is a client with the hub's administrator token.
 func (w *World) Admin() *client.Client { return w.admin }
 
@@ -272,8 +307,19 @@ func (w *World) SetupProject(ctx context.Context, goal string) error {
 	if _, err := w.admin.PutProjectMember(ctx, Project, Lead, api.ProjectMemberRequest{Role: &coordinator}); err != nil {
 		return err
 	}
+	others := map[string]bool{}
 	for _, f := range w.fakes {
-		if _, err := w.admin.PutProjectMember(ctx, Project, f.Name, api.ProjectMemberRequest{Role: &member}); err != nil {
+		p := Project
+		if f.Project != "" && f.Project != Project {
+			p = f.Project
+			if !others[p] {
+				others[p] = true
+				if _, err := w.admin.CreateProject(ctx, api.CreateProjectRequest{Name: p, Title: "Another project", Goal: "Work of another team"}); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := w.admin.PutProjectMember(ctx, p, f.Name, api.ProjectMemberRequest{Role: &member}); err != nil {
 			return err
 		}
 	}

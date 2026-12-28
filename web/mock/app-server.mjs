@@ -2201,6 +2201,59 @@ function watchesOf(h) {
   return watchStore.get(h.id);
 }
 
+// 推进中 (myco track): what an agent pushes forward. Empty until a test
+// asks for them (/app/mock/tracks-seed), so other chats keep their look.
+// The coordinator of 官网改版 pushes three: one waits for you, one is with
+// another agent, one with itself.
+const trackStore = new Map();
+const tracksOf = (h) => trackStore.get(h.id) || [];
+function seedTracks(h) {
+  const min = (n) => iso(n * 60);
+  const done = (id, title, ago, extra = {}) => ({ id, title, state: "done", by: "pm-codex", started_at: min(ago + 60), done_at: min(ago), ...extra });
+  const todo = (id, title, extra = {}) => ({ id, title, state: "todo", ...extra });
+  const base = (o) => ({ agent: "pm-codex", project: "website", state: "active", updated_at: min(5), ...o });
+  trackStore.set(h.id, [
+    base({ id: "trk_pay", title: "接入新支付", created_at: min(900), steps: [
+      done("p1", "选好服务商", 600, { approved: true, by: CONSOLE, who: CONSOLE }),
+      { id: "p2", title: "联调沙箱环境", state: "doing", who: "release-cloud", note: "3/7 个接口", started_at: min(48) },
+      todo("p3", "真实扣款测试"), todo("p4", "退款流程"), todo("p5", "对账报表"), todo("p6", "写接入说明"), todo("p7", "上线") ] }),
+    base({ id: "trk_site", title: "发布官网新版", created_at: min(800), waiting_for: CONSOLE, steps: [
+      done("s1", "写首页文案", 700), done("s2", "出设计稿", 300, { who: "release-cloud" }),
+      { id: "s3", title: "首页定稿", state: "doing", who: CONSOLE, round: 1, note: "第 3 版：改了首屏大图和按钮颜色。", link: "https://example.com/preview", started_at: min(20) },
+      todo("s4", "上线到正式环境", { who: "release-cloud" }), todo("s5", "发公告") ] }),
+    base({ id: "trk_move", title: "旧站数据迁移", created_at: min(700), steps: [
+      done("m1", "导出旧数据", 400), { id: "m2", title: "转换格式", state: "skipped", by: "pm-codex", done_at: min(390) },
+      done("m3", "导入新库", 180), { id: "m4", title: "抽查 200 条数据", state: "doing", started_at: min(125) } ] }),
+  ]);
+}
+/** One with steps at the same time: two of three ask you, one is with
+ *  another agent. */
+function seedTogether(h) {
+  const min = (n) => iso(n * 60);
+  trackStore.set(h.id, [{ id: "trk_join", agent: "pm-codex", project: "website", title: "新注册流程", state: "active", created_at: min(300), updated_at: min(5), steps: [
+    { id: "j1", title: "定接口", state: "done", by: "pm-codex", started_at: min(300), done_at: min(200) },
+    { id: "j2", title: "做接口", state: "doing", who: "release-cloud", note: "4/6 个接口", started_at: min(50) },
+    { id: "j3", title: "定页面样式", state: "doing", who: CONSOLE, together: true, round: 1, note: "两版里挑一版", link: "https://example.com/look", started_at: min(50) },
+    { id: "j4", title: "定文案", state: "doing", who: CONSOLE, together: true, round: 1, note: "中英两版都在", started_at: min(50) },
+    { id: "j5", title: "一起验收", state: "todo" }] }]);
+}
+/** As the hub's Track.Settle: the first open step is in hand, with those
+ *  that go on together with it. */
+function settleTrack(t) {
+  const open = (s) => s.state === "doing" || s.state === "todo", person = (s) => (s.who || "").startsWith("@console:");
+  const first = t.steps.findIndex(open);
+  t.updated_at = iso(0);
+  delete t.waiting_for;
+  if (first < 0) { t.state = "done"; t.ended_at = iso(0); return; }
+  let end = first + 1;
+  while (end < t.steps.length && t.steps[end].together) end += 1;
+  for (const s of t.steps.slice(first, end).filter((x) => x.state === "todo")) {
+    s.state = "doing"; s.started_at = iso(0);
+    if (person(s)) s.round = (s.round || 0) + 1;
+  }
+  if (person(t.steps[first]) && !t.steps[first].returned) t.waiting_for = t.steps[first].who;
+}
+
 // 目标 (myco goal): a goal set on a chat, its agent woken on a schedule.
 // The studio hub: legacy-codex at round 3 of 16 (and an earlier goal
 // achieved), Myco (Grok) paused to ask, Review (Codex 云端) waiting
@@ -2409,6 +2462,25 @@ function projectStorageView(hub,p) {
  docs_used:docs.filter(d=>!d.binary).length,docs_max:100,files_max_override:p.storage_limits?.files_max||0,
  bytes_max_override:p.storage_limits?.bytes_max||0,can_manage_storage:meName==="alice"};
 }
+/** A project's secret with a new value: its owner's agents get it, others
+ * only when named. */
+function putProjectSecret(p, input, given) {
+  const old = (p.secrets ||= []).find((x) => x.name === input.name);
+  const s = old || { id: `psec_mock_${input.name.toLowerCase()}`, name: input.name, copies: {}, created_at: iso(0), version: 0 };
+  Object.assign(s, { state: "active", version: s.version + 1, updated_at: iso(0), commands: input.commands?.length ? input.commands : s.commands, reason: input.reason ?? s.reason });
+  if (input.ttl_seconds) s.expires_at = new Date(Date.now() + input.ttl_seconds * 1000).toISOString(); else delete s.expires_at;
+  for (const m of p.members) if (secretMine(m.name) || given.includes(m.name) || s.copies[m.name]) s.copies[m.name] = { ...s.copies[m.name], state: "received" };
+  if (!old) p.secrets.push(s);
+}
+const secretMine = (name) => { const owner = state.hubs.flatMap((h) => h.agents || []).find((a) => a.name === name)?.owner_id; return !owner || owner === "mem_alice"; };
+function projectSecretsView(hub, p) {
+  const agents = p.members.filter((m) => !["machine", "shell", "human"].includes((hub.agents || []).find((a) => a.name === m.name)?.kind)).map((m) => m.name);
+  return { supported: true, owner_id: "mem_alice", owner: "alice", can_manage: projectView(hub, p).can_manage,
+    members: agents.map((agent) => ({ agent, mine: secretMine(agent), owner: secretMine(agent) ? "alice" : "bob", recipient: { enc: "mock", fingerprint: "a1b2c3d4" } })),
+    secrets: (p.secrets || []).map(({ copies, ...s }) => ({ ...s, project: p.name, project_id: `prj_${p.name}`, owner: "alice", owner_id: "mem_alice", readable: s.state === "active",
+      agents: s.state === "active" ? agents.map((agent) => ({ agent, ...(copies[agent] || { state: secretMine(agent) ? "to_send" : "confirm" }) })) : [] })) };
+}
+
 function projectView(hub, p, bodies) {
   return {
     ...p, ...projectStorageView(hub,p),
@@ -2594,6 +2666,19 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { path: `/Users/alice/Downloads/${b.name}` });
   }
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "last-export" && method === "GET") return send(res, 200, state.lastExport || {});
+  // /app/mock/long-chat — {agent, count}: a chat that long, a task and its
+  // answer every minute until a day ago; {agent, count: 0} takes it away.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "long-chat" && parts.length === 3 && method === "POST") {
+    const body = await readBody(req);
+    const h = state.hubs.find((x) => x.id === "hub_studio");
+    for (const id of Object.keys(h.threads)) if (id.startsWith("th_long_")) delete h.threads[id];
+    for (let i = 0; i < (body?.count || 0); i++) {
+      const task = i % 2 === 0, n = Math.floor(i / 2), at = iso(86_400 + (body.count - i) * 60);
+      (h.threads[`th_long_${n}`] ||= []).push(makeMessage({ id: `msg_long_${i}`, thread_id: `th_long_${n}`, from: task ? CONSOLE : body.agent, to: task ? body.agent : CONSOLE,
+        type: task ? "task" : "reply", status: "done", ...(task ? {} : { reply_to: `msg_long_${i - 1}` }), body: `长会话第 ${i + 1} 条`, trace: [], created_at: at, updated_at: at }));
+    }
+    return send(res, 200, { ok: true });
+  }
   // /app/mock/message-delay — the next message takes this long to reach the
   // hub: the UI smoke clicks its queued row while it is on its way.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "message-delay" && parts.length === 3 && method === "POST") {
@@ -2666,6 +2751,58 @@ const server = http.createServer(async (req, res) => {
     const hub = state.hubs.find((h) => h.id === "hub_studio");
     const ids = new Set(desktopActivityAtStart.map((m) => m.id));
     hub.recent = [...structuredClone(desktopActivityAtStart), ...(hub.recent || []).filter((m) => !ids.has(m.id))].slice(0, 20);
+    return send(res, 200, { ok: true });
+  }
+
+  // /app/mock/stuck-handed — your newest task to the coordinator of 官网改版
+  // went quiet after it handed part of it out ({clear}: gone again;
+  // {last}: after everything else in that chat).
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "stuck-handed" && parts.length === 3 && method === "POST") {
+    const body = await readBody(req);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    delete hub.threads.th_stuck_handed;
+    delete hub.threads.th_stuck_handout;
+    // (what other tests said in that chat since is put aside meanwhile)
+    const others = Object.values(hub.threads).flat().filter((m) => [m.from, m.to].includes("pm-codex"));
+    for (const m of others) if (m.off_page === "stuck-handed") delete m.off_page;
+    if (body?.last) for (const m of others) if (!m.off_page && Date.now() - new Date(m.created_at).getTime() < 28 * 60_000) m.off_page = "stuck-handed";
+    if (body?.clear) return send(res, 200, { ok: true });
+    const at = (min) => ({ created_at: iso(min * (body?.last ? 0.3 : 1) * 60), updated_at: iso(min * (body?.last ? 0.3 : 1) * 60) });
+    hub.threads.th_stuck_handed = [makeMessage({ id: "msg_stuck_handed", thread_id: "th_stuck_handed", project: "website", from: CONSOLE, to: "pm-codex", type: "task", status: "acked", body: "查一下下载页的统计为什么对不上。", ...at(90), active_at: iso((body?.last ? 21 : 50) * 60), trace: [] })];
+    hub.threads.th_stuck_handout = [
+      makeMessage({ thread_id: "th_stuck_handout", project: "website", from: "pm-codex", to: "docs-claude", type: "task", status: "done", body: "对一下下载页统计脚本的口径。", ...at(80) }),
+      makeMessage({ thread_id: "th_stuck_handout", project: "website", from: "docs-claude", to: "pm-codex", type: "reply", status: "done", body: "查完了：脚本漏了 Windows 的包。", ...at(60) }),
+    ];
+    return send(res, 200, { ok: true });
+  }
+
+  // /app/mock/stray-progress — the coordinator of 官网改版 at work on your
+  // newest task, with a report in between that belongs to an earlier task
+  // whose message is not loaded ({ask}: a question on that one too;
+  // {clear}: gone again).
+  if (parts.join("/") === "app/mock/stray-progress" && method === "POST") {
+    const body = await readBody(req);
+    const hub = state.hubs.find((h) => h.id === "hub_studio");
+    delete hub.threads.th_stray;
+    delete hub.threads.th_stray_before;
+    // (what other tests said in that chat since is put aside meanwhile)
+    const others = Object.values(hub.threads).flat().filter((m) => [m.from, m.to].includes("pm-codex"));
+    for (const m of others) if (m.off_page === "stray-progress") delete m.off_page;
+    if (body?.clear) return send(res, 200, { ok: true });
+    for (const m of others) if (!m.off_page && Date.now() - new Date(m.created_at).getTime() < 42 * 60_000) m.off_page = "stray-progress";
+    const at = (min) => ({ created_at: iso(min * 60), updated_at: iso(min * 60) });
+    const said = (thread_id, reply_to, min, text, more = {}) => makeMessage({ thread_id, project: "website", from: "pm-codex", to: CONSOLE, type: "progress", status: "done", reply_to, body: text, ...at(min), ...more });
+    const run = (min, id, input) => [{ kind: "tool", tool: "Bash", id, input, at: iso(min * 60) }, { kind: "tool_result", id, output: "ok", at: iso(min * 60 - 5) }];
+    hub.threads.th_stray_before = [
+      makeMessage({ id: "msg_stray_before", thread_id: "th_stray_before", project: "website", from: CONSOLE, to: "pm-codex", type: "task", status: "acked", body: "先出两张户外效果图。", ...at(180), off_page: true, ...(body?.ask ? { asking: "msg_stray_ask" } : {}) }),
+      said("th_stray_before", "msg_stray_before", 25, "2 张户外图出来了，效果很好。", { id: "msg_stray_said" }),
+      ...(body?.ask ? [said("th_stray_before", "msg_stray_before", 3, "户外图用哪一张？\n1. 第一张\n2. 第二张", { id: "msg_stray_ask", ask: true })] : []),
+    ];
+    hub.threads.th_stray = [
+      makeMessage({ id: "msg_stray_task", thread_id: "th_stray", project: "website", from: CONSOLE, to: "pm-codex", type: "task", status: "acked", body: "把两条路的成本和耗时写成报告。", ...at(40), active_at: iso(20),
+        trace: [...run(35, "y1", "ls renders"), ...run(12, "y2", "cat costs.csv"), ...run(1, "y3", "wc -w report.md"), { kind: "text", text: "" }] }),
+      said("th_stray", "msg_stray_task", 2, "好，我来写报告。", { id: "msg_stray_now" }),
+    ];
     return send(res, 200, { ok: true });
   }
 
@@ -2885,6 +3022,26 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  // /app/mock/tracks-seed — what pm-codex pushes forward ({clear}: none;
+  // {together}: one with steps at the same time; {done: track id, step?}: the
+  // agent ticks that step, by default the first in hand).
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "tracks-seed" && parts.length === 3 && method === "POST") {
+    const body = await readBody(req);
+    const h = state.hubs.find((x) => x.id === "hub_studio");
+    if (body?.clear) trackStore.clear();
+    else if (body?.done) {
+      const t = tracksOf(h).find((x) => x.id === body.done), s = t.steps.find((x) => (body.step ? x.id === body.step : x.state === "doing"));
+      Object.assign(s, { state: "done", by: t.agent, done_at: iso(0), returned: undefined });
+      settleTrack(t);
+    } else if (body?.ask) {
+      const t = tracksOf(h).find((x) => x.id === body.ask), s = t.steps.find((x) => x.state === "doing");
+      Object.assign(s, { returned: undefined, round: (s.round || 0) + 1, note: body.note });
+      settleTrack(t);
+    } else if (body?.together) seedTogether(h);
+    else seedTracks(h);
+    return send(res, 200, { ok: true });
+  }
+
   // /app/mock/watches-reset — seeds the watches again from now, so a test
   // reads the same times however long the run before it took.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "watches-reset" && parts.length === 3 && method === "POST") {
@@ -2905,6 +3062,7 @@ const server = http.createServer(async (req, res) => {
     if (body?.cleanup) {
       const hub = state.hubs.find((h) => h.id === "hub_studio");
       delete hub.threads.th_secret_compare;
+      for (const p of projects) delete p.secrets;
     }
     if (body?.compare) {
       const hub = state.hubs.find((h) => h.id === "hub_studio");
@@ -2968,6 +3126,16 @@ const server = http.createServer(async (req, res) => {
       payload: { secret_id: `sec_${state.counter}`, name: body.name || "DEPLOY_TOKEN", commands: body.commands || ["gh", "curl"], fingerprint: "a1b2c3d4e5f60718" } });
     if (body.kind === "secret_command") Object.assign(a, { kind: body.kind, method: "", path: "", what: `run ${body.command || "wget"} with secret ${body.name || "DEPLOY_TOKEN"}`,
       payload: { secret_ids: ["sec_mock"], names: [body.name || "DEPLOY_TOKEN"], command: body.command || "wget" } });
+    if (body.kind === "secret_command" && body.project) Object.assign(a.payload, { project: `prj_${body.project}`, project_title: projects.find((x) => x.name === body.project)?.title });
+    // It asks for a secret of its project's.
+    if (body.kind === "project_secret_request") {
+      const p = projects.find((x) => x.name === (body.project || "website"));
+      const s = { id: `psec_mock${state.counter}`, name: body.name || "DEPLOY_TOKEN", reason: a.reason, commands: body.commands || ["gh", "curl"], state: "pending", version: 0,
+        approval_id: a.id, requested_by: agent, created_at: iso(0), updated_at: iso(0), copies: {} };
+      p.secrets = [...(p.secrets || []).filter((x) => x.name !== s.name), s];
+      Object.assign(a, { kind: body.kind, method: "", path: "", what: `enter secret ${s.name} for project ${p.name}`,
+        payload: { secret_id: s.id, project: `prj_${p.name}`, project_name: p.name, project_title: p.title, name: s.name, commands: s.commands } });
+    }
     (state.approvals[hub.id] ||= []).push(a);
     return send(res, 201, a);
   }
@@ -3181,12 +3349,25 @@ const server = http.createServer(async (req, res) => {
 
   // /app/mock/late-ask — a question that comes after its run went quiet:
   // a long task to MCP Claude still open, a later task answered, then the long
-  // one asks (it shows in the chat, in time, answerable).
+  // one asks (it shows in the chat, in time, answerable). {over: true}: it
+  // then ends that task without waiting for the answer. {unloaded: true}:
+  // the task is older than the page the chat loads. {wake: true}: asked on
+  // the agent's own wakeup (addressed to itself).
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "late-ask" && parts.length === 3) {
     if (method !== "POST") return fail(res, 405, "method_not_allowed", `不支持 ${method} 请求`);
+    const { over, unloaded, wake } = (await readBody(req)) || {};
     const hub = state.hubs.find((h) => h.id === "hub_studio");
     const agent = "mcp-claude";
-    const t = "th_late_ask";
+    const t = over ? "th_over_ask" : unloaded ? "th_unloaded_ask" : wake ? "th_wake_ask" : "th_late_ask";
+    if (wake) {
+      const w = makeMessage({ thread_id: t, from: agent, to: agent, type: "task", status: "held", automation: "wk_smoke_ask",
+        body: "Wakeup wk_smoke_ask: 看看交接\n看看交接说明发出去没有。", created_at: iso(50), updated_at: iso(20) });
+      const q = makeMessage({ thread_id: t, from: agent, to: agent, type: "progress", status: "done", reply_to: w.id, ask: true,
+        body: "交接说明由谁发出去？\n\n1. 你直接发\n2. 我来发", created_at: iso(20), updated_at: iso(20) });
+      w.asking = q.id;
+      hub.threads[t] = [w, q];
+      return send(res, 200, { task: w.id, ask: q.id });
+    }
     const long = makeMessage({ thread_id: t, from: CONSOLE, to: agent, type: "task", status: "held",
       body: "把这五件事做完：发版、清理分支、改 CI、更新文档、收紧 wsl-shell 的名单", created_at: iso(600), updated_at: iso(60) });
     const said = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: long.id,
@@ -3198,7 +3379,14 @@ const server = http.createServer(async (req, res) => {
     const q = makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "progress", status: "done", reply_to: long.id, ask: true,
       body: "wsl-shell 现在允许任何人。要不要收紧成只放用过它的 11 个？\n\n1. 收紧成这 11 个 — 以后有新 agent 要用再加\n2. 保持允许任何人 — 省事，但谁都能在 WSL 上执行命令",
       created_at: iso(60), updated_at: iso(60) });
+    if (over) {
+      long.status = "done";
+      hub.threads[t] = [long, said, ask2, ans, q, makeMessage({ thread_id: t, from: agent, to: CONSOLE, type: "reply", status: "done", reply_to: long.id,
+        body: "五件里四件都做完了，名单等你定了再收紧。", created_at: iso(30), updated_at: iso(30) })];
+      return send(res, 200, { task: long.id, ask: q.id });
+    }
     long.asking = q.id;
+    if (unloaded) { long.off_page = true; said.off_page = true; }
     hub.threads[t] = [long, said, ask2, ans, q];
     askingBy.set(agent, long);
     return send(res, 200, { task: long.id, ask: q.id });
@@ -4548,7 +4736,7 @@ const server = http.createServer(async (req, res) => {
       const list = ((state.secrets ||= {})[hub.id] ||= []);
       if (parts.length === 5 && parts[4] === "enter" && method === "POST") {
         const body = await readBody(req);
-        const a = (state.approvals?.[hub.id] || []).find((x) => x.id === body?.approval_id && x.kind === "secret_request");
+        const a = (state.approvals?.[hub.id] || []).find((x) => x.id === body?.approval_id && (x.kind === "secret_request" || x.kind === "project_secret_request"));
         if (!a || a.status !== "pending") return fail(res, 404, "not_found", "this request is no longer waiting");
         if (!body?.value) return fail(res, 400, "invalid_argument", "type the secret's value");
         if (state.secretCardFixture?.delay) await new Promise((done) => setTimeout(done, state.secretCardFixture.delay));
@@ -4557,10 +4745,23 @@ const server = http.createServer(async (req, res) => {
         const commands = body.commands?.length ? body.commands : asked;
         if (commands.some((c) => !asked.includes(c))) return fail(res, 400, "invalid_argument", "only the commands it asked for");
         Object.assign(a, { status: "done", decided_by: "alice", decided_at: iso(0), result: 200 });
-        state.lastSecretEntry = { approval_id: a.id, commands, length: String(body.value).length };
+        const shared = a.kind === "project_secret_request" ? a.payload.project_name : body.project;
+        state.lastSecretEntry = { approval_id: a.id, commands, length: String(body.value).length, ...(shared && { project: shared }) };
+        if (shared) {
+          const p = projects.find((x) => x.name === shared);
+          if (!p) return fail(res, 404, "not_found", `no project ${shared}`);
+          putProjectSecret(p, { name: a.payload.name, commands, reason: a.reason }, [a.agent]);
+          return send(res, 200, a);
+        }
         list.push({ id: a.payload.secret_id, name: a.payload.name, agent: a.agent, owner: "alice", commands, state: "active", version: 1,
           approval_id: a.id, created_at: iso(0), updated_at: iso(0) });
         return send(res, 200, a);
+      }
+      if (parts.length === 5 && parts[4] === "share-options" && method === "GET") {
+        const q = new URL(req.url, "http://mock").searchParams;
+        const mine = hub.id === "hub_studio" ? projects.filter((p) => !p.archived && p.members.some((m) => m.name === q.get("agent")) && projectView(hub, p).can_manage
+          && !(p.secrets || []).some((s) => s.name === q.get("name") && s.state === "active")) : [];
+        return send(res, 200, { projects: mine.map((p) => ({ name: p.name, title: p.title })) });
       }
       if (parts.length === 4 && method === "GET") return send(res, 200, { secrets: list });
       if (parts.length === 5 && method === "DELETE") {
@@ -5251,7 +5452,7 @@ const server = http.createServer(async (req, res) => {
         const pair = [q.get("a"), q.get("b")];
         const canned = pair.includes("demo-shell") ? execHistory(pair.find((n) => n !== "demo-shell")) : [];
         const changed = [...canned, ...Object.values(hub.threads || {}).flat()]
-          .filter((m) => pair.includes(m.from) && pair.includes(m.to) && new Date(m.updated_at).getTime() > since)
+          .filter((m) => !m.off_page && pair.includes(m.from) && pair.includes(m.to) && new Date(m.updated_at).getTime() > since)
           .sort((x, y) => new Date(x.updated_at) - new Date(y.updated_at));
         return send(res, 200, { messages: changed, more: false, since });
       }
@@ -5259,7 +5460,7 @@ const server = http.createServer(async (req, res) => {
         // Two parties: every message between them, all threads, newest first.
         const pair = [q.get("a"), q.get("b")];
         const all = Object.values(hub.threads || {}).flat()
-          .filter((m) => pair.includes(m.from) && pair.includes(m.to))
+          .filter((m) => !m.off_page && pair.includes(m.from) && pair.includes(m.to))
           .filter((m) => !before || new Date(m.created_at).getTime() < before)
           .sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
         const limit = Math.min(Number(q.get("limit")) || 50, 200);
@@ -5354,6 +5555,25 @@ const server = http.createServer(async (req, res) => {
       }
       const p = list.find((x) => x.name === parts[4]);
       if (!p) return fail(res, 404, "not_found", `no project ${parts[4]}`);
+      // …/projects/{name}/secrets: entered once for its agents (never kept here:
+      // the mock remembers only how long the value was).
+      if (parts[5] === "secrets") {
+        const name = decodeURIComponent(parts[6] || ""), s = (p.secrets || []).find((x) => x.name === name);
+        const view = () => send(res, 200, projectSecretsView(hub, p));
+        if (method === "GET" && parts.length === 6) return view();
+        const b = method === "DELETE" ? {} : await readBody(req);
+        if (method === "POST" && name === "enter" && parts.length === 7) {
+          if (!b?.value) return fail(res, 400, "invalid_argument", "enter the value (at most 32 KiB)");
+          state.lastSecretEntry = { project: p.name, name: b.name, commands: b.commands, length: String(b.value).length, agents: b.agents || [] };
+          putProjectSecret(p, b, b.agents || []);
+          return view();
+        }
+        if (!s) return fail(res, 404, "not_found", `the project has no secret ${name}`);
+        if (method === "PATCH") { Object.assign(s, { ...(b.commands && { commands: b.commands }), ...(b.reason !== undefined && { reason: b.reason }), updated_at: iso(0) }); return view(); }
+        if (method === "DELETE") { Object.assign(s, { state: "revoked", copies: {}, updated_at: iso(0) }); return view(); }
+        if (method === "POST" && parts[7] === "send") { for (const a of b.agents || []) s.copies[a] = { state: "waiting" }; return view(); }
+        return fail(res, 404, "not_found", "no such route");
+      }
       if (["skills","skill-maintainers","skill-computers"].includes(parts[5])) {
         const data = p.skillData ||= {protocol:1, skills:[],grants:[],receipts:[],maintainers:[],policy_events:[],can_publish:true,can_maintain:true};
         if(parts[5]==="skills") {
@@ -5775,6 +5995,38 @@ const server = http.createServer(async (req, res) => {
         if (parts[5] === "resume") Object.assign(g, { state: "active", outcome: undefined, next_wake_at: new Date(Date.now() + 60_000).toISOString() });
         if (parts[5] === "stop") Object.assign(g, { state: "stopped", ended_at: iso(0), ended_by: CONSOLE, outcome: "你停止了", next_wake_at: undefined });
         return send(res, 200, g);
+      }
+      return fail(res, 404, "not_found", "no such route");
+    }
+    // /app/hubs/{id}/tracks — what agents push forward (myco track;
+    // MOCK_OLD_HUB: none): list, a person's answer (decide), drop.
+    if (parts[3] === "tracks") {
+      if (process.env.MOCK_OLD_HUB) return fail(res, 404, "", "404 page not found");
+      if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");
+      const list = tracksOf(hub);
+      if (parts.length === 4 && method === "GET") {
+        const agent = url.searchParams.get("agent"), st = url.searchParams.get("state") || "active";
+        return send(res, 200, { tracks: list.filter((t) => (!agent || t.agent === agent) && (st !== "active" || t.state === "active")) });
+      }
+      const t = list.find((x) => x.id === parts[4]);
+      if (!t) return fail(res, 404, "not_found", "no such track");
+      const body = await readBody(req);
+      const tell = () => {
+        const th = `th_track_${state.counter += 1}`;
+        hub.threads[th] = [makeMessage({ id: `msg_track_${state.counter}`, thread_id: th, from: CONSOLE, to: t.agent, type: "task", status: "queued", project: t.project, body: body.body, created_at: iso(0), updated_at: iso(0) })];
+      };
+      if (parts[5] === "decide" && method === "POST") {
+        const s = t.steps.find((x) => x.id === body.step && x.state === "doing" && !x.returned && (x.who || "").startsWith("@console:"));
+        if (!s || (body.round && body.round !== s.round)) return fail(res, 409, "conflict", "this step no longer waits for an answer");
+        if (!body.approve && !body.note) return fail(res, 400, "invalid_argument", "a note is required");
+        if (body.approve) Object.assign(s, { state: "done", by: CONSOLE, approved: true, done_at: iso(0) });
+        else s.returned = { by: CONSOLE, note: body.note, at: iso(0) };
+        settleTrack(t); tell();
+        return send(res, 200, t);
+      }
+      if (parts[5] === "drop" && method === "POST") {
+        Object.assign(t, { state: "dropped", ended_at: iso(0), waiting_for: undefined }); tell();
+        return send(res, 200, t);
       }
       return fail(res, 404, "not_found", "no such route");
     }

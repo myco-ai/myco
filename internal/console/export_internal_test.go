@@ -1,6 +1,7 @@
 package console
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,15 @@ func TestExportSavesToDownloads(t *testing.T) {
 	// Again: a second file, not overwritten.
 	if resp, raw := post(`{"name":"和 pm-codex 的对话.md","content":"x"}`); resp.StatusCode != 200 || !strings.Contains(string(raw), "(1).md") {
 		t.Fatalf("second: %d %s", resp.StatusCode, raw)
+	}
+	// A long conversation: past the 1 MB other requests may have.
+	long := strings.Repeat("一条很长的消息\n", 300_000)
+	in, _ := json.Marshal(map[string]string{"name": "long.md", "content": long})
+	if resp, raw := post(string(in)); resp.StatusCode != 200 {
+		t.Fatalf("a long one: %d %s", resp.StatusCode, raw)
+	}
+	if got, _ := os.ReadFile(filepath.Join(home, "Downloads", "long.md")); string(got) != long {
+		t.Fatalf("a long one was saved as %d bytes, want %d", len(got), len(long))
 	}
 	if resp, _ := post(`{"name":"run.sh","content":"x"}`); resp.StatusCode != 400 {
 		t.Fatalf("another kind of file: %d", resp.StatusCode)

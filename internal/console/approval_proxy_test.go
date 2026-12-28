@@ -25,7 +25,7 @@ func TestSingleApprovalProxyReadsAuthorizedCard(t *testing.T) {
 	if _, err := worker.PutSecretKey(c, api.SecretKey{Enc: pub.Enc, Sign: pub.Sign}); err != nil {
 		t.Fatal(err)
 	}
-	approval, err := worker.RequestSecret(c, api.SecretRequest{Name: "DEMO", Reason: "fixture only", Commands: []string{"gh"}}, false)
+	approval, err := worker.RequestSecret(c, api.SecretRequest{Name: "DEMO", Reason: "fixture only", Commands: []string{"gh"}}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

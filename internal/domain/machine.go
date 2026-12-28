@@ -129,6 +129,12 @@ type Runtime struct {
 	// ProviderHost is only the effective endpoint host and port, never URL credentials or a path.
 	ProviderHost string `json:"provider_host,omitempty"`
 	Providers    string `json:"providers,omitempty"`
+	// ProviderVendor is who serves its model: anthropic, openai, or a third
+	// party's host name (never a key, path or port); "" from older runners.
+	ProviderVendor string `json:"provider_vendor,omitempty"`
+	// CLIProviders, from a machine node, is each agent CLI's vendor and
+	// known models there, as JSON (EncodeCLIProviders) to stay comparable.
+	CLIProviders string `json:"cli_providers,omitempty"`
 	// Effort is the reasoning effort the CLI runs with; EffortSource is
 	// app (the agent's run settings), self (the agent reported it) or "".
 	Effort       string `json:"effort,omitempty"`
@@ -443,13 +449,16 @@ func (r Runtime) Validate() error {
 	if len(r.Providers) > 32768 {
 		return Errf(CodeInvalidArgument, "provider inventory too large")
 	}
-	for _, s := range []string{r.CLI, r.CLIVersion, r.Model, r.ModelSource, r.Access, r.Provider, r.ProviderSource, r.ProviderHost, r.Effort, r.EffortSource, r.MaxAccess, r.Away, r.Env, r.RunnerInstance} {
+	for _, s := range []string{r.CLI, r.CLIVersion, r.Model, r.ModelSource, r.Access, r.Provider, r.ProviderSource, r.ProviderHost, r.ProviderVendor, r.Effort, r.EffortSource, r.MaxAccess, r.Away, r.Env, r.RunnerInstance} {
 		if len(s) > 120 || strings.ContainsAny(s, "\x00\n\r") {
 			return Errf(CodeInvalidArgument, "runtime fields must be single lines under 120 characters")
 		}
 	}
 	if len(r.Features) > 400 || strings.ContainsAny(r.Features, "\x00\n\r\t") {
 		return Errf(CodeInvalidArgument, "runtime features must be short names")
+	}
+	if len(r.CLIProviders) > 65536 {
+		return Errf(CodeInvalidArgument, "runtime provider report is too large")
 	}
 	if len(r.RunnerSlots) > 32768 {
 		return Errf(CodeInvalidArgument, "runtime slot report is too large")

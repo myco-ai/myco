@@ -170,9 +170,11 @@ type Backend struct {
 	// connects are computers being connected over SSH or WSL.
 	connects connectJobs
 	// os: what pages use of this computer (myco.os, oscalls.go).
-	os      osState
-	Store   *Store
-	Secrets Secrets
+	os osState
+	// secretSends: project secrets sealed for agents that joined later.
+	secretSends secretSends
+	Store       *Store
+	Secrets     Secrets
 	// Timeout bounds each call to a hub (default 12s: a hub far away takes
 	// a few seconds a request; adding a hub 15s).
 	Timeout time.Duration
@@ -365,6 +367,7 @@ func (b *Backend) Handler() http.Handler {
 	m.HandleFunc("DELETE /app/hubs/{id}", b.removeHub)
 	m.HandleFunc("GET /app/overview", b.overview)
 	b.pinRoutes(m)
+	b.trackRoutes(m)
 	b.pageDataRoutes(m)
 	// Messages taken out of your own view (删除), kept on the hub.
 	m.HandleFunc("GET /app/hubs/{id}/hidden", b.withHub(func(w http.ResponseWriter, r *http.Request, c *client.Client) {
@@ -880,7 +883,8 @@ func (b *Backend) Handler() http.Handler {
 			Name    string `json:"name"`
 			Content string `json:"content"`
 		}
-		if !decode(w, r, &in) {
+		// (as JSON the text is longer: line ends and quotes are escaped)
+		if !decodeUpTo(w, r, &in, 2*maxExport) {
 			return
 		}
 		ext := strings.ToLower(filepath.Ext(in.Name))
@@ -2023,7 +2027,16 @@ func hostOf(u string) string {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	return decodeUpTo(w, r, v, 1<<20)
+}
+
+// decodeUpTo is decode for a body that may be longer.
+func decodeUpTo(w http.ResponseWriter, r *http.Request, v any, most int64) bool {
+	b, err := io.ReadAll(io.LimitReader(r.Body, most+1))
+	if err == nil && int64(len(b)) > most {
+		writeErr(w, &client.Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: fmt.Sprintf("the request is larger than %d MB", most>>20)})
+		return false
+	}
 	if err == nil {
 		err = json.Unmarshal(b, v)
 	}
@@ -2154,7 +2167,7 @@ const maxTextPreview = 2 << 20
 var revealExport = revealFile
 
 // maxExport bounds a conversation export the app saves (rendered by it).
-const maxExport = 64 << 20
+const maxExport = 256 << 20
 
 // inlineVideo is the type to play a message's video under in the app, or
 // "" when it is not one: the plain types the system web views play (WebKit

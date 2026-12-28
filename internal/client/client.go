@@ -32,6 +32,8 @@ type Error struct {
 	Message    string
 	Suggestion string
 	Retryable  bool
+	// Dispatch details a coordinator's task the Hub held back.
+	Dispatch *api.DispatchCheck
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -205,7 +207,7 @@ func decodeError(status int, data []byte) error {
 			Suggestion: "the hub or its proxy may be restarting; retry shortly"}
 	}
 	return &Error{Status: status, Code: ae.Code, Message: ae.Message, Suggestion: ae.Suggestion,
-		Retryable: ae.Retryable || status >= 500, ErrorNode: ae.ErrorNode}
+		Retryable: ae.Retryable || status >= 500, ErrorNode: ae.ErrorNode, Dispatch: ae.Dispatch}
 }
 
 func dryQuery(dry bool) url.Values {
@@ -1085,6 +1087,11 @@ func (c *Client) ReportRuntime(ctx context.Context, r api.Runtime) error {
 		// they came from.
 		if (r.ModelsFrom != "" || r.ModelsAt != nil) && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && (strings.Contains(apiErr.Message, `unknown field "models_from"`) || strings.Contains(apiErr.Message, `unknown field "models_at"`)) {
 			r.ModelsFrom, r.ModelsAt = "", nil
+			continue
+		}
+		// Hubs before provider vendors (v0.25.26): drop them, report the rest.
+		if (r.ProviderVendor != "" || r.CLIProviders != nil) && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && (strings.Contains(apiErr.Message, `unknown field "provider_vendor"`) || strings.Contains(apiErr.Message, `unknown field "cli_providers"`)) {
+			r.ProviderVendor, r.CLIProviders = "", nil
 			continue
 		}
 		if (r.ProviderHost != "" || r.Providers != nil) && errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && (strings.Contains(apiErr.Message, `unknown field "provider_host"`) || strings.Contains(apiErr.Message, `unknown field "providers"`)) {

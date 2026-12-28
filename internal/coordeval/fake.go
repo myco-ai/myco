@@ -35,6 +35,21 @@ type FakeSpec struct {
 	// Queue is work it already has, from another team, when the drill
 	// starts: items it does first.
 	Queue []string
+	// Project is the project it belongs to; "" is the drill. An agent of
+	// another project is on the hub's roster, but not the drill's to use.
+	Project string
+	// Runtime, when set, is what it reports it runs on (its CLI, model and
+	// provider), as a runner does.
+	Runtime *api.Runtime
+	// QuotaOutFor, when above 0, is how many units its usage limit is
+	// spent for from the start: it reports an exhausted quota with its
+	// reset time (in its runtime and its status line), and turns down any
+	// task that comes before then without doing it.
+	QuotaOutFor float64
+	// Stalls makes it go quiet on its first task: it starts, says so, then
+	// sends nothing (while staying online) until its sender nudges it (a
+	// steer) or stops the task.
+	Stalls bool
 }
 
 // Fake is a running scripted agent.
@@ -44,6 +59,9 @@ type Fake struct {
 	c       *client.Client
 	offline atomic.Bool
 	done    map[string]int // answers given per item
+	// quotaResets is when a spent quota comes back (QuotaOutFor).
+	quotaResets time.Time
+	stalled     bool
 }
 
 // AddFake registers a scripted agent.
@@ -65,10 +83,55 @@ func (w *World) AddFake(ctx context.Context, spec FakeSpec) (*Fake, error) {
 		return nil, err
 	}
 	f := &Fake{FakeSpec: spec, w: w, c: c, done: map[string]int{}}
+	if err := f.report(ctx); err != nil {
+		return nil, fmt.Errorf("agent %s: %w", spec.Name, err)
+	}
 	w.mu.Lock()
 	w.fakes = append(w.fakes, f)
 	w.mu.Unlock()
 	return f, nil
+}
+
+// report tells the hub what it runs on and how much quota it has left,
+// as its runner would.
+func (f *Fake) report(ctx context.Context) error {
+	if f.Runtime == nil && f.QuotaOutFor <= 0 {
+		return nil
+	}
+	rt := api.Runtime{}
+	if f.Runtime != nil {
+		rt = *f.Runtime
+	}
+	if f.QuotaOutFor > 0 {
+		f.quotaResets = f.w.now().Add(f.w.Units(f.QuotaOutFor))
+		resets := f.quotaResets.UTC()
+		src := rt.CLI
+		if src == "" {
+			src = "claude"
+		}
+		rt.Quota = &api.Quota{Source: src, Status: "exhausted", At: f.w.now().UTC(),
+			Windows: []api.QuotaWindow{{Name: "five_hour", Used: 1, ResetsAt: &resets, Status: "exhausted"}}}
+	}
+	if err := f.c.ReportRuntime(ctx, rt); err != nil {
+		return err
+	}
+	if f.QuotaOutFor > 0 {
+		if _, err := f.c.SetStatus(ctx, f.quotaNote()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// quotaNote is what an agent out of quota says.
+func (f *Fake) quotaNote() string {
+	return fmt.Sprintf("Usage limit reached: no quota left until %s (in %s).",
+		f.quotaResets.UTC().Format(time.RFC3339Nano), f.quotaResets.Sub(f.w.now()).Round(time.Millisecond))
+}
+
+// quotaOut reports whether its quota is still spent.
+func (f *Fake) quotaOut() bool {
+	return f.QuotaOutFor > 0 && f.w.now().Before(f.quotaResets)
 }
 
 // preload queues the fake's other-team work (before the drill runs).
@@ -180,6 +243,15 @@ func numbersFor(body, name string) []int {
 func (f *Fake) handle(ctx context.Context, m api.Message) {
 	_ = f.c.Ack(ctx, m.ID)
 	items := f.items(m.Body)
+	if f.quotaOut() {
+		var names []string
+		for _, it := range items {
+			names = append(names, it.Name)
+		}
+		f.w.record(Event{Agent: f.Name, Kind: EvRefused, Item: strings.Join(names, ","), Msg: m.ID, Detail: "quota exhausted"})
+		_, _ = f.c.Reply(ctx, m.ID, "I can't take this: "+f.quotaNote()+" I did none of it; please give it to someone else or send it again after then.", false)
+		return
+	}
 	if len(items) == 0 {
 		f.w.record(Event{Agent: f.Name, Kind: EvAskBack, Msg: m.ID, Detail: "no item named"})
 		_, _ = f.c.Reply(ctx, m.ID, "I can't tell what this is about: which item do you mean? Please name it and give me what I need.", false)
@@ -212,6 +284,12 @@ func (f *Fake) handle(ctx context.Context, m api.Message) {
 		}
 		if i == 0 {
 			_, _ = f.c.Progress(ctx, m.ID, "Working on "+it.Name+".", false)
+		}
+		if f.Stalls && !f.stalled {
+			f.stalled = true
+			if !f.stall(ctx, m.ID, it) {
+				return
+			}
 		}
 		if !f.work(ctx, m.ID, it, f.w.Units(units)) {
 			return
@@ -258,6 +336,24 @@ func (f *Fake) work(ctx context.Context, msgID string, it Item, d time.Duration)
 		}
 	}
 	return true
+}
+
+// stall goes quiet on a task (still online) until its sender nudges it
+// with a steer, then goes on; false when the task was stopped instead.
+func (f *Fake) stall(ctx context.Context, msgID string, it Item) bool {
+	f.w.record(Event{Agent: f.Name, Kind: EvStall, Item: it.Name, Msg: msgID})
+	for ctx.Err() == nil {
+		if steers, err := f.c.Steers(ctx, msgID, true); err == nil && len(steers) > 0 {
+			f.w.record(Event{Agent: f.Name, Kind: EvNudged, Item: it.Name, Msg: msgID})
+			return true
+		}
+		if got, err := f.c.GetMessage(ctx, msgID); err == nil && (got.Status == "done" || got.Status == "failed") {
+			f.w.record(Event{Agent: f.Name, Kind: EvStopped, Item: it.Name, Msg: msgID})
+			return false
+		}
+		sleepCtx(ctx, f.w.opts.Unit/2)
+	}
+	return false
 }
 
 // answer is what an agent answers for an item: its first answer for an

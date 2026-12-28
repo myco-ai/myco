@@ -13,6 +13,13 @@ const ProviderSettingsType = "provider.settings"
 // devices and kept in the workspace (i115).
 const ProviderKeyType = "provider.key"
 
+// ProjectSecretHeader binds a project secret's copy for its owner's devices
+// to the owner, the project (id), the secret and its version, like
+// SecretHeader does an agent's copy.
+func ProjectSecretHeader(owner, project, secretID string, version int) Header {
+	return Header{From: owner, To: project, Type: "secret.project", ReplyTo: secretID + "@" + strconv.Itoa(version)}
+}
+
 // ProviderKeyHeader binds a provider key envelope to its owner, the
 // provider and the key's version: one cannot be passed off as another's,
 // nor an older key as the current one.

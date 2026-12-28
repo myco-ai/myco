@@ -103,7 +103,7 @@ Agent detail and overview entries include `resume: {created_at, last_used_at?, l
 | `POST /v1/console/me/pairings` | admin | → `{link, expires_at, command}`: a one-time link to add another device of the caller (the owner, for the admin token) |
 | `GET /v1/console/me/devices`, `DELETE /v1/console/me/devices/{id}` | admin | The caller's devices (console tokens); removing one revokes it |
 | `GET /v1/console/agents/{name}/peers` | admin | `{peers: [{agent, messages, last}]}`: the nodes it exchanged messages with (not the console), most recent first |
-| `GET /v1/console/exchanges?a=&b=&before=&limit=&updated_since=&cursor=` | admin | `{messages, more}`: messages between nodes `a` and `b` in either direction, all threads, newest first; `before` (unix ms) pages back. `updated_since` (unix ms, from v0.18.35): only the messages created or changed after it (`updated_at`), oldest change first, up to 500 per page, and `since` echoes it; `cursor_version: 1` confirms keyset pagination and `next_cursor` continues a batch when `more` is true (see below); a hub without it answers the newest page without `since`. Between a person's console (`@console:<member>`) and an agent that member owns, the agent's wakes (tasks it sends itself, `from` = `to`, `automation` a `wak_` id) are in the messages too, with what it said to each (its reply and progress, also `from` = `to`, `reply_to` the wake's task, no `automation` of their own; from v0.24.22), and `deferred_wakes` lists its one-off wakes put off while it is busy (`{id, name, since, until}`: due at `since`, delivered when it is free and at `until` at the latest), in every answer including `updated_since`; a wake leaves it once delivered (from v0.24.19). A person who set wakes for an agent they do not own (through a project coordinator agent they own) sees those wakes, and their `deferred_wakes`, in their own exchange with it; wakes the agent set for itself stay its owner's (from v0.24.19). Nobody else's exchange with that agent shows its wakes. Between a person's console and an agent, `skipped_automations` lists that person's skip-if-busy automations to it whose latest run was skipped because the last task it sent was not finished (`{id, name, at, reason}`), one each, until a later run is sent; it is derived from the runs, so nothing is sent to the busy agent (from v0.24.19) |
+| `GET /v1/console/exchanges?a=&b=&before=&limit=&updated_since=&cursor=` | admin | `{messages, more}`: messages between nodes `a` and `b` in either direction, all threads, newest first; `limit` messages a page (50 by default, 200 at most; hubs up to v0.25.27 answer 200 with 50 and `more: false`, so ask those for 199); `before` (unix ms) pages back. `updated_since` (unix ms, from v0.18.35): only the messages created or changed after it (`updated_at`), oldest change first, up to 500 per page, and `since` echoes it; `cursor_version: 1` confirms keyset pagination and `next_cursor` continues a batch when `more` is true (see below); a hub without it answers the newest page without `since`. Between a person's console (`@console:<member>`) and an agent that member owns, the agent's wakes (tasks it sends itself, `from` = `to`, `automation` a `wak_` id) are in the messages too, with what it said to each (its reply and progress, also `from` = `to`, `reply_to` the wake's task, no `automation` of their own; from v0.24.22), and `deferred_wakes` lists its one-off wakes put off while it is busy (`{id, name, since, until}`: due at `since`, delivered when it is free and at `until` at the latest), in every answer including `updated_since`; a wake leaves it once delivered (from v0.24.19). A person who set wakes for an agent they do not own (through a project coordinator agent they own) sees those wakes, and their `deferred_wakes`, in their own exchange with it; wakes the agent set for itself stay its owner's (from v0.24.19). Nobody else's exchange with that agent shows its wakes. Between a person's console and an agent, `skipped_automations` lists that person's skip-if-busy automations to it whose latest run was skipped because the last task it sent was not finished (`{id, name, at, reason}`), one each, until a later run is sent; it is derived from the runs, so nothing is sent to the busy agent (from v0.24.19) |
 | `GET /v1/console/messages/{id}/trace?after=` | the task's sender (its app sender), or the owner of the recipient node | The run's steps, as above, for the live view in the app. Hub owners and admins read them only as one of these |
 | `POST /v1/console/files?name=` | console (admin or member token) | Uploads a file (the body; `Content-Type` its type) for the app to attach to what it sends next: owned by its sender (`@console:<member>`), so only that sender may attach it, and the recipient may read it once attached. Same limits as `POST /v1/files` (50 MB, kept 7 days by default). With end-to-end encryption on, the app seals it first, as the CLI does. Older hubs answer 404: the app then says it cannot send files there |
 | `GET /v1/console/files/{id}` | console (admin or member token) | A file attached to a message the console may read: the same scope as its conversations (the whole hub for the admin token, owners and admins; otherwise a file shared with the member's console sender or one of their nodes). Same headers as `GET /v1/files/{id}`. An encrypted attachment comes back sealed; the app opens it with the key from its message. Older hubs answer 404 |
@@ -227,7 +227,7 @@ shows this snapshot when available and still works against older Hubs.
 | `PUT /v1/me/binding` | agent | `{harness?, session_id?, environment?, workdir?}` — update your session binding (empty fields unchanged) |
 | `GET /v1/inbox/wait?wait_seconds=` | agent | Long-poll until messages are pending (not leased) → `{pending, timed_out}` |
 | `POST /v1/ingress/{kind}` | signature | External callbacks turned into replies (`github`: `X-Hub-Signature-256`) |
-| `POST /v1/messages` | agent | Send `{to, body, type?: task\|note, thread_id?, idempotency_key?, attachments?: [file_id], project?, after?, parent_id?}` → `{message, duplicate, via_alias?}`; `to` may be an alias (the message stores the real name); attaching grants the recipient access. `project` puts a new thread in a project (you must be a member; it must not be archived); a message in an existing thread always belongs to the thread's project, and so do replies, progress, steers and events. Messages carry `project` (from v0.18.26). From v0.19.2, `after` must name a task by this sender to the same recipient. While that task is open, this message stays queued but cannot be claimed, does not wake the recipient and is excluded from overview `queued`; closing the task releases it. A closed `after` delivers immediately. The sender may stop the queued message |
+| `POST /v1/messages` | agent | Send `{to, body, type?: task\|note, thread_id?, idempotency_key?, attachments?: [file_id], project?, after?, parent_id?}` → `{message, duplicate, via_alias?}`; `to` may be an alias (the message stores the real name); attaching grants the recipient access. `project` puts a new thread in a project (you must be a member; it must not be archived); a message in an existing thread always belongs to the thread's project, and so do replies, progress, steers and events. Messages carry `project` (from v0.18.26). From v0.19.2, `after` must name a task by this sender to the same recipient. While that task is open, this message stays queued but cannot be claimed, does not wake the recipient and is excluded from overview `queued`; closing the task releases it. A closed `after` delivers immediately. The sender may stop the queued message. From v0.25.26 a project coordinator's `task` with `project` passes the [dispatch checks](task-board.md#dispatch-checks) first: HTTP 409 `wrong_project`, `overloaded` or `target_unavailable` with `dispatch: {check, target, project, target_projects?, reasons, candidates, next_steps?}`; `force: true` with `force_reason` (required, ≤ 500 characters) sends it anyway and is recorded for `stats/coordinator`. From v0.25.26 `expect_sec` (60–2592000, tasks only) is when the sender expects it finished: the answer then carries `expect_at`, and the task is overdue past it on the board, the [coordinator state card](coordinator-card.md) and task alerts; older Hubs ignore it and answer without `expect_at` |
 | `POST /v1/messages/{id}/trace` | agent (the task's recipient) | `{events: [{seq, kind, data}]}`: steps of the run handling task `id`, uploaded by the recipient's runner while it runs (from v0.18.32). `kind`: `status` (a bounded startup phase in `data.status`, with a content-free fallback label in `data.text`; display the latest phase only until model content or the run ends), `text`, `thinking`, `tool`, `tool_result`, `usage`, `error`, `output` (a shell node's command output as it runs, `stream` is `stdout` or `stderr`), or `delta` (text or thinking while it is being written, from v0.19.8: `stream` is `text` or `thinking`, `id` names the block, and pieces with the same `id` join in order; the finished block follows as a `text` or `thinking` step and replaces them), or `turn_end` (from `myco trace follow`, v0.19.8: the followed session ended its turn and waits, e.g. for agents it handed work to; steps after it mean it is at work again), or `task` (from v0.24.1, Claude Code: a background task the agent started, such as a helper agent or a command left running; `id` is the task, `tool` its type such as `local_agent` or `local_bash`, `input` what it is for, `status` is `running`, then `completed`, `failed` or `stopped`, `output` its latest summary; the App says what a quiet run is waiting for); `data` is the step (`text`, `stream`, `tool`, `id`, `input`, `output`, `failed`, `status`, `input_tokens`, `output_tokens`, `cost_usd`, `duration_ms`). `data.observed_at_ms` optionally gives the runner source observation time (Unix ms); outer `at` remains Hub ingestion time. Older runners omit it. Cross-host subtraction requires measured clock-skew bounds. A `seq` already stored is skipped; up to 500 steps per upload, 16 KB per step, 2 MB per task. Not for end-to-end encrypted tasks. Kept 7 days |
 | `GET /v1/messages/{id}/trace?after=` | agent (the task's sender or recipient) | `{message, status, events}`: the steps after `after` |
 | `GET /v1/messages/{id}` | agent | A message you sent or received. For `acked`/`held` tasks, `active_at` is the recipient's latest observed activity (recipient GET, progress, trace, steer receipt); Hub restart without in-memory activity falls back to `updated_at`. Sender reads do not advance it |
@@ -275,6 +275,10 @@ A project groups the nodes that work on one thing, with a shared goal, a brief, 
 | `GET /v1/projects/{name}/machines` | anyone who sees it | `{project, machines: [{id, name, os, online, can_spawn, spawn_node?, allowed}]}`: the workspace's computers, and which the project's coordinators may start agents on (`allowed`; v0.21.2+) |
 | `PUT /v1/projects/{name}/machines/{machine}` | who manages it | Let its coordinators start agents on a computer (`{machine}`: id, name or machine node). A spawn request from a coordinator to that computer's machine node then passes without being on the node's `allow_from` (the message carries `granted_by: "project:<name>"`); the computer's own folder and access rules still apply. Not related to the terminals (shell nodes) in the project. `DELETE` takes it back. Both answer the project, with `machines` (ids) |
 | `POST /v1/projects/{name}/machines/{machine}/request` | a coordinator (agent) | `{reason?}` → `202` approval (`pending`): a card for the project's owner, shown in the coordinator's chat; approving carries out the `PUT` above as the owner, and the agent gets a note either way. Asking again while it waits gives the same approval; an allowed computer answers `200 {allowed: true}` |
+| `POST /v1/projects/{name}/coordinator/unlock` | who manages it (its owner, hub owner/admins; not agents or delegated superagents) | `{agent, seconds, reason?}` → `201` `api.CoordinatorUnlock` (`{id, project, agent, by, reason?, created_at, expires_at, ended_at?, until, active}`): lifts that coordinator's [limits](coordinator-limits.md) for `seconds` (60..86400); replaces an unlock in force. `agent` must be a coordinator of the project (else `not_found`). Audited as `project.coordinator_unlock` (v0.25.26+) |
+| `POST /v1/projects/{name}/coordinator/lock` | who manages it, or the coordinator itself | `{agent}` → `{project, agent, ended}`: ends the unlock in force early. Audited as `project.coordinator_lock` |
+| `GET /v1/projects/{name}/coordinator/unlocks` | who can see it | `agent?`, `since?` (e.g. `7d`) → `{project, unlocks: [api.CoordinatorUnlock]}`, newest first |
+| `GET /v1/coordinator/guard` | an agent | `{agent, projects: [{project, unlocked_until?}]}`: the active projects the caller coordinates, and until when an unlock is in force. Runners and the coordinator-guard hook ask it; hubs before v0.25.26 answer `404` |
 | `DELETE /v1/projects/{name}/members/{agent}` | editors, the node's owner | A coordinator cannot remove another coordinator |
 | `GET/PUT/DELETE /v1/projects/{name}/docs/{doc}` | read: who can see it; write: editors | `{body}` (Markdown, up to 64 KB) — documents written as text |
 | `POST /v1/projects/{name}/memory` | member nodes, people who see it, editors (archived: who manages it) | `{text}` (one entry, up to 1000 characters; whitespace is folded into one line) → the memory document with its body (from v0.21.10). The entry is appended to the document `memory` as `- text (who, date)`; editors change or tidy it with `PUT …/docs/memory`. The runner gives member agents the memory with the project (the newest 8,000 characters) and gives the project again when it or its memory changed. Audited as `project.memory` |
@@ -521,7 +525,7 @@ its existing watch initialization behavior. SDK examples and types live in the
 | `GET /v1/templates/{id}` | One, by `tp_…` or its slug (URL-escaped), with `guide` (agent.md) and, from v0.21.5, `shots`: its screenshots, `[{src, dark?}]` (paths of pictures in its folder's `shots/`: `x.webp` and its dark `x.dark.webp`; png, jpg or webp, up to 8). The list (`GET /v1/templates`) has them for myco's own apps only |
 | `GET /v1/templates/{id}/files/{path}` | From v0.21.5: one of its screenshots (`shots/…` pictures only; anything else is `404`), with its image type, `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=3600`. Older hubs answer 404 |
 | `DELETE /v1/templates/{id}` | `204`; pages made from it stay |
-| `POST /v1/templates/sync` | From v0.20.7: fetch myco's official apps now (the hub does once a day; at most once a minute) → `{apps, updated?, source, fetched_at?, error?}` |
+| `POST /v1/templates/sync` | From v0.20.7: fetch myco's official apps now (the hub does once a day, and when a page made from one is read and its last check is over 5 minutes old (an hour before v0.25.23); at most once a minute) → `{apps, updated?, source, fetched_at?, error?}` |
 | `POST /v1/pages/{id}/upgrade` | From v0.20.7: a page made from an app takes the app's newest version (new files, new data structure; its records stay) → the page; `409` when it is already at it. A page's `template.latest` says when there is one |
 | `POST /v1/templates/{id}/use` | `{name?, project?, version?, sample?}` → `201 {page, template}`: a page made from it (its `template` says which: `{id, slug, name, version, data, permissions, os, net}`; from v0.22.9 also `declares: true`, meaning `permissions` and `os` are all the app declares, so Apps refuse what they leave out, and `official` for one of myco's own apps), with the sample data when asked |
 
@@ -1273,6 +1277,33 @@ unknown field, the client retries once without it so other runtime reporting
 continues to work. The Hub stores this field with runtime JSON; no schema migration
 is needed.
 
+From v0.25.26 runners also send `runtime.provider_vendor`: who actually serves
+the model, `anthropic` or `openai` when the CLI reaches its own vendor (no base
+URL, or the vendor's own host), otherwise the third party's host name only (no
+scheme, port, path, credentials or key), e.g. `api.deepseek.com`. A machine node
+sends `runtime.cli_providers`: `[{cli, vendor, models?}]` for `claude` and `codex`
+as a session started on that computer would run them (its user settings and the
+runner's environment); `models` is a third party's model list as last read on that
+computer plus the models its settings name (never the aliases, which a third party
+maps to its own models). The Hub normalizes both. Agents of older runners have no
+`provider_vendor`; the Hub then derives it from `provider_host`, or `anthropic`
+for a `claude-cloud` binding, and otherwise leaves it unknown. Older Hubs that
+reject the unknown fields get the report again without them.
+
+**`model_unavailable`** (HTTP 422, CLI exit 5): the model asked for is not served
+where the work would run. The Hub refuses:
+
+- a task to a machine node asking it to start an agent (`myco agent spawn`, the
+  App's new agent) with `model`, when that machine's `cli_providers` says the CLI
+  goes through a third party whose list has no such model, or whose list is
+  unknown and the name is the CLI vendor's own (`opus`, `sonnet`, `haiku`,
+  `fable`, `claude-*`; `gpt-*`, `o<n>`, `codex*`). The message names the vendor and
+  the models there. Not checked: requests that choose a provider for the new agent
+  (`provider_ref`/`provider_encrypted`), sealed bodies, machines whose runner
+  predates `cli_providers`, other model names (left to the CLI);
+- `GET /v1/stats/agent-pick?model=...` when every agent the other filters leave is
+  known to go through a provider without that model (see below).
+
 ### Remote provider settings
 
 A runner supporting remote provider changes advertises the `remote_provider`
@@ -1786,6 +1817,64 @@ Deleting the last dedicated agent profile also disables its automatic recreation
 on this App configuration. Create a new personal profile and explicitly allow
 agent access if you want to use browser actions again.
 
+## Tracks: what an agent is pushing forward
+
+A track is one thing an agent (usually a coordinator) pushes forward over several
+steps, shown above its chat in the App. It only shows where things stand: the Hub
+runs nothing and hands nothing over because of it. Steps are in order; the first
+one not finished is in hand. A step with `together` goes on at the same time as the
+one before it: such steps are in hand at once, each is finished on its own, and what
+follows begins when all of them are. When all are finished the track is done; adding a
+step or going back reopens it. Hubs without tracks return 404; hubs with tracks but
+without parallel steps refuse `together` with `400 invalid_argument`.
+
+| Method | Path | Who | Body / response |
+|---|---|---|---|
+| GET | `/v1/tracks?agent=&project=&state=active\|recent\|all` | who may see it | `{tracks: Track[]}`; `recent` adds those that ended within 3 days |
+| POST | `/v1/tracks` | an agent, for itself | `{title,project?,steps:[{title,who?,note?,link?,together?}]}` → Track |
+| GET | `/v1/tracks/{id}` | who may see it | Track |
+| PATCH | `/v1/tracks/{id}` | its agent | `{action,...}` (below) → Track |
+| POST | `/v1/tracks/{id}/decide` | a person | `{step,round?,approve,note?,body?}` → Track |
+| POST | `/v1/tracks/{id}/drop` | its owner or managers | `{body?}` → Track |
+
+POST and PATCH support `?dry_run=true`. Seen by: the agent, its owner, workspace
+managers, whoever sees its project, and everyone a step names.
+
+Track fields: `id` (`trk_...`), `agent`, `project?`, `title`, `state`
+(`active`, `done`, `dropped`), `steps`, `waiting_for?` (the person whose OK the first step
+in hand waits for), `outcome?`, `created_at`, `updated_at`, `ended_at?`. Step fields:
+`id`, `title`, `state` (`todo`, `doing`, `done`, `skipped`), `who?` (an agent's name or
+a person's sender such as `@console:ann`; absent: the track's agent), `together?`
+(at the same time as the step before it), `note?`, `link?` (a web
+address or a message ID), `round?` (how often a person was asked), `returned?`
+(`{by,note,at}`: they want changes and it is with the agent again), `by?`,
+`approved?` (ticked by that person), `started_at?`, `done_at?`. A step waits for a
+person when the track is `active`, the step is `doing`, its `who` is a person and it has
+no `returned`; several may wait at once.
+
+Change actions; `step` is a number from 1 or a step ID, by default the step in hand (`400` when
+several are in hand):
+
+- `done` (`note`, `link`, `next_note`, `next_link`), `note` (`note`, `link`), `skip` (`note`)
+  (`next_note` goes on what follows the step and those going on together with it; when several
+  steps follow, on the only one that is a person's)
+- `ask` (`note`, `link`): puts a returned step to its person again, or a new version
+- `add` (`steps`, after `step` or at the end; after all that go on together with `step`, unless the
+  first new one is `together`), `set` (`title`, `step_title`, `who`, `together`, `note`, `link`)
+- `back` (`step`): that step is in hand again, the ones after it open; those that go on together
+  with it stay as they are
+- `close` (`note`, `dropped`)
+
+A step whose `who` is a person waits for their OK: they get a notification of kind
+`decision`. `decide` needs the step's ID and, to be safe against a newer version, the
+`round` shown; an answer to a step that no longer waits is `409 conflict`. Without
+`approve` a `note` is required. The named person, the agent's owner and workspace managers
+may answer; agents and superagents may not. The agent gets the answer as a task from that person:
+`body`, which the App writes in the person's language, or an English default.
+
+Limits: 80 characters a title, 500 a note, 30 steps, 20 active tracks an agent. Ended
+tracks are removed after 90 days.
+
 ## Goals: bounded work on an objective
 
 Goals are plaintext objectives set by a person or project coordinator for an agent.
@@ -2270,7 +2359,7 @@ Authenticated admin/member/agent credentials:
 | Method | Route | Query | Response |
 |---|---|---|---|
 | GET | `/v1/stats/agents` | `name`, `project`, `since=7d` | `api.AgentStatsList` |
-| GET | `/v1/stats/agent-pick` | `skill`, `cli`, `project`, `machine`, `access`, `model`, `count=3`, `strict=false` | `api.AgentPickList` |
+| GET | `/v1/stats/agent-pick` | `skill`, `cli`, `project`, `machine`, `access`, `model`, `count=3`, `strict=false`, `include_external=false` | `api.AgentPickList` |
 | GET | `/v1/stats/coordinator` | `name` (default caller agent), `since=7d` | `api.CoordinatorStats` |
 
 These routes return `version: 1`. Durations accept Go duration syntax plus `d`,
@@ -2285,6 +2374,22 @@ Agent pick ranks available agents first, then by quota (`available`, then
 (case-insensitive), then by score (how idle it is). `skill`, `cli`, `project` and
 `machine` filter. Each candidate carries `access`, `model`, `access_fit` and
 `model_fit` (from v0.25.15; hubs before it ignore `access` and `model`).
+From v0.25.26 agents that work for another project are left out unless
+`include_external=true` (candidates then carry `external`), candidates carry `cli`
+and `projects`, the list carries `next_steps` when nobody is available, and
+coordinator stats carry `forced` and `forced_by_check`
+([details](coordination-statistics.md#project-ownership)).
+
+From v0.25.26 each candidate also carries `cli`, `provider` (`anthropic`,
+`openai`, a third party's host name, or absent when unknown), `third_party` and
+`provider_label` (`claude → api.deepseek.com`). With `model`, a candidate whose
+provider is known not to have it has `model_unavailable: true`, `model_fit: false`
+and `available_models`, and ranks after every other candidate; `strict=true`
+leaves it out. When that is every agent the filters leave, the response is
+`model_unavailable` (422) naming each agent's provider and models. A blocked quota
+carries `quota_recovers_at` (the latest reset among the windows that block it) and
+`quota_recovers_in_seconds`; among blocked candidates the one back sooner ranks
+first. Quota not refreshed for an hour is `unknown` (score -5).
 
 Visible profiles are filtered separately from caller-readable task history.
 Non-manager history is limited to participant messages, identified by `scope`;
@@ -2309,7 +2414,9 @@ member view reads:
   `capabilities`, `labels`; where it runs (`machine_id`, `machine`,
   `environment`); `cli`, `model`, `effort`, `access` and `max_access`; `state`,
   `online`, `away`; load (`queued`, `in_progress`, `held`, `stale`,
-  `open_tasks`); and `quota`.
+  `open_tasks`); and `quota`. From v0.25.26 also `projects`, `home_project` and
+  `external` (it works for another project than the one read for; see
+  [project ownership](coordination-statistics.md#project-ownership)).
 
   `away: "updating"` is returned only while the runtime restart lease is valid
   (at most 90 seconds). An expired restart does not keep an updating label; the
@@ -2321,7 +2428,12 @@ member view reads:
   paid account: the numbers stay hidden, as everywhere else), `at` and
   `age_seconds` (also when too old to count, so "unknown for 3 hours" can be
   said; absent when it never reported), `status`, `plan`, `remaining` (the
-  share left of the tightest current window), `windows`, and `pool`.
+  share left of the tightest current window), `windows`, `recovers_at` (a
+  blocked quota: when the latest blocking window resets; from v0.25.26), and
+  `pool`.
+- From v0.25.26, `provider` (who serves the model: `anthropic`, `openai`, or a
+  third party's host name; absent when unknown), `third_party`, `provider_label`
+  (`claude → api.deepseek.com`) and, for a third party, `models` (its known list).
 - `pools[]`: the quota pools of two or more members, each with `id`, `provider`,
   `plan`, `members` and the pool's quota (its newest reading among them).
 
@@ -2335,6 +2447,28 @@ differs between Hubs, and is given only for quotas the caller may see. No email,
 account name or hash is returned. Old Hubs answer `404`; new clients report
 `unsupported` with an upgrade suggestion.
 
+### Coordinator state card and heartbeat
+
+From v0.25.26 (see [coordinator-card.md](coordinator-card.md)):
+
+- `GET /v1/coordinator/card?project=<name>` (agent credentials) returns
+  `{"generated_at","coordinates":["acme"],"cards":[...]}`: `coordinates` are all the
+  projects the caller coordinates, and `cards` the card of `project`, or of each of them
+  without it. A caller that does not coordinate the project gets `cards: []` (not an
+  error). A card has `project`, `generated_at`, `goal`, `open` (at most 10 of
+  `open_total`; `id`, `to`, `status`, `sent_at`, `age_sec`, `expect_at?`, `overdue?`,
+  `stale?`), `overdue`, `stale`, `decisions` (at most 5; `task_id`, `from`, `to`,
+  `waiting_on`, `since`, `wait_sec`), `free`, `busy` (`name`, `state`, `queued`,
+  `in_progress`, `quota`, `remaining?`), `unavailable`, `done` (at most 5 of
+  `done_total`, with `closed_at`), `heartbeat_every_sec` and `text`, the card as the
+  coordinator reads it. No task body is read or returned.
+- `GET /v1/projects/{name}/coordinator-heartbeat` returns
+  `{"project","every_sec":2700,"default":true}`; `PUT` with `{"every_sec":3600}`
+  (600–86400, or `0` for off) changes it, `?dry_run=true` only validates. Same
+  permissions as task alerts.
+
+Old Hubs answer `404`; the client reports `unsupported` with an upgrade suggestion.
+
 ### Sent-task board and coordinator alerts
 
 `GET /v1/tasks/board?project=<name>&stale=15m&all=true` accepts agent or
@@ -2347,7 +2481,8 @@ project. Ordinary members cannot enumerate other senders' tasks with this route.
 The response is `{"observed_at":"<RFC3339>","tasks":[...]}`. Items contain only
 `id`, `from`, `to`, `thread_id`, optional `project`, `status`, `created_at`, optional
 `active_at`, `last_activity_at`, `age_ms`, `queued_for_ms`, `idle_ms`,
-`stale_after_ms`, and `stale`. No body, result, attachment, credential, error text or
+`stale_after_ms`, and `stale`; from v0.25.26 also `expect_at` and `overdue` for a task
+sent with `expect_sec` (items sort stale first, then overdue). No body, result, attachment, credential, error text or
 runtime/account data is read or returned. States are `queued`, `delivered`,
 `acked` and `held` (delivered/acked are in progress). `queued_for_ms` is the age of
 currently queued tasks since creation, zero otherwise; it does **not** reconstruct
@@ -2986,6 +3121,32 @@ A secret is for one agent and belongs to that agent's owner (or the workspace ow
 | `DELETE /v1/console/secrets/{id}` | console (its owner) | revokes it: unusable at once, a waiting sealed value is dropped, the computer deletes its copy the next time it asks. `?dry_run=true` |
 
 Approving a `secret_request` approval (`POST /v1/console/approvals/{id}/approve`) takes `{sealed, sign_key, version, commands?}`: `version` is the secret's version plus one, `commands` no more than asked (none: all). A body that is not an envelope sealed for the agent's current key alone is refused with `400`. Approving a `secret_command` approval takes `{remember?}`. A superagent cannot approve either, nor reach `/v1/console/secrets`.
+
+### Project secrets
+
+From v0.25.23, a secret can belong to a project: its **keeper** (the project's owner, or the workspace owner when it has none) enters it once and the project's agents use it. The hub keeps two kinds of sealed form: the keeper's copy, sealed for their own devices (signed header `{from: owner member id, to: project id, type: "secret.project", reply_to: "<secret id>@<version>"}`), and one per agent, sealed for its receiving key as above and dropped once its computer has it. Only a device of the keeper's can seal the value for another agent, so their App does it when `GET /v1/console/project-secret-sends` says who needs it.
+
+Clients that know project secrets add `?scope=all` to `GET /v1/me/secrets`, `GET /v1/me/secrets/{name}`, `POST /v1/me/secrets/use` and `GET /v1/me/secret-deliveries`; without it those routes answer the agent's own secrets only, as before. With it, a secret has `project` (its name), `project_title`, `ref` (`project/NAME`) and `delivery` (below), names may be given as `project/NAME`, and an agent's own active secret goes before a project's of the same name; a name two of its projects have is `409`. Deliveries then also answer `forget` (ids of secrets the computer must delete; acknowledge with `version: 0`), `key` (the fingerprint of the receiving key the hub has) and `want_key` (the agent is in a project: publish a receiving key).
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `POST /v1/me/project-secrets/requests` | agent, in the project | `{project, name, reason, commands, ttl_seconds?, replace?}` → the secret. A project that has it answers with it; otherwise, or with `replace`, the keeper gets a `project_secret_request` approval (payload `{secret_id, project, project_name, project_title, name, commands, ttl_seconds?, replace?}`). `?dry_run=true` |
+| `GET /v1/projects/{name}/secrets` | the keeper, or who manages the hub | `{project_id, owner_id, owner, can_manage, secrets, members}`. A secret: `{id, project, project_id, name, reason?, commands, state, version, owner, owner_id, approval_id?, requested_by?, created_at, updated_at, expires_at?, agents: [{agent, state, key_changed?, last_used_at?, last_used?}], sealed?, sign_key?}`; `sealed` only for the keeper. `members`: the agents a value can be sealed for, with their receiving key, and `mine` for the keeper's own |
+| `PUT /v1/projects/{name}/secrets/{secret}` | the keeper | `{id, version, sealed, sign_key, copies: [{agent, enc_key, sealed}], commands?, reason?, ttl_seconds?}`: a value, new or changed. `id` is made by the App for a new one (`psec_…`); `version` is the secret's plus one, else `409` |
+| `PATCH /v1/projects/{name}/secrets/{secret}` | the keeper | `{commands?, reason?}` |
+| `POST /v1/projects/{name}/secrets/{secret}/copies` | the keeper | `{version, sign_key, copies, sealed?}`: the current value for more agents; `sealed` renews the keeper's copy for their devices as they are now |
+| `DELETE /v1/projects/{name}/secrets/{secret}` | the keeper, or who manages the hub | revokes it for every agent |
+| `GET /v1/console/project-secret-sends` | console (the keeper) | `{sends: [{secret, members, rewrap?}]}`: what their App should seal again now |
+
+An agent's `state` (and `delivery` for the agent itself): `received`, `waiting` (sealed, not fetched yet), `to_send` (the keeper's App sends it when open), `no_key` (no receiving key yet), `confirm` (the keeper decides: another person's agent, or, with `key_changed`, one with another key). The hub refuses a use unless it is `received` or `waiting`, the agent is in the project and the project is not archived.
+
+A `project_secret_request` approval is approved with the body of `PUT` above. A `secret_request` can be answered for a project instead: `{project_name, project: <that body>}`. A `secret_command` approval for a project's secret has `project` and `project_title` in its payload: once is for the agent that asked, always for the project.
+
+The App's own backend adds, for its interface: `GET /app/hubs/{id}/projects/{name}/secrets`, `POST …/secrets/enter` (`{name, value, commands?, reason?, ttl_seconds?, agents?}`), `PATCH` and `DELETE …/secrets/{secret}`, `POST …/secrets/{secret}/send` (`{agents}`), each answering `{supported, owner_id, owner, can_manage, secrets, members}` without anything sealed, and `GET /app/hubs/{id}/secrets/share-options?agent=&name=`. The value is sealed there, on the person's computer.
+
+Audit actions of project secrets: `secret.project.request`, `secret.project.enter`, `secret.project.edit`, `secret.project.send`, `secret.project.revoke`, `secret.forget`.
+
+### Audit and older hubs
 
 Audit actions: `secret.key`, `secret.request`, `secret.set`, `secret.deliver`, `secret.receive`, `secret.use`, `secret.use.ask`, `secret.use.refused`, `secret.allow`, `secret.revoke` (and `approval.deny`). Details name the secret, its version and the command, never the value or the command's arguments.
 

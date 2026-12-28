@@ -46,6 +46,7 @@ type Server struct {
 	databaseStats func() api.DatabasePoolStats
 	perf          *perf.Timings
 	goals         *app.GoalService
+	tracks        *app.TrackService
 	watches       *app.WatchService
 
 	projectInvites *app.ProjectInvitationService
@@ -73,6 +74,7 @@ type Server struct {
 	ingress         map[string]Ingress
 	files           *app.FileService
 	coordStats      *app.CoordinationService
+	coordUnlocks    *app.CoordinatorUnlockService
 	overview        *app.OverviewService
 	console         *app.ConsoleService
 	machines        *app.MachineService
@@ -315,6 +317,7 @@ func (s *Server) routes() {
 	s.workflowRoutes(m)
 	s.watchRoutes(m)
 	s.goalRoutes(m)
+	s.trackRoutes(m)
 	s.wakeRoutes(m)
 	s.connectRoutes(m)
 	s.superagentRoutes(m)
@@ -1518,6 +1521,30 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 		return
 	}
 	dry := dryRun(r)
+	req.ForceReason = strings.TrimSpace(req.ForceReason)
+	if req.Force && req.ForceReason == "" {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "force needs a reason").WithSuggestion(`add --reason "<why this recipient>"`))
+		return
+	}
+	if len(req.ForceReason) > 500 {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "reason is longer than 500 characters"))
+		return
+	}
+	if req.ExpectSec != 0 && (req.ExpectSec < 60 || req.ExpectSec > 30*24*3600) {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "expect_sec must be from 60 to 2592000").WithSuggestion("use --expect with a duration from 1m to 720h, such as 2h"))
+		return
+	}
+	if req.ExpectSec != 0 && req.Type != "" && req.Type != string(domain.TypeTask) {
+		writeError(w, domain.Errf(domain.CodeInvalidArgument, "expect_sec is for tasks only").WithSuggestion("drop --expect, or send a task"))
+		return
+	}
+	// A project coordinator's task passes the dispatch checks first
+	// (docs/task-board.md); --force sends it anyway and is recorded.
+	held := s.checkDispatch(r, a, req)
+	if held != nil && !req.Force {
+		writeJSON(w, http.StatusConflict, dispatchError(held))
+		return
+	}
 	out, err := s.messages.Send(r.Context(), a, app.SendInput{
 		To: req.To, Type: req.Type, Body: req.Body, ThreadID: req.ThreadID, After: req.After, IdempotencyKey: req.IdempotencyKey,
 		Attachments: req.Attachments, Project: req.Project, ParentID: req.ParentID, DryRun: dry,
@@ -1526,6 +1553,9 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 		writeError(w, err)
 		return
 	}
+	if held != nil && !dry && !out.Duplicate {
+		s.recordOverride(r.Context(), a, out.Message, held, req.ForceReason)
+	}
 	status := http.StatusCreated
 	if out.Duplicate || dry {
 		status = http.StatusOK
@@ -1533,7 +1563,11 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
 	if !out.EnqueuedAt.IsZero() {
 		s.log.Info("message latency", "message_id", out.Message.ID, "received_at_ms", received.UnixMilli(), "enqueued_at_ms", out.EnqueuedAt.UnixMilli(), "service_ms", time.Since(received).Milliseconds())
 	}
-	writeJSON(w, status, api.SendResponse{Message: s.messageDTO(out.Message), Duplicate: out.Duplicate, DryRun: dry, ViaAlias: string(out.ViaAlias)})
+	resp := api.SendResponse{Message: s.messageDTO(out.Message), Duplicate: out.Duplicate, DryRun: dry, ViaAlias: string(out.ViaAlias)}
+	if req.ExpectSec > 0 && out.Message.Type == domain.TypeTask && !out.Duplicate {
+		resp.ExpectAt = s.recordExpectation(r.Context(), out.Message, req.ExpectSec, dry)
+	}
+	writeJSON(w, status, resp)
 }
 
 func (s *Server) getMessage(w http.ResponseWriter, r *http.Request, a *domain.Agent) {
@@ -2252,6 +2286,7 @@ func (s *Server) reportRuntime(w http.ResponseWriter, r *http.Request, a *domain
 	}
 	if err := s.machines.SetRuntime(r.Context(), a, domain.Runtime{MachineHealth: health, Account: in.Account, AccountIDHash: in.AccountIDHash, RunnerInstance: in.RunnerInstance, RestartingUntil: in.RestartingUntil, RunnerSlots: slots, CLI: in.CLI, CLIVersion: in.CLIVersion, Model: in.Model,
 		ModelSource: in.ModelSource, Access: in.Access, Provider: in.Provider, ProviderSource: in.ProviderSource, ProviderHost: in.ProviderHost, Providers: encodeProviderOptions(in.Providers),
+		ProviderVendor: domain.NormalizeVendor(in.ProviderVendor), CLIProviders: domain.EncodeCLIProviders(cliProvidersFromAPI(in.CLIProviders)),
 		Effort: in.Effort, EffortSource: in.EffortSource, MaxAccess: in.MaxAccess, Quota: quotaFromAPI(in.Quota),
 		Features: domain.JoinFeatures(in.Features), Away: in.Away, Env: in.Env, Models: domain.EncodeModels(modelsFromAPI(in.Models)), ModelsFrom: modelsFrom(in.ModelsFrom, in.Models), ModelsAt: modelsAt(in.ModelsAt, in.Models), Tools: string(toolJSON)}); err != nil {
 		writeError(w, err)
@@ -2519,7 +2554,7 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 || limit > app.MaxExchangePage {
 		limit = 50
 	}
 	sc, agents, err := s.scopeOf(r)

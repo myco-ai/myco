@@ -704,6 +704,13 @@ Safe to re-run: the same session gets the same agent back.`,
 					out["asking_hook"] = map[string]any{"path": hr.Path, "changed": hr.Changed,
 						"verify": "Check /hooks in this Claude session for myco agent runtime asking-hook; writing a file alone does not prove the cloud host loaded it. Do not override managed hook restrictions."}
 				}
+				// A coordinator's session refuses code changes (the hook
+				// asks the hub; ordinary members are let through).
+				if gr, err := coordinatorGuardApply(config.Dir(e.defaultPath), e.in.Getenv, false, false, false); err != nil {
+					out["coordinator_guard_error"] = err.Error()
+				} else if gr.Changed {
+					out["coordinator_guard"] = map[string]any{"path": gr.Path, "changed": gr.Changed}
+				}
 			}
 			if len(elsewhere) > 0 {
 				out["also_in"], out["session"] = identitiesOf(elsewhere), sessionMode

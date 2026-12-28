@@ -54,6 +54,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./composer-queue.test.mjs"
 execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./runner-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./chat-all.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./fork.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -2650,7 +2651,7 @@ async function runMatrix(browser, size, scheme) {
     });
 
     // ⌘K finds a message far back in a long chat (the hub says which one
-    // matched) and opens the chat there: older pages load, 200 at a time,
+    // matched) and opens the chat there: older pages load, 199 at a time,
     // until it is shown, marked, with the words in the chat's search; there,
     // 再往前找 goes on back until it finds another.
     await step("全局搜索 · 很早以前的消息", async () => {
@@ -2682,6 +2683,8 @@ async function runMatrix(browser, size, scheme) {
           const before=Number(url.searchParams.get("before")||0),limit=Number(url.searchParams.get("limit")||50);
           if(before)limits.push(limit);
           const page=history.filter(m=>!before||new Date(m.created_at).getTime()<before).reverse();
+          // As hubs up to v0.25.27 do: asked for 200, 50 and "no more".
+          if(limit>=200)return route.fulfill({json:{messages:page.slice(0,50),more:false}});
           return route.fulfill({json:{messages:page.slice(0,limit),more:page.length>limit}});
         });
         await check.goto(`${r.base}/?lang=zh`);await check.locator(".app-shell").waitFor();await check.locator(".sp-home, .sp-group, .sp-first").first().waitFor();
@@ -2691,9 +2694,9 @@ async function runMatrix(browser, size, scheme) {
         const hit=cp.locator(".cp-item",{hasText:"榴莲酥要趁热"}).first();
         await hit.waitFor({timeout:8_000});
         await hit.click();
-        // Shown and lit up where it is, 300 messages back (50, then 200s).
+        // Shown and lit up where it is, 300 messages back (50, then 199s).
         await check.locator(".conv-detail .conv-msg.is-flash",{hasText:"榴莲酥要趁热"}).first().waitFor({timeout:15_000});
-        if(!limits.length||limits.some(n=>n!==200))throw Error(`找旧消息应一次加载 200 条，实际 ${limits.join("、")||"没有往前加载"}`);
+        if(!limits.length||limits.some(n=>n!==199))throw Error(`找旧消息应一次加载 199 条，实际 ${limits.join("、")||"没有往前加载"}`);
         const bar=check.locator(".conv-detail .conv-search");
         if((await bar.locator("input").inputValue())!=="榴莲酥")throw Error("从搜索打开的对话应标出搜的词");
         await bar.locator(".conv-search-count",{hasText:"1/1"}).waitFor({timeout:5_000});
@@ -2706,7 +2709,7 @@ async function runMatrix(browser, size, scheme) {
         await bar.getByRole("button",{name:"再往前找"}).click();
         await check.locator(".conv-detail .conv-msg.is-flash",{hasText:"第一句"}).first().waitFor({timeout:15_000});
         await bar.locator(".conv-search-count",{hasText:"1/2"}).waitFor({timeout:5_000});
-        if(limits.slice(asked).some(n=>n!==200))throw Error(`再往前找应一次加载 200 条，实际 ${limits.slice(asked).join("、")}`);
+        if(limits.slice(asked).some(n=>n!==199))throw Error(`再往前找应一次加载 199 条，实际 ${limits.slice(asked).join("、")}`);
         if(failures.length)throw Error(`页面脚本错误：${failures.join(",")}`);
       }catch(e){ if(check){await check.screenshot({path:path.join(OUT,`failed-far-search-${size.width}-${scheme}.png`)});}throw e;}finally{await preview.close();}
     });
@@ -3773,6 +3776,16 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, startDir.locator("summary"));
         const folder = `~/code/smoke-${size.width}-${scheme}`;
         await startDir.locator("input.app-input").fill(folder);
+        // A computer whose myco is too old to be added says so in plain words
+        // (the names used inside stay under 详细信息), and Add works again.
+        const spawnUrl = /\/machines\/[^/]+\/spawn$/;
+        await page.route(spawnUrl, (r) => r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "invalid_state", message: 'joining the shell node failed: permission_denied: name "studio-demo-shell" must start with "studio-2-" under this enrollment' }) }), { times: 1 });
+        await dialog.locator("button[type=submit]").click();
+        const refused = dialog.locator(".app-error-text", { hasText: "myco 版本旧了" });
+        await refused.waitFor({ timeout: 10_000 });
+        if (/enrollment|studio-2/.test(await refused.innerText())) throw new Error("加电脑失败时不该直接显示内部名字");
+        await settle(page, 200);
+        await shot(page, size, scheme, "add-workspace-refused");
         await dialog.locator("button[type=submit]").click();
         await page.locator(".app-modal").waitFor({ state: "hidden", timeout: 20_000 });
         // One row per computer (a second folder on it would join that row).
@@ -4028,14 +4041,37 @@ async function runMatrix(browser, size, scheme) {
         await fixture("reset");
         await fixture("create");
         const panel = page.getByTestId("project-attention");
+        // One button in the header; the list is a panel over the chat.
+        const button = page.locator(".sp-head").getByTestId("project-attention-button");
+        await button.getByText("3 件等你处理", { exact: true }).waitFor({ timeout: 15_000 });
+        if (await panel.isVisible()) throw Error("the pending panel must stay closed until asked for");
+        const chatTop = () => page.locator(".sp-home > .conv-detail").evaluate((el) => el.getBoundingClientRect().top);
+        const before = await chatTop();
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-button");
+        await clickVisible(page, button);
         await panel.locator("[data-attention]").nth(2).waitFor({ timeout: 15_000 });
+        if (await chatTop() !== before) throw Error("the pending panel must not push the chat down");
+        const box = await panel.boundingBox();
+        if (!box || box.x < 0 || box.x + box.width > size.width || box.y + box.height > size.height) throw Error("the pending panel leaves the window");
         if (await panel.locator("[data-attention]").count() !== 3) throw Error("the project must aggregate its three pending actions");
         await panel.getByText("已等 10 分钟", { exact: true }).waitFor();
         await settle(page, 200); await shot(page, size, scheme, "project-attention-list");
+        // The project page keeps a section of its own, as its other lists.
+        await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: "项目资料" }));
+        const section = page.locator(".app-project").getByTestId("project-attention");
+        await section.locator("[data-attention]").nth(2).waitFor({ timeout: 15_000 });
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-page");
+        await navBackClick(page);
+        await clickVisible(page, button);
+        await panel.locator("[data-attention]").nth(2).waitFor({ timeout: 15_000 });
         const ask = panel.locator('[data-attention-kind="ask"]');
         await clickVisible(page, ask.locator(".project-attention-toggle"));
         const draft = ask.locator(".ask-say-input");
         await draft.fill("先核对发布目录");
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "hidden", timeout: 10_000 });
+        await clickVisible(page, button);
+        if (await draft.inputValue() !== "先核对发布目录") throw Error("closing the panel lost the answer draft");
         await fixture("next-question");
         const changed = ask.getByTestId("attention-question-changed");
         await changed.waitFor({ timeout: 15_000 });
@@ -4043,6 +4079,7 @@ async function runMatrix(browser, size, scheme) {
         if (await draft.inputValue() !== "先核对发布目录") throw Error("a changed question lost the original draft");
         if (await ask.locator(".ask-say-send").isEnabled()) throw Error("a stale question can still submit its draft");
         await draft.scrollIntoViewIfNeeded();
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-ask");
         if (!await draft.evaluate((el) => { const r = el.getBoundingClientRect(), p = el.closest('.project-attention').getBoundingClientRect(); return r.top >= p.top && r.bottom <= p.bottom + 1; })) throw Error("the question draft is clipped after scrolling");
         await clickVisible(page, ask.getByRole("button", { name: "查看新问题", exact: true }));
         await ask.locator(".project-attention-detail .ask-question").getByText("预览先发给谁？", { exact: true }).waitFor();
@@ -4056,6 +4093,8 @@ async function runMatrix(browser, size, scheme) {
         if (!answered.answers[0].idempotency_key) throw Error("the answer must carry a stable submission key");
         const consent = panel.locator('[data-attention-kind="approval"]');
         await clickVisible(page, consent.locator(".project-attention-toggle"));
+        await consent.getByRole("button", { name: "不同意", exact: true }).waitFor({ timeout: 10_000 });
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-approval");
         await clickVisible(page, consent.getByRole("button", { name: "不同意", exact: true }));
         await consent.waitFor({ state: "hidden", timeout: 15_000 });
         const secret = panel.locator('[data-attention-kind="secret"]');
@@ -4065,6 +4104,7 @@ async function runMatrix(browser, size, scheme) {
         await value.fill("fake-attention-value");
         await clickVisible(page, secret.getByRole("checkbox", { name: "curl", exact: true }));
         await value.scrollIntoViewIfNeeded();
+        if (await secret.locator(".secret-note").evaluateAll((els) => els.some((el) => el.scrollWidth > el.clientWidth + 1))) throw Error("what the secret is for must not be cut off");
         await settle(page, 200); await shot(page, size, scheme, "project-attention-secret");
         await clickVisible(page, secret.getByTestId("secret-save"));
         await panel.waitFor({ state: "hidden", timeout: 15_000 });
@@ -4072,11 +4112,14 @@ async function runMatrix(browser, size, scheme) {
         // its loaded kind must still select the three-button secret form.
         const commandFixture = await fixture("command");
         const command = panel.locator('[data-attention-kind="approval"]');
+        await clickVisible(page, button.getByText("1 件等你处理", { exact: true }));
         await command.waitFor({ timeout: 15_000 });
-        await clickVisible(page, command.locator(".project-attention-toggle"));
+        // The only one waiting opens by itself.
         await command.getByTestId("secret-command-always").waitFor({ timeout: 10_000 });
+        await settle(page, 200); await shot(page, size, scheme, "project-attention-single");
         await clickVisible(page, command.getByTestId("secret-command-once"));
         await panel.waitFor({ state: "hidden", timeout: 15_000 });
+        await button.waitFor({ state: "hidden", timeout: 10_000 });
         const commandResult = await fixture("inspect");
         if (commandResult.commandDecision?.approval_id !== commandFixture.command.id || commandResult.commandDecision?.remember !== false) throw Error("the pending secret command was not approved once");
         const finished = await fixture("finish");
@@ -4086,6 +4129,12 @@ async function runMatrix(browser, size, scheme) {
         const taskRow = page.locator(`.sp-card[data-task="${finished.questionTask.id}"], .sp-gchat-line[data-task="${finished.questionTask.id}"]`);
         await taskRow.waitFor({ timeout: 15_000 });
         await clickVisible(page, taskRow);
+        const opens = page.getByTestId("task-open-conversation").last();
+        await opens.waitFor({ timeout: 15_000 });
+        // An icon as the others in the bar: nothing may stick out of it.
+        const fit = await opens.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, w: el.offsetWidth, more: el.parentElement.querySelector('[data-testid="chat-more"]')?.offsetWidth }));
+        if (fit.over > 0 || (fit.more && fit.w !== fit.more)) throw new Error(`the open-conversation button does not fit the bar: ${JSON.stringify(fit)}`);
+        await settle(page, 200); await shot(page, size, scheme, "task-open-conversation");
         await clickVisible(page, page.getByTestId("task-open-conversation").last());
         await page.getByTestId("back-to-task").waitFor({ timeout: 15_000 });
         await settle(page, 200); await shot(page, size, scheme, "task-conversation-return");
@@ -4102,6 +4151,54 @@ async function runMatrix(browser, size, scheme) {
           try { await cleanup(); } catch (error) { cleanupError ||= error; }
         }
         if (cleanupError) { if (failure) console.warn("attention cleanup also failed:", cleanupError); else throw cleanupError; }
+      }
+    });
+
+    // Every chat looks for secret requests in the background: one that
+    // fails is not the reader's business, and what is there stays.
+    await step("单聊 · 查不到密钥请求时不打扰", async () => {
+      const mock = async (path, body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`${path}：HTTP ${r.status}`);
+        return r.json();
+      };
+      const reads = /\/app\/hubs\/hub_studio\/approvals$/;
+      let failed = 0;
+      // (an answer it cannot use: fails as a refused one does, without the
+      // browser's own console error)
+      const broken = (route) => { failed++; return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); };
+      const quiet = async () => {
+        const text = await page.locator(".sp-home").innerText();
+        for (const t of ["无法读取", "正在读取请求"]) if (text.includes(t)) throw new Error(`没人要密钥，对话里不该有「${t}」`);
+      };
+      const failing = async (n) => {
+        const from = failed;
+        for (let i = 0; i < 100 && failed < from + n; i++) { await page.waitForTimeout(150); await quiet(); }
+        if (failed < from + n) throw new Error("没等到失败的查询");
+        await settle(page, 300);
+        await quiet();
+      };
+      try {
+        await page.route(reads, broken);
+        await page.reload();
+        await go(page, "官网改版", narrow);
+        if (narrow) await sidebar(page, false);
+        await page.locator(".sp-home .conv-detail .composer, .sp-home .conv-detail textarea").first().waitFor({ timeout: 10_000 });
+        await failing(2);
+        await shot(page, size, scheme, "secret-read-failed");
+        // It works again: a request shows by itself, and stays through the next failure.
+        await page.unroute(reads, broken);
+        const asked = await mock("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "QUIET_TOKEN", commands: ["gh"], reason: "验证读取失败时不打扰。" });
+        const card = page.locator(`.sp-home [data-secret-approval="${asked.id}"]`);
+        await card.waitFor({ timeout: 25_000 });
+        await page.route(reads, broken);
+        await failing(1);
+        if (!(await card.count())) throw new Error("一次没查到，已经显示的密钥卡片不该消失");
+        await page.unroute(reads, broken);
+        await clickVisible(page, card.getByRole("button", { name: "拒绝", exact: true }));
+        await card.locator(".ask-answer").waitFor({ timeout: 10_000 });
+      } finally {
+        await page.unroute(reads, broken);
       }
     });
 
@@ -4205,6 +4302,101 @@ async function runMatrix(browser, size, scheme) {
         try { await mockApi("/app/mock/secrets", { cleanup: true }); } catch (e) { failure ??= e; }
       }
       if (failure) throw failure;
+    });
+
+    await step("项目 · 密钥", async () => {
+      const mockApi = async (path, body, method = "POST") => {
+        const r = await fetch(`http://${HOST}:${mockPort()}${path}`, body ? { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+        if (!r.ok) throw new Error(`${path}：HTTP ${r.status}`);
+        return r.json();
+      };
+      const fake = "fake-project-value-for-ui-smoke";
+      const project = "/app/hubs/hub_studio/projects/website";
+      const openTab = async (en = false) => {
+        await clickVisible(page, page.locator(".sp-head").getByRole("button", { name: en ? "Project notes" : "项目资料" }));
+        await page.getByTestId("project-tabs").getByRole("tab", { name: en ? "Secrets" : "密钥", exact: true }).click();
+        await page.getByTestId("project-secrets").waitFor();
+      };
+      await go(page, "官网改版", narrow);
+      await mockApi("/app/mock/secrets", { cleanup: true });
+      await openTab();
+      await page.getByTestId("project-secrets").getByText(/还没有密钥。点「添加密钥」/).waitFor();
+      await settle(page, 200); await shot(page, size, scheme, "project-secrets-empty");
+      // Entered once, on the page.
+      await page.getByTestId("project-secret-add").click();
+      const form = page.getByTestId("project-secret-form"), dialog = page.getByRole("dialog").filter({ has: form });
+      const input = form.getByTestId("project-secret-input");
+      if (await input.getAttribute("type") !== "password" || await input.getAttribute("autocomplete") !== "off") throw new Error("a project secret must be typed out of sight");
+      await form.getByRole("textbox", { name: "名称", exact: true }).fill("1 bad");
+      await form.getByTestId("project-secret-save").click();
+      await form.getByText(/名称只能用字母/).waitFor();
+      await form.getByRole("textbox", { name: "名称", exact: true }).fill("GITHUB_TOKEN");
+      await input.fill(fake);
+      await form.getByRole("textbox", { name: "只能用于这些命令", exact: true }).fill("gh, curl");
+      await form.getByRole("textbox", { name: "用来做什么", exact: true }).fill("发布到 GitHub");
+      if (!(await form.getByText(/docs-claude（bob 的）/).count())) throw new Error("another person's conversation must be offered, not given silently");
+      await settle(page, 200); await shot(page, size, scheme, "project-secret-add");
+      await form.getByTestId("project-secret-save").click();
+      await dialog.waitFor({ state: "hidden" });
+      const sent = (await mockApi("/app/mock/secrets")).entry;
+      if (sent.length !== fake.length || sent.commands.join() !== "gh,curl" || sent.agents.length) throw new Error(`project secret entry: ${JSON.stringify(sent)}`);
+      // Who has it; Bob's conversation waits for the owner's word.
+      const detail = page.getByTestId("project-secret-detail");
+      await detail.getByTestId("project-secret-agent-pm-codex").getByText("已拿到", { exact: true }).waitFor();
+      const guest = detail.getByTestId("project-secret-agent-docs-claude");
+      await guest.getByText(/bob 的会话，要你允许才给/).waitFor();
+      await settle(page, 200); await shot(page, size, scheme, "project-secret-detail");
+      if (await page.evaluate((v) => document.documentElement.outerHTML.includes(v), fake)) throw new Error("the value stayed on the page");
+      await clickVisible(page, guest.getByTestId("project-secret-allow"));
+      await guest.getByText("等它的电脑来取", { exact: true }).waitFor();
+      // Its use and value can change; the value is never shown.
+      await detail.getByTestId("project-secret-edit").click();
+      await form.getByRole("textbox", { name: "只能用于这些命令", exact: true }).fill("gh");
+      if (await form.getByTestId("project-secret-input").count()) throw new Error("editing the use must not ask for the value");
+      await form.getByTestId("project-secret-save").click(); await dialog.waitFor({ state: "hidden" });
+      await detail.getByText("gh", { exact: true }).waitFor();
+      await detail.getByTestId("project-secret-value").click();
+      if (await form.getByTestId("project-secret-input").inputValue()) throw new Error("the old value was filled in");
+      await settle(page, 200); // An Escape in the very frame a dialog opens in is ignored.
+      await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
+      // A conversation asks for one: for the project, or for itself, answered for the project.
+      const asked = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "project_secret_request", project: "website", name: "NPM_TOKEN", commands: ["npm"], reason: "发布 npm 包。" });
+      const row = page.getByTestId("project-secret-GITHUB_TOKEN"), waiting = page.getByTestId("project-secret-NPM_TOKEN");
+      await waiting.getByText("等你填", { exact: true }).waitFor({ timeout: 15_000 });
+      await settle(page, 200); await shot(page, size, scheme, "project-secrets-list");
+      const own = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_request", name: "SENTRY_TOKEN", commands: ["sentry-cli"], reason: "上传错误符号表。" });
+      const command = await mockApi("/app/mock/superagent-ask", { agent: "pm-codex", kind: "secret_command", project: "website", name: "GITHUB_TOKEN", command: "wget" });
+      await go(page, "官网改版", narrow);
+      const card = (id) => page.locator(`.sp-home [data-secret-approval="${id}"]`);
+      await card(asked.id).getByText(/给项目「官网改版」用密钥「NPM_TOKEN」/).waitFor({ timeout: 25_000 });
+      await card(asked.id).getByTestId("secret-value").fill(fake);
+      await settle(page, 200); await card(asked.id).scrollIntoViewIfNeeded(); await shot(page, size, scheme, "project-secret-request");
+      await clickVisible(page, card(asked.id).getByTestId("secret-save"));
+      await card(asked.id).locator(".ask-answer").getByText(/项目「官网改版」的会话都能用/).waitFor();
+      await card(own.id).getByTestId("secret-share").selectOption("website");
+      await card(own.id).getByText(/别人的会话要你在项目的「密钥」页允许/).waitFor();
+      await card(own.id).getByTestId("secret-value").fill(fake);
+      await settle(page, 200); await card(own.id).scrollIntoViewIfNeeded(); await shot(page, size, scheme, "secret-request-share");
+      await clickVisible(page, card(own.id).getByTestId("secret-save"));
+      await card(own.id).locator(".ask-answer").waitFor();
+      if ((await mockApi("/app/mock/secrets")).entry.project !== "website") throw new Error("the shared value did not go to the project");
+      await card(command.id).getByText(/「总是允许」对项目「官网改版」/).waitFor();
+      await clickVisible(page, card(command.id).getByTestId("secret-command-once"));
+      await card(command.id).locator(".ask-answer").waitFor();
+      // Revoked after a confirmation; an old workspace says to upgrade.
+      const url = new URL(page.url()); url.searchParams.set("lang", "en"); await page.goto(url.href);
+      await openTab(true); await row.waitFor(); await settle(page, 200); await shot(page, size, scheme, "project-secrets-list-en");
+      url.searchParams.delete("lang"); await page.goto(url.href);
+      await openTab(); await row.click();
+      await detail.getByTestId("project-secret-revoke").click();
+      await page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "撤销 GITHUB_TOKEN？", exact: true }) }).getByRole("button", { name: "撤销", exact: true }).click();
+      await row.getByText("已撤销", { exact: true }).waitFor();
+      for (const name of ["NPM_TOKEN", "SENTRY_TOKEN"]) await page.getByTestId(`project-secret-${name}`).locator(".project-skill-state").getByText("1 个会话等你允许", { exact: true }).waitFor();
+      const old = (r) => r.fulfill({ json: { supported: false, can_manage: false, secrets: [], members: [] } });
+      await page.route(`**${project}/secrets`, old);
+      try { await page.getByTestId("project-secrets-old").waitFor({ timeout: 15_000 }); } finally { await page.unroute(`**${project}/secrets`, old); }
+      await mockApi("/app/mock/secrets", { cleanup: true });
+      await go(page, "官网改版", narrow);
     });
 
     await step("agent 浏览器授权 · 版本快照 · 收回", async () => {
@@ -7299,6 +7491,60 @@ async function runMatrix(browser, size, scheme) {
       await clickVisible(page, page.locator(".conv-head button").first());
     });
 
+    // It asked, then ended the task without waiting: the choices still
+    // work, and one chosen goes as a new message that quotes the question.
+    await step("单聊 · 没等回答的提问", async () => {
+      const made = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/late-ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ over: true }) })).json();
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      const card = page.locator(`.conv-detail .ask[data-ask="${made.ask}"]`);
+      await card.waitFor({ timeout: 15_000 });
+      await card.getByText("它已经没在等这个回答了。现在选，会作为新消息发给它。", { exact: true }).waitFor();
+      if (await card.locator(".ask-option:disabled").count()) throw new Error("没等回答的提问，选项不该是灰的");
+      await card.scrollIntoViewIfNeeded();
+      await settle(page, 300); await shot(page, size, scheme, "ask-over");
+      const sent = page.waitForRequest((r) => r.method() === "POST" && /\/messages$/.test(new URL(r.url()).pathname));
+      await card.getByRole("button", { name: /收紧成这 11 个/ }).click();
+      const body = (await sent).postDataJSON();
+      if (!body.body.startsWith("收紧成这 11 个\n\n> ") || !body.body.includes("wsl-shell 现在允许任何人") || !body.thread_id || !body.idempotency_key) throw new Error(`晚选的答案应带上原来的问题发到同一段对话：${JSON.stringify(body)}`);
+      await card.locator(".ask-answer", { hasText: "你选了：收紧成这 11 个" }).waitFor({ timeout: 10_000 });
+      if (await card.locator(".ask-option:not(:disabled)").count()) throw new Error("选过之后不能再选一次");
+      await settle(page, 300); await shot(page, size, scheme, "ask-over-chosen");
+      await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
+    // The task it was asked on is older than what the chat loaded (many
+    // reports since): still yours to answer, in place.
+    await step("单聊 · 提问的任务没加载", async () => {
+      const made = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/late-ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ unloaded: true }) })).json();
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      const card = page.locator(`.conv-detail .ask.is-live[data-ask="${made.ask}"]`);
+      await card.getByText("需要你决定", { exact: true }).waitFor({ timeout: 15_000 });
+      if (await card.locator(".ask-option:disabled").count()) throw new Error("任务没加载出来的提问，选项不该是灰的");
+      const sent = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname.endsWith(`/messages/${made.task}/answer`));
+      await card.getByRole("button", { name: /收紧成这 11 个/ }).click();
+      if ((await sent).postDataJSON().question_id !== made.ask) throw new Error("应回答这个问题所在的任务");
+      await page.locator(`.conv-detail .ask.is-answered[data-ask="${made.ask}"] .ask-answer`, { hasText: "你选了：收紧成这 11 个" }).waitFor({ timeout: 10_000 });
+      await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
+    // Asked on a wakeup of its own: addressed to the agent itself, but it
+    // is the person reading who decides; the choice goes as a message.
+    await step("单聊 · 自己醒来时的提问", async () => {
+      const made = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/late-ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wake: true }) })).json();
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      const card = page.locator(`.conv-detail .ask[data-ask="${made.ask}"]`);
+      await card.getByText("选一个，会作为新消息发给它。", { exact: true }).waitFor({ timeout: 15_000 });
+      if (await card.locator(".ask-option:disabled").count()) throw new Error("自己醒来时的提问，选项不该是灰的");
+      await card.scrollIntoViewIfNeeded();
+      await settle(page, 300); await shot(page, size, scheme, "ask-wake");
+      const sent = page.waitForRequest((r) => r.method() === "POST" && /\/messages$/.test(new URL(r.url()).pathname));
+      await card.getByRole("button", { name: /我来发/ }).click();
+      if (!(await sent).postDataJSON().body.startsWith("我来发\n\n> ")) throw new Error("选的答案应带上原来的问题发给它");
+      await card.locator(".ask-answer", { hasText: "你选了：我来发" }).waitFor({ timeout: 10_000 });
+      await settle(page, 300); await shot(page, size, scheme, "ask-wake-chosen");
+      await clickVisible(page, page.locator(".conv-head button").first());
+    });
+
     // An agent's queued handoff is never a draft owned by the viewer.
     await step("单聊 · 排队归属", async () => {
       await openMember(page, narrow, "聊天", "Review (Codex 云端)");
@@ -8404,6 +8650,154 @@ async function runMatrix(browser, size, scheme) {
       await page.getByTestId("automation-detail").waitFor({ timeout: 5_000 });
     });
 
+    // 推进中 (myco track): what a coordinator pushes forward at once, above
+    // its chat: where each stands, what waits for you first; its steps; your
+    // OK (or what to change) given there, and the agent told.
+    await step("项目 · 推进中的几件事", async () => {
+      const seed = async (body = {}) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/tracks-seed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`造推进中的事失败：HTTP ${r.status}`);
+      };
+      await seed();
+      try {
+        await go(page, "官网改版", narrow);
+        if (narrow) await sidebar(page, false);
+        const bar = page.locator(".conv-detail:visible [data-testid=track-bar]").first();
+        await bar.waitFor({ timeout: 10_000 });
+        const line = (await bar.locator(".track-toggle").innerText()).replace(/\s+/g, "");
+        if (!/^推进中3件发布官网新版·等你审批：首页定稿/.test(line)) throw new Error(`应写推进几件，等你的排最前，实际「${line}」`);
+        await settle(page, 200); await shot(page, size, scheme, "track-bar");
+        await bar.locator(".track-toggle").click();
+        const names = await bar.locator(".track-title").allInnerTexts();
+        if (names.join() !== "发布官网新版,接入新支付,旧站数据迁移") throw new Error(`一行一件、等你的在最前，实际「${names.join()}」`);
+        const flow = bar.getByTestId("track-flow");
+        await flow.waitFor({ timeout: 5_000 }); // the one that waits for you is open
+        if (await flow.locator(".track-steps > li").count() !== 5 || await flow.locator("li.is-done").count() !== 2 || await flow.locator("li.is-doing.is-you").count() !== 1) throw new Error("流程应是 5 步，前两步打勾，第三步等你");
+        const side = await bar.evaluate((el) => ({ over: el.scrollWidth > el.clientWidth + 1, cut: [...el.querySelectorAll(".track-steps button, .track-panel")].some((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right + 1) }));
+        if (side.over || side.cut) throw new Error("流程不该横向溢出");
+        await settle(page, 250); await shot(page, size, scheme, "track-flow");
+        // A narrow chat: the steps one under the other, nothing cut off.
+        const small = await bar.evaluate((el) => {
+          el.style.width = "400px";
+          const xs = [...el.querySelectorAll(".track-steps > li")].map((x) => x.getBoundingClientRect());
+          const right = el.getBoundingClientRect().right;
+          return { down: xs.every((r, i) => !i || r.top >= xs[i - 1].bottom - 1), cut: [...el.querySelectorAll(".track-panel button, .track-row-main")].some((x) => x.getBoundingClientRect().right > right + 1) };
+        });
+        await settle(page, 150); await shot(page, size, scheme, "track-narrow");
+        await bar.evaluate((el) => { el.style.width = ""; });
+        if (!small.down || small.cut) throw new Error(`窄的会话里流程应竖着排、不被切掉 ${JSON.stringify(small)}`);
+        // Changes wanted: a word on what is needed, then it is the agent's.
+        await flow.getByRole("button", { name: "要改" }).click();
+        if (!(await flow.getByRole("button", { name: "发给它" }).isDisabled())) throw new Error("没写改什么时不该能发");
+        await flow.getByPlaceholder("改什么").fill("按钮再深一点");
+        await settle(page, 150); await shot(page, size, scheme, "track-change");
+        await flow.getByRole("button", { name: "发给它" }).click();
+        await bar.locator(".track-where", { hasText: "在改：首页定稿" }).waitFor({ timeout: 5_000 });
+        const said = page.locator(".conv-detail:visible .conv-msg.is-me");
+        await said.filter({ hasText: "「首页定稿」要改（发布官网新版）：按钮再深一点" }).first().waitFor({ timeout: 10_000 });
+        // One still going, closed with ×: put away, it carries on (a line
+        // brings it back), and it shows by itself when it needs your OK.
+        const site = bar.locator("[data-track=trk_site]");
+        const closing = page.locator(".app-confirm");
+        await site.getByRole("button", { name: "关掉" }).click();
+        await closing.waitFor({ timeout: 5_000 });
+        await settle(page, 250); await shot(page, size, scheme, "track-close");
+        await closing.getByRole("button", { name: "只收走" }).click();
+        await site.waitFor({ state: "detached", timeout: 5_000 });
+        const back = bar.locator(".track-away", { hasText: "收走了 1 件" });
+        await back.waitFor({ timeout: 5_000 });
+        await settle(page, 200); await shot(page, size, scheme, "track-away");
+        await back.getByRole("button", { name: "放回来" }).click();
+        await site.waitFor({ timeout: 5_000 });
+        await site.getByRole("button", { name: "关掉" }).click();
+        await closing.getByRole("button", { name: "只收走" }).click();
+        await site.waitFor({ state: "detached", timeout: 5_000 });
+        // A new version: back by itself, yours again, approved, the next step is in hand.
+        await seed({ ask: "trk_site", note: "第 4 版" });
+        await site.locator(".track-where", { hasText: "等你审批：首页定稿" }).waitFor({ timeout: 10_000 });
+        if (!(await site.getByTestId("track-flow").count())) await site.locator(".track-row-main").click();
+        await site.getByRole("button", { name: "通过", exact: true }).click();
+        await site.locator(".track-where", { hasText: "上线到正式环境 · Release (Claude 云端)" }).waitFor({ timeout: 5_000 });
+        await said.filter({ hasText: "「首页定稿」通过了" }).first().waitFor({ timeout: 10_000 });
+        // Another one's steps; one skipped is struck through.
+        await bar.locator("[data-track=trk_move] .track-row-main").click();
+        await bar.locator("[data-track=trk_move] li.is-skipped", { hasText: "转换格式" }).waitFor({ timeout: 5_000 });
+        // Its last step ticked: finished, at the end of the list, put away with ×.
+        await seed({ done: "trk_move" });
+        await bar.locator("[data-track=trk_move] .track-where", { hasText: "完成了" }).waitFor({ timeout: 10_000 });
+        if (!(await bar.locator(".track-toggle").innerText()).includes("推进中 2 件")) throw new Error("完成的不该算在推进中");
+        await settle(page, 200); await shot(page, size, scheme, "track-done");
+        await bar.locator("[data-track=trk_move]").getByRole("button", { name: "收走" }).click();
+        await bar.locator("[data-track=trk_move]").waitFor({ state: "detached", timeout: 5_000 });
+        // Stopped by you, after asking.
+        const pay = bar.locator("[data-track=trk_pay]");
+        if (!(await pay.getByTestId("track-flow").count())) await pay.locator(".track-row-main").click();
+        await settle(page, 200); await shot(page, size, scheme, "track-long");
+        await pay.getByRole("button", { name: "不推进了" }).click();
+        const ask = page.locator(".app-confirm");
+        await ask.waitFor({ timeout: 5_000 });
+        await ask.getByRole("button", { name: "不推进了", exact: true }).click();
+        await pay.waitFor({ state: "detached", timeout: 5_000 });
+        await bar.locator(".track-toggle").click(); // folded again, as other steps expect
+      } finally {
+        await seed({ clear: true });
+      }
+      await page.locator(".conv-detail:visible [data-testid=track-bar]").first().waitFor({ state: "detached", timeout: 10_000 });
+    });
+
+    // Steps that go on at the same time: in one frame, each with its own
+    // tick and its own answer; what follows waits for all of them.
+    await step("项目 · 推进中几步同时进行", async () => {
+      const seed = async (body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/tracks-seed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`造同时进行的步骤失败：HTTP ${r.status}`);
+      };
+      await seed({ together: true });
+      try {
+        await go(page, "官网改版", narrow);
+        if (narrow) await sidebar(page, false);
+        const bar = page.locator(".conv-detail:visible [data-testid=track-bar]").first();
+        await bar.locator(".track-toggle", { hasText: "新注册流程" }).waitFor({ timeout: 10_000 });
+        const line = (await bar.locator(".track-toggle").innerText()).replace(/\s+/g, "");
+        if (!line.includes("等你审批：定页面样式、定文案")) throw new Error(`两步都等你时应都写出来，实际「${line}」`);
+        await bar.locator(".track-toggle").click();
+        const flow = bar.getByTestId("track-flow"), group = flow.locator(".track-group");
+        await group.waitFor({ timeout: 5_000 });
+        if (await flow.locator(".track-steps > li").count() !== 3 || await group.locator("li").count() !== 3 || await group.locator("li.is-doing").count() !== 3) throw new Error("应是三段，中间一段三步都在进行");
+        if (!(await group.innerText()).includes("同时进行 0/3")) throw new Error("并排的一组应写同时进行和做完几步");
+        const cut = () => bar.evaluate((el) => el.scrollWidth > el.clientWidth + 1 || [...el.querySelectorAll(".track-steps button, .track-group, .track-panel")].some((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right + 1));
+        if (await cut()) throw new Error("并排的一组不该横向溢出");
+        await settle(page, 250); await shot(page, size, scheme, "track-together");
+        await bar.evaluate((el) => { el.style.width = "400px"; });
+        await settle(page, 150); await shot(page, size, scheme, "track-together-narrow");
+        const small = await cut();
+        await bar.evaluate((el) => { el.style.width = ""; });
+        if (small) throw new Error("窄的会话里并排的一组不该被切掉");
+        // Writing what to change on one: another ticked meanwhile leaves it.
+        await group.getByRole("button", { name: /定文案/ }).click();
+        await flow.locator(".track-note", { hasText: "中英两版都在" }).waitFor({ timeout: 5_000 });
+        await flow.getByRole("button", { name: "要改" }).click();
+        await flow.getByPlaceholder("改什么").fill("英文再短一点");
+        await seed({ done: "trk_join", step: "j2" });
+        await group.getByText("同时进行 1/3").waitFor({ timeout: 10_000 });
+        if (await flow.getByPlaceholder("改什么").inputValue() !== "英文再短一点") throw new Error("别的步骤做完时，正在写的修改意见不该丢");
+        await flow.getByRole("button", { name: "发给它" }).click();
+        await group.locator("li:not(.is-you)", { hasText: "在改" }).waitFor({ timeout: 5_000 });
+        // The other one still waits for you: shown by itself, approved.
+        await flow.locator(".track-note", { hasText: "两版里挑一版" }).waitFor({ timeout: 5_000 });
+        await flow.getByRole("button", { name: "通过", exact: true }).click();
+        await group.getByText("同时进行 2/3").waitFor({ timeout: 5_000 });
+        if (await flow.locator(".track-steps > li").last().evaluate((el) => el.classList.contains("is-doing"))) throw new Error("一组没全做完，不该轮到下一步");
+        await seed({ done: "trk_join", step: "j4" });
+        await flow.locator(".track-steps > li.is-doing", { hasText: "一起验收" }).waitFor({ timeout: 10_000 });
+        await settle(page, 200); await shot(page, size, scheme, "track-together-done");
+        await bar.locator(".track-toggle").click(); // folded again, as other steps expect
+      } finally {
+        await seed({ clear: true });
+      }
+      await page.locator(".conv-detail:visible [data-testid=track-bar]").first().waitFor({ state: "detached", timeout: 10_000 });
+    });
+
     await step("单聊 · 目标", async () => {
       // The mock's goals are timed from their first read; start them again
       // so 还有 11–12 分钟 and 已进行 1 小时 hold however long the steps before took.
@@ -8565,6 +8959,10 @@ async function runMatrix(browser, size, scheme) {
     await step("单聊 · 在等别的 agent 回答", async () => {
       const held = (on) => page.evaluate(async (v) => { await fetch("/app/mock/held-for-other", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: v }) }); }, on);
       await held(true);
+      if (await page.evaluate(() => { const had = !!localStorage.getItem("myco-elsewhere-dismissed"); localStorage.removeItem("myco-elsewhere-dismissed"); return had; })) {
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      }
       try {
       await sidebar(page, true);
       const nav = page.locator(".sp-nav-person", { hasText: "Myco (Grok)" });
@@ -8585,9 +8983,28 @@ async function runMatrix(browser, size, scheme) {
       if (!(await page.locator(".conv-detail:visible").count())) throw new Error("点会话顶部的名字应在会话上面打开资料，不该离开会话");
       await clickVisible(page, page.locator(".ms-close"));
       await page.locator(".ms-scrim").waitFor({ state: "detached", timeout: 10_000 });
+      // Only what needs a look is said: its other tasks just going on are not.
+      if (!text.includes("它有 1 条")) throw new Error(`只该提醒在等回答的那条，实际「${text}」`);
       // 查看并处理: settled here, in a small dialog, not on its profile.
       await clickVisible(page, note.getByRole("button", { name: "查看", exact: true }));
       const list = page.locator("[data-testid=elsewhere-list]");
+      await list.waitFor({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
+      await list.waitFor({ state: "detached", timeout: 5_000 });
+      // Put away: gone, also after a reload; the ⋯ menu still has the list.
+      await clickVisible(page, note.getByTestId("open-elsewhere-dismiss"));
+      await note.waitFor({ state: "detached", timeout: 5_000 });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator(".app-shell").waitFor({ timeout: 15_000 });
+      await sidebar(page, true);
+      await clickVisible(page, page.locator(".sp-nav-person", { hasText: "Myco (Grok)" }));
+      if (narrow) await sidebar(page, false);
+      await clickVisible(page, page.locator(".conv-detail:visible [data-testid=chat-more]").first());
+      const item = page.getByRole("menuitem", { name: /别处来的任务（\d+）/ });
+      await item.waitFor({ timeout: 20_000 });
+      if (await note.count()) throw new Error("收起后重新加载，不该又提醒");
+      await settle(page, 200); await shot(page, size, scheme, "conversation-elsewhere-menu");
+      await item.click();
       await list.waitFor({ timeout: 10_000 });
       if (await page.locator(".ms").count()) throw new Error("查看并处理应在会话里打开，不该跳到资料页");
       const row = list.locator("[data-testid=elsewhere-item]", { hasText: "给官网首页写三条 slogan 候选" });
@@ -8614,6 +9031,80 @@ async function runMatrix(browser, size, scheme) {
       await list.waitFor({ state: "detached", timeout: 5_000 });
       } finally {
         await held(false);
+      }
+    });
+
+    // A task that went quiet after it handed work out: the line about it
+    // comes after those cards, not between them: before your next task, or
+    // at the foot of the chat when there is none.
+    await step("项目 · 没动静的那行在最后", async () => {
+      const seed = async (body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/stuck-handed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`造没动静的任务失败：HTTP ${r.status}`);
+        await page.reload(); // (dated in the past: a poll of what changed would not bring it)
+      };
+      try {
+        for (const last of [false, true]) {
+          await seed({ last });
+          await go(page, "官网改版", narrow);
+          if (narrow) await sidebar(page, false);
+          const note = page.locator(".sp-home .conv-stuck[data-stuck=msg_stuck_handed]");
+          await note.waitFor({ timeout: 15_000 });
+          await page.locator(".sp-home .handoff", { hasText: "对一下下载页统计脚本的口径" }).waitFor({ timeout: 10_000 });
+          if (await note.count() !== 1) throw new Error("没动静的那行只该有一处");
+          const at = await note.evaluate((el) => {
+            const top = el.getBoundingClientRect().top;
+            const all = [...document.querySelectorAll(".sp-home .handoff, .sp-home .conv-msg")].map((x) => ({ t: x.textContent || "", y: x.getBoundingClientRect().top }));
+            return { card: all.find((x) => x.t.includes("下载页统计脚本的口径"))?.y < top, below: all.filter((x) => x.y > top).map((x) => x.t.slice(0, 30)) };
+          });
+          if (!at.card) throw new Error("没动静的那行应在派出去的卡片下面，不该夹在中间");
+          if (last && at.below.length) throw new Error(`后面没有新任务时，没动静的那行应在最底下，下面还有「${at.below.join("、")}」`);
+          if (!last && !at.below.length) throw new Error("后面有新任务时，没动静的那行应在新任务前面");
+          await note.getByRole("button", { name: "再催一下" }).waitFor({ timeout: 5_000 });
+          await note.scrollIntoViewIfNeeded();
+          await settle(page, 300);
+          await shot(page, size, scheme, last ? "stuck-at-foot" : "stuck-before-next");
+        }
+      } finally {
+        await seed({ clear: true });
+      }
+    });
+
+    // A report on an earlier task that is not loaded, while the agent is at
+    // work on your newest: in time among that run's steps, not under its
+    // loading. A question on it stays a card, with the loading under it.
+    await step("项目 · loading 一直在最下面", async () => {
+      const seed = async (body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/stray-progress`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`造别的任务的进度失败：HTTP ${r.status}`);
+        await page.reload(); // (dated in the past: a poll of what changed would not bring it)
+      };
+      try {
+        for (const ask of [false, true]) {
+          await seed({ ask });
+          await go(page, "官网改版", narrow);
+          if (narrow) await sidebar(page, false);
+          const chat = page.locator(".sp-home");
+          const loading = chat.locator(".work-sprite:not(.is-idle)");
+          await chat.getByText("好，我来写报告。").waitFor({ timeout: 15_000 });
+          await loading.first().waitFor({ timeout: 10_000 });
+          if (ask) await chat.locator(".conv-ask", { hasText: "户外图用哪一张" }).waitFor({ timeout: 5_000 });
+          await settle(page, 400);
+          await shot(page, size, scheme, ask ? "loading-under-question" : "stray-progress");
+          if (await loading.count() !== 1) throw new Error(`loading 只该有一处，实际 ${await loading.count()} 处`);
+          const y = async (l) => (await l.boundingBox())?.y ?? NaN;
+          // (what it said before folds as the rest of a long run does)
+          const older = chat.getByRole("button", { name: /更早的 \d+ 段/ }).last();
+          if (await older.count()) await older.click();
+          await chat.getByText("2 张户外图出来了，效果很好。").waitFor({ timeout: 5_000 });
+          await settle(page, 300);
+          const early = await y(chat.getByText("2 张户外图出来了，效果很好。")), later = await y(chat.getByText("好，我来写报告。")), foot = await y(loading);
+          if (!(early < later)) throw new Error("先说的进度应在后说的上面");
+          if (!(later < foot)) throw new Error("loading 应在进度下面");
+          if (ask && !(await y(chat.locator(".conv-ask", { hasText: "户外图用哪一张" })) < foot)) throw new Error("loading 应在提问下面，不该夹在中间");
+        }
+      } finally {
+        await seed({ clear: true });
       }
     });
 
@@ -11891,6 +12382,55 @@ async function runMatrix(browser, size, scheme) {
       }
       await clickVisible(page, dlg.getByRole("button", { name: "好" }));
       await dlg.waitFor({ state: "hidden", timeout: 5_000 });
+    });
+
+    // A long conversation is exported whole: not only the page on screen.
+    await step("单聊 · 导出很长的对话", async () => {
+      const seed = async (count) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/long-chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "mcp-claude", count }) });
+        if (!r.ok) throw new Error(`造长会话失败：HTTP ${r.status}`);
+      };
+      await seed(523);
+      try {
+        await page.reload();
+        await openMember(page, narrow, "聊天", "MCP Claude");
+        const onScreen = await page.locator(".conv-detail:visible", { hasText: "长会话第 523 条" }).count();
+        if (!onScreen) await page.locator(".conv-detail:visible", { hasText: "长会话第 523 条" }).waitFor({ timeout: 10_000 });
+        if (await page.locator(".conv-detail:visible", { hasText: "长会话第 1 条" }).count()) throw new Error("刚打开时不该已加载最早的消息，这一步就测不到什么");
+        await clickVisible(page, page.locator("[data-testid=chat-more]").first());
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "导出这段对话" }));
+        const dlg = page.locator("[data-testid=export-chat]");
+        await dlg.waitFor({ timeout: 10_000 });
+        // Slow pages: it says how far it is, and can be called off.
+        const gate = {};
+        gate.wait = new Promise((r) => { gate.open = r; });
+        const slow = async (route) => { if (route.request().url().includes("before=")) await gate.wait; await route.continue().catch(() => {}); };
+        await page.route("**/exchanges?*", slow);
+        await clickVisible(page, page.getByRole("button", { name: "导出", exact: true }));
+        await dlg.getByTestId("export-progress").filter({ hasText: "正在读取消息… 199 条" }).waitFor({ timeout: 10_000 });
+        await settle(page, 150); await shot(page, size, scheme, "export-chat-long");
+        await clickVisible(page, dlg.getByRole("button", { name: "取消", exact: true }));
+        await dlg.waitFor({ state: "detached", timeout: 5_000 });
+        gate.open();
+        await page.unroute("**/exchanges?*", slow);
+        await clickVisible(page, page.locator("[data-testid=chat-more]").first());
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "导出这段对话" }));
+        await dlg.waitFor({ timeout: 10_000 });
+        await clickVisible(page, dlg.getByRole("tab", { name: "JSONL" }));
+        await clickVisible(page, page.getByRole("button", { name: "导出", exact: true }));
+        await dlg.locator("[data-testid=export-saved]").waitFor({ timeout: 20_000 });
+        const file = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/last-export`)).json();
+        const rows = file.content.trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.id.startsWith("msg_long_"));
+        if (rows.length !== 523 || rows.some((r, i) => r.id !== `msg_long_${i}`)) throw new Error(`523 条应按时间全部导出，实际 ${rows.length} 条`);
+        const said = await dlg.locator("[data-testid=export-saved]").innerText();
+        if (!said.includes(`${file.content.trim().split("\n").length} 条消息`)) throw new Error(`应写明导出了几条，实际「${said}」`);
+        await settle(page, 150); await shot(page, size, scheme, "export-chat-long-saved");
+        await clickVisible(page, dlg.getByRole("button", { name: "好" }));
+        await dlg.waitFor({ state: "hidden", timeout: 5_000 });
+      } finally {
+        await seed(0);
+        await page.reload();
+      }
     });
 
     // A task the hub gave up on (taken, never started on) says so in words,

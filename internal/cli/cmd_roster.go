@@ -18,7 +18,9 @@ account (several Codex sessions on one ChatGPT account) share a quota pool: the 
 end, and its remaining quota counts for all of them.
 
 Quota you may not see (another member's paid account) shows as hidden; quota nobody has read for an hour
-shows as unknown for that long, never as full. Hand work out in this order: quota, then access and machine,
+shows as unknown for that long, never as full; used-up quota says when it comes back. A CLI that goes
+through a third party is marked (⚠ claude → api.deepseek.com) with the models there: its "opus" is not
+Anthropic's. Hand work out in this order: quota, then access and machine,
 then model, then what each member does, then who is free.`
 
 func rosterCommand(project bool) *Command {
@@ -93,7 +95,12 @@ func printRoster(w io.Writer, r *api.Roster) {
 		if m.Kind != "agent" {
 			continue
 		}
-		runs := presentParts(m.CLI, m.Model, m.Effort)
+		cli := m.CLI
+		if m.ProviderLabel != "" {
+			// A third party is said where the CLI is: its "opus" is not Anthropic's.
+			cli = "⚠ " + m.ProviderLabel
+		}
+		runs := presentParts(cli, m.Model, m.Effort)
 		where := m.Machine
 		if where == "" && m.MachineID != "" {
 			where = m.MachineID
@@ -113,6 +120,13 @@ func printRoster(w io.Writer, r *api.Roster) {
 			access += " (max " + m.MaxAccess + ")"
 		}
 		fmt.Fprintf(w, "  runs:  %s   access: %s\n", line, access)
+		if m.ThirdParty {
+			models := "unknown"
+			if len(m.Models) > 0 {
+				models = strings.Join(m.Models, ", ")
+			}
+			fmt.Fprintf(w, "  models: %s (from %s, not %s's own)\n", models, m.Provider, m.CLI)
+		}
 		q := rosterQuotaText(m.Quota, r.GeneratedAt)
 		if p, ok := pools[m.Quota.Pool]; ok {
 			others := []string{}
@@ -152,10 +166,14 @@ func rosterQuotaText(q api.RosterQuota, now time.Time) string {
 	}
 	switch q.Availability {
 	case "blocked":
-		if age != "" {
-			return "used up (read " + age + " ago)"
+		s := "used up"
+		if q.RecoversAt != nil {
+			s += ", back in " + shortAge(q.RecoversAt.Sub(now)) + " (" + q.RecoversAt.UTC().Format("01-02 15:04 UTC") + ")"
 		}
-		return "used up"
+		if age != "" {
+			s += " (read " + age + " ago)"
+		}
+		return s
 	case "unknown":
 		if age == "" {
 			return "unknown (never reported)"

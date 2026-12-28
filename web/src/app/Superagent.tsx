@@ -7,6 +7,7 @@ import { joinSentence } from "@/app/AddToProject";
 import type { AgentRow } from "@/app/types";
 import { ErrorText, Modal } from "@/app/dialogs";
 import { projectsOf } from "@/app/Members";
+import { isSecretApproval } from "@/app/SecretApprovalCard";
 import { agentKind, machinesOfHub, nodeName } from "@/app/nodes";
 import { L, E } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -413,7 +414,7 @@ export function ApprovalStrip({ hubId, agent, name, approval, onHandled }: { hub
   const [done, setDone] = useState<Set<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, unknown>>({});
   const [excludedHosts, setExcludedHosts] = useState<Record<string, string[]>>({});
-  const items = (approval ? [approval] : s?.approvals || []).filter((a) => a.agent === agent && a.status === "pending" && !done.has(a.id) && a.kind !== "secret_request" && a.kind !== "secret_command");
+  const items = (approval ? [approval] : s?.approvals || []).filter((a) => a.agent === agent && a.status === "pending" && !done.has(a.id) && !isSecretApproval(a));
   const who = name || (s?.state?.agent?.name === agent ? SHROOM : agent);
   if (!items.length) return null;
   const now = Date.now();
