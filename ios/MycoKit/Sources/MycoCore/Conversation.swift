@@ -709,6 +709,71 @@ public enum ConversationBuilder {
         return open
     }
 
+    /// The questions a choice of which goes as a new message: nothing waits
+    /// on them any more (true), or asked on a wakeup of the agent's own,
+    /// addressed to itself (false while that wakeup still waits on it). Mine
+    /// to answer: on a task of mine, on such a wakeup, or to me on a task
+    /// not on the page. Not a command's permission: once its step moved on
+    /// a yes approves nothing. The desktop app's rule.
+    public static func lateQuestions(me: String, agent: String, messages: [Message], open: [String: String]) -> [String: Bool] {
+        let byID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let steers = messages.filter { $0.type == "steer" && $0.from == me }
+        // Answered in place: the supplement says so (or, from hubs before
+        // that, mine on its task between it and the next question).
+        func answered(_ ask: Message, on task: String) -> Bool {
+            let next = messages.filter { $0.ask == true && $0.replyTo == task && $0.createdAt > ask.createdAt }.map(\.createdAt).min()
+            return steers.contains { steer in
+                steer.answers == ask.id || (steer.answers == nil && steer.replyTo == task && steer.createdAt > ask.createdAt
+                    && next.map { steer.createdAt < $0 } ?? true)
+            }
+        }
+        var late: [String: Bool] = [:]
+        for ask in messages where ask.ask == true && ask.type == "progress" && ask.from == agent && open[ask.id] == nil {
+            guard let taskID = ask.replyTo, !answered(ask, on: taskID),
+                  !ask.body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("Approve this native operation once?") else { continue }
+            if let task = byID[taskID] {
+                if ownWake(task, agent: agent) {
+                    late[ask.id] = !(task.isOpen && task.asking == ask.id)
+                } else if task.from == me {
+                    late[ask.id] = true
+                }
+            } else if ask.to == me {
+                late[ask.id] = true
+            }
+        }
+        return late
+    }
+
+    /// A wakeup of the agent's own: sent by an automation, to itself.
+    public static func ownWake(_ task: Message, agent: String) -> Bool {
+        task.type == "task" && !(task.automation ?? "").isEmpty && task.from == agent && task.to == agent
+    }
+
+    /// The line under a choice sent as a new message.
+    public static var lateAnswerLead: String { L("回答你之前问的：", "To your earlier question: ") }
+
+    /// The new message a choice becomes (`quoted`: the question on one line).
+    public static func lateAnswerBody(choice: String, quoted: String) -> String {
+        "\(choice)\n\n> \(lateAnswerLead)\(quoted)"
+    }
+
+    /// My new message that answered this question with one of its choices,
+    /// in any language. The same words asked twice: an answer is for the
+    /// one in its thread.
+    public static func lateAnswer(to ask: Message, quoted: String, labels: [String], among messages: [Message]) -> (message: Message, choice: String)? {
+        guard !quoted.isEmpty else { return nil }
+        for m in messages.sorted(by: { $0.createdAt < $1.createdAt })
+        where m.type == "task" && m.to == ask.from && m.createdAt > ask.createdAt {
+            let body = m.body.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+            guard body.hasSuffix(quoted), let at = body.range(of: "\n\n> ", options: .backwards) else { continue }
+            let choice = String(body[..<at.lowerBound])
+            guard labels.contains(choice) else { continue }
+            let twin = messages.contains { $0.ask == true && $0.id != ask.id && $0.body == ask.body && $0.threadId == m.threadId }
+            if m.threadId == ask.threadId || !twin { return (m, choice) }
+        }
+        return nil
+    }
+
     /// What the agent offers me to say next: the suggestion on my newest
     /// task, once the agent is not at work on anything of mine (`open`).
     /// One that is sealed, or on a task this device cannot read, is left

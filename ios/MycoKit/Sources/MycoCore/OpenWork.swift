@@ -31,9 +31,23 @@ public enum OpenWork {
         }
     }
 
-    /// The tasks from elsewhere whose line was closed (×), per workspace
-    /// and agent, kept on this device. The line stays away until the agent
-    /// holds one it did not hold when it was closed.
+    /// Those of them worth a look, as the desktop app says them: gone
+    /// quiet, or waiting on someone else's answer to its question. Work
+    /// that simply goes on is not news (it is in the chat's ⋯ menu).
+    public static func news(_ elsewhere: [Message], status: AgentStatus?, me: String) -> [Message] {
+        let stale = Set(status?.staleTasks ?? [])
+        return elsewhere.filter { stale.contains($0.id) || waitsOnOther($0, me: me) }
+    }
+
+    static func waitsOnOther(_ task: Message, me: String) -> Bool {
+        task.status == "held" && !(task.asking ?? "").isEmpty && task.from != me
+    }
+
+    /// What the line said of a task: its question, or that it went quiet.
+    /// Put away (×), that is not said again; a new question is.
+    public static func key(of task: Message) -> String { task.id + "\u{0}" + (task.asking.flatMap { $0.isEmpty ? nil : $0 } ?? "quiet") }
+
+    /// What was put away (×), per workspace and agent, kept on this device.
     public static func closedKey(workspace: String, agent: String) -> String { "myco-closed-elsewhere." + workspace + "." + agent }
 
     public static func closed(workspace: String, agent: String, in defaults: UserDefaults = .standard) -> Set<String> {
@@ -41,34 +55,38 @@ public enum OpenWork {
     }
 
     public static func close(_ tasks: [Message], workspace: String, agent: String, in defaults: UserDefaults = .standard) -> Set<String> {
-        let ids = Set(tasks.map(\.id))
-        defaults.set(ids.sorted(), forKey: closedKey(workspace: workspace, agent: agent))
-        return ids
+        let keys = closed(workspace: workspace, agent: agent, in: defaults).union(tasks.map(key(of:)))
+        // (the newest few hundred are enough)
+        defaults.set(Array(keys.sorted().suffix(400)), forKey: closedKey(workspace: workspace, agent: agent))
+        return keys
     }
 
-    /// Whether the line shows: there are some, and one came since it was closed.
-    public static func shows(_ tasks: [Message], closed: Set<String>) -> Bool {
-        !tasks.isEmpty && !Set(tasks.map(\.id)).isSubset(of: closed)
+    /// Those not put away yet.
+    public static func fresh(_ tasks: [Message], closed: Set<String>) -> [Message] {
+        tasks.filter { !closed.contains(key(of: $0)) }
     }
 
-    /// The line in its chat about them.
-    public static func words(_ elsewhere: [Message], status: AgentStatus?, me: String, name: (String) -> String) -> String {
+    /// The line in its chat about those worth a look (`news`).
+    public static func words(_ news: [Message], status: AgentStatus?, me: String, name: (String) -> String) -> String {
         let stale = Set(status?.staleTasks ?? [])
-        let quiet = elsewhere.filter { stale.contains($0.id) }.count
-        let n = elsewhere.count
+        let n = news.count
+        let quiet = news.filter { stale.contains($0.id) }.count
+        let asking = news.filter { waitsOnOther($0, me: me) }
+        var who: [String] = []
+        for task in asking where !who.contains(name(task.from)) { who.append(name(task.from)) }
+        let whoZh = who.joined(separator: "、"), whoEn = who.joined(separator: ", ")
         var text: String
-        if quiet == n {
+        if asking.count == n {
+            text = L("它有 \(n) 条别处来的任务在等 \(whoZh) 回答它的问题",
+                     n == 1 ? "It has 1 task from elsewhere waiting on \(whoEn) to answer its question" : "It has \(n) tasks from elsewhere waiting on \(whoEn) to answer its question")
+        } else if quiet == n {
             text = L("它有 \(n) 条别处来的任务好一阵没有动静", n == 1 ? "It has 1 open task from elsewhere with no activity for a while" : "It has \(n) open tasks from elsewhere with no activity for a while")
-        } else if quiet > 0 {
-            text = L("它还有 \(n) 条别处来的任务没做完，其中 \(quiet) 条好一阵没有动静", "It has \(n) more open tasks from elsewhere, \(quiet) with no activity for a while")
         } else {
-            text = L("它还有 \(n) 条别处来的任务没做完", n == 1 ? "It has 1 more open task from elsewhere" : "It has \(n) more open tasks from elsewhere")
-        }
-        let asking = elsewhere.filter { $0.status == "held" && !($0.asking ?? "").isEmpty && $0.from != me }
-        if !asking.isEmpty {
-            var who: [String] = []
-            for task in asking where !who.contains(name(task.from)) { who.append(name(task.from)) }
-            text += L("，其中 \(asking.count) 条在等 \(who.joined(separator: "、")) 回答它的问题", "; \(asking.count) wait on \(who.joined(separator: ", ")) to answer its question")
+            text = L("它还有 \(n) 条别处来的任务没做完，其中 \(quiet) 条好一阵没有动静", "It has \(n) more open tasks from elsewhere, \(quiet) with no activity for a while")
+            if !asking.isEmpty {
+                text += L("，其中 \(asking.count) 条在等 \(whoZh) 回答它的问题",
+                          asking.count == 1 ? "; 1 waits on \(whoEn) to answer its question" : "; \(asking.count) wait on \(whoEn) to answer its question")
+            }
         }
         return text + L("。", ".")
     }

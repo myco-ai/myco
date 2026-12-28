@@ -44,6 +44,15 @@ struct AgentScreen: View {
                             router.sheet = .wakes(agent: name)
                         }
                         .accessibilityIdentifier("menu.wakes")
+                        // Its open work from other chats and agents (the
+                        // line at the foot says only what needs a look).
+                        let elsewhere = session.conversation(with: name, project: nil).elsewhere.count
+                        if elsewhere > 0 {
+                            Button(L("别处来的任务（\(elsewhere)）", "Work from elsewhere (\(elsewhere))"), systemImage: "checklist") {
+                                router.sheet = .memberCard(name)
+                            }
+                            .accessibilityIdentifier("menu.elsewhere")
+                        }
                         if session.pins(with: name).supported {
                             Button(L("置顶一个网址", "Pin an address"), systemImage: "pin") {
                                 router.sheet = .pinAddress(agent: name)
@@ -1214,11 +1223,21 @@ struct ConversationBody: View {
         case .progress(let text, _) where item.ask:
             // Each question that still waits answers for itself, whichever
             // is newest; its choice goes to its own task.
+            // One nothing waits on any more (or asked on its own wakeup):
+            // a choice goes as a new message that says what it answers.
+            let late = model.lateQuestions[item.id]
+            let quoted = QuestionBox.quoted(text)
             QuestionBox(
                 text: text, at: item.at, live: model.openQuestions[item.id] != nil,
+                late: late,
+                answeredLate: late == nil ? nil : model.lateAnswer(to: item.id, quoted: quoted, labels: AskText.parse(text).options.map(\.label)),
                 sending: model.answering == item.id,
                 answer: { label in
-                    Task { await model.answer(question: item.id, with: label) }
+                    if late != nil, model.openQuestions[item.id] == nil {
+                        Task { await model.answerLate(question: item.id, choice: label, quoted: quoted) }
+                    } else {
+                        Task { await model.answer(question: item.id, with: label) }
+                    }
                 })
         case .progress(let text, let latest):
             VStack(alignment: .leading, spacing: Space.s) {
@@ -1480,12 +1499,12 @@ struct ConversationBody: View {
             // What else it holds, given by others and not done: said here,
             // handled in its profile (the desktop app's 查看并处理).
             // (closed with ×, it stays away until another one comes)
-            let elsewhere = model.elsewhere
-            if model.showsElsewhere {
+            let news = model.elsewhereNews
+            if !news.isEmpty {
                 NoticeLine(
                     .idle,
-                    OpenWork.words(elsewhere, status: session.status(of: model.agent), me: session.me, name: session.displayName(of:)),
-                    actions: [.init(L("查看并处理", "See and handle")) { router.sheet = .memberCard(model.agent) }],
+                    OpenWork.words(news, status: session.status(of: model.agent), me: session.me, name: session.displayName(of:)),
+                    actions: [.init(L("查看", "See")) { router.sheet = .memberCard(model.agent) }],
                     close: { withAnimation { model.closeElsewhere() } })
                     .padding(.horizontal, Space.page).padding(.top, Space.s)
                     .accessibilityElement(children: .contain)

@@ -1341,16 +1341,26 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(boxes.count, 2)
         let frames = (0..<boxes.count).map { boxes.element(boundBy: $0).frame }.sorted { $0.minY < $1.minY }
         XCTAssertGreaterThanOrEqual(frames[1].minY - frames[0].maxY, 12, "two questions in a row are kept apart")
-        XCTAssertFalse(app.buttons.matching(identifier: "ask.option").matching(NSPredicate(format: "label CONTAINS %@", "正式")).firstMatch.isEnabled)
+        // (nothing waits on the earlier one any more: a choice of it would
+        // go as a new message, and it says so)
+        XCTAssertTrue(app.descendants(matching: .any)["ask.late"].exists)
         snap("question-after-long-run")
         short.tap()
         expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: short)
         waitForExpectations(timeout: 10)
+        // The earlier one, chosen now: a new message that says what it answers.
+        let formal = app.buttons.matching(identifier: "ask.option").matching(NSPredicate(format: "label CONTAINS %@", "正式")).firstMatch
+        XCTAssertTrue(formal.isEnabled)
+        formal.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["ask.lateSent"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "回答你之前问的")).firstMatch.waitForExistence(timeout: 10))
+        snap("question-answered-late")
     }
 
     @MainActor
     func testTheLineAboutWorkFromElsewhereCanBeClosed() {
-        // It holds two tasks another agent gave it: said at the foot of
+        // It holds three tasks another agent gave it: the two worth a look
+        // (one gone quiet, one waiting on an answer) are said at the foot of
         // the chat, with an × that puts the line away.
         let app = launch(["-myco-elsewhere", "YES", "-myco-route", "agent:studio-codex-e07b"], language: "zh")
         let line = app.descendants(matching: .any)["conversation.elsewhere"]
@@ -1364,6 +1374,10 @@ final class ConversationTests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: line)
         waitForExpectations(timeout: 10)
         XCTAssertTrue(app.descendants(matching: .any)["composer.input"].exists, "the input stays")
+        // All three are in the ⋯ menu (the one that simply goes on too).
+        app.buttons["conversation.more"].tap()
+        XCTAssertTrue(app.buttons["menu.elsewhere"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["menu.elsewhere"].label.contains("别处来的任务（3）"), app.buttons["menu.elsewhere"].label)
     }
 
     @MainActor

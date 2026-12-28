@@ -733,6 +733,7 @@ public actor FakeHub: HubAPI {
             id: id, from: Self.me, to: task.to, threadId: task.threadId, type: "steer", body: body,
             status: "done", project: task.project, createdAt: Date())
         steer.replyTo = task.id
+        steer.answers = question
         messages.append(steer)
         answeredWithKey[idempotencyKey] = id
         if simulated[messageID] != nil { simulated[messageID] = Date().addingTimeInterval(-Self.ackAfter) }
@@ -1053,13 +1054,21 @@ public actor FakeHub: HubAPI {
         ask("msg_two_b", task: "把评测结果发出去", question: "结果发到哪里？\n1. 群里\n2. 邮件", ago: 300)
     }
 
+    /// Open tasks with no activity for a while (`stale_tasks`).
+    public var staleIDs: Set<String> = []
+
     /// Work another agent gave this one, taken up a while ago: said at
     /// the foot of my conversation with it (for UI tests).
     public func addElsewhereWork(agent: String = "studio-codex-e07b", from other: String = "laptop-claude-a1e2", at now: Date = Date()) {
-        for (n, body) in ["把推广文案过一遍", "整理一下发布清单"].enumerated() {
-            messages.append(Message(id: "msg_elsewhere_\(n)", from: other, to: agent, body: body, status: "acked",
-                                    createdAt: now.addingTimeInterval(-600 - Double(n) * 60)))
+        // One gone quiet, one waiting on its giver's answer, and one that
+        // simply goes on (not said: only in the ⋯ menu).
+        for (n, body) in ["把推广文案过一遍", "整理一下发布清单", "看一眼昨天的日志"].enumerated() {
+            var task = Message(id: "msg_elsewhere_\(n)", from: other, to: agent, body: body, status: n == 1 ? "held" : "acked",
+                               createdAt: now.addingTimeInterval(-600 - Double(n) * 60))
+            if n == 1 { task.asking = "msg_elsewhere_q" }
+            messages.append(task)
         }
+        staleIDs.insert("msg_elsewhere_0")
     }
 
     /// A question asked after a long run of steps: it is on the newest
@@ -2025,6 +2034,8 @@ public actor FakeHub: HubAPI {
         s.queued = open.count - s.inProgress
         s.state = s.inProgress > 0 ? "working" : (s.queued > 0 ? "pending" : "idle")
         s.current = open
+        let stale = open.map(\.id).filter { staleIDs.contains($0) }
+        if !stale.isEmpty { s.staleTasks = stale }
         return s
     }
 

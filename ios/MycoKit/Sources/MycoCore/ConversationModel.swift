@@ -62,6 +62,9 @@ public final class ConversationModel {
     /// Every question that still waits for my answer, with its task: each
     /// one's choices answer it (`answer(question:with:)`).
     public private(set) var openQuestions: [String: String] = [:]
+    /// The questions whose choice goes as a new message: nothing waits on
+    /// them any more (true), or asked on its own wakeup (false).
+    public private(set) var lateQuestions: [String: Bool] = [:]
     /// The question a choice is being sent for, while it is.
     public private(set) var answering: String?
     /// What the agent offers me to say next (see
@@ -821,6 +824,8 @@ public final class ConversationModel {
         }
         let questions = readOnly ? [:] : ConversationBuilder.openQuestions(me: me, messages: Array(withAsked.values))
         if questions != openQuestions { openQuestions = questions }
+        let late = readOnly ? [:] : ConversationBuilder.lateQuestions(me: me, agent: agent, messages: Array(withAsked.values), open: questions)
+        if late != lateQuestions { lateQuestions = late }
         let quiet = openTask.map { task in
             guard (task.asking ?? "").isEmpty else { return false }
             let offline = session.status(of: agent).map { $0.state == "offline" || !$0.agent.online } ?? false
@@ -1194,6 +1199,39 @@ public final class ConversationModel {
         await reload()
     }
 
+    /// A choice of a question nothing waits on any more (or asked on its own
+    /// wakeup): a new message that says which question it answers, in the
+    /// question's thread (a new one when that cannot be written in).
+    public func answerLate(question id: String, choice: String, quoted: String) async {
+        guard !readOnly, answering == nil, lateQuestions[id] != nil, let ask = known[id] else { return }
+        answering = id
+        defer { answering = nil }
+        let body = ConversationBuilder.lateAnswerBody(choice: choice, quoted: quoted)
+        let key = UUID().uuidString
+        do {
+            let sent: Message
+            do {
+                sent = try await session.hub.send(SendRequest(to: agent, body: body, threadId: ask.threadId, idempotencyKey: key))
+            } catch let error as HubError where error.error == "not_found" || error.error == "permission_denied" {
+                var fresh = request(body)
+                fresh.idempotencyKey = key
+                sent = try await session.hub.send(fresh)
+            }
+            keep(sent)
+            show(cards: cards)
+            failure = nil
+        } catch {
+            failure = Failure.of(error)
+        }
+        await reload()
+    }
+
+    /// The answer I gave a question as a new message, if I did.
+    public func lateAnswer(to id: String, quoted: String, labels: [String]) -> String? {
+        guard let ask = known[id] else { return nil }
+        return ConversationBuilder.lateAnswer(to: ask, quoted: quoted, labels: labels, among: Array(known.values))?.choice
+    }
+
     /// Says something to the agent as if it were typed and sent: added to
     /// the open task, else a new message. What is in the input stays.
     /// Answers the task it went to.
@@ -1231,17 +1269,20 @@ public final class ConversationModel {
         OpenWork.elsewhere(session.status(of: agent), agent: agent, shown: Set(known.keys))
     }
 
-    /// Those whose line I closed (kept on this device).
+    /// What its line said that I put away (kept on this device).
     private var closedElsewhere: Set<String> = []
 
-    /// The line about them: shown unless I closed it and nothing came since.
-    public var showsElsewhere: Bool {
-        OpenWork.shows(elsewhere, closed: closedElsewhere)
+    /// Those worth a look and not put away: said in its line.
+    public var elsewhereNews: [Message] {
+        OpenWork.fresh(OpenWork.news(elsewhere, status: session.status(of: agent), me: me), closed: closedElsewhere)
     }
 
-    /// Closes the line until it holds another task from elsewhere.
+    /// The line about them: only for what needs a look, until put away.
+    public var showsElsewhere: Bool { !elsewhereNews.isEmpty }
+
+    /// Puts away what the line says: it comes back for something it has not said.
     public func closeElsewhere() {
-        closedElsewhere = OpenWork.close(elsewhere, workspace: session.id, agent: agent)
+        closedElsewhere = OpenWork.close(elsewhereNews, workspace: session.id, agent: agent)
     }
 
     /// Finding words in this conversation (its search bar is open), and
