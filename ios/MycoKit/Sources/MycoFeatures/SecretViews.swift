@@ -10,13 +10,26 @@ struct QuestionBox: View {
     let text: String
     let at: Date
     let live: Bool
+    /// A choice goes as a new message: nothing waits on it any more (true),
+    /// or it was asked on the agent's own wakeup (false).
+    var late: Bool? = nil
+    /// What I chose, sent as a new message.
+    var answeredLate: String? = nil
     /// A choice of it is on its way: no second one meanwhile.
     var sending = false
     let answer: (String) -> Void
 
+    /// The question on one line, as a late answer quotes it.
+    static func quoted(_ text: String) -> String {
+        let line = AskText.parse(text).question.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return line.count > 160 ? String(line.prefix(160)) + "…" : line
+    }
+
     var body: some View {
         let ask = AskText.parse(text)
-        AskBox(title: live ? L("需要你决定", "Needs your decision") : L("问过你", "Asked you"), time: at, live: live) {
+        let choosing = (live || late != nil) && answeredLate == nil
+        AskBox(title: choosing && late != true ? L("需要你决定", "Needs your decision") : L("问过你", "Asked you"), time: at, live: choosing) {
             Text(ask.question.isEmpty ? text : ask.question)
                 .font(.subheadline).foregroundStyle(MycoColor.fg)
                 .fixedSize(horizontal: false, vertical: true)
@@ -26,19 +39,23 @@ struct QuestionBox: View {
                 // the size of a finger)
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
+                        let chosen = answeredLate == option.label
                         Button {
                             answer(option.label)
                         } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text("\(index + 1)").font(.footnote.monospacedDigit()).foregroundStyle(MycoColor.muted)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.label).font(.subheadline.weight(.medium)).foregroundStyle(live ? MycoColor.fg : MycoColor.muted)
+                                    Text(option.label).font(.subheadline.weight(.medium)).foregroundStyle(choosing || chosen ? MycoColor.fg : MycoColor.muted)
                                     if !option.detail.isEmpty {
                                         Text(option.detail).font(.footnote).foregroundStyle(MycoColor.muted)
                                     }
                                 }
                                 .multilineTextAlignment(.leading)
                                 Spacer(minLength: 0)
+                                if chosen {
+                                    Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(MycoColor.accent)
+                                }
                             }
                             .padding(.vertical, 12).padding(.horizontal, 12)
                             .frame(minHeight: 44)
@@ -46,12 +63,22 @@ struct QuestionBox: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(!live || sending)
+                        .disabled(!choosing || sending)
+                        .accessibilityAddTraits(chosen ? .isSelected : [])
                         .accessibilityIdentifier("ask.option")
                     }
                 }
             }
-            if live {
+            if let answeredLate {
+                Text(L("你选了「\(answeredLate)」，作为新消息发给了它。", "You chose “\(answeredLate)”, sent as a new message."))
+                    .font(.caption).foregroundStyle(MycoColor.muted)
+                    .accessibilityIdentifier("ask.lateSent")
+            } else if let late, !ask.options.isEmpty {
+                Text(late ? L("它已经没在等这个回答了。现在选，会作为新消息发给它。", "It is no longer waiting on this. Choosing now sends it as a new message.")
+                     : L("选一个，会作为新消息发给它。", "Choosing one sends it as a new message."))
+                    .font(.caption).foregroundStyle(MycoColor.muted)
+                    .accessibilityIdentifier("ask.late")
+            } else if live {
                 Text(L("也可以在下面直接回答。", "Or answer in words below."))
                     .font(.caption).foregroundStyle(MycoColor.muted)
             }

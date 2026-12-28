@@ -39,28 +39,40 @@ struct OpenWorkTests {
         // not one not taken up yet.
         let elsewhere = OpenWork.elsewhere(status, agent: "coder", shown: ["mine"], now: now)
         #expect(elsewhere.map(\.id) == ["old", "ask", "left"])
+        // Said: only those worth a look (gone quiet, or waiting on an
+        // answer from someone else), not work that simply goes on.
+        let news = OpenWork.news(elsewhere, status: status, me: "@console:alice")
+        #expect(news.map(\.id) == ["old", "ask", "left"])
+        let going = task("going", from: "lead", status: "acked", ago: 600)
+        #expect(OpenWork.news([going], status: status, me: "@console:alice").isEmpty)
         AppLanguage.$forced.withValue(.zh) {
-            let words = OpenWork.words(elsewhere, status: status, me: "@console:alice", name: { $0 == "tester" ? "测试" : $0 })
-            #expect(words == "它还有 3 条别处来的任务没做完，其中 2 条好一阵没有动静，其中 1 条在等 测试 回答它的问题。")
+            let name: (String) -> String = { $0 == "tester" ? "测试" : $0 }
+            #expect(OpenWork.words(news, status: status, me: "@console:alice", name: name)
+                == "它还有 3 条别处来的任务没做完，其中 2 条好一阵没有动静，其中 1 条在等 测试 回答它的问题。")
+            #expect(OpenWork.words([news[1]], status: status, me: "@console:alice", name: name) == "它有 1 条别处来的任务在等 测试 回答它的问题。")
+            #expect(OpenWork.words([news[0], news[2]], status: status, me: "@console:alice", name: name) == "它有 2 条别处来的任务好一阵没有动静。")
         }
         #expect(OpenWork.elsewhere(nil, agent: "coder", shown: [], now: now).isEmpty)
     }
 
-    @Test func itsLineClosedStaysAwayUntilAnotherComes() throws {
+    @Test func whatItsLinePutAwayIsNotSaidAgain() throws {
         let defaults = try #require(UserDefaults(suiteName: "open-work-tests"))
         defaults.removePersistentDomain(forName: "open-work-tests")
-        let two = [task("a", from: "lead", status: "acked", ago: 600), task("b", from: "lead", status: "acked", ago: 600)]
-        #expect(OpenWork.shows(two, closed: OpenWork.closed(workspace: "w", agent: "coder", in: defaults)))
+        let two = [task("a", from: "lead", status: "acked", ago: 600), task("b", from: "lead", status: "held", ago: 600, asking: "q1")]
+        #expect(OpenWork.fresh(two, closed: OpenWork.closed(workspace: "w", agent: "coder", in: defaults)).count == 2)
         _ = OpenWork.close(two, workspace: "w", agent: "coder", in: defaults)
-        // Kept on this device: still closed when read again.
+        // Kept on this device: still away when read again.
         let closed = OpenWork.closed(workspace: "w", agent: "coder", in: defaults)
-        #expect(!OpenWork.shows(two, closed: closed))
-        // One of them done: still away. Another one: it is back.
-        #expect(!OpenWork.shows([two[0]], closed: closed))
-        #expect(OpenWork.shows(two + [task("c", from: "lead", status: "acked", ago: 600)], closed: closed))
+        #expect(OpenWork.fresh(two, closed: closed).isEmpty)
+        // Another one, or a new question on one put away: said again.
+        let more = two + [task("c", from: "lead", status: "acked", ago: 600)]
+        #expect(OpenWork.fresh(more, closed: closed).map(\.id) == ["c"])
+        #expect(OpenWork.fresh([task("b", from: "lead", status: "held", ago: 600, asking: "q2")], closed: closed).map(\.id) == ["b"])
+        // Putting more away keeps what was put away before.
+        let after = OpenWork.close([more[2]], workspace: "w", agent: "coder", in: defaults)
+        #expect(OpenWork.fresh(more, closed: after).isEmpty)
         // (another agent's, or another workspace's, line is its own)
         #expect(OpenWork.closed(workspace: "w", agent: "tester", in: defaults).isEmpty)
         #expect(OpenWork.closed(workspace: "v", agent: "coder", in: defaults).isEmpty)
-        #expect(!OpenWork.shows([], closed: []))
     }
 }
