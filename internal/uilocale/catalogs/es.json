@@ -4612,5 +4612,7 @@
   "Close “{0}”?": "¿Cerrar «{0}»?",
   "Put back": "Volver a mostrar",
   "Put away: {0} carries on, and this shows again the next time it needs your OK.": "Quitar: {0} sigue adelante y esto vuelve a aparecer la próxima vez que necesite tu aprobación.",
-  "Stop this: it gets a message, and what is done stays done.": "No seguir: recibe un mensaje y lo hecho se queda como está."
+  "Stop this: it gets a message, and what is done stays done.": "No seguir: recibe un mensaje y lo hecho se queda como está.",
+  "{0} steps at the same time: {1}": "{0} pasos a la vez: {1}",
+  "At the same time {0}/{1}": "A la vez {0}/{1}"
 }

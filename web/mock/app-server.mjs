@@ -2226,14 +2226,32 @@ function seedTracks(h) {
       done("m3", "导入新库", 180), { id: "m4", title: "抽查 200 条数据", state: "doing", started_at: min(125) } ] }),
   ]);
 }
-/** As the hub's Track.Settle: the first open step is the one in hand. */
+/** One with steps at the same time: two of three ask you, one is with
+ *  another agent. */
+function seedTogether(h) {
+  const min = (n) => iso(n * 60);
+  trackStore.set(h.id, [{ id: "trk_join", agent: "pm-codex", project: "website", title: "新注册流程", state: "active", created_at: min(300), updated_at: min(5), steps: [
+    { id: "j1", title: "定接口", state: "done", by: "pm-codex", started_at: min(300), done_at: min(200) },
+    { id: "j2", title: "做接口", state: "doing", who: "release-cloud", note: "4/6 个接口", started_at: min(50) },
+    { id: "j3", title: "定页面样式", state: "doing", who: CONSOLE, together: true, round: 1, note: "两版里挑一版", link: "https://example.com/look", started_at: min(50) },
+    { id: "j4", title: "定文案", state: "doing", who: CONSOLE, together: true, round: 1, note: "中英两版都在", started_at: min(50) },
+    { id: "j5", title: "一起验收", state: "todo" }] }]);
+}
+/** As the hub's Track.Settle: the first open step is in hand, with those
+ *  that go on together with it. */
 function settleTrack(t) {
-  const cur = t.steps.find((s) => s.state === "doing" || s.state === "todo");
+  const open = (s) => s.state === "doing" || s.state === "todo", person = (s) => (s.who || "").startsWith("@console:");
+  const first = t.steps.findIndex(open);
   t.updated_at = iso(0);
   delete t.waiting_for;
-  if (!cur) { t.state = "done"; t.ended_at = iso(0); return; }
-  if (cur.state !== "doing") { cur.state = "doing"; cur.started_at = iso(0); if ((cur.who || "").startsWith("@console:")) cur.round = (cur.round || 0) + 1; }
-  if ((cur.who || "").startsWith("@console:") && !cur.returned) t.waiting_for = cur.who;
+  if (first < 0) { t.state = "done"; t.ended_at = iso(0); return; }
+  let end = first + 1;
+  while (end < t.steps.length && t.steps[end].together) end += 1;
+  for (const s of t.steps.slice(first, end).filter((x) => x.state === "todo")) {
+    s.state = "doing"; s.started_at = iso(0);
+    if (person(s)) s.round = (s.round || 0) + 1;
+  }
+  if (person(t.steps[first]) && !t.steps[first].returned) t.waiting_for = t.steps[first].who;
 }
 
 // 目标 (myco goal): a goal set on a chat, its agent woken on a schedule.
@@ -2992,20 +3010,22 @@ const server = http.createServer(async (req, res) => {
   }
 
   // /app/mock/tracks-seed — what pm-codex pushes forward ({clear}: none;
-  // {done: step id}: the agent ticks that track's step in hand).
+  // {together}: one with steps at the same time; {done: track id, step?}: the
+  // agent ticks that step, by default the first in hand).
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "tracks-seed" && parts.length === 3 && method === "POST") {
     const body = await readBody(req);
     const h = state.hubs.find((x) => x.id === "hub_studio");
     if (body?.clear) trackStore.clear();
     else if (body?.done) {
-      const t = tracksOf(h).find((x) => x.id === body.done), s = t.steps.find((x) => x.state === "doing");
+      const t = tracksOf(h).find((x) => x.id === body.done), s = t.steps.find((x) => (body.step ? x.id === body.step : x.state === "doing"));
       Object.assign(s, { state: "done", by: t.agent, done_at: iso(0), returned: undefined });
       settleTrack(t);
     } else if (body?.ask) {
       const t = tracksOf(h).find((x) => x.id === body.ask), s = t.steps.find((x) => x.state === "doing");
       Object.assign(s, { returned: undefined, round: (s.round || 0) + 1, note: body.note });
       settleTrack(t);
-    } else seedTracks(h);
+    } else if (body?.together) seedTogether(h);
+    else seedTracks(h);
     return send(res, 200, { ok: true });
   }
 
@@ -5983,8 +6003,8 @@ const server = http.createServer(async (req, res) => {
         hub.threads[th] = [makeMessage({ id: `msg_track_${state.counter}`, thread_id: th, from: CONSOLE, to: t.agent, type: "task", status: "queued", project: t.project, body: body.body, created_at: iso(0), updated_at: iso(0) })];
       };
       if (parts[5] === "decide" && method === "POST") {
-        const s = t.steps.find((x) => x.state === "doing");
-        if (!t.waiting_for || s?.id !== body.step || (body.round && body.round !== s.round)) return fail(res, 409, "conflict", "this step no longer waits for an answer");
+        const s = t.steps.find((x) => x.id === body.step && x.state === "doing" && !x.returned && (x.who || "").startsWith("@console:"));
+        if (!s || (body.round && body.round !== s.round)) return fail(res, 409, "conflict", "this step no longer waits for an answer");
         if (!body.approve && !body.note) return fail(res, 400, "invalid_argument", "a note is required");
         if (body.approve) Object.assign(s, { state: "done", by: CONSOLE, approved: true, done_at: iso(0) });
         else s.returned = { by: CONSOLE, note: body.note, at: iso(0) };

@@ -93,7 +93,7 @@ func (s *Server) changeTrack(w http.ResponseWriter, r *http.Request, by app.Acto
 		return
 	}
 	t, err := s.tracks.Change(r.Context(), by.Agent, r.PathValue("id"), app.TrackChange{
-		Action: in.Action, Step: in.Step, Title: in.Title, StepTitle: in.StepTitle, Who: in.Who, Note: in.Note, Link: in.Link,
+		Action: in.Action, Step: in.Step, Title: in.Title, StepTitle: in.StepTitle, Who: in.Who, Together: in.Together, Note: in.Note, Link: in.Link,
 		NextNote: in.NextNote, NextLink: in.NextLink, Steps: trackSteps(in.Steps), Dropped: in.Dropped,
 	}, dryRun(r))
 	writeTrack(w, http.StatusOK, t, err)

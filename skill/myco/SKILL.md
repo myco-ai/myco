@@ -71,6 +71,10 @@ myco track list --mine                                        # after a break or
 - One track per thing, 3 to 8 steps, each a few words a person understands. Several at once is normal.
 - **Update it the moment something changes**, in the same turn: a step done, handed over, stuck.
   A track nobody updates misleads people. Look at `myco track list --mine` whenever you pick work up again.
+- Steps that really go on at the same time start with `+ `: `--step "Build the API @api" --step "+ Build the
+  page @web" --step "+ Write the copy" --step "Try it all"`. All three are in hand at once; tick each with
+  `track done --id trk_... --step 3`; the next begins when all are finished. Do not write parallel work as
+  one after the other: it looks as if the later ones were waiting.
 - `@name` after a step says who does it: an agent, or a person by their sender (`@console:ann`;
   `@owner` is your owner). It hands nothing over: still send the work with `myco message send`.
 - **A person's step waits for their OK.** Say what to look at as it becomes their turn:

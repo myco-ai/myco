@@ -121,3 +121,115 @@ func TestTrackPushedForwardWithAPersonsOK(t *testing.T) {
 		t.Fatal("a dropped one went on")
 	}
 }
+
+// Steps may go on at the same time ("+ "): they are in hand together, each
+// is ticked or approved on its own, and what follows waits for all of them.
+func TestTrackStepsAtTheSameTime(t *testing.T) {
+	home := isolatedHome(t)
+	c := ctx(t)
+	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	admin := h.admin()
+	pm := newCLI(t, h, filepath.Join(home, "pm.yaml"))
+	pm.must(c, "agent", "register", "--name", "pm")
+	newCLI(t, h, filepath.Join(home, "web.yaml")).must(c, "agent", "register", "--name", "web")
+	pins, err := admin.Pins(c, "", "pm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	person := pins.A
+	var tr *api.Track
+	do := func(args ...string) *api.Track {
+		t.Helper()
+		tr = &api.Track{}
+		out := pm.must(c, append([]string{"track"}, args...)...)
+		if err := json.Unmarshal([]byte(out), tr); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return tr
+	}
+	states := func(want string) {
+		t.Helper()
+		var got []string
+		for _, s := range tr.Steps {
+			v := s.State
+			if s.Together {
+				v = "+" + v
+			}
+			got = append(got, v)
+		}
+		if strings.Join(got, " ") != want {
+			t.Fatalf("steps are %q, want %q", strings.Join(got, " "), want)
+		}
+	}
+	refused := func(why string, args ...string) {
+		t.Helper()
+		if code, _, stderr := pm.run(c, append([]string{"track"}, args...)...); code == 0 || !strings.Contains(stderr, why) {
+			t.Fatalf("%v: exit %d, want an error with %q: %s", args, code, why, stderr)
+		}
+	}
+
+	// The first step has none before it: its "+ " means nothing.
+	do("start", "--title", "New sign-up", "--step", "+ Agree on the API", "--step", "Build the API", "--step", "+ Build the page @web",
+		"--step", "+ Settle the look @"+strings.TrimPrefix(person, "@"), "--step", "Try it all")
+	states("doing todo +todo +todo todo")
+	if tr.Steps[2].Title != "Build the page" || tr.Steps[2].Who != "web" {
+		t.Fatalf("the step: %+v", tr.Steps[2])
+	}
+	id := tr.ID
+	// Three follow, one of them a person's: the next note is for that one.
+	do("done", "--id", id, "--next-note", "Two looks to choose from")
+	states("done doing +doing +doing todo")
+	if tr.Steps[3].Note != "Two looks to choose from" || tr.Steps[1].Note != "" || tr.Steps[3].Round != 1 {
+		t.Fatalf("the note for the person: %+v", tr.Steps)
+	}
+	// waiting_for speaks of the first one in hand only, as older Apps read it.
+	if tr.WaitingFor != "" || len(tr.Waiting()) != 1 || tr.Waiting()[0].ID != tr.Steps[3].ID {
+		t.Fatalf("who it waits for: %q %+v", tr.WaitingFor, tr.Waiting())
+	}
+	refused("3 steps go on at the same time", "done", "--id", id)
+	refused("3 steps go on at the same time", "note", "--id", id, "--note", "x")
+
+	// The person answers while the others are still at work.
+	look := tr.Steps[3]
+	got, err := admin.DecideTrack(c, id, api.TrackDecide{Step: look.ID, Round: 1, Note: "Calmer"})
+	if err != nil || got.Steps[3].Returned == nil || got.Steps[1].State != "doing" {
+		t.Fatalf("changes wanted: %v %+v", err, got)
+	}
+	do("ask", "--id", id, "--note", "Version 2")
+	if tr.Steps[3].Round != 2 || len(tr.Waiting()) != 1 {
+		t.Fatalf("asked again: %+v", tr.Steps[3])
+	}
+	refused("not a person's step in hand", "ask", "--id", id, "--step", "2")
+	if _, err := admin.DecideTrack(c, id, api.TrackDecide{Step: tr.Steps[1].ID, Approve: true}); err == nil {
+		t.Fatal("approved a step that asks nobody")
+	}
+	if _, err := admin.DecideTrack(c, id, api.TrackDecide{Step: look.ID, Round: 2, Approve: true}); err != nil {
+		t.Fatal(err)
+	}
+	// Ticked in any order; the note for the next one goes past those still
+	// at work, and the next one begins when all are finished.
+	do("done", "--id", id, "--step", "3", "--next-note", "On the test site")
+	states("done doing +done +done todo")
+	if tr.Steps[4].Note != "On the test site" || tr.Steps[1].Note != "" {
+		t.Fatalf("the note for the next: %+v", tr.Steps)
+	}
+	do("done", "--id", id)
+	states("done done +done +done doing")
+
+	// Back to one of them leaves the others as they are.
+	do("back", "--id", id, "--step", "3")
+	states("done done +doing +done todo")
+	// One more beside them, and one after them all.
+	do("add", "--id", id, "--step", "+ Write the copy", "--after", "2")
+	states("done done +doing +doing +done todo")
+	do("add", "--id", id, "--step", "Tell the team", "--after", "2")
+	if tr.Steps[5].Title != "Tell the team" {
+		t.Fatalf("added after all that go on together: %+v", tr.Steps)
+	}
+	// Parted: it waits for its turn; joined again: in hand.
+	do("set", "--id", id, "--step", "4", "--no-together")
+	states("done done +doing todo +done todo todo")
+	do("set", "--id", id, "--step", "4", "--together")
+	states("done done +doing +doing +done todo todo")
+	refused("the first step", "set", "--id", id, "--step", "1", "--together")
+}

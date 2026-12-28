@@ -8742,6 +8742,59 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".conv-detail:visible [data-testid=track-bar]").first().waitFor({ state: "detached", timeout: 10_000 });
     });
 
+    // Steps that go on at the same time: in one frame, each with its own
+    // tick and its own answer; what follows waits for all of them.
+    await step("项目 · 推进中几步同时进行", async () => {
+      const seed = async (body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/tracks-seed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`造同时进行的步骤失败：HTTP ${r.status}`);
+      };
+      await seed({ together: true });
+      try {
+        await go(page, "官网改版", narrow);
+        if (narrow) await sidebar(page, false);
+        const bar = page.locator(".conv-detail:visible [data-testid=track-bar]").first();
+        await bar.locator(".track-toggle", { hasText: "新注册流程" }).waitFor({ timeout: 10_000 });
+        const line = (await bar.locator(".track-toggle").innerText()).replace(/\s+/g, "");
+        if (!line.includes("等你审批：定页面样式、定文案")) throw new Error(`两步都等你时应都写出来，实际「${line}」`);
+        await bar.locator(".track-toggle").click();
+        const flow = bar.getByTestId("track-flow"), group = flow.locator(".track-group");
+        await group.waitFor({ timeout: 5_000 });
+        if (await flow.locator(".track-steps > li").count() !== 3 || await group.locator("li").count() !== 3 || await group.locator("li.is-doing").count() !== 3) throw new Error("应是三段，中间一段三步都在进行");
+        if (!(await group.innerText()).includes("同时进行 0/3")) throw new Error("并排的一组应写同时进行和做完几步");
+        const cut = () => bar.evaluate((el) => el.scrollWidth > el.clientWidth + 1 || [...el.querySelectorAll(".track-steps button, .track-group, .track-panel")].some((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right + 1));
+        if (await cut()) throw new Error("并排的一组不该横向溢出");
+        await settle(page, 250); await shot(page, size, scheme, "track-together");
+        await bar.evaluate((el) => { el.style.width = "400px"; });
+        await settle(page, 150); await shot(page, size, scheme, "track-together-narrow");
+        const small = await cut();
+        await bar.evaluate((el) => { el.style.width = ""; });
+        if (small) throw new Error("窄的会话里并排的一组不该被切掉");
+        // Writing what to change on one: another ticked meanwhile leaves it.
+        await group.getByRole("button", { name: /定文案/ }).click();
+        await flow.locator(".track-note", { hasText: "中英两版都在" }).waitFor({ timeout: 5_000 });
+        await flow.getByRole("button", { name: "要改" }).click();
+        await flow.getByPlaceholder("改什么").fill("英文再短一点");
+        await seed({ done: "trk_join", step: "j2" });
+        await group.getByText("同时进行 1/3").waitFor({ timeout: 10_000 });
+        if (await flow.getByPlaceholder("改什么").inputValue() !== "英文再短一点") throw new Error("别的步骤做完时，正在写的修改意见不该丢");
+        await flow.getByRole("button", { name: "发给它" }).click();
+        await group.locator("li:not(.is-you)", { hasText: "在改" }).waitFor({ timeout: 5_000 });
+        // The other one still waits for you: shown by itself, approved.
+        await flow.locator(".track-note", { hasText: "两版里挑一版" }).waitFor({ timeout: 5_000 });
+        await flow.getByRole("button", { name: "通过", exact: true }).click();
+        await group.getByText("同时进行 2/3").waitFor({ timeout: 5_000 });
+        if (await flow.locator(".track-steps > li").last().evaluate((el) => el.classList.contains("is-doing"))) throw new Error("一组没全做完，不该轮到下一步");
+        await seed({ done: "trk_join", step: "j4" });
+        await flow.locator(".track-steps > li.is-doing", { hasText: "一起验收" }).waitFor({ timeout: 10_000 });
+        await settle(page, 200); await shot(page, size, scheme, "track-together-done");
+        await bar.locator(".track-toggle").click(); // folded again, as other steps expect
+      } finally {
+        await seed({ clear: true });
+      }
+      await page.locator(".conv-detail:visible [data-testid=track-bar]").first().waitFor({ state: "detached", timeout: 10_000 });
+    });
+
     await step("单聊 · 目标", async () => {
       // The mock's goals are timed from their first read; start them again
       // so 还有 11–12 分钟 and 已进行 1 小时 hold however long the steps before took.

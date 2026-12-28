@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/myco-ai/myco/internal/api"
@@ -16,7 +17,7 @@ import (
 // give their OK there.
 func trackCommands() *Command {
 	id := Flag{Name: "id", Kind: String, Required: true, Help: "Track id (trk_...)"}
-	step := Flag{Name: "step", Kind: String, Help: "Which step: its number (1 is the first) or id; default the one in hand"}
+	step := Flag{Name: "step", Kind: String, Help: "Which step: its number (1 is the first) or id; default the one in hand (say which when several go on at once)"}
 	note := Flag{Name: "note", Kind: String, Help: "A short word on it, shown under the step (500 characters at most)"}
 	link := Flag{Name: "link", Kind: String, Help: "What to look at: a web address, or the id of a message with the files (msg_...)"}
 	adminFile := Flag{Name: "admin-token-file", Kind: String, Help: "File containing the owner's/admin token (people; agents use their own)"}
@@ -25,7 +26,10 @@ func trackCommands() *Command {
 "Sign off the design @console:ann". Without anyone it is yours. An agent goes by its name or
 alias, a person by their sender (@console:ann; @owner is your owner). A person's step needs their
 OK: when it is its turn the App notifies them and offers "Approve" and "Ask for changes" there,
-and their answer reaches you as a task, so do not also ask the same with myco message ask.`
+and their answer reaches you as a task, so do not also ask the same with myco message ask.
+A step that starts with "+ " goes on at the same time as the one before it: "Build the API @api",
+"+ Build the page @web", "+ Write the copy". They are in hand together, each is ticked on its own
+(done --step 3), and what follows begins when all of them are finished.`
 
 	change := func(name, summary, long string, examples []string, flags []Flag, fill func(e *env, in *api.TrackUpdate) error) *Command {
 		return &Command{Name: name, Summary: summary, Long: long, Examples: examples, Mutating: true, Flags: append([]Flag{id}, flags...),
@@ -58,10 +62,11 @@ steps you know now; add, skip or go back to steps as things turn out.
 ` + stepSyntax,
 		Examples: []string{
 			`myco track start --title "Launch the new site" --step "Write the copy" --step "Build the page @web-codex" --step "Sign off the page @console:ann" --step "Go live"`,
+			`myco track start --title "New sign-up" --step "Agree on the API" --step "Build the API @api" --step "+ Build the page @web" --step "+ Write the copy" --step "Try it all together"`,
 		},
 		Flags: []Flag{
 			{Name: "title", Kind: String, Required: true, Help: "What you are pushing forward (80 characters at most)"},
-			{Name: "step", Kind: List, NoSplit: true, Required: true, Help: `A step, optionally with who does it: "Sign off the page @console:ann"; repeatable, in order (30 at most)`},
+			{Name: "step", Kind: List, NoSplit: true, Required: true, Help: `A step, optionally with who does it: "Sign off the page @console:ann"; repeatable, in order (30 at most); "+ Write the copy" goes on at the same time as the one before`},
 			{Name: "project", Kind: String, Env: "MYCO_PROJECT", Help: "The project it is for (default: the current task's); its members see it too"},
 		},
 		Run: handler(func(e *env) error {
@@ -77,9 +82,10 @@ steps you know now; add, skip or go back to steps as things turn out.
 		}),
 	}
 	done := change("done", "Tick the step in hand; the next one is then in hand",
-		"With --next-note and --next-link the next step says at once what there is to look at: give them\nwhen a person's OK comes next.",
+		"With --next-note and --next-link the next step says at once what there is to look at: give them\nwhen a person's OK comes next. Of steps that go on at the same time, say which one is done with\n--step; the next one begins when all of them are.",
 		[]string{
 			`myco track done --id trk_abc --note "3 pages, zh and en"`,
+			`myco track done --id trk_abc --step 3`,
 			`myco track done --id trk_abc --next-note "Version 3: new hero picture" --next-link https://example.com/preview`,
 		},
 		[]Flag{step, note, link, {Name: "next-note", Kind: String, Help: "Note for the step that follows"}, {Name: "next-link", Kind: String, Help: "Link for the step that follows"}},
@@ -91,11 +97,11 @@ steps you know now; add, skip or go back to steps as things turn out.
 		[]string{`myco track note --id trk_abc --note "3 of 7 endpoints"`}, []Flag{step, note, link}, nil)
 	ask := change("ask", "Put the step in hand to its person: what to look at, or a new version after they wanted changes",
 		"A person's step waits for them by itself once it is its turn. After they asked for changes it is\nyours again: make them, then ask once more.",
-		[]string{`myco track ask --id trk_abc --note "Version 4: darker button" --link msg_abc123`}, []Flag{note, link}, nil)
+		[]string{`myco track ask --id trk_abc --note "Version 4: darker button" --link msg_abc123`}, []Flag{{Name: "step", Kind: String, Help: "Which one, when several people are asked at once: its number or id"}, note, link}, nil)
 	add := change("add", "Add steps, at the end or after one (reopens a finished track)", stepSyntax,
-		[]string{`myco track add --id trk_abc --step "Another round of tests" --after 3`},
+		[]string{`myco track add --id trk_abc --step "Another round of tests" --after 3`, `myco track add --id trk_abc --step "+ Write the copy @docs" --after 2`},
 		[]Flag{{Name: "step", Kind: List, NoSplit: true, Required: true, Help: `A step, as in myco track start; repeatable`},
-			{Name: "after", Kind: String, Help: "Put them after this step (its number or id); default the end"}},
+			{Name: "after", Kind: String, Help: "Put them after this step (its number or id) and those that go on together with it; default the end"}},
 		func(e *env, in *api.TrackUpdate) error {
 			if err := e.in.Require("step"); err != nil {
 				return err
@@ -103,22 +109,27 @@ steps you know now; add, skip or go back to steps as things turn out.
 			in.Step, in.Steps = e.in.String("after"), trackSteps(e.in.List("step"))
 			return nil
 		})
-	set := change("set", "Change a track's title, or a step's title or who does it", "",
-		[]string{`myco track set --id trk_abc --title "Launch the new site (phase 1)"`, `myco track set --id trk_abc --step 3 --who @console:bo`},
+	set := change("set", "Change a track's title, or a step's title, who does it, or whether it goes on together with the one before", "",
+		[]string{`myco track set --id trk_abc --title "Launch the new site (phase 1)"`, `myco track set --id trk_abc --step 3 --who @console:bo`, `myco track set --id trk_abc --step 3 --together`},
 		[]Flag{{Name: "title", Kind: String, Help: "The track's new title"}, step,
 			{Name: "step-title", Kind: String, Help: "The step's new title"},
-			{Name: "who", Kind: String, Help: "Who does the step now (@console:ann, @web-codex, @owner; @me for you)"}, note, link},
+			{Name: "who", Kind: String, Help: "Who does the step now (@console:ann, @web-codex, @owner; @me for you)"},
+			{Name: "together", Kind: Bool, Help: "It goes on at the same time as the step before it (--no-together: after it)"}, note, link},
 		func(e *env, in *api.TrackUpdate) error {
 			in.Title, in.StepTitle, in.Who = trackSet(e, "title"), trackSet(e, "step-title"), trackSet(e, "who")
 			if in.Who != nil {
 				w := trackWho(*in.Who)
 				in.Who = &w
 			}
+			if e.in.IsSet("together") {
+				b := e.in.Bool("together")
+				in.Together = &b
+			}
 			return nil
 		})
 	skip := change("skip", "Skip a step that is not needed after all", "",
 		[]string{`myco track skip --id trk_abc --step 4 --note "No migration needed"`}, []Flag{step, note}, nil)
-	back := change("back", "Go back to an earlier step: it and those after it are to do again", "",
+	back := change("back", "Go back to an earlier step: it and those after it are to do again", "Steps that go on at the same time as it stand as they are.",
 		[]string{`myco track back --id trk_abc --step 2 --note "The page breaks on phones"`},
 		[]Flag{{Name: "step", Kind: String, Required: true, Help: "The step to go back to: its number or id"}, note}, nil)
 	closeCmd := change("close", "End a track with steps left: the rest is not needed, or it does not go on (--dropped)",
@@ -198,17 +209,19 @@ func trackSet(e *env, name string) *string {
 
 var stepWho = regexp.MustCompile(`^(.*\S)\s+@(\S+)$`)
 
-// trackSteps reads "title @who"; an @ with a space after it, or inside a
-// word, belongs to the title.
+// trackSteps reads "title @who", with "+ " before it when it goes on at the
+// same time as the one before; an @ with a space after it, or inside a word,
+// belongs to the title.
 func trackSteps(in []string) []api.TrackStepInput {
 	out := make([]api.TrackStepInput, 0, len(in))
 	for _, v := range in {
+		v, together := strings.CutPrefix(strings.TrimSpace(v), "+ ")
 		v = strings.TrimSpace(v)
 		if m := stepWho.FindStringSubmatch(v); m != nil {
-			out = append(out, api.TrackStepInput{Title: m[1], Who: trackWho(m[2])})
+			out = append(out, api.TrackStepInput{Title: m[1], Who: trackWho(m[2]), Together: together})
 			continue
 		}
-		out = append(out, api.TrackStepInput{Title: v})
+		out = append(out, api.TrackStepInput{Title: v, Together: together})
 	}
 	return out
 }
@@ -239,12 +252,18 @@ func trackText(w io.Writer, t *api.Track) {
 		fmt.Fprintf(w, "  project %s", t.Project)
 	}
 	fmt.Fprintf(w, "  %s\n", t.Agent)
-	for i, s := range t.Steps {
+	waiting := t.Waiting()
+	for i := range t.Steps {
+		s := &t.Steps[i]
 		mark := map[string]string{"done": "x", "doing": "~", "skipped": "-"}[s.State]
 		if mark == "" {
 			mark = " "
 		}
-		fmt.Fprintf(w, "  %2d. [%s] %s", i+1, mark, s.Title)
+		plus := ""
+		if s.Together {
+			plus = "+ "
+		}
+		fmt.Fprintf(w, "  %2d. [%s] %s%s", i+1, mark, plus, s.Title)
 		if s.Who != "" {
 			fmt.Fprintf(w, "  (%s)", s.Who)
 		}
@@ -255,8 +274,8 @@ func trackText(w io.Writer, t *api.Track) {
 			switch {
 			case s.Returned != nil:
 				fmt.Fprintf(w, "  <- %s wants changes: %s", s.Returned.By, strings.Join(strings.Fields(s.Returned.Note), " "))
-			case t.WaitingFor != "":
-				fmt.Fprintf(w, "  <- waits for %s", t.WaitingFor)
+			case slices.Contains(waiting, s):
+				fmt.Fprintf(w, "  <- waits for %s", s.Who)
 			}
 		}
 		fmt.Fprintln(w)
@@ -270,6 +289,9 @@ func trackText(w io.Writer, t *api.Track) {
 func trackErr(err error) error {
 	if e, ok := client.AsError(err); ok && e.Status == 404 && (e.Code == "" || e.Code == "internal" || strings.Contains(e.Message, "not enabled")) {
 		return errorf("not_supported", ExitNotFound, "the hub needs a newer myco (sudo myco upgrade on the server); until then, send your steps as a checklist with myco message progress", "this hub has no tracks yet")
+	}
+	if e, ok := client.AsError(err); ok && e.Status == 400 && strings.Contains(e.Message, `unknown field "together"`) {
+		return errorf("not_supported", ExitNotFound, "the hub needs a newer myco (sudo myco upgrade on the server); until then, give the steps one after the other, without \"+ \" or --together", "this hub's tracks have no steps that go on at the same time yet")
 	}
 	return err
 }

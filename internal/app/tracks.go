@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,7 +33,11 @@ func NewTrackService(repo domain.TrackRepository, agents domain.AgentRepository,
 const recentTracks = 3 * 24 * time.Hour
 
 // TrackStepInput describes a new step.
-type TrackStepInput struct{ Title, Who, Note, Link string }
+type TrackStepInput struct {
+	Title, Who, Note, Link string
+	// Together: at the same time as the step before it.
+	Together bool
+}
 
 // TrackStart is a new track.
 type TrackStart struct {
@@ -45,10 +50,12 @@ type TrackChange struct {
 	// Action: done, skip, back, note, ask, set, add, close.
 	Action string
 	// Step is a number (1 is the first) or an id; "" the one in hand.
-	Step       string
-	Title      *string
-	StepTitle  *string
-	Who        *string
+	Step      string
+	Title     *string
+	StepTitle *string
+	Who       *string
+	// Together joins the step to the one before it, or parts them.
+	Together   *bool
 	Note, Link *string
 	// NextNote and NextLink go on the step that follows a finished one.
 	NextNote, NextLink string
@@ -198,7 +205,7 @@ func (s *TrackService) who(ctx context.Context, a *domain.Agent, v string) (stri
 func (s *TrackService) newSteps(ctx context.Context, a *domain.Agent, in []TrackStepInput) ([]domain.TrackStep, error) {
 	out := make([]domain.TrackStep, 0, len(in))
 	for i, x := range in {
-		st := domain.TrackStep{ID: s.ids.New("stp"), State: domain.TrackStepTodo}
+		st := domain.TrackStep{ID: s.ids.New("stp"), State: domain.TrackStepTodo, Together: x.Together}
 		var err error
 		if st.Title, err = domain.CleanTrackText(fmt.Sprintf("the title of step %d", i+1), x.Title, domain.MaxTrackTitle, true); err != nil {
 			return nil, err
@@ -320,7 +327,12 @@ func change(t *domain.Track, now time.Time, in TrackChange, who string, added []
 			}
 			for i := range t.Steps {
 				if t.Steps[i].ID == after.ID {
-					at = i + 1
+					// After all that goes on together with it, unless the new
+					// one joins them.
+					if _, at = t.Group(i); added[0].Together {
+						at = i + 1
+					}
+					break
 				}
 			}
 		}
@@ -331,7 +343,7 @@ func change(t *domain.Track, now time.Time, in TrackChange, who string, added []
 				return err
 			}
 		}
-		if in.StepTitle == nil && in.Who == nil && in.Note == nil && in.Link == nil {
+		if in.StepTitle == nil && in.Who == nil && in.Together == nil && in.Note == nil && in.Link == nil {
 			if in.Title == nil {
 				return domain.Errf(domain.CodeInvalidArgument, "nothing to change")
 			}
@@ -352,6 +364,12 @@ func change(t *domain.Track, now time.Time, in TrackChange, who string, added []
 				st.Round++ // someone new is asked
 			}
 		}
+		if in.Together != nil {
+			if *in.Together && st == &t.Steps[0] {
+				return domain.Errf(domain.CodeInvalidArgument, "%q is the first step: there is none before it to go on together with", st.Title)
+			}
+			st.Together = *in.Together
+		}
 		put(st)
 	case "note":
 		if in.Note == nil && in.Link == nil {
@@ -363,10 +381,9 @@ func change(t *domain.Track, now time.Time, in TrackChange, who string, added []
 		}
 		put(st)
 	case "ask":
-		st := t.Current()
-		if st == nil || !st.Person() {
-			return domain.Errf(domain.CodeInvalidState, "the step in hand is not a person's").
-				WithSuggestion("give it to one first: myco track set --id %s --who @console:<name>", t.ID)
+		st, err := asked(t, in.Step)
+		if err != nil {
+			return err
 		}
 		if st.Returned != nil {
 			st.Returned = nil
@@ -391,9 +408,9 @@ func change(t *domain.Track, now time.Time, in TrackChange, who string, added []
 		}
 		st.Finish(now, state, t.Agent, note)
 		if in.NextNote != "" || in.NextLink != "" {
-			next := t.Current()
-			if next == nil {
-				return domain.Errf(domain.CodeInvalidState, "no step follows: nothing to put the next step's note on")
+			next, err := following(t, st)
+			if err != nil {
+				return err
 			}
 			if in.NextNote != "" {
 				if next.Note, err = domain.CleanTrackText("a note", in.NextNote, domain.MaxTrackNote, false); err != nil {
@@ -414,12 +431,16 @@ func change(t *domain.Track, now time.Time, in TrackChange, who string, added []
 		if err != nil {
 			return err
 		}
-		from := false
+		after := len(t.Steps)
 		for i := range t.Steps {
 			x := &t.Steps[i]
-			from = from || x.ID == st.ID
+			if x == st {
+				// Those that went on together with it stand as they are.
+				_, after = t.Group(i)
+				x.Reopen()
+			}
 			// Skipped ones stay skipped, unless it goes back to one.
-			if from && (x.State != domain.TrackStepSkipped || x.ID == st.ID) {
+			if i >= after && x.State != domain.TrackStepSkipped {
 				x.Reopen()
 			}
 		}
@@ -433,6 +454,81 @@ func change(t *domain.Track, now time.Time, in TrackChange, who string, added []
 		return domain.Errf(domain.CodeInvalidArgument, "unknown change %q", in.Action)
 	}
 	return nil
+}
+
+// asked is the step in hand to put to its person: the one named, or the only
+// one that is a person's; of several, the only one they wanted changes on.
+func asked(t *domain.Track, ref string) (*domain.TrackStep, error) {
+	var theirs, returned []*domain.TrackStep
+	for _, s := range t.InHand() {
+		if s.Person() {
+			theirs = append(theirs, s)
+			if s.Returned != nil {
+				returned = append(returned, s)
+			}
+		}
+	}
+	if ref != "" {
+		st, err := t.Step(ref)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(theirs, st) {
+			return nil, domain.Errf(domain.CodeInvalidState, "%q is not a person's step in hand", st.Title).
+				WithSuggestion("see where it stands: myco track show --id %s", t.ID)
+		}
+		return st, nil
+	}
+	if len(theirs) == 0 {
+		return nil, domain.Errf(domain.CodeInvalidState, "the step in hand is not a person's").
+			WithSuggestion("give it to one first: myco track set --id %s --who @console:<name>", t.ID)
+	}
+	if len(returned) == 1 {
+		return returned[0], nil
+	}
+	return t.OneOf(theirs)
+}
+
+// following is the step that the note for the next one goes on, after st was
+// finished: what comes after st and those that go on together with it. When
+// several follow, it is the only one that is a person's.
+func following(t *domain.Track, st *domain.TrackStep) (*domain.TrackStep, error) {
+	next := t.After(st)
+	if cur := t.InHand(); len(cur) > 0 && !together(t, st, cur[0]) {
+		next = cur // a step was finished ahead of its turn
+	}
+	if len(next) == 0 {
+		return nil, domain.Errf(domain.CodeInvalidState, "no step follows: nothing to put the next step's note on")
+	}
+	var theirs []*domain.TrackStep
+	for _, s := range next {
+		if s.Person() {
+			theirs = append(theirs, s)
+		}
+	}
+	if len(theirs) == 1 {
+		return theirs[0], nil
+	}
+	if len(next) > 1 {
+		return nil, domain.Errf(domain.CodeInvalidArgument, "%d steps follow at the same time: which one is the note for?", len(next)).
+			WithSuggestion("tick this one without it, then: myco track note --id %s --step <number> --note ...", t.ID)
+	}
+	return next[0], nil
+}
+
+// together reports whether two steps go on at the same time.
+func together(t *domain.Track, a, b *domain.TrackStep) bool {
+	for i := range t.Steps {
+		if &t.Steps[i] == a {
+			from, to := t.Group(i)
+			for j := from; j < to; j++ {
+				if &t.Steps[j] == b {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // end ends a track with steps left: given up, or done (the rest was not
@@ -451,10 +547,10 @@ func end(t *domain.Track, now time.Time, dropped bool, by, outcome string) {
 }
 
 func (s *TrackService) mutate(ctx context.Context, id string, dry bool, fn func(*domain.Track, time.Time) error) (*domain.Track, error) {
-	was := ""
+	var was []string
 	do := func(t *domain.Track) error {
 		now := s.clock.Now().UTC()
-		was = t.AskRef()
+		was = t.AskRefs()
 		if err := fn(t, now); err != nil {
 			return err
 		}
@@ -476,20 +572,28 @@ func (s *TrackService) mutate(ctx context.Context, id string, dry bool, fn func(
 	return t, nil
 }
 
-// person checks that by is a person who may answer for or end t: the one
-// the step names, the agent's owner, or someone who runs the workspace. A
+// person checks that by is a person who may answer steps of t or end it: one
+// whom they wait for, the agent's owner, or someone who runs the workspace. A
 // superagent does not give a person's OK for them.
-func (s *TrackService) person(ctx context.Context, by Actor, t *domain.Track) error {
+func (s *TrackService) person(ctx context.Context, by Actor, t *domain.Track, steps []*domain.TrackStep) error {
 	if by.Agent != nil || by.Via != nil {
 		return domain.Errf(domain.CodePermissionDenied, "only the person themselves can decide this, in the App")
 	}
-	if by.Manages() || (by.Member != nil && t.WaitingFor == s.nameOf(by)) {
+	if by.Manages() {
 		return nil
+	}
+	for _, st := range steps {
+		if by.Member != nil && st.Who == s.nameOf(by) {
+			return nil
+		}
 	}
 	if a, err := s.agents.Get(ctx, domain.AgentName(t.Agent)); err == nil && by.Owns(a.Owner) {
 		return nil
 	}
-	return domain.Errf(domain.CodePermissionDenied, "this waits for %s", strings.TrimPrefix(t.WaitingFor, ConsoleSenderPrefix))
+	if len(steps) == 0 {
+		return domain.Errf(domain.CodePermissionDenied, "only the owner of %s, or who runs the workspace, can decide this", t.Agent)
+	}
+	return domain.Errf(domain.CodePermissionDenied, "this waits for %s", strings.TrimPrefix(steps[0].Who, ConsoleSenderPrefix))
 }
 
 // Decide is a person's answer: an OK ticks the step and the next one is in
@@ -504,14 +608,17 @@ func (s *TrackService) Decide(ctx context.Context, by Actor, device, id string, 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.person(ctx, by, t); err != nil {
+	if err := s.person(ctx, by, t, waitingOn(t, in.Step)); err != nil {
 		return nil, err
 	}
 	me := string(ConsoleSender(device))
 	step, round := "", 0
 	t, err = s.mutate(ctx, id, false, func(t *domain.Track, now time.Time) error {
-		st := t.Current()
-		if t.WaitingFor == "" || st.ID != in.Step || (in.Round != 0 && in.Round != st.Round) {
+		var st *domain.TrackStep
+		if w := waitingOn(t, in.Step); len(w) == 1 {
+			st = w[0]
+		}
+		if st == nil || (in.Round != 0 && in.Round != st.Round) {
 			return domain.Errf(domain.CodeConflict, "this step no longer waits for an answer").
 				WithSuggestion("look at where it stands now")
 		}
@@ -541,6 +648,16 @@ func (s *TrackService) Decide(ctx context.Context, by Actor, device, id string, 
 	return t, s.tell(ctx, by, device, t, body, fmt.Sprintf("track:%s:%s:%d", t.ID, in.Step, round))
 }
 
+// waitingOn is the step with this id if it waits for a person, else none.
+func waitingOn(t *domain.Track, id string) []*domain.TrackStep {
+	for _, s := range t.Waiting() {
+		if s.ID == id {
+			return []*domain.TrackStep{s}
+		}
+	}
+	return nil
+}
+
 // Drop ends a track a person no longer wants pushed forward, and tells its
 // agent.
 func (s *TrackService) Drop(ctx context.Context, by Actor, device, id, body string) (*domain.Track, error) {
@@ -548,7 +665,7 @@ func (s *TrackService) Drop(ctx context.Context, by Actor, device, id, body stri
 	if err != nil {
 		return nil, err
 	}
-	if err := s.person(ctx, by, t); err != nil {
+	if err := s.person(ctx, by, t, t.Waiting()); err != nil {
 		return nil, err
 	}
 	t, err = s.mutate(ctx, id, false, func(t *domain.Track, now time.Time) error {
@@ -595,20 +712,22 @@ func (s TrackNotices) Notices(ctx context.Context, e domain.Event) NoticeChange 
 	if !ok || ev.Track == nil {
 		return NoticeChange{}
 	}
-	t, now := ev.Track, ev.Track.AskRef()
+	t, now := ev.Track, ev.Track.AskRefs()
 	var out NoticeChange
-	if ev.Was == now {
-		return out
+	for _, ref := range ev.Was {
+		if !slices.Contains(now, ref) {
+			out.Resolve = append(out.Resolve, NoticeSettled{Ref: ref})
+		}
 	}
-	if ev.Was != "" {
-		out.Resolve = append(out.Resolve, NoticeSettled{Ref: ev.Was})
-	}
-	if now == "" || s.Person == nil {
-		return out
-	}
-	if who := s.Person(ctx, t.WaitingFor); who != "" {
-		out.Add = append(out.Add, &domain.Notice{Recipient: who, Key: now, Ref: now, Kind: domain.NoticeDecision,
-			Target: "agent:" + t.Agent, Project: t.Project, Actor: t.Agent, Subject: t.Current().Title + " · " + t.Title})
+	for _, st := range t.Waiting() {
+		ref := t.AskRef(st)
+		if slices.Contains(ev.Was, ref) || s.Person == nil {
+			continue
+		}
+		if who := s.Person(ctx, st.Who); who != "" {
+			out.Add = append(out.Add, &domain.Notice{Recipient: who, Key: ref, Ref: ref, Kind: domain.NoticeDecision,
+				Target: "agent:" + t.Agent, Project: t.Project, Actor: t.Agent, Subject: st.Title + " · " + t.Title})
+		}
 	}
 	return out
 }

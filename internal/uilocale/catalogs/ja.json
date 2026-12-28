@@ -4612,5 +4612,7 @@
   "Close “{0}”?": "「{0}」を閉じますか？",
   "Put back": "戻す",
   "Put away: {0} carries on, and this shows again the next time it needs your OK.": "片付ける：{0} はそのまま進め、次に承認が必要になったらまた表示されます。",
-  "Stop this: it gets a message, and what is done stays done.": "進めるのをやめる：メッセージが届き、終わった分はそのまま残ります。"
+  "Stop this: it gets a message, and what is done stays done.": "進めるのをやめる：メッセージが届き、終わった分はそのまま残ります。",
+  "{0} steps at the same time: {1}": "{0} 件のステップを同時進行中：{1}",
+  "At the same time {0}/{1}": "同時進行 {0}/{1}"
 }

@@ -17,12 +17,15 @@ type TrackList struct {
 
 // TrackStepInput is a new step. Who: an agent, a person's sender
 // ("@console:ann": the step then needs their OK), "owner", or "" for the
-// track's agent itself.
+// track's agent itself. Together: at the same time as the step before it
+// (hubs before parallel steps refuse the field).
 type TrackStepInput struct {
 	Title string `json:"title"`
 	Who   string `json:"who,omitempty"`
 	Note  string `json:"note,omitempty"`
 	Link  string `json:"link,omitempty"`
+
+	Together bool `json:"together,omitempty"`
 }
 
 // TrackCreate is POST /v1/tracks (agents only).
@@ -34,13 +37,15 @@ type TrackCreate struct {
 
 // TrackUpdate is PATCH /v1/tracks/{id} (its agent only). Action: done,
 // skip, back, note, ask, set, add or close. Step is a number (1 is the
-// first) or an id, "" the one in hand; for add, the step to add after.
+// first) or an id, "" the one in hand (refused when several are); for add,
+// the step to add after.
 type TrackUpdate struct {
 	Action    string           `json:"action"`
 	Step      string           `json:"step,omitempty"`
 	Title     *string          `json:"title,omitempty"`
 	StepTitle *string          `json:"step_title,omitempty"`
 	Who       *string          `json:"who,omitempty"`
+	Together  *bool            `json:"together,omitempty"`
 	Note      *string          `json:"note,omitempty"`
 	Link      *string          `json:"link,omitempty"`
 	NextNote  string           `json:"next_note,omitempty"`

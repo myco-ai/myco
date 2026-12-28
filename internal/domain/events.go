@@ -26,11 +26,11 @@ type StepChanged struct{ Step *RunStep }
 // RunChanged: a workflow run was stored.
 type RunChanged struct{ Run *WorkflowRun }
 
-// TrackChanged: a track was stored. Was is what it waited for a person on
-// before the change (Track.AskRef), "" for nothing.
+// TrackChanged: a track was stored. Was is what it waited for people on
+// before the change (Track.AskRefs).
 type TrackChanged struct {
 	Track *Track
-	Was   string
+	Was   []string
 }
 
 func (TrackChanged) EventName() string { return "track.changed" }

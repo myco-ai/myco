@@ -1822,13 +1822,16 @@ agent access if you want to use browser actions again.
 A track is one thing an agent (usually a coordinator) pushes forward over several
 steps, shown above its chat in the App. It only shows where things stand: the Hub
 runs nothing and hands nothing over because of it. Steps are in order; the first
-one not finished is in hand. When all are finished the track is done; adding a step
-or going back reopens it. Hubs without tracks return 404.
+one not finished is in hand. A step with `together` goes on at the same time as the
+one before it: such steps are in hand at once, each is finished on its own, and what
+follows begins when all of them are. When all are finished the track is done; adding a
+step or going back reopens it. Hubs without tracks return 404; hubs with tracks but
+without parallel steps refuse `together` with `400 invalid_argument`.
 
 | Method | Path | Who | Body / response |
 |---|---|---|---|
 | GET | `/v1/tracks?agent=&project=&state=active\|recent\|all` | who may see it | `{tracks: Track[]}`; `recent` adds those that ended within 3 days |
-| POST | `/v1/tracks` | an agent, for itself | `{title,project?,steps:[{title,who?,note?,link?}]}` → Track |
+| POST | `/v1/tracks` | an agent, for itself | `{title,project?,steps:[{title,who?,note?,link?,together?}]}` → Track |
 | GET | `/v1/tracks/{id}` | who may see it | Track |
 | PATCH | `/v1/tracks/{id}` | its agent | `{action,...}` (below) → Track |
 | POST | `/v1/tracks/{id}/decide` | a person | `{step,round?,approve,note?,body?}` → Track |
@@ -1838,20 +1841,28 @@ POST and PATCH support `?dry_run=true`. Seen by: the agent, its owner, workspace
 managers, whoever sees its project, and everyone a step names.
 
 Track fields: `id` (`trk_...`), `agent`, `project?`, `title`, `state`
-(`active`, `done`, `dropped`), `steps`, `waiting_for?` (the person whose OK the step
+(`active`, `done`, `dropped`), `steps`, `waiting_for?` (the person whose OK the first step
 in hand waits for), `outcome?`, `created_at`, `updated_at`, `ended_at?`. Step fields:
 `id`, `title`, `state` (`todo`, `doing`, `done`, `skipped`), `who?` (an agent's name or
-a person's sender such as `@console:ann`; absent: the track's agent), `note?`, `link?` (a web
+a person's sender such as `@console:ann`; absent: the track's agent), `together?`
+(at the same time as the step before it), `note?`, `link?` (a web
 address or a message ID), `round?` (how often a person was asked), `returned?`
 (`{by,note,at}`: they want changes and it is with the agent again), `by?`,
-`approved?` (ticked by that person), `started_at?`, `done_at?`.
+`approved?` (ticked by that person), `started_at?`, `done_at?`. A step waits for a
+person when the track is `active`, the step is `doing`, its `who` is a person and it has
+no `returned`; several may wait at once.
 
-Change actions; `step` is a number from 1 or a step ID, by default the step in hand:
+Change actions; `step` is a number from 1 or a step ID, by default the step in hand (`400` when
+several are in hand):
 
 - `done` (`note`, `link`, `next_note`, `next_link`), `note` (`note`, `link`), `skip` (`note`)
+  (`next_note` goes on what follows the step and those going on together with it; when several
+  steps follow, on the only one that is a person's)
 - `ask` (`note`, `link`): puts a returned step to its person again, or a new version
-- `add` (`steps`, after `step` or at the end), `set` (`title`, `step_title`, `who`, `note`, `link`)
-- `back` (`step`): that step is in hand again, the ones after it open
+- `add` (`steps`, after `step` or at the end; after all that go on together with `step`, unless the
+  first new one is `together`), `set` (`title`, `step_title`, `who`, `together`, `note`, `link`)
+- `back` (`step`): that step is in hand again, the ones after it open; those that go on together
+  with it stay as they are
 - `close` (`note`, `dropped`)
 
 A step whose `who` is a person waits for their OK: they get a notification of kind

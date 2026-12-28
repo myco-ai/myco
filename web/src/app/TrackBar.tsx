@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ExternalLink, Minus, Route, X } from "lucide-react";
 import { appApi, errorMessage } from "@/appapi";
 import type { Track, TrackStep } from "@/api";
+import { groups, inHand, waitsFor } from "@/lib/track";
 import { L, E } from "@/lib/i18n";
 import { localPreferences } from "@/lib/localPreferences";
 import { cn } from "@/lib/utils";
@@ -12,7 +13,8 @@ import { ConfirmDialog, Modal } from "@/app/dialogs";
  * forward at the same time, at the top of its chat. Folded: one line, how
  * many and where each stands, what waits for you first, in amber. Opened: a
  * row each (its steps as dots, what is in hand, since when); a click opens
- * the steps themselves, and where your OK is needed, 通过 and 要改.
+ * the steps themselves, and where your OK is needed, 通过 and 要改. Steps
+ * that go on at the same time stand in one frame, each with its own tick.
  * One that ended stays a day, or until you close it. One still going can be
  * put away too (×): it carries on, and shows again when it needs your OK.
  */
@@ -93,9 +95,14 @@ const when = (iso?: string) => {
     : `${d.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })} ${time}`;
 };
 
-const inHand = (t: Track) => t.steps.find((s) => s.state === "doing");
-/** Since when the step in hand stands as it does. */
-const stands = (t: Track) => (t.state === "active" ? inHand(t)?.returned?.at || inHand(t)?.started_at || t.updated_at : t.ended_at);
+const names = (steps: TrackStep[]) => steps.map((s) => s.title).join(L("、", ", "));
+const over = (s: TrackStep) => s.state === "done" || s.state === "skipped";
+/** The one version of a step a person is asked about. */
+const version = (s: TrackStep) => `${s.id}:${s.round || 0}`;
+/** Since when these steps in hand stand as they do (the longest). */
+const stands = (t: Track, steps: TrackStep[]) => (t.state === "active"
+  ? steps.map((s) => s.returned?.at || s.started_at || "").filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || t.updated_at
+  : t.ended_at);
 
 export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onReload, onLink }: {
   hubId: string;
@@ -126,9 +133,11 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
     return () => window.clearInterval(t);
   }, [tracks.length]);
   const now = Date.now();
-  const yours = (t: Track) => t.state === "active" && !!t.waiting_for && isMe(t.waiting_for);
-  const asked = (t: Track) => (yours(t) ? `${inHand(t)?.id}:${inHand(t)?.round || 0}` : "");
-  const isAway = (t: Track) => t.id in away && (t.state !== "active" || !asked(t) || asked(t) === away[t.id]);
+  /** the steps that wait for you */
+  const mine = (t: Track) => inHand(t).filter((s) => { const who = waitsFor(t, s); return !!who && isMe(who); });
+  const yours = (t: Track) => mine(t).length > 0;
+  const asked = (t: Track) => mine(t).map(version);
+  const isAway = (t: Track) => t.id in away && (t.state !== "active" || asked(t).every((v) => away[t.id].split(",").includes(v)));
   const here = tracks.filter((t) => !hidden.includes(t.id) && (t.state === "active" || now - Date.parse(t.ended_at || "") < KEEP_MS));
   const shown = here.filter((t) => !isAway(t));
   const put = here.filter((t) => t.state === "active" && isAway(t));
@@ -164,7 +173,7 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
 
   const putAway = (t: Track) => {
     const { [t.id]: _, ...rest } = away;
-    keepAway({ ...rest, [t.id]: asked(t) });
+    keepAway({ ...rest, [t.id]: asked(t).join() });
     setClosing(null);
   };
   /** × on one: an ended one goes; one still going, you say which you mean
@@ -183,14 +192,22 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
 
   /** where it stands, in a few words */
   const where = (t: Track): string => {
-    const s = inHand(t);
+    const cur = inHand(t), s = cur[0];
     if (t.state === "done") return L("完成了", "Done");
     if (t.state === "dropped") return t.outcome ? L(E`不做了：${t.outcome}`, E`Given up: ${t.outcome}`) : L("不做了", "Given up");
     if (!s) return "";
-    if (yours(t)) return L(E`等你审批：${s.title}`, E`Needs your OK: ${s.title}`);
-    if (t.waiting_for) return L(E`等${nameOf(t.waiting_for)}审批：${s.title}`, E`Waiting for ${nameOf(t.waiting_for)}: ${s.title}`);
+    if (yours(t)) return L(E`等你审批：${names(mine(t))}`, E`Needs your OK: ${names(mine(t))}`);
+    if (cur.length > 1) return L(E`${cur.length} 步同时进行：${names(cur)}`, E`${cur.length} steps at the same time: ${names(cur)}`);
+    if (waitsFor(t, s)) return L(E`等${nameOf(waitsFor(t, s))}审批：${s.title}`, E`Waiting for ${nameOf(waitsFor(t, s))}: ${s.title}`);
     if (s.returned) return L(E`在改：${s.title}`, E`Making changes: ${s.title}`);
     return s.who ? `${s.title} · ${nameOf(s.who)}` : s.title;
+  };
+
+  const dot = (t: Track, s: TrackStep) => <i key={s.id} className={cn(`is-${s.state}`, mine(t).includes(s) && "is-you")} />;
+  /** the word on the one step in hand, beside it */
+  const noteOf = (t: Track) => {
+    const [s, more] = inHand(t);
+    return t.state === "active" && s && !more && !waitsFor(t, s) && !s.returned ? s.note : "";
   };
 
   return (
@@ -225,11 +242,12 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
               <div className={cn("track-row", chosen === t.id && "is-open", yours(t) && "is-you", t.state !== "active" && "is-ended")}>
                 <button type="button" className="track-row-main" aria-expanded={chosen === t.id} onClick={() => setPicked(chosen === t.id ? "" : t.id)}>
                   <span className="track-title">{t.title}</span>
-                  <span className="track-dots" role="img" aria-label={L(E`${t.steps.filter((s) => s.state === "done" || s.state === "skipped").length}/${t.steps.length} 步`, E`${t.steps.filter((s) => s.state === "done" || s.state === "skipped").length} of ${t.steps.length} steps`)}>
-                    {t.steps.map((s) => <i key={s.id} className={`is-${s.state}`} />)}
+                  <span className="track-dots" role="img" aria-label={L(E`${t.steps.filter(over).length}/${t.steps.length} 步`, E`${t.steps.filter(over).length} of ${t.steps.length} steps`)}>
+                    {groups(t.steps).map((g) => (g.length === 1 ? dot(t, g[0])
+                      : <span key={g[0].id} style={{ gridTemplateRows: `repeat(${g.length === 4 ? 2 : Math.min(g.length, 3)}, auto)` }}>{g.map((s) => dot(t, s))}</span>))}
                   </span>
-                  <span className="track-where">{where(t)}{t.state === "active" && !t.waiting_for && inHand(t)?.note && !inHand(t)?.returned && <small>{inHand(t)?.note}</small>}</span>
-                  <span className="track-since">{since(stands(t), now)}</span>
+                  <span className="track-where">{where(t)}{noteOf(t) && <small>{noteOf(t)}</small>}</span>
+                  <span className="track-since">{since(stands(t, yours(t) ? mine(t) : inHand(t)), now)}</span>
                   <ChevronDown className="plan-bar-chev track-chev" />
                 </button>
                 {!!going.length && (
@@ -238,7 +256,7 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
                 )}
               </div>
               {chosen === t.id && (
-                <TrackFlow hubId={hubId} t={t} yours={yours(t)} nameOf={nameOf} mayEnd={mayEnd} now={now}
+                <TrackFlow hubId={hubId} t={t} isMe={isMe} nameOf={nameOf} mayEnd={mayEnd} now={now}
                   onChanged={onChanged} onReload={onReload} onLink={onLink} onEnded={() => hide([t.id])} />
               )}
             </li>
@@ -272,23 +290,30 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
 /** What the agent is told when you stop one. */
 const stopWords = (t: Track) => L(E`「${t.title}」不用再推进了。`, E`No need to push “${t.title}” forward any more.`);
 
-/** One's steps in order, and under them the one picked (the one in hand). */
-function TrackFlow({ hubId, t, yours, nameOf, mayEnd, now, onChanged, onReload, onLink, onEnded }: {
-  hubId: string; t: Track; yours: boolean; nameOf: (who: string) => string; mayEnd: boolean; now: number;
+/** One's steps in order, and under them the one picked (by default the one
+ *  that waits for you, or else the one in hand). */
+function TrackFlow({ hubId, t, isMe, nameOf, mayEnd, now, onChanged, onReload, onLink, onEnded }: {
+  hubId: string; t: Track; isMe: (who: string) => boolean; nameOf: (who: string) => string; mayEnd: boolean; now: number;
   onChanged: (t: Track) => void; onReload: () => void; onLink: (link: string) => void; onEnded: () => void;
 }) {
-  const cur = inHand(t);
+  const current = inHand(t);
+  const yours = (s?: TrackStep) => { const who = s ? waitsFor(t, s) : ""; return !!who && isMe(who); };
   const [picked, setPicked] = useState("");
-  const [changing, setChanging] = useState(false);
-  const [note, setNote] = useState("");
+  // What to change, written for one version of one step: the others going on
+  // meanwhile leave it alone.
+  const [draft, setDraft] = useState({ of: "", open: false, text: "" });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [ending, setEnding] = useState(false);
-  // It moved on (or a new version came): back to the step in hand.
-  const at = `${cur?.id}:${cur?.round}`;
-  useEffect(() => { setPicked(""); setChanging(false); setError(""); }, [at]);
-  const step = t.steps.find((s) => s.id === picked) || cur || t.steps[t.steps.length - 1];
-  const asks = yours && step?.id === cur?.id;
+  // It moved on (you answered, or a new version came): back to the step in hand, unless
+  // the one you look at still waits for you.
+  const at = current.map((s) => `${version(s)}${s.returned ? "r" : ""}`).join();
+  useEffect(() => { setPicked((p) => (yours(t.steps.find((s) => s.id === p)) ? p : "")); setError(""); }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
+  const step = t.steps.find((s) => s.id === picked) || current.find(yours) || current[0] || t.steps[t.steps.length - 1];
+  const asks = yours(step);
+  const written = !!step && draft.of === version(step);
+  const changing = written && draft.open, note = written ? draft.text : "";
+  const write = (s: TrackStep, open: boolean, text = note) => { setPicked(s.id); setDraft({ of: version(s), open, text }); };
   const doer = (s: TrackStep) => nameOf(s.who || t.agent);
 
   const run = async (what: string, f: () => Promise<Track>) => {
@@ -296,45 +321,55 @@ function TrackFlow({ hubId, t, yours, nameOf, mayEnd, now, onChanged, onReload, 
     try { onChanged(await f()); return true; } catch (e) { setError(errorMessage(e)); onReload(); return false; } finally { setBusy(""); }
   };
   const decide = (approve: boolean) => {
-    if (!cur) return;
-    const n = note.trim();
+    if (!step) return;
+    const cur = step, n = note.trim();
     void run(approve ? "ok" : "no", () => appApi.decideTrack(hubId, t.id, {
       step: cur.id, round: cur.round, approve, ...(approve ? {} : { note: n }),
       body: approve ? L(E`「${cur.title}」通过了，继续推进「${t.title}」。`, E`“${cur.title}” is approved. Carry on with “${t.title}”.`)
         : L(E`「${cur.title}」要改（${t.title}）：${n}`, E`“${cur.title}” needs changes (${t.title}): ${n}`),
-    })).then((ok) => { if (ok) { setNote(""); setChanging(false); } });
+    })).then((ok) => { if (ok) setDraft({ of: "", open: false, text: "" }); });
   };
   const small = (s: TrackStep): string => {
     if (s.state === "done") return s.approved ? L(E`${nameOf(s.by || "")}通过 · ${when(s.done_at)}`, E`${nameOf(s.by || "")} approved · ${when(s.done_at)}`) : `${doer(s)} · ${when(s.done_at)}`;
     if (s.state === "skipped") return L("跳过", "Skipped");
     if (s.state === "todo") return doer(s);
     if (s.returned) return L(E`${doer({ ...s, who: "" })}在改 · ${since(s.returned.at, now)}`, E`${doer({ ...s, who: "" })} is on it · ${since(s.returned.at, now)}`);
-    return `${t.waiting_for ? (yours ? L("等你审批", "Needs your OK") : L(E`等${doer(s)}审批`, E`Waiting for ${doer(s)}`)) : doer(s)} · ${since(s.started_at, now)}`;
+    return `${waitsFor(t, s) ? (yours(s) ? L("等你审批", "Needs your OK") : L(E`等${doer(s)}审批`, E`Waiting for ${doer(s)}`)) : doer(s)} · ${since(s.started_at, now)}`;
   };
+  const row = (s: TrackStep) => (
+    <li key={s.id} className={cn(`is-${s.state}`, yours(s) && "is-you", s.id === step?.id && "is-picked")}>
+      <button type="button" onClick={() => setPicked(s.id)} aria-current={s.state === "doing" ? "step" : undefined}>
+        <span className="track-mark" aria-hidden>{s.state === "done" ? <Check /> : s.state === "skipped" ? <Minus /> : null}</span>
+        <b>{s.title}</b>
+        <small>{small(s)}</small>
+      </button>
+    </li>
+  );
+  const flow = groups(t.steps);
+  // A group takes the room of two.
+  const wide = flow.reduce((n, g) => n + (g.length > 1 ? 2 : 1), 0);
   return (
-    <div className={cn("track-flow", t.steps.length > 6 && "is-long")} data-testid="track-flow">
+    <div className={cn("track-flow", wide > 6 && "is-long")} data-testid="track-flow">
       <ol className="track-steps">
-        {t.steps.map((s) => (
-          <li key={s.id} className={cn(`is-${s.state}`, s.id === cur?.id && yours && "is-you", s.id === step?.id && "is-picked")}>
-            <button type="button" onClick={() => setPicked(s.id)} aria-current={s.id === cur?.id ? "step" : undefined}>
-              <span className="track-mark" aria-hidden>{s.state === "done" ? <Check /> : s.state === "skipped" ? <Minus /> : null}</span>
-              <b>{s.title}</b>
-              <small>{small(s)}</small>
-            </button>
+        {flow.map((g) => (g.length === 1 ? row(g[0]) : (
+          <li key={g[0].id} className={cn("track-group", g.every(over) && "is-done")}>
+            <span className="track-group-head">{L(E`同时进行 ${g.filter(over).length}/${g.length}`, E`At the same time ${g.filter(over).length}/${g.length}`)}</span>
+            <ol>{g.map(row)}</ol>
           </li>
-        ))}
+        )))}
       </ol>
       {step && (asks || step.note || step.link || step.returned) && (
         <div className="track-panel">
           <div className="track-panel-line">
             <span className="track-note">
+              {current.length > 1 && <b>{step.title}</b>}
               {step.returned && <em>{L(E`${nameOf(step.returned.by)}要改：${step.returned.note}`, E`${nameOf(step.returned.by)} wants changes: ${step.returned.note}`)}</em>}
               {step.note || (step.returned ? "" : asks ? L("看过没问题就通过，要改就写一句改什么。", "Approve it if it looks right, or say what to change.") : "")}
             </span>
             {step.link && <button type="button" className="app-btn app-btn-small" onClick={() => onLink(step.link!)}><ExternalLink />{L("看内容", "Look at it")}</button>}
             {asks && !changing && (
               <>
-                <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => setChanging(true)}>{L("要改", "Ask for changes")}</button>
+                <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => write(step, true)}>{L("要改", "Ask for changes")}</button>
                 <button type="button" className="app-btn app-btn-primary app-btn-small" disabled={!!busy} onClick={() => decide(true)}>
                   {busy === "ok" && <span className="app-spinner" />}{L("通过", "Approve")}</button>
               </>
@@ -342,10 +377,10 @@ function TrackFlow({ hubId, t, yours, nameOf, mayEnd, now, onChanged, onReload, 
           </div>
           {asks && changing && (
             <form className="track-change" onSubmit={(e) => { e.preventDefault(); if (note.trim()) decide(false); }}>
-              <input className="app-input" autoFocus maxLength={500} value={note} onChange={(e) => setNote(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setChanging(false); } }}
+              <input className="app-input" autoFocus maxLength={500} value={note} onChange={(e) => write(step, true, e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); write(step, false); } }}
                 placeholder={L("改什么", "What to change")} aria-label={L("改什么", "What to change")} />
-              <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => setChanging(false)}>{L("取消", "Cancel")}</button>
+              <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => write(step, false)}>{L("取消", "Cancel")}</button>
               <button type="submit" className="app-btn app-btn-primary app-btn-small" disabled={!!busy || !note.trim()}>
                 {busy === "no" && <span className="app-spinner" />}{L("发给它", "Send")}</button>
             </form>
