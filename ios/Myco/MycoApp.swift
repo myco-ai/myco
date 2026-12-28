@@ -144,6 +144,14 @@ struct MycoApp: App {
         if UserDefaults.standard.bool(forKey: "myco-long-question") {
             Task { await hub.addLongRunQuestion() }
         }
+        // `-myco-tracks YES`: 翻译 pushes two things forward, one waiting
+        // for my OK (for UI tests).
+        if UserDefaults.standard.bool(forKey: "myco-tracks") {
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("myco-track-") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            Task { await hub.addTracks() }
+        }
         // `-myco-elsewhere YES`: 翻译 holds two tasks another agent gave it
         // (for UI tests).
         if UserDefaults.standard.bool(forKey: "myco-elsewhere") {

@@ -123,6 +123,16 @@ public final class WorkspaceSession {
         return model
     }
 
+    @ObservationIgnored private var trackModels: [String: TracksModel] = [:]
+
+    /// What an agent pushes forward (推进中, the bar above its chat).
+    public func tracks(of agent: String) -> TracksModel {
+        if let model = trackModels[agent] { return model }
+        let model = TracksModel(hub: hub, agent: agent, me: { [weak self] in self?.me ?? "" })
+        trackModels[agent] = model
+        return model
+    }
+
     @ObservationIgnored private var waitingModel: NoticesModel?
     @ObservationIgnored private var usageModel: UsageModel?
 

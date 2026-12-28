@@ -231,6 +231,17 @@ public protocol HubAPI: Sendable {
     /// `GET /v1/console/approvals?status=pending`
     func approvals() async throws -> [Approval]
 
+    // Tracks (推进中, v0.25.6+; older workspaces answer 404)
+
+    /// `GET /v1/tracks?agent=&state=recent`: those going, and those that
+    /// ended in the last few days.
+    func tracks(agent: String) async throws -> [Track]
+    /// `POST /v1/tracks/{id}/decide`; 409 when the step waits no more.
+    func decideTrack(_ id: String, _ decision: TrackDecision) async throws -> Track
+    /// `POST /v1/tracks/{id}/drop`: it is not pushed any more; `body`
+    /// tells the agent.
+    func dropTrack(_ id: String, body: String) async throws -> Track
+
     // Watches and goals (v0.22+; older workspaces answer 404)
     /// `GET /v1/watches?agent=&state=active|all`
     func watches(agent: String, all: Bool) async throws -> [Watch]

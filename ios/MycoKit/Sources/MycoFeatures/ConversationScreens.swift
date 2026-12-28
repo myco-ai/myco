@@ -675,6 +675,16 @@ struct ConversationBody: View {
                         if model.items.contains(where: { $0.id == id }) { jumpTo = id }
                     })
                 }
+                // What it pushes forward (推进中), and where each stands.
+                if !model.readOnly {
+                    TrackBar(
+                        model: session.tracks(of: model.agent), project: model.project,
+                        mayEnd: session.agent(model.agent).map(session.manages) ?? false,
+                        name: { session.displayName(of: $0) },
+                        jump: { id in
+                            if model.items.contains(where: { $0.id == id }) { jumpTo = id }
+                        })
+                }
                 // The plan still going, the newest first.
                 // (closed, it stays closed when the chat is opened again)
                 let planChat = ClosedPlans.chat(workspace: session.id, agent: model.agent, project: model.project)
@@ -698,6 +708,16 @@ struct ConversationBody: View {
                 await work.load()
                 if work.unsupported { return }
                 try? await Task.sleep(for: .seconds(15))
+            }
+        }
+        // (what it pushes forward: read every few seconds while in front)
+        .task(id: model.agent) {
+            guard !model.readOnly else { return }
+            let tracks = session.tracks(of: model.agent)
+            while !Task.isCancelled {
+                await tracks.load()
+                if tracks.unsupported { return }
+                try? await Task.sleep(for: .seconds(5))
             }
         }
         // (and read again now and then: what the agent pins comes later)

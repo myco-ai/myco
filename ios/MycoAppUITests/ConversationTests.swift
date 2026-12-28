@@ -1381,6 +1381,48 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testWhatItPushesForwardIsAboveTheChatAndAStepIsApprovedThere() {
+        // 翻译 pushes two things forward: one waits for my OK. The bar
+        // above the chat says how many and where each stands.
+        let app = launch(["-myco-tracks", "YES", "-myco-route", "agent:studio-codex-e07b"], language: "zh")
+        let bar = app.buttons["tracks.bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(bar.label.contains("推进中 2 件"), bar.label)
+        XCTAssertTrue(bar.label.contains("等你审批：确认文案"), bar.label)
+        XCTAssertTrue(bar.label.contains("2 步同时进行：画图、写结论"), bar.label)
+        snap("tracks-bar")
+        bar.tap()
+        // Opened: the one that waits for me is open, its steps under it.
+        let approve = app.buttons["track.approve"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(app.buttons.matching(identifier: "track.row").count, 2)
+        XCTAssertTrue(app.buttons["track.link"].exists, "what to look at")
+        snap("tracks-sheet")
+        // 要改 asks what to change; cancelled, 通过 is back.
+        app.buttons["track.change"].tap()
+        XCTAssertTrue(app.textFields["track.change.note"].waitForExistence(timeout: 5) || app.textViews["track.change.note"].exists)
+        XCTAssertFalse(app.buttons["track.change.send"].isEnabled, "nothing written yet")
+        app.buttons["取消"].firstMatch.tap()
+        XCTAssertTrue(approve.waitForExistence(timeout: 5))
+        approve.tap()
+        // Approved: the next step is in hand, and nothing waits for me.
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: approve)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "你通过")).firstMatch.waitForExistence(timeout: 10))
+        // The other one put away: it carries on, and can be put back.
+        let rows = app.buttons.matching(identifier: "track.more")
+        XCTAssertEqual(rows.count, 2)
+        rows.element(boundBy: 1).tap()
+        app.buttons["track.putAway"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["track.putBack"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["收走了 1 件，还在推进"].exists)
+        snap("tracks-put-away")
+        app.buttons["完成"].tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "推进中 1 件"), evaluatedWith: bar)
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
     func testTheSuperagentButtonCountsOnlyItsOwnRequests() {
         // Another agent asks for a secret and a command: that waits on the
         // workbench, not on the superagent's button (it has none of its own).
