@@ -4,19 +4,30 @@ One section per release (`## vX.Y.Z`, newest first): the changes users notice, i
 
 更新记录：每次发版一节，英文在前，`**中文**` 下面是同样的中文。
 
-## v0.25.27
+## v0.25.28
 
 Brief release notes, generated from commit titles. Formal notes will follow.
-- App: ` Chat: a failed look for secret requests says nothing ` (4966c971)
-- App: ` Chat: nothing stands under the loading, an earlier task's report included ` (967b122d)
+- App, Hub: ` Export the whole conversation, not only the page on screen ` (5d9489d0)
+- App, CLI, Hub: ` Tracks: steps that go on at the same time ` (a8fba28c)
 
 **中文**
 
 简要说明，直接列出提交原标题；正式说明稍后补充。
-- 桌面应用：` Chat: a failed look for secret requests says nothing ` (4966c971)
-- 桌面应用：` Chat: nothing stands under the loading, an earlier task's report included ` (967b122d)
+- 桌面应用、Hub：` Export the whole conversation, not only the page on screen ` (5d9489d0)
+- 桌面应用、命令行、Hub：` Tracks: steps that go on at the same time ` (a8fba28c)
 
-https://github.com/myco-ai/myco/compare/7feb556435720311e185a38ec3e79cc529ad05c4...4966c971955254889b0eb13fe53bc50906c6f0de
+https://github.com/myco-ai/myco/compare/4966c971955254889b0eb13fe53bc50906c6f0de...5d9489d02fa0940ac29c49bd26dba3d5cbbab08a
+
+## v0.25.27
+
+
+- App: a failed background check for secret requests no longer shows an error in chat. Requests already shown remain visible while the next check is pending.
+- App: when an earlier task's progress report appears directly after a run that can display it, the report is placed among that run's steps in time order. Questions remain separate cards, with the current run's loading shown below them.
+
+**中文**
+
+- 桌面应用：后台读取密钥请求失败时，聊天中不再显示报错；等待下次读取期间，已显示的请求仍可查看。
+- 桌面应用：较早任务的进展若紧接在可展示它的运行过程之后，会按时间顺序并入该过程的步骤。问题仍单独显示为卡片，当前运行的加载状态排在卡片下方。
 
 ## v0.25.26
 
@@ -144,6 +155,20 @@ Brief release notes, generated from commit titles. Formal notes will follow.
 - 桌面应用：` App: one status in the myco Connect card, plain reasons, smaller buttons ` (0353c198)
 
 https://github.com/myco-ai/myco/compare/a8856ef25104ffd9f4f368edec2181b9785791f9...641881a2d5dc9f5179bcefcddc2be36d32701629
+
+## v0.25.20
+
+Brief release notes, generated from commit titles. Formal notes will follow.
+- Hub: ` Keep retiring QUIC errors out of HTTP/2 recovery status ` (a8856ef2)
+- App, CLI, Hub: ` Select explicit HTTP/2 after Cloudflare QUIC failures ` (f7a54579)
+
+**中文**
+
+简要说明，直接列出提交原标题；正式说明稍后补充。
+- Hub：` Keep retiring QUIC errors out of HTTP/2 recovery status ` (a8856ef2)
+- 桌面应用、命令行、Hub：` Select explicit HTTP/2 after Cloudflare QUIC failures ` (f7a54579)
+
+https://github.com/myco-ai/myco/compare/74d974bef3ce4f6114a0cb5edf63f45d634a8fe2...a8856ef25104ffd9f4f368edec2181b9785791f9
 
 ## v0.25.19
 
