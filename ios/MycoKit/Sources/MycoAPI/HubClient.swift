@@ -323,6 +323,21 @@ public struct HubClient: HubAPI {
         return try Self.decode(Watch.self, from: try await call("POST", "/v1/watches/\(Self.segment(id))/extend", body: HubJSON.encoder().encode(Body(forSec: seconds))))
     }
 
+    public func tracks(agent: String) async throws -> [Track] {
+        struct Envelope: Decodable { @LossyList var tracks: [Track] }
+        let envelope: Envelope = try await get("/v1/tracks", ["agent": agent, "state": "recent"], timeout: Self.pollTimeout)
+        return envelope.tracks
+    }
+
+    public func decideTrack(_ id: String, _ decision: TrackDecision) async throws -> Track {
+        try Self.decode(Track.self, from: try await call("POST", "/v1/tracks/\(Self.segment(id))/decide", body: HubJSON.encoder().encode(decision)))
+    }
+
+    public func dropTrack(_ id: String, body: String) async throws -> Track {
+        struct Body: Encodable { var body: String }
+        return try Self.decode(Track.self, from: try await call("POST", "/v1/tracks/\(Self.segment(id))/drop", body: HubJSON.encoder().encode(Body(body: body))))
+    }
+
     public func goals(agent: String, all: Bool) async throws -> [Goal] {
         struct Envelope: Decodable { @LossyList var goals: [Goal] }
         let envelope: Envelope = try await get("/v1/goals", ["agent": agent, "state": all ? "all" : "active"], timeout: Self.pollTimeout)

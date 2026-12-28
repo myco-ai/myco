@@ -256,6 +256,91 @@ public actor FakeHub: HubAPI {
         if withoutWorkState { throw HubError(error: "not_found", message: "not found", status: 404) }
     }
 
+    // MARK: Tracks
+
+    private var trackList: [Track] = []
+    /// The workspace is from before tracks (404).
+    private var withoutTracks = false
+    public func setWithoutTracks(_ without: Bool) { withoutTracks = without }
+    /// What the agent was told when a track was decided or dropped.
+    public private(set) var trackWords: [String] = []
+
+    public func tracks(agent: String) async throws -> [Track] {
+        try await check()
+        if withoutTracks { throw HubError(error: "not_found", message: "not found", status: 404) }
+        let recent = Date().addingTimeInterval(-3 * 86_400)
+        return trackList.filter { $0.agent == agent && ($0.isActive || ($0.endedAt ?? .distantPast) > recent) }
+    }
+
+    public func decideTrack(_ id: String, _ decision: TrackDecision) async throws -> Track {
+        try await check()
+        guard let t = trackList.firstIndex(where: { $0.id == id }), trackList[t].isActive,
+              let s = trackList[t].steps.firstIndex(where: { $0.id == decision.step }),
+              trackList[t].steps[s].state == "doing", trackList[t].steps[s].returned == nil,
+              (trackList[t].steps[s].round ?? 0) == (decision.round ?? 0)
+        else { throw HubError(error: "conflict", message: "the step does not wait for you", status: 409) }
+        let now = Date()
+        if decision.approve {
+            trackList[t].steps[s].state = "done"
+            trackList[t].steps[s].approved = true
+            trackList[t].steps[s].by = Self.me
+            trackList[t].steps[s].doneAt = now
+            // The next step is in hand (with those that go on together).
+            if !trackList[t].steps.contains(where: { $0.state == "doing" }), let next = trackList[t].steps.firstIndex(where: { $0.state == "todo" }) {
+                trackList[t].steps[next].state = "doing"
+                trackList[t].steps[next].startedAt = now
+                var i = next + 1
+                while i < trackList[t].steps.count, trackList[t].steps[i].together == true {
+                    trackList[t].steps[i].state = "doing"
+                    trackList[t].steps[i].startedAt = now
+                    i += 1
+                }
+            }
+            if trackList[t].steps.allSatisfy(\.isOver) {
+                trackList[t].state = "done"
+                trackList[t].endedAt = now
+            }
+        } else {
+            guard let note = decision.note, !note.isEmpty else { throw HubError(error: "invalid_argument", message: "note is required", status: 400) }
+            trackList[t].steps[s].returned = .init(by: Self.me, note: note, at: now)
+        }
+        trackList[t].updatedAt = now
+        trackWords.append(decision.body ?? "")
+        return trackList[t]
+    }
+
+    public func dropTrack(_ id: String, body: String) async throws -> Track {
+        try await check()
+        guard let t = trackList.firstIndex(where: { $0.id == id }), trackList[t].isActive else {
+            throw HubError(error: "conflict", message: "the track has ended", status: 409)
+        }
+        trackList[t].state = "dropped"
+        trackList[t].endedAt = Date()
+        trackList[t].updatedAt = Date()
+        trackWords.append(body)
+        return trackList[t]
+    }
+
+    /// Two things the coordinator pushes forward: one whose step waits for
+    /// my OK, one with two steps going on at the same time (for UI tests).
+    public func addTracks(agent: String = "studio-codex-e07b", now: Date = Date()) {
+        let other = "laptop-claude-a1e2"
+        trackList = [
+            Track(id: "trk_launch", agent: agent, title: "上线新版官网", steps: [
+                TrackStep(id: "s1", title: "写文案", state: "done", by: agent, doneAt: now.addingTimeInterval(-3_000)),
+                TrackStep(id: "s2", title: "确认文案", state: "doing", who: Self.me, note: "看看标题和第一段", link: "https://example.com/draft",
+                          round: 1, startedAt: now.addingTimeInterval(-600)),
+                TrackStep(id: "s3", title: "发布", state: "todo"),
+            ], createdAt: now.addingTimeInterval(-3_600)),
+            Track(id: "trk_report", agent: agent, title: "整理周报", steps: [
+                TrackStep(id: "r1", title: "收数据", state: "done", doneAt: now.addingTimeInterval(-1_200)),
+                TrackStep(id: "r2", title: "画图", state: "doing", who: other, startedAt: now.addingTimeInterval(-900)),
+                TrackStep(id: "r3", title: "写结论", state: "doing", together: true, note: "先写要点", startedAt: now.addingTimeInterval(-900)),
+                TrackStep(id: "r4", title: "发出去", state: "todo"),
+            ], createdAt: now.addingTimeInterval(-1_800)),
+        ]
+    }
+
     public func watches(agent: String, all: Bool) async throws -> [Watch] {
         try await checkWork()
         return watchList.filter { $0.agent == agent && (all || $0.isOn) }
