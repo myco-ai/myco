@@ -167,7 +167,6 @@
   "{0} members reported no cost": "{0} membros relataram nenhum custo",
   "{0} message": "{0} mensagem",
   "{0} messages": "{0} mensagens",
-  "{0} messages with {1}, saved to Downloads.": "{0} mensagens com {1}, salvas em Downloads.",
   "{0} min": "{0} min",
   "{0} min ago": "{0} minutos atrás",
   "{0} min left": "Faltam {0} minutos",
@@ -2390,7 +2389,6 @@
   "Saved to {0}": "Salvo em {0}",
   "Saved to Downloads": "Salvo em downloads",
   "Saved to My model providers, for any computer later. ": "Salvo em Meus provedores de modelo, para qualquer computador posteriormente. ",
-  "Saved to: ": "Salvo em: ",
   "Saved; in effect now": "Salvo; em vigor agora",
   "Saved: its computer uses it from its next message.": "Salvo: seu computador o utiliza na próxima mensagem.",
   "Saved: up to {0}. This computer's runner does not use it yet (not running, or older): restart the runner.": "Salvo: até {0}. O executor deste computador ainda não o utiliza (não está em execução ou é mais antigo): reinicie o executor.",
@@ -4614,5 +4612,10 @@
   "Put away: {0} carries on, and this shows again the next time it needs your OK.": "Remover: {0} continua, e isto volta a aparecer na próxima vez que precisar da sua aprovação.",
   "Stop this: it gets a message, and what is done stays done.": "Não seguir: ele recebe uma mensagem, e o que foi feito fica como está.",
   "{0} steps at the same time: {1}": "{0} etapas ao mesmo tempo: {1}",
-  "At the same time {0}/{1}": "Ao mesmo tempo {0}/{1}"
+  "At the same time {0}/{1}": "Ao mesmo tempo {0}/{1}",
+  "Reading messages… {0}": "Lendo mensagens… {0}",
+  "Reading work steps… {0}/{1}": "Lendo as etapas do trabalho… {0}/{1}",
+  "All messages with {0}, saved to Downloads.": "Todas as mensagens com {0}, salvas em Downloads.",
+  "{0} messages, saved to: ": "{0} mensagens, salvas em: ",
+  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "Não foi possível ler as etapas de {0} tarefas, e elas não estão no arquivo; as mensagens estão completas."
 }

@@ -2666,6 +2666,19 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { path: `/Users/alice/Downloads/${b.name}` });
   }
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "last-export" && method === "GET") return send(res, 200, state.lastExport || {});
+  // /app/mock/long-chat — {agent, count}: a chat that long, a task and its
+  // answer every minute until a day ago; {agent, count: 0} takes it away.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "long-chat" && parts.length === 3 && method === "POST") {
+    const body = await readBody(req);
+    const h = state.hubs.find((x) => x.id === "hub_studio");
+    for (const id of Object.keys(h.threads)) if (id.startsWith("th_long_")) delete h.threads[id];
+    for (let i = 0; i < (body?.count || 0); i++) {
+      const task = i % 2 === 0, n = Math.floor(i / 2), at = iso(86_400 + (body.count - i) * 60);
+      (h.threads[`th_long_${n}`] ||= []).push(makeMessage({ id: `msg_long_${i}`, thread_id: `th_long_${n}`, from: task ? CONSOLE : body.agent, to: task ? body.agent : CONSOLE,
+        type: task ? "task" : "reply", status: "done", ...(task ? {} : { reply_to: `msg_long_${i - 1}` }), body: `长会话第 ${i + 1} 条`, trace: [], created_at: at, updated_at: at }));
+    }
+    return send(res, 200, { ok: true });
+  }
   // /app/mock/message-delay — the next message takes this long to reach the
   // hub: the UI smoke clicks its queued row while it is on its way.
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "message-delay" && parts.length === 3 && method === "POST") {

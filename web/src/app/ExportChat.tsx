@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import type { Message } from "@/api";
-import { appApi } from "@/appapi";
+import { ApiError, appApi } from "@/appapi";
+import { eachOf, Stopped } from "@/app/chatAll";
 import { ErrorText, Modal } from "@/app/dialogs";
 import { exportName, stepsOf, toJsonl, toMarkdown, type ExportFormat, type ExportStep } from "@/app/chatExport";
 import { L, E } from "@/lib/i18n";
@@ -10,57 +11,87 @@ import { cn } from "@/lib/utils";
 /**
  * Exporting a conversation: Markdown (to read and share) or JSON Lines (for
  * programs), with or without the agents' work steps; saved to Downloads.
- * What the App shows is what is exported, decrypted: an end-to-end
- * encrypted chat says that the file is not.
+ * The whole conversation is read for it, not only what is on screen, and
+ * exported as the App shows it, decrypted: an end-to-end encrypted chat
+ * says that the file is not.
  */
-export function ExportChat({ open, onClose, hubId, withWhom, messages, nameOf }: {
+export function ExportChat({ open, onClose, hubId, withWhom, messages, more, readAll, nameOf }: {
   open: boolean;
   onClose: () => void;
   hubId: string;
   /** whom the conversation is with (its title and the file's name) */
   withWhom: string;
+  /** those on screen; with more, there are older ones */
   messages: Message[];
+  more: boolean;
+  /** reads every one there is; Stopped when called off */
+  readAll: (onCount: (n: number) => void, stopped: () => boolean) => Promise<Message[]>;
   nameOf: (n: string) => string;
 }) {
   const [format, setFormat] = useState<ExportFormat>("md");
   const [steps, setSteps] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState("");
-  useEffect(() => { if (open) { setError(null); setSaved(""); setBusy(false); } }, [open]);
-  const encrypted = messages.some((m) => m.e2e);
-  const tasks = messages.filter((m) => m.type === "task");
+  // Where it is: how many messages are read, then how many tasks' steps.
+  const [progress, setProgress] = useState("");
+  const [saved, setSaved] = useState<{ path: string; count: number; missed: number } | null>(null);
+  const [sealed, setSealed] = useState(false);
+  // The export under way; another number calls it off.
+  const turn = useRef(0);
+  useEffect(() => {
+    if (open) { setError(null); setSaved(null); setBusy(false); setProgress(""); setSealed(false); }
+    return () => { turn.current += 1; };
+  }, [open]);
+  const encrypted = sealed || messages.some((m) => m.e2e);
 
   const go = async () => {
+    const mine = turn.current += 1;
+    const stopped = () => turn.current !== mine;
     setBusy(true);
     setError(null);
+    setSaved(null);
     try {
+      const reading = (n: number) => { if (!stopped()) setProgress(L(E`正在读取消息… ${n} 条`, E`Reading messages… ${n}`)); };
+      reading(0);
+      const all = await readAll(reading, stopped);
+      if (stopped()) return;
+      if (all.some((m) => m.e2e)) setSealed(true);
+      let missed = 0;
       let byTask: Map<string, ExportStep[]> | undefined;
       if (steps) {
-        byTask = new Map();
-        for (const t of tasks) {
+        const found = byTask = new Map();
+        const tasks = all.filter((m) => m.type === "task");
+        let read = 0;
+        await eachOf(tasks, 4, async (t) => {
+          if (stopped()) return;
           // A task without a run (or a hub without traces) has no steps.
-          const tr = await appApi.trace(hubId, t.id).catch(() => null);
+          const tr = await appApi.trace(hubId, t.id).catch((e) => {
+            if (!(e instanceof ApiError && (e.status === 404 || e.status === 403))) missed += 1;
+            return null;
+          });
           const ls = tr ? stepsOf(tr.events || []) : [];
-          if (ls.length) byTask.set(t.id, ls);
-        }
+          if (ls.length) found.set(t.id, ls);
+          read += 1;
+          if (!stopped()) setProgress(L(E`正在读取过程… ${read}/${tasks.length}`, E`Reading work steps… ${read}/${tasks.length}`));
+        });
+        if (stopped()) return;
       }
-      const ordered = [...messages].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      setProgress("");
       const content = format === "md"
-        ? toMarkdown(ordered, { title: L(E`和 ${withWhom} 的对话`, E`Conversation with ${withWhom}`), nameOf, steps: byTask })
-        : toJsonl(ordered, byTask);
+        ? toMarkdown(all, { title: L(E`和 ${withWhom} 的对话`, E`Conversation with ${withWhom}`), nameOf, steps: byTask })
+        : toJsonl(all, byTask);
       const r = await appApi.saveExport(exportName(withWhom, format), content);
-      setSaved(r.path);
+      if (!stopped()) setSaved({ path: r.path, count: all.length, missed });
     } catch (e) {
-      setError(e);
+      if (!stopped() && !(e instanceof Stopped)) setError(e);
     } finally {
-      setBusy(false);
+      if (!stopped()) { setBusy(false); setProgress(""); }
     }
   };
 
   return (
     <Modal open={open} onOpenChange={(o) => !o && !busy && onClose()} title={L("导出对话", "Export the conversation")}
-      description={L(E`和 ${withWhom} 的 ${messages.length} 条消息，存到「下载」文件夹。`, E`${messages.length} messages with ${withWhom}, saved to Downloads.`)}>
+      description={L(E`和 ${withWhom} 的全部消息，存到「下载」文件夹。`, E`All messages with ${withWhom}, saved to Downloads.`)}>
       <div data-testid="export-chat">
         <div className="app-field">
           <span className="app-field-label">{L("格式", "Format")}</span>
@@ -73,15 +104,17 @@ export function ExportChat({ open, onClose, hubId, withWhom, messages, nameOf }:
             : L("给程序用：一行一条消息，myco 自己的字段（和 myco thread export 一样）。", "For programs: one message per line, myco's own fields (as myco thread export writes).")}</div>
         </div>
         <label className="app-check-line">
-          <input type="checkbox" checked={steps} onChange={(e) => setSteps(e.target.checked)} disabled={busy || tasks.length === 0} />
+          <input type="checkbox" checked={steps} onChange={(e) => setSteps(e.target.checked)} disabled={busy || (!more && !messages.some((m) => m.type === "task"))} />
           <span>{L("带上 agent 干活的过程", "Include the agents' work steps")}
             <small>{L("每个任务下面列出它用了哪些工具：读了什么、跑了什么命令。", "Under each task: the tools it used, what it read, which commands it ran.")}</small></span>
         </label>
         {encrypted && <div className="app-small-note" data-testid="export-plain">{L("这段对话是端到端加密的，导出的文件是解密后的明文，注意保管。", "This conversation is end-to-end encrypted; the exported file is decrypted plain text. Keep it safe.")}</div>}
         <ErrorText error={error} />
-        {saved && <div className="ws-command-done" data-testid="export-saved"><Check /><span>{L("已存到：", "Saved to: ")}<span className="mono">{saved}</span></span></div>}
+        {busy && progress && <div className="app-small-note" role="status" data-testid="export-progress">{progress}</div>}
+        {saved && <div className="ws-command-done" data-testid="export-saved"><Check /><span>{L(E`${saved.count} 条消息，已存到：`, E`${saved.count} messages, saved to: `)}<span className="mono">{saved.path}</span></span></div>}
+        {!!saved?.missed && <div className="app-small-note" data-testid="export-missed">{L(E`有 ${saved.missed} 个任务的过程没读到，文件里没有；消息是全的。`, E`The work steps of ${saved.missed} tasks could not be read and are not in the file; the messages are complete.`)}</div>}
         <div className="app-modal-actions">
-          <button type="button" className="app-btn" onClick={onClose} disabled={busy}>{saved ? L("好", "OK") : L("取消", "Cancel")}</button>
+          <button type="button" className="app-btn" onClick={onClose}>{saved ? L("好", "OK") : L("取消", "Cancel")}</button>
           <button type="button" className="app-btn app-btn-primary" onClick={() => void go()} disabled={busy || messages.length === 0}>
             {busy ? L("正在导出…", "Exporting…") : L("导出", "Export")}
           </button>

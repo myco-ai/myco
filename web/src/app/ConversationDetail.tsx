@@ -7,6 +7,7 @@ import { runnerUpdating } from "@/lib/runner-state";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, ListTodo, Lock, MessageSquare, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Undo2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
+import { BIG_PAGE, readAll } from "@/app/chatAll";
 import { openOutside } from "@/app/links";
 import { ApiError, appApi, isTransient } from "@/appapi";
 import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
@@ -139,8 +140,9 @@ export function toggleFocus(el?: Element | null) {
 const GAP_MS = 30 * 60 * 1000;
 
 // Looking for an old message (opened from search, a quote, 再往前找): pages
-// this big (the hub's most), this many at most (some 5000 messages back).
-const SEEK_PAGE = 200;
+// this big (the most any hub gives), this many at most (some 5000 messages
+// back).
+const SEEK_PAGE = BIG_PAGE;
 const SEEK_PAGES = 25;
 
 // A task open longer than this is not being worked on any more.
@@ -1070,12 +1072,13 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const queueIds = new Set(hubQueue.map((m) => m.id));
   // A message put behind another (⌘↩) and stopped before it went out was
   // never sent: it is not in the conversation (not 已停止 there).
-  const answeredIds = new Set((messages || []).map((m) => m.reply_to).filter(Boolean) as string[]);
-  const neverSent = (m: Message): boolean => m.type === "task" && !!m.after && m.status === "failed"
-    && m.error === STOPPED && isMe(m.from, row?.hub) && !answeredIds.has(m.id);
+  const answersOf = (ms: Message[]) => new Set(ms.map((m) => m.reply_to).filter(Boolean) as string[]);
+  const answeredIds = answersOf(messages || []);
+  const neverSent = (m: Message, answered = answeredIds): boolean => m.type === "task" && !!m.after && m.status === "failed"
+    && m.error === STOPPED && isMe(m.from, row?.hub) && !answered.has(m.id);
   // (a task taken out of view takes its progress and supplements with it;
   // its answer stays until taken out too)
-  const hiddenMessage = (m: Message): boolean => withdrawn.has(m.id) || queueIds.has(m.id) || neverSent(m) || hiddenIds.has(m.id)
+  const hiddenMessage = (m: Message, answered = answeredIds): boolean => withdrawn.has(m.id) || queueIds.has(m.id) || neverSent(m, answered) || hiddenIds.has(m.id)
     || ((m.type === "progress" || m.type === "steer") && !!m.reply_to && hiddenIds.has(m.reply_to));
   // What unqueue re-chains from: awaited queue actions act on the latest
   // list, not the one of the click (a message may have landed meanwhile).
@@ -1099,6 +1102,15 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     ? [...older.filter((o) => !messages.some((m) => m.id === o.id)), ...messages]
     : messages).filter((m) => !hiddenMessage(m));
   const shown: Message[] | null = loaded && (alsoSet.size ? loaded.filter((m) => !sideOf(m)) : loaded);
+  // The whole conversation, for exporting it: every page there is, and of
+  // those what this chat shows.
+  const readEverything = async (onCount: (n: number) => void, stopped: () => boolean): Promise<Message[]> => {
+    const all = target.peer
+      ? await readAll((peer, before, limit) => appApi.exchanges(target.hubId, target.agent, peer, before, undefined, limit), [target.peer, ...(others || [])], { onCount, stopped })
+      : (await appApi.thread(target.hubId, target.threadId)).messages;
+    const answered = answersOf(all);
+    return all.filter((m) => !hiddenMessage(m, answered) && !(alsoSet.size && sideOf(m)));
+  };
   // 最近删除: what you deleted here, among the messages loaded.
   const trashed = messages === null ? [] : (exchange
     ? [...older.filter((o) => !messages.some((m) => m.id === o.id)), ...messages]
@@ -3297,7 +3309,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
         nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))}
         more={exchange && more} loadingMore={loadingOlder} onMore={() => void loadOlder(SEEK_PAGE)} />
       <ExportChat open={exporting} onClose={() => setExporting(false)} hubId={target.hubId} withWhom={agentName}
-        messages={shown || []} nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))} />
+        messages={shown || []} more={exchange && more} readAll={readEverything} nameOf={(n) => (isMe(n, row?.hub) ? L("你", "You") : nameOf(n))} />
 
       {/* The terminal shows only your own commands; ones other nodes sent to
           this computer may be stuck with nothing on screen. Say so above it,

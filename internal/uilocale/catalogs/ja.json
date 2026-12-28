@@ -167,7 +167,6 @@
   "{0} members reported no cost": "{0} 人のメンバーが費用がかからないと報告しました",
   "{0} message": "{0} メッセージ",
   "{0} messages": "{0} 件のメッセージ",
-  "{0} messages with {1}, saved to Downloads.": "{1} を含む {0} 件のメッセージがダウンロードに保存されました。",
   "{0} min": "{0} 分",
   "{0} min ago": "{0}分前",
   "{0} min left": "残り {0} 分",
@@ -2390,7 +2389,6 @@
   "Saved to {0}": "{0} に保存されました",
   "Saved to Downloads": "ダウンロードに保存されました",
   "Saved to My model providers, for any computer later. ": "後で任意のコンピューター用に [マイ モデル プロバイダー] に保存されます。 ",
-  "Saved to: ": "保存先: ",
   "Saved; in effect now": "保存されました。現在有効です",
   "Saved: its computer uses it from its next message.": "保存済み: コンピュータは次のメッセージからそれを使用します。",
   "Saved: up to {0}. This computer's runner does not use it yet (not running, or older): restart the runner.": "保存済み: 最大 {0}。このコンピュータのランナーはまだ使用されていません (実行されていない、または古い): ランナーを再起動します。",
@@ -4614,5 +4612,10 @@
   "Put away: {0} carries on, and this shows again the next time it needs your OK.": "片付ける：{0} はそのまま進め、次に承認が必要になったらまた表示されます。",
   "Stop this: it gets a message, and what is done stays done.": "進めるのをやめる：メッセージが届き、終わった分はそのまま残ります。",
   "{0} steps at the same time: {1}": "{0} 件のステップを同時進行中：{1}",
-  "At the same time {0}/{1}": "同時進行 {0}/{1}"
+  "At the same time {0}/{1}": "同時進行 {0}/{1}",
+  "Reading messages… {0}": "メッセージを読み込み中… {0} 件",
+  "Reading work steps… {0}/{1}": "作業の過程を読み込み中… {0}/{1}",
+  "All messages with {0}, saved to Downloads.": "{0} とのすべてのメッセージを「ダウンロード」フォルダに保存します。",
+  "{0} messages, saved to: ": "{0} 件のメッセージの保存先：",
+  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "{0} 件のタスクの過程を読み込めず、ファイルに含まれていません。メッセージはすべて揃っています。"
 }

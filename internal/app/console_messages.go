@@ -682,6 +682,9 @@ type WakeView struct {
 	Only  []string
 }
 
+// MaxExchangePage is the most messages one page of an exchange has.
+const MaxExchangePage = 200
+
 // Between pages through the messages between nodes a and b (either
 // direction), newest first; before is unix ms (0 = now). wakes is whose
 // wakes the chat shows (WakeChats.Of).
@@ -692,7 +695,8 @@ func (s *MessageService) Between(ctx context.Context, sc Scope, a, b domain.Agen
 	if !sc.Allows(a, b) {
 		return nil, domain.Errf(domain.CodePermissionDenied, "you can only read exchanges your own nodes take part in")
 	}
-	if limit <= 0 || limit > 200 {
+	// (one more than a page: the caller sees by it whether there are more)
+	if limit <= 0 || limit > MaxExchangePage+1 {
 		limit = 50
 	}
 	ms, err := s.messages.ListBetween(ctx, a, b, before, limit)

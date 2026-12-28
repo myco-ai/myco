@@ -54,6 +54,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./composer-queue.test.mjs"
 execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./runner-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./chat-all.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./fork.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -2650,7 +2651,7 @@ async function runMatrix(browser, size, scheme) {
     });
 
     // ⌘K finds a message far back in a long chat (the hub says which one
-    // matched) and opens the chat there: older pages load, 200 at a time,
+    // matched) and opens the chat there: older pages load, 199 at a time,
     // until it is shown, marked, with the words in the chat's search; there,
     // 再往前找 goes on back until it finds another.
     await step("全局搜索 · 很早以前的消息", async () => {
@@ -2682,6 +2683,8 @@ async function runMatrix(browser, size, scheme) {
           const before=Number(url.searchParams.get("before")||0),limit=Number(url.searchParams.get("limit")||50);
           if(before)limits.push(limit);
           const page=history.filter(m=>!before||new Date(m.created_at).getTime()<before).reverse();
+          // As hubs up to v0.25.27 do: asked for 200, 50 and "no more".
+          if(limit>=200)return route.fulfill({json:{messages:page.slice(0,50),more:false}});
           return route.fulfill({json:{messages:page.slice(0,limit),more:page.length>limit}});
         });
         await check.goto(`${r.base}/?lang=zh`);await check.locator(".app-shell").waitFor();await check.locator(".sp-home, .sp-group, .sp-first").first().waitFor();
@@ -2691,9 +2694,9 @@ async function runMatrix(browser, size, scheme) {
         const hit=cp.locator(".cp-item",{hasText:"榴莲酥要趁热"}).first();
         await hit.waitFor({timeout:8_000});
         await hit.click();
-        // Shown and lit up where it is, 300 messages back (50, then 200s).
+        // Shown and lit up where it is, 300 messages back (50, then 199s).
         await check.locator(".conv-detail .conv-msg.is-flash",{hasText:"榴莲酥要趁热"}).first().waitFor({timeout:15_000});
-        if(!limits.length||limits.some(n=>n!==200))throw Error(`找旧消息应一次加载 200 条，实际 ${limits.join("、")||"没有往前加载"}`);
+        if(!limits.length||limits.some(n=>n!==199))throw Error(`找旧消息应一次加载 199 条，实际 ${limits.join("、")||"没有往前加载"}`);
         const bar=check.locator(".conv-detail .conv-search");
         if((await bar.locator("input").inputValue())!=="榴莲酥")throw Error("从搜索打开的对话应标出搜的词");
         await bar.locator(".conv-search-count",{hasText:"1/1"}).waitFor({timeout:5_000});
@@ -2706,7 +2709,7 @@ async function runMatrix(browser, size, scheme) {
         await bar.getByRole("button",{name:"再往前找"}).click();
         await check.locator(".conv-detail .conv-msg.is-flash",{hasText:"第一句"}).first().waitFor({timeout:15_000});
         await bar.locator(".conv-search-count",{hasText:"1/2"}).waitFor({timeout:5_000});
-        if(limits.slice(asked).some(n=>n!==200))throw Error(`再往前找应一次加载 200 条，实际 ${limits.slice(asked).join("、")}`);
+        if(limits.slice(asked).some(n=>n!==199))throw Error(`再往前找应一次加载 199 条，实际 ${limits.slice(asked).join("、")}`);
         if(failures.length)throw Error(`页面脚本错误：${failures.join(",")}`);
       }catch(e){ if(check){await check.screenshot({path:path.join(OUT,`failed-far-search-${size.width}-${scheme}.png`)});}throw e;}finally{await preview.close();}
     });
@@ -12379,6 +12382,55 @@ async function runMatrix(browser, size, scheme) {
       }
       await clickVisible(page, dlg.getByRole("button", { name: "好" }));
       await dlg.waitFor({ state: "hidden", timeout: 5_000 });
+    });
+
+    // A long conversation is exported whole: not only the page on screen.
+    await step("单聊 · 导出很长的对话", async () => {
+      const seed = async (count) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/long-chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "mcp-claude", count }) });
+        if (!r.ok) throw new Error(`造长会话失败：HTTP ${r.status}`);
+      };
+      await seed(523);
+      try {
+        await page.reload();
+        await openMember(page, narrow, "聊天", "MCP Claude");
+        const onScreen = await page.locator(".conv-detail:visible", { hasText: "长会话第 523 条" }).count();
+        if (!onScreen) await page.locator(".conv-detail:visible", { hasText: "长会话第 523 条" }).waitFor({ timeout: 10_000 });
+        if (await page.locator(".conv-detail:visible", { hasText: "长会话第 1 条" }).count()) throw new Error("刚打开时不该已加载最早的消息，这一步就测不到什么");
+        await clickVisible(page, page.locator("[data-testid=chat-more]").first());
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "导出这段对话" }));
+        const dlg = page.locator("[data-testid=export-chat]");
+        await dlg.waitFor({ timeout: 10_000 });
+        // Slow pages: it says how far it is, and can be called off.
+        const gate = {};
+        gate.wait = new Promise((r) => { gate.open = r; });
+        const slow = async (route) => { if (route.request().url().includes("before=")) await gate.wait; await route.continue().catch(() => {}); };
+        await page.route("**/exchanges?*", slow);
+        await clickVisible(page, page.getByRole("button", { name: "导出", exact: true }));
+        await dlg.getByTestId("export-progress").filter({ hasText: "正在读取消息… 199 条" }).waitFor({ timeout: 10_000 });
+        await settle(page, 150); await shot(page, size, scheme, "export-chat-long");
+        await clickVisible(page, dlg.getByRole("button", { name: "取消", exact: true }));
+        await dlg.waitFor({ state: "detached", timeout: 5_000 });
+        gate.open();
+        await page.unroute("**/exchanges?*", slow);
+        await clickVisible(page, page.locator("[data-testid=chat-more]").first());
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "导出这段对话" }));
+        await dlg.waitFor({ timeout: 10_000 });
+        await clickVisible(page, dlg.getByRole("tab", { name: "JSONL" }));
+        await clickVisible(page, page.getByRole("button", { name: "导出", exact: true }));
+        await dlg.locator("[data-testid=export-saved]").waitFor({ timeout: 20_000 });
+        const file = await (await fetch(`http://${HOST}:${mockPort()}/app/mock/last-export`)).json();
+        const rows = file.content.trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.id.startsWith("msg_long_"));
+        if (rows.length !== 523 || rows.some((r, i) => r.id !== `msg_long_${i}`)) throw new Error(`523 条应按时间全部导出，实际 ${rows.length} 条`);
+        const said = await dlg.locator("[data-testid=export-saved]").innerText();
+        if (!said.includes(`${file.content.trim().split("\n").length} 条消息`)) throw new Error(`应写明导出了几条，实际「${said}」`);
+        await settle(page, 150); await shot(page, size, scheme, "export-chat-long-saved");
+        await clickVisible(page, dlg.getByRole("button", { name: "好" }));
+        await dlg.waitFor({ state: "hidden", timeout: 5_000 });
+      } finally {
+        await seed(0);
+        await page.reload();
+      }
     });
 
     // A task the hub gave up on (taken, never started on) says so in words,

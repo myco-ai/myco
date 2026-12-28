@@ -167,7 +167,6 @@
   "{0} members reported no cost": "{0} miembros informaron que no tuvieron costo",
   "{0} message": "{0} mensaje",
   "{0} messages": "{0} mensajes",
-  "{0} messages with {1}, saved to Downloads.": "{0} mensajes con {1}, guardados en Descargas.",
   "{0} min": "{0} min",
   "{0} min ago": "Hace {0} minutos",
   "{0} min left": "Quedan {0} minutos",
@@ -2390,7 +2389,6 @@
   "Saved to {0}": "Guardado en {0}",
   "Saved to Downloads": "Guardado en Descargas",
   "Saved to My model providers, for any computer later. ": "Guardado en Mis proveedores de modelos, para cualquier computadora más adelante. ",
-  "Saved to: ": "Guardado en: ",
   "Saved; in effect now": "Salvado; en vigor ahora",
   "Saved: its computer uses it from its next message.": "Guardado: su ordenador lo utiliza a partir de su siguiente mensaje.",
   "Saved: up to {0}. This computer's runner does not use it yet (not running, or older): restart the runner.": "Guardado: hasta {0}. El ejecutor de esta computadora aún no lo usa (no está en ejecución o es más antiguo): reinicie el ejecutor.",
@@ -4614,5 +4612,10 @@
   "Put away: {0} carries on, and this shows again the next time it needs your OK.": "Quitar: {0} sigue adelante y esto vuelve a aparecer la próxima vez que necesite tu aprobación.",
   "Stop this: it gets a message, and what is done stays done.": "No seguir: recibe un mensaje y lo hecho se queda como está.",
   "{0} steps at the same time: {1}": "{0} pasos a la vez: {1}",
-  "At the same time {0}/{1}": "A la vez {0}/{1}"
+  "At the same time {0}/{1}": "A la vez {0}/{1}",
+  "Reading messages… {0}": "Leyendo mensajes… {0}",
+  "Reading work steps… {0}/{1}": "Leyendo los pasos del trabajo… {0}/{1}",
+  "All messages with {0}, saved to Downloads.": "Todos los mensajes con {0}, guardados en Descargas.",
+  "{0} messages, saved to: ": "{0} mensajes, guardados en: ",
+  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "No se pudieron leer los pasos de {0} tareas y no están en el archivo; los mensajes están completos."
 }

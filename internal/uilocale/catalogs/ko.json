@@ -167,7 +167,6 @@
   "{0} members reported no cost": "{0}명의 회원이 비용이 없다고 보고했습니다.",
   "{0} message": "{0} 메시지",
   "{0} messages": "{0} 메시지",
-  "{0} messages with {1}, saved to Downloads.": "{1}이(가) 포함된 {0}개의 메시지가 다운로드에 저장되었습니다.",
   "{0} min": "{0}분",
   "{0} min ago": "{0}분 전",
   "{0} min left": "{0}분 남음",
@@ -2390,7 +2389,6 @@
   "Saved to {0}": "{0}에 저장됨",
   "Saved to Downloads": "다운로드에 저장됨",
   "Saved to My model providers, for any computer later. ": "나중에 모든 컴퓨터에 대해 내 모델 공급자에 저장됩니다. ",
-  "Saved to: ": "저장 위치: ",
   "Saved; in effect now": "저장되었습니다. 지금은 유효하다",
   "Saved: its computer uses it from its next message.": "저장됨: 컴퓨터가 다음 메시지부터 이를 사용합니다.",
   "Saved: up to {0}. This computer's runner does not use it yet (not running, or older): restart the runner.": "저장됨: 최대 {0}개. 이 컴퓨터의 러너는 아직 이를 사용하지 않습니다(실행 중이 아니거나 이전 버전). 러너를 다시 시작하십시오.",
@@ -4614,5 +4612,10 @@
   "Put away: {0} carries on, and this shows again the next time it needs your OK.": "치우기: {0}이(가) 계속 진행하며, 다음에 승인이 필요하면 다시 표시됩니다.",
   "Stop this: it gets a message, and what is done stays done.": "그만 진행: 메시지가 전달되고, 끝난 것은 그대로 남습니다.",
   "{0} steps at the same time: {1}": "{0}개 단계 동시 진행 중: {1}",
-  "At the same time {0}/{1}": "동시 진행 {0}/{1}"
+  "At the same time {0}/{1}": "동시 진행 {0}/{1}",
+  "Reading messages… {0}": "메시지 읽는 중… {0}개",
+  "Reading work steps… {0}/{1}": "작업 과정 읽는 중… {0}/{1}",
+  "All messages with {0}, saved to Downloads.": "{0}와(과) 나눈 모든 메시지를 다운로드 폴더에 저장합니다.",
+  "{0} messages, saved to: ": "메시지 {0}개, 저장 위치: ",
+  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "작업 {0}개의 과정을 읽지 못해 파일에 없습니다. 메시지는 모두 들어 있습니다."
 }

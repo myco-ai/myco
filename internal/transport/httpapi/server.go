@@ -2554,7 +2554,7 @@ func (s *Server) consoleExchanges(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 || limit > app.MaxExchangePage {
 		limit = 50
 	}
 	sc, agents, err := s.scopeOf(r)
