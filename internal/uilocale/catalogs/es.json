@@ -4619,5 +4619,6 @@
   "{0} messages, saved to: ": "{0} mensajes, guardados en: ",
   "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "No se pudieron leer los pasos de {0} tareas y no están en el archivo; los mensajes están completos.",
   "Canceled too late: the file was already saved. Delete it if you do not need it.": "Se canceló demasiado tarde: el archivo ya se había guardado. Bórralo si no lo necesitas.",
-  "Canceling…": "Cancelando…"
+  "Canceling…": "Cancelando…",
+  "{0} later steps": "{0} pasos posteriores"
 }

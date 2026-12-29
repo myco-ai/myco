@@ -8855,6 +8855,61 @@ async function runMatrix(browser, size, scheme) {
       await page.locator(".conv-detail:visible [data-testid=track-bar]").first().waitFor({ state: "detached", timeout: 10_000 });
     });
 
+    // Many steps: what stands beside them stays readable, however many.
+    await step("项目 · 推进中步骤很多", async () => {
+      const seed = async (body) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/tracks-seed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`造步骤很多的事失败：HTTP ${r.status}`);
+      };
+      await seed({ many: true });
+      try {
+        await go(page, "官网改版", narrow);
+        if (narrow) await sidebar(page, false);
+        const bar = page.locator(".conv-detail:visible [data-testid=track-bar]").first();
+        await bar.locator(".track-toggle", { hasText: "年终盘点" }).waitFor({ timeout: 10_000 });
+        await bar.locator(".track-toggle").click();
+        await bar.locator("[data-track=trk_max] .track-row-main").click(); // its steps folded: the rows alone
+        const look = () => bar.evaluate((el) => [...el.querySelectorAll(".track-row-main")].map((row) => {
+          const box = (q) => row.querySelector(q).getBoundingClientRect();
+          const dots = [...row.querySelectorAll(".track-dots i")].map((x) => x.getBoundingClientRect());
+          const others = [".track-title", ".track-where", ".track-since", ".track-chev"].map(box);
+          return { title: row.querySelector(".track-title").textContent, n: dots.length, bar: !!row.querySelector(".track-dots.is-many"),
+            thin: Math.min(...dots.map((d) => d.width)), out: dots.some((d) => d.right > row.getBoundingClientRect().right + 1),
+            over: dots.some((d) => others.some((o) => d.left < o.right - 0.5 && d.right > o.left + 0.5 && d.top < o.bottom - 0.5 && d.bottom > o.top + 0.5)) };
+        }));
+        const check = (rows, where) => {
+          if (rows.map((r) => r.n).join() !== "30,18,10,18") throw new Error(`${where}：每步都该画出来，实际 ${JSON.stringify(rows)}`);
+          if (rows.map((r) => r.bar).join() !== "true,true,false,true") throw new Error(`${where}：放不下才换成进度条，实际 ${JSON.stringify(rows)}`);
+          const bad = rows.find((r) => r.over || r.out || r.thin < 2);
+          if (bad) throw new Error(`${where}：步骤不该盖住旁边的字 ${JSON.stringify(bad)}`);
+        };
+        await settle(page, 250); await shot(page, size, scheme, "track-many");
+        check(await look(), "推进中");
+        await bar.evaluate((el) => { el.style.width = "400px"; });
+        await settle(page, 150); await shot(page, size, scheme, "track-many-narrow");
+        const small = await look();
+        await bar.evaluate((el) => { el.style.width = ""; });
+        check(small, "窄的会话");
+        await bar.locator("[data-track=trk_max] .track-row-main").click();
+        await settle(page, 250); await shot(page, size, scheme, "track-many-open");
+        // Opened: the steps about the one in hand, and what it asks in sight.
+        const flow = bar.locator("[data-track=trk_max]").getByTestId("track-flow");
+        const lines = (await flow.locator(".track-steps > li b").allInnerTexts()).join();
+        if (lines !== "前面还有 10 步,第 11 件交付,第 12 件交付,第 13 件交付,第 14 件交付,第 15 件交付,第 16 件交付,后面还有 14 步") throw new Error(`步骤很多时只列手头这步前后的，实际「${lines}」`);
+        const seen = await flow.getByRole("button", { name: "通过", exact: true }).evaluate((el) => {
+          const b = el.getBoundingClientRect(), l = el.closest(".track-list").getBoundingClientRect();
+          return b.top >= l.top && b.bottom <= l.bottom;
+        });
+        if (!seen) throw new Error("等你审批时，「通过」不用翻就该看得见");
+        await flow.getByRole("button", { name: "前面还有 10 步" }).click();
+        if (await flow.locator(".track-steps > li").count() !== 30) throw new Error("点开后应列出全部 30 步");
+        await bar.locator(".track-toggle").click(); // folded again, as other steps expect
+      } finally {
+        await seed({ clear: true });
+      }
+      await page.locator(".conv-detail:visible [data-testid=track-bar]").first().waitFor({ state: "detached", timeout: 10_000 });
+    });
+
     await step("单聊 · 目标", async () => {
       // The mock's goals are timed from their first read; start them again
       // so 还有 11–12 分钟 and 已进行 1 小时 hold however long the steps before took.

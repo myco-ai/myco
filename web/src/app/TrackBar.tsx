@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ExternalLink, Minus, Route, X } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, ExternalLink, Minus, Route, X } from "lucide-react";
 import { appApi, errorMessage } from "@/appapi";
 import type { Track, TrackStep } from "@/api";
 import { groups, inHand, waitsFor } from "@/lib/track";
@@ -95,6 +95,14 @@ const when = (iso?: string) => {
     : `${d.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })} ${time}`;
 };
 
+/** How many of a group's dots stand one above the other. */
+const down = (g: TrackStep[]) => (g.length === 4 ? 2 : Math.min(g.length, 3));
+/** More steps than the row has room for as dots (.track-dots, 104px): they
+ *  are drawn as one bar of that width instead, a piece each. */
+const crowded = (steps: TrackStep[]) => {
+  const all = groups(steps);
+  return all.reduce((w, g) => w + (g.length === 1 ? 7 : Math.ceil(g.length / down(g)) * 7 - 2), 0) + (all.length - 1) * 3.75 > 104;
+};
 const names = (steps: TrackStep[]) => steps.map((s) => s.title).join(L("、", ", "));
 const over = (s: TrackStep) => s.state === "done" || s.state === "skipped";
 /** The one version of a step a person is asked about. */
@@ -242,9 +250,9 @@ export function TrackBar({ hubId, tracks, nameOf, isMe, mayEnd, onChanged, onRel
               <div className={cn("track-row", chosen === t.id && "is-open", yours(t) && "is-you", t.state !== "active" && "is-ended")}>
                 <button type="button" className="track-row-main" aria-expanded={chosen === t.id} onClick={() => setPicked(chosen === t.id ? "" : t.id)}>
                   <span className="track-title">{t.title}</span>
-                  <span className="track-dots" role="img" aria-label={L(E`${t.steps.filter(over).length}/${t.steps.length} 步`, E`${t.steps.filter(over).length} of ${t.steps.length} steps`)}>
-                    {groups(t.steps).map((g) => (g.length === 1 ? dot(t, g[0])
-                      : <span key={g[0].id} style={{ gridTemplateRows: `repeat(${g.length === 4 ? 2 : Math.min(g.length, 3)}, auto)` }}>{g.map((s) => dot(t, s))}</span>))}
+                  <span className={cn("track-dots", crowded(t.steps) && "is-many")} role="img" aria-label={L(E`${t.steps.filter(over).length}/${t.steps.length} 步`, E`${t.steps.filter(over).length} of ${t.steps.length} steps`)}>
+                    {crowded(t.steps) ? t.steps.map((s) => dot(t, s)) : groups(t.steps).map((g) => (g.length === 1 ? dot(t, g[0])
+                      : <span key={g[0].id} style={{ gridTemplateRows: `repeat(${down(g)}, auto)` }}>{g.map((s) => dot(t, s))}</span>))}
                   </span>
                   <span className="track-where">{where(t)}{noteOf(t) && <small>{noteOf(t)}</small>}</span>
                   <span className="track-since">{since(stands(t, yours(t) ? mine(t) : inHand(t)), now)}</span>
@@ -299,6 +307,7 @@ function TrackFlow({ hubId, t, isMe, nameOf, mayEnd, now, onChanged, onReload, o
   const current = inHand(t);
   const yours = (s?: TrackStep) => { const who = s ? waitsFor(t, s) : ""; return !!who && isMe(who); };
   const [picked, setPicked] = useState("");
+  const [all, setAll] = useState(false);
   // What to change, written for one version of one step: the others going on
   // meanwhile leave it alone.
   const [draft, setDraft] = useState({ of: "", open: false, text: "" });
@@ -348,15 +357,30 @@ function TrackFlow({ hubId, t, isMe, nameOf, mayEnd, now, onChanged, onReload, o
   const flow = groups(t.steps);
   // A group takes the room of two.
   const wide = flow.reduce((n, g) => n + (g.length > 1 ? 2 : 1), 0);
+  // Many steps: those about the one in hand (two before it, three after), so
+  // that what it asks of you, under them, stays in sight; the rest on a click.
+  const at0 = flow.findIndex((g) => !g.every(over)), now0 = at0 < 0 ? flow.length : at0;
+  const some = wide > 6 && t.steps.length > 10 && !all;
+  const from = some ? Math.max(0, now0 - 2) : 0, to = some ? Math.min(flow.length, now0 + 4) : flow.length;
+  const fold = (gs: TrackStep[][], words: (n: number) => string) => !!gs.length && (
+    <li className="track-fold">
+      <button type="button" onClick={() => setAll(true)}>
+        <span className="track-mark" aria-hidden><Ellipsis /></span>
+        <b>{words(gs.flat().length)}</b>
+      </button>
+    </li>
+  );
   return (
     <div className={cn("track-flow", wide > 6 && "is-long")} data-testid="track-flow">
       <ol className="track-steps">
-        {flow.map((g) => (g.length === 1 ? row(g[0]) : (
+        {fold(flow.slice(0, from), (n) => L(E`前面还有 ${n} 步`, E`${n} earlier steps`))}
+        {flow.slice(from, to).map((g) => (g.length === 1 ? row(g[0]) : (
           <li key={g[0].id} className={cn("track-group", g.every(over) && "is-done")}>
             <span className="track-group-head">{L(E`同时进行 ${g.filter(over).length}/${g.length}`, E`At the same time ${g.filter(over).length}/${g.length}`)}</span>
             <ol>{g.map(row)}</ol>
           </li>
         )))}
+        {fold(flow.slice(to), (n) => L(E`后面还有 ${n} 步`, E`${n} later steps`))}
       </ol>
       {step && (asks || step.note || step.link || step.returned) && (
         <div className="track-panel">

@@ -2237,6 +2237,21 @@ function seedTogether(h) {
     { id: "j4", title: "定文案", state: "doing", who: CONSOLE, together: true, round: 1, note: "中英两版都在", started_at: min(50) },
     { id: "j5", title: "一起验收", state: "todo" }] }]);
 }
+/** Many steps: 18 finished ones, 18 with one in hand in the middle, and 30
+ *  (the most the hub takes) that wait for you. */
+function seedMany(h) {
+  const min = (n) => iso(n * 60);
+  const steps = (id, n, at, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: `${id}${i + 1}`, title: `第 ${i + 1} 件交付`,
+    ...(i < at ? { state: i % 5 === 1 ? "skipped" : "done", by: "pm-codex", started_at: min(400 - i), done_at: min(390 - i) }
+      : i === at ? { state: "doing", started_at: min(9), ...extra } : { state: "todo" }) }));
+  const base = (o) => ({ agent: "pm-codex", project: "website", state: "active", updated_at: min(5), ...o });
+  trackStore.set(h.id, [
+    base({ id: "trk_all", title: "国内交付（12-29）", state: "done", created_at: min(500), ended_at: min(1), steps: steps("a", 18, 18) }),
+    base({ id: "trk_mid", title: "海外交付", created_at: min(450), steps: steps("b", 18, 8, { who: "release-cloud", note: "2/3 个包" }) }),
+    base({ id: "trk_max", title: "年终盘点", created_at: min(440), waiting_for: CONSOLE, steps: steps("c", 30, 12, { who: CONSOLE, round: 1, note: "看一眼第一版" }) }),
+    base({ id: "trk_ten", title: "刚好放得下", created_at: min(430), steps: steps("d", 10, 3) }),
+  ]);
+}
 /** As the hub's Track.Settle: the first open step is in hand, with those
  *  that go on together with it. */
 function settleTrack(t) {
@@ -3050,7 +3065,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // /app/mock/tracks-seed — what pm-codex pushes forward ({clear}: none;
-  // {together}: one with steps at the same time; {done: track id, step?}: the
+  // {together}: one with steps at the same time; {many}: 10 to 30 steps each; {done: track id, step?}: the
   // agent ticks that step, by default the first in hand).
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "tracks-seed" && parts.length === 3 && method === "POST") {
     const body = await readBody(req);
@@ -3065,6 +3080,7 @@ const server = http.createServer(async (req, res) => {
       Object.assign(s, { returned: undefined, round: (s.round || 0) + 1, note: body.note });
       settleTrack(t);
     } else if (body?.together) seedTogether(h);
+    else if (body?.many) seedMany(h);
     else seedTracks(h);
     return send(res, 200, { ok: true });
   }

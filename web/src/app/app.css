@@ -9731,6 +9731,13 @@ body.is-resizing {
 .track-dots > span { flex: none; display: grid; grid-auto-flow: column; gap: 2px; }
 .track-dots > span i { width: 5px; height: 5px; border-width: 1px; }
 .track-dots > span .is-doing { box-shadow: none; }
+/* too many for dots: one bar of the same width, a piece each (30 at most) */
+.track-dots.is-many { gap: 1px; }
+.track-dots.is-many i { flex: 1; min-width: 0; width: auto; height: 6px; border: 0; border-radius: 1px; background: color-mix(in srgb, var(--faint) 45%, transparent); }
+.track-dots.is-many > * + * { margin-left: 0; }
+.track-dots.is-many i:is(.is-done, .is-skipped) { background: var(--muted); }
+.track-dots.is-many .is-doing { height: 10px; background: var(--fg); box-shadow: none; }
+.track-dots.is-many .is-you { background: var(--amber); }
 .track-flow {
   position: relative;
   margin: 2px 6px 8px 28px;
@@ -9785,6 +9792,8 @@ body.is-resizing {
 .track-steps .is-doing b { color: var(--fg); font-weight: 500; }
 .track-steps small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.45; }
 .track-steps .is-you small { color: var(--amber); }
+.track-fold .track-mark { border-color: transparent; }
+.track-steps .track-fold b { color: var(--muted); }
 .track-steps button:hover b, .track-steps .is-picked b { color: var(--fg); }
 /* Steps that go on at the same time: one frame in the row, its head level
    with the line, each step under the other with its own mark. */
@@ -9840,6 +9849,8 @@ body.is-resizing {
   .track-where { grid-area: where; font-size: 12px; }
   .track-dots { grid-area: dots; width: auto; justify-content: flex-end; }
   .track-dots > * + * { margin-left: 4px; }
+  .track-dots.is-many { width: 104px; }
+  .track-dots.is-many > * + * { margin-left: 0; }
   .track-flow { margin-left: 6px; }
   .track-steps { flex-direction: column; }
   .track-steps > li { flex: none; padding-bottom: 12px; }

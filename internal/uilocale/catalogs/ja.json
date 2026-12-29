@@ -4619,5 +4619,6 @@
   "{0} messages, saved to: ": "{0} 件のメッセージの保存先：",
   "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "{0} 件のタスクの過程を読み込めず、ファイルに含まれていません。メッセージはすべて揃っています。",
   "Canceled too late: the file was already saved. Delete it if you do not need it.": "キャンセルが間に合わず、ファイルはすでに保存されました。不要な場合は削除してください。",
-  "Canceling…": "キャンセル中…"
+  "Canceling…": "キャンセル中…",
+  "{0} later steps": "後の {0} ステップ"
 }

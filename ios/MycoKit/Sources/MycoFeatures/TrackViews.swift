@@ -232,7 +232,8 @@ struct TrackSheet: View {
 }
 
 /// A track's steps as dots: done, in hand (mine in amber), still to do;
-/// those that go on together one above the other.
+/// those that go on together one above the other. Many steps (30 at most):
+/// each gets narrower, so that they stay within the row.
 struct TrackDots: View {
     let track: Track
     let me: String
@@ -240,7 +241,7 @@ struct TrackDots: View {
     var body: some View {
         let mine = Set(TrackRules.mine(track, me: me).map(\.id))
         let groups = TrackRules.groups(track.steps)
-        HStack(alignment: .center, spacing: 4) {
+        HStack(alignment: .center, spacing: groups.count > 12 ? 2 : 4) {
             ForEach(groups, id: \.first?.id) { group in
                 VStack(spacing: 2) {
                     ForEach(group) { s in dot(s, mine: mine.contains(s.id)) }
@@ -260,7 +261,7 @@ struct TrackDots: View {
         }
         return Capsule().fill(fill)
             .overlay(Capsule().stroke(s.state == "todo" ? MycoColor.faint : .clear, lineWidth: 1))
-            .frame(width: 14, height: 5)
+            .frame(minWidth: 2, maxWidth: 14).frame(height: 5)
     }
 }
 
