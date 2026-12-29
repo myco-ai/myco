@@ -234,7 +234,7 @@ func TestUpdatedSince(t *testing.T) {
 	mark2 := time.Now().UnixMilli()
 	time.Sleep(5 * time.Millisecond)
 	box.Pull(c, 2, 0)
-	if _, err := box.Reply(c, first.ID, `{"exit_code":0}`, false); err != nil {
+	if _, err := box.Reply(c, first.Message.ID, `{"exit_code":0}`, false); err != nil {
 		t.Fatal(err)
 	}
 	ex, err = h.admin().ExchangesSince(c, "lead", "box", mark2)
@@ -245,7 +245,7 @@ func TestUpdatedSince(t *testing.T) {
 	for _, m := range ex.Messages {
 		ids[m.ID] = m.Status
 	}
-	if ids[first.ID] != "done" || len(ex.Messages) < 2 {
+	if ids[first.Message.ID] != "done" || len(ex.Messages) < 2 {
 		t.Fatalf("an answered task comes again with its new state: %+v", ex.Messages)
 	}
 
