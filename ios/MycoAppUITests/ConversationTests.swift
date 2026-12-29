@@ -1353,7 +1353,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(formal.isEnabled)
         formal.tap()
         // (said first: a tap while scrolling past sends nothing)
-        let send = app.buttons["ask.late.send"]
+        let send = app.buttons["ask.late.send"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5), app.debugDescription)
         send.tap()
         XCTAssertTrue(app.descendants(matching: .any)["ask.lateSent"].waitForExistence(timeout: 15), app.debugDescription)
