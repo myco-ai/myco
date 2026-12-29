@@ -4,10 +4,11 @@ import { conversationStage } from "@/lib/conversation-timing";
 import { parseWorkflowNote, parseWorkflowStep, WorkflowNoteCard, WorkflowStepCard } from "@/app/WorkflowNote";
 import { localPreferences } from "@/lib/localPreferences";
 import { runnerUpdating } from "@/lib/runner-state";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Focus as FocusIcon, AlertTriangle, ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, ArrowUpRight, Check, ChevronRight, Copy, AudioLines, Download, Images, ListTodo, Lock, MessageSquare, MoreHorizontal, Paintbrush, Pin as PinIcon, PinOff, Search, Settings2, Square, Target, Trash2, Undo2, Clock, WifiOff, X } from "lucide-react";
 import { ExportChat } from "@/app/ExportChat";
 import { BIG_PAGE, readAll } from "@/app/chatAll";
+import { ChatPages } from "@/app/chatPages";
 import { openOutside } from "@/app/links";
 import { ApiError, appApi, isTransient } from "@/appapi";
 import type { Agent, DeferredWake, Message, SkippedAutomation } from "@/api";
@@ -236,6 +237,9 @@ function changedUntil(ms: Message[]): number {
   for (const m of ms) t = Math.max(t, new Date(m.updated_at || m.created_at).getTime() || 0);
   return t > 0 ? t - 2000 : 0;
 }
+
+/** When the oldest of messages was sent (unix ms; Infinity for none). */
+const sentAt = (ms: Message[]) => ms.reduce((t, m) => Math.min(t, new Date(m.created_at).getTime()), Infinity);
 
 /** Whether a is a later copy of the same message than b. */
 function newerThan(a: Message, b: Message): boolean {
@@ -642,6 +646,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   const [older, setOlder] = useState<Message[]>([]);
   const [more, setMore] = useState(() => recall<SeenConversation>(cacheKey(target))?.more ?? false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  // How far back each party's messages are loaded (chatPages).
+  const pagesRef = useRef<ChatPages | null>(null);
+  const olderRef = useRef(older);
+  olderRef.current = older;
 
   // When the hub last answered this conversation's poll (and when it was
   // opened, until it does). On a poor network polls fail or hang without a
@@ -694,6 +702,10 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       setMessages([]);
       return () => { cancelled = true; };
     }
+    const pages = target.peer
+      ? new ChatPages((peer, before, limit) => appApi.exchanges(target.hubId, target.agent, peer, before, undefined, limit), target.peer, others)
+      : null;
+    pagesRef.current = pages;
     let current: Message[] = hit ? hit.messages : [];
     let more = hit?.more ?? false;
     let since = hit ? changedUntil(hit.messages) : 0;
@@ -713,6 +725,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       more = m;
       since = changedUntil(ms);
       setLoadError(null);
+      setMore(m);
       if (same) return;
       conversationStage(target.hubId, target.agent, "history_received", { cache: false, messages: ms.length });
       setLoadedTimingKey(key);
@@ -723,22 +736,39 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
       polls++;
       const delta = silent && incremental && since > 0 && polls % FULL_EVERY !== 0;
       try {
-        if (target.peer) {
+        if (target.peer && pages) {
           // The newest page, polled; older pages stay as loaded. With also,
           // the newest page of each of those is merged in once it comes:
           // yours shows first, the others do not hold it up.
-          const extra = others?.length
-            ? Promise.all(others.map((p) => appApi.exchanges(target.hubId, target.agent, p, undefined, delta ? since : undefined)
-              .catch(() => ({ messages: [] as Message[], more: false }))))
+          const extra = pages.others.length
+            ? Promise.all(pages.others.map(async (p) => ({ p, r: await appApi.exchanges(target.hubId, target.agent, p, undefined, delta ? since : undefined).catch(() => null) })))
             : null;
-          const mergeExtra = () => extra?.then((pages) => {
-            const theirs = pages.flatMap((x) => x.messages);
-            // Older pages of any of them: the chat can page back too.
-            const moreThere = !delta && pages.some((x) => x.more);
-            if (cancelled) return;
-            if (moreThere && !more) { more = true; setMore(true); }
-            if (theirs.length) show(mergeById(current, theirs), more);
-          });
+          const onScreen = (id: string) => current.some((m) => m.id === id) || olderRef.current.some((m) => m.id === id);
+          const mergeExtra = async () => {
+            if (!extra) return;
+            const theirs: Message[] = [];
+            for (const { p, r } of await extra) {
+              if (cancelled) return;
+              if (!r) { pages.missed(p); continue; }
+              theirs.push(...r.messages);
+              if (delta && r.since) { pages.changed(p, r); continue; }
+              if (pages.newest(p, r)) continue;
+              // Much came since: what is older than the page is paged to again.
+              const from = sentAt(r.messages);
+              const stays = (m: Message) => !(pages.isOther(m) && (m.from === p || m.to === p) && new Date(m.created_at).getTime() < from);
+              current = current.filter(stays);
+              setOlder((prev) => prev.filter(stays));
+            }
+            const put = (ms: Message[]) => {
+              const got = pages.settle(ms, onScreen);
+              if (got.length || more !== pages.more) show(mergeById(current, got), pages.more);
+            };
+            put(theirs);
+            if (delta) return;
+            // A busy one's page may end long before yours does.
+            const rest = await pages.catchUp();
+            if (!cancelled) put(rest);
+          };
           const r = await appApi.exchanges(target.hubId, target.agent, target.peer, undefined, delta ? since : undefined);
           if (cancelled) return;
           const deferred = r.deferred_wakes || [];
@@ -749,18 +779,22 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
           if (delta && r.since) {
             // Many changes at once: the whole page next time.
             if (r.more) polls = FULL_EVERY - 1;
-            if (r.messages.length) show(mergeById(current, r.messages), more);
+            pages.changed(target.peer, r);
+            if (r.messages.length) show(mergeById(current, r.messages), pages.more);
             void mergeExtra();
             return;
           }
           if (delta) incremental = false; // an older hub: whole pages
-          // A whole page replaces what was shown, keeping what the others
-          // said (merged in again just after).
-          const mine = [...r.messages].reverse();
-          const keep = others?.length ? current.filter((m) => others.includes(m.from) || others.includes(m.to)) : [];
-          show(keep.length ? mergeById(mine, keep) : mine, silent ? more : r.more);
+          // A whole page replaces what was shown of that time, keeping what
+          // is older (unless much came since, and there may be some between:
+          // that is paged to again) and what the others said.
+          const joins = pages.newest(target.peer, r);
+          const from = sentAt(r.messages), has = new Set(r.messages.map((m) => m.id));
+          const keep = current.filter((m) => !has.has(m.id)
+            && (pages.isOther(m) || (joins && r.more && new Date(m.created_at).getTime() <= from)));
+          if (!joins) setOlder((prev) => (prev.some((m) => !pages.isOther(m)) ? prev.filter((m) => pages.isOther(m)) : prev));
+          show(mergeById([...r.messages].reverse(), keep), pages.more);
           void mergeExtra();
-          if (!silent) setMore(r.more);
           return;
         }
         const r = await appApi.thread(target.hubId, target.threadId, delta ? since : undefined);
@@ -795,20 +829,25 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
 
   // (looking for an old message, a page is bigger: fewer round trips)
   const loadOlder = async (limit?: number) => {
-    const first = older[0] || messages?.[0];
-    if (!target.peer || !first || loadingOlder) return;
+    const pages = pagesRef.current;
+    if (!target.peer || !pages || messages === null || loadingOlder) return;
     setLoadingOlder(true);
     const el = scrollRef.current;
     const fromBottom = el ? el.scrollHeight - el.scrollTop : 0;
     try {
-      // The page before the oldest shown, with the person and with each of
-      // the others (a member's view): one older stretch, in time order.
-      const before = new Date(first.created_at).getTime();
-      const pages = await Promise.all([target.peer, ...(others || [])].map((p) => appApi.exchanges(target.hubId, target.agent, p, before, undefined, limit)
-        .catch(() => ({ messages: [] as Message[], more: false }))));
-      const got = mergeById([], pages.flatMap((x) => x.messages)).sort((a, b) => a.created_at.localeCompare(b.created_at));
-      setOlder((prev) => [...got, ...prev]);
-      setMore(pages.some((x) => x.more));
+      // One step further back, with the person and with each of the others
+      // (a member's view), each from where it was read to.
+      const r = await pages.older(limit || 50);
+      if (pagesRef.current !== pages) return; // another chat by now
+      const got = pages.settle(r.messages, (id) => (messages || []).some((m) => m.id === id) || olderRef.current.some((m) => m.id === id));
+      if (got.length) setOlder((prev) => mergeById(prev, got));
+      setMore(pages.more);
+      if (r.error) {
+        // Said, and there to try again; what looks for a message stops.
+        focusTries.current = SEEK_PAGES;
+        setSeek(null);
+        setSendError(r.error);
+      }
       // Keep the view where it was.
       requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - fromBottom; });
     } catch (e) {
@@ -1098,9 +1137,8 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
   };
   const sideOf = (m: Message) => alsoSet.size > 0 && !isMe(m.from, row?.hub) && !isMe(m.to, row?.hub)
     && (alsoSet.has(m.from) || alsoSet.has(m.to)) && !person(m.from) && !person(m.to);
-  const loaded: Message[] | null = messages === null ? null : (exchange
-    ? [...older.filter((o) => !messages.some((m) => m.id === o.id)), ...messages]
-    : messages).filter((m) => !hiddenMessage(m));
+  const withOlder = useMemo(() => (exchange && older.length ? mergeById(older, messages || []) : messages || []), [exchange, older, messages]);
+  const loaded: Message[] | null = messages === null ? null : withOlder.filter((m) => !hiddenMessage(m));
   const shown: Message[] | null = loaded && (alsoSet.size ? loaded.filter((m) => !sideOf(m)) : loaded);
   // The whole conversation, for exporting it: every page there is, and of
   // those what this chat shows.
@@ -1112,9 +1150,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     return all.filter((m) => !hiddenMessage(m, answered) && !(alsoSet.size && sideOf(m)));
   };
   // 最近删除: what you deleted here, among the messages loaded.
-  const trashed = messages === null ? [] : (exchange
-    ? [...older.filter((o) => !messages.some((m) => m.id === o.id)), ...messages]
-    : messages).filter((m) => hiddenIds.has(m.id));
+  const trashed = messages === null ? [] : withOlder.filter((m) => hiddenIds.has(m.id));
   const handoffs = alsoSet.size && loaded
     ? withStale(handoffsFrom(loaded.filter(sideOf), target.agent), (id) => rows.some((x) => x.hub.id === target.hubId && (x.st.stale_tasks || []).includes(id)))
     : [];

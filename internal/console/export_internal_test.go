@@ -2,6 +2,7 @@ package console
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // An export the app rendered is saved to Downloads under its name (never
@@ -60,6 +62,128 @@ func TestExportSavesToDownloads(t *testing.T) {
 	if resp, _ := post(`{"name":"run.sh","content":"x"}`); resp.StatusCode != 400 {
 		t.Fatalf("another kind of file: %d", resp.StatusCode)
 	}
+}
+
+// An export that is called off leaves no file, however far it was; one that
+// was saved first says where it is.
+func TestExportCanceled(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, "Downloads")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shown := 0
+	was := revealExport
+	revealExport = func(string) { shown++ }
+	defer func() { revealExport = was }()
+	b := &Backend{Store: NewStore(filepath.Join(t.TempDir(), "hubs.json"))}
+	srv := httptest.NewServer(b.Handler())
+	defer srv.Close()
+	post := func(path string, in map[string]string) (int, map[string]string) {
+		raw, _ := json.Marshal(in)
+		resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(string(raw)))
+		if err != nil {
+			t.Error(err)
+			return 0, nil
+		}
+		defer resp.Body.Close()
+		out := map[string]string{}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	files := func() int {
+		ls, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ls)
+	}
+	// Before its content has come.
+	if code, out := post("/app/export/cancel", map[string]string{"id": "early"}); code != 200 || out["path"] != "" {
+		t.Fatalf("early: %d %v", code, out)
+	}
+	if code, out := post("/app/export", map[string]string{"id": "early", "name": "a.md", "content": "x"}); code != 200 || out["path"] != "" || files() != 0 || shown != 0 {
+		t.Fatalf("saved after it was canceled: %d %v, %d files, shown %d", code, out, files(), shown)
+	}
+	// After it was saved: it stays, and the answer says where.
+	_, saved := post("/app/export", map[string]string{"id": "late", "name": "b.md", "content": "x"})
+	if code, out := post("/app/export/cancel", map[string]string{"id": "late"}); code != 200 || out["path"] == "" || out["path"] != saved["path"] || files() != 1 {
+		t.Fatalf("late: %d %v, saved %v, %d files", code, out, saved, files())
+	}
+	if code, _ := post("/app/export/cancel", map[string]string{}); code != 400 {
+		t.Fatalf("no id: %d", code)
+	}
+	// At any moment in between: the answer to the cancel, the answer to the
+	// export and the folder all say the same.
+	content := strings.Repeat("一条很长的消息\n", 20_000)
+	canceled, start := 0, time.Now()
+	post("/app/export", map[string]string{"id": "timed", "name": "timed.md", "content": content})
+	took := time.Since(start)
+	for i := range 40 {
+		had := files()
+		id := fmt.Sprintf("race-%d", i)
+		type answer struct {
+			code int
+			out  map[string]string
+		}
+		got := make(chan answer, 1)
+		go func() {
+			code, out := post("/app/export", map[string]string{"id": id, "name": id + ".md", "content": content})
+			got <- answer{code, out}
+		}()
+		time.Sleep(took * time.Duration(i) / 30)
+		_, off := post("/app/export/cancel", map[string]string{"id": id})
+		after := files()
+		a := <-got
+		if off["path"] == "" {
+			canceled++
+			if a.code != 200 || a.out["path"] != "" || after != had || files() != had {
+				t.Fatalf("canceled at step %d, but: %d %v, %d files, then %d, before %d", i, a.code, a.out, after, files(), had)
+			}
+		} else if a.code != 200 || a.out["path"] != off["path"] || files() != had+1 {
+			t.Fatalf("saved at step %d, but: %d %v, cancel says %v", i, a.code, a.out, off)
+		}
+	}
+	t.Logf("%d of 40 were canceled in time", canceled)
+}
+
+// While it is being written: the half-written file is taken away.
+func TestExportCanceledHalfway(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	var e exportRuns
+	e.mu.Lock()
+	r := e.get("x")
+	r.started = true
+	e.mu.Unlock()
+	half := &halfway{then: func() {
+		e.mu.Lock()
+		r.canceled = true
+		e.mu.Unlock()
+	}}
+	if p, err := writeToDownloads("half.md", io.MultiReader(half, &exportReader{r: strings.NewReader("rest"), e: &e, run: r})); err == nil {
+		t.Fatalf("written whole: %s", p)
+	}
+	if _, err := os.Stat(filepath.Join(home, "half.md")); !half.read || !os.IsNotExist(err) {
+		t.Fatalf("half a file is left: %v", err)
+	}
+}
+
+type halfway struct {
+	read bool
+	then func()
+}
+
+func (h *halfway) Read(p []byte) (int, error) {
+	if h.read {
+		return 0, io.EOF
+	}
+	h.read = true
+	h.then()
+	return copy(p, "half"), nil
 }
 
 // A page saves its video (视频剪辑's export) to Downloads, past the 20 MB a

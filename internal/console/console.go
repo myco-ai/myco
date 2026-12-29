@@ -162,6 +162,7 @@ type Backend struct {
 	preferenceMu  sync.Mutex
 	files         fileMemo   // message files fetched lately (filememo.go)
 	backupLoop    sync.Once  // the hourly copy of backups to this computer
+	exports       exportRuns // conversations being saved (export.go)
 	backupJobs    backupJobs // manual backups survive closing their dialog
 	remoteDesktop remoteDesktop
 	browser       browserState
@@ -880,6 +881,8 @@ func (b *Backend) Handler() http.Handler {
 	// decrypted messages and the names), saved to Downloads and shown.
 	m.HandleFunc("POST /app/export", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
+			// ID is the dialog's own, to call it off by.
+			ID      string `json:"id"`
 			Name    string `json:"name"`
 			Content string `json:"content"`
 		}
@@ -896,13 +899,31 @@ func (b *Backend) Handler() http.Handler {
 			writeErr(w, &client.Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "the export is too large"})
 			return
 		}
-		path, err := writeToDownloads(in.Name, strings.NewReader(in.Content))
+		path, ok, err := b.exports.save(in.ID, in.Name, in.Content)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
+		if !ok {
+			writeJSON(w, http.StatusOK, map[string]string{"path": ""}) // canceled: no file
+			return
+		}
 		revealExport(path)
 		writeJSON(w, http.StatusOK, map[string]string{"path": path})
+	})
+	// Calls an export off: no file is left, or path says where it already is.
+	m.HandleFunc("POST /app/export/cancel", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID string `json:"id"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ID == "" || len(in.ID) > 100 {
+			writeErr(w, &client.Error{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "name the export by its id"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"path": b.exports.cancel(in.ID)})
 	})
 	b.registerProjectSkills(m)
 	b.registerManagedMCP(m)

@@ -4617,5 +4617,7 @@
   "Reading work steps… {0}/{1}": "作業の過程を読み込み中… {0}/{1}",
   "All messages with {0}, saved to Downloads.": "{0} とのすべてのメッセージを「ダウンロード」フォルダに保存します。",
   "{0} messages, saved to: ": "{0} 件のメッセージの保存先：",
-  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "{0} 件のタスクの過程を読み込めず、ファイルに含まれていません。メッセージはすべて揃っています。"
+  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "{0} 件のタスクの過程を読み込めず、ファイルに含まれていません。メッセージはすべて揃っています。",
+  "Canceled too late: the file was already saved. Delete it if you do not need it.": "キャンセルが間に合わず、ファイルはすでに保存されました。不要な場合は削除してください。",
+  "Canceling…": "キャンセル中…"
 }

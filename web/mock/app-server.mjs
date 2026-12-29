@@ -2553,6 +2553,8 @@ function rawBody(req) {
 const cacheStore = new Map(); // key -> {key, hub, data}, oldest first
 // /app/mock/message-delay: the next message takes this long to reach the
 // hub (a slow workspace, for the UI smoke).
+// Exports called off by the id the dialog gave them.
+const canceledExports = new Set();
 let nextMessageDelay = 0;
 // Only this scenario's records are removed on cleanup; other UI steps share
 // the mock and may have changed project membership or joined conversations.
@@ -2662,8 +2664,16 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === "app" && parts[1] === "export" && parts.length === 2 && method === "POST") {
     const b = await readBody(req);
     if (!/\.(md|jsonl)$/.test(b?.name || "")) return fail(res, 400, "invalid_argument", "an export is a .md or .jsonl file");
-    state.lastExport = { name: b.name, content: String(b.content || "") };
+    if (b.id && canceledExports.has(b.id)) return send(res, 200, { path: "" });
+    state.lastExport = { id: b.id, name: b.name, content: String(b.content || "") };
     return send(res, 200, { path: `/Users/alice/Downloads/${b.name}` });
+  }
+  // /app/export/cancel — no file is left, or path says where it already is.
+  if (parts[0] === "app" && parts[1] === "export" && parts[2] === "cancel" && parts.length === 3 && method === "POST") {
+    const b = await readBody(req);
+    if (state.lastExport?.id === b?.id) return send(res, 200, { path: `/Users/alice/Downloads/${state.lastExport.name}` });
+    canceledExports.add(b?.id);
+    return send(res, 200, { path: "" });
   }
   if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "last-export" && method === "GET") return send(res, 200, state.lastExport || {});
   // /app/mock/long-chat — {agent, count}: a chat that long, a task and its
@@ -2676,6 +2686,23 @@ const server = http.createServer(async (req, res) => {
       const task = i % 2 === 0, n = Math.floor(i / 2), at = iso(86_400 + (body.count - i) * 60);
       (h.threads[`th_long_${n}`] ||= []).push(makeMessage({ id: `msg_long_${i}`, thread_id: `th_long_${n}`, from: task ? CONSOLE : body.agent, to: task ? body.agent : CONSOLE,
         type: task ? "task" : "reply", status: "done", ...(task ? {} : { reply_to: `msg_long_${i - 1}` }), body: `长会话第 ${i + 1} 条`, trace: [], created_at: at, updated_at: at }));
+    }
+    return send(res, 200, { ok: true });
+  }
+  // /app/mock/member-chat — {agent, parties: [{peer, count, every, until}]}: a
+  // task (or its answer) with each peer every `every` minutes, the last one
+  // `until` minutes ago; no parties takes them away.
+  if (parts[0] === "app" && parts[1] === "mock" && parts[2] === "member-chat" && parts.length === 3 && method === "POST") {
+    const body = await readBody(req);
+    const h = state.hubs.find((x) => x.id === "hub_studio");
+    for (const id of Object.keys(h.threads)) if (id.startsWith("th_member_")) delete h.threads[id];
+    for (const { peer, count, every, until } of body?.parties || []) {
+      const from = peer === "me" ? CONSOLE : peer;
+      for (let i = 0; i < count; i++) {
+        const task = i % 2 === 0, n = Math.floor(i / 2), at = iso((until + (count - 1 - i) * every) * 60);
+        (h.threads[`th_member_${peer}_${n}`] ||= []).push(makeMessage({ id: `msg_member_${peer}_${i}`, thread_id: `th_member_${peer}_${n}`, from: task ? from : body.agent, to: task ? body.agent : from,
+          type: task ? "task" : "reply", status: "done", ...(task ? {} : { reply_to: `msg_member_${peer}_${i - 1}` }), body: `${peer} 的第 ${n + 1} 件事${task ? "" : "，做完了"}`, trace: [], created_at: at, updated_at: at }));
+      }
     }
     return send(res, 200, { ok: true });
   }
@@ -5439,7 +5466,10 @@ const server = http.createServer(async (req, res) => {
     if (parts.length === 6 && parts[3] === "agents" && parts[5] === "peers" && method === "GET") {
       if (!hub.ok) return fail(res, 502, "hub_unreachable", hub.error || "Hub 连不上");
       const ex = execHistory(decodeURIComponent(parts[4]));
-      return send(res, 200, { peers: [{ agent: "demo-shell", messages: ex.length, last: ex[ex.length - 1] }] });
+      // (and those /app/mock/member-chat made it work with)
+      const with_ = Object.entries(hub.threads || {}).filter(([id, ms]) => id.startsWith("th_member_") && ms.some((m) => m.from === decodeURIComponent(parts[4])))
+        .flatMap(([, ms]) => ms).reduce((by, m) => { const o = m.from === decodeURIComponent(parts[4]) ? m.to : m.from; (by[o] ||= []).push(m); return by; }, {});
+      return send(res, 200, { peers: [{ agent: "demo-shell", messages: ex.length, last: ex[ex.length - 1] }, ...Object.entries(with_).map(([agent, ms]) => ({ agent, messages: ms.length, last: ms[ms.length - 1] }))] });
     }
     // /app/hubs/{id}/exchanges?a=&b=&before= — newest first, 4 per page (to show paging).
     if (parts.length === 4 && parts[3] === "exchanges" && method === "GET") {

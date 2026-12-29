@@ -4617,5 +4617,7 @@
   "Reading work steps… {0}/{1}": "작업 과정 읽는 중… {0}/{1}",
   "All messages with {0}, saved to Downloads.": "{0}와(과) 나눈 모든 메시지를 다운로드 폴더에 저장합니다.",
   "{0} messages, saved to: ": "메시지 {0}개, 저장 위치: ",
-  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "작업 {0}개의 과정을 읽지 못해 파일에 없습니다. 메시지는 모두 들어 있습니다."
+  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "작업 {0}개의 과정을 읽지 못해 파일에 없습니다. 메시지는 모두 들어 있습니다.",
+  "Canceled too late: the file was already saved. Delete it if you do not need it.": "취소가 늦어 파일이 이미 저장되었습니다. 필요 없으면 삭제하세요.",
+  "Canceling…": "취소하는 중…"
 }

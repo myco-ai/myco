@@ -38,10 +38,32 @@ export function ExportChat({ open, onClose, hubId, withWhom, messages, more, rea
   const [sealed, setSealed] = useState(false);
   // The export under way; another number calls it off.
   const turn = useRef(0);
+  // While its file is being saved: the id to call that off by.
+  const saving = useRef("");
+  const [canceling, setCanceling] = useState(false);
+  // Canceled too late: the file is there.
+  const [late, setLate] = useState(false);
   useEffect(() => {
-    if (open) { setError(null); setSaved(null); setBusy(false); setProgress(""); setSealed(false); }
-    return () => { turn.current += 1; };
+    if (open) { setError(null); setSaved(null); setBusy(false); setProgress(""); setSealed(false); setCanceling(false); setLate(false); }
+    return () => {
+      turn.current += 1;
+      // (the chat was left meanwhile)
+      if (saving.current) void appApi.cancelExport(saving.current).catch(() => undefined);
+      saving.current = "";
+    };
   }, [open]);
+
+  const cancel = async () => {
+    const id = saving.current;
+    if (!busy || !id) { onClose(); return; }
+    // The file may be there already: closed only once it is known that none is.
+    setCanceling(true);
+    setProgress(L("正在取消…", "Canceling…"));
+    const r = await appApi.cancelExport(id).catch(() => null);
+    if (r && !r.path) { saving.current = ""; onClose(); return; }
+    // Saved, or no answer: the saving itself says how it ended (go).
+    setLate(true);
+  };
   const encrypted = sealed || messages.some((m) => m.e2e);
 
   const go = async () => {
@@ -50,6 +72,8 @@ export function ExportChat({ open, onClose, hubId, withWhom, messages, more, rea
     setBusy(true);
     setError(null);
     setSaved(null);
+    setCanceling(false);
+    setLate(false);
     try {
       const reading = (n: number) => { if (!stopped()) setProgress(L(E`正在读取消息… ${n} 条`, E`Reading messages… ${n}`)); };
       reading(0);
@@ -76,16 +100,17 @@ export function ExportChat({ open, onClose, hubId, withWhom, messages, more, rea
         });
         if (stopped()) return;
       }
-      setProgress("");
+      setProgress(L("正在保存…", "Saving…"));
       const content = format === "md"
         ? toMarkdown(all, { title: L(E`和 ${withWhom} 的对话`, E`Conversation with ${withWhom}`), nameOf, steps: byTask })
         : toJsonl(all, byTask);
-      const r = await appApi.saveExport(exportName(withWhom, format), content);
-      if (!stopped()) setSaved({ path: r.path, count: all.length, missed });
+      saving.current = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+      const r = await appApi.saveExport(saving.current, exportName(withWhom, format), content);
+      if (!stopped() && r.path) setSaved({ path: r.path, count: all.length, missed });
     } catch (e) {
       if (!stopped() && !(e instanceof Stopped)) setError(e);
     } finally {
-      if (!stopped()) { setBusy(false); setProgress(""); }
+      if (!stopped()) { saving.current = ""; setBusy(false); setCanceling(false); setProgress(""); }
     }
   };
 
@@ -112,9 +137,10 @@ export function ExportChat({ open, onClose, hubId, withWhom, messages, more, rea
         <ErrorText error={error} />
         {busy && progress && <div className="app-small-note" role="status" data-testid="export-progress">{progress}</div>}
         {saved && <div className="ws-command-done" data-testid="export-saved"><Check /><span>{L(E`${saved.count} 条消息，已存到：`, E`${saved.count} messages, saved to: `)}<span className="mono">{saved.path}</span></span></div>}
+        {saved && late && <div className="app-small-note" data-testid="export-late">{L("取消晚了一步，文件已经存好了；不需要的话自己删掉。", "Canceled too late: the file was already saved. Delete it if you do not need it.")}</div>}
         {!!saved?.missed && <div className="app-small-note" data-testid="export-missed">{L(E`有 ${saved.missed} 个任务的过程没读到，文件里没有；消息是全的。`, E`The work steps of ${saved.missed} tasks could not be read and are not in the file; the messages are complete.`)}</div>}
         <div className="app-modal-actions">
-          <button type="button" className="app-btn" onClick={onClose}>{saved ? L("好", "OK") : L("取消", "Cancel")}</button>
+          <button type="button" className="app-btn" onClick={() => void cancel()} disabled={canceling}>{saved ? L("好", "OK") : L("取消", "Cancel")}</button>
           <button type="button" className="app-btn app-btn-primary" onClick={() => void go()} disabled={busy || messages.length === 0}>
             {busy ? L("正在导出…", "Exporting…") : L("导出", "Export")}
           </button>

@@ -4617,5 +4617,7 @@
   "Reading work steps… {0}/{1}": "Lendo as etapas do trabalho… {0}/{1}",
   "All messages with {0}, saved to Downloads.": "Todas as mensagens com {0}, salvas em Downloads.",
   "{0} messages, saved to: ": "{0} mensagens, salvas em: ",
-  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "Não foi possível ler as etapas de {0} tarefas, e elas não estão no arquivo; as mensagens estão completas."
+  "The work steps of {0} tasks could not be read and are not in the file; the messages are complete.": "Não foi possível ler as etapas de {0} tarefas, e elas não estão no arquivo; as mensagens estão completas.",
+  "Canceled too late: the file was already saved. Delete it if you do not need it.": "Cancelado tarde demais: o arquivo já tinha sido salvo. Exclua-o se não precisar dele.",
+  "Canceling…": "Cancelando…"
 }

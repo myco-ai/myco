@@ -55,6 +55,7 @@ execFileSync(process.execPath,[fileURLToPath(new URL("./conversation-timing.test
 execFileSync(process.execPath,[fileURLToPath(new URL("./runner-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./refresh-lane.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./chat-all.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./chat-pages.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./voice-presets.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./page-links.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./fork.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -2549,6 +2550,62 @@ async function runMatrix(browser, size, scheme) {
       }
       await clickVisible(page, right.getByRole("button", { name: "关掉这一栏" }));
       await page.locator(".sp-home").waitFor({ timeout: 10_000 });
+    });
+
+    // Paging back in a member's chat: each party is read from where it was
+    // read to, so a busy one's messages are not skipped on the way.
+    if (!narrow) await step("项目 · 成员会话往前翻不漏", async () => {
+      const seed = async (parties) => {
+        const r = await fetch(`http://${HOST}:${mockPort()}/app/mock/member-chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "docs-claude", parties }) });
+        if (!r.ok) throw new Error(`造成员会话失败：HTTP ${r.status}`);
+      };
+      // Yours hourly, one of the others every ten minutes, one long ago.
+      const parties = [{ peer: "me", count: 130, every: 60, until: 1500 }, { peer: "pm-codex", count: 420, every: 10, until: 1500 }, { peer: "release-cloud", count: 70, every: 90, until: 3000 }];
+      await seed(parties);
+      try {
+        const right = page.locator(".sp-pane-right");
+        const list = async (url) => (url.match(/[?&]b=([^&]*)/) || [])[1];
+        const asked = [];
+        const note = async (req) => { if (/\/exchanges\?/.test(req.url()) && /before=\d/.test(req.url())) asked.push(decodeURIComponent(await list(req.url()))); };
+        page.on("request", note);
+        await clickVisible(page, page.locator(".sp-side .sp-member", { hasText: "docs-claude" }).first());
+        await right.locator(".conv-msg", { hasText: "me 的第 65 件事" }).first().waitFor({ timeout: 20_000 });
+        await right.locator(".handoff", { hasText: "pm-codex 的第 210 件事" }).first().waitFor({ timeout: 10_000 });
+        // What is on screen: which of each party's, by number.
+        const seen = async () => right.evaluate((el) => {
+          const out = { me: [], "pm-codex": [], "release-cloud": [] };
+          for (const x of el.querySelectorAll(".conv-msg, .handoff")) for (const [, p, n] of (x.textContent || "").matchAll(/(me|pm-codex|release-cloud) 的第 (\d+) 件事/g)) out[p].push(Number(n));
+          return Object.fromEntries(Object.entries(out).map(([p, ns]) => [p, [...new Set(ns)].sort((a, b) => a - b)]));
+        });
+        const gap = (ns, last) => { for (let n = ns[0]; n <= last; n++) if (!ns.includes(n)) return n; return 0; };
+        const older = right.getByRole("button", { name: "加载更早的消息" });
+        let pages = 0;
+        for (;;) {
+          for (let i = 0; ; i++) {
+            const now = await seen();
+            const lost = Object.entries({ me: 65, "pm-codex": 210, "release-cloud": 35 }).map(([p, last]) => [p, now[p].length ? gap(now[p], last) : 0]).filter(([, n]) => n);
+            if (!lost.length) break;
+            if (i > 40) throw new Error(`翻了 ${pages} 页后漏了 ${lost.map(([p, n]) => `${p} 的第 ${n} 件事`).join("、")}`);
+            await settle(page, 200);
+          }
+          if (pages === 1) { await settle(page, 300); await shot(page, size, scheme, "project-member-older"); }
+          if (!(await older.count())) break;
+          if (++pages > 20) throw new Error("一直翻不到头");
+          await older.click();
+          await page.waitForFunction(() => { const b = document.querySelector(".sp-pane-right .conv-older button"); return !b || !b.disabled; }, null, { timeout: 15_000 });
+          await settle(page, 200);
+        }
+        const all = await seen();
+        if (pages < 2 || all.me.length !== 65 || all["pm-codex"].length !== 210 || all["release-cloud"].length !== 35) throw new Error(`翻到头应全在：${pages} 页，${Object.entries(all).map(([p, ns]) => `${p} ${ns.length}`).join("、")}`);
+        if (!asked.includes("pm-codex")) throw new Error("没有往前读 pm-codex 的往来，这一步就测不到什么");
+        page.off("request", note);
+        await clickVisible(page, right.getByRole("button", { name: "关掉这一栏" }));
+        await right.waitFor({ state: "detached", timeout: 10_000 });
+      } finally {
+        await seed([]);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator(".sp-home").waitFor({ timeout: 20_000 });
+      }
     });
 
     // Everything between the members, to look back at: no box to write in.
@@ -12380,6 +12437,54 @@ async function runMatrix(browser, size, scheme) {
         if (i > 50) throw new Error("没导出 JSONL");
         await settle(page, 200);
       }
+      await clickVisible(page, dlg.getByRole("button", { name: "好" }));
+      await dlg.waitFor({ state: "hidden", timeout: 5_000 });
+    });
+
+    // Canceled while its file is being saved: none is left; too late, it
+    // says that the file is there.
+    await step("单聊 · 保存时取消导出", async () => {
+      const last = async () => (await (await fetch(`http://${HOST}:${mockPort()}/app/mock/last-export`)).json()).id || "";
+      const dlg = page.locator("[data-testid=export-chat]");
+      const start = async () => {
+        await clickVisible(page, page.locator("[data-testid=chat-more]").first());
+        await clickVisible(page, page.locator(".conv-menu").getByRole("menuitem", { name: "导出这段对话" }));
+        await dlg.waitFor({ timeout: 10_000 });
+        await clickVisible(page, page.getByRole("button", { name: "导出", exact: true }));
+        await dlg.getByTestId("export-progress").filter({ hasText: "正在保存…" }).waitFor({ timeout: 10_000 });
+      };
+      const hold = async (handle) => {
+        const gate = {};
+        gate.wait = new Promise((r) => { gate.open = r; });
+        const f = (route) => handle(route, gate.wait);
+        await page.route("**/app/export", f);
+        gate.end = () => page.unroute("**/app/export", f);
+        return gate;
+      };
+      await openMember(page, narrow, "聊天", "Myco (Grok)");
+      const before = await last();
+      let said;
+      const early = await hold(async (route, wait) => { await wait; const r = await route.fetch(); said = (await r.json()).path; await route.fulfill({ response: r }).catch(() => {}); });
+      await start();
+      await clickVisible(page, dlg.getByRole("button", { name: "取消", exact: true }));
+      await dlg.waitFor({ state: "detached", timeout: 5_000 });
+      early.open();
+      for (let i = 0; said === undefined && i < 50; i++) await settle(page, 100);
+      await early.end();
+      if (said !== "" || (await last()) !== before) throw new Error(`取消后不该再存文件，实际「${said}」`);
+      // Saved, its answer still on the way.
+      let there;
+      const wrote = new Promise((r) => { there = r; });
+      const slow = await hold(async (route, wait) => { const r = await route.fetch(); there(); await wait; await route.fulfill({ response: r }); });
+      await start();
+      await wrote;
+      await clickVisible(page, dlg.getByRole("button", { name: "取消", exact: true }));
+      await dlg.getByRole("button", { name: "取消", exact: true }).and(page.locator(":disabled")).waitFor({ timeout: 5_000 });
+      slow.open();
+      await dlg.getByTestId("export-saved").waitFor({ timeout: 10_000 });
+      await dlg.getByTestId("export-late").filter({ hasText: "文件已经存好了" }).waitFor({ timeout: 5_000 });
+      await slow.end();
+      await settle(page, 150); await shot(page, size, scheme, "export-chat-late");
       await clickVisible(page, dlg.getByRole("button", { name: "好" }));
       await dlg.waitFor({ state: "hidden", timeout: 5_000 });
     });

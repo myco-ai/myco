@@ -1605,7 +1605,10 @@ export const appApi = {
   compareWorkflowRuns: (hubId: string, a: string, b: string) =>
     request<RunComparison>("GET", `app/hubs/${enc(hubId)}/workflow-runs/compare?a=${enc(a)}&b=${enc(b)}`),
   /** Saves a conversation the app rendered (.md or .jsonl) to Downloads and shows it. */
-  saveExport: (name: string, content: string) => request<{ path: string }>("POST", "app/export", { name, content }),
+  /** path is empty when it was canceled meanwhile (no file then). */
+  saveExport: (id: string, name: string, content: string) => request<{ path: string }>("POST", "app/export", { id, name, content }),
+  /** Calls an export off: no file is left, or path says where it already is. */
+  cancelExport: (id: string) => request<{ path: string }>("POST", "app/export/cancel", { id }),
   /** One line in that voice, as WAV audio, to try it before saving (the key typed, else the one kept). */
   previewVoice: async (input: { tts_provider: string; tts_speaker: string; tts_rate: number; tts_model?: string; tts_region?: string; tts_key?: string; lang: string }): Promise<Blob> => {
     const r = await fetch("app/voice/preview", {
