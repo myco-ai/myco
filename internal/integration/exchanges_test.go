@@ -63,7 +63,8 @@ func TestPeersAndExchanges(t *testing.T) {
 func TestLongExchangeIsReadWhole(t *testing.T) {
 	home := isolatedHome(t)
 	c := ctx(t)
-	h := startHub(t, filepath.Join(t.TempDir(), "hub.db"), app.DefaultMessagePolicy())
+	db := filepath.Join(t.TempDir(), "hub.db")
+	h := startHub(t, db, app.DefaultMessagePolicy())
 	lead := newCLI(t, h, filepath.Join(home, "lead.yaml"))
 	lead.must(c, "agent", "register", "--name", "lead")
 	lc := h.client(h.register(api.RegisterRequest{Name: "box", Binding: api.Binding{Harness: "exec", SessionID: "s1"}}))
@@ -75,11 +76,11 @@ func TestLongExchangeIsReadWhole(t *testing.T) {
 	}
 	lc.Pull(c, 1, 0)
 	const progress = 519
-	for i := range progress {
-		if _, err := lc.Progress(c, task.ID, fmt.Sprintf("line %d", i), false); err != nil {
-			t.Fatal(i, err)
-		}
+	first, err := lc.Progress(c, task.ID, "line 0", false)
+	if err != nil {
+		t.Fatal(err)
 	}
+	copyMessage(t, db, first.ID, progress-1)
 	for _, size := range []int{199, 200} {
 		got, before := map[string]bool{}, int64(0)
 		for page := 1; ; page++ {
@@ -104,6 +105,38 @@ func TestLongExchangeIsReadWhole(t *testing.T) {
 	}
 	if out := lead.must(c, "thread", "export", "--id", task.ThreadID, "--as", "jsonl"); strings.Count(out, "\n") != progress+1 {
 		t.Fatalf("the thread's export has %d messages, want %d", strings.Count(out, "\n"), progress+1)
+	}
+}
+
+// copyMessage puts n copies of a message into the hub's database, a
+// millisecond apart, in one transaction: sent one by one, each waits for the
+// disk, which takes a slow CI machine longer than a test has.
+func copyMessage(t *testing.T, db, id string, n int) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(db)+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	tx, err := raw.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	run := func(q string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`CREATE TEMP TABLE one AS SELECT * FROM messages WHERE id = ?`, id)
+	for i := 1; i <= n; i++ {
+		run(`UPDATE one SET id = ?, body = ?, idempotency_key = NULL, created_at = created_at + 1, updated_at = updated_at + 1`, fmt.Sprintf("%s_%d", id, i), fmt.Sprintf("line %d", i))
+		run(`INSERT INTO messages SELECT * FROM one`)
+	}
+	run(`DROP TABLE one`)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -201,7 +234,7 @@ func TestUpdatedSince(t *testing.T) {
 	mark2 := time.Now().UnixMilli()
 	time.Sleep(5 * time.Millisecond)
 	box.Pull(c, 2, 0)
-	if _, err := box.Reply(c, first.Message.ID, `{"exit_code":0}`, false); err != nil {
+	if _, err := box.Reply(c, first.ID, `{"exit_code":0}`, false); err != nil {
 		t.Fatal(err)
 	}
 	ex, err = h.admin().ExchangesSince(c, "lead", "box", mark2)
@@ -212,7 +245,7 @@ func TestUpdatedSince(t *testing.T) {
 	for _, m := range ex.Messages {
 		ids[m.ID] = m.Status
 	}
-	if ids[first.Message.ID] != "done" || len(ex.Messages) < 2 {
+	if ids[first.ID] != "done" || len(ex.Messages) < 2 {
 		t.Fatalf("an answered task comes again with its new state: %+v", ex.Messages)
 	}
 
