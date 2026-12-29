@@ -19,6 +19,10 @@ struct QuestionBox: View {
     var sending = false
     let answer: (String) -> Void
 
+    /// A choice of one nothing waits on, to send once said so (a tap while
+    /// scrolling past an old question sends nothing).
+    @State private var confirming: String?
+
     /// The question on one line, as a late answer quotes it.
     static func quoted(_ text: String) -> String {
         let line = AskText.parse(text).question.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
@@ -41,7 +45,7 @@ struct QuestionBox: View {
                     ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
                         let chosen = answeredLate == option.label
                         Button {
-                            answer(option.label)
+                            if late == true { confirming = option.label } else { answer(option.label) }
                         } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text("\(index + 1)").font(.footnote.monospacedDigit()).foregroundStyle(MycoColor.muted)
@@ -85,6 +89,17 @@ struct QuestionBox: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ask")
+        .confirmationDialog(
+            L("把「\(confirming ?? "")」作为新消息发给它？", "Send “\(confirming ?? "")” as a new message?"),
+            isPresented: SwiftUI.Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            titleVisibility: .visible, presenting: confirming
+        ) { label in
+            Button(L("发送", "Send")) { answer(label) }
+                .accessibilityIdentifier("ask.late.send")
+            Button(L("取消", "Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(L("它已经没在等这个回答了，会注明回答的是哪个问题。", "It is no longer waiting on this; the message says which question it answers."))
+        }
     }
 }
 

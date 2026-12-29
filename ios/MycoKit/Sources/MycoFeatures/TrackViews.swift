@@ -30,20 +30,20 @@ struct TrackBar: View {
                 Button {
                     open = true
                 } label: {
+                    // (one line: the chat keeps the room)
                     HStack(spacing: 8) {
                         Image(systemName: "point.topleft.down.curvedto.point.bottomright.up").font(.subheadline)
                             .foregroundStyle(waits ? MycoColor.amber : MycoColor.accent)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(going.isEmpty ? L("都做完了", "All finished") : L("推进中 \(going.count) 件", "\(going.count) in progress"))
-                                .font(.subheadline.weight(.medium)).foregroundStyle(MycoColor.fg)
-                            Text((going.isEmpty ? rows : going).map { "\($0.title) · \(TrackRules.whereItStands($0, me: model.me, name: name))" }
+                        (Text(going.isEmpty ? L("都做完了", "All finished") : L("推进中 \(going.count) 件", "\(going.count) in progress"))
+                            .font(.subheadline.weight(.medium)).foregroundStyle(MycoColor.fg)
+                            + Text("  " + (going.isEmpty ? rows : going).map { "\($0.title) · \(TrackRules.whereItStands($0, me: model.me, name: name))" }
                                 .joined(separator: L("；", "; ")))
-                                .font(.caption).foregroundStyle(waits ? MycoColor.amber : MycoColor.muted).lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                            .font(.footnote).foregroundStyle(waits ? MycoColor.amber : MycoColor.muted))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(MycoColor.faint)
                     }
-                    .padding(.vertical, 8)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -117,6 +117,7 @@ struct TrackSheet: View {
     /// that waits for me, or the only one).
     @State private var picked: String?
     @State private var closing: Track?
+    @State private var detent: PresentationDetent = .medium
 
     var body: some View {
         NavigationStack {
@@ -131,7 +132,8 @@ struct TrackSheet: View {
                                 row(t, open: chosen == t.id, now: context.date)
                                 if chosen == t.id {
                                     Divider().overlay(MycoColor.line)
-                                    TrackFlow(model: model, track: t, mayEnd: mayEnd, name: name, now: context.date, jump: jump)
+                                    TrackFlow(model: model, track: t, mayEnd: mayEnd, name: name, now: context.date, jump: jump,
+                                              writing: { detent = .large })
                                 }
                             }
                             .background(MycoColor.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -174,7 +176,9 @@ struct TrackSheet: View {
             }
             .trackClosing($closing, model: model, name: name)
         }
-        .presentationDetents([.medium, .large])
+        // (full height while what to change is written: the keyboard
+        // leaves it in sight)
+        .presentationDetents([.medium, .large], selection: $detent)
         .accessibilityIdentifier("tracks.sheet")
     }
 
@@ -270,6 +274,8 @@ struct TrackFlow: View {
     let name: (String) -> String
     let now: Date
     let jump: (String) -> Void
+    /// What to change is being written.
+    var writing: () -> Void = {}
 
     @Environment(\.openURL) private var openURL
     @State private var picked = ""
@@ -388,7 +394,10 @@ struct TrackFlow: View {
                 }
                 Spacer(minLength: 0)
                 if asks && !changing {
-                    Button(L("要改", "Ask for changes")) { draft = (version, true, written ? draft.text : "") }
+                    Button(L("要改", "Ask for changes")) {
+                        draft = (version, true, written ? draft.text : "")
+                        writing()
+                    }
                         .buttonStyle(.bordered).controlSize(.small).disabled(busy)
                         .accessibilityIdentifier("track.change")
                     Button {

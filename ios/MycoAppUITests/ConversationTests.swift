@@ -1352,6 +1352,10 @@ final class ConversationTests: XCTestCase {
         let formal = app.buttons.matching(identifier: "ask.option").matching(NSPredicate(format: "label CONTAINS %@", "正式")).firstMatch
         XCTAssertTrue(formal.isEnabled)
         formal.tap()
+        // (said first: a tap while scrolling past sends nothing)
+        let send = app.buttons["ask.late.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5), app.debugDescription)
+        send.tap()
         XCTAssertTrue(app.descendants(matching: .any)["ask.lateSent"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "回答你之前问的")).firstMatch.waitForExistence(timeout: 10))
         snap("question-answered-late")
