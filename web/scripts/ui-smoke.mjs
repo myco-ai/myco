@@ -493,6 +493,26 @@ async function noRound(page, timeout = 30_000) {
   }, null, { timeout });
 }
 
+/** A late IME-confirming Enter must cancel a single-line form's implicit
+ * submission too. These are simulated DOM events, not native IME evidence. */
+async function assertImeFormCommit(input) {
+  const before = await input.inputValue();
+  const prevented = await input.evaluate((el) => {
+    el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "hello" }));
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", code: "Enter", keyCode: 13, isComposing: false });
+    el.dispatchEvent(event);
+    el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Enter", code: "Enter", keyCode: 13 }));
+    const next = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", code: "Enter", keyCode: 13 });
+    el.dispatchEvent(next);
+    el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Enter", code: "Enter", keyCode: 13 }));
+    return { commit: event.defaultPrevented, next: next.defaultPrevented };
+  });
+  if (!prevented.commit) throw Error("IME确认键不得触发表单的隐式提交");
+  if (prevented.next) throw Error("确认键松开后的下一次Enter不得被拦截");
+  if (await input.inputValue() !== before) throw Error("IME确认键不应清除表单草稿");
+}
+
 /** Opens every run's process in the chat: answered ones fold to one line,
  *  and a long one keeps its earlier parts behind a line. */
 async function revealRuns(page) {
@@ -4126,6 +4146,8 @@ async function runMatrix(browser, size, scheme) {
         await clickVisible(page, ask.locator(".project-attention-toggle"));
         const draft = ask.locator(".ask-say-input");
         await draft.fill("先核对发布目录");
+        await assertImeFormCommit(draft);
+        if ((await fixture("inspect")).answers.length) throw Error("确认候选词不得回答问题");
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "hidden", timeout: 10_000 });
         await clickVisible(page, button);
@@ -8794,6 +8816,8 @@ async function runMatrix(browser, size, scheme) {
         await flow.getByRole("button", { name: "要改" }).click();
         if (!(await flow.getByRole("button", { name: "发给它" }).isDisabled())) throw new Error("没写改什么时不该能发");
         await flow.getByPlaceholder("改什么").fill("按钮再深一点");
+        await assertImeFormCommit(flow.getByPlaceholder("改什么"));
+        if (!(await flow.getByRole("button", { name: "发给它" }).isEnabled())) throw Error("确认候选词后，修改意见应仍待发送");
         await settle(page, 150); await shot(page, size, scheme, "track-change");
         await flow.getByRole("button", { name: "发给它" }).click();
         await bar.locator(".track-where", { hasText: "在改：首页定稿" }).waitFor({ timeout: 5_000 });

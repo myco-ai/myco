@@ -1,3 +1,4 @@
+import { useImeGuard } from "@/app/useImeGuard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Ellipsis, ExternalLink, Minus, Route, X } from "lucide-react";
 import { appApi, errorMessage } from "@/appapi";
@@ -314,6 +315,7 @@ function TrackFlow({ hubId, t, isMe, nameOf, mayEnd, now, onChanged, onReload, o
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [ending, setEnding] = useState(false);
+  const { ignoreKeyDown, ...imeHandlers } = useImeGuard();
   // It moved on (you answered, or a new version came): back to the step in hand, unless
   // the one you look at still waits for you.
   const at = current.map((s) => `${version(s)}${s.returned ? "r" : ""}`).join();
@@ -401,8 +403,8 @@ function TrackFlow({ hubId, t, isMe, nameOf, mayEnd, now, onChanged, onReload, o
           </div>
           {asks && changing && (
             <form className="track-change" onSubmit={(e) => { e.preventDefault(); if (note.trim()) decide(false); }}>
-              <input className="app-input" autoFocus maxLength={500} value={note} onChange={(e) => write(step, true, e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); write(step, false); } }}
+              <input {...imeHandlers} className="app-input" autoFocus maxLength={500} value={note} onChange={(e) => write(step, true, e.target.value)}
+                onKeyDown={(e) => { if (ignoreKeyDown(e)) return; if (e.key === "Escape") { e.stopPropagation(); write(step, false); } }}
                 placeholder={L("改什么", "What to change")} aria-label={L("改什么", "What to change")} />
               <button type="button" className="app-btn app-btn-small" disabled={!!busy} onClick={() => write(step, false)}>{L("取消", "Cancel")}</button>
               <button type="submit" className="app-btn app-btn-primary app-btn-small" disabled={!!busy || !note.trim()}>

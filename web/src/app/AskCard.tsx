@@ -1,3 +1,4 @@
+import { useImeGuard } from "@/app/useImeGuard";
 import { useRef, useState } from "react";
 import { Check, CircleHelp, CornerDownLeft } from "lucide-react";
 import type { Message } from "@/api";
@@ -82,6 +83,7 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer, onLate,
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState("");
   const locked = useRef(false);
+  const { ignoreKeyDown, ...imeHandlers } = useImeGuard();
   const submission = useRef<{ question: string; text: string; key: string }>();
   const live = open && canAnswer && !answer && !!onAnswer;
   const late = (!open || !onAnswer) && canAnswer && !answer && !!onLate && options.length > 0 && !isNativeApproval(ask);
@@ -137,7 +139,7 @@ export function AskCard({ hubId, ask, answer, open, canAnswer, onAnswer, onLate,
         : L("它已经没在等这个回答了。现在选，会作为新消息发给它。", "It is no longer waiting on this. Choosing now sends it as a new message.")}</div>}
       {live && (
         <form className="ask-say" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-          <input className="ask-say-input" value={text} onChange={(e) => setText(e.target.value)} disabled={!!sending} readOnly={blocked}
+          <input {...imeHandlers} onKeyDown={(e) => { ignoreKeyDown(e); }} className="ask-say-input" value={text} onChange={(e) => setText(e.target.value)} disabled={!!sending} readOnly={blocked}
             placeholder={options.length ? L("或者直接说…", "Or say it in words…") : L("写下你的回答…", "Write your answer…")} />
           <button type="submit" className="ask-say-send" disabled={!text.trim() || !!sending || blocked} aria-label={L("发送", "Send")} title={L("发送", "Send")}>
             <CornerDownLeft />
