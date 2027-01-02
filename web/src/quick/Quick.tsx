@@ -1,3 +1,4 @@
+import { useImeGuard } from "@/app/useImeGuard";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Maximize2, ShieldQuestion } from "lucide-react";
 import { appApi, type HubOverview } from "@/appapi";
@@ -31,6 +32,7 @@ export function Quick() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
+  const { ignoreKeyDown, ...imeHandlers } = useImeGuard();
   const box = useRef<HTMLDivElement>(null);
 
   const loadHubs = () => appApi.overview().then((o) => setHubs(o.hubs)).catch(() => undefined);
@@ -136,7 +138,8 @@ export function Quick() {
           <form className="qp-input" onSubmit={(e) => { e.preventDefault(); once(() => void send()); }}>
             <textarea ref={input} rows={1} value={draft} autoFocus disabled={!agent}
               onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+              {...imeHandlers}
+              onKeyDown={(e) => { if (ignoreKeyDown(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
               placeholder={L(E`交给 ${name}…`, E`Hand ${name} something…`)} data-testid="quick-input" />
             <button type="submit" className={cn("qp-send", draft.trim() && "on")} disabled={!draft.trim() || sending} aria-label={L("发送", "Send")}>
               {sending ? <span className="app-spinner" /> : <ArrowUp />}

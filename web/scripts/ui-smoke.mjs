@@ -47,6 +47,7 @@ import { smokeSteps, shardCuts } from "./ui-smoke-shards.mjs";
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./ui-smoke-shards.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./pending-sends.test.mjs",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("./ime.test.mjs",import.meta.url))],{stdio:"inherit"});
 
 execFileSync(process.execPath,[fileURLToPath(new URL("./run-state.test.mjs",import.meta.url))],{stdio:"inherit"});
 execFileSync(process.execPath,[fileURLToPath(new URL("./agent-work.test.mjs",import.meta.url))],{stdio:"inherit"});
@@ -4783,6 +4784,52 @@ async function runMatrix(browser, size, scheme) {
       if (await page.locator(".conv-detail .trace.is-waiting, .conv-detail .trace-spin, .conv-detail .work-sprite").count()) throw new Error("拉走没开始的任务不该有 loading 或单独一行状态");
       await settle(page, 300);
       await shot(page, size, scheme, "pulled-not-started");
+    });
+
+    await step("单聊 · 输入法确认不发送", async () => {
+      await openMember(page, narrow, "聊天", "MCP Claude");
+      await noRound(page);
+      const box = page.locator(".conv-detail .conv-compose-input");
+      const text = `请帮我检查 hello ${size.width} ${scheme}`;
+      const sent = [];
+      const record = (request) => {
+        if (request.method() === "POST" && /\/messages(?:\/[^/]+\/steer)?$/.test(new URL(request.url()).pathname)) sent.push(request);
+      };
+      page.on("request", record);
+      try {
+        await box.fill(text);
+        // Browser events are simulated here, not a claim of native IME testing.
+        // Cover the normal ordering and WebKit's late, unflagged Enter (13),
+        // plus its legacy 229 signal. No send endpoint may be reached.
+        for (const order of ["composing", "late", "229"]) {
+          const prevented = await box.evaluate((el, order) => {
+            el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+            if (order !== "composing") el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "hello" }));
+            const key = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", code: "Enter", keyCode: order === "229" ? 229 : 13, isComposing: order === "composing" });
+            el.dispatchEvent(key);
+            if (order === "composing") el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "hello" }));
+            el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Enter", code: "Enter", keyCode: 13 }));
+            return key.defaultPrevented;
+          }, order);
+          await settle(page, 300);
+          if (sent.length) throw Error(`确认候选词不应发送（${order}），实际 ${sent.length} 次`);
+          if (await box.inputValue() !== text) throw Error(`确认候选词后草稿应保留（${order}）`);
+          if (order === "late" && !prevented) throw Error("晚到的 Enter 不应插入换行或提交表单");
+          if (order !== "late" && prevented) throw Error("不得取消输入法自身的确认动作");
+        }
+        await shot(page, size, scheme, "ime-confirm-draft");
+        // Keyup, not a wall-clock delay, makes the very next Enter a send.
+        const response = page.waitForResponse((r) => r.request().method() === "POST" && /\/messages$/.test(new URL(r.url()).pathname) && r.request().postDataJSON()?.body === text);
+        await box.press("Enter");
+        if (!(await response).ok()) throw Error("确认候选后的下一次 Enter 应正常发送");
+        if (sent.length !== 1) throw Error(`再次 Enter 应恰好发送一次，实际 ${sent.length} 次`);
+        await noRound(page);
+        await box.fill("下一行");
+        await box.press("Shift+Enter");
+        if (await box.inputValue() !== "下一行\n") throw Error("Shift+Enter 应保留换行");
+        if (sent.length !== 1) throw Error("Shift+Enter 不应发送");
+        await box.fill("");
+      } finally { page.off("request", record); }
     });
 
     await step("单聊 · 没发的字留着", async () => {

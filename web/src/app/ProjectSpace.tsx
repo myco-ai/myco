@@ -1,3 +1,4 @@
+import { useImeGuard } from "@/app/useImeGuard";
 import { workingTask } from "@/lib/agent-work";
 import { beginConversationSwitch, conversationStage } from "@/lib/conversation-timing";
 import { runnerUpdating } from "@/lib/runner-state";
@@ -1373,6 +1374,7 @@ function Composer({ hubId, project, agents, onSending, onSent, onCall }: {
   const att = useAttachments(hubId, groupDraftKey(hubId, project?.name));
   const menu = useContextMenu();
   const input = useRef<HTMLTextAreaElement>(null);
+  const { ignoreKeyDown, ...imeHandlers } = useImeGuard();
   // Grows with what is typed, as chat apps do; past COMPOSE_MAX it scrolls.
   useAutoGrow(input, draft, COMPOSE_MAX);
   const pick = (name: string) => {
@@ -1432,7 +1434,9 @@ function Composer({ hubId, project, agents, onSending, onSent, onCall }: {
             if (!e.clipboardData.getData("text/plain")) e.preventDefault();
             att.add(files);
           }}
+          {...imeHandlers}
           onKeyDown={(e) => {
+            if (ignoreKeyDown(e)) return;
             if (history.onKeyDown(e)) return;
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();

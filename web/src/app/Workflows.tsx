@@ -1,3 +1,4 @@
+import { useImeGuard } from "@/app/useImeGuard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavSub } from "@/app/nav";
 import { Bot, Check, ChevronDown, FlaskConical, MessageSquare, Minus, Monitor, MoreHorizontal, Pause, Pencil, Play, Plus, Rocket, RotateCcw, Search, Sparkles, Split, Square, Trash2, UserCheck, Workflow as WorkflowIcon, X } from "lucide-react";
@@ -509,6 +510,7 @@ function StartDialog({ hubId, wf, onClose, onStarted }: { hubId: string; wf: Wor
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [more, setMore] = useState(false);
+  const { ignoreKeyDown, ...imeHandlers } = useImeGuard();
   useEffect(() => {
     if (!wf) return;
     setDef(null); setError(null); setBusy(false); setMore(false);
@@ -554,7 +556,8 @@ function StartDialog({ hubId, wf, onClose, onStarted }: { hubId: string; wf: Wor
     <Modal open wide={props.length > 0} onOpenChange={(o) => !o && !busy && onClose()} title={L(E`运行「${wf.title || wf.name}」`, E`Run "${wf.title || wf.name}"`)}
       description={def ? firstWords : L("正在读取它要填的…", "Reading what it takes…")}>
       <form className="wf-start" data-testid="workflow-start" onSubmit={(e) => { e.preventDefault(); submit(); }}
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }}>
+        {...imeHandlers}
+        onKeyDown={(e) => { if (ignoreKeyDown(e)) return; if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }}>
         {def === null && !error && <span className="skel skel-line" style={{ width: "60%" }} />}
         {needed.length > 0 && <div className="wf-start-fields">{needed.map(field)}</div>}
         {optional.length > 0 && (

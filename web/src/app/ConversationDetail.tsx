@@ -1,3 +1,4 @@
+import { useImeGuard } from "@/app/useImeGuard";
 import { SecretApprovalCard, useSecretApprovals } from "@/app/SecretApprovalCard";
 import { composerQueue, queuedEditNeedsUpgrade, queuedEditRouteUnavailable } from "@/lib/composer-queue";
 import { conversationStage } from "@/lib/conversation-timing";
@@ -2120,7 +2121,9 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
     return list.find((m) => m.body === body && isMe(m.from, row?.hub) && new Date(m.created_at).getTime() >= since - 10_000) || null;
   };
 
+  const { ignoreKeyDown, ...imeHandlers } = useImeGuard();
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (ignoreKeyDown(e)) return;
     // "/" commands (slashMenu): their menu has the keys while it is open.
     if (slash.onKeyDown(e)) return;
     // Tab takes what the agent offered you to say next.
@@ -3470,7 +3473,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
                       className="term-input"
                       value={draft}
                       onChange={(e) => { writeDraft(e.target.value); histPos.current = -1; }}
-                      onKeyDown={onKeyDown}
+                      {...imeHandlers} onKeyDown={onKeyDown}
                       rows={1}
                       autoFocus
                       spellCheck={false}
@@ -3764,7 +3767,7 @@ export function ConversationDetail({ target, rows, now, onBack, onNewConversatio
               if (!e.clipboardData.getData("text/plain")) e.preventDefault();
               att.add(files);
             }}
-            onKeyDown={onKeyDown}
+            {...imeHandlers} onKeyDown={onKeyDown}
             disabled={busy}
             placeholder={busy
               ? L("会话正开在别处，暂时不能发；可以「复制一份来对话」", "The session is open elsewhere, so you can't send now; you can talk to a copy")

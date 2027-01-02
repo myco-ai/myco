@@ -1,3 +1,4 @@
+import { useImeGuard } from "@/app/useImeGuard";
 import { TraceView } from "@/app/TraceView";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Cloud, Eye, Folder, FolderPlus, Laptop, Plus, Download, ShieldCheck, ShieldOff, Sparkles, X } from "lucide-react";
@@ -250,7 +251,9 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
     }
   };
 
+  const { ignoreKeyDown, ...imeHandlers } = useImeGuard();
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (ignoreKeyDown(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
     // Esc: an open menu first, then an empty draft goes.
     if (e.key === "Escape") {
@@ -358,7 +361,7 @@ export function DraftConversation({ hubId, hub, project, rows, machineId, headAc
               if (!e.clipboardData.getData("text/plain")) e.preventDefault();
               att.add(files);
             }}
-            onKeyDown={onKeyDown}
+            {...imeHandlers} onKeyDown={onKeyDown}
             disabled={busy || !!job?.message || !!job?.uncertain}
             placeholder={busy || job?.done ? L("正在开始…", "Starting…") : L("说说要做什么…", "Say what to do…")}
             rows={1}

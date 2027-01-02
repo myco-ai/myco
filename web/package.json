@@ -18,7 +18,8 @@
     "test:i18n": "node scripts/i18n.test.mjs && node scripts/i18n-catalog.mjs --check",
     "test:fork": "node scripts/fork.test.mjs",
     "test:upgrade": "node scripts/upgrade.test.mjs",
-    "test:refresh": "node scripts/refresh-lane.test.mjs"
+    "test:refresh": "node scripts/refresh-lane.test.mjs",
+    "test:ime": "node scripts/ime.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.2",

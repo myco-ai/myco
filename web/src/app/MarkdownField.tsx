@@ -1,3 +1,4 @@
+import { useImeGuard } from "@/app/useImeGuard";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { L } from "@/lib/i18n";
 import { Markdown } from "@/app/Markdown";
@@ -24,6 +25,7 @@ export function MarkdownField({ label, value, onChange, placeholder, rows = 8, d
   const [preview, setPreview] = useState(false);
   const [height, setHeight] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
+  const { ignoreKeyDown, ...imeHandlers } = useImeGuard();
   const id = useId();
   const show = (on: boolean) => {
     if (on && box.current) setHeight(box.current.offsetHeight);
@@ -52,7 +54,7 @@ export function MarkdownField({ label, value, onChange, placeholder, rows = 8, d
     onChange(next);
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    if (ignoreKeyDown(e)) return;
     const el = e.currentTarget;
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       if (onSubmit) { e.preventDefault(); onSubmit(); }
@@ -102,7 +104,7 @@ export function MarkdownField({ label, value, onChange, placeholder, rows = 8, d
           {value.trim() ? <Markdown text={value} zoom={false} /> : <p className="app-empty-note">{L("还没有内容。", "Nothing to preview yet.")}</p>}
         </div>
         : <textarea ref={box} id={id} className="app-input md-field-input" rows={rows} value={value} placeholder={placeholder}
-          disabled={disabled} maxLength={maxLength} spellCheck={false} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />}
+          disabled={disabled} maxLength={maxLength} spellCheck={false} onChange={(e) => onChange(e.target.value)} {...imeHandlers} onKeyDown={onKeyDown} />}
       <div className="md-field-foot">
         <span>{L("支持 Markdown：# 标题、- 列表、- [ ] 待办", "Markdown: # heading, - list, - [ ] to-do")}</span>
         {maxLength && value.length > maxLength * 0.8 && <span className={cn(value.length >= maxLength && "is-bad")}>{value.length}/{maxLength}</span>}
