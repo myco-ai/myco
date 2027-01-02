@@ -22,6 +22,12 @@ time += 1000;
 assert.equal(ime.keyDown(enter), "commit", "holding the confirming key cannot send via repeat");
 ime.release();
 assert.equal(ime.keyDown(enter), undefined);
+// Dispatch times identify the same gesture even if rendering delayed delivery,
+// or WebKit delivered an older key event after compositionend.
+ime = guard(); ime.end({ timeStamp: 2000 }); time += 5000;
+assert.equal(ime.keyDown({ ...enter, timeStamp: 1999 }), "commit");
+ime.release();
+assert.equal(ime.keyDown({ ...enter, timeStamp: 2001 }), undefined);
 // Native compatibility signals also work without compositionstart.
 for (const event of [{ ...enter, isComposing: true }, { ...enter, keyCode: 229 }]) {
   ime = guard();

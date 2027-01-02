@@ -475,6 +475,7 @@ jobs:
             web/ui-smoke/*settings-idle-restart*.png
             web/ui-smoke/*settings-voice*.png
             web/ui-smoke/*dictation*.png
+            web/ui-smoke/*ime-confirm-draft*.png
             web/ui-smoke/*runner-idle-update-*.png
             web/ui-smoke/*wake*.png
             web/ui-smoke/*agent-call-*.png
